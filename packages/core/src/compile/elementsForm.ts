@@ -427,7 +427,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   ])
 }
 
-function details({ p, attrs, cls, kids, ctx }: Build): HtmlNode {
+function details({ w, p, attrs, cls, kids, ctx }: Build): HtmlNode {
   // the icon after the words (an unknown name draws nothing); `s-si` is what the details' rules turn and colour
   const si = isObj(p.summaryIcon) ? p.summaryIcon : undefined
   const icon = si
@@ -459,6 +459,12 @@ function details({ p, attrs, cls, kids, ctx }: Build): HtmlNode {
           ? p.name
           : undefined,
     },
-    [el('summary', {}, [str(p.summary), icon]), ...kids()],
+    [
+      el('summary', {}, [str(p.summary), icon]),
+      // the one grid row that slides where `interpolate-size` is unknown (`rowRules` in opening.ts); the editor plays no slide
+      ...(ctx.mode === 'live' && w.style?.base?.transition?.opening
+        ? [el('div', {}, kids())]
+        : kids()),
+    ],
   )
 }

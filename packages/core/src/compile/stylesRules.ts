@@ -455,7 +455,7 @@ export const detailsRules =
         css += `.${cls}[open]>summary>.s-si{transform:rotate(180deg)}`
     }
     // before the fold, so a fold wins
-    if (slide) css += slideRules(cls, slide)
+    if (slide) css += slideRules(cls, slide, fold)
     if (fold) {
       const inert = `.${cls}::details-content{content-visibility:visible;height:auto;overflow:visible}${bare}.${cls}>summary{pointer-events:none;cursor:default}.${cls}>summary::after{display:none}`
       css += `@supports selector(::details-content){${fold === 'phone' ? `@media (min-width:601px){${inert}}` : inert}}`

@@ -436,6 +436,9 @@ test('a key the open layer sets and base does not is not restated; keys of both 
   assert.ok(!/starting-style|allow-discrete/.test(none), none)
 })
 
+/** What a details writes for a browser with no `interpolate-size`, for `transition: all 200ms smooth`. */
+const ROW = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){.c1{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}.c1:where([open]){--s-do:1;transition-delay:0ms,0s}.c1::details-content{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:grid-template-rows 200ms ${SMOOTH} 0ms}@container style(--s-do:1){.c1::details-content{content-visibility:visible}}.c1[open]::details-content{grid-template-rows:1fr;overflow:visible;transition:grid-template-rows 200ms ${SMOOTH} 0ms,overflow 0s allow-discrete 200ms}.c1>div{min-height:0}}}`
+
 test('a details slides its content, before the fold rules, and only where the browser can and the visitor has not asked for less motion', () => {
   const both2 = `height 200ms ${SMOOTH} 0ms,content-visibility 200ms allow-discrete 0ms`
   const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}}}`
@@ -444,6 +447,7 @@ test('a details slides its content, before the fold rules, and only where the br
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
       `.c1{transition-property:all;${TIMING}}` +
       slide +
+      ROW +
       REDUCE,
   )
   // a delay and another ease are the transition's
@@ -668,6 +672,66 @@ test('a block that cannot open writes nothing for opening, even when a tree skip
     }),
   )
   assert.ok(!/starting-style|allow-discrete|details-content/.test(r), r)
+})
+
+test('where interpolate-size is unknown a details slides by a grid row: with its delay, below the tablet width under a phone fold, and not at all where the fold never closes', () => {
+  const at = (props: object, transition: object) =>
+    rules(
+      n('d', 'details', {
+        props: { summary: 'Q', ...props },
+        style: { base: { transition: MS('opacity', transition) } },
+      }),
+    )
+  const late = at({}, { opening: true, delay: 30 })
+  for (const part of [
+    '.c1{--s-do:0;transition-property:opacity,--s-do;transition-duration:200ms,0s;transition-delay:30ms,230ms;transition-behavior:normal,allow-discrete}.c1:where([open]){--s-do:1;transition-delay:30ms,0s}',
+    `transition:grid-template-rows 200ms ${SMOOTH} 30ms}`,
+    `transition:grid-template-rows 200ms ${SMOOTH} 30ms,overflow 0s allow-discrete 230ms}`,
+  ])
+    assert.ok(late.includes(part), part + ' in ' + late)
+  assert.ok(
+    rules(details(true, { foldOn: 'phone' })).includes(
+      ROW.replace('preference)', 'preference) and (max-width:600px)'),
+    ),
+  )
+  assert.ok(!rules(details(true, { foldOn: 'never' })).includes('--s-do'))
+  assert.ok(!rules(details(false)).includes('--s-do'))
+})
+
+test('only a details with opening on a live page holds its content in one wrapper element', () => {
+  const html = (opening: boolean, mode: 'live' | 'edit') => {
+    const r = compilePage(
+      siteWith([
+        {
+          ...node('acc', 'details', [text('a', 'One'), text('b', 'Two')]),
+          props: { summary: 'Q' },
+          style: {
+            base: {
+              transition: {
+                what: 'all',
+                ms: 200,
+                ease: 'smooth',
+                ...(opening ? { opening: true } : {}),
+              },
+            },
+          },
+        },
+      ]),
+      'home',
+      { registry: sampleRegistry(), mode },
+    )
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return /<details.*?<\/details>/s.exec(r.html)![0]
+  }
+  assert.match(
+    html(true, 'live'),
+    /<\/summary><div><p[^>]*>One<\/p><p[^>]*>Two<\/p><\/div><\/details>$/,
+  )
+  assert.match(
+    html(false, 'live'),
+    /<\/summary><p[^>]*>One<\/p><p[^>]*>Two<\/p><\/details>$/,
+  )
+  assert.ok(!html(true, 'edit').includes('<div>'))
 })
 
 test('a surface takes opening on a details and on a state-shown block as a site does, and refuses a dialog as before', () => {

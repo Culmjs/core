@@ -62,13 +62,32 @@ export const held = (css: string, layer: boolean) => {
 /**
  * A details: its content's height slides from 0 to the content's, and the content stays drawn while it closes (`content-visibility` has the transition's delay too, so it is not skipped before the height reaches 0).
  * The content is clipped while it is closed or sliding, and only then: an open details at rest has `overflow:visible`, so a focus ring, a shadow or a tooltip at its edge is not cut. `overflow` flips to visible when the slide ends (a transition with no duration and a delay of the whole slide) and to `clip` at once on closing.
- * Only for a visitor who has not asked for less motion (`::details-content` is no element the page's `transition:none` reaches) and only where the browser has both the pseudo-element and `interpolate-size`; elsewhere the details is as it was.
+ * Only for a visitor who has not asked for less motion (`::details-content` is no element the page's `transition:none` reaches) and only where the browser has both the pseudo-element and `interpolate-size`; one that has the pseudo-element alone takes `rowRules`, and any other has the details as it was.
  * `display:flow-root` contains a floated child, which `overflow:clip` alone would let out of a zero-height box (the kit's accordion floats its answer).
  */
-export const slideRules = (cls: string, t: Opening) => {
+export const slideRules = (
+  cls: string,
+  t: Opening,
+  fold?: 'phone' | 'never',
+) => {
   const delay = t.delay ?? 0
   const slide = `height ${t.ms}ms ${EASES[t.ease]} ${delay}ms,content-visibility ${t.ms}ms allow-discrete ${delay}ms`
-  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.${cls}{interpolate-size:allow-keywords}.${cls}::details-content{display:flow-root;height:0;overflow:clip;transition:${slide}}.${cls}[open]::details-content{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}}}`
+  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.${cls}{interpolate-size:allow-keywords}.${cls}::details-content{display:flow-root;height:0;overflow:clip;transition:${slide}}.${cls}[open]::details-content{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}}}${rowRules(cls, t, fold)}`
+}
+
+/**
+ * The same slide where the browser has no `interpolate-size` (Safari, Firefox): the content is a grid of one row, the wrapper `details` in elementsForm.ts writes round what it holds, and the row goes from 0fr to 1fr.
+ * The browser's own `content-visibility:hidden` stays on a closed details, so find-in-page opens it and nothing in it takes focus or is read out. WebKit stops drawing the content the moment that value applies, whatever its transition, so a style query on `--s-do` keeps it off until the row has reached 0.
+ * `align-items:start` keeps the wrapper at its own height, so a child of `height:100%` is measured as in a block.
+ */
+const rowRules = (cls: string, t: Opening, fold?: 'phone' | 'never') => {
+  if (fold === 'never') return ''
+  const delay = t.delay ?? 0
+  const end = delay + t.ms
+  const slide = `grid-template-rows ${t.ms}ms ${EASES[t.ease]} ${delay}ms`
+  const own = `--s-do:0;transition-property:${TRANSITIONS[t.what]},--s-do;transition-duration:${t.ms}ms,0s;transition-delay:${delay}ms,${end}ms;transition-behavior:normal,allow-discrete`
+  // from the tablet width up a fold shows the content whatever is open
+  return `@media (prefers-reduced-motion:no-preference)${fold ? ' and (max-width:600px)' : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){.${cls}{${own}}.${cls}:where([open]){--s-do:1;transition-delay:${delay}ms,0s}.${cls}::details-content{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){.${cls}::details-content{content-visibility:visible}}.${cls}[open]::details-content{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}.${cls}>div{min-height:0}}}`
 }
 
 /**

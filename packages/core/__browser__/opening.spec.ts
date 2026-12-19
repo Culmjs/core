@@ -135,6 +135,8 @@ async function open(
     width?: number
     dark?: boolean
     doc?: Partial<SiteDocument>
+    /** Changes the page before it is served. */
+    html?: (html: string) => string
   } = {},
 ) {
   const r = compilePage(
@@ -151,7 +153,7 @@ async function open(
   try {
     await p.answer(async u =>
       u === url
-        ? { type: 'text/html', body: r.html }
+        ? { type: 'text/html', body: o.html?.(r.html) ?? r.html }
         : files.has(u)
           ? { type: 'text/javascript', body: files.get(u)! }
           : u === url + 'favicon.ico'
@@ -502,6 +504,100 @@ test('an open details clips nothing: overflow is visible once the slide has ende
     },
     { nodes: edge('a') },
   )
+})
+
+/** The page as a browser with no `interpolate-size` reads it (Safari, Firefox). */
+const noInterpolate = (html: string) =>
+  html.replaceAll('(interpolate-size:allow-keywords)', '(no-such:x)')
+const held = (set: string): Node[] => [
+  {
+    ...node(`acc${set}`, 'details', [
+      text(`h1${set}`, 'First line of the answer'),
+      {
+        ...node(`btn${set}`, 'button'),
+        props: { label: 'Inside', link: { url: 'https://example.com/' } },
+      },
+      {
+        ...node(`fill${set}`, 'box', [
+          text(`h3${set}`, 'As high as its words'),
+        ]),
+        style: { base: { height: 'fill' } },
+      },
+    ]),
+    props: { summary: 'Held' },
+    style: { base: { padding: 20, transition: transition(true) } },
+  },
+]
+type Row = { h: number; cv: string; ov: string; open: boolean }
+const ROW = `() => {
+  const d = document.querySelector('details'), c = getComputedStyle(d, '::details-content')
+  return { h: d.getBoundingClientRect().height, cv: c.contentVisibility, ov: c.overflow, open: d.open }
+}`
+/** Where the content sits, and whether the link in it takes focus. */
+const INSIDE = `(() => {
+  const d = document.querySelector('details'), a = d.querySelector('a')
+  a.focus()
+  const on = document.activeElement === a
+  a.blur()
+  return {
+    on,
+    display: getComputedStyle(d, '::details-content').display,
+    boxes: [...d.querySelectorAll('div > *')].map(e => {
+      const r = e.getBoundingClientRect()
+      return [r.left, r.top, r.width, r.height].map(Math.round)
+    }),
+  }
+})()`
+
+test('the grid-row slide stays out of a browser with interpolate-size; without it the details slides too, with the same layout at rest and nothing focusable while closed', async () => {
+  const rest: unknown[] = []
+  for (const html of [undefined, noInterpolate])
+    await open(
+      async p => {
+        type Inside = { on: boolean; display: string; boxes: number[][] }
+        const closed = await p.evaluate<Inside>(INSIDE)
+        assert.equal(closed.on, false)
+        assert.equal(closed.display, html ? 'grid' : 'flow-root')
+        const sum = `document.querySelector('summary')`
+        const runs: Row[][] = []
+        for (const want of [true, false]) {
+          await p.evaluate(`window.__stop = (${REC})(${ROW})`)
+          await press(p, sum)
+          assert.ok(
+            await until(
+              p,
+              `document.querySelector('details').open === ${want}`,
+            ),
+          )
+          await idle(p, `document.querySelector('details')`, MS + 300)
+          runs.push(await stopped<Row>(p))
+          if (want) {
+            const inside = await p.evaluate<Inside>(INSIDE)
+            assert.equal(inside.on, true)
+            rest.push(inside.boxes)
+          }
+        }
+        const [opening, closing] = runs as [Row[], Row[]]
+        const [lo, hi] = [opening[0]!.h, opening.at(-1)!.h]
+        assert.ok(hi > lo + 40)
+        for (const run of runs)
+          assert.ok(
+            run.some(x => between(x.h, lo + 1, hi - 1)),
+            JSON.stringify(run.map(x => x.h)),
+          )
+        assert.equal(opening.at(-1)!.ov, 'visible')
+        // drawn while it closes, and skipped by the browser's own rule once it is closed
+        for (const x of closing.filter(x => !x.open && x.h > lo + 1))
+          assert.deepEqual([x.cv, x.ov], ['visible', 'clip'], JSON.stringify(x))
+        assert.deepEqual(
+          [closing.at(-1)!.h, closing.at(-1)!.cv],
+          [lo, 'hidden'],
+        )
+        assert.equal((await p.evaluate<Inside>(INSIDE)).on, false)
+      },
+      { nodes: held('r'), ...(html && { html }) },
+    )
+  assert.deepEqual(rest[0], rest[1])
 })
 
 test('with a delay a closing details keeps its content drawn until its height has reached 0', async () => {
