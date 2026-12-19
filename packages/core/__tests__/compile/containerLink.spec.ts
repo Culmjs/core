@@ -289,6 +289,23 @@ test('a linked block holds no control or link of its own: each is refused at pro
     ],
     [el('k', 'menu', { links: 'inherit' }), 'a menu'],
     [el('k', 'video', { assetId: 'v' }), 'a video'],
+    // a press owner that is not a button or link is given tabindex="0" (compile/motion.ts keyboardOwner)
+    [
+      block('k', 'box', {
+        motion: {
+          trigger: 'press',
+          steps: [
+            {
+              target: 'self',
+              from: { opacity: 0 },
+              to: { opacity: 1 },
+              durationMs: 200,
+            },
+          ],
+        },
+      }),
+      'a pressed motion',
+    ],
   ] as [Node, string][]) {
     const got = holds(child)
     assert.deepEqual(
@@ -428,7 +445,7 @@ test('a document that uses no link compiles as it did at beta.9, byte for byte',
   )
 })
 
-test('a link that points nowhere leaves the block a plain div, with no link style written', () => {
+test('a link that points nowhere leaves the block a plain div; the link reset rule left on it is harmless', () => {
   const r = compiled(linked('box', { link: { page: '/nowhere' } }))
   assert.ok(!r.html.includes('<a '), r.html)
   assert.match(r.html, /<div class="c\d+"><p/)

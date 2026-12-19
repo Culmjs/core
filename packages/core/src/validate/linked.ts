@@ -14,6 +14,8 @@ const hasLink = (w: Node) =>
 /** What a node is, when it is a link or a control of its own (a `a` or `button` cannot hold one), else undefined. */
 function control(w: Node): string | undefined {
   const p = isObj(w.props) ? w.props : {}
+  // a press owner that is not a button or link gets tabindex="0" (compile/motion.ts keyboardOwner)
+  if (w.motion?.trigger === 'press') return 'a pressed motion'
   switch (w.kind) {
     case 'button':
       return 'a button'
