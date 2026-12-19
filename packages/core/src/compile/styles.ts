@@ -287,6 +287,8 @@ export function prepareStyles(
   const drawnTicks: { id: string; sw: boolean }[] = []
   // the drawn ranges, which forced colours give back to the browser as well
   const drawnRanges: string[] = []
+  // the classes' owners that remove their focus outline, which forced colours put back: a shadow ring is not drawn there
+  const unringed: { id: string; tail: string }[] = []
   // the pulsing blocks, and the pulses they use (one set of keyframes per kind)
   const pulsing: string[] = [],
     pulseKinds = new Set<'ping' | 'beat'>()
@@ -1388,6 +1390,11 @@ export function prepareStyles(
       w.kind === 'button' && (schemes || !!w.on?.some(t => 'filter' in t.do)),
       VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
     )
+    if ([st.focus, st.darkFocus].some(d => d?.outline === 'none'))
+      unringed.push({
+        id: w.kind === 'field' ? `${w.id}:control` : w.id,
+        tail: w.kind === 'details' ? '>summary' : '',
+      })
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (decls.some(d => d.edgeFade)) edgeFaded = true
@@ -2106,6 +2113,13 @@ export function prepareStyles(
       )
         .map(c => `.${c}`)
         .join(',')}{appearance:auto;-webkit-appearance:auto}}`
+    // not `outline:2px solid transparent` in the node's own rule: a transition of everything would draw it on its way to transparent
+    if (unringed.length)
+      css += `@media (forced-colors:active){${[
+        ...new Set(
+          unringed.map(u => `.${classOf.get(u.id)}${u.tail}:focus-visible`),
+        ),
+      ].join(',')}{outline:2px solid}}`
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')

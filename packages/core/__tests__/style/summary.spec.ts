@@ -369,6 +369,7 @@ test('the accordion trigger compiles to the summary rules of each layer, each ri
       ':where([data-s-a="b"]) .c1>summary,.c1:where([data-s-a="b"])>summary{color:var(--s-brand)}',
       '@media (max-width: 1024px){:where(.s-site--live) .c1>summary{padding:12px}}',
       '@media (max-width: 600px){:where(.s-site--live) .c1>summary{padding:8px}}',
+      '@media (forced-colors:active){.c1>summary:focus-visible{outline:2px solid}}',
       '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
     ].join(''),
   )

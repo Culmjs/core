@@ -301,7 +301,7 @@ export type Decl = Partial<{
   radius: Box4 | { n: Box4; unit: '%' }
   shadow:
     'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
-  // Button, icon, field and details only, in the `focus` and `darkFocus` layers only (a details writes it on its summary). The focus mark: `none` removes the outline (and validation then wants a ring that draws on the applied style); a colour alone recolours the outline the element has; `width` (1 to 64) draws it `solid`; `offset` is px.
+  // Button, icon, field and details only, in the `focus` and `darkFocus` layers only (a details writes it on its summary). The focus mark: `none` removes the outline, but in forced colours (and validation then wants a ring that draws on the applied style); a colour alone recolours the outline the element has; `width` (1 to 64) draws it `solid`; `offset` is px.
   outline: 'none' | { color: Color; width?: number; offset?: number }
   // Details only. The summary's own look: padding, corners, a background, a text colour, an underline, a shadow (the ring), a gap (only where the summary is a row: an icon or a drawn marker) and a transition (no `opening`). Written on the `<summary>`; in `hover` and `focus` it follows the summary's own state (the other keys of `hover` keep the whole item). Not in `darkHover` or `darkFocus`.
   summary: {

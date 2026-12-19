@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import type { Look, Node, Problem } from '../../src/document/index.ts'
+import type {
+  Decl,
+  Look,
+  Node,
+  Problem,
+  ShadowLayerValue,
+} from '../../src/document/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import { WRITE_ORDER } from '../../src/document/layers.ts'
 import { plan } from '../../src/ops/index.ts'
@@ -19,7 +25,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { node as plain, siteWith } from '../kit.ts'
+import { LOOK, node as plain, siteWith } from '../kit.ts'
 import {
   comp,
   fs,
@@ -2108,5 +2114,41 @@ test('a drawn tick control whose focus mark is a site colour at alpha 0 has no m
   assert.deepEqual(
     at(tick({ focus: { ...edge, input: { border: hidden } } })),
     [],
+  )
+})
+
+test('an outline of none puts a 2 px one back in forced colours, once for the classes that remove it; a page that removes none has no such rule', () => {
+  const at = (kind: Node['kind'], id: string, style: Node['style']): Node => ({
+    ...plain(id, kind),
+    ...(kind === 'field' ? { props: { name: 'name', label: id } } : {}),
+    style,
+  })
+  const sheet = (...nodes: Node[]) =>
+    compileStyles(plain('r', 'box', nodes), {
+      look: LOOK,
+      mode: 'live',
+      style: ctx,
+    })
+  const shadow: ShadowLayerValue[] = [{ ...RING, color: '#3b82f680' }]
+  const none: Decl = { outline: 'none', shadow }
+  const { css, classOf } = sheet(
+    at('button', 'b', { focus: none }),
+    at('button', 'b2', { focus: none }),
+    at('field', 'f', { darkFocus: none }),
+    at('details', 'd', {
+      focus: { outline: 'none', summary: { shadow } },
+    }),
+  )
+  assert.equal(classOf.get('b'), classOf.get('b2'))
+  assert.ok(
+    css.includes(
+      `@media (forced-colors:active){.${classOf.get('b')}:focus-visible,.${classOf.get('f:control')}:focus-visible,.${classOf.get('d')}>summary:focus-visible{outline:2px solid}}`,
+    ),
+    css,
+  )
+  assert.ok(
+    !sheet(
+      at('button', 'b', { focus: { outline: { color: 'brand' } } }),
+    ).css.includes('forced-colors'),
   )
 })

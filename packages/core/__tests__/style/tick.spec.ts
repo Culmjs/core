@@ -1278,7 +1278,7 @@ test('the disabled layer of a drawn control comes before md and sm, as it comes 
 
 // ---- a document that uses none of it
 
-test('a document that uses none of the new forms compiles byte for byte as it did at adfa0969, but for the padding of a text field on a site without centreMaxWidth, which Task 1.25 moved from its label to its control, and the rules of one body Task 1.33 shares: fields of every input type, live, edit and measured, with and without centreMaxWidth', () => {
+test('a document that uses none of the new forms compiles byte for byte as it did at adfa0969, but for the padding of a text field on a site without centreMaxWidth, which Task 1.25 moved from its label to its control, the rules of one body Task 1.33 shares, and the forced-colours outline of a control that removes its own: fields of every input type, live, edit and measured, with and without centreMaxWidth', () => {
   const was = JSON.parse(
     readFileSync(
       new URL('./tick-baseline.adfa0969.json', import.meta.url),

@@ -45,6 +45,8 @@ export type Page = {
   ): Promise<void>
   setScheme(scheme: 'light' | 'dark'): Promise<void>
   setReducedMotion(reduce: boolean): Promise<void>
+  /** Emulate a system high-contrast theme (`forced-colors: active`). */
+  setForcedColors(forced: boolean): Promise<void>
   /** Emulate a touch device's primary (coarse) pointer. */
   setTouch(enabled: boolean): Promise<void>
   /** Move focus with the browser's normal sequential keyboard navigation. */
@@ -656,7 +658,8 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   hub.last = owner
   const errors: string[] = []
   let scheme: 'light' | 'dark' | undefined,
-    reduce = true
+    reduce = true,
+    forced = false
   const media = () =>
     s('Emulation.setEmulatedMedia', {
       features: [
@@ -665,6 +668,7 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
           name: 'prefers-reduced-motion',
           value: reduce ? 'reduce' : 'no-preference',
         },
+        ...(forced ? [{ name: 'forced-colors', value: 'active' }] : []),
       ],
     })
   let guard: { identifier: string }
@@ -744,6 +748,10 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
     },
     setReducedMotion: value => {
       reduce = value
+      return media()
+    },
+    setForcedColors: value => {
+      forced = value
       return media()
     },
     setTouch: enabled => s('Emulation.setTouchEmulationEnabled', { enabled }),
