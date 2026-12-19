@@ -434,6 +434,14 @@ function checkElement(e: unknown): void {
     if (!ATTRS.has(name) && !STATE_ATTR.test(name)) no('an attribute', name)
     // the compiler writes `name` only on `details`, every `id` with a dash (`w-...`); neither may clobber a DOM property
     if (name === 'name' && e.tag !== 'details') no('an attribute', name)
+    // the disabled marks never say that a control is off, which has the browser's own `disabled`
+    if (
+      (/^(aria-disabled|data-off)$/.test(name) &&
+        /^(a|button|input|textarea)$/.test(e.tag)) ||
+      (name === 'aria-disabled' &&
+        !/^(group|tablist)$/.test(e.attrs.role as string))
+    )
+      no('an attribute', name)
     if (
       (name === 'id' && !(v as string).includes('-')) ||
       (own(ONLY, name) && v !== ONLY[name])

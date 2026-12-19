@@ -63,7 +63,7 @@ A release that lets a kit draw its components the way shadcn's look and behave: 
   - `STATES_SCRIPT` 3,104 to 3,453: the submit trigger, the `close` verb, Escape and the tab stop.
   - `LIVE_SCRIPT` 5,057 to 5,082: it passes a disabled control and reads a range as a number.
   - `_culm/nav.js` 2,497 to 2,489, and `_culm/beacon.js` 746 to 760 (both under Fixed).
-  - The surface's `mount.js` 11,819 to 12,335 and `FRAME_SOURCE` 13,100 to 13,616: they carry the states script, and the mount takes `disabled`, `value`, `aria-disabled` and `data-off`.
+  - The surface's `mount.js` 11,819 to 12,500 and `FRAME_SOURCE` 13,100 to 13,781: they carry the states script, and the mount takes `disabled`, `value`, `aria-disabled` and `data-off`.
   - `KEYS_SCRIPT`, 1,115, is new, and only on a page with `props.keys`.
 
   These are reported, not capped. Of them only the live and the navigation script count toward `appScripts`, whose ceiling of 12,073 is unchanged; the fullest page Culm measures, the sample application's items page with a `more` list button and its tools, goes from 12,036 to 12,061. Each changed script has a new integrity hash (see Compatibility for the pages that name it).
