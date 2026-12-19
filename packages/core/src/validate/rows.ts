@@ -175,10 +175,11 @@ const toldAt = (o: Override, path: string): string => {
     .split('.')
     .reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), o)
   if (has !== undefined) return path
-  if (path === 'props.runs') return 'props.level'
-  return o.style ? 'style' : 'props'
+  if (path === 'props.runs' && o.props?.level !== undefined)
+    return 'props.level'
+  return o.style ? 'style' : o.props ? 'props' : 'hide'
 }
-/** How many times a site's parts are composed again to find which of several looks is at fault; past it, the look whose pick is wrong is named. */
+/** How many times a site's parts are composed again to find which of several looks is at fault; past it, the last look that writes the field is named, since it wins. */
 const MAX_NAMING = 1000
 /**
  * What the looks of a component make wrong in its part `partId`, by the look's index. The part is composed alone, as a page would compose it (its defaults, then
@@ -246,8 +247,7 @@ const lookWrongs = (
         naming.left-- > 0 &&
         !judge(looks.filter(k => k !== i)).some(y => y.tag === x.tag)
       const sets = (i: number) => toldAt(own[i]!, x.path) === x.path
-      const from = [self, ...beside]
-      const vi = from.find(cures) ?? from.find(sets) ?? self
+      const vi = [self, ...beside].find(cures) ?? beside.findLast(sets) ?? self
       out.set(`${vi}|${x.tag}`, { ...x, vi, path: toldAt(own[vi]!, x.path) })
     }
   })

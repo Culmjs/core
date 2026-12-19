@@ -206,7 +206,7 @@ export function unrollInstances(
       if (Object.entries(v.when).every(([k, val]) => values[k] === val))
         for (const [id, o] of Object.entries(v.patch)) {
           const part = parts.get(id)
-          if (part && !overrideProblem(o, part.kind, env))
+          if (part && !overrideProblem(o, part.kind, env, part))
             applyOverride(part, o)
         }
     for (const p of plain)
@@ -251,7 +251,7 @@ export function unrollInstances(
     for (const [id, o] of Object.entries(overrides)) {
       const master = resolvePart(byId, c, id)
       const target = all.get(id)
-      if (master && target && !overrideProblem(o, master.kind, env))
+      if (master && target && !overrideProblem(o, master.kind, env, target))
         applyOverride(target, o)
     }
     const out = blockIds(inst.id, nested)

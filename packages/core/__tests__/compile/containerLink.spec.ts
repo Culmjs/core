@@ -833,3 +833,63 @@ test('an optional part a setting puts into a linked block is judged there: a but
   ])
   assert.deepEqual(v(set(buy, '')), [])
 })
+
+test("a look's or an override's change with a focus style is drawn whole on a linked part, also one inside a further component", () => {
+  const change = {
+    style: {
+      base: { bg: '#ff00aa' },
+      focus: { opacity: 0.5 },
+      darkFocus: { outline: { color: 'accent' } },
+    },
+  }
+  const use = (component: string, more: object = {}) =>
+    ({ ...inst('u', component), slot: {}, ...more }) as Node
+  for (const kind of KINDS3) {
+    const part = linked(kind)
+    const root = block('root', 'column', {}, [part])
+    const looks = comp('c', root, {
+      props: [
+        { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] },
+      ] as never,
+      variants: [{ when: { look: 'b' }, patch: { lk: change } }] as never,
+    })
+    const plain = comp('c', root, { props: [] })
+    const outer = comp('o', block('oroot', 'column', {}, [inst('i', 'c')]), {
+      props: [],
+    })
+    for (const [what, node, components] of [
+      ['a look', use('c', { set: { look: 'b' } }), [looks]],
+      ['an override', use('c', { overrides: { lk: change } }), [plain]],
+      [
+        'a nested override',
+        use('o', { overrides: { 'i.lk': change } }),
+        [outer, plain],
+      ],
+    ] as [string, Node, ReturnType<typeof comp>[]][]) {
+      const page = compilePage(siteWith([node], { components }), 'home', {
+        registry: reg,
+        mode: 'live',
+      })
+      const surface = compileSurface(
+        { ...surfaceDoc(node), components },
+        {
+          registry: surfaceRegistry(),
+          profile: { ...PROFILE, pieces: components.map(c => c.id) },
+          links: { page: s => s, file: () => '' },
+        },
+      )
+      for (const [where, r] of [
+        ['site', page],
+        ['surface', surface],
+      ] as const) {
+        assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+        for (const rule of [
+          /background-color:#ff00aa/,
+          /\.c\d+:where\(:focus-visible\)\{opacity:0\.5\}/,
+          /s-scheme-dark\) \.c\d+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
+        ])
+          assert.match(r.css, rule, `${what}, ${kind}, ${where}`)
+      }
+    }
+  }
+})

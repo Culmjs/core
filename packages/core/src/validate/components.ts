@@ -166,6 +166,8 @@ export function overrideProblem(
     styles: Checks['styles']
     kinds?: ReadonlyMap<string, KindSpec>
   },
+  /** The part the change is for, as `overrideBad` takes it: without it, a change for a linked part that has a focus style is refused. */
+  part?: Node,
 ): string | null {
   return overrideBad(
     {
@@ -176,6 +178,7 @@ export function overrideProblem(
     o,
     kind,
     r => (lookup(r, []) === 'shape' ? 'shape' : 'ok'),
+    part,
   )
 }
 

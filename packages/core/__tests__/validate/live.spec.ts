@@ -2080,7 +2080,7 @@ test('a look that plays an opening in a live row is judged with the looks that a
   assert.deepEqual(feed([faint, look({ look: 'b' }, opens)]), at(1))
   assert.deepEqual(
     feed([look({ look: 'b' }, opens), look({ look: 'b' }, opens)]),
-    at(0),
+    at(1),
   )
   // two looks that open only together are told at the use that picks both
   const pair = [look({ move: 'b' }, style({ when })), turnsOn]
@@ -2311,6 +2311,66 @@ test('a look is named by a field it sets', () => {
     ),
     ['variants.1.patch.t.style'],
   )
+  // a look that only fades a text whose master has the frozen link, which the default look rewrites
+  const linked = {
+    ...words,
+    props: { level: 'p', runs: [{ text: 'x', bindHref: val }] },
+  }
+  const rewrites = { props: { runs: [{ text: 'y' }] } }
+  for (const [other, path] of [
+    [{ style: { base: { opacity: 0.5 } } }, 'style'],
+    [{ hide: { phone: true } }, 'hide'],
+  ] as [object, string][])
+    assert.deepEqual(
+      judged(linked as Node, [
+        [{ look: 'a' }, rewrites],
+        [pick, other],
+      ]),
+      [`variants.1.patch.t.${path}`],
+    )
+})
+
+test('past the cap on naming, the last look that writes the field is named', () => {
+  const href = [{ text: 'x', bindHref: { from: 'value', field: 'theme' } }]
+  const pick = { look: 'b' }
+  const looks = { props: [choice('look'), choice('other')] }
+  // one part wrong under each look, more than a site names by trial
+  const many = Array.from({ length: 1001 }, (_, i) => `f${i}`)
+  const filler = comp(
+    'a',
+    many.map(id => text(id, 'x')),
+    {
+      ...looks,
+      variants: [
+        {
+          when: pick,
+          patch: Object.fromEntries(
+            many.map(id => [id, { props: { runs: href } }]),
+          ),
+        },
+      ],
+    },
+  )
+  const last = (first: object) =>
+    comp('z', [text('t', 'x')], {
+      ...looks,
+      variants: [
+        { when: first, patch: { t: { props: { runs: [{ text: 'ok' }] } } } },
+        { when: pick, patch: { t: { props: { runs: href } } } },
+      ],
+    })
+  for (const before of [[], [filler]])
+    for (const first of [pick, { ...pick, other: 'b' }])
+      assert.deepEqual(
+        found(
+          site([], {
+            values: [TOKEN, THEME],
+            components: [...before, last(first)],
+          }),
+        ).filter(p => p[1] === 'zroot'),
+        [[UNSUPPORTED, 'zroot', 'variants.1.patch.t.props.runs']],
+        `${before.length} before`,
+      )
 })
 
 test('naming the look at fault takes bounded time, however many looks apply together', () => {
@@ -2386,7 +2446,7 @@ test('naming the look at fault takes bounded time, however many looks apply toge
     const base = Math.min(took(right, false), took(right, false))
     const named = Math.min(took(wrong, true), took(wrong, true))
     assert.ok(
-      named < base * 8,
+      named < base * 5,
       `${what}: ${Math.round(named)} ms to name, ${Math.round(base)} ms with nothing wrong`,
     )
   }
