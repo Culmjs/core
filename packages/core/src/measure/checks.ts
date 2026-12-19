@@ -27,7 +27,7 @@ import { withTextStyle } from '../compile/stylesRules.ts'
 import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
-import { unrolledTrees } from './unrolled.ts'
+import { shellOf, unrolledTrees } from './unrolled.ts'
 import type {
   ContrastRaw,
   Finding,
@@ -1534,12 +1534,16 @@ function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
  */
 function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   const rootOf = new Map<string, Node>()
-  const mark = (n: Node, r?: Node) => {
+  const parentOf = new Map<Node, Node>()
+  const mark = (n: Node, r?: Node, p?: Node) => {
     const root = n.origin ? n : r
     if (root) rootOf.set(n.id, root)
-    for (const c of n.children ?? []) mark(c, root)
+    if (n.origin && p) parentOf.set(n, p)
+    for (const c of n.children ?? []) mark(c, root, n)
   }
-  for (const t of trees) mark(t)
+  // the roots are siblings, as `unrolledTrees` makes them
+  const shell = shellOf(trees)
+  for (const t of trees) mark(t, undefined, shell)
   const asIs = new Map<Node, boolean>()
   const covered = (id: string, f: Finding) => {
     const root = rootOf.get(id)
@@ -1558,7 +1562,8 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
           meetsFloor(f, a.floor),
       )
     if (!hit) return undefined
-    if (!asIs.has(root)) asIs.set(root, isAsInserted(registry, root))
+    if (!asIs.has(root))
+      asIs.set(root, isAsInserted(registry, root, parentOf.get(root)))
     return asIs.get(root) ? by : undefined
   }
   for (const f of out) {

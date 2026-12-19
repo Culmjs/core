@@ -1,4 +1,5 @@
 import { find, walk } from '../document/index.ts'
+import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { blockIds, localTarget } from '../document/tree.ts'
 import { touched } from '../document/samples.ts'
@@ -408,8 +409,13 @@ function setValueOk(
 /**
  * Whether a block's root is still as `insertBlock` made it: the same look as a fresh expansion of its origin, except for what its settings write, for nodes the block inserted removed or hidden, and for optional parts of its look it holds (a part is compared with the look's copy; any other node added, or any style changed, is false)
  * (the site name, a note, labels, links, shown switches). False when the origin's version is not the block's version, because the old default is not held.
+ * `root` is read as the page is drawn from it (its `has` entries merged), so `parent` is the node it sits in, as that tree holds it: the fresh copy is resolved in the same place.
  */
-export function isAsInserted(registry: Registry, root: Node): boolean {
+export function isAsInserted(
+  registry: Registry,
+  root: Node,
+  parent: Node | null = null,
+): boolean {
   const o = root.origin
   const block = o && registry.block(o.block)
   if (!o || !block || block.version !== o.version) return false
@@ -418,9 +424,16 @@ export function isAsInserted(registry: Registry, root: Node): boolean {
   // An optional part the block holds is compared with the look's own copy of it.
   const look = block.looks.find(l => l.id === o.look)
   const here = (look?.optional ?? []).filter(p => find(root, `${root.id}.${p}`))
-  const base = look?.optional?.length
+  const asMade = look?.optional?.length
     ? setParts(fresh.root, look, new Set(look.optional), new Set(here))
     : fresh.root
+  const base = resolveHas(
+    asMade,
+    parent && {
+      ...parent,
+      children: parent.children?.map(c => (c === root ? asMade : c)),
+    },
+  )
   const a: Node = JSON.parse(JSON.stringify(root))
   const b: Node = JSON.parse(JSON.stringify(base))
   // Where the block sits is not how it looks: placing it in a column, row, grid or free area gives its root that parent's slot.

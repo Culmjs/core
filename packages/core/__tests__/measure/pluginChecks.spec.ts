@@ -312,6 +312,118 @@ test('allowedBy covers a plug-in finding on an as-inserted block, and not an edi
   assert.equal(mine(go(r, edited))[0].allowedBy, undefined)
 })
 
+test('allowedBy covers a block with a has layer when it is as inserted, and not when its has or its words changed', () => {
+  const hasCard = (has: unknown[], inner: unknown[] = []): BlockDef => ({
+    ...card,
+    id: 'kit.hascard',
+    looks: [
+      {
+        id: 'default',
+        name: 'Default',
+        tree: node(
+          'card',
+          'column',
+          [
+            text('title', 'Title', {
+              style: { base: {}, has: inner },
+            } as never),
+          ],
+          { style: { base: { gap: 4 }, has } } as never,
+        ),
+      },
+    ],
+  })
+  const grow = { gap: 12 }
+  const flow = (b: BlockDef) => (r: Registry) =>
+    r.use({
+      name: 'kit',
+      ...base,
+      blocks: [b],
+      allow: [{ rule: 'taste.thing', block: 'kit.hascard' }],
+    })
+  const covered = (b: BlockDef, edit?: (n: Node) => Node, id = 'c1') => {
+    const r = registryWith(() => [hit({ nodes: [id] })], flow(b))
+    const ins = insertBlock(r, 'kit.hascard', 'default', 'c1')
+    assert.ok(ins.ok)
+    const root = page(
+      edit
+        ? edit({ ...ins.root, slot: {} })
+        : { ...ins.root, slot: { grow: 0, align: 'stretch' } },
+    )
+    return mine(go(r, root))[0]!.allowedBy
+  }
+  // its own children decide the entry
+  const own = hasCard([{ child: 'text', decl: grow }])
+  assert.equal(covered(own), 'kit')
+  // an entry that depends on what is around the block: the text before it in the page
+  assert.equal(covered(hasCard([{ before: 'text', decl: grow }])), 'kit')
+  // a has on a node inside the block
+  assert.equal(covered(hasCard([], [{ after: 'text', decl: grow }])), 'kit')
+  assert.equal(covered(hasCard([], [{ child: 'text', decl: grow }])), 'kit')
+  // a block with no has still reads as inserted
+  assert.equal(covered(hasCard([])), 'kit')
+  // the author changed the block's has, or its words: the allow entry stays off
+  assert.equal(
+    covered(own, n => ({
+      ...n,
+      style: {
+        ...n.style,
+        has: [{ child: 'text', decl: { gap: 20 } }],
+      },
+    })),
+    undefined,
+  )
+  assert.equal(
+    covered(own, n => ({
+      ...n,
+      children: [text('title', 'Changed words')],
+    })),
+    undefined,
+  )
+  // a block inside a component instance is renamed by the unroll, so it is not read as inserted with or without a has
+  const inInstance = (b: BlockDef) => {
+    const originId = (n: Node): string | undefined =>
+      n.origin ? n.id : n.children?.map(originId).find(Boolean)
+    const r = registryWith(
+      i => [hit({ nodes: [i.trees.map(originId).find(Boolean)!] })],
+      flow(b),
+    )
+    const ins = insertBlock(r, 'kit.hascard', 'default', 'card')
+    assert.ok(ins.ok)
+    const d = docOf(
+      page({
+        id: 'inst',
+        kind: 'instance',
+        name: 'I',
+        slot: {},
+        component: 'k',
+      } as never),
+    )
+    d.components = [
+      {
+        id: 'k',
+        name: 'K',
+        root: { ...ins.root, slot: {} },
+        props: [],
+        variants: [],
+      },
+    ] as never
+    return mine(
+      runChecks({
+        revision: 4,
+        page: 'home',
+        dir: 'ltr',
+        layouts: [],
+        contrast: [],
+        doc: d,
+        registry: r,
+        loaded: { fonts: true, assets: true },
+      }),
+    )[0]!.allowedBy
+  }
+  assert.equal(inInstance(own), inInstance(hasCard([])))
+})
+
 test('a plug-in cannot edit the trees core reads: it can neither hide nor forge an exception, and the next plug-in sees clean trees', () => {
   const allowing = (r: Registry) =>
     r.use({

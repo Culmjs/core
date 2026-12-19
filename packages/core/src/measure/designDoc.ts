@@ -7,6 +7,7 @@ import { resolveStyles } from '../style/resolveStyles.ts'
 import { darkOf, siteColors } from '../style/colors.ts'
 import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { THRESHOLDS } from './checks.ts'
+import { shellOf } from './unrolled.ts'
 
 export type DocCheck =
   | 'no-accent'
@@ -435,12 +436,13 @@ export function docDesign(
     go(p.root, true)
     return ok
   })
+  const shell = shellOf(trees)
   if (!pristine)
     for (const t of trees)
       if (
         [doc.header?.id, doc.footer?.id].includes(t.id) &&
         t.origin &&
-        isAsInserted(registry, t)
+        isAsInserted(registry, t, shell)
       )
         out.push({
           check: 'chrome-as-inserted',

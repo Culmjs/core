@@ -3132,6 +3132,43 @@ test('a block whose version is not the registered one is not as inserted, so not
   assert.equal(one(f, 'tap-target').allowedBy, undefined)
 })
 
+test('a header block with a has layer, as inserted on a site with its own content, is chrome-as-inserted; a changed has is not', () => {
+  const r = createRegistry()
+  const bar = {
+    ...kitCard,
+    id: 'kit.bar',
+    looks: [
+      {
+        id: 'default',
+        name: 'Default',
+        tree: w('row', 'bar', [text('bt', 'Logo')], {
+          style: { base: {}, has: [{ child: 'text', decl: { gap: 8 } }] },
+        } as Partial<Node>),
+      },
+    ],
+  }
+  r.use({
+    name: 'k',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build' as const],
+    trust: 'declarative' as const,
+    blocks: [bar],
+  })
+  const header = inserted(r, 'kit.bar', 'hd')
+  const fired = (h: Node) =>
+    run([], page(sect('s1')), {
+      registry: r,
+      doc: docOf(page(sect('s1')), { header: h }),
+    }).some(f => f.check === 'chrome-as-inserted')
+  assert.equal(fired(header), true)
+  const changed = {
+    ...header,
+    style: { ...header.style, has: [{ child: 'text', decl: { gap: 20 } }] },
+  } as Node
+  assert.equal(fired(changed), false)
+})
+
 test('class 1 findings are never marked allowed', () => {
   const r = pluginsWith([{ rule: 'tap-target' }])
   const f = runWith(r, page(inserted(r, 'kit.btn', 'b1')), [], {
