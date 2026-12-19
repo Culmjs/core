@@ -2124,3 +2124,116 @@ test("a site value in one run's link does not hide the same problem in another r
     ],
   )
 })
+
+test('a look on a menu or a text is judged with the looks that apply beside it', () => {
+  const val = { from: 'value', field: 'theme' }
+  const cell = { from: 'item', field: 'title' }
+  const said = [{ text: '', bind: val }]
+  const pick = { look: 'b' }
+  type Look = [when: object, props: object]
+  const judged = (part: Node, looks: Look[], set?: object, row = false) =>
+    found(
+      site(set ? [use('u', 'c', { set })] : [], {
+        values: [TOKEN, THEME],
+        components: [
+          comp(
+            'c',
+            [
+              row
+                ? liveList({ children: [node('row', 'column', [part])] })
+                : part,
+            ],
+            {
+              props: [choice('look'), choice('other')],
+              variants: looks.map(([when, props]) => ({
+                when,
+                patch: { t: { props } },
+              })),
+            },
+          ),
+        ],
+      }),
+    )
+  const menu = (props: object = {}): Node => ({
+    ...node('t', 'menu'),
+    props: { which: 'menu', ...props },
+  })
+  const words = (level: string, runs: object[] = [{ text: 'x' }]): Node =>
+    ({ ...node('t', 'text'), props: { level, runs } }) as Node
+  const at = (n: number, key: string) => [
+    [UNSUPPORTED, 'croot', `variants.${n}.patch.t.props.${key}`],
+  ]
+  const href = [{ text: 'x', bindHref: val }]
+
+  // each look is wrong on its own, and right with the look that applies beside it: the default one of another choice, or one of the same pick
+  const rows: [string, Node, object, object, string, boolean?][] = [
+    ['toggle', menu(), { toggle: 'icon' }, { foldOn: 'phone' }, 'toggle'],
+    ['code', words('p', said), { level: 'code' }, { level: 'p' }, 'runs'],
+    ['words', words('code'), { runs: said }, { level: 'p' }, 'runs'],
+    ['link', words('p'), { runs: href }, { runs: [{ text: 'y' }] }, 'runs'],
+    [
+      'row code',
+      words('p', [{ text: '', bind: cell }]),
+      { level: 'code' },
+      { level: 'p' },
+      'runs',
+      true,
+    ],
+  ]
+  for (const [what, part, wrong, right, key, row] of rows) {
+    for (const beside of [{ other: 'a' }, pick])
+      for (const set of [undefined, pick])
+        assert.deepEqual(
+          judged(
+            part,
+            [
+              [pick, wrong],
+              [beside, right],
+            ],
+            set,
+            row,
+          ),
+          [],
+          what,
+        )
+    // alone, or beside a look that does not apply, it is refused, used or not, once
+    for (const set of [undefined, pick])
+      for (const more of [[], [[{ other: 'b' }, right]]] as Look[][])
+        assert.deepEqual(
+          judged(part, [[pick, wrong], ...more], set, row),
+          at(0, key),
+          what,
+        )
+  }
+
+  // a look that is wrong only with the default look beside it
+  assert.deepEqual(
+    judged(words('p'), [
+      [{ other: 'a' }, { level: 'code' }],
+      [pick, { runs: said }],
+    ]),
+    at(1, 'runs'),
+  )
+  // two looks that are wrong only together, at the use that picks both
+  const pair: Look[] = [
+    [pick, { runs: said }],
+    [{ other: 'b' }, { level: 'code' }],
+  ]
+  assert.deepEqual(judged(words('p'), pair, pick), [])
+  assert.deepEqual(judged(words('p'), pair, { look: 'b', other: 'b' }), [
+    [UNSUPPORTED, 'u', 'parts.t.props.runs'],
+  ])
+  // two looks of one part, each wrong, are each told
+  assert.deepEqual(
+    judged(menu(), [
+      [pick, { toggle: 'icon' }],
+      [{ other: 'b' }, { toggle: 'box' }],
+    ]),
+    [...at(0, 'toggle'), ...at(1, 'toggle')],
+  )
+  // a look with two frozen links says so once
+  assert.deepEqual(
+    judged(words('p'), [[pick, { runs: [...href, ...href] }]]),
+    at(0, 'runs'),
+  )
+})
