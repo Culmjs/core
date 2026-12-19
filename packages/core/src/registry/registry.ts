@@ -378,7 +378,16 @@ export function createRegistry({
     const fontOk = (f: unknown) =>
       isFontRef(f) &&
       !(f.startsWith('cat:') && !Object.hasOwn(FONTS, f.slice(4)))
-    for (const x of structuredClone(field) as unknown[]) {
+    // one deep copy first, so what is checked is what is held; a function, a symbol or a getter that throws is refused here, not as a raw DOMException
+    let copy: unknown[]
+    try {
+      copy = structuredClone(field)
+    } catch {
+      return refuse(
+        'its looks must be plain data: no functions, symbols or getters that throw.',
+      )
+    }
+    for (const x of copy) {
       if (!isObj(x)) return refuse('a look must be an object.')
       const id = typeof x.id === 'string' ? x.id : ''
       if (!id.startsWith(prefix))

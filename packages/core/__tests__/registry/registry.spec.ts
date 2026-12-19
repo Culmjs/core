@@ -495,6 +495,33 @@ test('a look outside the plug-in namespace, a bad look, a repeated id or looks w
   refused([slate()], /looks need styles with a namespace/, null)
 })
 
+test('B12: a look that is not plain data (a function, a symbol, a proxy or a throwing getter) is refused in a plug-in sentence, not a DOMException, and nothing registers', () => {
+  const thrower = slate()
+  Object.defineProperty(thrower, 'name', {
+    enumerable: true,
+    get() {
+      throw new Error('boom')
+    },
+  })
+  for (const looks of [
+    [slate({ fn() {} })],
+    [slate({ tag: Symbol('x') })],
+    new Proxy([slate()], {}),
+    [thrower],
+  ]) {
+    const r = createRegistry()
+    assert.throws(
+      () => r.use(withLooks(looks as never)),
+      (e: unknown) =>
+        e instanceof Error &&
+        e.constructor === Error &&
+        /^Plug-in "k": its looks must be plain data/.test(e.message),
+    )
+    assert.deepEqual(r.plugins(), [])
+    assert.deepEqual(r.looks(), [])
+  }
+})
+
 const allowing = (allow: unknown, blocks = ['kit.btn', 'kit.card']) =>
   plug({ name: 'k', blocks: blocks.map(blk), allow: allow as never })
 
