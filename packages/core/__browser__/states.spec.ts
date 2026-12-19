@@ -152,10 +152,15 @@ test('the first Tab lands on the skip link, Enter moves focus so the next Tab is
   })
 })
 
-const tabs = (): Node => {
+/** Three tabs, `a` selected; the document disables those in `off`. */
+const tabs = (off: string[] = []): Node => {
   const tab = (id: string, v: string): Node => ({
     ...node(id, 'button'),
-    props: { label: v, tabs: 'tab' },
+    props: {
+      label: v,
+      tabs: 'tab',
+      ...(off.includes(v) && { disabled: true }),
+    },
     on: [{ on: 'click', do: { set: 'tab', to: v } }],
   })
   const panel = (id: string, v: string): Node => ({
@@ -232,11 +237,36 @@ test('tabs: Tab reaches the selected tab only, arrow keys, Home and End select, 
   })
 })
 
-test('tab keys pass over a tab that is hidden or disabled, whichever way it is', async () => {
-  const at = (p: Page) =>
-    p.evaluate<string>(`document.activeElement.textContent.trim()`)
+const at = (p: Page) =>
+  p.evaluate<string>(`document.activeElement.textContent.trim()`)
+
+test('tab keys pass over a tab the document disables', async () => {
+  await open(siteWith([tabs(['b'])]), async p => {
+    await p.tab()
+    await key(p, 'ArrowRight')
+    assert.equal(await at(p), 'c')
+    assert.equal(await picked(p), 'f-1 f-1 t0')
+    await key(p, 'ArrowRight')
+    assert.equal(await at(p), 'a')
+    await key(p, 'ArrowLeft')
+    assert.equal(await at(p), 'c')
+    await key(p, 'ArrowLeft')
+    assert.equal(await at(p), 'a')
+    assert.deepEqual(p.errors, [])
+  })
+  await open(siteWith([tabs(['b', 'c'])]), async p => {
+    await p.tab()
+    for (const k of ['End', 'ArrowRight', 'ArrowLeft', 'Home']) {
+      await key(p, k)
+      assert.equal(await at(p), 'a', k)
+    }
+    assert.equal(await picked(p), 't0 f-1 f-1')
+    assert.deepEqual(p.errors, [])
+  })
+})
+
+test('tab keys pass over a tab that something else in the page hides or marks disabled', async () => {
   const off: Record<string, string> = {
-    disabled: `t.disabled=true`,
     'aria-disabled': `t.setAttribute('aria-disabled','true')`,
     'display none': `t.style.display='none'`,
     'visibility hidden': `t.style.visibility='hidden'`,
@@ -313,6 +343,30 @@ test('one Escape closes one state of a block with two open, the one opened last,
       assert.match(await active(p), new RegExp(`\\|${first}\\|`))
       assert.deepEqual(p.errors, [])
     })
+})
+
+test('Escape with a disabled opener closes the state and sends focus to an opener that is not disabled, or leaves it', async () => {
+  const off = (id: string): Node => ({
+    ...toggle(id, 'menu'),
+    props: { label: id, disabled: true },
+  })
+  const plain: Node = { ...node('in', 'button'), props: { label: 'in' } }
+  for (const [openers, after] of [
+    [[off('one'), toggle('two', 'menu')], 'two'],
+    [[off('one')], 'in'],
+  ] as const) {
+    const bar: Node = {
+      ...node('bar', 'column', [...openers, plain]),
+      state: [{ ...onOff('menu'), initial: 'on' }],
+    }
+    await open(siteWith([bar]), async p => {
+      await click(p, 'in')
+      await escape(p)
+      assert.equal(await said(p, 'menu'), 'off')
+      assert.equal(await at(p), after)
+      assert.deepEqual(p.errors, [])
+    })
+  }
 })
 
 const heading = (id: string) =>

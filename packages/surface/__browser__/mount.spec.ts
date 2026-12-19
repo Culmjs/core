@@ -1254,6 +1254,116 @@ test('a tab list patched while its surface is not displayed has one tab stop tha
   }
 })
 
+const press = async (key: Parameters<typeof p.page.key>[0]) => {
+  await p.page.key(key, true)
+  await p.page.key(key, false)
+}
+const focused = () =>
+  p.page.evaluate<string | null>(
+    `window.root.activeElement?.getAttribute('data-id') ?? null`,
+  )
+const disable = async (s: ReturnType<typeof make>, id: string, off: boolean) =>
+  p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id, props: { disabled: off } },
+      ] as never),
+    ).patch,
+  )
+
+test('a patch that disables a tab, also the one the visitor selected, takes it out of the tab keys and the tab stop, and gives it back', async () => {
+  const vs = ['a', 'b', 'c']
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('h', 'column', {
+        state: [{ name: 'tab', values: vs, initial: 'a' }],
+        children: [
+          n('l', 'row', {
+            props: { tabs: 'list' },
+            children: vs.map(v =>
+              n(v, 'button', {
+                props: { label: v, tabs: 'tab' },
+                on: [{ on: 'click', do: { set: 'tab', to: v } }],
+              }),
+            ),
+          }),
+          ...vs.map(v =>
+            n(`p${v}`, 'box', {
+              props: { tabs: 'panel' },
+              style: {
+                base: { hidden: true },
+                when: [{ state: 'tab', is: v, decl: { hidden: false } }],
+              },
+              children: [t(`w${v}`)],
+            }),
+          ),
+        ],
+      }),
+    ),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const focus = (id: string) =>
+    p.page.evaluate(`window.root.querySelector('[data-id="${id}"]').focus()`)
+  await disable(s, 'b', true)
+  await focus('a')
+  await press('ArrowRight')
+  assert.equal(await focused(), 'c')
+  await press('ArrowLeft')
+  assert.equal(await focused(), 'a')
+  await disable(s, 'b', false)
+  await press('ArrowRight')
+  assert.equal(await focused(), 'b')
+  assert.equal(await stopsOf(), 'b')
+  // b is the selected tab now
+  await disable(s, 'b', true)
+  assert.equal(await stopsOf(), 'a')
+  assert.equal(await attr('host', 'h', 'data-s-tab'), 'b')
+  await focus('c')
+  await press('ArrowLeft')
+  assert.equal(await focused(), 'a')
+  await focus('c')
+  await press('ArrowRight')
+  assert.equal(await focused(), 'a')
+  await click('c')
+  await disable(s, 'c', true)
+  assert.equal(await stopsOf(), 'a')
+  await disable(s, 'c', false)
+  assert.equal(await stopsOf(), 'c')
+})
+
+test('Escape after a patch disabled the button that opened a state closes it and does not send focus to that button', async () => {
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      holder(
+        'st',
+        trigger('tg', { toggle: 'menu' }),
+        trigger('tg2', { toggle: 'menu' }),
+        n('in', 'button', { props: { label: 'in' } }),
+      ),
+    ),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  // the second press has no opener left that can take focus
+  for (const [off, to] of [
+    ['tg', 'tg2'],
+    ['tg2', 'in'],
+  ] as const) {
+    await click(off)
+    assert.equal(await attr('host', 'st', 'data-s-menu'), 'on')
+    await disable(s, off, true)
+    await p.page.evaluate(`window.root.querySelector('[data-id="in"]').focus()`)
+    await press('Escape')
+    assert.equal(await attr('host', 'st', 'data-s-menu'), 'off')
+    assert.equal(await focused(), to)
+  }
+})
+
 test('after a patch, Escape still closes the state opened last first, in either order', async () => {
   const toggle = (k: string) =>
     mk(
