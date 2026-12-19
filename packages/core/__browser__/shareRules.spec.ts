@@ -136,7 +136,80 @@ const accordion = (id: string, pad: number): Node =>
       phone: { summary: { gap: 8 } },
     },
   }) as Node
-const forms = (dark: 'auto' | 'dark'): SiteDocument => {
+// a drawn range, its thumb and its layers; two that differ in their base only
+const range = (id: string, height: number, more: object = {}): Node =>
+  ({
+    ...node(id, 'field'),
+    props: { name: 'name', label: id, post: id, input: 'range', ...more },
+    style: {
+      base: {
+        appearance: 'none',
+        bg: 'muted',
+        radius: 8,
+        input: { height },
+        mark: { color: 'brand', size: 16 },
+      },
+      hover: { bg: 'line', mark: { color: 'ink' } },
+      focus: { shadow: [RING] },
+      dark: { bg: 'ink', mark: { color: 'bg' } },
+      disabled: { opacity: 0.5 },
+      phone: { input: { height: 12 } },
+    },
+  }) as Node
+// a tab list with a disabled tab, its tabs and its panels
+const tabSet = (id: string, pad: number): Node =>
+  ({
+    ...node(id, 'column', [
+      {
+        ...node(
+          `${id}l`,
+          'row',
+          ['a', 'b', 'c'].map(
+            v =>
+              ({
+                ...node(`${id}${v}`, 'button'),
+                props: { label: v, tabs: 'tab', disabled: v === 'c' },
+                on: [{ on: 'click', do: { set: `${id}s`, to: v } }],
+                style: {
+                  base: { padding: v === 'a' ? pad : pad + 2, bg: 'bg' },
+                  hover: { bg: 'muted' },
+                  focus: { shadow: [RING] },
+                  dark: { bg: 'ink', color: 'bg' },
+                  disabled: { opacity: 0.5 },
+                  phone: { width: 'fill' },
+                  when: [{ state: `${id}s`, is: v, decl: { bg: 'brand' } }],
+                },
+              }) as Node,
+          ),
+        ),
+        props: { tabs: 'list' },
+        style: { base: { gap: pad }, phone: { gap: 2 } },
+      },
+      ...['a', 'b', 'c'].map(
+        v =>
+          ({
+            ...node(`${id}p${v}`, 'box', [text(`${id}w${v}`, v)]),
+            props: { tabs: 'panel' },
+            style: {
+              base: { hidden: true, padding: pad },
+              phone: { padding: 4 },
+              when: [{ state: `${id}s`, is: v, decl: { hidden: false } }],
+            },
+          }) as Node,
+      ),
+    ]),
+    state: [{ name: `${id}s`, values: ['a', 'b', 'c'], initial: 'a' }],
+  }) as Node
+const controls = (): Node[] => [
+  node('rf', 'form', [
+    range('r1', 6),
+    range('r2', 8, { min: 10, max: 20, step: 5, value: 15 }),
+    range('r3', 10, { disabled: true }),
+  ]),
+  tabSet('t', 8),
+  tabSet('u', 12),
+]
+const forms = (dark: 'auto' | 'dark', more: Node[] = []): SiteDocument => {
   const doc = siteWith([
     ...(['text', 'box', 'button'] as const).flatMap(k => [
       off(`${k}1`, k, 8),
@@ -146,6 +219,7 @@ const forms = (dark: 'auto' | 'dark'): SiteDocument => {
     shimmer('s2', 20),
     accordion('a1', 8),
     accordion('a2', 12),
+    ...more,
   ])
   doc.look = { ...doc.look, dark }
   return doc
@@ -217,6 +291,23 @@ test('a page of the fills-less and none maxima, a shimmer, a summary gap, transi
     /margin-top:max\(0px,calc\(\(1lh - 16px\) \/ 2\)\)/,
   ])
     assert.match(css, want)
+})
+
+test('the same page with ranges and tab lists computes the same styles with rules shared', async () => {
+  for (const dark of ['auto', 'dark'] as const)
+    await same(forms(dark, controls()), { registry }, true)
+  const { css, html } = twice(forms('auto', controls()), { registry }).on
+  assert.equal(html.match(/<input[^>]* type="range"/g)?.length, 3)
+  assert.equal(html.match(/role="tablist"/g)?.length, 2)
+  for (const want of [
+    // the thumb's rules stay apart by vendor
+    /::-webkit-slider-thumb/,
+    /::-moz-range-thumb/,
+    // the tabs share their hover
+    /(?:\.\w+:where\(:hover\),?){4,}\{/,
+  ])
+    assert.match(css, want)
+  assert.doesNotMatch(css, /-webkit-slider-thumb[^{}]*-moz-range-thumb/)
 })
 
 test('fields of every input type in every layer (the states page) compute the same styles with rules shared, with and without centreMaxWidth', async () => {
