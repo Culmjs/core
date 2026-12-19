@@ -661,7 +661,7 @@ test('under centreMaxWidth a range keeps its padding on the control, as a text f
 
 // ---- a document that uses none of it
 
-test('a document with no range field compiles byte for byte as it did at 14c0a446: number, date, text, search, email and checkbox fields, live and in the editor', () => {
+test('a document with no range field compiles byte for byte as it did at 14c0a446, but for the padding of the number field, which Task 1.25 moved from its label to its control: number, date, text, search, email and checkbox fields, live and in the editor', () => {
   const f = (id: string, props: object, style?: object): Node =>
     ({
       id,
@@ -696,16 +696,16 @@ test('a document with no range field compiles byte for byte as it did at 14c0a44
   const sha = (s: string) => createHash('sha256').update(s).digest('hex')
   const was = {
     live: [
-      5399,
-      '53b64c36f1acab74ad9f518dad55dbd6c2db7d55cb0c045097412aa9bdd4af75',
-      3619,
-      'bd448fa6780ffafe1c48c712caf0f51d480b7d3d677dd35e333d55c1d66c7f8b',
+      5379,
+      'e1b2da86b67a20cf3ba01e2d88cb99fdc8512e8f83d07701a40d2f1398e35bc3',
+      3599,
+      'a4f4988d54916068bbb8fa6c1c2c53fac495e2705fa0e78d1248b7df34416804',
     ],
     edit: [
-      4949,
-      'c5d1b8aa1e556238e398312be55c78ddb0cb9268c936c37479a41add6bf80c4d',
-      3619,
-      'bd448fa6780ffafe1c48c712caf0f51d480b7d3d677dd35e333d55c1d66c7f8b',
+      4929,
+      'eb93e266e4398d1d4669440705781b094b578f0453b5e59ab98ea4bd9c937252',
+      3599,
+      'a4f4988d54916068bbb8fa6c1c2c53fac495e2705fa0e78d1248b7df34416804',
     ],
   }
   for (const mode of ['live', 'edit'] as const) {

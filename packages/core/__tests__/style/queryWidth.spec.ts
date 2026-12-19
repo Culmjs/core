@@ -1109,11 +1109,14 @@ test("has and atWidth on a field: the note's field after a row puts its padding 
     ]
       .map(m => m[0])
       .filter(x => x.includes(cls))
-  // the padding of the has entry sits in the one rule that holds the field's base padding, on the field's label
-  const label = /<label class="(c\d+)" data-id="f">/.exec(r.html)![1]!
+  // the padding of the has entry sits in the one rule that holds the field's base padding, on the field's control (as on a site with centreMaxWidth)
+  const ctl =
+    /<label class="c\d+" data-id="f">[^]*?<input[^>]* class="(c\d+)"/.exec(
+      r.html,
+    )![1]!
   assert.match(
     r.css,
-    new RegExp(`\\.${label}\\{[^}]*padding:4px 12px 4px 8px[^}]*\\}`),
+    new RegExp(`\\.${ctl}\\{[^}]*padding:4px 12px 4px 8px[^}]*\\}`),
   )
   assert.ok(!r.css.includes('padding:4px 12px 4px 12px'), r.css)
   // the mark: the control takes the fill and the pseudo-element the colour

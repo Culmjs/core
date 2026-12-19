@@ -516,7 +516,7 @@ export function prepareStyles(
 
     if (w.hide?.desktop || w.hide?.tablet)
       r.phone.push(`display:${displayOf(spec, w)}`)
-    // A field's paint and (under `centre`) its sizing belong to its control; a native tick box is 1.25em, so its row or group takes them all. A drawn one (a switch, or `appearance: none`) takes its own paint, like any control.
+    // A field's paint and sizing belong to its control; a native tick box is 1.25em, so its row or group takes them all. A drawn one (a switch, or `appearance: none`) takes its own paint, like any control.
     const { tick, drawn: drawnTick } =
       w.kind === 'field' ? tickOf(props, st) : { tick: false, drawn: false }
     const ticked = tick
@@ -527,7 +527,7 @@ export function prepareStyles(
     // a details' summary and outline are written on the summary, not on the item
     const keysOf =
       w.kind === 'field'
-        ? labelKeys(props, ctx.centre, st)
+        ? labelKeys(props, st)
         : w.kind === 'details'
           ? spec.styles.filter(k => k !== 'summary' && k !== 'outline')
           : spec.styles
@@ -556,7 +556,7 @@ export function prepareStyles(
     // Only on a live page: the editor draws the open look at once (a layer is drawn open in place), with nothing playing.
     const plan =
       ctx.mode === 'live' && st.base?.transition?.opening
-        ? openingPlan(w.kind, props, st, spec.styles, ctx.centre)
+        ? openingPlan(w.kind, props, st, spec.styles)
         : undefined
     const opening = plan?.plays ? st.base!.transition : undefined
     const isLayer = !!plan?.plays && plan.layer
@@ -1416,7 +1416,7 @@ export function prepareStyles(
             : [
                 ...STYLE_GROUPS.PAINT,
                 'nowrap',
-                ...(ctx.centre ? FIELD_INPUT : []),
+                ...FIELD_INPUT,
                 'input',
                 'outline',
                 'colorScheme',
@@ -1471,13 +1471,7 @@ export function prepareStyles(
           )
         )
           control[v].push('border:0')
-        if (
-          !ticked &&
-          !range &&
-          ctx.centre &&
-          v === 'base' &&
-          st.base?.height !== undefined
-        )
+        if (!ticked && !range && v === 'base' && st.base?.height !== undefined)
           control[v].push('min-height:0')
         const d = pick(st[v], ctlKeys)
         const s = declCss(d, declStyle, v !== 'base')

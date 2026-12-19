@@ -481,10 +481,11 @@ test('field paint targets the control while layout and type stay on the label in
       rules.every(r => !/background-color|border:|border-radius/.test(r)),
       'no duplicate paint on label',
     )
-    assert.ok(css.includes(`.${k}{min-width:0;padding:12px;font-size:20px}`))
+    assert.ok(css.includes(`.${k}{min-width:0;font-size:20px}`))
+    // the size keys (the padding here) are the control's too, with or without centreMaxWidth
     assert.ok(
       css.includes(
-        `.${c}{background-color:var(--s-brand);border:2px solid var(--s-ink);border-radius:8px}`,
+        `.${c}{padding:12px;background-color:var(--s-brand);border:2px solid var(--s-ink);border-radius:8px}`,
       ),
     )
     assert.ok(
@@ -500,12 +501,18 @@ test('field paint targets the control while layout and type stay on the label in
         `:where(.s-site.s-scheme-auto) .${c}{background-color:var(--s-bg)}`,
       ),
     )
-    assert.ok(css.includes(`:where(.s-site--live) .${c}{border-radius:4px}`))
     assert.ok(
-      css.includes(`:where(.s-site--live) .${k}{padding:6px;font-size:16px}`),
+      css.includes(
+        `:where(.s-site--live) .${c}{padding:6px;border-radius:4px}`,
+      ),
     )
+    assert.ok(css.includes(`:where(.s-site--live) .${k}{font-size:16px}`))
     if (mode === 'edit')
-      assert.ok(css.includes(`:where(.s-site--phone) .${c}{border-radius:4px}`))
+      assert.ok(
+        css.includes(
+          `:where(.s-site--phone) .${c}{padding:6px;border-radius:4px}`,
+        ),
+      )
     assert.match(
       css,
       /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:var\(--s-radius,6px\);background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit;font-size:max\(16px,1em\)/,
@@ -864,7 +871,7 @@ test("a form field's wrapper takes its focus layer when the control inside has f
     name: 'F',
     slot: {},
     props: { name: 'email' },
-    style: { focus: { padding: 4 } },
+    style: { focus: { opacity: 0.5 } },
   }
   const { css, classOf } = compileStyles(
     {
@@ -882,7 +889,7 @@ test("a form field's wrapper takes its focus layer when the control inside has f
     ctx(),
   )
   const k = classOf.get('f')!
-  assert.ok(css.includes(`.${k}:where(:focus-within){padding:4px}`))
+  assert.ok(css.includes(`.${k}:where(:focus-within){opacity:0.5}`))
   assert.ok(!css.includes(`.${k}:where(:focus-visible)`))
 })
 
@@ -936,7 +943,7 @@ test('open, checked and invalid selectors', () => {
   )
   const f = compileFor({
     kind: 'field',
-    style: { checked: { padding: 2 }, invalid: { padding: 3 } },
+    style: { checked: { opacity: 0.8 }, invalid: { opacity: 0.7 } },
   })
   assert.match(f, /:where\(:checked\)/)
   assert.match(f, /:where\(:has\(:user-invalid\)\)/)
@@ -3087,7 +3094,7 @@ test("a field's transition is written on its label and on its control, in every 
     slot: {},
     props: { name: 'email' },
     style: {
-      base: { bg: 'brand', padding: 12, transition: t(150) },
+      base: { bg: 'brand', opacity: 0.9, transition: t(150) },
       hover: { bg: 'ink', transition: t(90) },
       phone: { transition: t(60) },
       when: [{ state: 'tab', is: 'on', decl: { transition: t(30) } }],
@@ -3097,7 +3104,7 @@ test("a field's transition is written on its label and on its control, in every 
   const k = classOf.get('f')!,
     c = classOf.get('f:control')!
   for (const [cls, own] of [
-    [k, 'min-width:0;padding:12px;'],
+    [k, 'min-width:0;opacity:0.9;'],
     [c, 'background-color:var(--s-brand);'],
   ] as const) {
     assert.ok(css.includes(`.${cls}{${own}${MOVE(150)}}`), `${cls} base`)

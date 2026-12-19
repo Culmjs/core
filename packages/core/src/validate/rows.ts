@@ -371,7 +371,7 @@ export function checkComposedRows(
           // a block a state shows is drawn anew with each load, and a block that is new starts from its starting rule; a details has none, and a layer opens only when told to
           const spec = specOf(c, w.kind)
           const play = spec
-            ? openingPlan(w.kind, w.props, w.style, spec.styles, c.centre)
+            ? openingPlan(w.kind, w.props, w.style, spec.styles)
             : undefined
           if (play?.plays && !play.layer && w.kind !== 'details')
             say(w, ROW_OPENING, 'style.base.transition', 'row-opening')

@@ -593,7 +593,6 @@ test('a details with an opening, a summary icon that turns, a summary decl and a
       ],
     },
     KINDS.details.styles,
-    false,
   )
   assert.ok(plan.plays)
   assert.deepEqual(plan.plays && plan.looks.map(l => l.keys), [['bg']])
@@ -614,13 +613,7 @@ test('a details shown by a state that changes only its summary still slides and 
       },
     ],
   }
-  const plan = openingPlan(
-    'details',
-    {},
-    style as never,
-    KINDS.details.styles,
-    false,
-  )
+  const plan = openingPlan('details', {}, style as never, KINDS.details.styles)
   assert.deepEqual(plan, { plays: true, layer: false, looks: [] })
   const css = rules({
     ...dt(style),

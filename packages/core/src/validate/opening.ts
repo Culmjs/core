@@ -164,7 +164,7 @@ export function checkOpenings(
 ): void {
   judge(c, trees, composed, components, sets, (w, spec, say) => {
     if (!isObj(w.style)) return
-    const p = openingPlan(w.kind, w.props, w.style, spec.styles, c.centre)
+    const p = openingPlan(w.kind, w.props, w.style, spec.styles)
     if (!p.plays && p.why) say(WHY[p.why], 'style.base.transition')
   })
 }

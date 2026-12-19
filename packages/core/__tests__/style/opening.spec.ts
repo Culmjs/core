@@ -356,7 +356,7 @@ test('the disabled layer is no opening look: a field restates what its state sho
     ...more,
   })
   const plan = (st: object) =>
-    openingPlan('field', {}, st as never, KINDS.field.styles, false)
+    openingPlan('field', {}, st as never, KINDS.field.styles)
   assert.deepEqual(
     plan(style({ disabled: { opacity: 0.5, bg: 'ink' } })),
     plan(style()),
@@ -1564,7 +1564,7 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
     }
     // a style the save check refuses never reaches the plan
     if (checkStyle(kind as 'box', style).problems.length) return false
-    const p = openingPlan(kind, props, style as never, spec.styles, false)
+    const p = openingPlan(kind, props, style as never, spec.styles)
     const css = written(
       n('d', kind, { props, style, state: STATE, children: [] }),
     )
@@ -1624,7 +1624,7 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
     }
     const props = { layer: 'dialog' }
     if (checkStyle('box', style).problems.length) continue
-    const p = openingPlan('box', props, style as never, KINDS.box.styles, false)
+    const p = openingPlan('box', props, style as never, KINDS.box.styles)
     const css = written(n('d', 'box', { props, style, children: [] }))
     assert.equal(p.plays, true, key)
     assert.ok(
@@ -1641,13 +1641,7 @@ test('for every kind and every style key: when the plan accepts a state-shown bl
       base: { hidden: true, [key]: false, transition: OPEN },
       when: showWhen({ [key]: true }),
     }
-    const p = openingPlan(
-      'column',
-      {},
-      style as never,
-      KINDS.column.styles,
-      false,
-    )
+    const p = openingPlan('column', {}, style as never, KINDS.column.styles)
     assert.deepEqual(p, { plays: false, why: 'nothing' }, key)
   }
   // one that has an off value is counted
@@ -1664,7 +1658,6 @@ test("the plan of a tick field counts the paint keys as the label's only when th
         when: showWhen({ [key]: 'ink' }),
       } as never,
       KINDS.field.styles,
-      false,
     )
   const NOTHING = { plays: false, why: 'nothing' }
   const radio = { input: 'radio', options: [{ value: 'a', label: 'A' }] }
@@ -1685,7 +1678,7 @@ test("the plan of a tick field counts the paint keys as the label's only when th
   }
 })
 
-test('a field whose open look changes only padding is refused under centreMaxWidth by every entry point, as compile writes nothing for it', () => {
+test('a field whose open look changes only padding is refused, with or without centreMaxWidth, by every entry point, as compile writes nothing for it', () => {
   const field = n('f', 'field', {
     required: false,
     props: { key: 'k', label: 'K' },
@@ -1718,9 +1711,13 @@ test('a field whose open look changes only padding is refused under centreMaxWid
     centreMaxWidth: true,
   })
   assert.deepEqual(said(validateSite(site, reg)), refusal)
-  // and without centreMaxWidth the padding is the label's, and it plays
+  // and without centreMaxWidth the padding is the control's too (Task 1.25), so there is the same refusal
   doc.centreMaxWidth = false
-  assert.deepEqual(validateSite(doc, surfaceRegistry(), PROFILE), [])
+  assert.deepEqual(said(validateSite(doc, surfaceRegistry(), PROFILE)), refusal)
+  assert.deepEqual(
+    said(validateSite({ ...site, centreMaxWidth: false }, reg)),
+    refusal,
+  )
 })
 
 test('a layer that writes a transition-property only for a follow lag holds display too', () => {
