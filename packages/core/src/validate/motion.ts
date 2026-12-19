@@ -11,6 +11,8 @@ import type {
 import {
   checkKeys,
   checkSteps,
+  hoverOnScript,
+  motionTier,
   split,
   type Say,
 } from '../document/motionSteps.ts'
@@ -440,4 +442,33 @@ export function checkComposedMotions(
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
+}
+
+/** A block under the linked block `w` whose hover motion runs on the motion script (tier 2) cannot play from the link's keyboard focus (compile/motion.ts): said at the link. Asked of the composed tree, whose effects carry their checked steps. */
+export function linkedHover(c: Ctx, w: Node, say: Say): void {
+  const first = (n: Node): Node | undefined => {
+    for (const k of n.children ?? []) {
+      const m = k.motion
+      if (
+        m &&
+        !('gpu' in m) &&
+        m.trigger === 'hover' &&
+        'steps' in m &&
+        Array.isArray(m.steps) &&
+        m.steps.length &&
+        motionTier(
+          m,
+          'effect' in m && typeof m.effect === 'string'
+            ? c.reg.effect(m.effect)?.tier
+            : undefined,
+          m.steps,
+        ) === 2
+      )
+        return k
+      const deeper = first(k)
+      if (deeper) return deeper
+    }
+  }
+  const hit = first(w)
+  if (hit) say(hoverOnScript(hit.id), 'props.link')
 }

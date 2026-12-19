@@ -10,7 +10,7 @@ import type {
 import { find, orderedChildren, walk } from '../document/tree.ts'
 import { cssEase } from '../scripts/motionEase.ts'
 import { LINKABLE } from '../document/kinds.ts'
-import { stepsTier } from '../document/motionSteps.ts'
+import { hoverOnScript, motionTier } from '../document/motionSteps.ts'
 import { scrollScene } from './scrollScene.ts'
 import { StateConditions, StateAnalysisLimit } from './stateConditions.ts'
 import { resolveEffect } from '../registry/effect.ts'
@@ -55,17 +55,7 @@ export function lowerMotion(
           target: presetTarget(owner, step.target, ns),
         }))
       : rawSteps
-  const tier =
-    def?.tier === 2 ||
-    ('host' in m && m.host === true) ||
-    m.pinPx !== undefined ||
-    m.scrollFallback ||
-    m.repeat ||
-    m.trigger === 'enter-view' ||
-    m.trigger === 'pointer-x'
-      ? 2
-      : stepsTier(steps)
-  return { tier, steps }
+  return { tier: motionTier(m, def?.tier, steps), steps }
 }
 
 /** Animate individual transform properties, so the author's (possibly responsive)
@@ -626,7 +616,7 @@ export function motionCss(
           code: 'INVALID_NODE',
           nodeId: lk.node.id,
           path: 'props.link',
-          message: `Its link cannot hold a hovered motion that runs on the motion script ("${w.id}"): the link takes the keyboard and that script cannot play from it. Remove the link from the block, or give "${w.id}" a motion that needs no script (no host, tier 2 effect, pin or scroll fallback).`,
+          message: hoverOnScript(w.id),
         })
         return
       }

@@ -24,15 +24,18 @@ const WIDTH = { button: 'width', 'min-button': 'min-width' } as const
 
 type Anchor = NonNullable<Decl['anchor']>
 /** The anchor of each layer that may hold one. */
-export type Anchors = { base?: Anchor; tablet?: Anchor; phone?: Anchor }
+export type Anchors = Partial<
+  Record<'base' | 'tablet' | 'md' | 'sm' | 'phone', Anchor>
+>
 /** The widths a layer's own style sets (`width`, `min-width`) in each width layer: a width reset never overrides one of these. */
 export type OwnWidths = Partial<
   Record<'tablet' | 'md' | 'sm' | 'phone', readonly string[]>
 >
-const REACH = {
-  tablet: ['tablet'],
-  phone: ['tablet', 'md', 'sm', 'phone'],
-} as const
+/** The width layers narrowest last: a width layer's anchor follows the wider anchors and leaves alone the own widths of its layer and the wider ones. */
+const WIDTHS = ['tablet', 'md', 'sm', 'phone'] as const
+type Width = (typeof WIDTHS)[number]
+/** The layers an anchor sits in, in the order they are written. */
+export const ANCHORED = ['base', ...WIDTHS] as const
 
 /** The custom name of a layer's anchor: its page-unique id, with the dots of an unrolled id and the tilde of a repeat made safe for a name (neither is in an id, so two ids never meet). */
 const nameOf = (id: string) =>
@@ -68,7 +71,7 @@ const support = (a: Anchor | undefined) =>
 
 /**
  * What a popover layer with an `anchor` writes besides its own rule (docs/overview.md): the name of its opener, and its placement against it, under `@supports`.
- * `base` follows the layer's base rule; `tablet` and `phone` follow that width layer's own rule inside its media query (the caller wraps it), so a narrower layer's anchor
+ * `base` follows the layer's base rule; `tablet`, `md`, `sm` and `phone` follow that width layer's own rule inside its media query (the caller wraps it), so a narrower layer's anchor
  * beats a wider layer's own `width` and a wider layer's anchor loses to a narrower layer's own.
  * The opener is every button that opens the layer by `toggle-popover` or `show-popover` (validation leaves one), found by its `commandfor`, which the compiler writes beside the layer's DOM id.
  */
@@ -79,25 +82,28 @@ export function anchorRules(
   own: OwnWidths = {},
 ) {
   const name = `[commandfor="${domId}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:${nameOf(id)}}`
-  const at = (layer: 'tablet' | 'phone') => (cls: string) => {
+  const at = (layer: Width) => (cls: string) => {
     const x = a[layer]
+    const reach = WIDTHS.slice(0, WIDTHS.indexOf(layer) + 1)
     return x
       ? `${support(x)}{${rule(
           cls,
           id,
           x,
-          [a.base, ...(layer === 'phone' ? [a.tablet] : [])].filter(
+          [a.base, ...reach.slice(0, -1).map(l => a[l])].filter(
             y => y !== undefined,
           ),
-          REACH[layer].flatMap(l => own[l] ?? []),
+          reach.flatMap(l => own[l] ?? []),
         )}}`
       : ''
   }
   return {
-    key: JSON.stringify([id, a.base, a.tablet, a.phone, own]),
+    key: JSON.stringify([id, a.base, a.tablet, a.md, a.sm, a.phone, own]),
     base: (cls: string) =>
       `${support(a.base)}{${name}${a.base ? rule(cls, id, a.base, [], []) : ''}}`,
     tablet: at('tablet'),
+    md: at('md'),
+    sm: at('sm'),
     phone: at('phone'),
   }
 }

@@ -207,8 +207,10 @@ export type Extra = {
   dark?: boolean
   base?: (cls: string) => string
   when?: (cls: string) => string
-  /** Written in the tablet and phone media blocks, right after the class's own rule of that layer. */
+  /** Written in the width layers' media blocks, right after the class's own rule of that layer. */
   tablet?: (cls: string) => string
+  md?: (cls: string) => string
+  sm?: (cls: string) => string
   phone?: (cls: string) => string
   show?: (cls: string, motionInline?: boolean) => string
 }

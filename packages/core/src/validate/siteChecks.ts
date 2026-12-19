@@ -7,7 +7,7 @@ import {
   checkRawDialog,
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
-import { checkComposedMotions, checkMotion } from './motion.ts'
+import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
 import { postNameProblems, toolProblems } from './tools.ts'
 
@@ -27,4 +27,5 @@ export const SITE: SiteChecks = {
   checkDialogName,
   checkRawDialog,
   checkComposedDialogs,
+  linkedHover,
 }

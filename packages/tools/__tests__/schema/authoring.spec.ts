@@ -1661,7 +1661,7 @@ test('the schema names closedby with its three words on a layer kind, and backdr
   )
 })
 
-test('an anchor on a popover layer passes the authoring schema in the base, tablet and phone layers, and a bad side, gap or key fails; a text takes none', () => {
+test('an anchor on a popover layer passes the authoring schema in the base, tablet, md, sm and phone layers, and a bad side, gap or key fails; a text takes none', () => {
   const ok = check(createRegistry())
   const page = (style: object, kind = 'box') => ({
     id: 'p',
@@ -1679,6 +1679,8 @@ test('an anchor on a popover layer passes the authoring schema in the base, tabl
         {
           base: { anchor: a },
           tablet: { anchor: { side: 'start' } },
+          md: { anchor: { side: 'top', width: 'button' } },
+          sm: { anchor: { side: 'end', align: 'end' } },
           phone: { anchor: { side: 'bottom', gap: 0 } },
         },
         kind,

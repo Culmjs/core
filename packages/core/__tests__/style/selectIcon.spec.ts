@@ -457,3 +457,54 @@ test('a surface refuses a select with an icon under surface.control, as it refus
   )
   assert.deepEqual(found(doc), [['POLICY_VIOLATION', 'surface.control', 'f']])
 })
+
+// wave 4 seam 3: 1.29's option groups with 1.6's icon and 1.7's field paint
+test("a grouped select keeps its icon holder and its paint: the optgroups sit inside the select in the holder, the icon after it, and the control's fill, border and corners are the same as an ungrouped select's", () => {
+  const GROUPED = [
+    { value: 'a', label: 'Alpha', group: 'Greek' },
+    { value: 'b', label: 'Beta', group: 'Greek' },
+    { value: 'z', label: 'Zed' },
+  ]
+  const paint = {
+    ...NONE,
+    mark: { color: '#71717a80', size: 16 },
+    bg: 'bg',
+    border: { width: 1, color: 'line' },
+    radius: 8,
+    padding: [4, 32, 4, 12],
+  }
+  const grouped = field(
+    { ...SELECT, options: GROUPED, icon: 'chevron-down', value: 'b' },
+    { base: paint, hover: { bg: 'brand' } },
+  )
+  assert.deepEqual(said(grouped.props!, grouped.style), [])
+  const g = compiled(grouped)
+  const plain = compiled(
+    field(
+      { ...SELECT, icon: 'chevron-down' },
+      { base: paint, hover: { bg: 'brand' } },
+    ),
+  )
+  const gc = classesOf(g.html)
+  const pc = classesOf(plain.html)
+  assert.match(
+    g.html,
+    new RegExp(
+      `<span class="${gc.holder}"><select[^>]* class="${gc.ctl}"><option value=""></option><optgroup label="Greek"><option value="a">Alpha</option><option value="b" selected="">Beta</option></optgroup><option value="z">Zed</option></select><svg`,
+    ),
+  )
+  // the same rules on the control and the holder as the ungrouped select: the groups add no css
+  assert.deepEqual(
+    rulesFor(g.css, `.${gc.ctl}`),
+    rulesFor(plain.css, `.${pc.ctl}`),
+  )
+  assert.deepEqual(
+    rulesFor(g.css, `.${gc.ctl}:where(:hover)`),
+    rulesFor(plain.css, `.${pc.ctl}:where(:hover)`),
+  )
+  assert.deepEqual(
+    rulesFor(g.css, `.${gc.holder}`),
+    rulesFor(plain.css, `.${pc.holder}`),
+  )
+  assert.ok(!g.css.includes('optgroup'), g.css)
+})

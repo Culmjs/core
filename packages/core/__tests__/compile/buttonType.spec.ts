@@ -51,8 +51,8 @@ test('a button takes type: "button", and any other value is refused at props.typ
   assert.deepEqual(said(button('b', { type: 'button' })), [])
   for (const type of ['submit', 'reset', 'Button', true, 1, null, {}])
     assert.deepEqual(
-      said(button('b', { type })).map(([path]) => path),
-      ['props.type'],
+      said(button('b', { type })),
+      [['props.type', 'Its type is not one of the choices.']],
       String(type),
     )
 })
@@ -126,9 +126,9 @@ test('a surface action form whose only button has type: "button" is refused as o
     }),
   )
   assert.deepEqual(found(lone), [['POLICY_VIOLATION', 'surface.submit', 'fm']])
-  assert.match(
+  assert.equal(
     validateSite(lone, surfaceRegistry(), PROFILE)[0]!.message,
-    /^A form with an action needs a button with no action, trigger, link or props\.type, /,
+    'A form with an action needs a button with no action, trigger, link or props.type, outside repeated rows and show conditions.',
   )
   const bad = surfaceDoc(
     n('b', 'button', { props: { label: 'b', type: 'submit' } }),

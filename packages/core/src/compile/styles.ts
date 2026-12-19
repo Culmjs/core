@@ -53,7 +53,7 @@ import { SITE_HEX, lookCss } from '../style/look.ts'
 
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { shapeRefs } from './elementsShape.ts'
-import { anchorRules } from './anchor.ts'
+import { ANCHORED, anchorRules } from './anchor.ts'
 import { OPEN, backdropRules, held, holdRules, starting } from './opening.ts'
 import {
   DENSITY,
@@ -1234,15 +1234,11 @@ export function prepareStyles(
       (props.layer === 'popover-auto' || props.layer === 'popover-manual') &&
       SAFE_ID.test(w.id)
     const anchored =
-      popover && (st.base?.anchor || st.tablet?.anchor || st.phone?.anchor)
+      popover && ANCHORED.some(l => st[l]?.anchor)
         ? anchorRules(
             domId(w.id),
             w.id,
-            {
-              base: st.base?.anchor,
-              tablet: st.tablet?.anchor,
-              phone: st.phone?.anchor,
-            },
+            Object.fromEntries(ANCHORED.map(l => [l, st[l]?.anchor])),
             {
               tablet: ownWidths(st.tablet),
               md: ownWidths(st.md),
@@ -1320,6 +1316,8 @@ export function prepareStyles(
                     (atFn(ats)?.(cls) ?? '')
                 : undefined,
             tablet: anchored?.tablet,
+            md: anchored?.md,
+            sm: anchored?.sm,
             phone: anchored?.phone,
             show:
               whenFn(whens, true) || atVis.length
@@ -1787,7 +1785,7 @@ export function prepareStyles(
               : '') +
             (summary && e.sum?.[v] ? `${summary(e.cls)}{${e.sum[v]}}` : '') +
             (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '') +
-            (v === 'tablet' || v === 'phone'
+            (v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'
               ? (e.extra?.[v]?.(e.cls) ?? '')
               : ''),
         )

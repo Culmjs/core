@@ -1460,3 +1460,64 @@ test('an optional part written back by hand in JSX after a rewrite took it out i
     ['b1.label'],
   )
 })
+
+// wave 4 seam 3: the agent's write paths carry 1.29's option group
+test('an agent writes a select whose options carry a group, by compact ops and by JSX, and a split group is refused with its sentence', async () => {
+  const { ops, jsx, rev, block } = await badgeServers()
+  const options = [
+    { value: 'a', label: 'Apple', group: 'Fruit' },
+    { value: 'b', label: 'Banana', group: 'Fruit' },
+    { value: 'w', label: 'Water' },
+  ]
+  const form = (opts: unknown) => ({
+    kind: 'form',
+    id: 'fm',
+    children: [
+      {
+        kind: 'field',
+        id: 'food',
+        props: {
+          name: 'subject',
+          label: 'Food',
+          input: 'select',
+          options: opts,
+        },
+      },
+    ],
+  })
+  const put = await ops('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', node: form(options) }],
+  })
+  assert.equal(put.error, false, JSON.stringify(put.json))
+  const stored = () => (block() as Promise<Node>).then(b => b.children![0]!)
+  assert.deepEqual((await stored()).props!.options, options)
+  // read back as JSX and written again, the groups stay
+  const read = await jsx('read', { what: 'page', page: 'home', format: 'jsx' })
+  const page = String(read.json.jsx)
+  assert.match(page, /group: "Fruit"|"group":"Fruit"|group: 'Fruit'/)
+  const again = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(again.error, false, JSON.stringify(again.json))
+  assert.deepEqual((await stored()).props!.options, options)
+  // a group named in two places is refused with core's sentence
+  const split = await ops('write', {
+    baseRevision: await rev(),
+    ops: [
+      {
+        op: 'set',
+        id: 'food',
+        props: {
+          options: [options[0], options[2], { ...options[1] }],
+        },
+      },
+    ],
+  })
+  assert.equal(split.error, true, JSON.stringify(split.json))
+  assert.match(
+    JSON.stringify(split.json),
+    /Its options has the group \\"Fruit\\" in two places: write the options of one group next to each other\./,
+  )
+})

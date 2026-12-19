@@ -42,7 +42,7 @@ export const ANCHOR_ONLY =
   'Its anchor places a popover against the button that opens it, so it applies to a popover layer only: remove it, or make the block a popover.'
 
 /** The layers an `anchor` sits in, widest last: the order the compiler writes them. */
-export const ANCHOR_AT = ['base', 'tablet', 'phone'] as const
+export const ANCHOR_AT = ['base', 'tablet', 'md', 'sm', 'phone'] as const
 /** The layers of a node's style that hold an `anchor`. */
 export const anchorsOf = (w: unknown) =>
   isObj(w) && isObj(w.style)

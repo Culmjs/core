@@ -501,7 +501,13 @@ export const ANCHOR_SIDES = ['bottom', 'top', 'start', 'end'] as const
 export const ANCHOR_ALIGNS = ['start', 'center', 'end'] as const
 export const ANCHOR_WIDTHS = ['button', 'min-button'] as const
 /** The layers an `anchor` sits in. */
-export const ANCHOR_LAYERS = ['style.base', 'style.tablet', 'style.phone']
+export const ANCHOR_LAYERS = [
+  'style.base',
+  'style.tablet',
+  'style.md',
+  'style.sm',
+  'style.phone',
+]
 
 export const PROPS = {
   width: sz('width'),
@@ -1991,7 +1997,7 @@ export function checkStyle(
         problems.push(`${label}.${k} applies on the base layer only`)
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
         problems.push(
-          `${label}.anchor applies in the base, tablet and phone layers only: move it to one of them`,
+          `${label}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`,
         )
       else if (!allowed.has(k))
         problems.push(

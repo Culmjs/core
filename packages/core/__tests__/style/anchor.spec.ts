@@ -123,21 +123,13 @@ test('anchor takes a side, and an align, a gap and a width, and nothing else', (
   )
 })
 
-test('anchor is a decl of base, tablet and phone on the four kinds a layer can be; every other layer, a when, an atWidth and a has refuse it with one sentence', () => {
+test('anchor is a decl of base and the four width layers on the four kinds a layer can be; every other layer, a when, an atWidth and a has refuse it with one sentence', () => {
   const a = { side: 'bottom' }
-  for (const l of ['base', 'tablet', 'phone'])
+  for (const l of ['base', 'tablet', 'md', 'sm', 'phone'])
     assert.deepEqual(checkStyle('box', { [l]: { anchor: a } }).problems, [], l)
   const SAY = (at: string) =>
-    `${at}.anchor applies in the base, tablet and phone layers only: move it to one of them`
-  for (const l of [
-    'hover',
-    'open',
-    'dark',
-    'darkHover',
-    'focusWithin',
-    'md',
-    'sm',
-  ])
+    `${at}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`
+  for (const l of ['hover', 'open', 'dark', 'darkHover', 'focusWithin'])
     assert.deepEqual(
       checkStyle('box', { [l]: { anchor: a } }).problems,
       [SAY(`style.${l}`)],
@@ -1005,4 +997,185 @@ test('the opener writes the commandfor and command the anchor rule selects it by
     r.html,
   )
   assert.ok(r.html.includes('anchor-name:--s-a-p1'), 'the sheet is in the page')
+})
+
+// --- wave 4 seam 2: md and sm take an anchor as tablet and phone do; atWidth and has still refuse it; a bgClip on an anchored layer is written
+
+test('md and sm take an anchor as tablet and phone do: accepted, written in their own media block after their own rule, widest first, with the width reset and the clash of their own layer', () => {
+  const a = { side: 'bottom' }
+  for (const l of ['md', 'sm'])
+    assert.deepEqual(checkStyle('box', { [l]: { anchor: a } }).problems, [], l)
+  const r = rules(
+    opener(),
+    layer({
+      base: { anchor: { side: 'end', width: 'button' } },
+      tablet: { anchor: { side: 'start', gap: 2, width: 'button' } },
+      md: { anchor: { side: 'top', align: 'end', gap: 4 } },
+      sm: { anchor: { side: 'bottom', align: 'start', width: 'min-button' } },
+      phone: { anchor: { side: 'bottom' } },
+    }),
+  )
+  const sup = `@supports ${SUPPORT}`
+  const size = `${sup} and (width:anchor-size(width))`
+  const tablet = `@media (max-width: 1024px){${size}{${rule(';margin-inline-end:2px', 'inline-start', ';width:anchor-size(width)')}}}`
+  // md leaves the width out: it takes back the button width a wider layer set
+  const md = `@media (max-width: 767px){${sup}{${rule(';margin-block-end:4px', 'block-start span-inline-start', ';width:auto')}}}`
+  const sm = `@media (max-width: 639px){${size}{${rule('', 'block-end span-inline-end', ';width:auto;min-width:anchor-size(width)')}}}`
+  const phone = `@media (max-width: 600px){${sup}{${rule('', 'block-end', ';width:auto;min-width:auto')}}}`
+  for (const x of [tablet, md, sm, phone])
+    assert.ok(r.includes(x), `${x}\n${r}`)
+  assert.ok(r.indexOf(tablet) < r.indexOf(md), r)
+  assert.ok(r.indexOf(md) < r.indexOf(sm), r)
+  assert.ok(r.indexOf(sm) < r.indexOf(phone), r)
+  // an md or sm anchor alone names its opener, and its own rule comes before it in the same media block
+  const px = { n: 300, unit: 'px' }
+  const alone = rules(opener(), layer({ sm: { anchor: a, padding: 4 } }))
+  assert.ok(alone.includes(NAME()), alone)
+  assert.ok(
+    alone.includes(
+      `@media (max-width: 639px){:where(.s-site--live) .c2{padding:4px}${sup}{${rule('', 'block-end')}}}`,
+    ),
+    alone,
+  )
+  // an own md or sm width is not taken back by a narrower anchor that leaves the width out
+  for (const own of ['md', 'sm'] as const) {
+    const kept = rules(
+      opener(),
+      layer({
+        base: { anchor: { side: 'bottom', width: 'button' } },
+        [own]: { width: px },
+        phone: { anchor: a },
+      }),
+    )
+    assert.ok(!kept.includes('width:auto'), `${own}: ${kept}`)
+  }
+  // validation: an md anchor with one opener is accepted; its width beside the md layer's own width is refused there
+  const v = (style: object) =>
+    validateSite(
+      put(
+        { ...opener(), slot: fs() } as never,
+        { ...layer(style), slot: fs() } as never,
+      ),
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(v({ md: { anchor: a } }), [])
+  assert.deepEqual(v({ sm: { anchor: { side: 'top', width: 'button' } } }), [])
+  assert.deepEqual(
+    v({ md: { anchor: { side: 'bottom', width: 'button' }, width: px } }),
+    [
+      [
+        'p1',
+        'style.md.anchor',
+        'Its anchor width makes the layer as wide as its button, and its width sets that too: remove one of them.',
+      ],
+    ],
+  )
+  // the problems of the layer are at the first layer that sets it, md here
+  assert.deepEqual(
+    v({ md: { anchor: a }, sm: { anchor: a, margin: 4 } }).map(x => x[1]),
+    ['style.md.anchor'],
+  )
+})
+
+test('an atWidth and a has entry still refuse an anchor, in the sentence that names the five layers; a has width beside a base anchor width is refused as a base width is', () => {
+  const a = { side: 'bottom' }
+  const SAY = (at: string) =>
+    `${at}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`
+  assert.deepEqual(
+    checkStyle('box', { atWidth: [{ min: 300, decl: { anchor: a } }] })
+      .problems,
+    [SAY('style.atWidth[0].decl')],
+  )
+  assert.deepEqual(
+    checkStyle('box', { has: [{ child: 'text', decl: { anchor: a } }] })
+      .problems,
+    [SAY('style.has[0].decl')],
+  )
+  assert.deepEqual(checkStyle('box', { hover: { anchor: a } }).problems, [
+    SAY('style.hover'),
+  ])
+  // a has entry merges into the base rule, where the anchor's width would override it unseen
+  const px = { n: 300, unit: 'px' }
+  const v = (style: object) =>
+    validateSite(
+      put(
+        { ...opener(), slot: fs() } as never,
+        { ...layer(style), slot: fs() } as never,
+      ),
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(
+    v({
+      base: { anchor: { side: 'bottom', width: 'button' } },
+      has: [{ child: 'text', decl: { width: px } }],
+    }),
+    [
+      [
+        'p1',
+        'style.base.anchor',
+        'Its anchor width makes the layer as wide as its button, and its width sets that too: remove one of them.',
+      ],
+    ],
+  )
+  assert.deepEqual(
+    v({
+      base: { anchor: { side: 'bottom', width: 'min-button' } },
+      has: [{ child: 'text', decl: { minWidth: px } }],
+    }).map(x => x[1]),
+    ['style.base.anchor'],
+  )
+  // a has width beside an anchor that sets no width is accepted
+  assert.deepEqual(
+    v({
+      base: { anchor: a },
+      has: [{ child: 'text', decl: { width: px } }],
+    }),
+    [],
+  )
+})
+
+test('a bgClip on an anchored layer is written in its own rule beside the anchor rule, and is accepted', () => {
+  const r = rules(
+    opener(),
+    layer({
+      base: {
+        anchor: { side: 'bottom', gap: 4 },
+        bg: 'brand',
+        bgClip: 'padding',
+      },
+      md: { anchor: { side: 'top' }, bgClip: 'padding' },
+    }),
+  )
+  assert.ok(/\.c2\{[^}]*background-clip:padding-box[^}]*\}/.test(r), r)
+  assert.ok(
+    r.includes(
+      `@supports ${SUPPORT}{${NAME()}${rule(';margin-block-start:4px', 'block-end')}}`,
+    ),
+    r,
+  )
+  assert.ok(
+    r.includes(
+      `@media (max-width: 767px){:where(.s-site--live) .c2{background-clip:padding-box}@supports ${SUPPORT}{${rule('', 'block-start')}}}`,
+    ),
+    r,
+  )
+  assert.deepEqual(
+    validateSite(
+      put(
+        { ...opener(), slot: fs() } as never,
+        {
+          ...layer({
+            base: {
+              anchor: { side: 'bottom' },
+              bg: 'brand',
+              bgClip: 'padding',
+            },
+          }),
+          slot: fs(),
+        } as never,
+      ),
+      reg,
+    ),
+    [],
+  )
 })

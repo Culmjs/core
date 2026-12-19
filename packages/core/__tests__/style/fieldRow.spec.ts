@@ -408,3 +408,88 @@ test('a surface takes direction on a text field exactly as a site does, and refu
   assert.match(r.css, /flex-direction:row;align-items:center/)
   assert.match(r.css, /flex:1 1 0%/)
 })
+
+// wave 4 seam 1: a row field (1.24) on a site without centreMaxWidth (1.25) with 1.22/1.23's size, placeholder, rows, fieldSizing and resize
+test('a row field without centreMaxWidth puts its size keys on the control beside its flex, the 16 px phone floor stays last, and a row textarea grows with fieldSizing between its own minHeight and maxHeight', () => {
+  const px = (v: number) => ({ n: v, unit: 'px' })
+  const text = field(
+    { placeholder: 'you@x.org', input: 'email', name: 'email' },
+    {
+      base: {
+        direction: 'row',
+        gap: 8,
+        height: px(36),
+        padding: [4, 12, 4, 12],
+        input: { size: 14 },
+        placeholder: 'muted',
+      },
+      phone: { direction: 'column', padding: 2 },
+    },
+  )
+  assert.deepEqual(validateSite(docOf(text), reg), [])
+  const a = compiled(text)
+  const got = classesOf(a.html)
+  // the control carries a second class, its placeholder's
+  const t = { label: got.label, ctl: got.ctl.split(' ')[0]! }
+  // the label holds no size key: it is the row
+  assert.deepEqual(rulesFor(a.css, `.${t.label}`).slice(-1), [
+    'min-width:0;gap:8px;flex-direction:row;align-items:center',
+  ])
+  // the control takes the size keys, its min-height:0 and the row's flex
+  const own = rulesFor(a.css, `.${t.ctl}`)
+  assert.ok(
+    own.some(
+      r =>
+        r.includes('min-height:0;height:36px') &&
+        r.includes('padding:4px 12px') &&
+        r.includes('--s-fs:14px'),
+    ),
+    JSON.stringify(own),
+  )
+  assert.ok(
+    own.some(r => r.includes('flex:1 1 0%')),
+    JSON.stringify(own),
+  )
+  // the phone block: the column comes back, the control takes the padding, and the 16 px floor is its last word there
+  const phone = a.css.slice(a.css.indexOf('@media (max-width: 600px){'))
+  const LIVE = ':where(.s-site--live)'
+  assert.ok(
+    phone.includes(
+      `${LIVE} .${t.label}{flex-direction:column;align-items:normal}`,
+    ),
+    phone,
+  )
+  assert.ok(
+    phone.includes(
+      `${LIVE} .${t.ctl}{flex:0 1 auto;padding:2px;font-size:max(16px,var(--s-fs,1em))}`,
+    ),
+    phone,
+  )
+  // a row textarea of one row grows with its words, bounded by its own minHeight and maxHeight on the control
+  const msg = field(
+    { name: 'message', rows: 1 },
+    {
+      base: {
+        direction: 'row',
+        minHeight: px(64),
+        maxHeight: px(160),
+        fieldSizing: 'content',
+        resize: 'none',
+      },
+    },
+  )
+  assert.deepEqual(validateSite(docOf(msg), reg), [])
+  const b = compiled(msg)
+  assert.match(b.html, /<textarea[^>]* rows="1"/)
+  const m = classesOf(b.html)
+  const ctl = rulesFor(b.css, `.${m.ctl}`).join(';')
+  for (const d of [
+    'min-height:64px',
+    'max-height:160px',
+    'field-sizing:content',
+    'resize:none',
+    'flex:1 1 0%',
+  ])
+    assert.ok(ctl.includes(d), `${d}: ${ctl}`)
+  assert.ok(!rulesFor(b.css, `.${m.label}`).join(';').includes('height'), b.css)
+})

@@ -851,3 +851,41 @@ test('a layer in a row of a repeated list is refused by core before an anchor is
     ['props.layer', "A layer can't sit inside a repeating list."],
   ])
 })
+
+// wave 4 seam 2: md and sm take an anchor as tablet and phone do
+test('a layer that sets side end in base, top in md and bottom in sm opens beside the button at 1280, above it at 700 and below it at 620, each with its gap on the facing side', async () => {
+  const nodes = [
+    opener('mb', 'ml', fixedAt(40, 300)),
+    layer(
+      'ml',
+      {},
+      {
+        style: {
+          base: {
+            width: px(150),
+            height: px(60),
+            padding: 0,
+            border: { width: 0, color: 'line' },
+            anchor: { side: 'end', align: 'start', gap: 12 },
+          },
+          md: { anchor: { side: 'top', align: 'start', gap: 8 } },
+          sm: { anchor: { side: 'bottom', align: 'start', gap: 6 } },
+        },
+      },
+    ),
+  ]
+  await open(nodes, async p => {
+    let m = await shown(p, 'mb', 'ml')
+    near(m.l, { x: m.b.r + 12, y: m.b.y }, 'beside at 1280')
+    await hide(p, 'ml')
+    await p.setViewport(700, 800)
+    await frames(p, 3)
+    m = await shown(p, 'mb', 'ml')
+    near(m.l, { x: m.b.x, y: m.b.y - 8 - m.l.h }, 'above at 700 (md)')
+    await hide(p, 'ml')
+    await p.setViewport(620, 800)
+    await frames(p, 3)
+    m = await shown(p, 'mb', 'ml')
+    near(m.l, { x: m.b.x, y: m.b.b + 6 }, 'below at 620 (sm)')
+  })
+})

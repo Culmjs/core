@@ -91,5 +91,7 @@ export function checkLinked(
         `Its link makes the block one link, which cannot hold ${held[1]} ("${held[0].id}"): a link or control inside a link cannot be reached or announced on its own. Remove the link from the block, or take "${held[0].id}" out of it.`,
         'props.link',
       )
+    // a site's check: a surface runs no motion script
+    c.site?.linkedHover?.(c, w, say)
   })
 }

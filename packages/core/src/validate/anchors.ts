@@ -91,6 +91,18 @@ export function checkAnchor(
       .anchor!
     const clash = a.width && WIDTH_FIGHTS[a.width as keyof typeof WIDTH_FIGHTS]
     const d = (w.style as Record<string, Record<string, unknown>>)[l]!
-    if (clash && d[clash[0]] !== undefined) say(clash[1], `style.${l}.anchor`)
+    // a `has` entry is merged into the base rule, which the base anchor's width follows
+    const has =
+      l === 'base' && isObj(w.style) && Array.isArray(w.style.has)
+        ? w.style.has
+        : []
+    if (
+      clash &&
+      (d[clash[0]] !== undefined ||
+        has.some(
+          h => isObj(h) && isObj(h.decl) && h.decl[clash[0]] !== undefined,
+        ))
+    )
+      say(clash[1], `style.${l}.anchor`)
   }
 }

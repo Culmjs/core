@@ -176,6 +176,8 @@ const PLACES: [string, object][] = [
   ['field', { name: 'email', label: 'Email', input: 'switch' }],
   // only a message is a textarea, which takes a resize
   ['field', { name: 'message', label: 'Message' }],
+  // an anchor sits on a popover layer that one button opens
+  ['popover', {}],
 ]
 const placed = (kind: string, props: object, style: unknown): Node[] => {
   // a follow sits on a block inside a tracked box
@@ -187,13 +189,24 @@ const placed = (kind: string, props: object, style: unknown): Node[] => {
         { props: { track: true }, children: placed('box', {}, style) },
       ),
     ]
+  if (kind === 'popover')
+    return [
+      {
+        id: 'b',
+        kind: 'button',
+        name: 'b',
+        slot: {},
+        props: { label: 'Open', opens: 'w', command: 'toggle-popover' },
+      } as Node,
+      ...placed('box', { layer: 'popover-auto' }, style),
+    ]
   const w = { id: 'w', kind, name: 'w', slot: {}, props, style } as Node
   return kind === 'field'
     ? [row('fm', {}, [w])].map(f => ({ ...f, kind: 'form' }) as Node)
     : [w]
 }
 
-test('a key table: every style key is written into the media block of md and sm where it writes anything, or refused there; the refused are z, clampLines, outline and anchor', () => {
+test('a key table: every style key is written into the media block of md and sm where it writes anything, or refused there; the refused are z, clampLines and outline, and an anchor is written on a popover layer', () => {
   const refused = new Set<string>()
   const untested: string[] = []
   for (const key of Object.keys(PROPS)) {
@@ -204,7 +217,7 @@ test('a key table: every style key is written into the media block of md and sm 
       let tested = false
       for (const [kind, props] of PLACES) {
         const r = checkStyle(
-          (kind === 'tracked' ? 'box' : kind) as never,
+          (kind === 'tracked' || kind === 'popover' ? 'box' : kind) as never,
           style,
         )
         if (r.problems.some(p => /applies on the base layer only/.test(p))) {
@@ -217,7 +230,7 @@ test('a key table: every style key is written into the media block of md and sm 
           assert.match(
             r.problems[0]!,
             new RegExp(
-              `is not allowed: the ${layer} layer cannot|does not belong in this layer|applies in the base, tablet and phone layers only`,
+              `is not allowed: the ${layer} layer cannot|does not belong in this layer`,
             ),
           )
           refused.add(key)
@@ -229,7 +242,11 @@ test('a key table: every style key is written into the media block of md and sm 
         const css = cssOf(nodes)
         const head = layer === 'md' ? MD : SM
         // a background image names a file the page does not hold here, so it writes nothing until the site has it
-        const wrote = key === 'bgImage' ? false : writes(key as never, example)
+        // an anchor writes its own rule after the layer's (compile/anchor.ts), not a declaration of the layer's rule
+        const wrote =
+          key === 'bgImage'
+            ? false
+            : key === 'anchor' || writes(key as never, example)
         assert.equal(
           block(css, head) !== '',
           wrote,
@@ -241,12 +258,7 @@ test('a key table: every style key is written into the media block of md and sm 
       if (!tested) untested.push(`${layer} ${key}`)
     }
   }
-  assert.deepEqual([...refused].sort(), [
-    'anchor',
-    'clampLines',
-    'outline',
-    'z',
-  ])
+  assert.deepEqual([...refused].sort(), ['clampLines', 'outline', 'z'])
   assert.deepEqual(untested, [])
 })
 

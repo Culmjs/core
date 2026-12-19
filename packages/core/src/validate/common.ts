@@ -23,7 +23,11 @@ import type {
   checkDialogName,
   checkRawDialog,
 } from './dialogs.ts'
-import type { checkComposedMotions, checkMotion } from './motion.ts'
+import type {
+  checkComposedMotions,
+  checkMotion,
+  linkedHover,
+} from './motion.ts'
 import type { checkComposedRows, own, ownerOf } from './rows.ts'
 import type { postNameProblems, toolProblems } from './tools.ts'
 
@@ -83,6 +87,7 @@ export type SiteChecks = {
   checkDialogName?: typeof checkDialogName
   checkRawDialog?: typeof checkRawDialog
   checkComposedDialogs?: typeof checkComposedDialogs
+  linkedHover?: typeof linkedHover
 }
 export type Ctx = {
   reg: Registry

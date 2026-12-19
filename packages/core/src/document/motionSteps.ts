@@ -1,4 +1,4 @@
-import type { Frame, MotionTarget, Step } from './motion.ts'
+import type { Frame, MotionTarget, Step, StepMotion } from './motion.ts'
 import { ID_RE } from './kinds.ts'
 import { fieldsOf, isInt, isNum, isObj, oneOf } from './rules.ts'
 
@@ -137,3 +137,24 @@ export function stepsTier(steps: Step[]): 1 | 2 {
     ? 2
     : 1
 }
+
+/** A motion's tier: 2 runs on the motion script (a tier 2 effect, `host`, a pin, the scroll fallback, a loop, an enter-view or pointer trigger, or steps CSS cannot play), 1 is CSS alone. */
+export function motionTier(
+  m: StepMotion,
+  effectTier: number | undefined,
+  steps: Step[],
+): 1 | 2 {
+  return effectTier === 2 ||
+    ('host' in m && m.host === true) ||
+    m.pinPx !== undefined ||
+    m.scrollFallback ||
+    m.repeat ||
+    m.trigger === 'enter-view' ||
+    m.trigger === 'pointer-x'
+    ? 2
+    : stepsTier(steps)
+}
+
+/** What a linked block is refused with when a block inside it has a hover motion of tier 2: the link takes the keyboard, and the motion script plays from its own owner's focus. */
+export const hoverOnScript = (id: string) =>
+  `Its link cannot hold a hovered motion that runs on the motion script ("${id}"): the link takes the keyboard and that script cannot play from it. Remove the link from the block, or give "${id}" a motion that needs no script: no host, no tier 2 effect, no stagger, and one target for every step.`

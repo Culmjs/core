@@ -9,7 +9,12 @@ import {
 } from '../../src/compile/index.ts'
 import { catalogue } from '../../src/ops/index.ts'
 import { checkStyle } from '../../src/style/decl.ts'
-import { validateSite } from '../../src/index.ts'
+import { createRegistry, validateSite } from '../../src/index.ts'
+import {
+  API_VERSION,
+  applySetting,
+  insertBlock,
+} from '../../src/registry/index.ts'
 import type { Node } from '../../src/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import {
@@ -19,7 +24,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { sampleRegistry, siteWith } from '../kit.ts'
+import { DEMO_PLUGIN, sampleRegistry, siteWith } from '../kit.ts'
 import { comp, fs, inst, txt, withComps } from '../validate/helpers.ts'
 import { unlinked } from './containerLinkKit.ts'
 
@@ -582,4 +587,220 @@ test('a hover motion that runs on the motion script cannot sit in a linked block
     r.problems[0]!.message,
     /Its link cannot hold a hovered motion that runs on the motion script \("z"\)/,
   )
+})
+
+// wave 4 seam 7: the tier is known in validation (the registry is threaded to it), so validateSite refuses what the build cannot play
+test('validateSite refuses a hover motion that runs on the motion script inside a linked block, at props.link: host, a tier 2 effect, a stagger, and one a component use brings', () => {
+  const sentence =
+    'Its link cannot hold a hovered motion that runs on the motion script ("z"): the link takes the keyboard and that script cannot play from it. Remove the link from the block, or give "z" a motion that needs no script: no host, no tier 2 effect, no stagger, and one target for every step.'
+  assert.deepEqual(said(hoverCard(true, { host: true })), [
+    ['lk', 'props.link', sentence],
+  ])
+  // a stagger over the children is tier 2 by its steps alone
+  const stagger = {
+    steps: [
+      {
+        target: 'children',
+        from: { opacity: 0 },
+        to: { opacity: 1 },
+        durationMs: 200,
+        staggerMs: 40,
+      },
+    ],
+  }
+  assert.deepEqual(said(hoverCard(true, stagger)), [
+    ['lk', 'props.link', sentence],
+  ])
+  // a registered effect of tier 2, and the same effect at tier 1, which CSS plays
+  const effectReg = (tier: 1 | 2) => {
+    const r = createRegistry()
+    r.use({
+      ...DEMO_PLUGIN,
+      effects: [
+        {
+          name: 'grow',
+          tier,
+          settings: {},
+          steps: () => [
+            {
+              target: 'self',
+              from: { scale: 1 },
+              to: { scale: 1.1 },
+              durationMs: 200,
+            },
+          ],
+        },
+      ],
+    })
+    return r
+  }
+  const fx = () => {
+    const card = hoverCard(true)
+    card.children![0]!.motion = { trigger: 'hover', effect: 'grow' }
+    return card
+  }
+  assert.deepEqual(said(fx(), effectReg(2)), [['lk', 'props.link', sentence]])
+  assert.deepEqual(said(fx(), effectReg(1)), [])
+  // the CSS-tier hover stays accepted, and without a link nothing is refused
+  assert.deepEqual(said(hoverCard(true)), [])
+  assert.deepEqual(said(hoverCard(false, { host: true })), [])
+  // a use whose slot child brings a host hover into the master's linked root is refused at the use
+  const card = comp('card', block('root', 'box', { props: { link: LINK } }), {
+    props: [{ key: 'body', label: 'Body', type: 'slot', part: 'root' }],
+  } as never)
+  const use = (extra: object) =>
+    validateSite(
+      withComps([{ ...inst('i1', 'card'), slot: fs(), ...extra }], card),
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message])
+  const hovered = (host: boolean) =>
+    hoverCard(false, host ? { host: true } : {}).children![0]!
+  assert.deepEqual(use({ children: [hovered(false)] }), [])
+  assert.deepEqual(use({ children: [hovered(true)] }), [
+    ['i1', 'props.link', sentence],
+  ])
+})
+
+// wave 4 seam 4: 1.30's linked block with 1.21 current, 1.13 iconSize, the focus mark, 1.14 currentColor and 1.16 optional parts
+test('a linked block is no button: current and iconSize are refused on it as on any block, and a current button inside it is refused as a held button', () => {
+  for (const kind of KINDS3) {
+    assert.deepEqual(said(linked(kind, { current: true })), [
+      [
+        'lk',
+        'props.current',
+        'It has a setting "current" that this kind does not have.',
+      ],
+    ])
+    assert.deepEqual(
+      said(linked(kind, {}, { style: { base: { iconSize: 20 } } })),
+      [
+        [
+          'lk',
+          'style.base.iconSize',
+          `Its style.base.iconSize does not apply to ${kind}.`,
+        ],
+      ],
+      kind,
+    )
+  }
+  const held = said(
+    linked('row', {}, {}, [
+      el('k', 'button', { label: '2', link: { page: '/' }, current: true }),
+    ]),
+  )
+  assert.deepEqual(
+    held.map(x => x.slice(0, 2)),
+    [['lk', 'props.link']],
+  )
+  assert.match(held[0]![2]!, /cannot hold a button \("k"\)/)
+})
+
+test("a linked block refuses an outline colour of alpha 0 as a button does, and a shape inside the link paints in the link's colour", () => {
+  // 1.11: an outline colour of alpha 0 draws no ring, so it is refused at the outline, with a ring beside it or not, as on a button
+  const clear = { outline: { color: { style: 'brand', alpha: 0 } } }
+  for (const focus of [clear, { ...clear, shadow: RING }])
+    assert.deepEqual(
+      said(linked('row', {}, { style: { focus } })).map(x => x.slice(0, 2)),
+      [['lk', 'style.focus.outline']],
+    )
+  assert.deepEqual(
+    said(el('b', 'button', { label: 'Go' }, { style: { focus: clear } })).map(
+      x => x.slice(0, 2),
+    ),
+    [['b', 'style.focus.outline']],
+  )
+  // 1.14: a chevron in currentColor follows the link's colour, which the link takes from its parent and its hover sets
+  const chevron = el('chev', 'shape', {
+    geometry: { type: 'ellipse' },
+    fill: 'currentColor',
+    stroke: { color: 'currentColor', width: 2 },
+  })
+  const card = linked('row', {}, { style: { hover: { color: 'brand' } } }, [
+    txt('lkt'),
+    chevron,
+  ])
+  assert.deepEqual(said(card), [])
+  const { css, html } = compiled(card)
+  const a = /<a class="(c\d+)" href=/.exec(html)![1]
+  assert.match(css, new RegExp(`\\.${a}\\{color:inherit;text-decoration:none`))
+  assert.match(
+    css,
+    new RegExp(`\\.${a}:where\\(:hover\\)\\{color:var\\(--s-brand\\)\\}`),
+  )
+  assert.match(css + html, /fill:currentColor/)
+  assert.match(css + html, /stroke:currentColor/)
+})
+
+test('an optional part a setting puts into a linked block is judged there: a button part is refused at the link, a plain icon part is not, and taking it out clears it', () => {
+  const r = createRegistry()
+  r.use({
+    name: 'parts',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [
+      {
+        id: 'card',
+        version: 1,
+        name: 'Card',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: block('root', 'row', { props: { link: LINK } }, [
+              txt('label'),
+              el('mark', 'icon', { name: 'star' }),
+              el('buy', 'button', { label: 'Buy' }),
+            ]),
+            optional: ['mark', 'buy'],
+          },
+        ],
+        settings: [
+          {
+            key: 'extra',
+            label: 'Extra',
+            type: 'select',
+            options: [
+              { label: 'None', value: '' },
+              { label: 'Mark', value: 'mark' },
+              { label: 'Buy', value: 'buy' },
+            ],
+            actions: [
+              {
+                do: 'choose',
+                options: {
+                  '': { parts: [] },
+                  mark: { parts: ['mark'] },
+                  buy: { parts: ['buy'] },
+                },
+                default: '',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const made = insertBlock(r, 'card', 'default', 'c1')
+  assert.ok(made.ok)
+  const v = (root: Node) =>
+    validateSite(siteWith([root]), r).map(p => [p.nodeId, p.path, p.message])
+  assert.deepEqual(v(made.root), [])
+  const set = (root: Node, value: string) => {
+    const t = applySetting(r, root, 'extra', value)
+    assert.ok(t.ok, JSON.stringify(!t.ok && t.problems))
+    return t.root
+  }
+  assert.deepEqual(v(set(made.root, 'mark')), [])
+  const buy = set(made.root, 'buy')
+  assert.deepEqual(v(buy), [
+    [
+      'c1',
+      'props.link',
+      'Its link makes the block one link, which cannot hold a button ("c1.buy"): a link or control inside a link cannot be reached or announced on its own. Remove the link from the block, or take "c1.buy" out of it.',
+    ],
+  ])
+  assert.deepEqual(v(set(buy, '')), [])
 })
