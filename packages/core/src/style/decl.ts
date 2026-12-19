@@ -265,6 +265,25 @@ const sz = (name: string) => ({
   check: size,
   css: (v: SizeV) => `${name}:${sizeCss(v)}`,
 })
+/** A maximum: a size, `none` (no maximum), or `{ fillLess: n }` (the parent's width less `n` px). */
+type MaxV = SizeV | 'none' | { fillLess: number }
+const maxSize = (v: unknown): MaxV | undefined => {
+  if (v === 'none') return v
+  if (isObj(v) && 'fillLess' in v) {
+    const n = int(v.fillLess, 0, 2000)
+    return only(v, ['fillLess']) && n !== undefined
+      ? { fillLess: n }
+      : undefined
+  }
+  return size(v)
+}
+const maxSz = (name: string) => ({
+  forms: `${sz(name).forms.replace('"fit", "fill" or', '"fit", "fill", "none", {"fillLess":whole px 0 to 2000} or')}`,
+  example: { n: 320, unit: 'px' },
+  check: maxSize,
+  css: (v: MaxV) =>
+    `${name}:${v === 'none' ? 'none' : typeof v === 'object' && 'fillLess' in v ? `calc(100% - ${v.fillLess}px)` : sizeCss(v)}`,
+})
 const flag = (css: string) => ({
   forms: 'true or false',
   example: true,
@@ -345,6 +364,8 @@ export const EASES: Record<Ease, string> = {
   linear: 'linear',
   // the curve of the `animate` pulse, for a transition that should match it
   sine: 'cubic-bezier(0.4,0,0.6,1)',
+  // the CSS `ease` keyword, for a transition that should match a browser default
+  ease: 'cubic-bezier(0.25,0.1,0.25,1)',
 }
 export const TRANSITIONS = {
   colour: 'color,background-color,border-color',
@@ -512,10 +533,10 @@ export const ANCHOR_LAYERS = [
 export const PROPS = {
   width: sz('width'),
   minWidth: sz('min-width'),
-  maxWidth: sz('max-width'),
+  maxWidth: maxSz('max-width'),
   height: sz('height'),
   minHeight: sz('min-height'),
-  maxHeight: sz('max-height'),
+  maxHeight: maxSz('max-height'),
   aspect: {
     forms: 'a number from 0.25 to 4',
     example: 1.5,
@@ -1641,7 +1662,7 @@ export const PROPS = {
   },
   transition: {
     forms:
-      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000,"opening"?:true}',
+      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}',
     example: { what: 'all', ms: 200, ease: 'smooth' },
     check: (v: unknown) => {
       if (

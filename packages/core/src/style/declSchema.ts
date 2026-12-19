@@ -87,6 +87,11 @@ const lengths = (ranges: Record<string, Range>): Schema[] =>
     obj({ n: num(lo, hi), unit: { const: unit } }),
   )
 const size = any(oneOf(['fit', 'fill']), ...lengths(SIZE_RANGE))
+const maxSize = any(
+  oneOf(['fit', 'fill', 'none']),
+  obj({ fillLess: { ...num(0, 2000), type: 'integer' } }),
+  ...lengths(SIZE_RANGE),
+)
 const offset = any(...lengths(OFFSET_RANGE))
 const trackSide = any(oneOf(['fit']), ...lengths(SIZE_RANGE))
 const track = any(
@@ -131,10 +136,10 @@ const flipParts = { x: bool, y: bool, blur: num(0, 20) }
 export const DECL_SCHEMAS = {
   width: size,
   minWidth: size,
-  maxWidth: size,
+  maxWidth: maxSize,
   height: size,
   minHeight: size,
-  maxHeight: size,
+  maxHeight: maxSize,
   aspect: num(0.25, 4),
   padding: spaceBox(0, 400),
   margin: spaceBox(-400, 400),

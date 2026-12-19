@@ -1450,6 +1450,14 @@ test('a style takes animate as pulse, spin or shimmer, and a transition takes th
     ok(base({ transition: { what: 'opacity', ms: 200, ease: 'sine' } })).ok,
   )
   assert.ok(
+    ok(base({ transition: { what: 'opacity', ms: 200, ease: 'ease' } })).ok,
+  )
+  for (const k of ['maxWidth', 'maxHeight'])
+    for (const v of [{ fillLess: 32 }, 'none'])
+      assert.ok(ok(base({ [k]: v })).ok, k)
+  for (const k of ['width', 'minHeight'])
+    assert.ok(!ok(base({ [k]: { fillLess: 32 } })).ok, k)
+  assert.ok(
     !ok(base({ transition: { what: 'opacity', ms: 200, ease: 'bounce' } })).ok,
   )
 })

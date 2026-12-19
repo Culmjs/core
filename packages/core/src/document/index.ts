@@ -130,6 +130,7 @@ export type {
   SiteShadowValue,
   SiteStyles,
   Size,
+  MaxSize,
   Slot,
   Space,
   SpaceBox,

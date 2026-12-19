@@ -113,6 +113,8 @@ export type CoreKind =
 export type Kind = CoreKind | (string & {})
 export type Size =
   'fit' | 'fill' | { n: number; unit: 'px' | '%' | 'ch' | 'vh' | 'vw' }
+/** A maximum: a size, `none` (no maximum), or the parent's width less a whole number of px (0 to 2000), which is `calc(100% - npx)`. */
+export type MaxSize = Size | 'none' | { fillLess: number }
 /** top, right, bottom, left */
 export type SideBorder = {
   width: number
@@ -250,16 +252,17 @@ export type Blend =
   | 'color-dodge'
   | 'color-burn'
   | 'difference'
-export type Ease = 'smooth' | 'out' | 'in-out' | 'spring' | 'linear' | 'sine'
+export type Ease =
+  'smooth' | 'out' | 'in-out' | 'spring' | 'linear' | 'sine' | 'ease'
 export type Edge = 'top' | 'right' | 'bottom' | 'left'
 
 export type Decl = Partial<{
   width: Size
   minWidth: Size
-  maxWidth: Size
+  maxWidth: MaxSize
   height: Size
   minHeight: Size
-  maxHeight: Size
+  maxHeight: MaxSize
   aspect: number
   padding: SpaceBox
   margin: SpaceBox

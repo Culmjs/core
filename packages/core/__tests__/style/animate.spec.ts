@@ -152,6 +152,7 @@ test('the transition ease sine is the cubic-bezier the pulse uses, and the other
     'spring',
     'linear',
     'sine',
+    'ease',
   ])
   assert.deepEqual(
     checkStyle('box', {

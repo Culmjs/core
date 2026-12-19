@@ -164,7 +164,11 @@ const FIELD_WRAPS = new Set<CompileKind>([
 const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
 /** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
 function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
-  if (!on || !CENTRED.has(w.kind) || w.style?.base?.maxWidth === undefined)
+  if (
+    !on ||
+    !CENTRED.has(w.kind) ||
+    (w.style?.base?.maxWidth ?? 'none') === 'none'
+  )
     return false
   // `stretch` is what every added block carries (the default of a flow slot), so it is no choice; start, center and end are
   const own = (w.slot as { align?: unknown }).align
@@ -181,7 +185,7 @@ function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
 /** `centreMaxWidth`: the only child of a row that has a max width and no slot align or grow of its own sits in the middle of the row. */
 function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
   if (!on || p?.kind !== 'row' || p.children?.length !== 1) return false
-  if (!CENTRED.has(w.kind) || w.style?.base?.maxWidth === undefined)
+  if (!CENTRED.has(w.kind) || (w.style?.base?.maxWidth ?? 'none') === 'none')
     return false
   const s = w.slot as { align?: unknown; grow?: unknown }
   return (

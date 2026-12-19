@@ -94,6 +94,8 @@ A field's `placeholder` colour, `input.size` and `colorScheme`, and a button's `
 
 A message field's `rows` (1 to 20), a field's `fieldSizing` and a message field's `resize` are accepted on a surface as on a site, validated and drawn the same way (the `rows` attribute of the textarea, `field-sizing:content` and `resize` on the control), and refused where a site refuses them, at their own path. The text `describeSurface` writes does not teach them.
 
+`maxWidth` and `maxHeight` take `{ fillLess: n }` and `"none"` on a surface as on a site, in every layer (CSS only; a `vh` size stays refused under `surface.height`).
+
 A block whose look lists an optional part (`optional`, put in or taken out by a `choose` option's `parts`) is judged on the nodes it holds: inserted without the part it has no node of the part's kind, so a profile that does not list that kind accepts it, and once a setting puts the part in the profile refuses the block with `surface.kind` at the part, as for any node. `describeSurface` and its hash are unchanged.
 
 A select's `icon`, `appearance: "none"` and the `group` of its options are a site's: a surface refuses the select itself (`surface.control`), so it refuses them with it, and the text `describeSurface` writes does not teach them.
