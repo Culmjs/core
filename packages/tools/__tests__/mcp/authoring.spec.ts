@@ -1430,7 +1430,7 @@ test('an optional part written back by hand in JSX after a rewrite took it out i
   const [p] = byHand.json.problems
   assert.equal(
     p.message,
-    '"b1.note" is an optional part of the block b1 and a write cannot put it back: turn it on with the block\'s setting "note" (update b1 with set).',
+    '"b1.note" is an optional part of the block b1 and a write cannot put it back: turn it on with the block\'s setting "note".',
   )
   const line = `<Page path="/">${page}`
     .slice(0, `<Page path="/">${page}`.search(/<Text\s+id="b1\.note"/))

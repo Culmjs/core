@@ -647,7 +647,7 @@ export type Plan = {
  * The operations that make the children of `root` into `wants`.
  * A want that names an existing node of the tree by `id` (same kind) keeps that node, wherever it was: it is moved under its new
  * parent when that differs, and only what differs in it is changed. Every other want is added, with a fresh id when it names none
- * or one it cannot have. Nodes nothing names are removed, last; so a required node can be re-parented into a new layout.
+ * or one it cannot have, except a dotted id `partSaid` refuses (an optional part of a block), which is an error at the want. Nodes nothing names are removed, last; so a required node can be re-parented into a new layout.
  */
 export function reconcile(
   tree: unknown,
@@ -705,7 +705,7 @@ export function reconcile(
     }
   }
   sweep(root)
-  // ids: a want that is added keeps its own id only if it is a valid id nothing in the tree has; else one read from its kind and words.
+  // ids: a want that is added keeps its own id only if it is a valid id nothing in the tree has; else one read from its kind and words (a refused part's too, so the rest is still checked).
   // The ids of nodes this write removes are free again, so writing the same page twice gives the same ids.
   const reusable = new Set<string>()
   const freed = (n: Node) => {

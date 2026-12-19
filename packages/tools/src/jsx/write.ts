@@ -985,7 +985,7 @@ export function buildWrite(
               Object.values(x.options).some(o => o.parts?.includes(part)),
           ),
         )
-        return `"${id}" is an optional part of the block ${block!.id} and a write cannot put it back: ${s ? `turn it on with the block's setting "${s.key}" (update ${block!.id} with set)` : "it comes back only through the block's setting"}.`
+        return `"${id}" is an optional part of the block ${block!.id} and a write cannot put it back: ${s ? `turn it on with the block's setting "${s.key}"` : "it comes back only through the block's setting"}.`
       },
     )
     const shift = a.append ? (sp.root.children?.length ?? 0) : sp.raw.tgt?.shift
