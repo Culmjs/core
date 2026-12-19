@@ -572,9 +572,10 @@ export function prepareStyles(
       'phone',
     ] as const)
       if (p?.style?.[v]?.snap) r[v].push('scroll-snap-align:start')
-    // a stop does nothing until its scroller snaps, so a parent that snaps in an entry needs no rule of that entry here
+    // a stop does nothing until its scroller snaps, so a parent that snaps in an entry needs no rule of that entry here; one that scrolls in base is the scroller, or an outer one would stop at them
     if (
       !p?.style?.base?.snap &&
+      ['scroll-x', 'scroll-y'].includes(p?.style?.base?.overflow ?? '') &&
       [p?.style?.when, p?.style?.atWidth].some(
         l => Array.isArray(l) && l.some(x => x?.decl?.snap),
       )

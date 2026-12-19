@@ -140,7 +140,8 @@ const cases: {
   {
     name: 'the stops of a row that snaps',
     block: node('b', 'row', items()),
-    decl: { snap: true, overflow: 'scroll-x' },
+    base: { overflow: 'scroll-x' },
+    decl: { snap: true },
     el: PARENT,
   },
 ]
@@ -311,6 +312,27 @@ test('a list keeps the alignment an atWidth entry gives it where a width layer n
     .split(' ')
     .map(Number)
   assert.ok(one! > 300 && two! > 200 && one! > two!, `${one} ${two}`)
+})
+
+test('a block that snaps only in a state and does not scroll in base leaves an outer row to scroll freely', async () => {
+  const inner = (overflow: boolean): Node => ({
+    ...node('in', 'row', items()),
+    style: {
+      ...(overflow ? { base: { overflow: 'scroll-x' } } : {}),
+      when: [{ state: 's', is: 'off', decl: { snap: true } }],
+    },
+  })
+  const stop = async (overflow: boolean) => {
+    let out = ''
+    await openDoc(browser, page(inner(overflow)), {}, async p => {
+      out = (
+        await css(p, `document.querySelectorAll('p')[1]`, ['scrollSnapAlign'])
+      ).scrollSnapAlign!
+    })
+    return out
+  }
+  assert.equal(await stop(false), 'none')
+  assert.equal(await stop(true), 'start')
 })
 
 test('two atWidth entries that both hold move and scale the block together', async () => {

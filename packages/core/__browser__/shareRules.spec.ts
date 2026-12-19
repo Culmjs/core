@@ -303,8 +303,8 @@ test('the same page with ranges and tab lists computes the same styles with rule
     // the thumb's rules stay apart by vendor
     /::-webkit-slider-thumb/,
     /::-moz-range-thumb/,
-    // the tabs share their hover
-    /(?:\.\w+:where\(:hover\),?){4,}\{/,
+    // the tabs share their hover, which leaves out the page's disabled button
+    /(?:\.\w+:where\(:hover:not\(:disabled\)\),?){4,}\{/,
   ])
     assert.match(css, want)
   assert.doesNotMatch(css, /-webkit-slider-thumb[^{}]*-moz-range-thumb/)
