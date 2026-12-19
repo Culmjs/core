@@ -914,6 +914,17 @@ test('contrast reads the stops of a gradient text fill over a picture or gradien
   assert.ok(r.over! >= 20, JSON.stringify(r))
 })
 
+test('contrast hides the gradient of the element that paints it when the letters sit in a run inside it, over a gradient', async () => {
+  const r = await contrastIn(
+    clipped(
+      'run',
+      'linear-gradient(90deg,#fff,#fff)',
+      'background-image:linear-gradient(#000,#000)',
+    ).replace('>gradient<', '><span>gradient</span><'),
+  )
+  assert.ok(r.run! >= 20, JSON.stringify(r))
+})
+
 test('contrast keeps sampling a clipped gradient whose stops it cannot read, as before', async () => {
   const r = await contrastIn(
     clipped('radial', 'radial-gradient(#111,#222)') +

@@ -366,7 +366,7 @@ function textItems(): Item[] {
           )
         : [common.rect]
       // its own gradient is hidden when the backdrop is sampled
-      if (stops) el.setAttribute('data-culm-tf', '')
+      if (painter) painter.setAttribute('data-culm-tf', '')
       for (const rect of boxes)
         for (const f of stops ?? [fgc])
           items.push({
