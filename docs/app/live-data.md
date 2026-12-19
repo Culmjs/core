@@ -95,20 +95,20 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,489 bytes, held to 2,500.
+Cost: the navigation script is 2,489 bytes.
 
 ## Bytes
 
 A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, measured from the build:
 
-| Script             | Bytes | Ceiling |
-| ------------------ | ----: | ------: |
-| live               | 5,082 |   6,000 |
-| navigation         | 2,489 |   2,500 |
-| islands (+broker)  | 2,853 |   3,500 |
-| pointer (`track`)  | 1,036 |   1,500 |
-| tools (list tools) | 3,717 |   4,500 |
-| a frame's runtime  |   714 |       - |
+| Script             | Bytes |
+| ------------------ | ----: |
+| live               | 5,082 |
+| navigation         | 2,489 |
+| islands (+broker)  | 2,853 |
+| pointer (`track`)  | 1,036 |
+| tools (list tools) | 3,717 |
+| a frame's runtime  |   714 |
 
 The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,138 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,722 by the build's own page figures (5,082 + 2,489 + 2,853 + 584 for the two modules, counted after they are minified, + 714), 351 under the ceiling; the items and account pages are 10,833. With its tools on and a `more` list button, the items page loads the list tools script in place of navigation and is 12,061 (5,082 + 2,853 + 3,717 + 409 for its chart module), 12 under the ceiling.
 
