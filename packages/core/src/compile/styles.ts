@@ -1430,9 +1430,13 @@ export function prepareStyles(
       const icon = selectIcon(props)
       const isSwitch = props.input === 'switch'
       // in a row the control takes the width the words leave (its own `width:100%` would shorten them); back to a column it is the size it was. A select's icon holder is the label's item, not the select.
+      // a range field that sets `input.width` keeps it beside the words (`flex:1 1 0%` would override it)
+      const ownWidth = declsOf(st).some(d => d.input?.width !== undefined)
       const flexOf = (v: Variant) =>
         st[v]?.direction === 'row'
-          ? 'flex:1 1 0%'
+          ? ownWidth
+            ? 'flex:0 0 auto'
+            : 'flex:1 1 0%'
           : st[v]?.direction === 'column'
             ? 'flex:0 1 auto'
             : ''

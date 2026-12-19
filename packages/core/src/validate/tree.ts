@@ -1679,7 +1679,7 @@ function checkFieldDirection(
     if (!isObj(d) || d.direction === undefined) continue
     if (!above)
       say(
-        'Its direction applies to a field whose label sits above its control (text, number, message, select or range): remove it, or change the input.',
+        'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
         `${at}.direction`,
       )
     else if (

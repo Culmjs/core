@@ -143,11 +143,11 @@ test('direction on a checkbox, radio or switch is refused at its path: their lab
       [
         [
           'style.base.direction',
-          'Its direction applies to a field whose label sits above its control (text, number, message, select or range): remove it, or change the input.',
+          'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
         ],
         [
           'style.phone.direction',
-          'Its direction applies to a field whose label sits above its control (text, number, message, select or range): remove it, or change the input.',
+          'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
         ],
       ],
       JSON.stringify(props),
@@ -211,6 +211,29 @@ test('a row field puts the label beside the control: the label is a row centred 
       JSON.stringify(props),
     )
   }
+})
+
+test("a range field's own input width is kept in a row: the control keeps it beside the words and does not grow", () => {
+  const { css, html } = compiled(
+    field(
+      { input: 'range' },
+      { base: { direction: 'row', input: { width: 40 } } },
+    ),
+  )
+  const { ctl } = classesOf(html)
+  const rules = rulesFor(css, `.${ctl}`)
+  assert.ok(
+    rules.some(r => r.includes('width:40px')),
+    rules.join('|'),
+  )
+  assert.ok(
+    rules.some(r => r.includes('flex:0 0 auto')),
+    rules.join('|'),
+  )
+  assert.equal(
+    rules.some(r => r.includes('flex:1 1 0%')),
+    false,
+  )
 })
 
 test("a select with an icon puts the flex rule on its holder, which is the label's second item", () => {
