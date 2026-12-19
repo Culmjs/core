@@ -41,9 +41,16 @@ async function settle(p: Page) {
   await p.evaluate(
     `new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`,
   )
-  // a transition or a loop shows its end value, or its start for one that never ends, at the same instant on both pages
+  // a transition or a loop shows its end value, or its start for one that never ends, at the same instant on both pages;
+  // finishing one can start another on a child that inherits, so repeat until none is left (bounded: a loop is paused)
   await p.evaluate(
-    `document.getAnimations().forEach(a => { try { a.finish() } catch { a.pause(); a.currentTime = 0 } })`,
+    `(async () => {
+      const left = () => document.getAnimations().filter(a => a.playState === 'running')
+      for (let n = 0; n < 10 && left().length; n++) {
+        left().forEach(a => { try { a.finish() } catch { a.pause(); a.currentTime = 0 } })
+        await new Promise(r => requestAnimationFrame(r))
+      }
+    })()`,
   )
 }
 

@@ -8,7 +8,7 @@ import {
   type SiteDocument,
 } from '../src/index.ts'
 import { sharing } from '../src/compile/shareRules.ts'
-import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
+import { node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
 import { FIXTURES } from '../__tests__/compile/fixtures.ts'
 import { baselineDoc } from '../__tests__/style/tickBaseline.ts'
 import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
@@ -150,4 +150,20 @@ test('every fixture page computes the same styles with rules shared', async () =
       throw new Error(`${name}: ${(e as Error).message}`)
     })
   }
+})
+
+test('two boxes with one rule, one of them inside a list that writes position on its children, keep their own sticky', async () => {
+  // `.list>*{position:relative}` weighs what the box's own `sticky` does, so the later box must not move up to the first one's rule
+  const sticky = (id: string, bg: 'ink' | 'brand'): Node => ({
+    ...node(id, 'box', [text(`${id}t`, id)]),
+    style: { base: { sticky: 'top' }, hover: { bg } },
+  })
+  const doc = siteWith([
+    sticky('a', 'ink'),
+    {
+      ...node('l', 'list', [sticky('b', 'brand')]),
+      props: { marker: 'disc' },
+    },
+  ])
+  await same(doc, { registry }, false)
 })
