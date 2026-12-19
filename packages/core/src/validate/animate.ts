@@ -17,10 +17,6 @@ export const keepOne = (other: string) =>
 export const keepOneEdge = (other: string, what: string) =>
   `Its edgeFade and its ${other} both write the block's ${what}: keep one.`
 
-/** What a `bgClip` is refused with beside a `textFill`, whose shared rule clips the block's fill to its letters after every layer. */
-export const CLIP_BESIDE_FILL =
-  "Its bgClip and its textFill both write the block's background clip: keep one."
-
 /** The decls that write what an `edgeFade` writes, and what that is (an `animate` is judged with the loops). */
 const EDGE_RIVALS = {
   mask: 'mask',
@@ -77,28 +73,6 @@ export function checkAnimates(
           for (const [k, what] of Object.entries(EDGE_RIVALS))
             if (all.some(([, x]) => x[k as keyof Decl] !== undefined))
               say(keepOneEdge(k, what), `${layer}.edgeFade`)
-    },
-  )
-  // a `bgClip` on any layer of a block whose base (or a `has` entry, merged into it) sets a `textFill`
-  judge(
-    c,
-    trees,
-    composed,
-    components,
-    o =>
-      isObj(o) && declsOf(o.style as never).some(d => d.bgClip !== undefined),
-    (w, _spec, say) => {
-      const all = declPaths(w.style as never)
-      if (
-        !all.some(
-          ([at, d]) =>
-            d.textFill !== undefined &&
-            (at === 'style.base' || at.startsWith('style.has')),
-        )
-      )
-        return
-      for (const [at, d] of all)
-        if (d.bgClip !== undefined) say(CLIP_BESIDE_FILL, `${at}.bgClip`)
     },
   )
   judge(c, trees, composed, components, sets, (w, spec, say) => {

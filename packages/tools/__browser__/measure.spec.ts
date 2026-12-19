@@ -1083,6 +1083,68 @@ test('a looping shimmer is judged by its plain letters in light and in dark: a m
   ])
 })
 
+test('a textFill on a block with a fill of its own is judged against that fill, a colour or a gradient, in the scheme that shows it', async () => {
+  const stops = (c: string) => [
+    { color: c, at: 0 },
+    { color: c, at: 100 },
+  ]
+  const run = async (
+    style: object,
+    themes: ('light' | 'dark')[] = ['light'],
+  ) => {
+    const d = clone()
+    find(d, 'intro').style = style as never
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280], themes }),
+    )
+    return r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === 'intro')
+      .map(x => [x.theme, x.observed])
+  }
+  const pale = {
+    size: 18,
+    color: '#111111',
+    textFill: { from: '#dddddd', to: '#eeeeee', angle: 90 },
+  }
+  // pale letters: unreadable on the white page, readable on the block's own dark fill
+  assert.deepEqual(await run({ base: pale }), [['light', 1.1]])
+  assert.deepEqual(await run({ base: { ...pale, bg: '#111111' } }), [])
+  assert.deepEqual(
+    await run({
+      base: { ...pale, gradient: { angle: 0, stops: stops('#111111') } },
+    }),
+    [],
+  )
+  // and on a pale fill of its own the ratio is the letters' against that fill
+  assert.deepEqual(
+    await run({
+      base: {
+        ...pale,
+        textFill: { from: '#ffffff', to: '#ffffff', angle: 90 },
+        bg: '#7ac0e8',
+      },
+    }),
+    [['light', 1.9]],
+  )
+  assert.deepEqual(
+    await run({
+      base: {
+        ...pale,
+        textFill: { from: '#ffffff', to: '#ffffff', angle: 90 },
+        gradient: { angle: 0, stops: stops('#7ac0e8') },
+      },
+    }),
+    [['light', 1.9]],
+  )
+  assert.deepEqual(
+    await run({ base: { ...pale, bg: '#111111' }, dark: { bg: '#ffffff' } }, [
+      'light',
+      'dark',
+    ]),
+    [['dark', 1.1]],
+  )
+})
+
 test('a textFill is judged by its stops: a dark one passes, a pale one raises contrast with the lowest stop as observed', async () => {
   const run = async (from: Color, to: Color) => {
     const d = clone()

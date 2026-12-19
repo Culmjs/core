@@ -80,7 +80,7 @@ A `button` takes `props.current` (a switch that writes `aria-current="page"` and
 
 A `shape`'s `fill` and `stroke.color` take `"currentColor"` on a surface as on a site, validated and drawn the same way (`fill:currentColor`, one class with the surface's other styles). It is refused where a site refuses it: in a mark, a gradient, a chart series and a diagram node. The text `describeSurface` writes does not teach it.
 
-A style's `bgClip` (`"padding"`, written as `background-clip:padding-box`) is taken on a surface as on a site, in every layer that takes a fill, validated and written the same way, and refused where a site refuses it. The text `describeSurface` writes does not teach it.
+A style's `bgClip` (`"padding"`, written as `background-clip:padding-box`) is taken on a surface as on a site, in every layer that takes a fill, validated and written the same way, and refused where a site refuses it. The text `describeSurface` writes does not teach it. A `textFill` beside a fill of its block keeps that fill, as on a site.
 
 A node's `placement.from` (`"start"` or `"end"`, in the base, `tablet` and `phone` layers) is taken on a surface as on a site, validated and drawn the same way (`inset-inline-end` for `"end"`), and refused where a site refuses it. The text `describeSurface` writes does not teach it.
 

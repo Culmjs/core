@@ -346,10 +346,8 @@ test("bgClip is a paint key in darkHover, darkFocus, focusWithin, disabled, an a
   )
 })
 
-test('bgClip beside a textFill, which clips the fill to the letters, is refused at the bgClip, on a text, a button, a component part and a surface', () => {
+test('bgClip beside a textFill is taken on a text, a button, a component part, a look and a surface', () => {
   const FILL = { from: 'brand', to: 'ink', angle: 90 }
-  const SAID =
-    "Its bgClip and its textFill both write the block's background clip: keep one."
   const text = (id: string, style: object) =>
     n(id, 'text', { props: { runs: [{ text: 'Hi' }] }, style: style as Style })
   assert.deepEqual(
@@ -360,22 +358,11 @@ test('bgClip beside a textFill, which clips the fill to the letters, is refused 
         props: { label: 'Go' },
         style: { base: { textFill: FILL }, phone: { bgClip: 'padding' } },
       }),
-      // a textFill only in a later layer paints nothing, so the clip stands
       text('d', { hover: { textFill: FILL }, base: { bgClip: 'padding' } }),
-      text('e', { base: { bgClip: 'padding' } }),
     ]),
-    [
-      ['a', 'style.base.bgClip', SAID],
-      ['b', 'style.hover.bgClip', SAID],
-      ['c', 'style.phone.bgClip', SAID],
-    ],
+    [],
   )
-  // an instance override of a part, beside the master's textFill
-  const card = comp(
-    'card',
-    master([button('go', { base: { textFill: FILL } } as never)]),
-    { props: [] },
-  )
+  const part = master([button('go', { base: { textFill: FILL } } as never)])
   assert.deepEqual(
     validateSite(
       withComps(
@@ -384,52 +371,32 @@ test('bgClip beside a textFill, which clips the fill to the letters, is refused 
             overrides: { go: { style: { hover: { bgClip: 'padding' } } } },
           }),
         ],
-        card,
+        comp('card', part, { props: [] }),
       ),
       hreg,
-    ).map(p => p.message),
-    [SAID],
-  )
-  // a look that patches the clip onto the part
-  const looked = comp(
-    'card',
-    master([button('go', { base: { textFill: FILL } } as never)]),
-    {
-      props: [
-        { key: 'look', label: 'Look', type: 'choice', options: ['a', 'b'] },
-      ],
-      variants: [
-        {
-          when: { look: 'b' },
-          patch: { go: { style: { hover: { bgClip: 'padding' } } } },
-        },
-      ] as never,
-    },
-  )
-  assert.deepEqual(
-    validateSite(withComps([using({ set: { look: 'b' } })], looked), hreg).map(
-      p => p.message,
     ),
-    [SAID],
+    [],
   )
-  // a textFill in a has entry is merged into the base, so it clips there too
-  const words = n('w', 'text', { props: { runs: [{ text: 'Hi' }] } })
   assert.deepEqual(
-    said([
-      n('q', 'box', {
-        style: { base: { queryWidth: true } },
-        children: [
-          words,
-          text('h', {
-            base: { bgClip: 'padding' },
-            has: [{ before: 'text', decl: { textFill: FILL } }],
-          }),
-        ],
-      }),
-    ]),
-    [['h', 'style.base.bgClip', SAID]],
+    validateSite(
+      withComps(
+        [using({ set: { look: 'b' } })],
+        comp('card', part, {
+          props: [
+            { key: 'look', label: 'Look', type: 'choice', options: ['a', 'b'] },
+          ],
+          variants: [
+            {
+              when: { look: 'b' },
+              patch: { go: { style: { hover: { bgClip: 'padding' } } } },
+            },
+          ] as never,
+        }),
+      ),
+      hreg,
+    ),
+    [],
   )
-  // a surface says the same
   assert.deepEqual(
     validateSite(
       surfaceDoc(
@@ -440,7 +407,7 @@ test('bgClip beside a textFill, which clips the fill to the letters, is refused 
       ),
       surfaceRegistry(),
       PROFILE,
-    ).map(p => [p.nodeId, p.path, p.message]),
-    [['s', 'style.base.bgClip', SAID]],
+    ),
+    [],
   )
 })

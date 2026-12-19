@@ -1128,6 +1128,7 @@ export const PROPS = {
   },
   // Only the gradient is written here (as --s-tf, so a hover or phone layer can change it). compile.ts paints it into the letters in one shared rule
   // that holds only where the browser can clip a background to text and forced colours are off, so everywhere else the plain `color` shows.
+  // Beside a fill of the block (any layer) a second shared rule keeps that fill under the letters; Firefox shows the fill with plain letters.
   textFill: {
     forms:
       '{"from":<colour>,"to":<colour>,"angle":0 to 360,"fromAlpha"?:0 to 1,"toAlpha"?:0 to 1}',

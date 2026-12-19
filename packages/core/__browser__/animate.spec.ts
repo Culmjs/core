@@ -703,7 +703,7 @@ async function settled(unit: string, style: object) {
   return marked
 }
 
-test('a split-unit motion on a shimmering text is refused, a pulse beside it shows the letters as they come in, and the same clip written by textFill loses the units that moved', async () => {
+test('a split-unit motion on a shimmering text is refused, a pulse beside it shows the letters as they come in, and a textFill keeps the units that moved', async () => {
   for (const unit of ['letters', 'words', 'lines']) {
     const r = compilePage(
       siteWith([SPLIT(unit, { animate: 'shimmer' })]),
@@ -718,16 +718,14 @@ test('a split-unit motion on a shimmering text is refused, a pulse beside it sho
     )
   }
   // measured while the refusal was not there: with a shimmer the letters ended with 127 of 782 marked pixels, the words with 538 of 782, and the lines drawn
-  // but never faded in; textFill writes the same clip, so it still shows what the shimmer did
+  // but never faded in; a textFill writes the same clip, and the timeline host paints its moved units one by one
   const clip = { textFill: { from: 'ink', to: 'brand', angle: 90 } }
   for (const unit of ['letters', 'words']) {
     const plain = await settled(unit, {})
     assert.ok(plain > 500, `${unit} ${plain}`)
     assert.equal(await settled(unit, { animate: 'pulse' }), plain, unit)
     assert.equal(await settled(unit, { animate: 'spin' }), plain, unit)
-    assert.ok((await settled(unit, clip)) < plain * 0.8, unit)
+    const kept = await settled(unit, clip)
+    assert.ok(kept > plain * 0.9, `${unit} ${kept} of ${plain}`)
   }
-  assert.ok(
-    (await settled('letters', clip)) < (await settled('letters', {})) / 3,
-  )
 })

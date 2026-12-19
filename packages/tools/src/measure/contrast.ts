@@ -90,22 +90,26 @@ function textItems(): Item[] {
     return null
   }
   const toHex = (c: number[]) => '#' + hex2(c[0]!) + hex2(c[1]!) + hex2(c[2]!)
-  /** The colours of the stops of a computed `linear-gradient(…)` that is the whole value; null for any other value or a stop it cannot read (a mix with currentcolor, say). */
-  const stopsOf = (v: string): RGBA[] | null => {
-    const open = 'linear-gradient('
-    if (!v.startsWith(open) || !v.endsWith(')')) return null
+  /** A CSS list cut at its own commas, not at those inside brackets. */
+  const listOf = (v: string): string[] => {
     const parts: string[] = []
     let depth = 0
-    let from = open.length
-    for (let i = from; i < v.length; i++) {
-      const ch = v[i]
-      if (ch === '(') depth++
-      else if (ch === ')' && --depth < 0 && i < v.length - 1) return null
-      else if ((ch === ',' && depth === 0) || i === v.length - 1) {
+    let from = 0
+    for (let i = 0; i <= v.length; i++) {
+      if (v[i] === '(') depth++
+      else if (v[i] === ')') depth--
+      else if (i === v.length || (v[i] === ',' && depth === 0)) {
         parts.push(v.slice(from, i).trim())
         from = i + 1
       }
     }
+    return parts
+  }
+  /** The colours of the stops of a computed `linear-gradient(…)` that is the whole value; null for any other value or a stop it cannot read (a mix with currentcolor, say). */
+  const stopsOf = (v: string): RGBA[] | null => {
+    const open = 'linear-gradient('
+    if (!v.startsWith(open) || listOf(v).length > 1) return null
+    const parts = listOf(v.slice(open.length, -1))
     // the angle or side comes first; a bare length or percentage between two stops is a colour hint
     const stops: RGBA[] = []
     for (const [n, part] of parts.entries()) {
@@ -253,20 +257,23 @@ function textItems(): Item[] {
     // shortcut: the whole gradient is judged, so a short word in a wide block can be judged by a colour drawn where it has no letters; read the part under the letters if that misleads.
     let stops: RGBA[] | null = null
     let painter: Element | null = null
+    let inBox = false
     for (let k = at; k < stack.length && !opaque; k++) {
       const e = stack[k]!
       const s = win.getComputedStyle(e)
-      if (
-        s.backgroundClip === 'text' ||
-        s.getPropertyValue('-webkit-background-clip') === 'text'
-      ) {
+      const clip = s.getPropertyValue('-webkit-background-clip')
+      const [over, under] = listOf(s.backgroundImage)
+      // the letters' gradient over a fill of the same element, which is drawn in its box
+      const boxed = clip.startsWith('text,')
+      if (clip === 'text' || boxed) {
         // only an element that holds the text paints its letters; another block's are a backdrop
         if (!painter && !isSvg && fgc[3] < 0.02 && e.contains(el))
-          stops = stopsOf(s.backgroundImage)
+          stops = stopsOf(boxed ? over! : s.backgroundImage)
         if (stops && !painter) {
           painter = e
-          // its own background colour is clipped to the letters too, under the gradient
-          const u = parseColor(s.backgroundColor)
+          if (boxed) inBox = true
+          // with no fill beside it, its own background colour is clipped to the letters too, under the gradient
+          const u = boxed ? null : parseColor(s.backgroundColor)
           if (u && u[3] > 0)
             stops = stops.map(f => {
               const a = f[3] + u[3] * (1 - f[3])
@@ -274,9 +281,9 @@ function textItems(): Item[] {
                 (f[k] * f[3] + u[k] * u[3] * (1 - f[3])) / a
               return [over(0), over(1), over(2), a]
             })
-          continue
-        }
-        sampled = true
+          if (!boxed) continue
+          if (under !== 'none') sampled = true
+        } else sampled = true
       } else if (s.backgroundImage !== 'none') sampled = true
       else if (k > at && MEDIA.has(e.tagName.toUpperCase()) && !el.contains(e))
         sampled = true
@@ -379,7 +386,7 @@ function textItems(): Item[] {
           )
         : [common.rect]
       // its own gradient, and the colour under it, are hidden when the backdrop is sampled
-      if (painter) painter.setAttribute('data-culm-tf', '')
+      if (painter) painter.setAttribute('data-culm-tf', inBox ? 'box' : '')
       for (const rect of boxes)
         for (const [n, f] of (stops ?? [fgc]).entries()) {
           const to = stops?.[n + 1]
@@ -447,7 +454,7 @@ function textItems(): Item[] {
 }
 
 const HIDE_TEXT =
-  '[data-culm-tf]{background-image:none!important;background-color:transparent!important}*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
+  '[data-culm-tf=""]{background-image:none!important;background-color:transparent!important}[data-culm-tf=box]{background-size:0 0,cover!important}*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
 /** Chrome's screenshots stop being reliable far below this. */
 const MAX_HEIGHT = 16000
 
