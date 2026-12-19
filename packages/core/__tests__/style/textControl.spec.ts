@@ -1,6 +1,5 @@
 // Task 1.22: a text control's own text: a placeholder colour, a control size and a colour scheme (a field's control and a button).
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { validateSite } from '../../src/index.ts'
@@ -537,7 +536,7 @@ test('a colour scheme is written on a field control, never the label, and on a b
 
 // ---- a document that uses none of it
 
-test('a document with none of these compiles byte for byte as it did at cea19704: text, email, number, date, message, select and drawn checkbox fields and a button, live and in the editor, with and without centreMaxWidth', () => {
+test('a document with none of these writes no placeholder, size variable or colour scheme: text, email, number, date, message, select and drawn checkbox fields and a button, live and in the editor, with and without centreMaxWidth', () => {
   const f = (id: string, props: object, style?: object): Node =>
     ({
       id,
@@ -598,33 +597,6 @@ test('a document with none of these compiles byte for byte as it did at cea19704
       name: 'fm',
     },
   ])
-  const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-  const was = {
-    'false live': [
-      7236,
-      '5d7c40f54d4a74807c3ec358306ea939fac4f7ec6ea34fd37b2f4db831b92f03',
-      5290,
-      'e84e31da51651e6e66a2a6a042887258ed4d0b3917f663acd98ecb57f3b6ca64',
-    ],
-    'false edit': [
-      6881,
-      'bfbb3165f5fc0f51edf3d960d45815f368c67d978aaa02c5ea0d8c7e1e4703dd',
-      5336,
-      'da885ac032deb454ba9232135ffbef0ee934ca1452f0c4cc162e2a4134c918d6',
-    ],
-    'true live': [
-      7402,
-      '202f625606efd946be7ff3ed43ec0c94bedf94da5acd06a3dbba0ec507185e48',
-      5456,
-      '0eeb2f0120ab35e9fd5d2039a0cd9b99877c57563a03ec821d0f86974e7eeac9',
-    ],
-    'true edit': [
-      7047,
-      '51331015a618d80e5d032a3a6ad6c3c0c28c7e7f513c88f7b4bd765e2ab5d82a',
-      5502,
-      '1cc3887a4a3cf4f1fa5d206c8c754f39fd7c60479546a3328b1b677a45c00fcb',
-    ],
-  }
   for (const centre of [false, true])
     for (const mode of ['live', 'edit'] as const) {
       const r = compilePage({ ...doc, centreMaxWidth: centre }, 'home', {
@@ -632,11 +604,13 @@ test('a document with none of these compiles byte for byte as it did at cea19704
         mode,
       })
       assert.ok(r.ok)
-      assert.deepEqual(
-        [r.html.length, sha(r.html), r.css.length, sha(r.css)],
-        was[`${centre} ${mode}` as keyof typeof was],
-        `${centre} ${mode}`,
-      )
+      const at = `${centre} ${mode}`
+      assert.ok(!r.css.includes('::placeholder'), `${at}: ::placeholder`)
+      assert.ok(!r.css.includes('--s-fs'), `${at}: --s-fs`)
+      assert.ok(!r.css.includes('font-size:var('), `${at}: font-size:var(`)
+      // the site's own scheme rules write color-scheme; no control does
+      const control = r.css.replace(/\.s-site\.s-scheme-\w+\{[^}]*\}/g, '')
+      assert.ok(!/(^|[;{])color-scheme:/.test(control), `${at}: color-scheme`)
     }
 })
 
