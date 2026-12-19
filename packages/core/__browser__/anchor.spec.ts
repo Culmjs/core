@@ -1027,6 +1027,86 @@ test('a long text wraps and never goes past the window, at 1280 and at 390 px, o
   )
 })
 
+test('a layer that fits nowhere stays inside the window, with every kind of maximum, in the base or in one width layer', async () => {
+  const letters = (n: number) => LONG.repeat(9).slice(0, n).trim()
+  const bad: string[] = []
+  for (const [w, h, n, base, more] of [
+    [390, 300, 624, { side: 'end' }, { base: { maxWidth: px(480) } }],
+    [
+      390,
+      300,
+      624,
+      { side: 'bottom', align: 'start' },
+      { base: { maxWidth: px(480) } },
+    ],
+    [1280, 200, 1800, { side: 'end' }, { phone: { maxWidth: px(300) } }],
+    [390, 200, 1800, { side: 'end' }, { base: { maxWidth: 'none' } }],
+    [390, 300, 624, { side: 'end', gap: 4 }, {}],
+    [390, 200, 1800, { side: 'end', gap: 64 }, {}],
+    [390, 200, 1800, { side: 'start' }, { phone: { maxWidth: px(600) } }],
+    [390, 200, 1800, { side: 'end' }, { base: { maxWidth: 'fill' } }],
+    [390, 200, 1800, { side: 'end' }, { base: { maxWidth: { fillLess: 20 } } }],
+    [
+      390,
+      200,
+      1800,
+      { side: 'end' },
+      { base: { maxWidth: px(300) }, phone: { maxWidth: 'none' } },
+    ],
+  ] as const) {
+    const { base: own = {}, ...layers } = more as Record<string, object>
+    await open(
+      [
+        opener('b', 'tip', fixedAt(w / 2 - 45, h / 2 - 20, 90)),
+        worded(letters(n), { anchor: base, ...own }, layers),
+      ],
+      async p => {
+        const { tip } = await shownAt(p)
+        if (tip.x < -0.5 || tip.r > w + 0.5)
+          bad.push(
+            `${w}x${h} ${JSON.stringify([base, more])}: ${tip.x} to ${tip.r}`,
+          )
+      },
+      { w, h },
+    )
+  }
+  assert.deepEqual(bad, [])
+})
+
+test("a maximum set in a state's layer or at a width of its container stands beside an anchor in a width layer", async () => {
+  const anchors = {
+    anchor: { side: 'bottom', align: 'start' } as Anchor,
+  }
+  const at = async (more: object, why: string) => {
+    const tip = worded(LONG, anchors, {
+      phone: { anchor: { side: 'bottom', align: 'start', gap: 2 } },
+      ...more,
+    })
+    const b = opener('b', 'tip', { width: px(90), height: px(40) })
+    for (const w of [1280, 390])
+      await open(
+        [
+          {
+            ...node('holder', 'column', [b, tip]),
+            style: { base: { queryWidth: true, width: 'fill' } },
+            state: [{ name: 's', values: ['on', 'off'], initial: 'on' }],
+          } as Node,
+        ],
+        async p => {
+          await p.setScheme('dark')
+          const { tip } = await shownAt(p)
+          same(tip.w, 200, `${why} at ${w}`)
+        },
+        { w },
+      )
+  }
+  const max = { maxWidth: px(200) }
+  await at({ dark: max }, 'dark')
+  await at({ open: max }, 'open')
+  await at({ when: [{ state: 's', is: 'on', decl: max }] }, 'when')
+  await at({ atWidth: [{ min: 120, decl: max }] }, 'atWidth')
+})
+
 test('a width of its own stands, in the base and in any width layer, beside an anchor and where the layer does not fit', async () => {
   const at = async (
     w: number,

@@ -73,7 +73,7 @@ const wide = (margin: string, area: string, gap = 0, more = '') => {
   const top = area.startsWith('block-start')
   const face = top ? 'margin-block-end' : 'margin-block-start'
   return (
-    `.c2{margin:0${margin};position-anchor:--s-a-p1;position-area:${area}${more};width:max-content;max-width:100vw;${FLIPS},--s-a-p1,--s-a-p1 flip-block}` +
+    `.c2{margin:0${margin};position-anchor:--s-a-p1;position-area:${area}${more};width:max-content;max-width:${gap ? `calc(100vw - ${gap}px)` : '100vw'};${FLIPS},--s-a-p1,--s-a-p1 flip-block}` +
     `@position-try --s-a-p1{position-area:${top ? 'block-start' : 'block-end'};margin:0${gap ? `;${face}:${gap}px` : ''};width:fit-content}`
   )
 }
@@ -371,12 +371,6 @@ test("a layer as wide as its content keeps that width; one whose width comes fro
       `${JSON.stringify(style)} ${r}`,
     )
   }
-  // a maximum of its own is the only one written
-  const capped = rules(
-    opener(),
-    layer({ base: { anchor: A, maxWidth: px(300) } }),
-  )
-  assert.ok(capped.includes(KEEPS) && !capped.includes('100vw'), capped)
   // a width in a width layer stands there, and `fit` brings the content's back, though neither layer holds an anchor
   const at = (style: object) => {
     const r = rules(opener(), layer(style))
@@ -390,6 +384,58 @@ test("a layer as wide as its content keeps that width; one whose width comes fro
     at({ base: { anchor: A, width: px(200) }, phone: { width: 'fit' } }),
     `@media (max-width: 600px){:where(.s-site--live) .c2{width:fit-content}@supports ${SUPPORT}{.c2{width:max-content;max-width:100vw;${FLIPS},--s-a-p1,--s-a-p1 flip-block}@position-try --s-a-p1{position-area:block-end;margin:0;width:fit-content}}}`,
   )
+})
+
+test('every maximum is held to the window less the gap, in the layer that sets it, and one a state sets is not written over', () => {
+  const A = { side: 'end', gap: 4 }
+  const px = (n: number) => ({ n, unit: 'px' })
+  /** The `max-width` each anchor rule of the sheet writes, the base's first. */
+  const most = (style: object) =>
+    rules(opener(), layer(style))
+      .split('@supports ')
+      .slice(1)
+      .map(x => /[;{]max-width:([^;]*);position-try/.exec(x)?.[1])
+  const ROOM = 'calc(100vw - 4px)'
+  for (const [maxWidth, css] of [
+    [undefined, ROOM],
+    ['none', ROOM],
+    [px(300), `min(300px,${ROOM})`],
+    [{ n: 50, unit: 'vw' }, `min(50vw,${ROOM})`],
+    ['fill', `min(100%,${ROOM})`],
+    [{ fillLess: 20 }, `min(calc(100% - 20px),${ROOM})`],
+    ['fit', undefined],
+  ])
+    assert.deepEqual(
+      most({ base: { anchor: A, ...(maxWidth ? { maxWidth } : {}) } }),
+      [css],
+      JSON.stringify(maxWidth),
+    )
+  // the one in force in each layer, also where the layer holds no anchor, and its own again beside a width
+  assert.deepEqual(
+    most({
+      base: { anchor: A, maxWidth: px(300) },
+      tablet: { maxWidth: 'none' },
+      md: { maxWidth: px(200) },
+      sm: { anchor: { side: 'end' } },
+      phone: { width: px(100) },
+    }),
+    [
+      `min(300px,${ROOM})`,
+      ROOM,
+      `min(200px,${ROOM})`,
+      'min(200px,100vw)',
+      '200px',
+    ],
+  )
+  for (const more of [
+    { dark: { maxWidth: px(200) } },
+    { open: { maxWidth: px(200) } },
+  ])
+    assert.deepEqual(
+      most({ base: { anchor: A }, phone: { anchor: A }, ...more }),
+      [ROOM, undefined],
+      JSON.stringify(more),
+    )
 })
 
 test("each width layer's anchor is written right after that layer's own rule, so a narrower anchor width beats a wider layer's own width and a wider anchor loses to a narrower layer's own", () => {

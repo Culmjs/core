@@ -31,13 +31,12 @@ export type Anchors = Partial<
 export type OwnWidths = Partial<
   Record<'tablet' | 'md' | 'sm' | 'phone', readonly string[]>
 >
-/**
- * What the style of a layer that may be as wide as its content says of its width: in each layer, whether it is the content's (`fit`) or one of its
- * own (absent: it says nothing), and whether any layer sets a `max-width`.
- */
+/** What a layer's own style says of its width, in each layer that says it: whether it is its content's (`fit`), and its `max-width` as css. */
 export type Fit = {
   width: Partial<Record<Layer, boolean>>
-  capped: boolean
+  max: Partial<Record<Layer, string>>
+  /** A layer that is not the base or a width layer sets a maximum: it is written before the width layers, which then write none. */
+  maxElsewhere: boolean
 }
 /** The width layers narrowest last: a width layer's anchor follows the wider anchors and leaves alone the own widths of its layer and the wider ones. */
 const WIDTHS = ['tablet', 'md', 'sm', 'phone'] as const
@@ -60,40 +59,43 @@ const roomy = (a: Anchor) =>
  * What a layer as wide as its content adds to its rule, for each layer that changes it. A popover shrinks to the room beside its button, down to a
  * letter a line, so it would always fit and never flip. It keeps its content's width instead and flips when that does not fit. Where it fits on
  * neither side it opens under the button (over it for `top`), as wide as the window lets it: the last position, `@position-try`, where a long text
- * wraps. The `max-width` holds a layer that fits nowhere, not even there, to the window. A width of its own, in the layers that set one, stands as
- * without this.
+ * wraps. Its maximum, its own or none, is held to the window less the gap, for a layer that does not fit even there; `min()` takes no `fit-content`,
+ * which is left as it is. A width of its own, in the layers that set one, stands as without this.
  */
 const contentWidth = (id: string, a: Anchors, fit: Fit | undefined) => {
   const out = new Map<Layer, { hold: string; last: string }>()
   if (!fit || ANCHORED.every(l => !a[l] || roomy(a[l]))) return out
-  let content = fit.width.base ?? true,
+  let content = true,
+    max = 'none',
     anchor: Anchor | undefined,
     held = false,
     owned = false,
     button = false
   for (const l of ANCHORED) {
-    const said = fit.width[l],
-      x = a[l]
-    if (said !== undefined) content = said
-    if (l !== 'base') owned ||= said !== undefined
+    const x = a[l]
+    content = fit.width[l] ?? content
+    max = fit.max[l] ?? max
+    if (l !== 'base') owned ||= fit.width[l] !== undefined
     // the anchor's own width, and the width a narrower anchor takes back
     if (x?.width === 'button') content = false
     else if (x && button && !owned) content = true
     button ||= x?.width === 'button'
     anchor = x ?? anchor
-    if (!anchor || (!x && said === undefined)) continue
+    if (!anchor || !(x || l in fit.width || l in fit.max)) continue
+    const gap = anchor.gap ? `${anchor.gap}px` : '',
+      room = gap ? `calc(100vw - ${gap})` : '100vw',
+      most = (v: string) =>
+        max === 'fit-content' || (fit.maxElsewhere && l !== 'base')
+          ? ''
+          : `;max-width:${v}`
     if (content) {
       const side = anchor.side === 'top' ? 'top' : 'bottom',
         name = nameOf(id)
       out.set(l, {
-        hold: `${CONTENT}${fit.capped ? '' : ';max-width:100vw'};${FLIPS},${name},${name} flip-block`,
-        last: `@position-try ${name}{position-area:${AREAS[side][0]};margin:0${anchor.gap ? `;${FACING[side]}:${anchor.gap}px` : ''};width:fit-content}`,
+        hold: `${CONTENT}${most(max === 'none' ? room : `min(${max},${room})`)};${FLIPS},${name},${name} flip-block`,
+        last: `@position-try ${name}{position-area:${AREAS[side][0]};margin:0${gap && `;${FACING[side]}:${gap}`};width:fit-content}`,
       })
-    } else if (held)
-      out.set(l, {
-        hold: `${fit.capped ? '' : ';max-width:none'};${FLIPS}`,
-        last: '',
-      })
+    } else if (held) out.set(l, { hold: `${most(max)};${FLIPS}`, last: '' })
     held ||= content
   }
   return out

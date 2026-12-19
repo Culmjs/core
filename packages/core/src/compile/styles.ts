@@ -69,7 +69,7 @@ import { SAFE_ID, domId } from './elementsBase.ts'
 import { markColours } from './tickMark.ts'
 import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
-import { ANCHORED, anchorRules } from './anchor.ts'
+import { ANCHORED, anchorRules, type Fit } from './anchor.ts'
 import {
   OPEN,
   backdropFade,
@@ -160,21 +160,26 @@ const ownWidths = (d: Decl | undefined) =>
  * What an anchor may hold to the content's width: nothing where the width comes from elsewhere (`other`: a ratio and a height, a width container) or
  * a layer outside the base and the width layers (a state, an `atWidth`) sets one, which the anchor would not follow.
  */
-const contentWide = (st: NonNullable<Node['style']>, other: boolean) => {
-  const anchored = ANCHORED.map(l => st[l])
-  if (
-    other ||
-    declsOf(st).some(d => d.width !== undefined && !anchored.includes(d))
-  )
-    return undefined
-  return {
-    width: Object.fromEntries(
-      ANCHORED.flatMap(l =>
-        st[l]?.width === undefined ? [] : [[l, st[l].width === 'fit']],
-      ),
-    ),
-    capped: anchored.some(d => d?.maxWidth !== undefined),
+const contentWide = (
+  st: NonNullable<Node['style']>,
+  other: boolean,
+  ctx: StyleCtx,
+): Fit | undefined => {
+  const set = ANCHORED.map(l => st[l])
+  const elsewhere = declsOf(st).filter(d => !set.includes(d))
+  if (other || elsewhere.some(d => d.width !== undefined)) return undefined
+  const said: Fit = {
+    width: {},
+    max: {},
+    maxElsewhere: elsewhere.some(d => d.maxWidth !== undefined),
   }
+  for (const l of ANCHORED) {
+    const { width, maxWidth } = st[l] ?? {}
+    if (width !== undefined) said.width[l] = width === 'fit'
+    if (maxWidth !== undefined)
+      said.max[l] = declCss({ maxWidth }, ctx).slice('max-width:'.length)
+  }
+  return said
 }
 
 const displayOf = (spec: KindSpec, w: Node) => {
@@ -1653,7 +1658,7 @@ export function prepareStyles(
               sm: ownWidths(st.sm),
               phone: ownWidths(st.phone),
             },
-            contentWide(st, !!ratio || !!st.base?.queryWidth),
+            contentWide(st, !!ratio || !!st.base?.queryWidth, declStyle),
           )
         : undefined
     // the starting rules of the looks, for the keys a block restates, written for the selectors `at` gives each look
