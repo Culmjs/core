@@ -433,13 +433,25 @@ export function prepareStyles(
       r.base.push(
         `${w.kind === 'box' ? 'display:block;' : ''}color:inherit;text-decoration:none`,
       )
-    if (w.kind === 'row') {
-      if (props.as === 'nav' || props.as === 'breadcrumb')
-        r.phone.push('flex-wrap:wrap')
-      // CSS keeps a flex row a row; under `centreMaxWidth` only a phone layer that asks folds it
-      else if (!st.phone?.direction && !ctx.centre)
-        r.phone.push('flex-direction:column')
-    }
+    // what a row does on a phone by itself: a nav or breadcrumb wraps, any other stacks (CSS keeps a flex row a row; under `centreMaxWidth` only a layer that asks folds it). A layer that ends below 768 px and names the key means a phone too; `tablet` does not count
+    const navRow = props.as === 'nav' || props.as === 'breadcrumb'
+    const phoneKey =
+      w.kind !== 'row'
+        ? undefined
+        : navRow
+          ? ('wrap' as const)
+          : ctx.centre
+            ? undefined
+            : ('direction' as const)
+    const ownPhone =
+      !!phoneKey &&
+      // a nav's own `phone` value is written after the built-in one
+      (st.md?.[phoneKey] !== undefined ||
+        st.sm?.[phoneKey] !== undefined ||
+        (!navRow && !!st.phone?.direction))
+    const folds = phoneKey === 'direction' && !ownPhone
+    if (phoneKey && !ownPhone)
+      r.phone.push(navRow ? 'flex-wrap:wrap' : 'flex-direction:column')
     // where the centred button's reset goes, before the author's declarations; -1 for none
     let resetAt = -1
     if (ctx.centre && w.kind === 'button') {
@@ -1072,6 +1084,14 @@ export function prepareStyles(
               .join('')
         : undefined
     const ats = atRules(keysOf, undefined, true)
+    // the phone's own fold or wrap follows the entries, so an entry that names the key says it again after it
+    const refold =
+      phoneKey && !ownPhone && st.phone?.[phoneKey] === undefined
+        ? ats0.flatMap(x => {
+            const css = declCss(pick(x.decl, [phoneKey]), declStyle, true)
+            return css ? [{ min: x.min, css, turn: turnOf(x.decl) }] : []
+          })
+        : []
     // Like a `when` layer, an entry that shows or hides the block goes after the phone block, so it wins on every layout.
     const atVis = ats0.flatMap((x, i) => {
       const v = pick(x.decl, keysOf).hidden
@@ -1276,10 +1296,7 @@ export function prepareStyles(
         w.kind === 'grid'
           ? `g${colsAt(v)}`
           : // a Row folds on a phone unless the site keeps CSS semantics
-            w.kind === 'row' &&
-              v === 'phone' &&
-              !ctx.centre &&
-              !st.phone?.direction
+            v === 'phone' && folds
             ? 'y'
             : dir(v) === 'row'
               ? 'x'
@@ -1302,7 +1319,14 @@ export function prepareStyles(
             st[v]?.direction || (v === 'phone' && sigs[i + 1] !== sigs[i])
               ? turnedAt(v, `.${cls}`, sigs[i + 1]!)
               : '',
-          ).join('')
+          ).join('') +
+          refold
+            .map(x =>
+              x.turn
+                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn)}}}`
+                : '',
+            )
+            .join('')
     }
     // an icon's width and height size the glyph, not just the box round it
     if (
@@ -1447,6 +1471,7 @@ export function prepareStyles(
         ? {
             key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}`,
             ...(reopened && { openAt }),
+            ...(refold.length && { refold }),
             dark: !!st.dark?.hidden,
             restoresInline:
               whens.some(x => x.late && x.css === 'display:inline') ||
@@ -1983,6 +2008,10 @@ export function prepareStyles(
         ...(summary && e.sum?.[v]
           ? [{ cls: e.cls, tmpl: summary('\0'), body: e.sum[v] }]
           : []),
+        ...(v === 'phone' ? (e.extra?.refold ?? []) : []).map(
+          x =>
+            `@container s-q (min-width:${x.min}px){${sel(e.cls, e.kind)}{${x.css}}}`,
+        ),
         ...openItems(e.cls, sel('\0', e.kind, e.pressed), e.extra?.openAt?.[v]),
         v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '',
         v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'

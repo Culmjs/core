@@ -205,6 +205,8 @@ export type Extra = {
   restoresInline?: boolean
   /** The dark layer hides the block: its `display:none` is written after the tablet and phone blocks. */
   dark?: boolean
+  /** The `atWidth` entries that outlast what a row does on a phone by itself, written after it in the phone block. */
+  refold?: { min: number; css: string }[]
   /** What a width layer that sets part of a transform writes for the open look, and what that look starts from there, right after the layer's own rule. */
   openAt?: Partial<Record<Variant, { css: string; from: string }>>
   base?: (cls: string) => string

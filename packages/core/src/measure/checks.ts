@@ -338,14 +338,14 @@ export function runChecks(input: Input): Finding[] {
     return Object.assign({}, ...CHAIN[l].toReversed().map(x => st?.[x]))
   }
   // A row's children sit along it, so its `justify` centres them across and its `align` only up and down. A row stacks on phone unless it is a nav
-  // or breadcrumb or says its phone direction.
+  // or breadcrumb or says its direction in `phone`, `sm` or `md`.
   const rowOn = (id: string, l: Layout) => {
     const w = widgets.get(id)
     if (
       w?.kind === 'row' &&
       l === 'phone' &&
       !['nav', 'breadcrumb'].includes(String(w.props?.as)) &&
-      !w.style?.phone?.direction &&
+      !(['phone', 'sm', 'md'] as const).some(v => w.style?.[v]?.direction) &&
       !doc.centreMaxWidth
     )
       return false

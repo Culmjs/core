@@ -257,3 +257,67 @@ test('two atWidth entries that both hold move and scale the block together', asy
     ),
   )
 })
+
+test('a row stacks on a phone unless phone, sm, md or an atWidth entry that holds sets its direction; tablet alone does not count', async () => {
+  const row = { direction: 'row' } as const
+  const column = { direction: 'column' } as const
+  for (const [name, style, want] of [
+    ['nothing', {}, 'column'],
+    ['tablet', { tablet: row }, 'column'],
+    ['sm', { sm: row }, 'row'],
+    ['md', { md: row }, 'row'],
+    ['sm over md', { md: row, sm: column }, 'column'],
+    ['phone over sm', { sm: row, phone: column }, 'column'],
+    ['atWidth', { atWidth: [{ min: 400, decl: row }] }, 'row'],
+    ['a wider atWidth', { atWidth: [{ min: 700, decl: row }] }, 'column'],
+    [
+      'phone over atWidth',
+      { atWidth: [{ min: 400, decl: row }], phone: column },
+      'column',
+    ],
+    [
+      'sm over atWidth',
+      { atWidth: [{ min: 400, decl: row }], sm: column },
+      'column',
+    ],
+  ] as [string, Style, string][]) {
+    const block: Node = {
+      ...node('b', 'row', items()),
+      props: { divide: true },
+      style,
+    }
+    await openDoc(browser, page(block), { width: 500 }, async p => {
+      assert.equal(
+        (await css(p, PARENT, ['flexDirection'])).flexDirection,
+        want,
+        name,
+      )
+      assert.deepEqual(await second(p), want === 'row' ? START : TOP, name)
+    })
+  }
+})
+
+test('a nav wraps on a phone unless sm, md or an atWidth entry that holds says it does not', async () => {
+  const off: Decl = { wrap: false }
+  for (const [style, want] of [
+    [{}, 'wrap'],
+    [{ tablet: off }, 'wrap'],
+    [{ sm: off }, 'nowrap'],
+    [{ md: off }, 'nowrap'],
+    [{ atWidth: [{ min: 400, decl: off }] }, 'nowrap'],
+    [{ atWidth: [{ min: 700, decl: off }] }, 'wrap'],
+  ] as [Style, string][]) {
+    const block: Node = {
+      ...node('b', 'row', items()),
+      props: { as: 'nav' },
+      style,
+    }
+    await openDoc(browser, page(block), { width: 500 }, async p =>
+      assert.equal(
+        (await css(p, PARENT, ['flexWrap'])).flexWrap,
+        want,
+        JSON.stringify(style),
+      ),
+    )
+  }
+})

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
+import { compileStyles } from '../../src/compile/styles.ts'
 import { validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument, SiteStyles, Style } from '../../src/index.ts'
 import { CHAIN, STATES, WRITE_ORDER } from '../../src/document/layers.ts'
@@ -579,6 +580,38 @@ test('a grow child of a row that is a column in md or sm sizes by its content th
       /:where\(\.s-site--live\) \.c2\{flex-basis:auto\}/,
       layer,
     )
+})
+
+test('a row writes no phone fold where sm or md sets its direction, and the same one as before where only tablet does', () => {
+  const PHONE = '@media (max-width: 600px)'
+  const css = (style: object) =>
+    compileStyles(
+      {
+        id: 'root',
+        kind: 'box',
+        name: 'P',
+        slot: {},
+        children: [row('r', style, [])],
+      },
+      {
+        look: LOOK,
+        mode: 'live',
+        style: { fileUrl: () => undefined, fontFamily: () => 'x' },
+      },
+    ).css
+  const turned = { direction: 'row' }
+  for (const layer of ['sm', 'md'])
+    assert.ok(!css({ [layer]: turned }).includes(PHONE), layer)
+  for (const style of [{}, { tablet: turned }])
+    assert.match(
+      css(style),
+      /@media \(max-width: 600px\)\{:where\(\.s-site--live\) \.c\w+\{flex-direction:column\}\}/,
+    )
+  // an entry is said again after the fold, under its own width
+  assert.match(
+    css({ atWidth: [{ min: 400, decl: turned }] }),
+    /\{flex-direction:column\}@container s-q \(min-width:400px\)\{:where\(\.s-site--live\) \.c\w+\{flex-direction:row\}\}\}/,
+  )
 })
 
 // ---- the focus mark
