@@ -599,6 +599,8 @@ const anyElement = (
   typeof e !== 'string' &&
   (f(e) || (e.children ?? []).some(c => anyElement(c, f)))
 
+/** An IP address (the parser writes v4 as four numbers and v6 in brackets) or this machine: no DNS server is asked for it. */
+const NO_LOOKUP = /^\[|^[\d.]+$|(?:^|\.)localhost$/
 const hostOf = (url: unknown) => {
   try {
     const { protocol, hostname } = new URL(String(url))
@@ -614,7 +616,7 @@ function linkedHosts(site: HtmlNode, own: unknown[]): string[] {
   const hosts = new Set<string>()
   anyElement(site, e => {
     const host = e.tag === 'a' ? hostOf(e.attrs?.href) : ''
-    if (!not.has(host)) hosts.add(host)
+    if (!not.has(host) && !NO_LOOKUP.test(host)) hosts.add(host)
     return hosts.size === MAX_DNS
   })
   return [...hosts]

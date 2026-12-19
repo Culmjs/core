@@ -1055,6 +1055,29 @@ test('op "site" sets the name and nothing else: every other key is refused, not 
   assert.deepEqual({ ...after, name: before.name }, before)
 })
 
+test('op "site" with cache or dnsPrefetch is refused with where the value goes', async () => {
+  for (const key of ['cache', 'dnsPrefetch'])
+    for (const op of [
+      { op: 'site', name: 'Lakeside', [key]: false },
+      { op: 'site', [key]: false },
+      { op: 'site', value: { [key]: false } },
+      { op: 'site', value: { name: 'Lakeside', [key]: false } },
+    ]) {
+      const { write, doc } = await connect()
+      const before = await doc()
+      const r = await write([op])
+      assert.equal(r.error, true, JSON.stringify(op))
+      assert.deepEqual(
+        messages(r),
+        [
+          `This op sets the site's name alone. Write ${key} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+        ],
+        JSON.stringify(op),
+      )
+      assert.deepEqual(await doc(), before, JSON.stringify(op))
+    }
+})
+
 test('ops that a conversion multiplies count against the 32-op cap', async () => {
   const { write, doc } = await connect()
   await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])

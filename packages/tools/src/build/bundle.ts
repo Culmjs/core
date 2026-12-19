@@ -603,7 +603,7 @@ export async function buildSite(
       manifest: Manifest
       files: string[]
       policyDelivery: PolicyDelivery
-      /** What the build says without failing: a package that is waiting for approval and is not used, and more cache rules than Cloudflare Pages reads. */
+      /** What the build says without failing: a package that is waiting for approval and is not used, and, where the host is not named, more cache rules than Cloudflare Pages reads. */
       notices: Located[]
       tools: ShippedTools
     }
@@ -772,7 +772,9 @@ export async function buildSite(
     policyDelivery: policyDelivery(project.config.host),
     notices: [
       ...loaded.notices.filter(n => n.file === LOCK_FILE),
-      ...((site.cache?.length ?? 0) >= CLOUDFLARE_RULES
+      // a named host is not Cloudflare: that one refused above
+      ...((!project.config.host || project.config.host === 'other') &&
+      (site.cache?.length ?? 0) >= CLOUDFLARE_RULES
         ? [
             bad(
               `cache is set for ${site.cache!.length} pages, each a rule of _headers. If you serve this site from Cloudflare Pages, it reads at most ${CLOUDFLARE_RULES - 1} beside the policy: set cache on fewer pages.`,

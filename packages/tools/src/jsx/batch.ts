@@ -813,6 +813,18 @@ export function buildRequest(
         break
       }
       case 'site':
+        if (opts.convert) {
+          const asked = { ...(isObj(edit.value) ? edit.value : {}), ...edit }
+          const elsewhere = ['cache', 'dnsPrefetch'].filter(k =>
+            Object.hasOwn(asked, k),
+          )
+          for (const k of elsewhere)
+            error(
+              `${path}.${k}`,
+              `This op sets the site's name alone. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+            )
+          if (elsewhere.length) return
+        }
         if (!opts.convert || typeof edit.name !== 'string')
           return void error(`${path}.op`, OPS_MESSAGE)
         {

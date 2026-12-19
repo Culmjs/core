@@ -1259,6 +1259,21 @@ test('dnsPrefetch names 8 hosts at most, and a page wins over the site, false in
   assert.equal(dnsTags(page(doc, { links }).html).length, 8)
 })
 
+test('dnsPrefetch writes no tag for an IP address or localhost, and none of the 8 places goes to one', () => {
+  const doc = linksTo(
+    'https://1.2.3.4/',
+    'http://0x7f.1/',
+    'https://[::1]:8080/',
+    'http://localhost:3000/',
+    'http://app.localhost/',
+    ...Array.from({ length: 8 }, (_, i) => `https://h${i}.example.com/`),
+  )
+  assert.deepEqual(
+    dnsTags(page({ ...doc, dnsPrefetch: true }, { links }).html),
+    Array.from({ length: 8 }, (_, i) => prefetch(`h${i}.example.com`)),
+  )
+})
+
 test('dnsPrefetch leaves out the host of the site itself, where the host tells its address, and a link the page does not draw', () => {
   const doc = linksTo('https://me.example.com/blog', 'https://out.example.com/')
   doc.dnsPrefetch = true

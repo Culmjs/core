@@ -352,7 +352,7 @@ test('GitHub Pages refuses cache where it is written, on the site and on a page'
   assert.match(problems[0]!.message, /GitHub Pages.*Remove it, or/)
 })
 
-test('more than 99 pages with a cache rule are refused for Cloudflare and a notice for another host', async () => {
+test('more than 99 pages with a cache rule are refused for Cloudflare, and a notice only where the host is not named', async () => {
   const many = async (host: string | undefined, n: number) => {
     const p = await openProject(await cached(host))
     const doc = p.loaded.doc!
@@ -380,7 +380,10 @@ test('more than 99 pages with a cache rule are refused for Cloudflare and a noti
     ['cloudflare', 99, 0],
     [undefined, 99, 0],
     [undefined, 100, 1],
-    ['netlify', 100, 1],
+    ['other', 100, 1],
+    ['netlify', 100, 0],
+    ['vercel', 100, 0],
+    ['firebase', 100, 0],
   ] as const) {
     const r = await buildSite(await many(host, n))
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))

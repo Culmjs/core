@@ -273,7 +273,7 @@ function safe<A extends unknown[], R>(f: (...a: A) => R) {
 
 // ---- siteOutline
 
-/** The delivery settings a site or a page holds; one at its default is left out. */
+/** The delivery settings a site or a page holds; one that is not set is left out. */
 const delivery = ({ cache, dnsPrefetch }: Record<string, unknown>) => ({
   ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
   ...(typeof dnsPrefetch === 'boolean' ? { dnsPrefetch } : {}),
