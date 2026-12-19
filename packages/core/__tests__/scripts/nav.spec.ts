@@ -458,7 +458,7 @@ const flush = async () => {
 const A: Spec = {
   n: '1',
   title: 'Home',
-  style: '.a{}',
+  style: '.a{color:var(--s-brand-l)}',
   main: 'home text',
   code: 'RUN-A',
   files: ['nav.js'],
@@ -466,7 +466,7 @@ const A: Spec = {
 const B: Spec = {
   n: '1',
   title: 'About',
-  style: '.b{}',
+  style: '.b{color:var(--s-brand-l)}',
   main: 'about text',
   code: 'RUN-B',
   files: ['nav.js'],
@@ -529,7 +529,7 @@ test('swaps_site_title_style', async () => {
   assert.notEqual(r.d.querySelector('.s-site'), oldSite)
   assert.equal(r.d.querySelectorAll('.s-site').length, 1)
   assert.equal(r.d.title, 'About')
-  assert.equal(r.d.querySelector('style')!.text, '.b{}')
+  assert.equal(r.d.querySelector('style')!.text, '.b{color:var(--s-brand-l)}')
   assert.equal(r.d.documentElement.getAttribute('lang'), 'fr')
   assert.deepEqual(r.pushed, ['https://x.test/b/'])
   // the new page's own script text, once, after the new site is in the document
@@ -689,7 +689,7 @@ test('back_restores', async () => {
   await flush()
   assert.equal(text(r.d), 'home text')
   assert.equal(r.d.title, 'Home')
-  assert.equal(r.d.querySelector('style')!.text, '.a{}')
+  assert.equal(r.d.querySelector('style')!.text, '.a{color:var(--s-brand-l)}')
   assert.deepEqual(r.scrolled.at(-1), [0, 120])
   assert.equal(r.pushed.length, 1, 'going back pushes nothing')
   assert.deepEqual(r.assigned, [])
@@ -1127,22 +1127,22 @@ test('prepended vendor or island <style> tags are not clobbered on swap', async 
   const r = rig(
     {
       ...A,
-      prependStyle: '.vendor{color:red}',
-      style: '.s-site{color:blue}',
+      prependStyle: '.vendor .s-site{color:red}',
+      style: '.s-site{color:var(--s-brand-l)}',
     },
-    { '/b/': { at: { ...B, style: '.s-site{color:green}' } } },
+    { '/b/': { at: { ...B, style: '.s-site{background:var(--s-brand-l)}' } } },
   )
   r.click(r.link('/b/'))
   await flush()
   const styles = r.d.querySelectorAll('style')
   assert.equal(styles.length, 2)
-  assert.equal(styles[0]!.text, '.vendor{color:red}')
-  assert.equal(styles[1]!.text, '.s-site{color:green}')
+  assert.equal(styles[0]!.text, '.vendor .s-site{color:red}')
+  assert.equal(styles[1]!.text, '.s-site{background:var(--s-brand-l)}')
 
   // Case 2: vendor/island <style> is prepended after navHost booted
   const q = rig(
-    { ...A, style: '.s-site{color:blue}' },
-    { '/b/': { at: { ...B, style: '.s-site{color:green}' } } },
+    { ...A, style: '.s-site{color:var(--s-brand-l)}' },
+    { '/b/': { at: { ...B, style: '.s-site{background:var(--s-brand-l)}' } } },
   )
   const head = q.d.querySelector('head')!
   const late = new El('style', {}, [], '.island{display:block}')
@@ -1153,7 +1153,28 @@ test('prepended vendor or island <style> tags are not clobbered on swap', async 
   const qStyles = q.d.querySelectorAll('style')
   assert.equal(qStyles.length, 2)
   assert.equal(qStyles[0]!.text, '.island{display:block}')
-  assert.equal(qStyles[1]!.text, '.s-site{color:green}')
+  assert.equal(qStyles[1]!.text, '.s-site{background:var(--s-brand-l)}')
+})
+
+test("a style a host wrote before the fetched page's own is never taken for it, and a page with no style of its own is loaded in full", async () => {
+  const host = '.s-site{--s-brand:red}'
+  const r = rig(
+    { ...A, prependStyle: host },
+    {
+      '/b/': { at: { ...B, prependStyle: host } },
+      '/bare/': { at: { ...B, prependStyle: host, noStyle: true } },
+    },
+  )
+  r.click(r.link('/b/'))
+  await flush()
+  assert.deepEqual(
+    r.d.querySelectorAll('style').map(x => x.text),
+    [host, B.style],
+  )
+  r.click(r.link('/bare/'))
+  await flush()
+  assert.deepEqual(r.assigned, ['https://x.test/bare/'])
+  assert.deepEqual(r.pushed, ['https://x.test/b/'])
 })
 
 test('redeploy changing tracker data-* attributes on beacon.js or vendors.js triggers a full reload', async () => {

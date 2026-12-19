@@ -14,7 +14,11 @@ export type StatesDoc = {
 export type StatesWin = {
   matchMedia?(q: string): { matches: boolean }
   location: { href: string; protocol?: string }
-  getComputedStyle?(e: Element): { direction: string }
+  getComputedStyle?(e: Element): {
+    direction: string
+    display?: string
+    visibility?: string
+  }
   HTMLFormElement?: unknown
   IntersectionObserver?: new (
     cb: (es: { target: Element; isIntersecting: boolean }[]) => void,
@@ -35,6 +39,8 @@ export function hostStates(
 ): void {
   if (!signal && (d._r || !(d._r = 1))) return
   type Held = Element & { _o?: boolean; _g?: [string, () => unknown][] }
+  /** For each tab list, the tab that is its one tab stop, with its rank. */
+  type Stops = Map<Element | null, [number, Element]>
   type Media = Element & {
     play(): Promise<void> | void
     pause(): void
@@ -49,9 +55,8 @@ export function hostStates(
     TI = 'tabindex',
     IO = w.IntersectionObserver,
     F = w.HTMLFormElement as J,
-    esc = new Map<Element, Record<string, Element[]>>(),
-    bootTabs = new Map<Element | null, Element | 1>(),
-    bootHid = new Map<Element | null, Element>(),
+    esc = new Map<Element, Map<string, Element[]>>(),
+    boot: Stops = new Map(),
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods
     cm = (e: J, k: string, ...a: unknown[]): J =>
       (F && e instanceof F ? F.prototype[k] : e[k]).apply(e, a),
@@ -61,39 +66,38 @@ export function hostStates(
     cl = (e: Element, s: string): Element | null => cm(e, 'closest', s),
     on = (e: Element, t: string, f: (e: Event) => unknown) =>
       cm(e, 'addEventListener', t, f, { signal }),
-    vis = (e: Element) =>
-      !(e as HTMLButtonElement).disabled &&
-      ga(e, 'aria-disabled') != 'true' &&
-      !(e.getClientRects && !e.getClientRects().length),
-    // `h` keeps a list's selected tab that is hidden: it gives up the stop to a visible tab, and keeps it when the whole list is hidden
-    track = (
-      m: Map<Element | null, Element | 1>,
-      h: Map<Element | null, Element>,
-      l: Element | null,
-      t: Element,
-      sel: boolean,
-    ) => {
-      if (vis(t)) {
-        if (sel) m.set(l, 1)
-        else if (!m.has(l)) m.set(l, t)
-      } else if (sel) h.set(l, t)
+    // how fit a tab is to be the stop: enabled, then shown, then not hidden itself (which tells in a list hidden as a whole), then selected
+    rank = (e: Element, sel?: boolean) => {
+      const c: { display?: string; visibility?: string } = w.getComputedStyle
+        ? w.getComputedStyle(e)
+        : {}
+      return (
+        (!(e as HTMLButtonElement).disabled && ga(e, 'aria-disabled') != 'true'
+          ? 8
+          : 0) +
+        (c.visibility != 'hidden' &&
+        !(e.getClientRects && !e.getClientRects().length)
+          ? 4
+          : 0) +
+        (c.display != 'none' ? 2 : 0) +
+        +!!sel
+      )
     },
-    stop = (
-      m: Map<Element | null, Element | 1>,
-      h: Map<Element | null, Element>,
-    ) => {
-      m.forEach((t, l) => {
-        if (t !== 1) sa(t, TI, 0)
-        if (h.has(l)) sa(h.get(l)!, TI, -1)
-      })
-      h.forEach((t, l) => m.has(l) || sa(t, TI, 0))
-    }
+    vis = (e: Element) => rank(e) > 11,
+    track = (m: Stops, t: Element, sel: boolean) => {
+      const l = cl(t, TL),
+        r = rank(t, sel),
+        b = m.get(l)
+      if (!b || r > b[0]) m.set(l, [r, t])
+      sa(t, TI, -1)
+    },
+    stop = (m: Stops) => m.forEach(b => sa(b[1], TI, 0))
   // The one state write. It sets the holder's attribute, then makes every control of that holder (not of a nested holder of the same name)
-  // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected).
+  // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected or the selected one is not).
   const put = (d._P = (h, k, v) => {
-    // the first visible enabled tab of each list, or `1` once the list has a visible selected one: with none, the first is the tab stop
-    const lists = new Map<Element | null, Element | 1>(),
-      hid = new Map<Element | null, Element>(),
+    const lists: Stops = new Map(),
+      m = esc.get(h),
+      g = m && m.get(k),
       n = k.slice(O.length),
       sync = (t: Element) => {
         const e = ' ' + ga(t, A) + ' ',
@@ -103,15 +107,19 @@ export function hostStates(
           sa(t, 'aria-expanded', v == 'on')
         if (ga(t, 'role') == 'tab' && e.includes(z)) {
           const x = e.includes(z + v + ' ')
-          track(lists, hid, cl(t, TL), t, x)
+          track(lists, t, x)
           sa(t, 'aria-selected', x)
-          sa(t, TI, vis(t) && x ? 0 : -1)
         }
       }
+    // the state written last is the one Escape closes first
+    if (g) {
+      m!.delete(k)
+      m!.set(k, g)
+    }
     sa(h, k, v)
     sync(h)
     cm(h, 'querySelectorAll', '[' + A + ']').forEach(sync)
-    stop(lists, hid)
+    stop(lists)
   })
   d.querySelectorAll('[' + A + ']').forEach(el =>
     ga(el, A)!
@@ -176,27 +184,38 @@ export function hostStates(
         if (h && v == 'toggle' && ev == 'click') {
           sa(el, 'aria-expanded', ga(h, k) == 'on')
           let m = esc.get(h)
-          if (!m) esc.set(h, (m = {}))
-          if ((g = m[k])) g.push(el)
-          else {
-            g = m[k] = [el, el]
+          if (!m) {
+            const all = (m = new Map<string, Element[]>())
+            esc.set(h, all)
             on(h, 'keydown', e => {
+              const o = [...all].reverse().find(x => ga(h, x[0]) == 'on')
+              // a dialog or a popover open inside the holder lies over it: this Escape is the browser's, which closes that (`:is` drops a name an older browser does not know)
               if (
                 (e as KeyboardEvent).key != 'Escape' ||
                 e.defaultPrevented ||
-                ga(h, k) != 'on'
+                !o ||
+                cm(
+                  h,
+                  'querySelectorAll',
+                  ':is(:modal,:popover-open:not([popover=manual]))',
+                ).length
               )
                 return
-              if (e.stopPropagation) e.stopPropagation()
-              put(h, k, 'off')
-              if ((e = g!.find(vis) as J)) cm(e, 'focus')
+              // one press closes one thing: no outer holder, and no dialog or popover around this one
+              e.preventDefault()
+              e.stopPropagation()
+              put(h, o[0], 'off')
+              const b = o[1].find(vis)
+              if (b) cm(b, 'focus')
             })
           }
+          if ((g = m.get(k))) g.push(el)
+          else m.set(k, (g = [el, el]))
         }
         // arrow keys move along the tab list (it flips in a right-to-left one), Home and End go to its ends; a nested list is its own
         if (ev == 'click' && v == 'set' && ga(el, 'role') == 'tab') {
           const tl = cl(el, TL)
-          if (tl) track(bootTabs, bootHid, tl, el, ga(el, TI) == '0')
+          if (tl) track(boot, el, ga(el, 'aria-selected') == 'true')
           on(el, 'keydown', (x: J) => {
             const key = x.key,
               l = cl(el, TL)
@@ -280,5 +299,5 @@ export function hostStates(
       }),
   )
   // ensure every tablist keeps at least one visible tab stop (e.g. after a surface patch removes the selected tab)
-  stop(bootTabs, bootHid)
+  stop(boot)
 }

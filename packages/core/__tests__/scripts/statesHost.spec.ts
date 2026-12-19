@@ -54,8 +54,9 @@ class El {
     const [k, v] = sel.slice(1, -1).split('=')
     return v === undefined ? this.attrs.has(k) : this.attrs.get(k) === v
   }
-  fire(t: string, e?: unknown) {
-    ;(this.ls.get(t) ?? []).forEach(f => f(e))
+  fire(t: string, e?: object) {
+    const x = e && { preventDefault() {}, stopPropagation() {}, ...e }
+    ;(this.ls.get(t) ?? []).forEach(f => f(x))
   }
   focus() {
     this.calls.push('focus')
@@ -864,6 +865,54 @@ test('Escape honors defaultPrevented, stops propagation for nested disclosures, 
   holder.fire('keydown', { key: 'Escape', stopPropagation() {} })
   assert.equal(holder.getAttribute('data-s-menu'), 'off')
   assert.deepEqual(a.calls, ['focus'])
+})
+
+test('one Escape closes one of two states on a holder, the one written last, and is taken from the browser', () => {
+  const holder = new El(undefined, { 'data-s-a': 'off', 'data-s-b': 'off' })
+  const a = new El(holder, { 'data-s-on': 'click:toggle:a' })
+  const b = new El(holder, { 'data-s-on': 'click:toggle:b' })
+  run([a, b])
+  const open = () => [
+    holder.getAttribute('data-s-a'),
+    holder.getAttribute('data-s-b'),
+  ]
+  let taken = 0
+  const escape = () =>
+    holder.fire('keydown', { key: 'Escape', preventDefault: () => taken++ })
+  b.fire('click')
+  a.fire('click')
+  escape()
+  assert.deepEqual(open(), ['off', 'on'])
+  assert.deepEqual([a.calls, b.calls], [['focus'], []])
+  escape()
+  assert.deepEqual(open(), ['off', 'off'])
+  assert.equal(taken, 2)
+  // with nothing open the key is the browser's
+  escape()
+  assert.equal(taken, 2)
+})
+
+test('a list hidden as a whole keeps one tab stop, on an enabled tab, when its selected tab is gone or disabled', () => {
+  for (const at of ['none', 'a']) {
+    const holder = new El(undefined, { 'data-s-tab': at })
+    const list = new El(holder, { role: 'tablist' })
+    const ts = ['a', 'b', 'c'].map(
+      v =>
+        new El(list, {
+          role: 'tab',
+          'aria-selected': String(v == at),
+          tabindex: v == at ? '0' : '-1',
+          'data-s-on': `click:set:tab:${v}`,
+        }),
+    )
+    for (const t of ts) t.visible = false
+    ts[0].disabled = true
+    const r = run(ts)
+    const stops = () => ts.map(t => t.getAttribute('tabindex'))
+    assert.deepEqual(stops(), ['-1', '0', '-1'], at)
+    r.d._P!(holder, 'data-s-tab', at)
+    assert.deepEqual(stops(), ['-1', '0', '-1'], at)
+  }
 })
 
 test('hover focusout ignores focus moving to a descendant inside the trigger element', () => {

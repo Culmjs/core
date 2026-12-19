@@ -27,11 +27,11 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
         x.querySelector('meta[http-equiv=Content-Security-Policy]') ||
         x.documentElement
       ).getAttribute('content'),
-    // target Culm's own `<style>` (carrying `.s-site`), not one prepended later by a vendor or island
-    dStyle =
-      [...d.querySelectorAll('style')].find(s =>
-        s.textContent!.includes('.s-site'),
-      ) || d.querySelector('style'),
+    // a page's own `<style>`: only Culm's base rules read this name, so one a host, a vendor or an island wrote before it is never taken for it
+    css = (x: Document) =>
+      [...x.querySelectorAll('style')].find(s =>
+        s.textContent!.includes('(--s-brand-l'),
+      ),
     // include sorted `data-*` attributes so a redeploy changing tracker IDs, paths or consent reloads instead of swapping stale config
     files = (x: Document) =>
       [...x.scripts]
@@ -62,14 +62,15 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
         const x = new w.DOMParser().parseFromString(t, 'text/html'),
           s = d.querySelector('.s-site'),
           n = x.querySelector('.s-site'),
-          xStyle = x.querySelector('style')
+          dStyle = css(d),
+          xStyle = css(x)
         let now: J = files(d)
         if (
           x.documentElement.getAttribute('data-n') != '1' ||
           !files(x).every(f => now.includes(f)) ||
           // a page of another build (a redeploy) has hashes this document's policy does not list
           pol(x) != pol(d) ||
-          !(s && n && dStyle && dStyle.isConnected && xStyle)
+          !(s && n && dStyle && xStyle)
         )
           throw 0
         const apply = () => {

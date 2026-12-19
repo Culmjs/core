@@ -1124,6 +1124,91 @@ test('a click trigger changes a state once, after patches', async () => {
   )
 })
 
+/** A tab list of `vs` whose selected tab is the state's value; `more` adds attributes to a tab. */
+const tabbed = (
+  v: number,
+  vs: string[],
+  more: Record<string, Record<string, string>> = {},
+): Patch =>
+  ({
+    surface: 'tabs',
+    from: 0,
+    v,
+    css: '.gone{display:none}',
+    nodes: {
+      '': mk('div', { 'data-s-tab': 'a' }, [{ id: 'list' }]),
+      list: mk(
+        'div',
+        { role: 'tablist' },
+        vs.map(id => ({ id })),
+      ),
+      ...Object.fromEntries(
+        vs.map(x => [
+          x,
+          mk(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              'data-s-on': `click:set:tab:${x}`,
+              'aria-selected': String(x === 'a'),
+              tabindex: x === 'a' ? '0' : '-1',
+              ...more[x],
+            },
+            [x],
+          ),
+        ]),
+      ),
+    },
+  }) as unknown as Patch
+const stopsOf = () =>
+  p.page.evaluate<string>(
+    `[...window.root.querySelectorAll('[role=tab]')].filter(t=>t.tabIndex===0).map(t=>t.textContent).join()`,
+  )
+
+test('a tab list keeps one tab stop when a patch hides, disables or removes the selected tab, and gives it back', async () => {
+  const gone = { a: { class: 'gone' } }
+  const all = ['a', 'b', 'c']
+  for (const [how, patch] of [
+    ['hides', (v: number) => tabbed(v, all, gone)],
+    ['disables', (v: number) => tabbed(v, all, { a: { disabled: '' } })],
+    ['removes', (v: number) => tabbed(v, ['b', 'c'])],
+  ] as const) {
+    await p.load()
+    await p.mount()
+    await p.send(tabbed(1, all))
+    assert.equal(await stopsOf(), 'a', how)
+    await p.send(patch(2))
+    assert.equal(await stopsOf(), 'b', how)
+    // the tab is back and is still the selected one
+    await p.send(tabbed(3, all))
+    assert.equal(await stopsOf(), 'a', how)
+  }
+})
+
+test('a tab list patched while its surface is not displayed has one tab stop that can take focus once it is', async () => {
+  const gone = { a: { class: 'gone' } }
+  const all = ['a', 'b', 'c']
+  for (const [how, patch, stop] of [
+    ['hides', tabbed(2, all, gone), 'b'],
+    ['disables', tabbed(2, all, { a: { disabled: '' } }), 'b'],
+    ['removes', tabbed(2, ['b', 'c']), 'b'],
+    ['leaves', tabbed(2, all), 'a'],
+  ] as const) {
+    await p.load()
+    await p.mount()
+    await p.send(tabbed(1, all))
+    const show = (v: string) =>
+      p.page.evaluate(
+        `document.querySelector('#host').parentNode.style.display='${v}'`,
+      )
+    await show('none')
+    await p.send(patch)
+    await show('')
+    assert.equal(await stopsOf(), stop, how)
+  }
+})
+
 test('a state survives a patch to its holder and follows its row', async () => {
   const s = make({
     look: undefined,

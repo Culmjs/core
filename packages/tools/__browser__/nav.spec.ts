@@ -573,6 +573,75 @@ test('swap_during_transition: a swap that starts while the last one is still ani
   assert.deepEqual(p.errors, [])
 })
 
+test('swap_throws_no_rejection: a swap whose update throws leaves no unhandled rejection and loads the page in full', async t => {
+  const { p } = await open(t, site())
+  await mark(p)
+  // `pushState` throws inside the transition's callback, so `ready`, `finished` and `updateCallbackDone` all reject
+  await p.evaluate(`sessionStorage.setItem('bad','');sessionStorage.setItem('vt','')
+    addEventListener('unhandledrejection',e=>sessionStorage.setItem('bad',sessionStorage.getItem('bad')+e.reason))
+    const real=document.startViewTransition.bind(document)
+    // only the callback is wrapped: a handler on \`finished\` here would take the rejection nav.js must take
+    document.startViewTransition=cb=>real(()=>{try{return cb()}catch(e){sessionStorage.setItem('vt','threw');throw e}})
+    history.pushState=()=>{throw new Error('refused')}`)
+  await leave(p, `document.querySelector('a[href="/about/"]').click()`)
+  await until(
+    p,
+    `!window.__same&&document.querySelector('main')?.textContent.includes('About page')`,
+  )
+  assert.equal(await p.evaluate(`sessionStorage.getItem('vt')`), 'threw')
+  assert.equal(await p.evaluate(`sessionStorage.getItem('bad')`), '')
+})
+
+test('swap_without_site: a page with no site element, or no style, is loaded in full with one step in the history', async t => {
+  for (const cut of [
+    (b: string) => b.replace('class="s-site ', 'class="'),
+    (b: string) => b.replace(/<style>.*?<\/style>/s, ''),
+  ]) {
+    const { p } = await open(t, site(), '/', registry, (path, b) =>
+      path.startsWith('/about') ? cut(b) : b,
+    )
+    await mark(p)
+    await p.evaluate(`sessionStorage.setItem('pushed','0')
+      const real=history.pushState.bind(history)
+      history.pushState=(...a)=>{sessionStorage.setItem('pushed','1');real(...a)}`)
+    const before = await p.evaluate<number>(`history.length`)
+    await leave(p, `document.querySelector('a[href="/about/"]').click()`)
+    await until(
+      p,
+      `!window.__same&&document.querySelector('main')?.textContent.includes('About page')`,
+    )
+    assert.equal(await p.evaluate(`sessionStorage.getItem('pushed')`), '0')
+    assert.equal(await p.evaluate(`history.length`), before + 1)
+  }
+})
+
+test("swap_own_style: a swap puts the new page's own style in place of this page's own, when a host writes a style of its own first", async t => {
+  const first = '.host{color:red}'
+  const { p, built } = await open(t, site(), '/', registry, (_path, b) =>
+    b.replace(/<style>/, `<style>${first}</style><style>`),
+  )
+  const own = (path: string) =>
+    /<style>(.*?)<\/style>/s.exec(
+      String(built.files.find(f => f.path === path)!.content),
+    )![1]
+  const styles = () =>
+    p.evaluate<string[]>(
+      `[...document.querySelectorAll('style')].map(s=>s.textContent)`,
+    )
+  assert.deepEqual(await styles(), [first, own('index.html')])
+  await mark(p)
+  await visit(p, '/about/', 'About page')
+  assert.ok(await same(p))
+  assert.deepEqual(await styles(), [first, own('about/index.html')])
+  await p.evaluate(`history.back()`)
+  await until(
+    p,
+    `document.querySelector('main')?.textContent.includes('Home page')`,
+  )
+  assert.ok(await same(p))
+  assert.deepEqual(await styles(), [first, own('index.html')])
+})
+
 test('scripts_off: with JavaScript off every link still reaches its page', async t => {
   const { p, origin } = await open(t, site())
   await p.setScripts(false)

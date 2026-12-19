@@ -184,6 +184,7 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     HTMLInputElement: (globalThis as any).HTMLInputElement,
     HTMLTextAreaElement: (globalThis as any).HTMLTextAreaElement,
     matchMedia: (globalThis as any).matchMedia,
+    getComputedStyle: (globalThis as any).getComputedStyle,
   }
   const body = new FakeElement(HTML_NS, 'body')
   const documentElement = new FakeElement(HTML_NS, 'html')
@@ -206,6 +207,7 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     HTMLInputElement: class extends FakeElement {},
     HTMLTextAreaElement: class extends FakeElement {},
     matchMedia: () => ({ matches: false }),
+    getComputedStyle: () => ({ direction: 'ltr' }),
   })
   try {
     return fn({ doc, host })

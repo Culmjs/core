@@ -231,3 +231,160 @@ test('tabs: Tab reaches the selected tab only, arrow keys, Home and End select, 
     assert.deepEqual(p.errors, [])
   })
 })
+
+test('tab keys pass over a tab that is hidden or disabled, whichever way it is', async () => {
+  const at = (p: Page) =>
+    p.evaluate<string>(`document.activeElement.textContent.trim()`)
+  const off: Record<string, string> = {
+    disabled: `t.disabled=true`,
+    'aria-disabled': `t.setAttribute('aria-disabled','true')`,
+    'display none': `t.style.display='none'`,
+    'visibility hidden': `t.style.visibility='hidden'`,
+  }
+  for (const [how, code] of Object.entries(off))
+    await open(siteWith([tabs()]), async p => {
+      const turn = (n: number) =>
+        p.evaluate(
+          `(()=>{const t=document.querySelectorAll('[role=tab]')[${n}];${code}})()`,
+        )
+      await p.tab()
+      await turn(1)
+      await key(p, 'ArrowRight')
+      assert.equal(await at(p), 'c', how)
+      await key(p, 'ArrowLeft')
+      assert.equal(await at(p), 'a', how)
+      await turn(2)
+      await key(p, 'End')
+      assert.equal(await at(p), 'a', how)
+      await key(p, 'ArrowRight')
+      assert.equal(await at(p), 'a', how)
+      assert.equal(await picked(p), 't0 f-1 f-1', how)
+      assert.deepEqual(p.errors, [])
+    })
+})
+
+const toggle = (id: string, state: string): Node => ({
+  ...node(id, 'button'),
+  props: { label: id },
+  on: [{ on: 'click', do: { toggle: state } }],
+})
+const onOff = (name: string) => ({
+  name,
+  values: 'on-off' as const,
+  initial: 'off',
+})
+const click = (p: Page, label: string) =>
+  p.evaluate(
+    `(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='${label}');b.focus();b.click()})()`,
+  )
+const said = (p: Page, name: string) =>
+  p.evaluate<string>(
+    `document.querySelector('[data-s-${name}]').getAttribute('data-s-${name}')`,
+  )
+/** A real Escape, which the browser also uses to close a dialog or a popover. */
+const escape = async (p: Page) => {
+  await p.key('Escape', true)
+  await p.key('Escape', false)
+  await settle()
+}
+
+test('one Escape closes one state of a block with two open, the one opened last, and focus returns to its button', async () => {
+  const bar: Node = {
+    ...node('bar', 'column', [toggle('one', 'menu'), toggle('two', 'more')]),
+    state: [onOff('menu'), onOff('more')],
+  }
+  for (const [first, last] of [
+    ['one', 'two'],
+    ['two', 'one'],
+  ] as const)
+    await open(siteWith([bar]), async p => {
+      const both = async () => [await said(p, 'menu'), await said(p, 'more')]
+      await click(p, first)
+      await click(p, last)
+      assert.deepEqual(await both(), ['on', 'on'])
+      await escape(p)
+      assert.deepEqual(
+        await both(),
+        last === 'two' ? ['on', 'off'] : ['off', 'on'],
+      )
+      assert.match(await active(p), new RegExp(`\\|${last}\\|`))
+      await escape(p)
+      assert.deepEqual(await both(), ['off', 'off'])
+      assert.match(await active(p), new RegExp(`\\|${first}\\|`))
+      assert.deepEqual(p.errors, [])
+    })
+})
+
+const heading = (id: string) =>
+  text(id, 'Title', { props: { level: 'h2', runs: [{ text: 'Title' }] } })
+const dialogIsOpen = (p: Page) =>
+  p.evaluate<boolean>(`document.querySelector('dialog').open`)
+
+test('Escape closes a menu that is open inside a dialog and leaves the dialog open; the next one closes the dialog', async () => {
+  const menu: Node = {
+    ...node('bar', 'column', [toggle('menu', 'menu')]),
+    state: [onOff('menu')],
+  }
+  const dialog: Node = {
+    ...node('dlg', 'column', [heading('dh'), menu]),
+    props: { layer: 'dialog' },
+  }
+  const opener: Node = {
+    ...node('open', 'button'),
+    props: { label: 'open', opens: 'dlg', command: 'show-modal' },
+  }
+  await open(siteWith([opener, dialog]), async p => {
+    await click(p, 'open')
+    await click(p, 'menu')
+    assert.equal(await said(p, 'menu'), 'on')
+    await escape(p)
+    assert.equal(await said(p, 'menu'), 'off')
+    assert.equal(await dialogIsOpen(p), true)
+    await escape(p)
+    assert.equal(await dialogIsOpen(p), false)
+    assert.deepEqual(p.errors, [])
+  })
+})
+
+test('Escape closes a dialog or a popover that is open inside a block with an open state, and leaves the state; the next one closes the state', async () => {
+  for (const layer of ['dialog', 'popover-auto'] as const) {
+    const dialog = layer === 'dialog'
+    const bar: Node = {
+      ...node('bar', 'column', [
+        toggle('menu', 'menu'),
+        {
+          ...node('open', 'button'),
+          props: {
+            label: 'open',
+            opens: 'lay',
+            command: dialog ? 'show-modal' : 'toggle-popover',
+          },
+        },
+        {
+          ...node('lay', 'column', [heading('lh'), toggle('in', 'menu')]),
+          props: { layer },
+        },
+      ]),
+      state: [onOff('menu')],
+    }
+    // focus in the layer, and (a popover only) still on the button that opened it
+    for (const inside of dialog ? [true] : [true, false])
+      await open(siteWith([bar]), async p => {
+        const shown = () =>
+          p.evaluate<boolean>(
+            `document.getElementById('w-lay').matches(':modal,:popover-open')`,
+          )
+        await click(p, 'menu')
+        await click(p, 'open')
+        if (inside)
+          await p.evaluate(`document.querySelector('#w-lay button').focus()`)
+        assert.equal(await shown(), true, layer)
+        await escape(p)
+        assert.equal(await shown(), false, layer)
+        assert.equal(await said(p, 'menu'), 'on', layer)
+        await escape(p)
+        assert.equal(await said(p, 'menu'), 'off', layer)
+        assert.deepEqual(p.errors, [])
+      })
+  }
+})
