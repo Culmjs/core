@@ -637,6 +637,12 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
     ...registry.kinds(),
   ])
   const blocks = registry.blocks()
+  const cache: Schema = {
+    anyOf: [
+      { type: 'boolean' },
+      { type: 'integer', minimum: 1, maximum: 31536000 },
+    ],
+  }
   const defs: Record<string, Schema> = {
     site: {
       type: 'object',
@@ -739,6 +745,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           },
         },
         navigation: { const: 'swap' },
+        cache,
         agents: {
           type: 'object',
           properties: { tools: { const: true } },
@@ -967,6 +974,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         inFooter: { type: 'boolean' },
         icon: str,
         navLabel: { type: 'string', minLength: 1, maxLength: 60 },
+        cache,
         root: ref('node'),
       },
       required: ['root'],

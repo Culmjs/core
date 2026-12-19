@@ -1908,3 +1908,17 @@ test('a scrolling block takes scrollbar, scrollPadding, overscroll and edgeFade 
   const hover = ok(row('darkHover', { edgeFade: true }))
   assert.ok(!hover.ok)
 })
+
+test('cache is true, false or 1 to 31536000 whole seconds in the schema, on the site and on a page', () => {
+  const ok = check(createRegistry())
+  const { page, site } = authoringSchema(createRegistry()).$defs as Record<
+    string,
+    { properties: Record<string, unknown> }
+  >
+  // a page file with a bad key still passes as a piece, whose shape is open, so the page's form is held to the site's
+  assert.deepEqual(page!.properties.cache, site!.properties.cache)
+  for (const cache of [true, false, 1, 31536000])
+    assert.ok(ok({ name: 'x', cache }).ok, `${cache}`)
+  for (const cache of [0, 1.5, 31536001, 'no', null])
+    assert.ok(!ok({ name: 'x', cache }).ok, `${cache}`)
+})

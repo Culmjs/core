@@ -84,6 +84,23 @@ test('siteOutline lists pages with node counts, components with uses, style and 
   ])
 })
 
+test('siteOutline lists the cache of the site and of a page only where one is set', () => {
+  const doc = siteWith([text('a', 'A')])
+  const bare = ok(siteOutline(head(doc)))
+  assert.ok(!('cache' in bare) && !('cache' in bare.rows[0]!))
+  const r = ok(
+    siteOutline(
+      head({
+        ...doc,
+        cache: 600,
+        pages: [{ ...doc.pages[0]!, cache: false }],
+      }),
+    ),
+  )
+  assert.equal(r.cache, 600)
+  assert.equal((r.rows[0] as { cache?: unknown }).cache, false)
+})
+
 test('siteOutline bounds its header: long names are cut and long lists counted', () => {
   const doc = siteWith([], {
     name: 'N'.repeat(5000),

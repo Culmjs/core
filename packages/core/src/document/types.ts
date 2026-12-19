@@ -997,6 +997,8 @@ export type Page = {
   icon: string
   /** The words of its menu entries, 1 to 60 characters; `title` when unset. The `<title>`, breadcrumbs and llms.txt keep `title`. */
   navLabel?: string
+  /** How long a visitor's browser keeps this page: `false` never, `true` checked with the host before each use, a number of seconds without asking. The site's `cache` when unset. */
+  cache?: boolean | number
   on: boolean
   inMenu: boolean
   inFooter: boolean
@@ -1057,5 +1059,7 @@ export type SiteDocument = {
   grants?: Grant[]
   /** `swap`: a link to another page of the site replaces the page body without a reload. */
   navigation?: 'swap'
+  /** How long a visitor's browser keeps a page that sets no `cache` of its own. Unset: the host decides. */
+  cache?: boolean | number
   agents?: Agents
 }

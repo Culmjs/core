@@ -46,6 +46,7 @@ const SITE_KEYS = [
   'grants',
   'agents',
   'navigation',
+  'cache',
 ]
 
 /** What the loader recorded, as the lookups of {@link SourceMap}. `at` finds a place in a parsed file. */

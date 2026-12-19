@@ -574,7 +574,7 @@ test('jsonOps supports page ops, chrome edits, hide/slot/state/null-reset, dotte
         hide: { phone: true },
         slot: { align: 'center' },
       },
-      { op: 'setPage', page: 'about', inFooter: true },
+      { op: 'setPage', page: 'about', inFooter: true, cache: false },
       { op: 'addPage', page: 'faq', title: 'FAQ', slug: '/faq' },
       { op: 'removePage', page: 'faq' },
     ],
@@ -600,6 +600,7 @@ test('jsonOps supports page ops, chrome edits, hide/slot/state/null-reset, dotte
   assert.equal(heading.hide?.phone, true)
   assert.deepEqual(heading.slot, { grow: 0, align: 'center' })
   assert.equal(about.inFooter, true)
+  assert.equal(about.cache, false)
 
   const jsx = await connect()
   const cw = await jsx.call('write', {

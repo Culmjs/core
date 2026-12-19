@@ -161,6 +161,29 @@ test('addPage and setPage take navLabel, and setPage null removes it', () => {
   })
 })
 
+test('setSite, addPage and setPage set cache, false included, and null removes it', () => {
+  for (const cache of [true, false, 600]) {
+    const site = ok(run('setSite', base(), { cache })).doc!
+    assert.equal(site.cache, cache)
+    assert.ok(!('cache' in ok(run('setSite', site, { cache: null })).doc!))
+    const d = ok(
+      run('addPage', base(), { title: 'News', slug: '/news', cache }),
+    ).doc!
+    assert.equal(d.pages[2].cache, cache)
+    const set = ok(run('setPage', base(), { page: 'about', cache })).doc!
+    assert.equal(set.pages[1].cache, cache)
+    const gone = ok(run('setPage', set, { page: 'about', cache: null })).doc!
+    assert.ok(!('cache' in gone.pages[1]))
+  }
+  invalid(run('setSite', base(), { cache: 'no' }), { path: 'cache' })
+  invalid(run('setPage', base(), { page: 'about', cache: 'no' }), {
+    path: 'cache',
+  })
+  invalid(run('addPage', base(), { title: 'T', slug: '/t', cache: null }), {
+    path: 'cache',
+  })
+})
+
 test('setPage with on false is allowed for a page that holds a required node', () => {
   const d = base()
   d.pages[1].root.children![0].required = true

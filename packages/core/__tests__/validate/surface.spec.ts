@@ -294,6 +294,13 @@ const rows: Row[] = [
     'surface.document',
     undefined,
   ],
+  ['cache', withDoc({ cache: false }), 'surface.document', undefined],
+  [
+    'page cache',
+    edited(d => void (d.pages[0]!.cache = 60)),
+    'surface.document',
+    undefined,
+  ],
   [
     'asset path',
     one('image', { props: { assetId: '../../api/logout' } }),

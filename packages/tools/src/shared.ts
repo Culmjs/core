@@ -5,7 +5,7 @@ import type { CompiledSite, Look } from '@culmjs/core'
 export const NO_SCRIPTS = "script-src 'none'; worker-src 'none'"
 export function deploymentPolicy(site: CompiledSite): string {
   return (
-    /^\/\*\n  Content-Security-Policy: ([^\r\n]+)\n$/.exec(
+    /^\/\*\n  Content-Security-Policy: ([^\r\n]+)\n/.exec(
       site.files.find(f => f.path === '_headers')?.content ?? '',
     )?.[1] ?? NO_SCRIPTS
   )

@@ -230,6 +230,8 @@ export function surfaceProblems(
     refuse('document', shape, idOf(page!.root))
   if (doc.navigation !== undefined)
     refuse('document', 'A surface cannot set navigation.')
+  if ((page?.cache ?? doc.cache) !== undefined)
+    refuse('document', 'A surface cannot set cache.')
   // a piece is a component the host names; a surface never adds or removes one
   for (const c of doc.components)
     if (!own(c.id))

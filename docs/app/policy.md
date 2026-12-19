@@ -28,13 +28,32 @@ The policy is written first in every page as a `<meta>`, and for hosts that read
 The host goes in `culm.json` as `"host"`: `netlify`, `cloudflare`, `vercel`, `firebase`, `github-pages` or `other`. With no `host` key the build behaves as for `other`.
 
 - **`_headers`** is written for every host, with the policy for every path (on `github-pages` too, where nothing reads it). Netlify and Cloudflare Pages read it.
-- **`vercel.json`** is written as well when the host is `vercel`, and **`firebase.json`** when it is `firebase`, each with the same header for every path.
+- **`vercel.json`** is written as well when the host is `vercel`, and **`firebase.json`** when it is `firebase`, each with the same header for every path. All three files also hold the pages' `cache` ([below](#how-long-a-browser-keeps-a-page)).
 - **`github-pages`** cannot send a header. Its build reports the policy as `meta-only`: the visitor gets the `<meta>` in each page and nothing else. A `<meta>` policy ignores `frame-ancestors` and `report-uri`, so on that host nothing stops another site framing yours and no violation reports are sent. Its build also writes an empty `.nojekyll`: without it a site deployed from a branch loses `_culm/` and `_fonts/`, because GitHub Pages runs Jekyll, which leaves out names that start with an underscore.
 - **`other`, and no `host` at all,** are treated as a host that reads `_headers`. Culm cannot know whether yours does. If it does not, you are in the `meta-only` case without being told.
 
 Every address the build writes starts at the root (`/about`, `/assets/…`, `/_fonts/…`), and there is no base-path setting. The site must be served at the root of its origin: a GitHub Pages user site or a custom domain works, a project site at `user.github.io/repo/` does not.
 
 `culm build` says which of the two applies when it finishes. A host that sends its own Content-Security-Policy header in addition does not replace this one: the browser applies every policy it is sent, so the result can only be narrower.
+
+## How long a browser keeps a page
+
+`cache` in `site.json` is for every page, and `cache` in a page's file is for that page and wins. With neither, the build writes nothing and the host's own default holds.
+
+| `cache`                 | What is sent                                        | What it does                                                                                                               |
+| ----------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `false`                 | `Cache-Control: no-store`                           | Nobody keeps a copy; every visit downloads the page                                                                        |
+| `true`                  | `Cache-Control: public, max-age=0, must-revalidate` | A copy is kept and checked with the host before each use                                                                   |
+| a number, 1 to 31536000 | `Cache-Control: public, max-age=<n>`                | A copy is used for that many seconds without asking. **After a deploy a visitor can see the old page for as long as that** |
+
+`0` is refused: write `true`. The build writes one rule for each page whose value is set, at the address the page is served at, in `_headers` and in `vercel.json` or `firebase.json`. The rule of the policy stays first and unchanged, and no two rules that set `Cache-Control` match one address, because Cloudflare Pages joins their values. The rule is for the page and nothing else: images, fonts, `_culm/` files, `llms.txt` and the Markdown twins keep the host's default. A page changed in place (`navigation: "swap"`) is fetched through the same browser cache, so its header holds there too. `culm dev` always answers `no-cache`.
+
+What it does not reach:
+
+- **The host's own network may still hold a copy.** `cache` speaks to browsers. Netlify keeps static files on its own network until the next deploy, and Vercel does not let a static file bypass its cache, whatever the header says.
+- **A Cloudflare Cache Rule can override the header.** Look at the response header of a deployed page.
+- **Cloudflare Pages reads at most 100 rules of `_headers`**, and the policy is one. With `"host": "cloudflare"` a build with more than 99 pages whose `cache` is set is refused; for any other host, or none, it prints a notice.
+- **GitHub Pages sends its own header.** With `"host": "github-pages"` a `cache` is refused where it is written.
 
 ## When you add a vendor script
 

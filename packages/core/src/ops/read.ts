@@ -27,6 +27,7 @@ export type SiteOutline = {
   name: string
   languages: { code: string; dir?: 'rtl' }[]
   textRange?: { min: number; max: number; displayMax?: number }
+  cache?: boolean | number
   required: number
   header: number
   footer: number
@@ -41,7 +42,14 @@ export type SiteOutline = {
   fontsMore?: number
   languagesMore?: number
   rows: (
-    | { page: string; title: string; slug: string; on: boolean; nodes: number }
+    | {
+        page: string
+        title: string
+        slug: string
+        on: boolean
+        cache?: boolean | number
+        nodes: number
+      }
     | { component: string; name: string; uses: number }
   )[]
 }
@@ -263,6 +271,11 @@ function safe<A extends unknown[], R>(f: (...a: A) => R) {
 
 // ---- siteOutline
 
+/** The delivery settings a site or a page holds; one at its default is left out. */
+const delivery = ({ cache }: Record<string, unknown>) => ({
+  ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
+})
+
 const names = (list: unknown) =>
   arr(list).flatMap(x =>
     isObj(x) && typeof x.name === 'string' ? [cut(x.name, NAME)] : [],
@@ -338,6 +351,7 @@ export const siteOutline = safe(function siteOutline(
           },
         }
       : {}),
+    ...delivery(doc),
     required: requiredRefs(site.doc).length,
     header: count(doc.header),
     footer: count(doc.footer),
@@ -380,6 +394,7 @@ export const siteOutline = safe(function siteOutline(
               title: cut(str(p.title), LABEL),
               slug: cut(str(p.slug), LABEL),
               on: p.on === true,
+              ...delivery(p),
               nodes: count(p.root),
             },
           ]

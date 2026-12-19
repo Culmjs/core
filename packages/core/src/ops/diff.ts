@@ -196,7 +196,10 @@ const PAGE_FIELDS = [
   'inFooter',
   'icon',
   'navLabel',
+  'cache',
 ]
+/** The page fields no menu shows, so only the page itself changes. */
+const OWN_FIELDS = ['cache']
 const COMPONENT_FIELDS = ['name', 'props', 'variants']
 
 /** Each id once, first one wins. */
@@ -273,6 +276,7 @@ export function diffAll(
     'liveSources',
     'grants',
     'navigation',
+    'cache',
     'agents',
   ])
     if (!same(da[k], db[k])) site.push(k)
@@ -301,7 +305,7 @@ export function diffAll(
       ) {
         site.push(`pages.${id}.${f}`)
         own.add(id)
-        relabelled = true
+        if (!OWN_FIELDS.includes(f)) relabelled = true
       }
   }
   for (const id of A.pages.keys())
@@ -392,7 +396,8 @@ export function diffAll(
     !same(da.values, db.values) ||
     !same(da.liveSources, db.liveSources) ||
     !same(da.grants, db.grants) ||
-    !same(da.navigation, db.navigation)
+    !same(da.navigation, db.navigation) ||
+    !same(da.cache, db.cache)
   const pages = [...B.pages.values()]
     .filter(
       p =>

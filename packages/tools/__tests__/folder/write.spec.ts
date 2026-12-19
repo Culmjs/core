@@ -398,6 +398,39 @@ test('setInstance edits the keys of that one use', async () => {
   assert.ok(k.edits.write['pages/home.json']!.includes('"note": "Early"'))
 })
 
+test('cache round-trips through setPage and setSite, false included, and null removes it', async () => {
+  const fileOf = async (dir: string, file: string) =>
+    parseFile(await read(dir, file)).value as { cache?: unknown }
+  for (const cache of [false, 60]) {
+    const set = await run([
+      { op: 'setPage', page: 'menu', cache },
+      { op: 'setSite', cache },
+    ])
+    assert.equal((await fileOf(set.dir, 'pages/menu.json')).cache, cache)
+    assert.equal((await fileOf(set.dir, 'site.json')).cache, cache)
+    assert.equal(set.again.doc!.cache, cache)
+    assert.equal(set.again.doc!.pages.find(p => p.id === 'menu')!.cache, cache)
+  }
+  const gone = await run(
+    [
+      { op: 'setPage', page: 'menu', cache: null },
+      { op: 'setSite', cache: null },
+    ],
+    async dir => {
+      for (const [file, key] of [
+        ['pages/menu.json', '"id"'],
+        ['site.json', '"name"'],
+      ] as const) {
+        const f = join(dir, file)
+        const was = await readFile(f, 'utf8')
+        await writeFile(f, was.replace(key, `"cache": false,\n  ${key}`))
+      }
+    },
+  )
+  for (const f of ['pages/menu.json', 'site.json'])
+    assert.ok(!('cache' in (await fileOf(gone.dir, f))), f)
+})
+
 test('navLabel round-trips through setPage, the file and a null that removes it', async () => {
   const fileOf = async (dir: string) =>
     parseFile(await read(dir, 'pages/menu.json')).value as { navLabel?: string }

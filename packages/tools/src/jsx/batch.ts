@@ -891,6 +891,7 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'cache',
           ],
           path,
         )
@@ -916,6 +917,7 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'cache',
           ],
           path,
         )

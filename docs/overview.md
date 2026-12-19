@@ -12,15 +12,16 @@ A site is one versioned JSON document. A folder site states the version as `sche
 
 The document holds the pages and what they share.
 
-| Part                      | Holds                                                                                                                                        |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schemaVersion`           | Which stored structure the document uses. Today it is 2                                                                                      |
-| `pages`                   | Each page has an id, a title, a slug and a root node; `navLabel` (1 to 60 characters) is the words of its menu entries in place of the title |
-| `header`, `footer`        | A node tree each, shared by every page                                                                                                       |
-| `components`              | Reusable trees. An `instance` node points at one                                                                                             |
-| `fonts`, `styles`, `look` | Fonts in use, named styles (colours, text styles, spacing, shadows) and the site's look tokens                                               |
-| `languages`               | Language codes, direction, and `labels`: the words a page shows for its menus, skip link and cookie prompt                                   |
-| `agents`                  | Optional: whether the site's declared tools are on ([app/actions.md](app/actions.md))                                                        |
+| Part                      | Holds                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `schemaVersion`           | Which stored structure the document uses. Today it is 2                                                                                                                        |
+| `pages`                   | Each page has an id, a title, a slug and a root node; `navLabel` (1 to 60 characters) is the words of its menu entries in place of the title, and `cache` wins over the site's |
+| `header`, `footer`        | A node tree each, shared by every page                                                                                                                                         |
+| `components`              | Reusable trees. An `instance` node points at one                                                                                                                               |
+| `fonts`, `styles`, `look` | Fonts in use, named styles (colours, text styles, spacing, shadows) and the site's look tokens                                                                                 |
+| `languages`               | Language codes, direction, and `labels`: the words a page shows for its menus, skip link and cookie prompt                                                                     |
+| `cache`                   | Optional: how long a visitor's browser keeps a page ([app/policy.md](app/policy.md#how-long-a-browser-keeps-a-page))                                                           |
+| `agents`                  | Optional: whether the site's declared tools are on ([app/actions.md](app/actions.md))                                                                                          |
 
 A page slug is a site path. It begins with `/`, the home page is exactly `/`, and each segment uses lowercase letters, digits and dashes. `compileSite` reports a problem when no page that is switched on has the slug `/`, and still returns the files, so a preview can show a site that has no home page yet.
 
@@ -367,12 +368,12 @@ A store is the interface the contract writes through:
 
 An agent reads a site without receiving the whole document. The four reads take a head (what `store.head` returns), never change it, and never throw.
 
-| Read                                            | Returns                                                                                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `siteOutline(head)`                             | The site name, languages, text range, counts, style and font names, then one row per page and component                               |
-| `pageOutline(head, tree, { depth, from })`      | One row per node: id, kind, parent, index, layouts it is hidden on, block of origin, required, a preview of its text                  |
-| `readNode(head, tree, id, options?, registry?)` | One node without its children, the ids of the children and, for a block root, the current settings (only when the registry is passed) |
-| `search(head, { text, kind, block })`           | The nodes that match every condition given, with a preview                                                                            |
+| Read                                            | Returns                                                                                                                                               |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `siteOutline(head)`                             | The site name, languages, text range, `cache` when set, counts, style and font names, then one row per page (with its `cache` when set) and component |
+| `pageOutline(head, tree, { depth, from })`      | One row per node: id, kind, parent, index, layouts it is hidden on, block of origin, required, a preview of its text                                  |
+| `readNode(head, tree, id, options?, registry?)` | One node without its children, the ids of the children and, for a block root, the current settings (only when the registry is passed)                 |
+| `search(head, { text, kind, block })`           | The nodes that match every condition given, with a preview                                                                                            |
 
 A reply is at most `READ_CAP` (16,000) characters of JSON. A long string is cut and its path listed, and a node too large to show whole is shown with its largest fields replaced by their length. When a reply cannot hold every row it has `cut: true` and a `cursor` such as `"3:120:1k9x"` (the revision, the offset and a short tag of the read and the options that select its rows); pass it back in `options.cursor` (or `query.cursor`) to get the next rows. `readNode` adds the run and the character, and the node's tree and id to its tag. A cursor made for another revision is refused with `REVISION_CONFLICT`, so a page never mixes two versions of a site. A cursor made by another read, or by the same read with other options (another `depth`, `from`, tree, query, `what` or `id`), is refused with `INVALID_OPERATION` at `cursor`. The tag guards against mix-ups; it is not a proof, and for `diffSites` it is made from a glance at each document (its schema version, page count and node count), which tells an obviously different pair apart.
 
@@ -393,7 +394,7 @@ catalogue(registry, { what: 'kinds', id: 'text' }) // one entry in full
 diffSites(a, b)
 ```
 
-`diffSites` compares two documents and returns, for each tree with a difference, the ids that were `added`, `removed` and `moved`, and the `changed` ones with the paths of their changed fields. `site` lists the site-level keys that differ (`pages.<id>.inMenu`, `components.<id>`, `pages` for page order and so on), and `pages` lists the affected pages: the page whose own tree changed, every page that is on for a changed header or footer or a changed page `title`, `slug`, `on`, `inMenu`, `inFooter`, `icon` or `navLabel` (its menus show them), every page for a changed site `name`, `agents`, `look`, `styles`, `fonts`, `languages`, `centreMaxWidth`, `origins`, `backends`, `values`, `liveSources`, `grants` or `navigation`, and the pages that use a changed component, also through a nested one. Its replies are paged like the reads. It never throws: a malformed document or options of the wrong shape give a refusal or an empty diff, and a tree nested past 64 levels is compared level by level down to that depth, and below it as one value.
+`diffSites` compares two documents and returns, for each tree with a difference, the ids that were `added`, `removed` and `moved`, and the `changed` ones with the paths of their changed fields. `site` lists the site-level keys that differ (`pages.<id>.inMenu`, `components.<id>`, `pages` for page order and so on), and `pages` lists the affected pages: the page whose own tree changed, every page that is on for a changed header or footer or a changed page `title`, `slug`, `on`, `inMenu`, `inFooter`, `icon` or `navLabel` (its menus show them), every page for a changed site `name`, `agents`, `look`, `styles`, `fonts`, `languages`, `centreMaxWidth`, `origins`, `backends`, `values`, `liveSources`, `grants`, `navigation` or `cache`, that page alone for a changed page `cache`, and the pages that use a changed component, also through a nested one. Its replies are paged like the reads. It never throws: a malformed document or options of the wrong shape give a refusal or an empty diff, and a tree nested past 64 levels is compared level by level down to that depth, and below it as one value.
 
 ```ts
 restore(store, registry, { site: 'main', to: 0, baseRevision: 3, key: 'undo-1' }, allow?)

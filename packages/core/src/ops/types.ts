@@ -115,6 +115,7 @@ export type Op =
       inFooter?: boolean
       icon?: string
       navLabel?: string
+      cache?: boolean | number
     }
   | { op: 'removePage'; page: string }
   | {
@@ -128,6 +129,8 @@ export type Op =
       icon?: string
       /** `null` takes it away. */
       navLabel?: string | null
+      /** `null` takes it away. */
+      cache?: boolean | number | null
     }
   | { op: 'movePage'; page: string; index: number }
   | {
@@ -136,6 +139,7 @@ export type Op =
       languages?: Language[]
       centreMaxWidth?: boolean
       navigation?: 'swap' | null
+      cache?: boolean | number | null
     }
   | { op: 'setLook'; look: Look }
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }

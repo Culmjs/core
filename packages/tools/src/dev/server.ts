@@ -14,7 +14,7 @@ import {
 import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
-import { fontProblems, slugProblems } from '../build/bundle.ts'
+import { cacheProblems, fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
@@ -159,6 +159,7 @@ export async function startDev(
         )
         found = [
           ...slugProblems(loaded.doc, loaded),
+          ...cacheProblems(loaded.doc, loaded, project.config.host),
           ...site.problems.map(p => loaded.map.locateProblem(p)),
           ...[...files.refused].map(([rel, why]) => refusal(rel, why)),
           ...fontProblems(site.files, files.hashes, loaded, project.held.fonts),
