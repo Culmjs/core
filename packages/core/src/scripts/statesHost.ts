@@ -30,7 +30,7 @@ export type StatesWin = {
  * a test calls it with a stand-in document and an AbortSignal: every listener is added with `{ signal }`, so aborting removes them all.
  * Reads `data-s-on="<event>:<verb>:<arg>[:<value>]"` (entries split by spaces) and sets `data-s-<name>` on the nearest holder.
  * Verbs are a fixed list; nothing is evaluated or written as HTML. goTo re-checks the scheme (http, https, mailto; file only on file:) before navigating.
- * Without a signal (the page) a second run does nothing: it marks the document. Keep it plain: the minified text must stay within the 6,193 byte budget.
+ * Without a signal (the page) a second run does nothing: it marks the document. Keep it plain: every page with a state carries it, and its size is reported, not capped.
  */
 export function hostStates(
   d: StatesDoc,
