@@ -148,6 +148,14 @@ async function open(
     res
       .setHeader('content-type', MIME[extname(path)] ?? 'text/html')
       .setHeader('content-security-policy', header)
+      // each page with the rule its host would read
+      .setHeaders(
+        new Map(
+          built.cache
+            ?.filter(c => c.path === req.url)
+            .map(c => ['cache-control', c.value]),
+        ),
+      )
       .end(rewrite(path, body))
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
@@ -553,6 +561,61 @@ test('relative_addresses: a swap to a page two levels deeper loads what the page
     'the image is asked for from the address of the page that names it, not the one the visitor left',
   )
   assert.equal(await p.evaluate(`location.pathname`), '/a/b/')
+})
+
+test('swap_page_settings: pages that differ in dnsPrefetch and cache swap in place; the first page keeps its tags, and each page its own cache rule', async t => {
+  const doc = site({ dnsPrefetch: true, cache: 600 })
+  const outside = (id: string, host: string): Node => ({
+    ...go(id, host, '/'),
+    props: { label: host, link: { url: `https://${host}/` } },
+  })
+  doc.pages[0]!.root.children!.push(outside('o1', 'one.example'))
+  const about = doc.pages.find(x => x.slug === '/about')!
+  about.root.children!.push(outside('o2', 'two.example'))
+  about.dnsPrefetch = false
+  about.cache = false
+  const { p, hits } = await open(t, doc)
+  const tags = () =>
+    p.evaluate<string[]>(
+      `[...document.querySelectorAll('link[rel=dns-prefetch],meta[http-equiv=x-dns-prefetch-control]')].map(e=>e.href||e.content)`,
+    )
+  const asked = (path: string) => hits.filter(h => h === path).length
+  for (const [first, want] of [
+    ['/', ['https://one.example/']],
+    ['/about/', ['off']],
+  ] as const) {
+    if (first !== '/') {
+      await leave(p, `location.reload()`)
+      await until(
+        p,
+        `window.__same===undefined && document.readyState==='complete'`,
+      )
+    }
+    assert.deepEqual(await tags(), want, first)
+    await mark(p)
+    const before = [asked('/index.html'), asked('/about/index.html')]
+    for (let i = 0; i < 2; i++)
+      for (const [href, copy] of first === '/'
+        ? [
+            ['/about/', 'About page'],
+            ['/', 'Home page'],
+          ]
+        : [
+            ['/', 'Home page'],
+            ['/about/', 'About page'],
+          ]) {
+        await visit(p, href!, copy!)
+        assert.ok(await same(p), `${href} is swapped in`)
+        assert.deepEqual(await tags(), want, href)
+      }
+    // home may be kept for 600 s, and about is asked for at every visit
+    assert.deepEqual(
+      [asked('/index.html'), asked('/about/index.html')],
+      [before[0], before[1]! + 2],
+    )
+    if (first === '/') await visit(p, '/about/', 'About page')
+  }
+  assert.deepEqual(p.errors, [])
 })
 
 test('swap_during_transition: a swap that starts while the last one is still animating skips it without a page error', async t => {
