@@ -85,7 +85,7 @@ test('a linked button that is current writes aria-current="page" on its link, in
 
 test('a button with no link and a command button that is current write aria-current="page" too', () => {
   const plain = compiled(button({ current: true })).html
-  assert.match(plain, new RegExp(`<(?:button|span|a) [^>]*${CURRENT}`))
+  assert.match(plain, new RegExp(`<button [^>]*${CURRENT}`))
   const cmd = compiled(
     button({ current: true, command: 'show-modal', opens: 'dlg' }),
   ).html
@@ -140,5 +140,48 @@ test('a surface takes current on a button as a site does', () => {
   assert.deepEqual(
     validateSite(bad, surfaceRegistry(), PROFILE).map(p => p.path),
     ['props.current'],
+  )
+})
+
+test('a tab, a filter button and a scheme button refuse current: true at props.current, in a house sentence', () => {
+  const tab = said(
+    button(
+      { current: true, tabs: 'tab' },
+      { on: [{ on: 'click', do: { set: 'tab', to: 'a' } }] },
+    ),
+  )
+  assert.ok(tab.includes('props.current'), 'tab')
+  for (const d of [{ filter: 'x' }, { scheme: 'dark' }]) {
+    const node = button({ current: true }, { on: [{ on: 'click', do: d }] })
+    const msgs = validateSite(siteWith([node, dialog]), reg).filter(
+      p => p.path === 'props.current',
+    )
+    assert.equal(msgs.length, 1, JSON.stringify(d))
+    assert.match(
+      msgs[0]!.message,
+      /^A filter or scheme button is marked while it is pressed, not as the current page: remove current\.$/,
+    )
+  }
+  // the same buttons without current, and current: false, are not refused for it
+  const ok = button({}, { on: [{ on: 'click', do: { scheme: 'dark' } }] })
+  assert.ok(!said(ok).includes('props.current'))
+  const off = button(
+    { current: false },
+    { on: [{ on: 'click', do: { scheme: 'dark' } }] },
+  )
+  assert.ok(!said(off).includes('props.current'))
+})
+
+test('a surface refuses current on a scheme button as a site does', () => {
+  const doc = surfaceDoc(
+    n('b', 'button', {
+      props: { label: 'Go', current: true },
+      on: [{ on: 'click', do: { scheme: 'dark' } }],
+    }),
+  )
+  assert.ok(
+    validateSite(doc, surfaceRegistry(), PROFILE).some(
+      p => p.path === 'props.current',
+    ),
   )
 })

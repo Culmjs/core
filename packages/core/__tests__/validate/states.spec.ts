@@ -703,6 +703,11 @@ test('tabs: a tab is only a tab, and a list is not a menu or a list item', () =>
     { command: 'toggle-popover', opens: 'p1' },
   ])
     assert.match(withProps(p), /A tab only switches its panel\./)
+  assert.match(
+    withProps({ current: true }),
+    /A tab is marked by its panel being open, not as the current page: remove current\./,
+  )
+  assert.doesNotMatch(withProps({ current: false }), /current page/)
   const nav = tabsOk([
     tabList([tabBtn('b1', 'papers')], { props: { tabs: 'list', as: 'nav' } }),
     tabPanel('p1', 'papers'),

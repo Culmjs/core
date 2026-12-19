@@ -75,7 +75,13 @@ import { checkAnimates } from './animate.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
 import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
-import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
+import {
+  checkCurrentButton,
+  checkStates,
+  checkTabs,
+  stateIn,
+  tagProblems,
+} from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
   appScope,
@@ -727,6 +733,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
   for (const e of t.entries) checkId(c, e, seen)
   for (const e of t.entries) checkNode(c, t, e)
   checkTabs(c, t)
+  checkCurrentButton(c, t)
   if (t.comp) checkVariantWhen(c, t.root, t.comp.variants)
   if (t.comp)
     for (const b of componentBad(c, t))

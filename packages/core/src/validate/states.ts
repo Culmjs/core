@@ -543,6 +543,29 @@ function listToolBad(
   }
 }
 
+/** A tab (`aria-selected`) and a filter or scheme button (`aria-pressed`) already say their own state, so `current` is refused on them. */
+export function checkCurrentButton(c: Ctx, t: Tree) {
+  for (const { w } of t.entries) {
+    if (w.kind !== 'button' || !isObj(w.props) || w.props.current !== true)
+      continue
+    const tab = tabsOf(w) === 'tab'
+    const tool =
+      Array.isArray(w.on) &&
+      w.on.some(
+        x => isObj(x) && isObj(x.do) && ('filter' in x.do || 'scheme' in x.do),
+      )
+    if (tab || tool)
+      add(
+        c,
+        w,
+        tab
+          ? 'A tab is marked by its panel being open, not as the current page: remove current.'
+          : 'A filter or scheme button is marked while it is pressed, not as the current page: remove current.',
+        'props.current',
+      )
+  }
+}
+
 // ---- tabs ----
 
 /** Tabs: a tab sits in a list and sets a state; a panel hides to start with and shows on one value; one list per state holder; each value has one tab and one panel. */
