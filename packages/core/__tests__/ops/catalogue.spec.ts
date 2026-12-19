@@ -1017,6 +1017,14 @@ test('catalogue kinds id=icon gives the name hint with both forms', () => {
   assert.match(JSON.stringify(d), /set:name/)
 })
 
+test('catalogue kinds id=button says when type button and type submit do something', () => {
+  const d = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'button' }))
+  assert.match(
+    JSON.stringify(d),
+    /in a form: button does not submit it; submit does, also on a button that closes a dialog/,
+  )
+})
+
 test("an island's detail view lists its acts with class and description; the list row does not", () => {
   const acts = [
     { name: 'total', description: 'Read the total.', class: 'read' as const },

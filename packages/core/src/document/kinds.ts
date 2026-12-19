@@ -612,7 +612,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       // marks the button as the open page (aria-current="page"), which its `current` layer dresses
       current: { type: 'switch' },
       // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
-      type: sel(['button', 'submit']),
+      type: {
+        ...sel(['button', 'submit']),
+        hint: 'in a form: button does not submit it; submit does, also on a button that closes a dialog',
+      },
       // Provenance (a default label the owner has not written over yet).
       sample: { type: 'switch' },
       tag,

@@ -479,9 +479,15 @@ function checkComposedTrees(
   const badVariantTags = new Set<string>()
   // a part whose own master or a variant patch is already refused for current, so its use is not told again
   const badCurrent = new Set<string>()
+  // the same for a submit or a link the compiler would drop, told once in the master or the variant
+  const badSubmit = new Set<string>()
+  const badLink = new Set<string>()
   for (const comp of components)
-    for (const { w } of c.compTrees.get(comp.id)?.entries ?? [])
+    for (const { w } of c.compTrees.get(comp.id)?.entries ?? []) {
       if (currentProblem(w)) badCurrent.add(`${comp.id}|${w.id}`)
+      if (submitDropped(w, undefined)) badSubmit.add(`${comp.id}|${w.id}`)
+      if (linkDropped(w)) badLink.add(`${comp.id}|${w.id}`)
+    }
   for (const comp of components) {
     const ct = c.compTrees.get(comp.id)
     if (!ct || !comp.variants.length) continue
@@ -493,7 +499,9 @@ function checkComposedTrees(
         if (
           !isObj(o) ||
           !isObj(o.props) ||
-          (o.props.tag === undefined && o.props.current === undefined)
+          !['tag', 'current', 'type', 'link', 'command', 'opens', 'tabs'].some(
+            k => (o.props as Record<string, unknown>)[k] !== undefined,
+          )
         )
           continue
         const part = (parts ??= partsOf(c, comp)).get(partId)
@@ -514,6 +522,17 @@ function checkComposedTrees(
         if (m && !currentProblem(part)) {
           badCurrent.add(`${comp.id}|${partId}`)
           add(c, ct.root, m, where('props.current'))
+        }
+        if (
+          submitDropped(patched, undefined) &&
+          !submitDropped(part, undefined)
+        ) {
+          badSubmit.add(`${comp.id}|${partId}`)
+          add(c, ct.root, SUBMIT_ONLY, where('props.type'))
+        }
+        if (linkDropped(patched) && !linkDropped(part)) {
+          badLink.add(`${comp.id}|${partId}`)
+          add(c, ct.root, LINK_COMMAND, where('props.link'))
         }
       }
     })
@@ -544,6 +563,7 @@ function checkComposedTrees(
           (w.kind === 'text' && pr.textStyle !== undefined) ||
           (w.kind === 'details' && pr.name !== undefined) ||
           (w.kind === 'button' && pr.opens !== undefined) ||
+          (w.kind === 'button' && pr.type === 'submit') ||
           declsOf(w.style).some(d => d?.reveal || d?.side !== undefined)
         )
       }),
@@ -706,6 +726,15 @@ function checkComposedTrees(
         if (!(vk && badVariantTags.has(vk))) tagProblems(w, say)
         const cur = currentProblem(w)
         if (cur && !(vk && badCurrent.has(vk))) say(cur, 'props.current')
+        // a use, a variant or a set value can bring a submit or a link the compiler drops; the composed tree sees the form a component's own tree cannot
+        let fm: boolean | undefined =
+          t.which === 'component' ? undefined : false
+        for (let a = parent; a; a = parentMap.get(a) ?? null)
+          if (a.kind === 'form') fm = true
+        if (submitDropped(w, fm) && !(vk && badSubmit.has(vk)))
+          say(SUBMIT_ONLY, 'props.type')
+        if (linkDropped(w) && !(vk && badLink.has(vk)))
+          say(LINK_COMMAND, 'props.link')
       }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
@@ -2307,6 +2336,33 @@ const inForm = (e: Entry) => {
   for (let a = e.parent; a; a = a.parent) if (a.w.kind === 'form') return true
   return false
 }
+const LINK_COMMAND =
+  'A button with a command cannot also have a link, unless the command is close.'
+/** A `type: "submit"` the compiler would drop: a link, a tab, a click action, a command but close, or no form (`inForm` undefined: a component's own tree, which cannot see the form its use sits in). */
+const submitDropped = (w: Node, inForm: boolean | undefined) => {
+  const pr = isObj(w.props) ? w.props : {}
+  return (
+    w.kind === 'button' &&
+    pr.type === 'submit' &&
+    (pr.link !== undefined ||
+      pr.tabs === 'tab' ||
+      (pr.command !== undefined && pr.command !== 'close') ||
+      (Array.isArray(w.on) &&
+        w.on.some(x => isObj(x) && x.on === 'click' && isObj(x.do))) ||
+      inForm === false)
+  )
+}
+/** A link the compiler would drop: only a close button follows its link. */
+const linkDropped = (w: Node) => {
+  const pr = isObj(w.props) ? w.props : {}
+  return (
+    w.kind === 'button' &&
+    typeof pr.opens === 'string' &&
+    typeof pr.command === 'string' &&
+    pr.link !== undefined &&
+    pr.command !== 'close'
+  )
+}
 
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
@@ -2374,25 +2430,13 @@ export function checkSettings(
         if (d.iconSize !== undefined) say(BUTTON_ICON_SIZE, `${at}.iconSize`)
     // a submit button is written only for a button in a form with no link, tab or click action, and no command but close; any other would be dropped
     // shortcut: a component's tree cannot see the form its instance sits in, so only a page, header or footer is held to the form
-    if (
-      pr.type === 'submit' &&
-      (pr.link !== undefined ||
-        pr.tabs === 'tab' ||
-        (pr.command !== undefined && pr.command !== 'close') ||
-        (Array.isArray(w.on) &&
-          w.on.some(x => isObj(x) && x.on === 'click' && isObj(x.do))) ||
-        (t.which !== 'component' && !inForm(e)))
-    )
+    if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
     if ((pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
       // a close button follows its link too: the states script shuts the dialog, the browser follows the link
-      if (pr.link !== undefined && pr.command !== 'close')
-        say(
-          'A button with a command cannot also have a link, unless the command is close.',
-          'props.link',
-        )
+      if (linkDropped(w)) say(LINK_COMMAND, 'props.link')
       const target = t.targets.get(pr.opens)
       const layer = isObj(target?.props) ? target.props.layer : undefined
       if (!target)

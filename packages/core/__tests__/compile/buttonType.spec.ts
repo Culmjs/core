@@ -42,6 +42,7 @@ test('type is a select prop of a button with the options button and submit, and 
   assert.deepEqual(KINDS.button.props.type, {
     type: 'select',
     options: ['button', 'submit'],
+    hint: 'in a form: button does not submit it; submit does, also on a button that closes a dialog',
   })
   assert.equal(KINDS.box.props.type, undefined)
   assert.equal(KINDS.text.props.type, undefined)

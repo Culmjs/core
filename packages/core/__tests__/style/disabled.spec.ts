@@ -276,6 +276,54 @@ test('the starting text of a field is drawn on a surface as on a site', () => {
   assert.doesNotMatch(draw('Ada'), /Pedro/)
 })
 
+test('wave 5: a value meets a range, option groups and a row field: a range starts at a number, a select at a grouped option, and a row field writes its value on the control beside its words', () => {
+  // 1.7 range: a number, written as the input's value; text is told to drop the quotes
+  assert.deepEqual(said({ input: 'range', min: 0, max: 10, value: 4 }), [])
+  assert.match(
+    tagOf(
+      compiled(field({ input: 'range', min: 0, max: 10, value: 4 })).html,
+      'input',
+    ),
+    / type="range" [^>]*value="4"/,
+  )
+  assert.deepEqual(said({ input: 'range', value: '4' }), [
+    [
+      'props.value',
+      'A range field takes value as a number, the position it starts at: write it without quotes, for example 50.',
+    ],
+  ])
+  // 1.29 option groups: the value names an option inside a group, and that option is the chosen one in its optgroup
+  const GROUPED = [
+    { value: 'a', label: 'Alpha', group: 'Greek' },
+    { value: 'b', label: 'Beta', group: 'Greek' },
+    { value: 'z', label: 'Zed' },
+  ]
+  assert.deepEqual(said({ input: 'select', options: GROUPED, value: 'b' }), [])
+  assert.equal(
+    /<select [^>]*>(.*?)<\/select>/.exec(
+      compiled(field({ input: 'select', options: GROUPED, value: 'b' })).html,
+    )![1],
+    '<option value=""></option><optgroup label="Greek"><option value="a">Alpha</option><option value="b" selected="">Beta</option></optgroup><option value="z">Zed</option>',
+  )
+  assert.deepEqual(said({ input: 'select', options: GROUPED, value: 'q' }), [
+    [
+      'props.value',
+      'Its value is not one of its options. It takes one of: "a", "b", "z".',
+    ],
+  ])
+  // 1.24 row field: the value is the control's, beside the words
+  const row = { base: { direction: 'row', gap: 8 } }
+  assert.deepEqual(said({ value: 'Pedro Duarte', key: 'k' }, row), [])
+  const r = compiled(field({ value: 'Pedro Duarte', key: 'k' }, row))
+  assert.match(tagOf(r.html, 'input'), / value="Pedro Duarte"/)
+  assert.match(r.css, /flex-direction:row;align-items:center/)
+  assert.deepEqual(
+    said({ input: 'range', value: 30, key: 'k' }, row),
+    [],
+    'a row range field starts at its number too',
+  )
+})
+
 test('a disabled field writes the attribute on its control: the input, the textarea, the select, and every radio of a group', () => {
   const at = (props: Record<string, unknown>, tag: string) =>
     tagOf(compiled(field({ ...props, key: 'k', disabled: true })).html, tag)

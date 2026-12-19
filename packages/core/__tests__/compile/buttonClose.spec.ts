@@ -179,17 +179,18 @@ test('type submit is refused on a button outside a form, with a link, a tab or a
     deep,
   ])
     assert.deepEqual(refused([form(kid)]), [])
-  // a button of a component may sit in a form of the page that uses it, which its own tree cannot see
+  // a button of a component may sit in a form of the page that uses it, which its own tree cannot see (wave 5: the use is judged where it sits)
   assert.deepEqual(
     validateSite(
-      withComps(
-        [using()],
-        comp('card', master([button('go', { type: 'submit' })]), {
-          props: [],
-        }),
-      ),
+      siteWith([form(using({ slot: {} }) as Node), dialog], {
+        components: [
+          comp('card', master([button('go', { type: 'submit' })]), {
+            props: [],
+          }),
+        ],
+      }),
       reg,
-    ).filter(p => p.path === 'props.type'),
+    ),
     [],
   )
 })
@@ -281,7 +282,7 @@ test('closedby none counts a plain close button as a way out, and not one that a
   )
 })
 
-test('an instance override that gives a close button a link makes it the link, as the same props on a page do; another command keeps being the command, as at base', () => {
+test('an instance override that gives a close button a link makes it the link, as the same props on a page do; another command is refused at the use, as on a page', () => {
   const card = (command: string) =>
     comp(
       'card',
@@ -291,21 +292,155 @@ test('an instance override that gives a close button a link makes it the link, a
       ]),
       { props: [] },
     )
-  const page = (command: string) => {
-    const doc = withComps(
+  const doc = (command: string) =>
+    withComps(
       [using({ overrides: { go: { props: { link: { url: '#dlg' } } } } })],
       card(command),
     )
-    assert.deepEqual(validateSite(doc, reg), [])
-    const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
-    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-    return r.html
-  }
-  assert.match(
-    page('close'),
-    /<a [^>]*data-s-on="click:close:w-[^"]*"[^>]*href=/,
+  assert.deepEqual(validateSite(doc('close'), reg), [])
+  const r = compilePage(doc('close'), 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(r.html, /<a [^>]*data-s-on="click:close:w-[^"]*"[^>]*href=/)
+  assert.doesNotMatch(r.html, /command="close"/)
+  // wave 5: the link a show-modal button would drop is refused at the use, as the same props on a page are
+  assert.deepEqual(
+    validateSite(doc('show-modal'), reg).map(p => [
+      p.nodeId,
+      p.path,
+      p.message,
+    ]),
+    [['i1', 'parts.go.props.link', LINK_COMMAND]],
   )
-  assert.doesNotMatch(page('close'), /command="close"/)
-  assert.match(page('show-modal'), /command="show-modal"/)
-  assert.doesNotMatch(page('show-modal'), /<a [^>]*href="#/)
+})
+
+const LINK_COMMAND =
+  'A button with a command cannot also have a link, unless the command is close.'
+const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }
+/** A component `card` whose root holds the dialog and the part `go`, with variants over `look` when given. */
+const cardOf = (go: Node, variants: object[] = []) =>
+  comp('card', master([{ ...dialog, id: 'dlg' } as Node, go]), {
+    props: variants.length ? [look] : [],
+    variants,
+  } as object)
+const dropped = (doc: object) =>
+  validateSite(doc, reg)
+    .filter(p => /props\.(type|link)$/.test(p.path ?? ''))
+    .map(p => [p.nodeId, p.path, p.message])
+
+test('a use or a variant patch that brings type submit or a link the compiler would drop is refused with the rule of a page button', () => {
+  // a use inside a form sits in its column, so it takes no free position
+  const inForm = (use: object) => [form({ ...use, slot: {} } as Node)]
+  // an override that adds type submit to a part of a use outside a form, or beside a link, or on a show-modal part
+  assert.deepEqual(
+    dropped(
+      withComps(
+        [using({ overrides: { go: { props: { type: 'submit' } } } })],
+        cardOf(button('go', {})),
+      ),
+    ),
+    [['i1', 'parts.go.props.type', SUBMIT_ONLY]],
+  )
+  assert.deepEqual(
+    dropped(
+      siteWith(
+        inForm(
+          using({
+            overrides: { go: { props: { type: 'submit', ...LINK } } },
+          }),
+        ),
+        { components: [cardOf(button('go', {}))] },
+      ),
+    ),
+    [['i1', 'parts.go.props.type', SUBMIT_ONLY]],
+  )
+  assert.deepEqual(
+    dropped(
+      siteWith(
+        inForm(using({ overrides: { go: { props: { type: 'submit' } } } })),
+        {
+          components: [
+            cardOf(button('go', { command: 'show-modal', opens: 'dlg' })),
+          ],
+        },
+      ),
+    ),
+    [['i1', 'parts.go.props.type', SUBMIT_ONLY]],
+  )
+  // a master part with type submit is judged where it is used: outside a form refused at the use, inside one accepted
+  assert.deepEqual(
+    dropped(withComps([using()], cardOf(button('go', { type: 'submit' })))),
+    [['i1', 'parts.go.props.type', SUBMIT_ONLY]],
+  )
+  // a variant patch is judged once over its part, at the component
+  assert.deepEqual(
+    dropped(
+      withComps(
+        [using()],
+        cardOf(button('go', { command: 'show-modal', opens: 'dlg' }), [
+          { when: { look: 'b' }, patch: { go: { props: LINK } } },
+        ]),
+      ),
+    ),
+    [['root', 'variants.0.patch.go.props.link', LINK_COMMAND]],
+  )
+  assert.deepEqual(
+    dropped(
+      siteWith(inForm(using()), {
+        components: [
+          cardOf(button('go', LINK), [
+            {
+              when: { look: 'b' },
+              patch: { go: { props: { type: 'submit' } } },
+            },
+          ]),
+        ],
+      }),
+    ),
+    [['root', 'variants.0.patch.go.props.type', SUBMIT_ONLY]],
+  )
+  // said once: a master already refused is not told again at its use, and a variant a use picks is told at the component only
+  assert.deepEqual(
+    dropped(
+      siteWith(inForm(using()), {
+        components: [cardOf(button('go', { type: 'submit', ...LINK }))],
+      }),
+    ),
+    [['go', 'props.type', SUBMIT_ONLY]],
+  )
+  assert.deepEqual(
+    dropped(
+      withComps(
+        [using({ set: { look: 'b' } })],
+        cardOf(button('go', { command: 'show-modal', opens: 'dlg' }), [
+          { when: { look: 'b' }, patch: { go: { props: LINK } } },
+        ]),
+      ),
+    ),
+    [['root', 'variants.0.patch.go.props.link', LINK_COMMAND]],
+  )
+  // accepted: a submit or a close that the compiler writes
+  const okDocs = [
+    siteWith(
+      inForm(using({ overrides: { go: { props: { type: 'submit' } } } })),
+      { components: [cardOf(button('go', {}))] },
+    ),
+    siteWith(
+      inForm(using({ overrides: { go: { props: { type: 'submit' } } } })),
+      { components: [cardOf(button('go', CLOSE))] },
+    ),
+    siteWith(inForm(using()), {
+      components: [cardOf(button('go', { type: 'submit' }))],
+    }),
+    withComps(
+      [using({ overrides: { go: { props: LINK } } })],
+      cardOf(button('go', CLOSE)),
+    ),
+  ]
+  for (const d of okDocs) assert.deepEqual(dropped(d), [])
+  const r = compilePage(okDocs[1]!, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(
+    r.html,
+    /<button [^>]*data-s-on="click:close:w-[^"]*" type="submit">go<\/button>/,
+  )
 })

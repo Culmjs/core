@@ -321,3 +321,41 @@ test('a plug-in kind with a setting of its own named keys is accepted on a surfa
   const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'keypad'] }
   assert.deepEqual(validateSite(doc, r, profile), [])
 })
+
+test('wave 5: a linked row, a current button and a menubar whose buttons open anchored menus are accepted in a keys container, and their items are written as a[href] and button inside it', () => {
+  const card = {
+    ...node('card', 'row', [text('ct', 'card')]),
+    props: { link: { url: 'https://x.org/card' } },
+  } as Node
+  const cur = {
+    ...node('here', 'button'),
+    props: { label: 'here', current: true },
+  } as Node
+  const k = {
+    ...node('k', 'column', [item('a'), card, cur]),
+    props: { keys: 'arrows' },
+  } as Node
+  const opener = {
+    ...node('file', 'button'),
+    props: { label: 'file', opens: 'm1', command: 'toggle-popover' },
+  } as Node
+  const bar = {
+    ...node('bar', 'row', [opener]),
+    props: { keys: 'arrows' },
+  } as Node
+  const m1 = {
+    ...node('m1', 'column', [item('new')]),
+    props: { layer: 'popover-auto', keys: 'arrows' },
+    style: { base: { anchor: { side: 'bottom', align: 'start' } } },
+  } as Node
+  assert.deepEqual(validateSite(siteWith([k, bar, m1]), reg), [])
+  const html = /<main[\s\S]*<\/main>/.exec(compiled([k, bar, m1]).html)![0]
+  assert.match(
+    html,
+    /<div class="c\d+" data-keys><button class="c\d+" type="button">a<\/button><a class="c\d+" href="https:\/\/x\.org\/card">[\s\S]*?<\/a><button [^>]*aria-current="page"[^>]*>here<\/button><\/div>/,
+  )
+  assert.match(
+    html,
+    /<div class="c\d+" data-keys><button [^>]*popovertarget="w-m1"[^>]*>file<\/button><\/div><div class="c\d+" id="w-m1" data-keys popover="auto">/,
+  )
+})

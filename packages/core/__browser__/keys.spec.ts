@@ -665,3 +665,115 @@ test('keys: the page stays still: scrollY does not change when an arrow moves fo
     { h: 400 },
   )
 })
+
+// wave 5: 1.35 keys with 1.34 anchor, 1.30 linked blocks and 1.21 current
+const menubar = (keys: boolean): Node[] => {
+  const opener = (id: string, m: string) =>
+    btn(id, {
+      props: { label: id, opens: m, command: 'toggle-popover' },
+    } as Partial<Node>)
+  const menu = (m: string, kids: Node[]): Node =>
+    ({
+      ...node(m, 'column', kids),
+      props: { layer: 'popover-auto', ...(keys ? { keys: 'arrows' } : {}) },
+      style: { base: { anchor: { side: 'bottom', align: 'start' } } },
+    }) as Node
+  return [
+    {
+      ...node('bar', 'row', [opener('file', 'm1'), opener('edit', 'm2')]),
+      props: keys ? { keys: 'arrows' } : {},
+    } as Node,
+    menu('m1', [btn('new'), link('open'), btn('save')]),
+    menu('m2', [btn('undo'), btn('redo')]),
+  ]
+}
+const m1Open = `document.getElementById('w-m1').matches(':popover-open')`
+
+test('keys: a menubar whose buttons open anchored menus: the arrows move between the bar buttons, and inside the open menu between its items, wrapping', async () => {
+  await open(menubar(true), async p => {
+    await focus(p, 'file')
+    await press(p, 'ArrowRight')
+    assert.equal(await now(p), 'edit')
+    await press(p, 'ArrowLeft')
+    assert.equal(await now(p), 'file')
+    await press(p, 'Enter')
+    await until(p, m1Open)
+    // the button is an item of the bar, so ArrowDown keeps to the bar (1.35: entering the menu with an arrow is not built)
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'edit')
+    await focus(p, 'file')
+    await p.tab()
+    assert.equal(await now(p), 'new', 'Tab goes into the open menu')
+    // the menu sits against its button
+    const [b, l] = await p.evaluate<[number, number]>(
+      `[document.querySelector('[popovertarget="w-m1"]').getBoundingClientRect().bottom, document.getElementById('w-m1').getBoundingClientRect().top]`,
+    )
+    assert.ok(Math.abs(l - b) < 2, `${b} ${l}`)
+    for (const who of ['open', 'save', 'new']) {
+      await press(p, 'ArrowDown')
+      assert.equal(await now(p), who)
+    }
+    await press(p, 'ArrowUp')
+    assert.equal(await now(p), 'save')
+    await press(p, 'Home')
+    assert.equal(await now(p), 'new')
+    assert.equal(await p.evaluate(m1Open), true)
+  })
+  // the same page without keys: the arrows move nothing
+  await open(menubar(false), async p => {
+    await focus(p, 'file')
+    await press(p, 'ArrowRight')
+    assert.equal(await now(p), 'file')
+  })
+})
+
+test('keys: a linked row and a current button or link inside a keys container are items like any other', async () => {
+  const card = {
+    ...node('card', 'row', [text('ct', 'card')]),
+    props: { link: { url: 'https://x.org/card' } },
+  } as Node
+  const cur = btn('here', {
+    props: { label: 'here', current: true },
+  } as Partial<Node>)
+  const curLink = {
+    ...node('there', 'button'),
+    props: { label: 'there', current: true, link: { url: 'https://x.org/t' } },
+  } as Node
+  const kids = () => [btn('a'), card, cur, curLink, btn('b')]
+  await open([keysOf('k', 'column', kids())], async p => {
+    assert.equal(
+      await p.evaluate<number>(
+        `document.querySelectorAll('[data-keys] a[href], [data-keys] [aria-current="page"]').length`,
+      ),
+      3,
+    )
+    await focus(p, 'a')
+    for (const who of ['card', 'here', 'there', 'b', 'a']) {
+      await press(p, 'ArrowDown')
+      assert.equal(await now(p), who)
+    }
+    await press(p, 'End')
+    assert.equal(await now(p), 'b')
+  })
+  await open([{ ...node('k', 'column', kids()) } as Node], async p => {
+    await focus(p, 'a')
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'a', 'no keys: nothing moves')
+  })
+  // a linked row that takes keys itself is a container of its own, holding no item: the column passes over it, and an arrow on it is not taken
+  const own = {
+    ...card,
+    props: { link: { url: 'https://x.org/card' }, keys: 'arrows' },
+  } as Node
+  await open([keysOf('k', 'column', [btn('a'), own, btn('b')])], async p => {
+    await focus(p, 'a')
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'b')
+    await focus(p, 'card')
+    const taken = await p.evaluate<boolean>(
+      `!document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))`,
+    )
+    assert.equal(taken, false)
+    assert.equal(await now(p), 'card')
+  })
+})
