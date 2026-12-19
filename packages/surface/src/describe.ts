@@ -70,7 +70,7 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`), or a page script (`keys`). `closedby` goes with `layer`. */
+/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`), or a page script (a row, column, box or list's `keys`, see `left`). `closedby` goes with `layer`. */
 const REFUSED = new Set([
   'layer',
   'closedby',
@@ -78,7 +78,6 @@ const REFUSED = new Set([
   'command',
   'tabs',
   'src',
-  'keys',
 ])
 /** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`), and `checked`, `value` and `icon` belong to the checkbox, radio and select it refuses; a plug-in kind keeps its own of these names. */
 const CONTROL = new Set([
@@ -108,6 +107,7 @@ const left = (key: string, keys: string[], kind: string) =>
   (kind === 'text' && key === 'dir') ||
   (kind === 'details' && key === 'summaryIcon') ||
   (['row', 'column', 'box'].includes(kind) && key === 'link') ||
+  (['row', 'column', 'box', 'list'].includes(kind) && key === 'keys') ||
   (kind === 'button' && (key === 'current' || key === 'type')) ||
   (kind === 'field' && (key === 'disabled' || key === 'rows')) ||
   (kind === 'field' && CONTROL.has(key)) ||

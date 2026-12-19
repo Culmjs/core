@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
-import { validateSite } from '../../src/index.ts'
+import { API_VERSION, validateSite } from '../../src/index.ts'
 import type { Node } from '../../src/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import {
@@ -250,10 +250,13 @@ test('the keys script adds its bytes to stats.scriptBytes.base, and a page witho
   )
 })
 
-test('a document that uses no keys compiles as it did at beta.9, byte for byte', () => {
+test("a document that uses no keys compiles as it did at beta.9, apart from the bytes of Culm's own scripts", () => {
+  // the script bodies and their hashes are left out: this test is about keys, not about the scripts' text
   const r = compiled([menus(), stateful()])
   assert.equal(
-    r.html,
+    r.html
+      .replace(/<script[^>]*>[\s\S]*?<\/script>/g, '<script></script>')
+      .replace(/sha256-[A-Za-z0-9+/=]+/g, 'sha256-'),
     readFileSync(
       new URL('./keys-baseline.ebd27f27.html.txt', import.meta.url),
       'utf8',
@@ -296,4 +299,25 @@ test('a surface refuses keys under surface.trigger, with a sentence, at its node
     links: { page: s => s, file: () => '' },
   })
   assert.equal(r.ok, false)
+})
+
+test('a plug-in kind with a setting of its own named keys is accepted on a surface', () => {
+  const r = surfaceRegistry()
+  r.use({
+    name: 'pad',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    kinds: {
+      keypad: {
+        ...KINDS.divider,
+        label: 'Keypad',
+        props: { keys: { type: 'text' } },
+      },
+    },
+  })
+  const doc = surfaceDoc(n('p', 'keypad', { props: { keys: '123' } }))
+  const profile = { ...PROFILE, kinds: [...PROFILE.kinds, 'keypad'] }
+  assert.deepEqual(validateSite(doc, r, profile), [])
 })

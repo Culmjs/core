@@ -267,6 +267,29 @@ test('keys: a text field inside keeps its caret keys, and focus does not move', 
   )
 })
 
+test("keys: an embed is never an item: its link is passed over, and with focus on it the arrow keys stay the browser's", async () => {
+  const e: Node = {
+    ...node('em', 'embed'),
+    props: { provider: 'tally', id: 'wMqXoQ' },
+  }
+  await open([keysOf('m', 'column', [btn('a'), e, btn('b')])], async p => {
+    await focus(p, 'a')
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'b')
+    await press(p, 'ArrowUp')
+    assert.equal(await now(p), 'a')
+    await p.evaluate(`document.querySelector('a[data-embed]').focus()`)
+    const notTaken = await p.evaluate<boolean>(
+      `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))`,
+    )
+    assert.equal(notTaken, true)
+    assert.equal(
+      await p.evaluate(`document.activeElement.dataset.embed`),
+      'tally',
+    )
+  })
+})
+
 test('keys: in a right-to-left page ArrowLeft goes to the next item and ArrowRight to the one before, ArrowDown still goes on', async () => {
   await open(
     [keysOf('m', 'row', [btn('a'), btn('b'), btn('c')])],

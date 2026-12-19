@@ -394,10 +394,13 @@ export function surfaceProblems(
       no('overlay', 'a layer or a command that opens one')
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
       no('cursor', 'a pattern that follows the pointer')
-    // a surface runs no pointer or list-tools script, so these would do nothing
-    // the arrow keys are the base script's, which a surface does not run
-    if (p.keys !== undefined)
+    // the arrow keys are the base script's, which a surface does not run; a plug-in kind keeps its own `keys`
+    if (
+      ['box', 'row', 'column', 'list'].includes(kind as string) &&
+      p.keys !== undefined
+    )
       no('trigger', 'a setting that moves focus with the arrow keys')
+    // a surface runs no pointer or list-tools script, so these would do nothing
     if (
       [p.tag, p.chunk, p.showFirst, p.done, p.busy].some(
         v => v !== undefined,

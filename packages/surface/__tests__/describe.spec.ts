@@ -477,17 +477,23 @@ test('a kind no surface takes is left out; a plug-in kind keeps its bounds', () 
           max: { type: 'number', min: 1, max: 100 },
         },
       },
+      keypad: {
+        ...KINDS.divider,
+        label: 'Keypad',
+        props: { keys: { type: 'text' } },
+      },
     },
   })
   const profile = {
     ...PROFILE,
-    kinds: [...PROFILE.kinds, 'embed', 'meter'],
+    kinds: [...PROFILE.kinds, 'embed', 'meter', 'keypad'],
   }
   for (const spelling of ['core', 'outline'] as const) {
     const d = describeSurface(r, profile, { spelling })
     assert.ok(d.ok, JSON.stringify(!d.ok && d.problems))
     assert.ok(!/^- embed\(/m.test(d.text), spelling)
     assert.match(d.text, /^- meter\(leaf\): label, max$/m, spelling)
+    assert.match(d.text, /^- keypad\(leaf\): keys$/m, spelling)
     assert.match(d.text, /^- plainform /m, spelling)
   }
 })
