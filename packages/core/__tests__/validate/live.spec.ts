@@ -2416,9 +2416,11 @@ test('naming the look at fault takes bounded time, however many looks apply toge
       ],
     })
   const took = (d: SiteDocument, wrong: boolean) => {
-    const t0 = performance.now()
+    // CPU time of this process, not the clock: other work on the machine stretches the clock
+    const t0 = process.cpuUsage()
     const ps = validateSite(d, reg)
-    const ms = performance.now() - t0
+    const used = process.cpuUsage(t0)
+    const ms = (used.user + used.system) / 1000
     assert.equal(
       new Set(ps.map(p => p.path!.split('.')[3])).size,
       wrong ? N : 0,
