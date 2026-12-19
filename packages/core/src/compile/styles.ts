@@ -1370,6 +1370,8 @@ export function prepareStyles(
     )
     if (w.kind === 'image' && pw > 0 && ph > 0)
       r.base.unshift(`height:auto;aspect-ratio:${pw}/${ph}`)
+    const schemes = !!w.on?.some(t => 'scheme' in t.do)
+    if (schemes) schemed = true
     add(
       w.id,
       isCode
@@ -1383,11 +1385,9 @@ export function prepareStyles(
       r,
       extra,
       // a filter or scheme button the tools script marks aria-pressed
-      w.kind === 'button' &&
-        !!w.on?.some(t => 'filter' in t.do || 'scheme' in t.do),
+      w.kind === 'button' && (schemes || !!w.on?.some(t => 'filter' in t.do)),
       VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
     )
-    if (w.on?.some(t => 'scheme' in t.do)) schemed = true
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (decls.some(d => d.edgeFade)) edgeFaded = true
