@@ -87,6 +87,8 @@ import {
   detailsRules,
   dropdownRules,
   divideRules,
+  turnedAt,
+  turnedLines,
   fitSize,
   linkHoverRules,
   unitHoverRules,
@@ -437,7 +439,10 @@ export function prepareStyles(
     }
     const isCode = w.kind === 'text' && props.level === 'code'
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
-    const widths = [st.base, st.tablet, st.md, st.sm, st.phone]
+    const entries = [st.when, st.atWidth].flatMap(l =>
+      Array.isArray(l) ? l.map(x => x.decl) : [],
+    )
+    const widths = [st.base, st.tablet, st.md, st.sm, st.phone, ...entries]
       .map(x => x?.width)
       .filter(v => v !== undefined)
     if (ctx.centre && isCode)
@@ -534,6 +539,14 @@ export function prepareStyles(
       'phone',
     ] as const)
       if (p?.style?.[v]?.snap) r[v].push('scroll-snap-align:start')
+    // a stop does nothing until its scroller snaps, so a parent that snaps in an entry needs no rule of that entry here
+    if (
+      !p?.style?.base?.snap &&
+      [p?.style?.when, p?.style?.atWidth].some(
+        l => Array.isArray(l) && l.some(x => x?.decl?.snap),
+      )
+    )
+      r.base.push('scroll-snap-align:start')
 
     if (w.hide?.desktop || w.hide?.tablet)
       r.phone.push(`display:${displayOf(spec, w)}`)
@@ -603,6 +616,42 @@ export function prepareStyles(
     const ownList = (d: Decl) => !!(d.transition || d.follow?.lag)
     const ownTransition =
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
+    // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
+    const layerCss = (d: Decl, over: boolean) => {
+      if (w.kind !== 'divider') return declCss(d, declStyle, over)
+      const border = d.border && { ...d.border, sides: undefined }
+      return declCss(border ? { ...d, border } : d, declStyle, over).replace(
+        /(^|;)border:/,
+        '$1border:0;border-top:',
+      )
+    }
+    // what a layer or an entry of the block writes beside its declarations
+    const beside = (d: Decl | undefined): string[] => {
+      const ta = w.kind === 'button' ? d?.textAlign : undefined
+      return [
+        // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
+        w.kind === 'menu' && d?.overflow === 'scroll-x' && 'flex-wrap:nowrap',
+        // a field in a row has its words centred on its control; back to a column, the label stretches again
+        w.kind === 'field' &&
+          d?.direction &&
+          `align-items:${d.direction === 'row' ? 'center' : 'normal'}`,
+        // A button lays its label out as a flex item, so its text alignment moves the label unless `justify` places it.
+        ta &&
+          d?.justify === undefined &&
+          `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
+      ].filter(x => typeof x === 'string')
+    }
+    const aligns = (d: Decl | undefined) =>
+      d?.align !== undefined || d?.direction !== undefined
+    const listCss = (list: NonNullable<ReturnType<typeof listDisplay>>) =>
+      list.display === 'grid'
+        ? `display:grid;grid-template-columns:minmax(0,max-content);justify-content:${list.align};align-items:start`
+        : 'display:flex;align-items:' + list.align
+    // the list display an entry needs over what it inherits
+    const entryList = (d: Decl, under: Decl | undefined) =>
+      aligns(d)
+        ? listDisplay(w, 'tablet', { base: under ?? {}, tablet: d })
+        : undefined
     for (const v of VARIANTS) {
       if (!OWN(spec, v)) continue
       const d = pick(st[v], keysOf)
@@ -620,14 +669,8 @@ export function prepareStyles(
         ]
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
-      // The divider's border is its top edge, so a `sides` list has no meaning there.
-      if (w.kind === 'divider' && d.border)
-        d.border = { ...d.border, sides: undefined }
-      let s = declCss(d, declStyle, v !== 'base')
+      let s = layerCss(d, v !== 'base')
       if (v !== 'base' && ownList(d) && holds) s = holds(s)
-      // A divider is one rule: its border is the top edge only, or an hr draws it twice as thick.
-      if (w.kind === 'divider')
-        s = s.replace(/(^|;)border:/, '$1border:0;border-top:')
       if (s) r[v].push(s)
       if (w.kind === 'details')
         sumCss[v] = declCss(
@@ -635,20 +678,7 @@ export function prepareStyles(
           declStyle,
           v !== 'base',
         )
-      // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
-      if (w.kind === 'menu' && st[v]?.overflow === 'scroll-x')
-        r[v].push('flex-wrap:nowrap')
-      // a field in a row has its words centred on its control; back to a column, the label stretches again
-      if (w.kind === 'field' && st[v]?.direction)
-        r[v].push(
-          `align-items:${st[v]!.direction === 'row' ? 'center' : 'normal'}`,
-        )
-      // A button lays its label out as a flex item, so its text alignment moves the label unless `justify` places it.
-      const ta = w.kind === 'button' ? st[v]?.textAlign : undefined
-      if (ta && st[v]?.justify === undefined)
-        r[v].push(
-          `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
-        )
+      r[v].push(...beside(st[v]))
     }
     if (resetAt >= 0) {
       // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
@@ -674,20 +704,20 @@ export function prepareStyles(
     // left edge, instead of each row shrinking to its own text and sitting at its own place (a ragged left edge). One grid column sized to the widest
     // row, never wider than the list, does that; a layout that drops the alignment goes back to the flex column.
     for (const v of ['base', 'tablet', 'md', 'sm', 'phone'] as const) {
-      // a band written only where it aligns or lays out the list itself
+      // a band written only where it aligns or lays out the list itself, and so is every width layer of a list that an entry aligns, or it would undo the entry
+      const turns = entries.some(aligns)
       if (
-        (v === 'md' || v === 'sm') &&
-        st[v]?.align === undefined &&
-        st[v]?.direction === undefined
+        (v === 'md' || v === 'sm' || (turns && v !== 'base')) &&
+        !aligns(st[v])
       )
         continue
       const list = listDisplay(w, v, st)
-      if (list)
-        r[v].push(
-          list.display === 'grid'
-            ? `display:grid;grid-template-columns:minmax(0,max-content);justify-content:${list.align};align-items:start`
-            : 'display:flex;align-items:' + list.align,
-        )
+      if (list) r[v].push(listCss(list))
+      else if (
+        v !== 'base' &&
+        entries.some(d => entryList(d, st.base)?.display === 'grid')
+      )
+        r[v].push('display:flex')
     }
     // Explicit wrapping establishes a block formatting context, even inside an authored flex/grid group.
     for (const layout of [false, 'tablet', true] as const) {
@@ -873,6 +903,37 @@ export function prepareStyles(
     if (w.hide?.desktop) r.base.push('display:none')
     if (w.hide?.tablet) r.tablet.push('display:none')
     if (w.hide?.phone) r.phone.push('display:none')
+    const withBeside = (css: string, d: Decl, under: Decl | undefined) => {
+      const list = entryList(d, under)
+      return [
+        css,
+        ...beside(d),
+        list && listCss(list),
+        // back in a flex list, the grid's placement goes too
+        list?.display === 'flex' &&
+          (declCss(pick({ ...under, ...d }, ['justify']), declStyle) ||
+            'justify-content:normal'),
+      ]
+        .filter(Boolean)
+        .join(';')
+    }
+    // the side a divided block's lines take where an entry turns it
+    const turnOf = (d: Decl) =>
+      props.divide === true && w.kind !== 'grid' && d.direction
+        ? d.direction === 'row'
+          ? ('x' as const)
+          : ('y' as const)
+        : undefined
+    // the display of a block an entry shows: an aligned list's own grid, unless a width layer lays it out another way
+    const shownAs = (d: Decl, under: Decl | undefined) =>
+      `display:${
+        (
+          entryList(d, under) ??
+          (WIDTH_LAYERS.some(v => aligns(st[v]))
+            ? undefined
+            : listDisplay(w, 'base', { base: under ?? {} }))
+        )?.display ?? displayOf(spec, w)
+      }`
     // Layers that react to a state.
     const whenRules = (
       keys: readonly (keyof Decl)[],
@@ -881,6 +942,7 @@ export function prepareStyles(
       at: string
       css: string
       late?: true
+      turn?: 'x' | 'y'
       site?: true
       on?: keyof typeof ON
     }[] =>
@@ -895,18 +957,29 @@ export function prepareStyles(
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
           Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
-        let css = declCss(d, declStyle, true)
+        let css = layerCss(d, true)
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
+        if (shows) css = withBeside(css, x.decl, st.base)
+        const turn = shows && turnOf(x.decl)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         const sum =
           w.kind === 'details'
             ? declCss(pick(x.decl, ['summary']), declStyle, true)
             : ''
         return [
-          ...(css ? [{ at, css, ...(site && { site: true as const }) }] : []),
+          ...(css
+            ? [
+                {
+                  at,
+                  css,
+                  ...(site && { site: true as const }),
+                  ...(turn && { turn }),
+                },
+              ]
+            : []),
           ...(sum
             ? [
                 {
@@ -922,7 +995,7 @@ export function prepareStyles(
             : [
                 {
                   at,
-                  css: vis ? 'display:none' : `display:${displayOf(spec, w)}`,
+                  css: vis ? 'display:none' : shownAs(x.decl, st.base),
                   late: true as const,
                   ...(site && { site: true as const }),
                 },
@@ -930,28 +1003,50 @@ export function prepareStyles(
         ]
       })
     const whens = whenRules(keysOf, true)
-    // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport. A layer that sets part of a transform restates the parts it inherits from base.
+    // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport.
+    const ats0 = Array.isArray(st.atWidth) ? st.atWidth : []
+    // what an entry inherits: the base, and each earlier entry that holds wherever it does
+    const underAt = (i: number): Decl =>
+      Object.assign(
+        {},
+        st.base,
+        ...ats0
+          .slice(0, i)
+          .filter(x => x.min <= ats0[i]!.min)
+          .map(x => x.decl),
+      )
     const atRules = (
       keys: readonly (keyof Decl)[],
       on?: 'mark' | 'thumbWk' | 'thumbMz' | 'ph',
-    ): { min: number; css: string; on?: keyof typeof ON }[] =>
-      (Array.isArray(st.atWidth) ? st.atWidth : []).flatMap(x => {
+      own = false,
+    ): {
+      min: number
+      css: string
+      on?: keyof typeof ON
+      turn?: 'x' | 'y'
+    }[] =>
+      ats0.flatMap((x, i) => {
         const d = pick(x.decl, keys)
         delete d.z
         delete d.hidden
+        // an entry that sets part of a transform restates the parts it inherits
         if (TF.some(k => d[k] !== undefined))
-          Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
-        let css = declCss(d, declStyle, true)
+          Object.assign(d, pick(underAt(i), TF), pick(x.decl, TF))
+        let css = layerCss(d, true)
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
+        if (own) css = withBeside(css, x.decl, underAt(i))
+        const turn = own && turnOf(x.decl)
         const sum =
           w.kind === 'details' && !on
             ? declCss(pick(x.decl, ['summary']), declStyle, true)
             : ''
         return [
-          ...(css ? [{ min: x.min, css, ...(on && { on }) }] : []),
+          ...(css
+            ? [{ min: x.min, css, ...(on && { on }), ...(turn && { turn }) }]
+            : []),
           ...(sum ? [{ min: x.min, css: sum, on: 'summary' as const }] : []),
         ]
       })
@@ -961,20 +1056,20 @@ export function prepareStyles(
             list
               .map(
                 x =>
-                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}}`,
+                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn) : ''}}`,
               )
               .join('')
         : undefined
-    const ats = atRules(keysOf)
+    const ats = atRules(keysOf, undefined, true)
     // Like a `when` layer, an entry that shows or hides the block goes after the phone block, so it wins on every layout.
-    const atVis = (Array.isArray(st.atWidth) ? st.atWidth : []).flatMap(x => {
+    const atVis = ats0.flatMap((x, i) => {
       const v = pick(x.decl, keysOf).hidden
       return v === undefined
         ? []
         : [
             {
               min: x.min,
-              css: v ? 'display:none' : `display:${displayOf(spec, w)}`,
+              css: v ? 'display:none' : shownAs(x.decl, underAt(i)),
             },
           ]
     })
@@ -989,7 +1084,7 @@ export function prepareStyles(
                     ? INLINE_DISPLAY
                     : x.css
                 const at = whenSels(x.at, !!x.site, cls)
-                return `${(x.on ? at.map(a => `${a}${ON[x.on!]}`) : at).join(',')}{${css}}`
+                return `${(x.on ? at.map(a => `${a}${ON[x.on!]}`) : at).join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!)).join('') : ''}`
               })
               .join('')
         : undefined
@@ -1063,6 +1158,7 @@ export function prepareStyles(
     const own = own4
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
+    let relined: ((cls: string) => string) | undefined
     // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words
     if (
       w.kind === 'field' &&
@@ -1188,6 +1284,14 @@ export function prepareStyles(
         key: `divide|${sigs.join(',')}`,
         rules: divideRules(sigs),
       })
+      // the lines of an entry that turns the block come later, so a width layer that lays it out writes its own again after them
+      if (entries.some(turnOf))
+        relined = cls =>
+          WIDTH_LAYERS.map((v, i) =>
+            st[v]?.direction || (v === 'phone' && sigs[i + 1] !== sigs[i])
+              ? turnedAt(v, `.${cls}`, sigs[i + 1]!)
+              : '',
+          ).join('')
     }
     // an icon's width and height size the glyph, not just the box round it
     if (
@@ -1327,7 +1431,8 @@ export function prepareStyles(
                 ? (cls: string) =>
                     (whenFn(whens, false)?.(cls) ?? '') +
                     (openCss?.(cls) ?? '') +
-                    (atFn(ats)?.(cls) ?? '')
+                    (atFn(ats)?.(cls) ?? '') +
+                    (relined?.(cls) ?? '')
                 : undefined,
             tablet: anchored?.tablet,
             md: anchored?.md,

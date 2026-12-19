@@ -1286,3 +1286,36 @@ test('atWidth on a details writes the summary beside the block, and one on a dia
     /@container s-q \(min-width:300px\)\{\.c\d+\{transition-property:all var\(--s-hold,\);transition-duration:500ms/,
   )
 })
+
+test('an entry writes what a layer writes beside its decl: the lines of a divide, a label alignment, a top edge, one line of a menu', () => {
+  const entry = (kind: string, decl: object, more: Partial<Node> = {}) =>
+    /@container s-q \(min-width:400px\)\{(.*?\})\}/.exec(
+      cssOf([
+        el('q', 'column', { base: { queryWidth: true } }, [
+          el('b', kind, { atWidth: [{ min: 400, decl }] }, undefined, more),
+        ]),
+      ]),
+    )![1]!
+  const item = ':not([data-cm-m])'
+  const turned = entry(
+    'column',
+    { direction: 'row' },
+    { props: { divide: true }, children: [tx('a'), tx('c')] },
+  )
+  const cls = /^\.(\w+)\{/.exec(turned)![1]!
+  assert.equal(
+    turned,
+    `.${cls}{flex-direction:row}.${cls}>${item}+${item}{border-width:0}.${cls}>${item}+${item}{border-inline-start-width:1px}`,
+  )
+  assert.match(
+    entry('button', { textAlign: 'end' }, { props: { label: 'go' } }),
+    /text-align:end;justify-content:flex-end\}$/,
+  )
+  assert.match(
+    entry('divider', { border: { width: 4, color: 'ink' } }),
+    /\{border:0;border-top:4px solid var\(--s-ink\)\}$/,
+  )
+  assert.match(entry('menu', { overflow: 'scroll-x' }), /flex-wrap:nowrap\}$/)
+  // an entry that needs nothing beside it is written as it was
+  assert.match(entry('column', { gap: 4 }), /^\.\w+\{gap:4px\}$/)
+})

@@ -35,7 +35,7 @@ export async function openDoc(
             ? { type: 'image/x-icon', body: '' }
             : undefined,
     )
-    await p.setViewport(o.width ?? 1000, 800)
+    await p.setViewport(o.width ?? 1200, 800)
     await p.setReducedMotion(false)
     await p.setScheme(o.scheme ?? 'light')
     await p.setForcedColors(!!o.forced)

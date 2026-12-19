@@ -7,7 +7,7 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
-import { LIGHT_STATES } from '../document/layers.ts'
+import { LIGHT_STATES, WIDTH_LAYERS } from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { EASES, PROPS, colorCss } from '../style/decl.ts'
@@ -487,25 +487,29 @@ export const dropdownRules =
     (toggle
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`
       : '')
-/** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer, widest first (base, tablet, md, sm, phone): `x` (side by side), `y` (stacked) or `gN` (a grid of N columns); a layer is written only where it differs from the one before. */
+/** Where each width layer ends, as its media block says. */
+const ENDS = { tablet: 1024, md: 767, sm: 639, phone: 600 } as const
+/** An item of a divided block that is no motion mark. */
+const ITEM = ':not([data-cm-m])'
+/** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). */
+const lines = (sel: string, g: string) =>
+  g === 'x'
+    ? `${sel}>${ITEM}+${ITEM}{border-inline-start-width:1px}`
+    : g === 'y'
+      ? `${sel}>${ITEM}+${ITEM}{border-top-width:1px}`
+      : `${sel}>:nth-child(n+${+g.slice(1) + 1} of ${ITEM}){border-top-width:1px}${g === 'g1' ? '' : `${sel}>:not(:nth-child(${g.slice(1)}n+1 of ${ITEM})){border-inline-start-width:1px}`}`
+/** The lines of a layer that lays a divided block out another way: the ones written before go first, at the weight they were written with (the first item has none). */
+export const turnedLines = (sel: string, g: string) =>
+  `${sel}>${ITEM}+${ITEM}{border-width:0}${lines(sel, g)}`
+/** The same, in the media block of a width layer. */
+export const turnedAt = (v: keyof typeof ENDS, sel: string, g: string) =>
+  `@media (max-width:${ENDS[v]}px){${turnedLines(sel, g)}}`
+/** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer, widest first (base, tablet, md, sm, phone), as `lines` takes it; a layer is written only where it differs from the one before. */
 export const divideRules =
   (sigs: [string, string, string, string, string]) => (cls: string) => {
-    const item = ':not([data-cm-m])'
-    const line = (g: string) =>
-      g === 'x'
-        ? `.${cls}>${item}+${item}{border-inline-start-width:1px}`
-        : g === 'y'
-          ? `.${cls}>${item}+${item}{border-top-width:1px}`
-          : `.${cls}>:nth-child(n+${+g.slice(1) + 1} of ${item}){border-top-width:1px}${g === 'g1' ? '' : `.${cls}>:not(:nth-child(${g.slice(1)}n+1 of ${item})){border-inline-start-width:1px}`}`
-    let css = `.${cls}>${item}{border:0 solid var(--s-line)}${line(sigs[0])}`
-    for (const [i, width] of [
-      [1, 1024],
-      [2, 767],
-      [3, 639],
-      [4, 600],
-    ] as const)
-      if (sigs[i] !== sigs[i - 1])
-        css += `@media (max-width:${width}px){.${cls}>${item}{border-width:0}${line(sigs[i])}}`
+    let css = `.${cls}>${ITEM}{border:0 solid var(--s-line)}${lines(`.${cls}`, sigs[0])}`
+    for (const [i, v] of WIDTH_LAYERS.entries())
+      if (sigs[i + 1] !== sigs[i]) css += turnedAt(v, `.${cls}`, sigs[i + 1]!)
     return css
   }
 /** The links of a menu answering a pointer or focus (style `linkHover`; the layers write the --s-lh-* values this reads). Radius and room are on every link, so nothing shifts on hover. */
