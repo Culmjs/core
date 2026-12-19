@@ -1187,7 +1187,7 @@ test('a border on the sides a fade ends at is no mark, and one on another side i
     )
 })
 
-test('a linked block and a native tick box draw the ring on the box that is cut; the control of another field sits inside it and can be cut away with its ring', () => {
+test('a linked block and a native tick box draw the ring on the box that is cut; those are judged as a button is', () => {
   const linked = (style: object): Node =>
     ({
       ...go(style, 'row'),
@@ -1217,28 +1217,156 @@ test('a linked block and a native tick box draw the ring on the box that is cut;
       [`style.base.${key}`],
       `radio ${key}`,
     )
-    // a cut or a clip can leave the control out at some size of the field; a mask over the field is not judged
-    const held = key === 'cut' || key === 'clip' ? [`style.base.${key}`] : []
-    const drawn = { ...style, base: { ...DRAWN, ...decl } }
-    for (const [name, got] of [
-      ['switch', verdict(tick(style, 'switch')).map(x => x[1])],
-      ['drawn', verdict(tick(drawn)).map(x => x[1])],
-      ['text', refused(style, 'field').map(x => x[1])],
-    ] as const)
-      assert.deepEqual(got, held, `${name} ${key}`)
-    // a border: a small drawn control falls outside a circle whole, a text control fills its field and does not
-    const lined = { ...style, focus: edge }
-    assert.deepEqual(
-      verdict(tick(lined, 'switch')).map(x => x[1]),
-      key === 'clip' ? [`style.base.clip`] : [],
-      `switch border ${JSON.stringify(decl)}`,
-    )
-    assert.deepEqual(
-      refused(lined, 'field').map(x => x[1]),
-      'clip' in decl && decl.clip === 'blob' ? ['style.base.clip'] : [],
-      `text border ${JSON.stringify(decl)}`,
-    )
   }
+})
+
+const MASK = (edge: string, strength = 50) => ({ mask: { edge, strength } })
+/** What the control inside a field's box can be hidden by, whole, with a shadow on it and with a border on all its sides (read in Chrome: __browser__/focusCut.spec.ts). */
+const IN_FIELD: [string, object, Record<string, [boolean, boolean]>][] = (
+  [
+    ['cut', { cut: CHAMFER }, [1, 0], [1, 0], [1, 0], 1],
+    ['clip', { clip: 'circle' }, [1, 1], [1, 0], [1, 0], 1],
+    ['clip', { clip: 'blob' }, [1, 1], [1, 1], [1, 1], 1],
+    ['clip', { clip: 'pill' }, [0, 0], [0, 0], [0, 0], 0],
+    ['mask', MASK('top'), [1, 1], [1, 1], [1, 0], 0],
+    ['mask', MASK('bottom'), [1, 1], [1, 1], [1, 1], 1],
+    ['mask', MASK('left'), [1, 1], [1, 1], [0, 0], 0],
+    ['mask', MASK('right'), [1, 1], [1, 1], [0, 0], 0],
+    ['mask', MASK('radial'), [1, 1], [1, 1], [1, 1], 1],
+    ['fade', { fade: 'top' }, [1, 1], [1, 1], [1, 0], 0],
+    ['fade', { fade: 'bottom' }, [1, 1], [1, 1], [0, 0], 0],
+    [
+      'edgeFade',
+      { overflow: 'scroll-x', edgeFade: true },
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      0,
+    ],
+  ] as const
+).map(([key, decl, tickBox, range, text, native]) => [
+  key,
+  decl,
+  {
+    tick: [!!tickBox[0], !!tickBox[1]],
+    range: [!!range[0], !!range[1]],
+    text: [!!text[0], !!text[1]],
+    // a border on it draws nothing, so it is never the mark
+    native: [!!native, true],
+  },
+])
+const fieldOf = (input: string, style: unknown) =>
+  ({
+    ...go(style, 'field'),
+    props: {
+      key: 'k',
+      label: 'L',
+      input,
+      ...(input === 'select' ? { options: [{ value: 'a', label: 'A' }] } : {}),
+    },
+  }) as Node
+test('a ring on the control inside a field is no mark beside what can hide the control whole', () => {
+  for (const [key, decl, by] of IN_FIELD)
+    for (const [input, drawn, as] of [
+      ['switch', false, 'tick'],
+      ['checkbox', true, 'tick'],
+      ['radio', true, 'tick'],
+      ['range', true, 'range'],
+      ['range', false, 'native'],
+      ['text', false, 'text'],
+      ['select', false, 'text'],
+      ['date', false, 'text'],
+    ] as const) {
+      const base = { ...(drawn ? DRAWN : {}), ...decl }
+      const at = (focus: object) =>
+        paths(
+          pageOf(
+            input === 'radio'
+              ? tick({ base, focus }, input)
+              : fieldOf(input, { base, focus }),
+          ),
+        ).map(x => x[1])
+      const name = `${input} ${drawn} ${JSON.stringify(decl)}`
+      const [shadow, border] = by[as]!
+      assert.deepEqual(at(ringed), shadow ? [`style.base.${key}`] : [], name)
+      assert.deepEqual(
+        at(edge),
+        as === 'native'
+          ? ['style.focus.outline']
+          : border
+            ? [`style.base.${key}`]
+            : [],
+        `${name} border`,
+      )
+    }
+})
+
+test('a border on a range the browser draws is no mark, and the sentences say what is; on a drawn range and on a native tick box it is one', () => {
+  const tell = (input: string, style: object) =>
+    validateSite(pageOf(fieldOf(input, style)), reg).map(p => [
+      p.path,
+      p.message,
+    ])
+  const NOTHING =
+    'Its style.focus.outline removes the focus outline and leaves keyboard focus with no mark; a border draws nothing on a range that the browser draws, so give style.focus a shadow that draws, or keep the outline.'
+  for (const focus of [edge, { ...NONE, surface: 'card' }])
+    assert.deepEqual(tell('range', { focus }), [
+      ['style.focus.outline', NOTHING],
+    ])
+  assert.deepEqual(tell('range', { focus: NONE }), [
+    [
+      'style.focus.outline',
+      'Its style.focus.outline removes the focus outline and leaves keyboard focus with no mark; give style.focus a shadow that draws, or keep the outline.',
+    ],
+  ])
+  assert.deepEqual(tell('range', { focus: ringed }), [])
+  assert.deepEqual(tell('range', { focus: { ...ringed, border: BORDER } }), [])
+  assert.deepEqual(tell('range', { base: DRAWN, focus: edge }), [])
+  assert.deepEqual(verdict(tick({ focus: edge })), [])
+  assert.deepEqual(verdict(tick({ focus: edge }, 'radio')), [])
+  // a later layer that takes the shadow: no border is offered
+  assert.deepEqual(
+    tell('range', { focus: ringed, phone: { shadow: 'soft' } }).map(x => x[1]),
+    [
+      'Its style.phone.shadow replaces the focus ring on a phone, and the focus outline is removed, so keyboard focus has no mark there; remove shadow from style.phone, or keep the outline.',
+    ],
+  )
+  const cut = { cut: CHAMFER }
+  const CUT =
+    'Its style.base.cut can cut off the control with its whole focus ring, and the focus outline is removed, so keyboard focus can be left with no mark; '
+  assert.deepEqual(tell('range', { base: cut, focus: ringed }), [
+    ['style.base.cut', `${CUT}remove cut.`],
+  ])
+  assert.deepEqual(
+    tell('range', { base: { ...DRAWN, ...cut }, focus: ringed }),
+    [
+      [
+        'style.base.cut',
+        `${CUT}draw the focus mark with a border in style.focus, border: { width, color }, or remove cut.`,
+      ],
+    ],
+  )
+  // where the block hides both a shadow and a border, the thing that hides them has to go
+  const both = (key: string) =>
+    `Its style.focus.outline removes the focus outline and leaves keyboard focus with no mark; give style.focus a shadow that draws and remove style.base.${key}, or keep the outline.`
+  assert.deepEqual(tell('range', { base: cut, focus: NONE }), [
+    ['style.focus.outline', both('cut')],
+  ])
+  assert.deepEqual(tell('switch', { base: MASK('left'), focus: NONE }), [
+    ['style.focus.outline', both('mask')],
+  ])
+  assert.deepEqual(tell('switch', { base: MASK('left'), focus: ringed }), [
+    [
+      'style.base.mask',
+      'Its style.base.mask can fade out the control with its whole focus ring, and the focus outline is removed, so keyboard focus can be left with no mark; remove mask.',
+    ],
+  ])
+  assert.deepEqual(tell('text', { base: { fade: 'top' }, focus: ringed }), [
+    [
+      'style.base.fade',
+      'Its style.base.fade can fade out the control with its whole focus ring, and the focus outline is removed, so keyboard focus can be left with no mark; draw the focus mark with a border in style.focus, border: { width, color }, or remove fade.',
+    ],
+  ])
 })
 
 test('what is said of a cut ring is true, and each edit it advises is accepted', () => {

@@ -69,13 +69,13 @@ async function red(block: Node) {
     await p.setScheme('light')
     assert.ok((await p.goto(url, 15000)).ok)
     let at = ''
-    for (let i = 0; i < 8 && !/^(A|SUMMARY|INPUT)$/.test(at); i++) {
+    for (let i = 0; i < 8 && !/^(A|SUMMARY|INPUT|SELECT)$/.test(at); i++) {
       await p.tab()
       at = await p.evaluate<string>(
         `document.activeElement.matches('main *') ? document.activeElement.tagName : ''`,
       )
     }
-    assert.match(at, /^(A|SUMMARY|INPUT)$/)
+    assert.match(at, /^(A|SUMMARY|INPUT|SELECT)$/)
     const { rgba } = decodePng(await p.screenshot())
     let n = 0
     for (let i = 0; i < rgba.length; i += 4)
@@ -158,18 +158,99 @@ test('a clip or a cut that hides the whole shadow of a square, a wide or a tall 
   }
 })
 
+const CHOICES = [
+  { value: 'a', label: 'A' },
+  { value: 'b', label: 'B' },
+]
+const inForm = (input: string, drawn: boolean, style: Style): Node =>
+  node('f', 'form', [
+    {
+      ...node('x', 'field'),
+      props: {
+        key: 'k',
+        label: 'On',
+        input,
+        ...(input === 'select' || input === 'radio'
+          ? { options: CHOICES }
+          : {}),
+      },
+      style: {
+        ...style,
+        base: {
+          ...(drawn && { appearance: 'none' as const }),
+          ...style.base,
+        },
+      },
+    },
+    { ...node('go', 'button'), props: { label: 'Go' } },
+  ])
+const FIELDS: [string, boolean][] = [
+  ['text', false],
+  ['select', false],
+  ['range', false],
+  ['range', true],
+  ['switch', false],
+  ['checkbox', false],
+  ['checkbox', true],
+  ['radio', false],
+  ['radio', true],
+]
+test('every kind of field draws a focus shadow and a focus border, but for the border of a range the browser draws; the guard says the same', async () => {
+  for (const [input, drawn] of FIELDS)
+    for (const [mark, style] of [
+      ['shadow', ring],
+      ['border', border],
+    ] as const) {
+      const w = inForm(input, drawn, style)
+      const n = await red(w)
+      const none = input === 'range' && !drawn && mark === 'border'
+      const name = `${input} ${drawn} ${mark} ${n} px`
+      assert.ok(none ? n === 0 : n > 60, name)
+      assert.deepEqual(refused(w), none ? ['style.focus.outline'] : [], name)
+    }
+})
+
+test('a mask or a fade over a field can hide its control with the whole ring: refused where it does, and the border or the removal that the sentence offers shows', async () => {
+  const mask = (edge: 'top' | 'bottom' | 'left' | 'radial', strength: number) =>
+    ({ mask: { edge, strength } }) as const
+  const square = { width: px(200), height: px(200) }
+  // input, drawn, what hides it, the box it hides in, whether a border is left
+  for (const [input, drawn, base, box, left] of [
+    ['switch', false, mask('left', 50), {}, false],
+    ['switch', false, mask('radial', 50), {}, false],
+    ['switch', false, mask('top', 100), square, false],
+    ['checkbox', true, { fade: 'left' }, {}, false],
+    ['radio', true, { fade: 'left' }, {}, false],
+    ['range', true, { fade: 'bottom' }, {}, false],
+    ['range', false, mask('bottom', 100), {}, false],
+    ['range', false, mask('radial', 50), square, false],
+    ['text', false, { fade: 'top' }, square, true],
+    ['text', false, mask('radial', 50), square, false],
+    ['select', false, mask('top', 100), {}, true],
+    ['select', false, mask('bottom', 100), {}, false],
+  ] as [string, boolean, Style['base'], Style['base'], boolean][]) {
+    const name = `${input} ${drawn} ${JSON.stringify(base)}`
+    const at = [`style.base.${Object.keys(base!)[0]}`]
+    const style = { base: { ...base, ...box } }
+    const w = inForm(input, drawn, { ...ring, ...style })
+    const n = await red(w)
+    // a fade from the top leaves a faint line at the foot of a text control's ring, under 10 px of it
+    assert.ok(n < 10, `${name} ${n} px`)
+    assert.deepEqual(refused(w), at, name)
+    const lined = inForm(input, drawn, { ...border, ...style })
+    const m = await red(lined)
+    assert.ok(left ? m > 200 : m === 0, `${name} border ${m} px`)
+    assert.deepEqual(
+      refused(lined),
+      left ? [] : input === 'range' && !drawn ? ['style.focus.outline'] : at,
+      name,
+    )
+  }
+})
+
 test('a circle leaves out the small control of a switch with its ring, shadow or border, and the summary of a tall details however wide its padding', async () => {
   const round = { clip: 'circle' } as const
-  const form = (style: Style) => ({
-    ...node('f', 'form', [
-      {
-        ...node('x', 'field'),
-        props: { key: 'k', label: 'On', input: 'switch' },
-        style,
-      },
-      { ...node('go', 'button'), props: { label: 'Go' } },
-    ]),
-  })
+  const form = (style: Style) => inForm('switch', false, style)
   for (const focus of [ring, border]) {
     assert.ok((await red(form({ ...focus }))) > 100)
     const cut = form({ ...focus, base: round })

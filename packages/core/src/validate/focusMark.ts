@@ -112,9 +112,13 @@ const keyOf = (r: Ring, d: Decl) => {
   const k = r.keys.find(k => has(d, k))!
   return k === 'input' ? 'input.border' : k
 }
-/** `cut`: the block cuts a shadow off, so a border is the one that shows. */
-const wayOut = (cut: boolean) =>
-  ` ${cut ? '' : 'a shadow that draws or '}a whole border, border: { width, color }, or keep the outline.`
+/** `cut`: the path of what hides a shadow, if anything does; `border`: whether a border would show. */
+const wayOut = (cut: string | undefined, border: boolean) =>
+  `${
+    cut && border
+      ? ''
+      : ` a shadow that draws${border ? ' or' : cut ? ` and remove ${cut}` : ''}`
+  }${border ? ' a whole border, border: { width, color }' : ''}, or keep the outline.`
 const DETAILS_WAY_OUT = ' a shadow that draws, or keep the outline.'
 
 const WHERE: Record<string, string> = {
@@ -192,19 +196,31 @@ const cutsOf = (d: Decl): string[] => [
   ...['mask', 'fade'].filter(k => d[k] !== undefined),
   ...(d.edgeFade === true ? ['edgeFade'] : []),
 ]
-/** Whether a cut also takes a border drawn on `sides`: a blob and a round mask leave none of the edge, a fade takes the sides it ends at, and a circle leaves out a `small` control inside the block whole. */
-const takesBorder = (
+/** Where a field's focus ring is drawn: on the field's own box (a native tick box or radio group), or on the control inside it: a `small` one the author draws (a switch, a tick), a `drawn` or a `native` range, or a `text` control. */
+type RingAt = 'box' | 'small' | 'drawn' | 'native' | 'text'
+/** Whether a cut or a mask can hide the whole ring, at some size of the block: a shadow, or a border on `sides`. Each answer for a control inside a field was read in Chrome (`__browser__/focusCut.spec.ts`). */
+function hides(
   k: string,
   d: Decl,
-  sides: string[],
-  small: boolean,
-): boolean => {
-  const edge = k === 'mask' && isObj(d.mask) ? d.mask.edge : undefined
-  if (k === 'clip') return d.clip === 'blob' || small
+  at: RingAt,
+  ring: Ring['name'],
+  sides = SIDE_NAMES,
+): boolean {
+  const border = ring === 'border'
+  const edge =
+    k === 'fade' ? d.fade : k === 'mask' && isObj(d.mask) ? d.mask.edge : ''
+  if (k === 'clip') return !border || d.clip === 'blob' || at === 'small'
   if (edge === 'radial') return true
-  const gone =
-    k === 'edgeFade' ? ['left', 'right'] : [k === 'fade' ? d.fade : edge]
-  return sides.every(s => gone.includes(s))
+  if (at !== 'box') {
+    if (k === 'cut') return !border
+    if (k === 'edgeFade') return false
+    if (at === 'small' || at === 'drawn') return true
+    if (k === 'mask' && edge === 'bottom') return true
+    if (at === 'native' || edge !== 'top') return false
+  }
+  // a fade takes the sides it ends at
+  const gone = k === 'edgeFade' ? ['left', 'right'] : [edge]
+  return !border || sides.every(x => gone.includes(x))
 }
 
 /** The width in px a ring needs on each side (top, right, bottom, left) to show whole: its spread and offset, or 1 px where it is a blur alone or a named shadow, whose size is not read here. */
@@ -293,12 +309,24 @@ export function focusMarkProblems(
   const details = kind === 'details'
   const t = kind === 'field' ? tickOf(props, style as never) : undefined
   const native = !!t && t.tick && !t.drawn
-  // a native tick box or radio group draws the ring on the box the cut is on, as a button does; any other field's control sits inside that box, where a clip or a cut can leave it out whole (a mask over it is not judged)
-  const inner = kind === 'field' && !native
-  const small = inner && !!t?.tick
-  const cuts = (d: Decl): string[] =>
-    cutsOf(d).filter(k => !inner || k === 'cut' || k === 'clip')
-  const ringsOf = details ? [DETAILS_RING] : RINGS
+  const drawn = isObj(style.base) && style.base.appearance === 'none'
+  const at: RingAt =
+    kind !== 'field' || native
+      ? 'box'
+      : t!.tick
+        ? 'small'
+        : isObj(props) && props.input === 'range'
+          ? drawn
+            ? 'drawn'
+            : 'native'
+          : 'text'
+  const inner = at !== 'box'
+  // a range the browser draws shows no border
+  const ringsOf = details
+    ? [DETAILS_RING]
+    : at === 'native'
+      ? RINGS.slice(0, 1)
+      : RINGS
   /** `.summary` for a details: where the ring's key sits inside the layer. */
   const tail = details ? '.summary' : ''
   const schemes: ('light' | 'dark')[] = ['light']
@@ -319,7 +347,18 @@ export function focusMarkProblems(
     )
       continue
     const outline = focus[cut]!
-    const noShadow = !details && holding.some(l => cuts(l.raw).length > 0)
+    const cutsFor = (ring: Ring['name'], sides?: string[]) =>
+      details
+        ? []
+        : holding.flatMap(layer =>
+            cutsOf(layer.raw)
+              .filter(key => hides(key, layer.raw, at, ring, sides))
+              .map((key): Cut => ({ key, layer })),
+          )
+    const cover = cutsFor('shadow')[0]
+    const hidden = cover && `${cover.layer.path}.${cover.key}`
+    const edge = cutsFor('border')[0]
+    const lines = at !== 'native' && !edge
     const rings = ringsOf.map(r => {
       const i = layers.findLastIndex(l => isFocus(l) && sets(r, l.decl))
       const m = layers[i]
@@ -331,15 +370,7 @@ export function focusMarkProblems(
         ? undefined
         : details
           ? summaryCut(holding, m.decl.shadow)
-          : holding
-              .flatMap(layer =>
-                cuts(layer.raw).map((key): Cut => ({ key, layer })),
-              )
-              .find(
-                x =>
-                  r.name === 'shadow' ||
-                  takesBorder(x.key, x.layer.raw, sides, small),
-              )
+          : cutsFor(r.name, r.name === 'border' ? sides : undefined)[0]
       return {
         r,
         m,
@@ -365,7 +396,11 @@ export function focusMarkProblems(
       (typeof rings)[0],
       (typeof rings)[0] | undefined,
     ]
-    if (!shadow.m && !border?.m)
+    const lined = at === 'native' && focus.some(l => sets(RINGS[1]!, l.decl))
+    if (
+      !border?.m &&
+      (!shadow.m || (at === 'native' && shadow.m.decl.shadow === undefined))
+    )
       say(
         `${outline.path}.outline`,
         details
@@ -374,7 +409,7 @@ export function focusMarkProblems(
                 ? 'a shadow or a border on the details itself is not a mark, so the ring must be on the summary: '
                 : ''
             }give style.focus.summary${DETAILS_WAY_OUT}`
-          : `Its ${outline.path}.outline removes the focus outline and leaves keyboard focus with no mark${here}; give ${outline.path}${wayOut(noShadow)}`,
+          : `Its ${outline.path}.outline removes the focus outline and leaves keyboard focus with no mark${here}; ${lined ? 'a border draws nothing on a range that the browser draws, so ' : ''}give ${outline.path}${wayOut(hidden, lines)}`,
       )
     // a mark layer that sets the ring but does not draw it whole is where the mark fails
     if (
@@ -387,13 +422,13 @@ export function focusMarkProblems(
         `${shadow.m.path}${tail}.shadow`,
         details
           ? `Its ${shadow.m.path}${tail}.shadow draws no focus ring${here}, and the focus outline is removed; give style.focus.summary${DETAILS_WAY_OUT}`
-          : `Its ${shadow.m.path}.shadow draws no focus ring${here}, and the focus outline is removed; give ${shadow.m.path}${wayOut(noShadow)}`,
+          : `Its ${shadow.m.path}.shadow draws no focus ring${here}, and the focus outline is removed; give ${shadow.m.path}${wayOut(hidden, lines)}`,
       )
     if (border?.m && !border.mark && !border.cut) {
       const at = `${border.m.path}.${keyOf(border.r, border.m.decl)}`
       say(
         at,
-        `Its ${at} is not counted as a focus mark${here}, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. Write it so in ${border.m.path}, ${noShadow ? '' : `give ${border.m.path} a shadow that draws, `}or keep the outline.`,
+        `Its ${at} is not counted as a focus mark${here}, and the focus outline is removed: a border marks focus only when one focus layer writes it whole, as border: { width, color }, 1 px or more and not in a clear colour. ${edge ? `Remove ${edge.layer.path}.${edge.key} and write` : 'Write'} it so in ${border.m.path}, ${hidden ? '' : `give ${border.m.path} a shadow that draws, `}or keep the outline.`,
       )
     }
     for (const x of rings) {
@@ -425,8 +460,8 @@ export function focusMarkProblems(
       if (x.r.name === 'border') {
         say(
           path,
-          `Its ${path} ${inner ? 'can cut off the control with its whole focus ring' : 'hides the edge of the block its focus border is drawn on'}, ${gone}; ${
-            takesBorder(key, layer.raw, SIDE_NAMES, small)
+          `Its ${path} ${inner ? `can ${key === 'mask' || key === 'fade' ? 'fade out' : 'cut off'} the control with its whole focus ring` : 'hides the edge of the block its focus border is drawn on'}, ${gone}; ${
+            hides(key, layer.raw, at, 'border')
               ? ''
               : 'draw the border on all four sides, border: { width, color }, or '
           }remove ${key}.`,
@@ -435,14 +470,15 @@ export function focusMarkProblems(
       }
       // a border is drawn inside the block: the way out where the cut leaves the edge, and no layer sets a border over it
       const way =
-        !border?.m &&
-        !takesBorder(key, layer.raw, SIDE_NAMES, small) &&
+        !!border &&
+        !border.m &&
+        lines &&
         !layers
           .slice(layers.indexOf(x.m!) + 1)
-          .some(l => !MOMENTARY.has(l.name) && sets(border!.r, l.decl))
+          .some(l => !MOMENTARY.has(l.name) && sets(border.r, l.decl))
       say(
         path,
-        `Its ${path} ${inner ? 'can cut off the control with its whole focus ring' : `${may ? 'can cut off the whole' : 'cuts off the'} focus shadow, which is drawn outside the block`}, ${gone}; ${
+        `Its ${path} ${inner ? `can ${key === 'mask' || key === 'fade' ? 'fade out' : 'cut off'} the control with its whole focus ring` : `${may ? 'can cut off the whole' : 'cuts off the'} focus shadow, which is drawn outside the block`}, ${gone}; ${
           way
             ? `draw the focus mark with a border in ${x.m!.path}, border: { width, color }, or `
             : ''
@@ -462,12 +498,13 @@ export function focusMarkProblems(
         )
         continue
       }
-      const other = rings.find(o => o !== x)!
+      const other = rings.find(o => o !== x)
       // the other property is a way out only when the taker leaves it alone (surface sets both) and no focus layer already sets it without drawing it
       const alt =
+        !!other &&
         !sets(other.r, last.decl) &&
         !other.m &&
-        !(noShadow && other.r.name === 'shadow')
+        (other.r.name === 'shadow' ? !hidden : lines)
       const way =
         last.name === 'dark' || last.name === 'darkHover'
           ? `set the ring again in style.darkFocus${alt ? `, or give style.focus or style.darkFocus a ${x.r.other} that ${last.path} leaves alone` : ''}`
