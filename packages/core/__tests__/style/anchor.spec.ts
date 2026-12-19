@@ -722,6 +722,69 @@ test('a header or footer layer is opened from the pages too: it is refused only 
   }
 })
 
+test('the anchors of a header are checked in bounded time, however many pages the site has', () => {
+  const doc = (layers: number, pages: number, style?: object) =>
+    ({
+      ...put(),
+      pages: Array.from({ length: pages }, (_, i) => ({
+        ...put().pages[0]!,
+        id: `p${i}`,
+        slug: `/p${i}`,
+        root: n(`r${i}`, 'free', { children: [] }),
+      })),
+      header: n('bar', 'row', {
+        children: Array.from({ length: layers }, (_, i) => [
+          n(`b${i}`, 'button', {
+            props: { label: 'O', opens: `l${i}`, command: 'toggle-popover' },
+          }),
+          n(`l${i}`, 'box', {
+            props: { layer: 'popover-auto' },
+            ...(style && { style }),
+            children: [],
+          }),
+        ]).flat(),
+      }),
+    }) as never
+  const took = (style?: object) => {
+    const d = doc(400, 250, style)
+    let ms = Infinity
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now()
+      const ps = validateSite(d, reg)
+      ms = Math.min(ms, performance.now() - t0)
+      assert.deepEqual(ps, [])
+    }
+    return ms
+  }
+  // The same site with no anchor, timed in the same run: reading the header again for each layer and page took more than 100 times as long.
+  const plain = took()
+  const anchored = took(A)
+  assert.ok(
+    anchored < plain * 20,
+    `with anchors ${Math.round(anchored)} ms, without ${Math.round(plain)} ms`,
+  )
+})
+
+test('a document changed between two validations is counted afresh', () => {
+  const doc = put(
+    {
+      ...n('x', 'box', {
+        props: { layer: 'popover-auto' },
+        style: A,
+        children: [],
+      }),
+      slot: fs(),
+    },
+    btn(),
+  )
+  assert.deepEqual(validateSite(doc, reg), [])
+  doc.pages[0]!.root.children!.push(btn({}, 'b2') as never)
+  assert.deepEqual(
+    validateSite(doc, reg).map(p => p.message),
+    [MANY],
+  )
+})
+
 test('two buttons that open the layer are refused; one that only hides it, or that opens another layer, is no second', () => {
   assert.deepEqual(
     at('box', { layer: 'popover-auto' }, A, btn(), btn({}, 'b2')),

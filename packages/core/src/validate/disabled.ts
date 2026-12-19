@@ -101,11 +101,16 @@ export function checkDisabled(
   components: Component[],
 ): void {
   let root: Node
+  // read once per tree, however many of its tabs are disabled
+  let tabs: ReturnType<typeof tabInfo> | undefined
   const selected = (k: Node) =>
     tabsOf(k) === 'tab' &&
-    tabInfo(root, x => x).get(k.id)?.['aria-selected'] === 'true'
+    (tabs ??= tabInfo(root, x => x)).get(k.id)?.['aria-selected'] === 'true'
   judge(c, trees, composed, components, sets, (w, _spec, say, parent) => {
-    if (!parent) root = w
+    if (!parent) {
+      root = w
+      tabs = undefined
+    }
     c.site?.checkBarOff?.(c, root, w, say)
     if (!isOff(w)) return
     if (isLink(w))

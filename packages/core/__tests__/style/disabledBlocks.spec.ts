@@ -607,6 +607,39 @@ test('a tab takes disabled, but not the one selected when the page loads', () =>
   )
 })
 
+test('a page of disabled tabs is checked in bounded time', () => {
+  const page = (off: string) =>
+    siteWith(
+      // 150 sets of 12 nodes, each with ids of its own
+      Array.from({ length: 150 }, (_, i) =>
+        JSON.parse(
+          JSON.stringify(tabs('a', off)).replace(
+            /"id":"(\w+)"/g,
+            (_, id) => `"id":"${id}x${i}"`,
+          ),
+        ),
+      ) as Node[],
+    )
+  const took = (off: string) => {
+    const doc = page(off)
+    let ms = Infinity
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now()
+      const found = said(doc)
+      ms = Math.min(ms, performance.now() - t0)
+      assert.deepEqual(found, [])
+    }
+    return ms
+  }
+  // The same page with no disabled tab, timed in the same run: reading the whole page for each disabled tab took 7 times as long.
+  const plain = took('')
+  const off = took('bc')
+  assert.ok(
+    off < plain * 5,
+    `with disabled tabs ${Math.round(off)} ms, without ${Math.round(plain)} ms`,
+  )
+})
+
 test('a disabled set of tabs is told what to do about its selected tab, and not to disable it', () => {
   const doc = tabs('a', 'bc')
   const list = doc.children![0]!

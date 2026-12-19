@@ -32,46 +32,73 @@ const WIDTH_FIGHTS = {
 /** The decls that place a layer: the anchor writes the layer's place, so each of these would fight it. `margin` has a sentence of its own. */
 const PLACES = ['pin', 'inset', 'position'] as const
 
-/** Whether `b` is a button that a click on opens the popover `id`: its own command, or, with none, a click trigger that opens it (`commandOf`, `nativeCommand`). */
-const opens = (b: Node, id: string) => {
-  if (b.kind !== 'button') return false
+/** The popovers a click on `b` opens: the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
+const openedBy = (b: Node): unknown[] => {
+  if (b.kind !== 'button') return []
   const p = isObj(b.props) ? b.props : {}
   if (p.command !== undefined && p.opens !== undefined)
-    return (
-      p.opens === id &&
-      (p.command === 'toggle-popover' || p.command === 'show-popover')
-    )
-  return (Array.isArray(b.on) ? b.on : []).some(
-    t =>
-      isObj(t) &&
-      t.on === 'click' &&
-      isObj(t.do) &&
-      'open' in t.do &&
-      t.do.open === id,
+    return p.command === 'toggle-popover' || p.command === 'show-popover'
+      ? [p.opens]
+      : []
+  return (Array.isArray(b.on) ? b.on : []).flatMap(t =>
+    isObj(t) && t.on === 'click' && isObj(t.do) && 'open' in t.do
+      ? [t.do.open]
+      : [],
   )
 }
 
-/** How many buttons a visitor can see that open the layer `id`, in the trees given: a block hidden on every layout holds none, and one under a repeated block is one button per row (two or more). */
-const openers = (roots: Node[], id: string): number => {
-  const count = (w: Node): number => {
-    if (hiddenEverywhere(w)) return 0
-    const n =
-      (opens(w, id) ? 1 : 0) +
-      (w.children ?? []).reduce((m, k) => m + count(k), 0)
-    return w.repeat !== undefined && n > 0 ? 2 : n
-  }
-  return roots.reduce((n, r) => n + count(r), 0)
+type Counts = Map<unknown, number>
+/** The composed trees a button can open a block from: `shared` is drawn on every page the block is on, and one of `pages` beside it. `counts` keeps what each was counted to hold for the length of one validation, so a tree is read once however many layers ask. */
+export type Scope = {
+  shared: Node[]
+  pages: Node[]
+  counts: Map<Node | Node[], Counts>
+}
+const once = (s: Scope, key: Node | Node[], make: () => Counts): Counts => {
+  let out = s.counts.get(key)
+  if (!out) s.counts.set(key, (out = make()))
+  return out
+}
+
+/** How many buttons a visitor can see that open each layer, in one tree: a block hidden on every layout holds none, and one under a repeated block is one button per row (two or more). */
+const inTree = (s: Scope, root: Node) =>
+  once(s, root, () => {
+    const out: Counts = new Map()
+    const read = (w: Node, rows: boolean): void => {
+      if (hiddenEverywhere(w)) return
+      rows ||= w.repeat !== undefined
+      for (const id of new Set(openedBy(w)))
+        out.set(id, (out.get(id) ?? 0) + (rows ? 2 : 1))
+      for (const k of w.children ?? []) read(k, rows)
+    }
+    read(root, false)
+    return out
+  })
+
+/** How many buttons open the layer `id` on the page that has the most. */
+const mostOpeners = (s: Scope, id: string): number => {
+  const onPages = once(s, s.pages, () => {
+    const out: Counts = new Map()
+    for (const p of s.pages)
+      for (const [k, n] of inTree(s, p))
+        out.set(k, Math.max(out.get(k) ?? 0, n))
+    return out
+  })
+  return s.shared.reduce(
+    (n, r) => n + (inTree(s, r).get(id) ?? 0),
+    onPages.get(id) ?? 0,
+  )
 }
 
 /**
  * What a popover layer's `anchor` needs of the site, asked of the composed layer (site-only, so the sentences stay out of a surface's client, which has no layers):
  * one drawn button that opens it, none that is not the opener, no decl of its own that places it, and no width the anchor also sets in the same layer.
- * `scopes` lists the composed trees a button can sit in, one list per page the layer is drawn on: the layer's own tree, the header and the footer (a header or footer layer is drawn on every page, so it has one list per page).
- * No opener in any list is NONE; more than one in any list is MANY. Each problem is at the first layer that sets the anchor.
+ * `scope` holds the composed trees a button can sit in: the layer's own tree, the header and the footer, and for a header or footer layer, which is drawn on every page, the pages.
+ * No opener on any page is NONE; more than one on a page is MANY. Each problem is at the first layer that sets the anchor.
  */
 export function checkAnchor(
   w: Node,
-  scopes: Node[][],
+  scope: Scope,
   say: (message: string, path: string) => void,
 ): void {
   const layers = anchorsOf(w)
@@ -82,9 +109,9 @@ export function checkAnchor(
   if (decls.some(([, d]) => d.margin !== undefined)) say(ANCHOR_MARGIN, first)
   if (isObj(w.props) && w.props.open === true) say(ANCHOR_AT_LOAD, first)
   else {
-    const n = scopes.map(s => openers(s, w.id))
-    if (n.every(x => x === 0)) say(ANCHOR_NO_OPENER, first)
-    if (n.some(x => x > 1)) say(ANCHOR_MANY_OPENERS, first)
+    const n = mostOpeners(scope, w.id)
+    if (n === 0) say(ANCHOR_NO_OPENER, first)
+    if (n > 1) say(ANCHOR_MANY_OPENERS, first)
   }
   for (const l of layers) {
     const a = (w.style as Record<string, { anchor?: { width?: string } }>)[l]!

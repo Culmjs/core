@@ -2,6 +2,7 @@ import type { Component, KindSpec, Node } from '../document/index.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
+import type { Scope } from './anchors.ts'
 import { add, addComposed, specOf, type Ctx, type Tree } from './common.ts'
 
 /** What `transition.opening` is refused with on a block that has no layer, no details and no state that shows it. */
@@ -64,14 +65,16 @@ const setsLayer = (o: unknown) =>
     (isObj(o.props) && o.props.closedby !== undefined))
 
 type Say = (message: string, path: string) => void
-/** `parent` is the node's parent in the tree judged, or null at the root; `scopes` the composed trees a button can open this block from, one list per page it is drawn on: its own, and the header and footer. */
+/** `parent` is the node's parent in the tree judged, or null at the root; `scope` the composed trees a button can open this block from. */
 type Visit = (
   w: Node,
   spec: KindSpec,
   say: Say,
   parent: Node | null,
-  scopes: () => Node[][],
+  scope: () => Scope,
 ) => void
+
+const NO_PAGES: Node[] = []
 
 /**
  * Judges what a node of the style compile applies: a tree of a page, header or footer, with every instance unrolled (master, looks, `set`, overrides)
@@ -114,6 +117,9 @@ export function judge(
     }
     return memo.get(t)!
   }
+  const counts: Scope['counts'] = new Map()
+  let drawn: Node[] | undefined
+  const pages = () => (drawn ??= c.pages.map(p => composed(p).tree))
   for (const t of trees) {
     if (t.comp || !needs(t)) continue
     let tree = t.root
@@ -135,20 +141,19 @@ export function judge(
             ? add(c, w, message, path)
             : addComposed(c, t, authored, tree, w, message, path),
         parent,
-        () =>
-          // a header or footer is drawn on every page, so a page's own button can open its layer
-          (t.which === 'header' || t.which === 'footer'
-            ? c.pages.length
-              ? c.pages
-              : [t]
-            : [t]
-          ).map(p => [
+        () => ({
+          shared: [
             ...new Set(
-              [t, p, c.header, c.footer].flatMap(x =>
+              [t, c.header, c.footer].flatMap(x =>
                 x ? [x === t ? tree : composed(x).tree] : [],
               ),
             ),
-          ]),
+          ],
+          // a header or footer is drawn on every page, so a page's own button can open its layer
+          pages:
+            t.which === 'header' || t.which === 'footer' ? pages() : NO_PAGES,
+          counts,
+        }),
       )
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)
@@ -207,25 +212,18 @@ export function checkLayerDecls(
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
 ): void {
-  judge(
-    c,
-    trees,
-    composed,
-    components,
-    setsLayer,
-    (w, spec, say, _, scopes) => {
-      checkLayerOnly(w, spec, say)
-      if (
-        anchorsOf(w).length &&
-        ['popover-auto', 'popover-manual'].includes(`${w.props?.layer}`)
-      )
-        c.site?.checkAnchor?.(w, scopes(), say)
-      if (
-        isObj(w.props) &&
-        w.props.layer === 'dialog' &&
-        w.props.closedby === 'none'
-      )
-        c.site?.checkClosedby?.(w, say)
-    },
-  )
+  judge(c, trees, composed, components, setsLayer, (w, spec, say, _, scope) => {
+    checkLayerOnly(w, spec, say)
+    if (
+      anchorsOf(w).length &&
+      ['popover-auto', 'popover-manual'].includes(`${w.props?.layer}`)
+    )
+      c.site?.checkAnchor?.(w, scope(), say)
+    if (
+      isObj(w.props) &&
+      w.props.layer === 'dialog' &&
+      w.props.closedby === 'none'
+    )
+      c.site?.checkClosedby?.(w, say)
+  })
 }
