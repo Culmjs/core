@@ -8,6 +8,7 @@ import { plan } from '../../src/ops/index.ts'
 import { checkStyle, declCss, PROPS } from '../../src/style/decl.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
 import { DECL_SCHEMAS } from '../../src/style/declSchema.ts'
+import { focusMarkProblems } from '../../src/validate/focusMark.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { RING_KEYS } from '../../src/validate/focusMark.ts'
 import { createRegistry, API_VERSION } from '../../src/registry/index.ts'
@@ -1091,6 +1092,191 @@ test('each sentence the guard says is true of its document, and the edit it advi
     [],
   )
   assert.deepEqual(said({ focus: edge, phone: { bg: 'bg' } }), [])
+})
+
+const CHAMFER = { shape: 'chamfer', size: 12 }
+/** What cuts a block to its own box or less, and whether a border on all its sides still shows there (read in Chrome: __browser__/focusCut.spec.ts). */
+const CUTS: [string, object, boolean][] = [
+  ['cut', { cut: CHAMFER }, true],
+  ['cut', { cut: { ...CHAMFER, shape: 'notch' } }, true],
+  ['mask', { mask: { edge: 'bottom', strength: 50 } }, true],
+  ['mask', { mask: { edge: 'radial', strength: 50 } }, false],
+  ['fade', { fade: 'top' }, true],
+  ['edgeFade', { overflow: 'scroll-x', edgeFade: true }, true],
+  ['clip', { clip: 'blob' }, false],
+]
+test('a focus shadow that the block itself cuts off is no mark, in any layer that holds while it is focused; a border is, where the cut leaves the edge', () => {
+  for (const kind of ['button', 'icon'])
+    for (const [key, decl, edgeShows] of CUTS) {
+      const name = `${kind} ${JSON.stringify(decl)}`
+      for (const layer of ['base', 'hover', 'current', 'focus', 'phone', 'md'])
+        if (kind === 'button' || layer !== 'current')
+          assert.deepEqual(
+            refused(
+              layer === 'focus'
+                ? { focus: { ...ringed, ...decl } }
+                : { [layer]: decl, focus: ringed },
+              kind,
+            ),
+            [['go', `style.${layer}.${key}`]],
+            `${name} ${layer}`,
+          )
+      assert.deepEqual(
+        refused({ base: decl, focus: edge }, kind),
+        edgeShows ? [] : [['go', `style.base.${key}`]],
+        `${name} border`,
+      )
+      // a border that shows is a mark whatever happens to the shadow beside it
+      assert.deepEqual(
+        refused({ base: decl, focus: { ...ringed, border: BORDER } }, kind),
+        edgeShows ? [] : [['go', `style.base.${key}`]],
+        `${name} both`,
+      )
+      // the outline kept, or nothing asked of it: as before
+      for (const focus of [{ shadow: RING }, { outline: BRAND }, undefined])
+        assert.deepEqual(
+          refused({ base: decl, ...(focus && { focus }) }, kind),
+          [],
+          name,
+        )
+    }
+  // an entry of a list holds too: a state, a container's width, a neighbour
+  for (const [style, path] of [
+    [
+      { when: [{ state: 'on', is: 'on', decl: { cut: CHAMFER } }] },
+      'when[0].decl.cut',
+    ],
+    [
+      { atWidth: [{ min: 200, decl: { cut: CHAMFER } }] },
+      'atWidth[0].decl.cut',
+    ],
+    [{ has: [{ before: 'text', decl: { cut: CHAMFER } }] }, 'has[0].decl.cut'],
+  ] as const)
+    assert.deepEqual(
+      focusMarkProblems({ ...style, focus: ringed }, 'button').map(p => p.path),
+      [`style.${path}`],
+    )
+  // a disabled button takes no focus, and a press is over in a moment
+  assert.deepEqual(refused({ pressed: { cut: CHAMFER }, focus: ringed }), [])
+  // what leaves the ring whole, or cuts what is inside alone
+  for (const decl of [
+    { overflow: 'clip' },
+    { overflow: 'scroll-x', edgeFade: false },
+    { clip: 'pill' },
+    { clip: 'circle' },
+  ])
+    assert.deepEqual(refused({ base: decl, focus: ringed }), [])
+})
+
+test('a border on the sides a fade ends at is no mark, and one on another side is', () => {
+  const on = (side: string) => ({ ...NONE, [side]: BORDER })
+  for (const [decl, side, ok] of [
+    [{ fade: 'bottom' }, 'borderBottom', false],
+    [{ fade: 'bottom' }, 'borderLeft', true],
+    [{ mask: { edge: 'top', strength: 100 } }, 'borderTop', false],
+    [{ mask: { edge: 'top', strength: 100 } }, 'borderBottom', true],
+    [{ overflow: 'scroll-x', edgeFade: true }, 'borderLeft', false],
+    [{ overflow: 'scroll-x', edgeFade: true }, 'borderBottom', true],
+    [{ cut: CHAMFER }, 'borderBottom', true],
+  ] as const)
+    assert.equal(
+      refused({ base: decl, focus: on(side) }).length,
+      ok ? 0 : 1,
+      JSON.stringify([decl, side]),
+    )
+})
+
+test('a linked block and a native tick box draw the ring on the box that is cut; the control of another field sits inside it', () => {
+  const linked = (style: object): Node =>
+    ({
+      ...go(style, 'row'),
+      props: { link: { url: 'https://x.invalid/' } },
+      children: [
+        {
+          id: 'in',
+          kind: 'text',
+          name: 'In',
+          slot: {},
+          props: { level: 'p', runs: [{ text: 'a' }] },
+        },
+      ],
+    }) as Node
+  for (const [key, decl] of CUTS) {
+    const style = { base: decl, focus: ringed }
+    assert.deepEqual(paths(pageOf(linked(style))), [
+      ['go', `style.base.${key}`],
+    ])
+    assert.deepEqual(
+      verdict(tick(style)).map(x => x[1]),
+      [`style.base.${key}`],
+      `checkbox ${key}`,
+    )
+    // the ring of a radio group starts at its legend, inside a cut box, and a mask still hides it
+    assert.deepEqual(
+      verdict(tick(style, 'radio')).map(x => x[1]),
+      key === 'cut' || key === 'clip' ? [] : [`style.base.${key}`],
+      `radio ${key}`,
+    )
+    assert.deepEqual(verdict(tick(style, 'switch')), [], `switch ${key}`)
+    assert.deepEqual(
+      verdict(tick({ ...style, base: { ...DRAWN, ...decl } })),
+      [],
+      `drawn ${key}`,
+    )
+    assert.deepEqual(refused(style, 'field'), [], `text field ${key}`)
+  }
+})
+
+test('what is said of a cut ring is true, and each edit it advises is accepted', () => {
+  const cut = { cut: CHAMFER }
+  assert.deepEqual(said({ base: cut, focus: ringed }), [
+    [
+      'style.base.cut',
+      'Its style.base.cut cuts off the focus shadow, which is drawn outside the block, and the focus outline is removed, so keyboard focus has no mark; draw the focus mark with a border in style.focus, border: { width, color }, or remove cut.',
+    ],
+  ])
+  assert.deepEqual(said({ base: cut, focus: edge }), [])
+  // a layer that sets a border would take that ring, so only the cut is named
+  assert.deepEqual(
+    said({ base: cut, focus: ringed, phone: { ...cut, border: BORDER } }),
+    [
+      [
+        'style.base.cut',
+        'Its style.base.cut cuts off the focus shadow, which is drawn outside the block, and the focus outline is removed, so keyboard focus has no mark; remove cut.',
+      ],
+    ],
+  )
+  assert.deepEqual(
+    said({ phone: cut, focus: ringed }).map(x => x[1]),
+    [
+      'Its style.phone.cut cuts off the focus shadow, which is drawn outside the block, and the focus outline is removed, so keyboard focus has no mark on a phone; draw the focus mark with a border in style.focus, border: { width, color }, or remove cut.',
+    ],
+  )
+  assert.deepEqual(
+    said({
+      base: { mask: { edge: 'radial', strength: 50 } },
+      focus: edge,
+    }).map(x => x[1]),
+    [
+      'Its style.base.mask hides the edge of the block its focus border is drawn on, and the focus outline is removed, so keyboard focus has no mark; remove mask.',
+    ],
+  )
+  assert.deepEqual(
+    said({
+      base: { fade: 'bottom' },
+      focus: { ...NONE, borderBottom: BORDER },
+    }).map(x => x[1]),
+    [
+      'Its style.base.fade hides the edge of the block its focus border is drawn on, and the focus outline is removed, so keyboard focus has no mark; draw the border on all four sides, border: { width, color }, or remove fade.',
+    ],
+  )
+  // beside a cut, no sentence offers a shadow
+  assert.deepEqual(said({ base: cut, focus: NONE }), [
+    [
+      'style.focus.outline',
+      'Its style.focus.outline removes the focus outline and leaves keyboard focus with no mark; give style.focus a whole border, border: { width, color }, or keep the outline.',
+    ],
+  ])
 })
 
 test('a taker whose other ring is already a mark does not advise that ring: neither sentence offers it', () => {

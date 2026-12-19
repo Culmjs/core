@@ -965,6 +965,106 @@ test('the dark scheme of a details: darkFocus holds the outline only, so a dark 
   )
 })
 
+const CUT = { shape: 'chamfer', size: 12 }
+test('a ring that the details itself cuts off is no mark: each key that clips or masks it needs padding as wide as the ring', () => {
+  const CLIPS: [string, object][] = [
+    ['overflow', { overflow: 'clip' }],
+    ['overflow', { overflow: 'scroll-x' }],
+    ['overflow', { overflow: 'scroll-y' }],
+    ['clip', { clip: 'pill' }],
+    ['clip', { clip: 'arch' }],
+    ['clip', { clip: 'blob' }],
+    ['cut', { cut: CUT }],
+    ['mask', { mask: { edge: 'bottom', strength: 50 } }],
+    ['fade', { fade: 'bottom' }],
+  ]
+  const at = (style: object) => marks(trigger(style)).map(x => x[1])
+  for (const [key, decl] of CLIPS) {
+    const name = JSON.stringify(decl)
+    for (const padding of [undefined, 0, 2, [3, 0, 3, 0], [0, 16, 0, 16]])
+      assert.deepEqual(
+        at({ base: { ...decl, ...(padding !== undefined && { padding }) } }),
+        [`style.base.${key}`],
+        `${name} ${JSON.stringify(padding)}`,
+      )
+    for (const padding of [3, [3, 3, 3, 3], { step: 's' }, { n: 2, unit: '%' }])
+      assert.deepEqual(
+        at({ base: { ...decl, padding } }),
+        [],
+        `${name} ${JSON.stringify(padding)}`,
+      )
+    // the outline kept: as before
+    assert.deepEqual(marks({ base: decl }), [])
+  }
+  // what clips nothing
+  for (const base of [{ overflow: 'visible' }, { clip: 'circle' }, {}])
+    assert.deepEqual(at({ base }), [])
+  // a round mask leaves no edge to draw in
+  assert.deepEqual(
+    at({ base: { mask: { edge: 'radial', strength: 50 }, padding: 12 } }),
+    ['style.base.mask'],
+  )
+})
+
+test('the room of a clipped details is read through the layers: a width layer keeps the padding of the wider ones, and a layer that takes the padding away is found', () => {
+  const at = (style: object) => marks(trigger(style)).map(x => x[1])
+  const clip = { overflow: 'clip' }
+  for (const [style, found] of [
+    [{ base: { padding: 8 }, phone: clip }, []],
+    [{ phone: clip }, ['style.phone.overflow']],
+    [{ phone: { ...clip, padding: 8 } }, []],
+    [{ tablet: { padding: 8 }, phone: clip }, []],
+    [{ base: clip, phone: { padding: 8 } }, ['style.base.overflow']],
+    [
+      { base: { ...clip, padding: 8 }, phone: { padding: 0 } },
+      ['style.base.overflow'],
+    ],
+    [
+      {
+        base: { ...clip, padding: 8 },
+        phone: { padding: 0, overflow: 'visible' },
+      },
+      [],
+    ],
+    [
+      { base: { ...clip, padding: 8 }, open: { padding: 0 } },
+      ['style.base.overflow'],
+    ],
+    [{ open: clip }, ['style.open.overflow']],
+  ] as [object, string[]][])
+    assert.deepEqual(at(style), found, JSON.stringify(style))
+})
+
+test('what is said of a summary ring that is cut is true, and the padding it advises is accepted', () => {
+  assert.deepEqual(marks(trigger({ base: { overflow: 'clip' } })), [
+    [
+      'd',
+      'style.base.overflow',
+      'Its style.base.overflow cuts off the focus ring of its summary, which is drawn outside the summary, and the focus outline is removed, so keyboard focus has no mark; give the details a padding of 3 px or more on every side, in each layer that sets its padding, or remove overflow.',
+    ],
+  ])
+  assert.deepEqual(
+    marks(trigger({ base: { mask: { edge: 'radial', strength: 5 } } })).map(
+      x => x[2],
+    ),
+    [
+      'Its style.base.mask fades out the edge of the details, where the focus ring of its summary is, and the focus outline is removed, so keyboard focus has no mark; remove mask.',
+    ],
+  )
+  // a ring set off to one side needs its room there alone; a blur or a named shadow needs 1 px
+  const ring = (shadow: unknown, padding: unknown) =>
+    marks({
+      base: { overflow: 'clip', padding },
+      focus: { ...NONE, summary: { shadow } },
+    }).length
+  const low = { ...RING[0], spread: 0, y: 4 }
+  assert.equal(ring(low, [0, 0, 4, 0]), 0)
+  assert.equal(ring(low, [4, 4, 3, 4]), 1)
+  assert.equal(ring('soft', 1), 0)
+  assert.equal(ring('soft', 0), 1)
+  assert.equal(ring([RING[0], { ...low, blur: 6 }], 3), 0)
+})
+
 test('a details that is a part of a component is judged as it is used: an override that takes the ring is refused at the instance', () => {
   const card = (style: object, extra: object = {}) =>
     comp(
@@ -991,6 +1091,13 @@ test('a details that is a part of a component is judged as it is used: an overri
       overrides: { go: { style: { dark: { summary: { shadow: 'soft' } } } } },
     }),
     [['i1', 'parts.go.style.dark.summary.shadow']],
+  )
+  // ...and one that clips the item with no room for the ring
+  assert.deepEqual(
+    used(card(trigger()), {
+      overrides: { go: { style: { base: { overflow: 'clip' } } } },
+    }),
+    [['i1', 'parts.go.style.base.overflow']],
   )
   // a ring the override draws as nothing
   assert.deepEqual(
