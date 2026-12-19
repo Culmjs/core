@@ -105,7 +105,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     const t = i.type,
       v = i.value
     if (noPass && t == 'password') return
-    if (t == 'number') return v.trim() && isFinite(+v) ? +v : undefined
+    if (/number|range/.test(t)) return v.trim() && isFinite(+v) ? +v : undefined
     return t == 'checkbox' ? i.checked : v
   }
 

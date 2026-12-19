@@ -823,7 +823,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       value: {
         type: 'scalar',
         maxLength: 500,
-        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read it as text)',
+        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
       rows: {

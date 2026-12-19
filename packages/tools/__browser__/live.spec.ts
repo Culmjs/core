@@ -429,6 +429,60 @@ test('a live send leaves a disabled field out: the request holds nothing for its
   assert.equal(r.calls('/save').length, 1)
 })
 
+test('a live send holds a range as a number, as it holds a number field', async t => {
+  const r = await open(t, [
+    {
+      id: 'saveform',
+      kind: 'form',
+      name: 'saveform',
+      slot: {},
+      live: {
+        source: 'save',
+        load: 'submit',
+        send: {
+          volume: { field: 'volume' },
+          plain: { field: 'plain' },
+          count: { field: 'count' },
+          pick: { field: 'pick' },
+        },
+      },
+      children: [
+        {
+          ...field('vf', 'volume'),
+          props: {
+            key: 'volume',
+            input: 'range',
+            min: 0,
+            max: 1,
+            step: 0.25,
+            value: 0.5,
+          },
+        },
+        { ...field('pl', 'plain'), props: { key: 'plain', input: 'range' } },
+        { ...field('cf', 'count'), props: { key: 'count', input: 'number' } },
+        {
+          ...field('rf', 'pick'),
+          props: {
+            key: 'pick',
+            input: 'radio',
+            options: [{ value: '7', label: 'Seven' } as object],
+            value: '7',
+          },
+        },
+      ],
+    },
+  ])
+  await r.p.evaluate(`${fill('count', '3')};${submit('count')}`)
+  await until(r.p, `${state('save')}==='ready'`)
+  // a radio's value stays text, though its type also starts with "ra"
+  assert.deepEqual(r.calls('/save')[0]!.body, {
+    volume: 0.5,
+    plain: 50,
+    count: 3,
+    pick: '7',
+  })
+})
+
 test('an enter-view trigger and a site-value query on one element keep both working', async t => {
   const spacer: Node = {
     ...node('gap', 'box'),

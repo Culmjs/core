@@ -581,7 +581,7 @@ function entries(f: Found): ToolEntry[] {
       input: schema(
         paramsOf(o).map(({ name, field }) => {
           const { input, options, min, max, step } = field.props!
-          const num = input === 'number'
+          const num = fieldType({ ...field.props }) === 'number'
           const date = input === 'date'
           const stepped = num && typeof step === 'number' ? step : 0
           // HTML counts steps from `min`; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`

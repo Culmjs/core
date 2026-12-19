@@ -167,7 +167,7 @@ test("a range's value is a number inside its bounds (0 to 100 when it sets none)
     ])
   assert.equal(
     KINDS.field.props.value!.hint,
-    'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read it as text)',
+    'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
   )
 })
 
@@ -746,19 +746,41 @@ test('a surface refuses a range under surface.control, as it refuses a select, a
   assert.equal(r.ok, false)
 })
 
-test('a range is read as text by a form and a tool, like a text field: a tool fills it with a string', () => {
-  assert.equal(fieldType({ name: 'volume', input: 'range' }), 'string')
-  assert.equal(fieldType({ name: 'volume', input: 'number' }), 'number')
-  const doc = siteWith([
-    {
-      ...formOf(field({ input: 'range', min: 0, max: 10, value: 4 })),
-      tool: { name: 'set_volume', description: 'Set the volume.' },
-    },
-  ])
-  assert.deepEqual(validateSite(doc, reg), [])
-  const plans = toolPlans(doc, reg, 'home')
-  assert.equal(plans.length, 1)
-  assert.deepEqual(plans[0]!.input.properties, {
-    name: { type: 'string', description: 'Volume' },
+test('a tool reads a range as a number, with the bounds and the step a number field declares', () => {
+  assert.equal(fieldType({ name: 'volume', input: 'range' }), 'number')
+  const param = (props: Record<string, unknown>) => {
+    const doc = siteWith([
+      {
+        ...formOf(field(props)),
+        tool: { name: 'set_volume', description: 'Set the volume.' },
+      },
+    ])
+    assert.deepEqual(validateSite(doc, reg), [])
+    const plans = toolPlans(doc, reg, 'home')
+    assert.equal(plans.length, 1)
+    return plans[0]!.input.properties!.name
+  }
+  assert.deepEqual(param({ input: 'range' }), {
+    type: 'number',
+    description: 'Volume',
   })
+  assert.deepEqual(param({ input: 'range', step: 0.5 }), {
+    type: 'number',
+    description: 'Volume',
+    multipleOf: 0.5,
+  })
+  assert.deepEqual(
+    param({ input: 'range', min: 0, max: 10, step: 2, value: 4 }),
+    {
+      type: 'number',
+      description: 'Volume (steps of 2 from 0)',
+      minimum: 0,
+      maximum: 10,
+    },
+  )
+  for (const more of [{}, { min: 1 }, { max: 9 }, { step: 0.1 }, { step: 2 }])
+    assert.deepEqual(
+      param({ input: 'range', ...more }),
+      param({ input: 'number', ...more }),
+    )
 })
