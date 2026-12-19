@@ -205,8 +205,8 @@ export type Extra = {
   restoresInline?: boolean
   /** The dark layer hides the block: its `display:none` is written after the tablet and phone blocks. */
   dark?: boolean
-  /** The `atWidth` entries that outlast what a row does on a phone by itself, written after it in the phone block. */
-  refold?: { min: number; css: string }[]
+  /** The `atWidth` entries that outlast what a width layer lays out by itself (a row's fold on a phone, an aligned list), written after it in the layer's block. */
+  refold?: { v: Variant; min: number; css: string; turn?: 'x' | 'y' }[]
   /** What a width layer that sets part of a transform writes for the open look, and what that look starts from there, right after the layer's own rule. */
   openAt?: Partial<Record<Variant, { css: string; from: string }>>
   base?: (cls: string) => string
@@ -492,7 +492,7 @@ export const dropdownRules =
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`
       : '')
 /** Where each width layer ends, as its media block says. */
-const ENDS = { tablet: 1024, md: 767, sm: 639, phone: 600 } as const
+export const ENDS = { tablet: 1024, md: 767, sm: 639, phone: 600 } as const
 /** An item of a divided block that is no motion mark. */
 const ITEM = ':not([data-cm-m])'
 /** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). */

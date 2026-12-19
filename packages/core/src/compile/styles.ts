@@ -17,7 +17,7 @@ import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import { STYLE_GROUPS, isLinked, isOff, specFor } from '../document/kinds.ts'
-import { WIDTH_LAYERS } from '../document/layers.ts'
+import { WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
 import {
   FIELD_INPUT,
   labelKeys,
@@ -90,6 +90,7 @@ import {
   divideRules,
   turnedAt,
   turnedLines,
+  ENDS,
   fitSize,
   linkHoverRules,
   unitHoverRules,
@@ -679,11 +680,6 @@ export function prepareStyles(
       list.display === 'grid'
         ? `display:grid;grid-template-columns:minmax(0,max-content);justify-content:${list.align};align-items:start`
         : 'display:flex;align-items:' + list.align
-    // the list display an entry needs over what it inherits
-    const entryList = (d: Decl, under: Decl | undefined) =>
-      aligns(d)
-        ? listDisplay(w, 'tablet', { base: under ?? {}, tablet: d })
-        : undefined
     for (const v of VARIANTS) {
       if (!OWN(spec, v)) continue
       const d = pick(st[v], keysOf)
@@ -736,20 +732,10 @@ export function prepareStyles(
     // left edge, instead of each row shrinking to its own text and sitting at its own place (a ragged left edge). One grid column sized to the widest
     // row, never wider than the list, does that; a layout that drops the alignment goes back to the flex column.
     for (const v of ['base', 'tablet', 'md', 'sm', 'phone'] as const) {
-      // a band written only where it aligns or lays out the list itself, and so is every width layer of a list that an entry aligns, or it would undo the entry
-      const turns = entries.some(aligns)
-      if (
-        (v === 'md' || v === 'sm' || (turns && v !== 'base')) &&
-        !aligns(st[v])
-      )
-        continue
+      // a band written only where it aligns or lays out the list itself
+      if ((v === 'md' || v === 'sm') && !aligns(st[v])) continue
       const list = listDisplay(w, v, st)
       if (list) r[v].push(listCss(list))
-      else if (
-        v !== 'base' &&
-        entries.some(d => entryList(d, st.base)?.display === 'grid')
-      )
-        r[v].push('display:flex')
     }
     // Explicit wrapping establishes a block formatting context, even inside an authored flex/grid group.
     for (const layout of [false, 'tablet', true] as const) {
@@ -945,23 +931,16 @@ export function prepareStyles(
             !(WIDTH_LAYERS as readonly string[]).includes(v) &&
             st[v]?.justify !== undefined,
         ))
-    const withBeside = (css: string, d: Decl, under: Decl | undefined) => {
-      const list = entryList(d, under)
-      return [
+    const withBeside = (css: string, d: Decl, under: Decl | undefined) =>
+      [
         css,
         // the base's `justify` places the label, as a width layer's own would
         ...(placed
           ? []
           : beside({ ...d, justify: d.justify ?? under?.justify })),
-        list && listCss(list),
-        // back in a flex list, the grid's placement goes too
-        list?.display === 'flex' &&
-          (declCss(pick({ ...under, ...d }, ['justify']), declStyle) ||
-            'justify-content:normal'),
       ]
         .filter(Boolean)
         .join(';')
-    }
     // the side a divided block's lines take where an entry turns it
     const turnOf = (d: Decl) =>
       props.divide === true && w.kind !== 'grid' && d.direction
@@ -969,16 +948,6 @@ export function prepareStyles(
           ? ('x' as const)
           : ('y' as const)
         : undefined
-    // the display of a block an entry shows: an aligned list's own grid, unless a width layer lays it out another way
-    const shownAs = (d: Decl, under: Decl | undefined) =>
-      `display:${
-        (
-          entryList(d, under) ??
-          (WIDTH_LAYERS.some(v => aligns(st[v]))
-            ? undefined
-            : listDisplay(w, 'base', { base: under ?? {} }))
-        )?.display ?? displayOf(spec, w)
-      }`
     // Layers that react to a state.
     const whenRules = (
       keys: readonly (keyof Decl)[],
@@ -1040,7 +1009,7 @@ export function prepareStyles(
             : [
                 {
                   at,
-                  css: vis ? 'display:none' : shownAs(x.decl, st.base),
+                  css: vis ? 'display:none' : `display:${displayOf(spec, w)}`,
                   late: true as const,
                   ...(site && { site: true as const }),
                 },
@@ -1060,6 +1029,54 @@ export function prepareStyles(
           .filter(x => x.min <= ats0[i]!.min)
           .map(x => x.decl),
       )
+    // whether an entry, or an earlier one that holds wherever it does, shows the block
+    const shows = (i: number) =>
+      ats0
+        .slice(0, i + 1)
+        .filter(x => x.min <= ats0[i]!.min && x.decl.hidden !== undefined)
+        .at(-1)?.decl.hidden === false
+    // the layout of a list at one width where an entry holds: what its values would come to on the base, with the width layers after them as they are
+    const listAt = (i: number, v: 'base' | WidthLayer) => {
+      const at = { ...st, base: { ...underAt(i), ...ats0[i]!.decl } }
+      const down = ['base', ...WIDTH_LAYERS] as const
+      const chain = down.slice(0, down.indexOf(v) + 1).reverse()
+      const near = <T>(of: (l: (typeof down)[number]) => T | undefined) =>
+        chain.map(of).find(x => x !== undefined)
+      const grid = (l: (typeof down)[number]) => {
+        const list = listDisplay(w, l, at)
+        return list?.display === 'grid' ? list : undefined
+      }
+      const list = grid(v)
+      const align = near(l => at[l]?.align) ?? 'stretch'
+      // a list hidden there stays so: its rows are placed for whichever display shows it later, and no display is written
+      const hidden =
+        (!shows(i) && near(l => at[l]?.hidden)) ||
+        (v === 'phone'
+          ? w.hide?.phone
+          : w.hide?.desktop || (v !== 'base' && w.hide?.tablet))
+      const placed = list
+        ? hidden
+          ? `grid-template-columns:minmax(0,max-content);justify-content:${align};align-items:${align}`
+          : listCss(list)
+        : `${hidden ? '' : 'display:flex;'}align-items:${align};${
+            // as on the base, a list that stops being a grid keeps the grid's side
+            near(l =>
+              grid(l)
+                ? `justify-content:${grid(l)!.align}`
+                : declCss(pick(at[l], ['justify']), declStyle) || undefined,
+            ) ?? 'justify-content:normal'
+          }`
+      // nothing to write where no layer, nor an earlier entry, made the list a grid
+      const turned =
+        list ||
+        listDisplay(w, v, at) ||
+        [v, 'base' as const].some(
+          l => listDisplay(w, l, st)?.display === 'grid',
+        ) ||
+        ats0.slice(0, i).some(x => aligns(x.decl))
+      return { css: turned ? placed : '', display: list ? 'grid' : 'flex' }
+    }
+    const isList = w.kind === 'list' || (w.kind === 'column' && !!w.repeat)
     const atRules = (
       keys: readonly (keyof Decl)[],
       on?: 'mark' | 'thumbWk' | 'thumbMz' | 'ph',
@@ -1082,6 +1099,8 @@ export function prepareStyles(
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
         if (own) css = withBeside(css, x.decl, underAt(i))
+        if (own && isList && aligns(x.decl))
+          css = [css, listAt(i, 'base').css].filter(Boolean).join(';')
         const turn = own && turnOf(x.decl)
         const sum =
           w.kind === 'details' && !on
@@ -1106,13 +1125,27 @@ export function prepareStyles(
         : undefined
     const ats = atRules(keysOf, undefined, true)
     // the phone's own fold or wrap follows the entries, so an entry that names the key says it again after it
-    const refold =
+    const refold: NonNullable<Extra['refold']> =
       phoneKey && !ownPhone && st.phone?.[phoneKey] === undefined
         ? ats0.flatMap(x => {
             const css = declCss(pick(x.decl, [phoneKey]), declStyle, true)
-            return css ? [{ min: x.min, css, turn: turnOf(x.decl) }] : []
+            return css
+              ? [{ v: 'phone', min: x.min, css, turn: turnOf(x.decl) }]
+              : []
           })
         : []
+    // a width layer lays a list out again after the entries, so each says there what its own values come to
+    if (isList)
+      for (const v of WIDTH_LAYERS)
+        if (
+          aligns(st[v]) ||
+          st[v]?.hidden === false ||
+          ((v === 'tablet' || v === 'phone') && listDisplay(w, v, st))
+        )
+          ats0.forEach((x, i) => {
+            const css = aligns(x.decl) && listAt(i, v).css
+            if (css) refold.push({ v, min: x.min, css })
+          })
     const aligned = (cls: string) =>
       [
         ...(Array.isArray(st.when) ? st.when : []).map(x => {
@@ -1143,17 +1176,32 @@ export function prepareStyles(
         })
         .join('')
     // Like a `when` layer, an entry that shows or hides the block goes after the phone block, so it wins on every layout.
-    const atVis = ats0.flatMap((x, i) => {
-      const v = pick(x.decl, keysOf).hidden
-      return v === undefined
-        ? []
-        : [
-            {
-              min: x.min,
-              css: v ? 'display:none' : shownAs(x.decl, underAt(i)),
-            },
-          ]
-    })
+    const atVis: { min: number; css: string; max?: number }[] = ats0.flatMap(
+      (x, i) => {
+        const v = pick(x.decl, keysOf).hidden
+        // a list that an earlier entry shows takes its layout from this one
+        if (v === undefined && !(isList && aligns(x.decl) && shows(i)))
+          return []
+        const { min } = x
+        if (v) return [{ min, css: 'display:none' }]
+        if (!isList) return [{ min, css: `display:${displayOf(spec, w)}` }]
+        // a list is shown in the layout it has at each width
+        const shown = (['base', ...WIDTH_LAYERS] as const).map(
+          v => [v, listAt(i, v).display] as const,
+        )
+        return shown.flatMap(([v, display], k) =>
+          k && display === shown[k - 1]![1]
+            ? []
+            : [
+                {
+                  min,
+                  css: `display:${display}`,
+                  ...(v !== 'base' && { max: ENDS[v] }),
+                },
+              ],
+        )
+      },
+    )
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
       return own.length
@@ -1528,7 +1576,7 @@ export function prepareStyles(
       backdrop ||
       anchored
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
             ...(reopened && { openAt }),
             ...(refold.length && { refold }),
             dark: !!st.dark?.hidden,
@@ -1562,7 +1610,7 @@ export function prepareStyles(
                     atVis
                       .map(
                         x =>
-                          `@container s-q (min-width:${x.min}px){.${cls}{${motionInline && x.css === 'display:inline' ? INLINE_DISPLAY : x.css}}}`,
+                          `${x.max ? `@media (max-width:${x.max}px){` : ''}@container s-q (min-width:${x.min}px){.${cls}{${motionInline && x.css === 'display:inline' ? INLINE_DISPLAY : x.css}}}${x.max ? '}' : ''}`,
                       )
                       .join('')
                 : undefined,
@@ -2080,10 +2128,12 @@ export function prepareStyles(
         ...(summary && e.sum?.[v]
           ? [{ cls: e.cls, tmpl: summary('\0'), body: e.sum[v] }]
           : []),
-        ...(v === 'phone' ? (e.extra?.refold ?? []) : []).map(
-          x =>
-            `@container s-q (min-width:${x.min}px){${sel(e.cls, e.kind)}{${x.css}}}`,
-        ),
+        ...(e.extra?.refold ?? [])
+          .filter(x => x.v === v)
+          .map(
+            x =>
+              `@container s-q (min-width:${x.min}px){${sel(e.cls, e.kind)}{${x.css}}}`,
+          ),
         ...openItems(e.cls, sel('\0', e.kind, e.pressed), e.extra?.openAt?.[v]),
         v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '',
         v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'

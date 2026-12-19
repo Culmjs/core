@@ -69,6 +69,8 @@ const cases: {
   decl: Decl
   el: string
   centre?: true
+  /** A `when` draws it as beta.9 did. */
+  noWhen?: true
 }[] = [
   {
     name: 'the lines of a divided column that becomes a row',
@@ -104,12 +106,14 @@ const cases: {
   },
   {
     name: 'a list aligned as one block',
+    noWhen: true,
     block: node('b', 'list', rows()),
     decl: { align: 'center' },
     el: `document.querySelector('ul')`,
   },
   {
     name: 'an aligned list that stretches its rows again',
+    noWhen: true,
     block: node('b', 'list', rows()),
     base: { align: 'center' },
     decl: { align: 'stretch' },
@@ -117,6 +121,7 @@ const cases: {
   },
   {
     name: 'an aligned list it shows',
+    noWhen: true,
     block: node('b', 'list', rows()),
     base: { align: 'center', hidden: true },
     decl: { hidden: false },
@@ -141,7 +146,7 @@ const cases: {
 ]
 
 for (const c of cases)
-  test(`${c.name}: a has, a when and an atWidth entry draw what the base layer draws`, async () => {
+  test(`${c.name}: a has, ${c.noWhen ? '' : 'a when '}and an atWidth entry draw what the base layer draws`, async () => {
     const look = async (style: Style) => {
       let out = ''
       await openDoc(
@@ -155,12 +160,18 @@ for (const c of cases)
     const want = await look({ base: { ...c.base, ...c.decl } })
     assert.notEqual(await look(c.base ? { base: c.base } : {}), want)
     const got: Record<string, string> = {}
-    for (const [way, style] of Object.entries(ways))
+    for (const [way, style] of Object.entries(ways).filter(
+      ([way]) => way !== 'when' || !c.noWhen,
+    ))
       got[way] = await look({
         ...(c.base ? { base: c.base } : {}),
         ...style(c.decl),
       })
-    assert.deepEqual(got, { has: want, when: want, atWidth: want })
+    assert.deepEqual(got, {
+      has: want,
+      ...(c.noWhen ? {} : { when: want }),
+      atWidth: want,
+    })
   })
 
 test('a width layer that turns a divided block draws the line on the side it has there, and only that one', async () => {
@@ -199,41 +210,107 @@ test('a width layer still wins over an entry that turns a divided block, its lin
   }
 })
 
-test('a list an entry aligns keeps that alignment on a tablet and a phone, and a width layer that stretches it wins over the entry', async () => {
-  const UL = `document.querySelector('ul')`
-  for (const way of ['when', 'atWidth'] as const)
-    for (const [width, phone, want] of [
-      [1000, false, 'grid'],
-      [500, false, 'grid'],
-      [1000, true, 'grid'],
-      [500, true, 'flex'],
-    ] as const) {
-      const block: Node = {
-        ...node('b', 'list', rows()),
-        style: {
-          ...ways[way]!({ align: 'center' }),
-          ...(phone ? { phone: { align: 'stretch' } } : {}),
-        },
-      }
-      await openDoc(browser, page(block), { width }, async p =>
-        assert.equal(
-          (await css(p, UL, ['display'])).display,
-          want,
-          `${way} ${width} ${phone}`,
-        ),
+const UL = `document.querySelector('ul')`
+/** The left edge of each row of the list, or none where it is not drawn. */
+const lefts = (p: Page) =>
+  p.evaluate<string>(
+    `getComputedStyle(${UL}).display === 'none' ? 'none' : [...${UL}.children].map(x => Math.round(x.getBoundingClientRect().x)).join(' ')`,
+  )
+const listLook = async (style: Style, width: number, on = true) => {
+  let out = ''
+  const nodes = page({ ...node('b', 'list', rows()), style })
+  if (!on) nodes[0]!.state = [{ name: 's', values: 'on-off', initial: 'off' }]
+  await openDoc(
+    browser,
+    nodes,
+    { width },
+    async p => void (out = await lefts(p)),
+  )
+  return out
+}
+
+test('a list its author hides stays hidden beside a when or an atWidth that aligns it, at every width, until the entry shows it', async () => {
+  for (const layer of [
+    { direction: 'row' },
+    { direction: 'column' },
+    { align: 'start' },
+    { align: 'stretch' },
+  ] as const) {
+    const style: Style = { base: { hidden: true }, tablet: layer }
+    for (const width of [1280, 1000, 390]) {
+      const say = `${JSON.stringify(layer)} ${width}`
+      const shown = { align: 'end', hidden: false } as const
+      assert.equal(
+        await listLook({ ...style, ...ways.when!(shown) }, width, false),
+        'none',
+        `off ${say}`,
       )
-      // the list the base aligns, stretched by the entry, is not aligned again by a width layer that says nothing
-      const back: Node = {
-        ...node('b', 'list', rows()),
-        style: {
-          base: { align: 'center' },
-          ...ways[way]!({ align: 'stretch' }),
-        },
-      }
-      await openDoc(browser, page(back), { width }, async p =>
-        assert.equal((await css(p, UL, ['display'])).display, 'flex'),
+      assert.notEqual(
+        await listLook({ ...style, ...ways.when!(shown) }, width),
+        'none',
+        `on ${say}`,
+      )
+      // an entry that holds nowhere, then one that does
+      assert.equal(
+        await listLook(
+          { ...style, atWidth: [{ min: 2000, decl: shown }] },
+          width,
+        ),
+        'none',
+        `atWidth off ${say}`,
+      )
+      assert.notEqual(
+        await listLook(
+          { ...style, atWidth: [{ min: 200, decl: shown }] },
+          width,
+        ),
+        'none',
+        `atWidth on ${say}`,
       )
     }
+  }
+  for (const width of [1280, 1000, 390])
+    for (const entry of [
+      ways.when!({ align: 'center' }),
+      { atWidth: [{ min: 200, decl: { align: 'center' } }] } as Style,
+    ])
+      assert.equal(
+        await listLook({ base: { hidden: true }, ...entry }, width),
+        'none',
+        `${width} ${JSON.stringify(entry)}`,
+      )
+})
+
+test('a list keeps the alignment an atWidth entry gives it where a width layer names a direction or nothing, and a when leaves its rows where beta.9 did', async () => {
+  for (const width of [1280, 1000, 390])
+    for (const more of [
+      {},
+      { phone: { direction: 'column' } },
+      { phone: { direction: 'row' } },
+      { tablet: { direction: 'row' } },
+      { tablet: { direction: 'column' }, phone: { align: 'stretch' } },
+      { base: { align: 'center' }, phone: { direction: 'row' } },
+    ] as Style[])
+      for (const decl of [
+        { align: 'end' },
+        { align: 'stretch' },
+        { align: 'end', direction: 'row' },
+      ] as Decl[])
+        assert.equal(
+          await listLook({ ...more, atWidth: [{ min: 200, decl }] }, width),
+          await listLook({ ...more, base: { ...more.base, ...decl } }, width),
+          `${width} ${JSON.stringify(more)} ${JSON.stringify(decl)}`,
+        )
+  // each row at the end of the list, by its own width
+  const [one, two] = (
+    await listLook(
+      { phone: { direction: 'column' }, ...ways.when!({ align: 'end' }) },
+      390,
+    )
+  )
+    .split(' ')
+    .map(Number)
+  assert.ok(one! > 300 && two! > 200 && one! > two!, `${one} ${two}`)
 })
 
 test('two atWidth entries that both hold move and scale the block together', async () => {
