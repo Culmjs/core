@@ -1,0 +1,11 @@
+{
+  "name": "@kit/ui",
+  "version": "3.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./nova": {
+      "default": "./nova.js"
+    }
+  }
+}

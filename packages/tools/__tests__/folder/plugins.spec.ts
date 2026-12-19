@@ -1422,3 +1422,247 @@ test('head takes meta tags only: a link, a script, an unknown key or a wrong sha
   const link = await readTrackers({ head: [{ link: { rel: 'canonical' } }] })
   assert.match(link.problems[0]!.message, /only a "meta"/)
 })
+
+// Task 1.37: a plug-in named by a package subpath (`<pkg>/<sub>`, through exports['./<sub>']).
+const fixtureSub = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../fixtures/plugin-sub-pkg',
+)
+const fixtureScoped = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../fixtures/plugin-sub-scoped',
+)
+const fixtureStr = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../fixtures/plugin-str-pkg',
+)
+function subProject() {
+  const dir = project()
+  symlinkSync(fixtureSub, join(dir, 'node_modules/plugin-sub-pkg'), 'dir')
+  symlinkSync(fixtureStr, join(dir, 'node_modules/plugin-str-pkg'), 'dir')
+  mkdirSync(join(dir, 'node_modules/@kit'))
+  symlinkSync(fixtureScoped, join(dir, 'node_modules/@kit/ui'), 'dir')
+  return dir
+}
+const load = (dir: string, plugins: string[]) =>
+  loadPlugins(dir, files({ 'culm.json': JSON.stringify({ plugins }) }))
+// the plug-ins a culm.json named, by declared name and in a fixed order (the registry also holds the built-in "local")
+const declared = (r: Awaited<ReturnType<typeof load>>) =>
+  r.registry
+    .plugins()
+    .map(p => p.name)
+    .filter(n => n !== 'local')
+    .sort()
+
+test('a plug-in named <pkg>/<sub> is imported through exports["./<sub>"], with a conditions object or a string, one or two parts deep', async () => {
+  const dir = subProject()
+  try {
+    const r = await load(dir, [
+      'plugin-sub-pkg/nova',
+      'plugin-sub-pkg/rhea/dark',
+    ])
+    assert.deepEqual(r.problems, [])
+    assert.deepEqual(declared(r), ['sub-nova', 'sub-rhea'])
+    assert.deepEqual(r.config.plugins, [
+      'plugin-sub-pkg/nova',
+      'plugin-sub-pkg/rhea/dark',
+    ])
+    // the record names the entry as written, and the root and version are the package's
+    const root = realpathSync(fixtureSub)
+    assert.deepEqual(r.plugins, {
+      loaded: [
+        { name: 'plugin-sub-pkg/nova', npmVersion: '2.1.0', root },
+        { name: 'plugin-sub-pkg/rhea/dark', npmVersion: '2.1.0', root },
+      ],
+      refused: [],
+    })
+    assert.deepEqual(pluginLines(r.plugins), [
+      `plugin plugin-sub-pkg/nova 2.1.0 ${root}`,
+      `plugin plugin-sub-pkg/rhea/dark 2.1.0 ${root}`,
+    ])
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a scoped package takes a subpath too: @kit/ui/nova', async () => {
+  const dir = subProject()
+  try {
+    const r = await load(dir, ['@kit/ui/nova'])
+    assert.deepEqual(r.problems, [])
+    assert.deepEqual(declared(r), ['kit-nova'])
+    assert.deepEqual(r.plugins.loaded, [
+      {
+        name: '@kit/ui/nova',
+        npmVersion: '3.0.0',
+        root: realpathSync(fixtureScoped),
+      },
+    ])
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a bare package name loads exactly as before, from exports["."], and a package and its subpath load side by side', async () => {
+  const dir = subProject()
+  try {
+    const bare = await load(dir, ['plugin-sub-pkg', '@kit/ui', 'plugin-pkg'])
+    assert.deepEqual(bare.problems, [])
+    assert.deepEqual(declared(bare), ['kit-base', 'plugin-pkg', 'sub-base'])
+    assert.deepEqual(bare.config, {
+      plugins: ['plugin-sub-pkg', '@kit/ui', 'plugin-pkg'],
+      out: 'dist',
+    })
+    assert.deepEqual(
+      bare.plugins.loaded.map(p => [p.name, p.npmVersion]),
+      [
+        ['plugin-sub-pkg', '2.1.0'],
+        ['@kit/ui', '3.0.0'],
+        ['plugin-pkg', '1.0.0'],
+      ],
+    )
+    const both = await load(dir, ['plugin-sub-pkg', 'plugin-sub-pkg/nova'])
+    assert.deepEqual(both.problems, [])
+    assert.deepEqual(declared(both), ['sub-base', 'sub-nova'])
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a subpath the package does not export is refused with a sentence naming the package and the subpath, and nothing is imported', async () => {
+  const dir = subProject()
+  try {
+    const r = await load(dir, [
+      'plugin-sub-pkg/missing',
+      '@kit/ui/rhea',
+      // no main and no file guessing for a subpath: a file of the package is not an export
+      'plugin-pkg/index.js',
+      'plugin-sub-pkg/nova.js',
+      // a package whose exports is a string has no subpaths
+      'plugin-str-pkg/index.js',
+      // an export that is not a subpath it lists, though the folder holds it
+      'plugin-sub-pkg/rhea',
+    ])
+    const why = (pkg: string, sub: string) =>
+      `package ${pkg} does not export "./${sub}". Name a subpath that its package.json "exports" lists, or the package alone.`
+    assert.deepEqual(
+      r.plugins.refused.map(p => p.reason),
+      [
+        why('plugin-sub-pkg', 'missing'),
+        why('@kit/ui', 'rhea'),
+        why('plugin-pkg', 'index.js'),
+        why('plugin-sub-pkg', 'nova.js'),
+        why('plugin-str-pkg', 'index.js'),
+        why('plugin-sub-pkg', 'rhea'),
+      ],
+    )
+    assert.deepEqual(
+      r.problems.map(p => [p.code, p.line, p.message]),
+      r.plugins.refused.map(p => ['INVALID_DOCUMENT', 1, p.reason]),
+    )
+    assert.deepEqual(declared(r), [])
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a subpath of a package that is not installed says so, naming the package', async () => {
+  const dir = subProject()
+  try {
+    const r = await load(dir, ['nope-pkg/nova', '@kit/none/nova'])
+    assert.deepEqual(
+      r.plugins.refused.map(p => p.reason),
+      [
+        'package nope-pkg is not installed in node_modules',
+        'package @kit/none is not installed in node_modules',
+      ],
+    )
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a subpath with "." or ".." as a part, a part that starts with ".", an empty part or a character outside a package name is refused, and nothing is imported', async () => {
+  const dir = subProject()
+  try {
+    const bad = [
+      'plugin-sub-pkg/../plugin-pkg',
+      'plugin-sub-pkg/./nova',
+      'plugin-sub-pkg/.nova',
+      'plugin-sub-pkg/rhea/..',
+      'plugin-sub-pkg/',
+      'plugin-sub-pkg//nova',
+      'plugin-sub-pkg/Nova',
+      'plugin-sub-pkg/no va',
+      '@kit/ui/../x',
+      '@kit/ui/.hidden',
+    ]
+    const r = await load(dir, bad)
+    assert.deepEqual(
+      r.plugins.refused.map(p => p.reason),
+      bad.map(
+        n =>
+          `"${n}" is not a package subpath. Write the package name, a "/" and a subpath its "exports" lists; no part may start with ".".`,
+      ),
+    )
+    assert.deepEqual(declared(r), [])
+    // the package part is still judged as it was: a path or a scope with no package is not a package name
+    const paths = await load(dir, [
+      '../x/nova',
+      './x',
+      '/abs/nova',
+      '@kit',
+      '@kit/',
+      '@/x/y',
+    ])
+    assert.deepEqual(
+      paths.plugins.refused.map(p => p.reason),
+      [
+        '"../x/nova" is not a package name.',
+        '"./x" is not a package name.',
+        '"/abs/nova" is not a package name.',
+        '"@kit" is not a package name.',
+        '"@kit/" is not a package name.',
+        '"@/x/y" is not a package name.',
+      ],
+    )
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a subpath export that is blocked, missing or points out of the package is refused like a package entry', async () => {
+  const dir = subProject()
+  try {
+    const r = await load(dir, [
+      'plugin-sub-pkg/blocked',
+      'plugin-sub-pkg/gone',
+      'plugin-sub-pkg/out',
+    ])
+    assert.deepEqual(
+      r.plugins.refused.map(p => p.reason),
+      [
+        'package plugin-sub-pkg/blocked has no entry for import',
+        'package plugin-sub-pkg/gone has no entry for import',
+        'package plugin-sub-pkg/out has an entry outside its folder',
+      ],
+    )
+    assert.deepEqual(declared(r), [])
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})
+
+test('a subpath export that is not a plug-in is refused with the same sentence as a package', async () => {
+  const dir = subProject()
+  try {
+    const r = await load(dir, ['plugin-sub-pkg/package.json'])
+    assert.equal(r.plugins.loaded.length, 0)
+    assert.match(
+      r.plugins.refused[0]!.reason,
+      /^Plug-in "plugin-sub-pkg\/package.json" was refused: /,
+    )
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})

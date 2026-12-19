@@ -159,7 +159,7 @@ registry.limits // { depth: 17, appScripts: 21000 }
 
 Any other value, or another key, makes `createRegistry` throw (`Registry refused: limits.depth must be a whole number from 12 to 32.`). A limit can only be raised: the defaults are the lowest values. The validator, `compilePage`, `compileSite` and `compileSurface` all read the registry's limits, so a node nested deeper than 12 is checked like any other. `CompileOptions.limits` and the MCP `limits` op take `css` only. A folder's `culm.json` `limits` may also set `depth` and `appScripts`, which go to the registry it makes; an agent cannot write either. A registry made with no `limits` behaves as in 0.0.1-beta.2.
 
-A plug-in is a plain object. It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
+A plug-in is a plain object, the default export of a package that `culm.json` names in `plugins` (the package alone, or `<package>/<subpath>` through the package's `exports["./<subpath>"]`). It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
 
 | Field        | What it adds                                                                                          |
 | ------------ | ----------------------------------------------------------------------------------------------------- |

@@ -1,0 +1,17 @@
+{
+  "name": "plugin-sub-pkg",
+  "version": "2.1.0",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./nova": {
+      "import": "./nova.js"
+    },
+    "./rhea/dark": "./rhea-dark.js",
+    "./blocked": null,
+    "./gone": "./missing.js",
+    "./out": "./../plugin-pkg/index.js",
+    "./package.json": "./package.json"
+  }
+}
