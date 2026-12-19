@@ -22,6 +22,17 @@ export const STATES: readonly StyleLayer[] = Object.freeze([
   'disabled',
 ] as const)
 
+/** The declarations of a `when` entry, in the order the compiler writes them. */
+export const WHEN_PARTS = ['decl', 'hover', 'dark', 'darkHover'] as const
+export type WhenPart = (typeof WHEN_PARTS)[number]
+/** The declarations a `when` entry holds, by name; none of an entry that is no object. */
+export const whenDecls = (x: unknown): [WhenPart, Decl][] =>
+  isObj(x)
+    ? WHEN_PARTS.flatMap(k =>
+        isObj(x[k]) ? [[k, x[k] as Decl] as [WhenPart, Decl]] : [],
+      )
+    : []
+
 /** Every declaration a style holds with its path: its layers, then the layers that react to a state, then the `atWidth` and `has` entries. */
 export const declPaths = (s: Style | undefined): [string, Decl][] =>
   isObj(s)
@@ -30,9 +41,10 @@ export const declPaths = (s: Style | undefined): [string, Decl][] =>
           isObj(s[k]) ? [[`style.${k}`, s[k] as Decl] as [string, Decl]] : [],
         ),
         ...(Array.isArray(s.when) ? s.when : []).flatMap((x, i) =>
-          isObj(x) && isObj(x.decl)
-            ? [[`style.when[${i}].decl`, x.decl as Decl] as [string, Decl]]
-            : [],
+          whenDecls(x).map(([k, d]): [string, Decl] => [
+            `style.when[${i}].${k}`,
+            d,
+          ]),
         ),
         ...(['atWidth', 'has'] as const).flatMap(k =>
           (Array.isArray(s[k]) ? (s[k] as { decl?: unknown }[]) : []).flatMap(
@@ -60,7 +72,7 @@ export const LIGHT_STATES = [
   'invalid',
 ] as const
 
-/** Every layer in the order the compiler writes its rules; at one weight a later layer wins, so this is the cascade. `when` is every `when` decl, and `tablet`, `md`, `sm` and `phone` are the width layers (written last, widest first, so the narrower wins). */
+/** Every layer in the order the compiler writes its rules; at one weight a later layer wins, so this is the cascade. `when` is every `when` entry, each with its own `hover`, `dark` and `darkHover` right after its decl, and `tablet`, `md`, `sm` and `phone` are the width layers (written last, widest first, so the narrower wins). */
 export const WRITE_ORDER = [
   'base',
   ...LIGHT_STATES,

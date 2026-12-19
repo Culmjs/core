@@ -58,7 +58,7 @@ function hiddenPath(n: Node): string | undefined {
   if (r.how === 'hide') return `hide.${r.where}`
   return r.i < 0
     ? `style.${r.where}.${r.field}`
-    : `style.${r.where}.${r.i}.decl.${r.field}`
+    : `style.${r.where}.${r.i}.${r.part}.${r.field}`
 }
 
 /** A `details` that stays closed when the page loads: `open` is a plain switch (no state, `when` or property writes it), and `foldOn: never` keeps it open. */

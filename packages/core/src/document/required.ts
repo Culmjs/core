@@ -1,4 +1,4 @@
-import { STATES, declPaths } from './layers.ts'
+import { STATES, declPaths, whenDecls } from './layers.ts'
 import type {
   Component,
   Layout,
@@ -33,15 +33,22 @@ const off = (d: Style['base'], f: (typeof FIELDS)[number]) =>
 const hiddenIn = (
   s: Style | undefined,
   motion: boolean,
-): { where: string; field: (typeof FIELDS)[number]; i: number } | undefined => {
+):
+  | { where: string; field: (typeof FIELDS)[number]; i: number; part: string }
+  | undefined => {
   // opacity 0 is the start of an entrance, so a node with motion is exempt from it
   for (const field of FIELDS) {
     if (field === 'opacity' && motion) continue
     // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
     for (const [path, d] of declPaths(s)) {
       if (!off(d, field)) continue
-      const m = /^style\.(\w+)(?:\[(\d+)\]\.decl)?$/.exec(path)!
-      return { where: m[1]!, field, i: m[2] === undefined ? -1 : +m[2] }
+      const m = /^style\.(\w+)(?:\[(\d+)\]\.(\w+))?$/.exec(path)!
+      return {
+        where: m[1]!,
+        field,
+        i: m[2] === undefined ? -1 : +m[2],
+        part: m[3] ?? '',
+      }
     }
   }
   return undefined
@@ -187,12 +194,11 @@ export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
   const style: Record<string, unknown> = isObj(n.style) ? n.style : {}
   const decls: [string, unknown][] = [
     ...STATES.map(k => [`style.${k}`, style[k]] as [string, unknown]),
-    ...arr(style.when).map(
-      (w, i) =>
-        [`style.when.${i}.decl`, isObj(w) ? w.decl : undefined] as [
-          string,
-          unknown,
-        ],
+    ...arr(style.when).flatMap((w, i) =>
+      whenDecls(w).map(([k, d]): [string, unknown] => [
+        `style.when.${i}.${k}`,
+        d,
+      ]),
     ),
     ...(['atWidth', 'has'] as const).flatMap(k =>
       arr(style[k]).map(

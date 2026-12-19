@@ -1,4 +1,5 @@
 /** What differs between a site and a runtime surface: `checkDocument` runs one of these two. */
+import { whenDecls } from '../document/layers.ts'
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
   Code,
@@ -440,11 +441,11 @@ export function surfaceProblems(
     let cursor = p.track !== undefined
     if (isObj(w.style))
       for (const [layer, v] of Object.entries(w.style))
-        for (const decl of layer === 'when' ||
-        layer === 'atWidth' ||
-        layer === 'has'
-          ? objects(v).map(x => x.decl)
-          : [v]) {
+        for (const decl of layer === 'when'
+          ? objects(v).flatMap(x => whenDecls(x).map(([, d]) => d))
+          : layer === 'atWidth' || layer === 'has'
+            ? objects(v).map(x => x.decl)
+            : [v]) {
           if (followsPointer(decl)) cursor = true
           if (pinned(decl)) no('overlay', 'a pinned or fixed block')
           if (scrolls(decl)) no('trigger', 'a style that reacts to scrolling')

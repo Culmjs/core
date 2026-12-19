@@ -20,7 +20,13 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
-import { STATES, declsOf } from '../document/layers.ts'
+import {
+  STATES,
+  WHEN_PARTS,
+  declsOf,
+  whenDecls,
+  type WhenPart,
+} from '../document/layers.ts'
 import { LINKABLE, specFor, takesLayer } from '../document/kinds.ts'
 
 export { STATES, declsOf }
@@ -2017,6 +2023,11 @@ export function checkStyle(
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
     const clean: Record<string, unknown> = {}
+    // the layer, or the `darkHover` of a `when` entry, and the light one beside it
+    const darkHover = label.endsWith('.darkHover')
+    const light = darkHover
+      ? `${label.slice(0, -'darkHover'.length)}hover`
+      : 'style.focus'
     for (const [k, v] of Object.entries(d)) {
       // An undefined value is no value (JSON drops it), as a tree built in memory may hold one.
       if (v === undefined) continue
@@ -2050,12 +2061,12 @@ export function checkStyle(
           `${label}.${k} is not allowed: a focusWithin layer changes paint only; set ${k} in style.base`,
         )
       else if (
-        (label === 'style.darkHover' || label === 'style.darkFocus') &&
+        (darkHover || label === 'style.darkFocus') &&
         k !== 'outline' &&
         !DARK_STATE_STYLES.includes(k as keyof Decl)
       )
         problems.push(
-          `${label}.${k} is not allowed: a dark layer of a state changes paint only; set it in ${label === 'style.darkHover' ? 'style.hover' : 'style.focus'}, which applies in dark too`,
+          `${label}.${k} is not allowed: a dark layer of a state changes paint only; set it in ${light}, which applies in dark too`,
         )
       else if (
         (label === 'style.md' || label === 'style.sm') &&
@@ -2086,14 +2097,14 @@ export function checkStyle(
         else if (
           k === 'mark' &&
           (ok as { size?: number }).size !== undefined &&
-          (label === 'style.darkHover' ||
+          (darkHover ||
             label === 'style.darkFocus' ||
             label === 'style.disabled')
         )
           problems.push(
             label === 'style.disabled'
               ? `${label}.mark.size is not allowed: the disabled layer changes paint and opacity only; set mark.size in style.base`
-              : `${label}.mark.size is not allowed: a dark layer of a state changes paint only; set it in ${label === 'style.darkHover' ? 'style.hover' : 'style.focus'}, which applies in dark too`,
+              : `${label}.mark.size is not allowed: a dark layer of a state changes paint only; set it in ${light}, which applies in dark too`,
           )
         else clean[k] = ok
       }
@@ -2132,13 +2143,19 @@ export function checkStyle(
         if (
           !isObj(w) ||
           Object.keys(w).some(
-            k => k !== 'state' && k !== 'is' && k !== 'decl',
+            k =>
+              k !== 'state' &&
+              k !== 'is' &&
+              !WHEN_PARTS.includes(k as WhenPart),
           ) ||
           !isObj(w.decl)
         )
           return void problems.push(
             `${label} is not a state, a value and a style`,
           )
+        for (const k of WHEN_PARTS)
+          if (w[k] !== undefined && !isObj(w[k]))
+            return void problems.push(`${label}.${k} must be an object`)
         if (
           !(stateNameOk(w.state) || siteStateOk(w.state)) ||
           typeof w.is !== 'string' ||
@@ -2150,7 +2167,13 @@ export function checkStyle(
         when.push({
           state: w.state,
           is: w.is,
-          decl: layer(`${label}.decl`, w.decl),
+          decl: {},
+          ...Object.fromEntries(
+            whenDecls(w).map(([k, d]) => [
+              k,
+              layer(`${label}.${k}`, d as Record<string, unknown>),
+            ]),
+          ),
         })
       })
       style.when = when

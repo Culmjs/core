@@ -13,7 +13,7 @@ import {
   type SiteDocument,
 } from '@culmjs/core'
 import { isObj } from '../shared.ts'
-import type { Want } from './tree.ts'
+import { WHEN_PARTS, type Want } from './tree.ts'
 import { linkOf } from './parse.ts'
 import { OFFSET, transformDecl } from './css-layout.ts'
 
@@ -1165,9 +1165,17 @@ export function normalise(wants: Want[], c: Cx): void {
     }
     for (const k of ['when', 'atWidth', 'has'])
       if (Array.isArray(w.layers[k]))
-        w.layers[k] = (w.layers[k] as Obj[]).map(e =>
-          isObj(e.decl) ? { ...e, decl: layer(w, c, k, e.decl, say) } : e,
-        )
+        w.layers[k] = (w.layers[k] as Obj[]).map(e => ({
+          ...e,
+          ...Object.fromEntries(
+            (k === 'when' ? WHEN_PARTS : (['decl'] as const)).flatMap(p => {
+              const d = isObj(e) ? e[p] : undefined
+              return isObj(d)
+                ? [[p, layer(w, c, p === 'decl' ? k : p, d, say)]]
+                : []
+            }),
+          ),
+        }))
     // marks inside a Text
     const spec = kindDef(w.kind, c.registry)
     if (spec)

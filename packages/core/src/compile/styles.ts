@@ -17,7 +17,12 @@ import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import { STYLE_GROUPS, isLinked, isOff, specFor } from '../document/kinds.ts'
-import { WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
+import {
+  whenDecls,
+  WIDTH_LAYERS,
+  type WhenPart,
+  type WidthLayer,
+} from '../document/layers.ts'
 import {
   FIELD_INPUT,
   labelKeys,
@@ -299,6 +304,21 @@ export function prepareStyles(
     sided: { id: string; w: number }[] = []
   // the kinds of the page's disabled nodes
   const offKinds = new Set<string>()
+  const tails = new Map(STATE_SEL)
+  const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
+  const offSel = (k: CompileKind) =>
+    k === 'button' || ON_CONTROL.has(k)
+      ? off
+      : FIELD_WRAPS.has(k)
+        ? `:has(${off})`
+        : '[data-off]'
+  // a hover or press look, on a page that holds a disabled node of the kind, leaves that node out: the class may be an enabled one's too
+  const answers = (v: Variant, k: CompileKind) => {
+    const own = tails.get(v)!
+    return offKinds.has(FIELD_WRAPS.has(k) || ON_CONTROL.has(k) ? 'field' : k)
+      ? `${own.slice(0, -1)}:not(${offSel(k)}))`
+      : own
+  }
   let tips = false,
     toTop = false
   // the spotlight blocks
@@ -486,9 +506,12 @@ export function prepareStyles(
     }
     const isCode = w.kind === 'text' && props.level === 'code'
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
-    const entries = [st.when, st.atWidth].flatMap(l =>
-      Array.isArray(l) ? l.map(x => x.decl) : [],
-    )
+    const entries = [
+      ...(Array.isArray(st.when) ? st.when : []).flatMap(x =>
+        whenDecls(x).map(([, d]) => d),
+      ),
+      ...(Array.isArray(st.atWidth) ? st.atWidth : []).map(x => x.decl),
+    ]
     const widths = [st.base, st.tablet, st.md, st.sm, st.phone, ...entries]
       .map(x => x?.width)
       .filter(v => v !== undefined)
@@ -591,7 +614,8 @@ export function prepareStyles(
       !p?.style?.base?.snap &&
       ['scroll-x', 'scroll-y'].includes(p?.style?.base?.overflow ?? '') &&
       [p?.style?.when, p?.style?.atWidth].some(
-        l => Array.isArray(l) && l.some(x => x?.decl?.snap),
+        l =>
+          Array.isArray(l) && l.some(x => whenDecls(x).some(([, d]) => d.snap)),
       )
     )
       r.base.push('scroll-snap-align:start')
@@ -630,10 +654,59 @@ export function prepareStyles(
           }
     }
     // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself; a site value is the root's, so only the descendant form exists.
-    const whenSels = (at: string, site: boolean, cls: string) =>
+    const whenSels = (
+      at: string,
+      site: boolean,
+      cls: string,
+      // an entry's own hover, dark and darkHover say the two forms in one selector, which is shorter with a tail after it
+      part: WhenPart = 'decl',
+    ) =>
       site
         ? [`${at} .${cls}`]
-        : [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
+        : part === 'decl'
+          ? [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
+          : [`.${cls}:where(${at},${at} *)`]
+    // each declaration of each entry, with what it is written over: the base, and the parts of its own entry before it
+    const whenParts = (Array.isArray(st.when) ? st.when : []).flatMap(x => {
+      const where = whenAt(x)
+      return where
+        ? whenDecls(x).map(([part, d], i, all) => ({
+            ...where,
+            part,
+            d,
+            under: Object.assign(
+              {},
+              st.base,
+              ...all.slice(0, i).map(([, u]) => u),
+            ) as Decl,
+          }))
+        : []
+    })
+    // a rule of one part, written from the selector of its block: `hover` leaves a disabled node out as the hover layer does, and the scheme is tested on the block itself, so a holder that is the page root still matches
+    const partRule = (
+      part: WhenPart,
+      k: CompileKind,
+      sels: string[],
+      tail: string,
+      write: (sels: string[]) => string,
+    ) => {
+      const over = part === 'hover' || part === 'darkHover'
+      const at = (scheme?: string) =>
+        sels.map(
+          s =>
+            `${s}${scheme ? `:where(.s-site.s-scheme-${scheme} *)` : ''}${
+              // a summary's hover is its own
+              !over
+                ? tail
+                : tail === ON.summary
+                  ? `${tail}${answers('hover', k)}`
+                  : `${answers('hover', k)}${tail}`
+            }`,
+        )
+      return part === 'dark' || part === 'darkHover'
+        ? `${write(at('dark'))}@media (prefers-color-scheme: dark){${write(at('auto'))}}`
+        : write(at())
+    }
     // `transition.opening` (docs/overview.md), as `openingPlan` decides it: the one answer validation refuses by.
     // Only on a live page: the editor draws the open look at once (a layer is drawn open in place), with nothing playing.
     const plan =
@@ -647,8 +720,10 @@ export function prepareStyles(
       ? plan.looks.flatMap(l => {
           const where =
             l.when === undefined ? undefined : whenAt(st.when![l.when]!)
+          // the dark part of an entry is of its open look too, so what it alone changes fades as well
+          const dark = l.when === undefined ? undefined : st.when![l.when]!.dark
           return l.when === undefined || where
-            ? [{ decl: l.decl, sel: where }]
+            ? [{ decl: dark ? { ...l.decl, ...dark } : l.decl, sel: where }]
             : []
         })
       : []
@@ -858,7 +933,10 @@ export function prepareStyles(
       )
         r[v].push('display:flex;flex-direction:column')
     // `z` adds to the z-index written above for Free slots and front/behind blocks; with none, it is the z-index and needs a position.
-    if (VARIANTS.some(v => st[v]?.z !== undefined)) {
+    if (
+      VARIANTS.some(v => st[v]?.z !== undefined) ||
+      whenParts.some(x => x.part !== 'decl' && x.d.z !== undefined)
+    ) {
       const zOf = (l: LayoutFlag) =>
         l === true
           ? (st.phone?.z ?? st.tablet?.z ?? st.base?.z)
@@ -994,6 +1072,8 @@ export function prepareStyles(
     const whenRules = (
       keys: readonly (keyof Decl)[],
       shows: boolean,
+      // what the keys are written on, for the selector of a disabled one
+      k: CompileKind = 'field-control',
     ): {
       at: string
       css: string
@@ -1001,51 +1081,37 @@ export function prepareStyles(
       turn?: 'x' | 'y'
       site?: true
       on?: keyof typeof ON
+      part?: WhenPart
+      k?: CompileKind
     }[] =>
-      (Array.isArray(st.when) ? st.when : []).flatMap(x => {
-        const where = whenAt(x)
-        if (!where) return []
-        const { site, at } = where
-        const d = pick(x.decl, keys)
-        delete d.z
+      whenParts.flatMap(x => {
+        const { at, part, under } = x
+        const own = {
+          ...(x.site && { site: true as const }),
+          ...(part !== 'decl' && { part, k }),
+        }
+        const d = pick(x.d, keys)
+        if (part === 'decl') delete d.z
         const vis = shows ? d.hidden : undefined
         delete d.hidden
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
-          Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
+          Object.assign(d, pick(under, TF), pick(x.d, TF))
         let css = layerCss(d, true)
         if (ownList(d) && holds) css = holds(css)
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
-        if (shows) css = withBeside(css, x.decl, st.base)
-        const turn = shows && turnOf(x.decl)
+        if (shows) css = withBeside(css, x.d, under)
+        const turn = shows && turnOf(x.d)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         const sum =
           w.kind === 'details'
-            ? declCss(pick(x.decl, ['summary']), declStyle, true)
+            ? declCss(pick(x.d, ['summary']), declStyle, true)
             : ''
         return [
-          ...(css
-            ? [
-                {
-                  at,
-                  css,
-                  ...(site && { site: true as const }),
-                  ...(turn && { turn }),
-                },
-              ]
-            : []),
-          ...(sum
-            ? [
-                {
-                  at,
-                  css: sum,
-                  on: 'summary' as const,
-                  ...(site && { site: true as const }),
-                },
-              ]
-            : []),
+          ...(css ? [{ at, css, ...own, ...(turn && { turn }) }] : []),
+          ...(sum ? [{ at, css: sum, on: 'summary' as const, ...own }] : []),
           ...(vis === undefined
             ? []
             : [
@@ -1053,12 +1119,12 @@ export function prepareStyles(
                   at,
                   css: vis ? 'display:none' : `display:${displayOf(spec, w)}`,
                   late: true as const,
-                  ...(site && { site: true as const }),
+                  ...own,
                 },
               ]),
         ]
       })
-    const whens = whenRules(keysOf, true)
+    const whens = whenRules(keysOf, true, isCode ? 'code' : w.kind)
     // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport.
     const ats0 = Array.isArray(st.atWidth) ? st.atWidth : []
     // what an entry inherits: the base, and each earlier entry that holds wherever it does
@@ -1191,22 +1257,20 @@ export function prepareStyles(
           })
     const aligned = (cls: string) =>
       [
-        ...(Array.isArray(st.when) ? st.when : []).map(x => {
-          const where = whenAt(x)
-          return {
-            d: { ...x.decl, justify: x.decl.justify ?? st.base?.justify },
-            write: (css: string) =>
-              where
-                ? `${
-                    // a site value's selector weighs more than a layer's, so it gives its weight up here
-                    (where.site
-                      ? [`:where(${where.at}) .${cls}`]
-                      : whenSels(where.at, false, cls)
-                    ).join(',')
-                  }{${css}}`
-                : '',
-          }
-        }),
+        ...whenParts.map(x => ({
+          d: { ...x.d, justify: x.d.justify ?? x.under.justify },
+          write: (css: string) =>
+            partRule(
+              x.part,
+              'button',
+              // a site value's selector weighs more than a layer's, so it gives its weight up here
+              x.site
+                ? [`:where(${x.at}) .${cls}`]
+                : whenSels(x.at, false, cls, x.part),
+              '',
+              sels => `${sels.join(',')}{${css}}`,
+            ),
+        })),
         ...ats0.map((x, i) => ({
           d: { ...underAt(i), ...x.decl, textAlign: x.decl.textAlign },
           write: (css: string) =>
@@ -1255,8 +1319,14 @@ export function prepareStyles(
                   motionInline && x.css === 'display:inline'
                     ? INLINE_DISPLAY
                     : x.css
-                const at = whenSels(x.at, !!x.site, cls)
-                return `${(x.on ? at.map(a => `${a}${ON[x.on!]}`) : at).join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!)).join('') : ''}`
+                return partRule(
+                  x.part ?? 'decl',
+                  x.k ?? w.kind,
+                  whenSels(x.at, !!x.site, cls, x.part),
+                  x.on ? ON[x.on] : '',
+                  at =>
+                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!)).join('') : ''}`,
+                )
               })
               .join('')
         : undefined
@@ -1934,7 +2004,7 @@ export function prepareStyles(
           if (s) holder[v].push(s)
           if (flexOf(v)) holder[v].push(flexOf(v))
         }
-        const hw = whenRules(['mark'], false).map(x => ({
+        const hw = whenRules(['mark'], false, 'field-pick').map(x => ({
           ...x,
           css: asColour(x.css),
         }))
@@ -2213,7 +2283,6 @@ export function prepareStyles(
       css += `:has(${clsOf(fitted)
         .map(c => `>.${c}`)
         .join(',')}){container-type:inline-size}`
-    const tails = new Map(STATE_SEL)
     // a details' summary: the state is the summary's own, except `open`, which is the item's
     const summaryOf = (v: Variant, c: string) =>
       v === 'open'
@@ -2224,20 +2293,6 @@ export function prepareStyles(
       c => `.${c}`,
       c => summaryOf('base', c),
     )
-    const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
-    const offSel = (k: CompileKind) =>
-      k === 'button' || ON_CONTROL.has(k)
-        ? off
-        : FIELD_WRAPS.has(k)
-          ? `:has(${off})`
-          : '[data-off]'
-    // a hover or press look, on a page that holds a disabled node of the kind, leaves that node out: the class may be an enabled one's too
-    const answers = (v: Variant, k: CompileKind) => {
-      const own = tails.get(v)!
-      return offKinds.has(FIELD_WRAPS.has(k) || ON_CONTROL.has(k) ? 'field' : k)
-        ? `${own.slice(0, -1)}:not(${offSel(k)}))`
-        : own
-    }
     // A menu's current layer styles its current link, the one place a menu renders aria-current.
     // A Form field's wrapper is never focused itself: its focus layer applies while the control inside has focus.
     // A details' focus layer applies while its summary has focus; the summary's own rule is written on the summary.

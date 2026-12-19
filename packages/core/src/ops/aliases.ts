@@ -1,4 +1,5 @@
 import { kindSpec, type Node, type SiteDocument } from '../document/index.ts'
+import { WHEN_PARTS } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 
 /** The words an agent writes where Culm has its own: `align left` on a text, `justify space-between`. */
@@ -100,8 +101,12 @@ function fixNode(n0: Node): Node {
         Array.isArray(v)
       ) {
         const w = v.map(x => {
-          const f = isObj(x) ? fixLayer(x.decl, textual) : undefined
-          return f === undefined ? x : { ...(x as object), decl: f }
+          if (!isObj(x)) return x
+          const fixed = (k === 'when' ? WHEN_PARTS : ['decl']).flatMap(p => {
+            const f = fixLayer(x[p], textual)
+            return f === undefined ? [] : [[p, f]]
+          })
+          return fixed.length ? { ...x, ...Object.fromEntries(fixed) } : x
         })
         if (w.some((x, i) => x !== v[i])) style = { ...style, [k]: w }
       } else {

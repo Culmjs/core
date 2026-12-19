@@ -1,4 +1,4 @@
-import { STATES } from '../document/layers.ts'
+import { STATES, WHEN_PARTS, whenDecls } from '../document/layers.ts'
 import { ID_RE, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
 import { requiredRefs } from '../document/required.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
@@ -24,6 +24,7 @@ type Refusal = Extract<OpResult, { ok: false }>
 type Target = { tree: TreeRef; root: Node; node: Node }
 type Fields = Record<string, unknown>
 
+const WHEN_LAYERS = WHEN_PARTS.filter(k => k !== 'decl')
 const LAYOUTS: readonly Layout[] = ['desktop', 'tablet', 'phone']
 export const bad = (message: string, more: Parameters<typeof refuse>[2] = {}) =>
   refuse('INVALID_OPERATION', message, more)
@@ -412,6 +413,17 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
       typeof l === 'string' && (STATES as readonly string[]).includes(l)
         ? l
         : undefined
+    // the declaration of the entry the op writes: its own `decl`, or the layer named beside the state
+    const part =
+      when && isObj(l) && isObj(l.when) && l.when.layer !== undefined
+        ? l.when.layer
+        : 'decl'
+    if (part !== 'decl' && !WHEN_LAYERS.includes(part as 'hover'))
+      return bad('A when entry has no such layer.', {
+        nodeId: id,
+        path: 'layer.when.layer',
+        allowed: [...WHEN_LAYERS],
+      })
     if (!when && !name)
       return bad('Unknown style layer.', {
         nodeId: id,
@@ -432,10 +444,23 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
       const i = list.findIndex(
         w => w.state === when!.state && w.is === when!.is,
       )
-      const decl = merge(list[i]?.decl as object | undefined, o.decl)
-      if (!Object.keys(decl).length) list.splice(i < 0 ? list.length : i, 1)
-      else if (i < 0) list.push({ ...when, decl })
-      else list[i] = { ...list[i], decl }
+      const decl = merge(
+        list[i]?.[part as string] as object | undefined,
+        o.decl,
+      )
+      const entry: Fields = {
+        ...when,
+        decl: {},
+        ...list[i],
+        [part as string]: decl,
+      }
+      if (part !== 'decl' && !Object.keys(decl).length)
+        delete entry[part as string]
+      // an entry that sets nothing is none
+      if (whenDecls(entry).every(([, d]) => !Object.keys(d).length))
+        list.splice(i < 0 ? list.length : i, 1)
+      else if (i < 0) list.push(entry)
+      else list[i] = entry
       if (list.length) style.when = list
       else delete style.when
     }

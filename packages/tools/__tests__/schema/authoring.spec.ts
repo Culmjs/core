@@ -826,6 +826,27 @@ test('queryWidth, atWidth and has are in the schema of the kinds that take them,
       e => e.instancePath === '/root/style/atWidth/0/min',
     ),
   )
+  // an entry's own layers, its darkHover paint only
+  const entry = (part: object) =>
+    ok(
+      page({
+        kind: 'box',
+        style: { when: [{ state: 's', is: 'on', decl: {}, ...part }] },
+      }),
+    )
+  assert.ok(
+    entry({
+      hover: { padding: 4 },
+      dark: { bg: 'ink' },
+      darkHover: { bg: 'bg' },
+    }).ok,
+  )
+  assert.ok(
+    entry({ dark: { padding: 'x' } }).errors.some(
+      e => e.instancePath === '/root/style/when/0/dark/padding',
+    ),
+  )
+  assert.ok(!entry({ darkHover: { padding: 4 } }).ok)
   const five = Array(5).fill({ min: 300, decl: {} })
   assert.ok(at(five).errors.some(e => e.instancePath === '/root/style/atWidth'))
   assert.ok(

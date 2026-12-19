@@ -7,7 +7,7 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
-import { LIGHT_STATES, WIDTH_LAYERS } from '../document/layers.ts'
+import { LIGHT_STATES, WIDTH_LAYERS, whenDecls } from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { EASES, PROPS, colorCss } from '../style/decl.ts'
@@ -613,7 +613,15 @@ export const mirrorStyle = (s: Node['style']): Node['style'] =>
     Object.entries(s).map(([k, v]) => [
       k,
       (k === 'when' || k === 'atWidth' || k === 'has') && Array.isArray(v)
-        ? v.map(x => ({ ...x, decl: mirror(x.decl) }))
+        ? v.map(x => ({
+            ...x,
+            decl: mirror(x.decl),
+            ...Object.fromEntries(
+              k === 'when'
+                ? whenDecls(x).map(([part, d]) => [part, mirror(d)])
+                : [],
+            ),
+          }))
         : typeof v === 'object'
           ? mirror(v as Decl)
           : v,

@@ -542,7 +542,13 @@ function kindDef(kind: string, spec: KindSpec): Schema {
             type: 'array',
             items: {
               type: 'object',
-              properties: { decl },
+              // an entry's own layers take what the layers of their names take
+              properties: {
+                decl,
+                hover: decl,
+                dark: decl,
+                darkHover: ref(`decl.${kind}.darkHover`),
+              },
             },
           },
           // width layers that follow the nearest block above with `queryWidth`, and layers that follow the siblings and children of the block

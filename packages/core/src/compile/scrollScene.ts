@@ -1,6 +1,6 @@
 import type { Decl, Look, Node } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
-import { declsOf } from '../document/layers.ts'
+import { declsOf, whenDecls } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { interactiveLayers, layoutDisplays, WIDTHS } from '../layout/display.ts'
 import type { HtmlNode } from './html.ts'
@@ -83,7 +83,13 @@ export function renderedFacts(
         ? [{ decl, scroll, guard: guard(w, state, is) }]
         : []
     })
-    const entries = (s?.atWidth ?? []).map(x => x.decl)
+    // whether the pointer or the scheme an entry's own layers wait for holds is not known here either
+    const entries = [
+      ...(s?.atWidth ?? []).map(x => x.decl),
+      ...(s?.when ?? []).flatMap(x =>
+        whenDecls(x).flatMap(([k, d]) => (k === 'decl' ? [] : [d])),
+      ),
+    ]
     const clamp = rules.reduce(
       (c, r) => (r.decl.clampLines ? conditions.or(c, r.guard) : c),
       NO,

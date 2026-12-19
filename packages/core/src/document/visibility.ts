@@ -1,4 +1,4 @@
-import { CHAIN } from './layers.ts'
+import { CHAIN, whenDecls } from './layers.ts'
 import type { Layout, Node, Style } from './index.ts'
 
 /** Whether a block is drawn on a layout by its `hide` map: desktop hide reaches tablet too, and phone shows it again. */
@@ -27,9 +27,8 @@ export function shownAtLayout(w: Node, layout: Layout): boolean {
   if (!shownOn(w, layout)) return false
   const st = w.style
   if (
-    [...(st?.when ?? []), ...(st?.atWidth ?? [])].some(
-      x => x.decl?.hidden === false,
-    )
+    st?.when?.some(x => whenDecls(x).some(([, d]) => d.hidden === false)) ||
+    st?.atWidth?.some(x => x.decl?.hidden === false)
   )
     return true
   if (

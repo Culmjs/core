@@ -40,3 +40,51 @@ test('states={{ focusWithin }} is the style.focusWithin of a container, and emit
     /states=\{\{ focusWithin: \{ borderColor: "brand" \} \}\}/,
   )
 })
+
+test('a when entry keeps its hover, dark and darkHover: written, emitted, and changed or cleared on a block that is on the page', () => {
+  const registry = createRegistry()
+  const doc = emptySite('S', LOOK)
+  const jsx = (when: string) =>
+    `<Box id="c" state={[{ name: "s", values: "on-off", initial: "off" }]} states={{ when: [${when}] }}><Text id="t">Hi</Text></Box>`
+  const first = buildWrite(doc, registry, {
+    page: 'home',
+    jsx: jsx(
+      '{ state: "s", is: "on", decl: { bg: "line" }, hover: { background: "muted" }, dark: { bg: "ink" }, darkHover: { bg: "brand" } }',
+    ),
+  })
+  assert.ok(first.ok, JSON.stringify(!first.ok && first.problems))
+  const node = first.ops.find(o => o.op === 'add')!.node as Node
+  const entry = {
+    state: 's',
+    is: 'on',
+    decl: { bg: 'line' },
+    hover: { bg: 'muted' },
+    dark: { bg: 'ink' },
+    darkHover: { bg: 'brand' },
+  }
+  assert.deepEqual(node.style!.when, [entry])
+  assert.match(
+    emit(node, '', registry),
+    /hover: \{ bg: "muted" \}, dark: \{ bg: "ink" \}, darkHover: \{ bg: "brand" \}/,
+  )
+  doc.pages[0]!.root.children = [node]
+  const second = buildWrite(doc, registry, {
+    page: 'home',
+    target: 'c',
+    jsx: jsx(
+      '{ state: "s", is: "on", decl: { bg: "line" }, hover: { bg: "ink" } }',
+    ),
+  } as never)
+  assert.ok(second.ok, JSON.stringify(!second.ok && second.problems))
+  const at = (layer: string) => ({ when: { state: 's', is: 'on', layer } })
+  assert.deepEqual(
+    second.ops
+      .filter(o => o.op === 'setStyle')
+      .map(o => [o.layer, o.decl] as unknown),
+    [
+      [at('hover'), { bg: 'ink' }],
+      [at('dark'), { bg: null }],
+      [at('darkHover'), { bg: null }],
+    ],
+  )
+})

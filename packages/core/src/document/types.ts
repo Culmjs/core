@@ -533,8 +533,18 @@ export type TriggerDo =
   | { scheme: 'light' | 'dark' | 'auto' | 'toggle' }
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
-/** A layer that applies while a state held by this block or an ancestor has the value `is`. */
-export type When = { state: string; is: string; decl: Decl }
+/**
+ * A layer that applies while a state held by this block or an ancestor has the value `is`. `hover`, `dark` and `darkHover` hold on top of `decl` (which may
+ * be empty) while the block is hovered, in the dark scheme, or both: each takes what the layer of its name takes.
+ */
+export type When = {
+  state: string
+  is: string
+  decl: Decl
+  hover?: Decl
+  dark?: Decl
+  darkHover?: Decl
+}
 
 /** A layer that applies while the nearest block above with `queryWidth` is at least `min` px wide (120 to 2000, a whole number). Later entries win. */
 export type AtWidth = { min: number; decl: Decl }

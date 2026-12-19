@@ -717,7 +717,11 @@ test('the setStyle layer text lists every layer name and the when form', () => {
   const op = OPERATIONS.find(o => o.op === 'setStyle')!
   const t = op.fields.find(f => f.name === 'layer')!.type
   for (const name of STATES) assert.ok(t.includes(`'${name}'`), name)
-  assert.ok(t.includes('{ when: { state: string, is: string } }'))
+  assert.ok(
+    t.includes(
+      "{ when: { state: string, is: string, layer?: 'hover' | 'dark' | 'darkHover' } }",
+    ),
+  )
 })
 
 test('a site without pages refuses nothing: blocks fall back to home and homeroot', () => {

@@ -1,3 +1,4 @@
+import { whenDecls } from '../document/layers.ts'
 import type { Layout, Node, SiteDocument } from '../document/index.ts'
 import type { Registry } from '../registry/index.ts'
 import { shownOn, styleHidden } from '../document/visibility.ts'
@@ -46,9 +47,10 @@ const same = (a: Partial<Cell>, b: Cell) =>
 /** Hidden at a layout/scheme: by `hide` (tablet follows desktop) or by style `hidden` (unless a `when` state or an `atWidth` entry reveals it). */
 const hiddenAt = (n: Node, layout: Layout, dark = false) =>
   !shownOn(n, layout) ||
-  (![...(n.style?.when ?? []), ...(n.style?.atWidth ?? [])].some(
-    x => x.decl?.hidden === false,
+  (!n.style?.when?.some(x =>
+    whenDecls(x).some(([, d]) => d.hidden === false),
   ) &&
+    !n.style?.atWidth?.some(x => x.decl?.hidden === false) &&
     styleHidden(n.style, layout, dark))
 
 /** Each node of the page, header and footer (after instances are unrolled) not hidden at `layout` and scheme, itself or through an ancestor. */

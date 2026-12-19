@@ -1,4 +1,4 @@
-import { WIDTH_LAYERS, WRITE_ORDER } from '../document/layers.ts'
+import { whenDecls, WIDTH_LAYERS, WRITE_ORDER } from '../document/layers.ts'
 import type { Component, Node } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
@@ -136,6 +136,9 @@ const WHERE: Record<string, string> = {
   checked: 'when checked',
   invalid: 'when invalid',
   when: 'in a state a `when` rule sets',
+  'when.hover': 'on hover in a state a `when` rule sets',
+  'when.dark': 'in the dark scheme in a state a `when` rule sets',
+  'when.darkHover': 'in the dark scheme on hover in a state a `when` rule sets',
   atWidth: 'in a container at a width an `atWidth` entry sets',
 }
 
@@ -167,8 +170,13 @@ function layersOf(
     if (name === 'when') {
       const when = Array.isArray(style.when) ? style.when : []
       when.forEach((w, i) => {
-        if (isObj(w) && isObj(w.decl))
-          layer(name, `style.when[${i}].decl`, w.decl)
+        for (const [k, d] of whenDecls(w))
+          if (scheme === 'dark' || !DARK.has(k))
+            layer(
+              k === 'decl' ? name : `${name}.${k}`,
+              `style.when[${i}].${k}`,
+              d as Decl,
+            )
       })
       // the container queries are written in the same slot, after the `when` rules
       ;(Array.isArray(style.atWidth) ? style.atWidth : []).forEach((w, i) => {
@@ -331,7 +339,12 @@ export function focusMarkProblems(
   /** `.summary` for a details: where the ring's key sits inside the layer. */
   const tail = details ? '.summary' : ''
   const schemes: ('light' | 'dark')[] = ['light']
-  if ([...DARK].some(l => isObj(style[l]))) schemes.push('dark')
+  if (
+    [...DARK].some(l => isObj(style[l])) ||
+    (Array.isArray(style.when) &&
+      style.when.some(x => whenDecls(x).some(([k]) => DARK.has(k))))
+  )
+    schemes.push('dark')
   let lightNoMark = false
   for (const scheme of schemes) {
     const layers = layersOf(style, scheme, details, native)

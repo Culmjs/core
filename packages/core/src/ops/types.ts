@@ -64,7 +64,16 @@ export type Op =
   | ({ op: 'setText'; text: string } & At)
   | ({
       op: 'setStyle'
-      layer: StyleLayer | { when: { state: string; is: string } }
+      /** A `when` entry's `layer` names its own `hover`, `dark` or `darkHover`; without one, its `decl`. */
+      layer:
+        | StyleLayer
+        | {
+            when: {
+              state: string
+              is: string
+              layer?: 'hover' | 'dark' | 'darkHover'
+            }
+          }
       decl: Nullable<Decl>
     } & At)
   | ({ op: 'setHidden'; layout: Layout; hidden: boolean } & At)

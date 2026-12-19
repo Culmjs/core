@@ -30,6 +30,8 @@ export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
 )
 /** The style keys that hold a list of entries, which `states` carries beside the layers: a state's `when`, a container's `atWidth` and a block's `has`. */
 export const STYLE_LISTS = ['when', 'atWidth', 'has']
+/** The declarations of a `when` entry. */
+export const WHEN_PARTS = ['decl', 'hover', 'dark', 'darkHover'] as const
 /** The lists no operation can change on a block that is on the page, and what a write that would change one is told. */
 export const FIXED_LISTS = ['atWidth', 'has'] as const
 export const listSaid = (k: string) =>
@@ -556,27 +558,30 @@ function update(
   const oldWhen = (s.when as Obj[] | undefined) ?? []
   const newWhen = (w.layers.when as Obj[] | undefined) ?? []
   const same = (a: Obj, b: Obj) => a.state === b.state && a.is === b.is
-  for (const nw of newWhen) {
-    const decl = delta(
-      (oldWhen.find(x => same(x, nw))?.decl as Obj) ?? {},
-      (nw.decl as Obj) ?? {},
-    )
-    if (some(decl))
-      push({
-        op: 'setStyle',
-        layer: { when: { state: nw.state, is: nw.is } },
-        decl,
-      })
-  }
+  const whenAt = (x: Obj, part: string) => ({
+    when: {
+      state: x.state,
+      is: x.is,
+      ...(part !== 'decl' && { layer: part }),
+    },
+  })
+  for (const nw of newWhen)
+    for (const part of WHEN_PARTS) {
+      const decl = delta(
+        (oldWhen.find(x => same(x, nw))?.[part] as Obj) ?? {},
+        (nw[part] as Obj) ?? {},
+      )
+      if (some(decl)) push({ op: 'setStyle', layer: whenAt(nw, part), decl })
+    }
   for (const ow of oldWhen)
     if (!newWhen.some(x => same(x, ow)))
-      push({
-        op: 'setStyle',
-        layer: { when: { state: ow.state, is: ow.is } },
-        decl: Object.fromEntries(
-          Object.keys((ow.decl as Obj) ?? {}).map(k => [k, null]),
-        ),
-      })
+      for (const part of WHEN_PARTS) {
+        const decl = Object.fromEntries(
+          Object.keys((ow[part] as Obj) ?? {}).map(k => [k, null]),
+        )
+        if (part === 'decl' || some(decl))
+          push({ op: 'setStyle', layer: whenAt(ow, part), decl })
+      }
   const x = o as unknown as Obj
   const slot =
     canon(o.slot ?? {}) !== canon(w.extras.slot ?? {})

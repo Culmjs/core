@@ -44,7 +44,7 @@ import {
   checkStyle,
   declsOf,
 } from '../style/decl.ts'
-import { declPaths, WIDTH_LAYERS } from '../document/layers.ts'
+import { declPaths, whenDecls, WIDTH_LAYERS } from '../document/layers.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import {
@@ -1781,12 +1781,11 @@ function checkFieldDirection(
       'invalid',
       'dark',
     ].map(k => [`style.${k}`, style[k]] as [string, unknown]),
-    ...(Array.isArray(style.when) ? style.when : []).map(
-      (x, i) =>
-        [`style.when[${i}].decl`, isObj(x) ? x.decl : undefined] as [
-          string,
-          unknown,
-        ],
+    ...(Array.isArray(style.when) ? style.when : []).flatMap((x, i) =>
+      whenDecls(x).map(([k, d]): [string, unknown] => [
+        `style.when[${i}].${k}`,
+        d,
+      ]),
     ),
     ...(['atWidth', 'has'] as const).flatMap(k =>
       (Array.isArray(style[k]) ? (style[k] as unknown[]) : []).map(

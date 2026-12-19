@@ -1,3 +1,4 @@
+import { whenDecls } from '../document/layers.ts'
 import {
   emptySite,
   walk,
@@ -250,7 +251,10 @@ export function compileFrame(
     // not validated yet: a malformed style is left to `compilePage` below
     follows ||= [
       ...Object.values(layers),
-      ...[when, atWidth, has].flatMap(l =>
+      ...(Array.isArray(when) ? when : []).flatMap(w =>
+        whenDecls(w).map(([, d]) => d),
+      ),
+      ...[atWidth, has].flatMap(l =>
         (Array.isArray(l) ? l : []).map(w => w?.decl),
       ),
     ].some(d => d?.follow)

@@ -100,6 +100,8 @@ A block whose look lists an optional part (`optional`, put in or taken out by a 
 
 A select's `icon`, `appearance: "none"` and the `group` of its options are a site's: a surface refuses the select itself (`surface.control`), so it refuses them with it, and the text `describeSurface` writes does not teach them.
 
+A `when` entry takes `hover`, `dark` and `darkHover` beside its `decl` on a surface as on a site, and `setStyle` names one as `{ when: { state, is, layer } }`. `describeSurface` does not teach them.
+
 `queryWidth`, `atWidth` and `has` work on a surface as on a site, validated and drawn the same way, and no rule is added for a surface; a surface refuses what a site refuses, an `atWidth` with no block above it that sets `queryWidth` and a `queryWidth` on a row's child with no room, or with a `width` of `"fit"`, included. `has` is resolved when the surface is compiled (the entries that match are merged over the base layer), so it needs no browser feature. `atWidth` is written as an `@container` rule, which `forLayout` passes as it is (it answers only `@media` width queries). A decl that a surface refuses in a layer (a pinned block, a block that follows the pointer, a scroll-driven style) is refused in an entry too. The text `describeSurface` writes does not teach them.
 
 `scrollbar`, `scrollPadding`, `overscroll` and `edgeFade` work on a surface as on a site, validated and drawn the same way, and no rule is added for a surface. `edgeFade` follows the block's own scroll (`scroll(self inline)`), not the page's, so a surface may use it; its `@property` and keyframes rule is written once in the surface's CSS under `@supports (animation-timeline: scroll())`. The text `describeSurface` writes does not teach them.

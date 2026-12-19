@@ -1,5 +1,5 @@
 import type { Decl, Look, Node, Style } from '../document/index.ts'
-import { WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
+import { whenDecls, WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
 import { shownOn, wrapping, type LayoutFlag } from './placement.ts'
 
 export type Layer = 'base' | WidthLayer
@@ -155,6 +155,16 @@ export function stateDisplay(
 ): boolean | 'cut' | undefined {
   const whens = w.style?.when
   if (!whens?.length) return
+  // a hover, dark or darkHover of an entry may show it: how many schemes and pointers hide it again is not worked out
+  if (
+    whens.some(
+      x =>
+        values(x.state) !== 'cut' &&
+        values(x.state)?.includes(x.is) &&
+        whenDecls(x).some(([k, d]) => k !== 'decl' && d.hidden === false),
+    )
+  )
+    return true
   const later = new Map<string, Set<string>>()
   for (let i = whens.length - 1; i >= 0; i--) {
     const { state, is, decl } = whens[i]
