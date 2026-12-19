@@ -2301,6 +2301,13 @@ function checkFollowStyle(
   if (scaled && beats(st as Style)) say(BEAT_FOLLOW, `${scaled[0]}.follow`)
 }
 
+const SUBMIT_ONLY =
+  'Only a button in a form takes type "submit": one with no link, tab or click action, and no command but close. Remove type, or put the button in a form.'
+const inForm = (e: Entry) => {
+  for (let a = e.parent; a; a = a.parent) if (a.w.kind === 'form') return true
+  return false
+}
+
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
 const beats = (st: Style) => declsOf(st).some(d => d?.pulse?.kind === 'beat')
@@ -2365,6 +2372,18 @@ export function checkSettings(
     if (typeof pr.icon !== 'string')
       for (const [at, d] of declPaths(w.style))
         if (d.iconSize !== undefined) say(BUTTON_ICON_SIZE, `${at}.iconSize`)
+    // a submit button is written only for a button in a form with no link, tab or click action, and no command but close; any other would be dropped
+    // shortcut: a component's tree cannot see the form its instance sits in, so only a page, header or footer is held to the form
+    if (
+      pr.type === 'submit' &&
+      (pr.link !== undefined ||
+        pr.tabs === 'tab' ||
+        (pr.command !== undefined && pr.command !== 'close') ||
+        (Array.isArray(w.on) &&
+          w.on.some(x => isObj(x) && x.on === 'click' && isObj(x.do))) ||
+        (t.which !== 'component' && !inForm(e)))
+    )
+      say(SUBMIT_ONLY, 'props.type')
     if ((pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {

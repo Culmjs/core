@@ -111,32 +111,86 @@ test('a close button inside a form with type submit submits it and closes the di
     /<button class="c2" commandfor="w-dlg" command="close" type="button">cancel<\/button>/,
   )
   assert.match(html, /<button class="c2" type="submit">plain<\/button>/)
-  // type submit changes nothing outside a form, or on a command that is not close
-  assert.equal(
-    compiled([button('b', { ...CLOSE, type: 'submit' })]),
-    compiled([button('b', CLOSE)]),
-  )
-  assert.equal(
-    compiled([
-      form(
-        button('b', { command: 'show-modal', opens: 'dlg', type: 'submit' }),
-      ),
-    ]),
-    compiled([form(button('b', { command: 'show-modal', opens: 'dlg' }))]),
-  )
-  // a close button with a link inside a form follows the link: an a submits nothing
-  assert.match(
-    compiled([form(button('b', { ...CLOSE, ...LINK, type: 'submit' }))]),
-    /<a class="c2" data-s-on="click:close:w-dlg" href="https:\/\/example\.com\/next">b<\/a>/,
-  )
 })
 
+const SUBMIT_ONLY =
+  'Only a button in a form takes type "submit": one with no link, tab or click action, and no command but close. Remove type, or put the button in a form.'
+const refused = (nodes: Node[]) =>
+  said(nodes).filter(x => x[1] === 'props.type')
+
 test('type takes button and submit, and no other word', () => {
-  assert.deepEqual(said([button('b', { ...CLOSE, type: 'submit' })]), [])
+  assert.deepEqual(said([form(button('b', { ...CLOSE, type: 'submit' }))]), [])
   assert.deepEqual(said([button('b', { ...CLOSE, type: 'button' })]), [])
   assert.deepEqual(
     said([button('b', { ...CLOSE, type: 'reset' })]).map(x => [x[1], x[2]]),
     [['props.type', 'Its type is not one of the choices.']],
+  )
+})
+
+test('type submit is refused on a button outside a form, with a link, a tab or a click action, or with a command other than close', () => {
+  const expect = [['b', 'props.type', SUBMIT_ONLY]]
+  // outside any form (a close button too: the compiler writes it as a native command, which presses nothing)
+  assert.deepEqual(refused([button('b', { ...CLOSE, type: 'submit' })]), expect)
+  assert.deepEqual(refused([button('b', { type: 'submit' })]), expect)
+  // inside a form, a link, another command, a tab and a click action each keep it from submitting
+  assert.deepEqual(
+    refused([form(button('b', { ...LINK, type: 'submit' }))]),
+    expect,
+  )
+  assert.deepEqual(
+    refused([form(button('b', { ...CLOSE, ...LINK, type: 'submit' }))]),
+    expect,
+  )
+  assert.deepEqual(
+    refused([
+      form(
+        button('b', { command: 'show-modal', opens: 'dlg', type: 'submit' }),
+      ),
+    ]),
+    expect,
+  )
+  assert.deepEqual(
+    refused([form(button('b', { tabs: 'tab', type: 'submit' }))]),
+    expect,
+  )
+  assert.deepEqual(
+    refused([
+      form(
+        button(
+          'b',
+          { type: 'submit' },
+          { on: [{ on: 'click', do: { close: 'dlg' } }] },
+        ),
+      ),
+    ]),
+    expect,
+  )
+  // accepted: a button in a form (at any depth) with no link, tab or click action, with no command or with close
+  const deep = {
+    id: 'bx',
+    kind: 'box',
+    name: 'Bx',
+    slot: {},
+    children: [button('b', { type: 'submit' })],
+  } as Node
+  for (const kid of [
+    button('b', { type: 'submit' }),
+    button('b', { ...CLOSE, type: 'submit' }),
+    deep,
+  ])
+    assert.deepEqual(refused([form(kid)]), [])
+  // a button of a component may sit in a form of the page that uses it, which its own tree cannot see
+  assert.deepEqual(
+    validateSite(
+      withComps(
+        [using()],
+        comp('card', master([button('go', { type: 'submit' })]), {
+          props: [],
+        }),
+      ),
+      reg,
+    ).filter(p => p.path === 'props.type'),
+    [],
   )
 })
 
@@ -206,13 +260,20 @@ test('closedby none counts a plain close button as a way out, and not one that a
   assert.deepEqual(trap([button('b', { ...CLOSE, link: { url: '#dlg' } })]), [
     ['dlg', 'props.closedby'],
   ])
-  assert.deepEqual(trap([button('b', { ...CLOSE, type: 'submit' })]), [
+  assert.deepEqual(trap([form(button('b', { ...CLOSE, type: 'submit' }))]), [
     ['dlg', 'props.closedby'],
   ])
+  // outside a form the button is refused at its own type, and is told so
+  assert.deepEqual(
+    trap([button('b', { ...CLOSE, type: 'submit' })]).filter(
+      x => x[1] === 'props.type',
+    ),
+    [['b', 'props.type']],
+  )
   // a plain one beside them is the way out
   assert.deepEqual(
     trap([
-      button('b', { ...CLOSE, type: 'submit' }),
+      form(button('b', { ...CLOSE, type: 'submit' })),
       button('c', { ...CLOSE, link: { url: '#dlg' } }),
       button('d', CLOSE),
     ]),

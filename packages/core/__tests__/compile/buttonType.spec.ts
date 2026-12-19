@@ -49,7 +49,7 @@ test('type is a select prop of a button with the options button and submit, and 
 
 test('a button takes type: "button" or "submit", and any other value is refused at props.type', () => {
   assert.deepEqual(said(button('b', { type: 'button' })), [])
-  assert.deepEqual(said(button('b', { type: 'submit' })), [])
+  assert.deepEqual(said(form(button('b', { type: 'submit' }))), [])
   for (const type of ['reset', 'Button', true, 1, null, {}])
     assert.deepEqual(
       said(button('b', { type })),
