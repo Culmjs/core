@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; both when the instructions said where `md` and `sm` go): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '57da04d6297560efc8ccc42de06826447a0f697ca65695f7eae8cd728af0e1d7',
-  sections: '241bc7cda199a0d897e32bb94815a9a4ce70326bb809f318cd147a87f5d6c11f',
+  full: 'ecf998d184e56b38b679ecad14467bf3d2c8a9db31f3d1aac6e05cbcb1a4f7de',
+  sections: '6b980c69df9650705bd44fd8d1803009adc743216ad1743366a7409f9a4bb240',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -410,7 +410,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe reply': [3531, 3191, 2927, 3509],
   },
   full: {
-    instructions: [7712, 7631, 7712, 7712],
+    instructions: [7842, 7761, 7842, 7842],
     'describe.description': [133, 133, 133, 133],
     'describe.schema': [181, 181, 172, 181],
     'read.description': [336, 336, 336, 336],
@@ -441,7 +441,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'guide reply': [4708, 4708, 4708, 4708],
   },
   sections: {
-    instructions: [6641, 6641, 6641, 6641],
+    instructions: [6771, 6771, 6771, 6771],
     'describe.description': [133, 133, 133, 133],
     'describe.schema': [181, 181, 172, 181],
     'write.description': [655, 655, 655, 655],

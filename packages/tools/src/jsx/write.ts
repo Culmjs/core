@@ -950,8 +950,10 @@ export function buildWrite(
   }
   // the ids already taken in the id space of header, footer and pages
   const used = new Set<string>()
+  const nodes = new Map<string, Node>()
   const collect = (n: Node) => {
     used.add(n.id)
+    nodes.set(n.id, n)
     n.children?.forEach(collect)
   }
   for (const r of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
@@ -969,6 +971,22 @@ export function buildWrite(
       sp.raw.wants,
       used,
       errs,
+      // an optional part of a block's look: it comes back through the block's setting, never under a new id
+      id => {
+        const block = nodes.get(id.slice(0, id.indexOf('.')))
+        const b = block?.origin && registry.block(block.origin.block)
+        const part = id.slice(id.indexOf('.') + 1)
+        const look = b?.looks.find(l => l.id === block!.origin!.look)
+        if (!look?.optional?.includes(part)) return undefined
+        const s = b!.settings.find(s =>
+          s.actions?.some(
+            x =>
+              x.do === 'choose' &&
+              Object.values(x.options).some(o => o.parts?.includes(part)),
+          ),
+        )
+        return `"${id}" is an optional part of the block ${block!.id} and a write cannot put it back: ${s ? `turn it on with the block's setting "${s.key}" (update ${block!.id} with set)` : "it comes back only through the block's setting"}.`
+      },
     )
     const shift = a.append ? (sp.root.children?.length ?? 0) : sp.raw.tgt?.shift
     if (shift)

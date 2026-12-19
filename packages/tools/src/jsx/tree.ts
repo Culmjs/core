@@ -655,6 +655,8 @@ export function reconcile(
   wants: Want[],
   used: Set<string>,
   errs: JsxError[] = [],
+  /** The refusal for a given dotted id that would be stored under a new id, or undefined when it may be. */
+  partSaid?: (id: string) => string | undefined,
 ): Plan {
   const old = new Map<string, Node>()
   const oldParent = new Map<string, string>()
@@ -739,8 +741,12 @@ export function reconcile(
         !ID_RE.test(w.id) ||
         old.has(w.id) ||
         seen.has(w.id)
-      )
+      ) {
+        // a block's part is known to its setting by its dotted id only: a copy under a new id would be a stranger to it
+        const said = w.id?.includes('.') ? partSaid?.(w.id) : undefined
+        if (said) errs.push(new JsxError(said, w.at, w.path))
         w.id = readable(w)
+      }
       seen.add(w.id!)
       used.add(w.id!)
       byId.set(w.id!, w)

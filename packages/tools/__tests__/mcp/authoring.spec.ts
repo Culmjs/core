@@ -1227,7 +1227,8 @@ test('a compact update that sets atWidth or has on a block is refused with what 
     }
 })
 
-test('a setting that puts in or takes out an optional part with atWidth and has is answered ok, and a rewrite of the page after it is not refused as a changed list', async () => {
+/** A plug-in block `badge` whose optional text part `note` (with atWidth and has) is put in by its select setting `note`, and two MCP servers on one store: compact ops and JSX. */
+async function badgeServers() {
   const { API_VERSION } = await import('@culmjs/core')
   const reg = createRegistry()
   const text = (id: string, word: string, style?: object) => ({
@@ -1323,6 +1324,11 @@ test('a setting that puts in or takes out an optional part with atWidth and has 
     const head = (await store.head('s')) as unknown as { doc: SiteDocument }
     return head.doc.pages[0]!.root.children![0]!
   }
+  return { ops, jsx, rev, block }
+}
+
+test('a setting that puts in or takes out an optional part with atWidth and has is answered ok, and a rewrite of the page after it is not refused as a changed list', async () => {
+  const { ops, jsx, rev, block } = await badgeServers()
   const put = await ops('write', {
     baseRevision: 0,
     ops: [{ op: 'insert', use: 'badge', id: 'b1' }],
@@ -1381,6 +1387,69 @@ test('a setting that puts in or takes out an optional part with atWidth and has 
   assert.equal(twice.error, false, JSON.stringify(twice.json))
   assert.deepEqual((await block()).children![1], note)
   // and the setting takes the part out again
+  const off = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: '' } }],
+  })
+  assert.equal(off.error, false, JSON.stringify(off.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+})
+
+test('an optional part written back by hand in JSX after a rewrite took it out is refused at its element, naming the setting, and the setting still puts it in and takes it out once', async () => {
+  const { ops, jsx, rev, block } = await badgeServers()
+  await ops('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'badge', id: 'b1' }],
+  })
+  await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  const page = String(
+    (await jsx('read', { what: 'page', page: 'home', format: 'jsx' })).json.jsx,
+  )
+  const [head, rest] = page.split(/(?=<Text\s+id="b1\.note")/)
+  assert.ok(rest, page)
+  const without =
+    head + rest!.slice(rest!.indexOf('</Text>') + '</Text>'.length)
+  const gone = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${without}</Page>`,
+  })
+  assert.equal(gone.error, false, JSON.stringify(gone.json))
+  const before = await rev()
+  // the part comes back only through its setting: a hand-written copy would get a new id the setting no longer knows
+  const byHand = await jsx('write', {
+    baseRevision: before,
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(byHand.error, true, JSON.stringify(byHand.json))
+  const [p] = byHand.json.problems
+  assert.equal(
+    p.message,
+    '"b1.note" is an optional part of the block b1 and a write cannot put it back: turn it on with the block\'s setting "note" (update b1 with set).',
+  )
+  const line = `<Page path="/">${page}`
+    .slice(0, `<Page path="/">${page}`.search(/<Text\s+id="b1\.note"/))
+    .split('\n').length
+  assert.equal(p.jsx.line, line, JSON.stringify(p))
+  assert.equal(await rev(), before)
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+  const on = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  assert.equal(on.error, false, JSON.stringify(on.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label', 'b1.note'],
+  )
   const off = await ops('write', {
     baseRevision: await rev(),
     ops: [{ op: 'update', id: 'b1', set: { note: '' } }],
