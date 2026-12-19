@@ -77,6 +77,7 @@ import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import {
   checkCurrentButton,
+  currentProblem,
   checkStates,
   checkTabs,
   stateIn,
@@ -474,6 +475,11 @@ function checkComposedTrees(
   components: Component[],
 ) {
   const badVariantTags = new Set<string>()
+  // a part whose own master or a variant patch is already refused for current, so its use is not told again
+  const badCurrent = new Set<string>()
+  for (const comp of components)
+    for (const { w } of c.compTrees.get(comp.id)?.entries ?? [])
+      if (currentProblem(w)) badCurrent.add(`${comp.id}|${w.id}`)
   for (const comp of components) {
     const ct = c.compTrees.get(comp.id)
     if (!ct || !comp.variants.length) continue
@@ -482,24 +488,31 @@ function checkComposedTrees(
     comp.variants.forEach((v, vi) => {
       if (!isObj(v) || !isObj(v.patch)) return
       for (const [partId, o] of Object.entries(v.patch)) {
-        if (!isObj(o) || !isObj(o.props) || o.props.tag === undefined) continue
+        if (
+          !isObj(o) ||
+          !isObj(o.props) ||
+          (o.props.tag === undefined && o.props.current === undefined)
+        )
+          continue
         const part = (parts ??= partsOf(c, comp)).get(partId)
         if (!part) continue
-        tagProblems(
-          {
-            ...part,
-            props: { ...(isObj(part.props) ? part.props : {}), ...o.props },
-          },
-          (msg, path) => {
+        const patched = {
+          ...part,
+          props: { ...(isObj(part.props) ? part.props : {}), ...o.props },
+        }
+        const where = (path: string) =>
+          `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`
+        if (o.props.tag !== undefined)
+          tagProblems(patched, (msg, path) => {
             badVariantTags.add(`${comp.id}|${partId}`)
-            add(
-              c,
-              ct.root,
-              msg,
-              `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
-            )
-          },
-        )
+            add(c, ct.root, msg, where(path))
+          })
+        const m =
+          o.props.current === undefined ? undefined : currentProblem(patched)
+        if (m && !currentProblem(part)) {
+          badCurrent.add(`${comp.id}|${partId}`)
+          add(c, ct.root, m, where('props.current'))
+        }
       }
     })
     c.site?.own?.(c.out, before, ct.origRoot ?? ct.root)
@@ -689,6 +702,8 @@ function checkComposedTrees(
         checkAfterEffects(w, say)
         const vk = variantKey(w)
         if (!(vk && badVariantTags.has(vk))) tagProblems(w, say)
+        const cur = currentProblem(w)
+        if (cur && !(vk && badCurrent.has(vk))) say(cur, 'props.current')
       }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other

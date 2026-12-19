@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { validateSite } from '../../src/index.ts'
-import type { Node } from '../../src/index.ts'
+import type { Node, SiteDocument } from '../../src/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import {
   found,
@@ -172,16 +172,153 @@ test('a tab, a filter button and a scheme button refuse current: true at props.c
   assert.ok(!said(off).includes('props.current'))
 })
 
-test('a surface refuses current on a scheme button as a site does', () => {
-  const doc = surfaceDoc(
-    n('b', 'button', {
-      props: { label: 'Go', current: true },
-      on: [{ on: 'click', do: { scheme: 'dark' } }],
-    }),
+test('a surface refuses current on a scheme button, a filter button and a tab as a site does', () => {
+  const on = (action: object) => [{ on: 'click', do: action }]
+  const cases = [
+    [{}, on({ scheme: 'dark' })],
+    [{}, on({ filter: 'x' })],
+    [{ tabs: 'tab' }, on({ set: 'tab', to: 'a' })],
+  ] as const
+  for (const [extra, trig] of cases) {
+    const doc = surfaceDoc(
+      n('b', 'button', {
+        props: { label: 'Go', current: true, ...extra },
+        on: trig,
+      }),
+    )
+    assert.ok(
+      validateSite(doc, surfaceRegistry(), PROFILE).some(
+        p => p.nodeId === 'b' && p.path === 'props.current',
+      ),
+      JSON.stringify(trig),
+    )
+  }
+})
+
+const SCHEME_SAY =
+  'A filter or scheme button is marked while it is pressed, not as the current page: remove current.'
+const TAB_SAY =
+  'A tab is marked by its panel being open, not as the current page: remove current.'
+const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }
+const compOf = (part: Node, variants: object[] = [], more: Node[] = []) =>
+  ({
+    id: 'c1',
+    name: 'C1',
+    props: variants.length ? [look] : [],
+    variants,
+    root: {
+      id: 'croot',
+      kind: 'column',
+      name: 'croot',
+      slot: {},
+      state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+      children: [part, ...more],
+    },
+  }) as unknown as SiteDocument['components'][number]
+const use = (more: object = {}): Node =>
+  ({
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'c1',
+    ...more,
+  }) as unknown as Node
+const schemePart = () =>
+  button({}, { on: [{ on: 'click', do: { scheme: 'dark' } }] })
+const panel = (id: string, v: string) =>
+  ({
+    id,
+    kind: 'box',
+    name: id,
+    slot: {},
+    props: { tabs: 'panel' },
+    style: {
+      base: { hidden: true },
+      when: [{ state: 'tab', is: v, decl: { hidden: false } }],
+    },
+  }) as unknown as Node
+const tabOf = (id: string, v: string) =>
+  button(
+    { tabs: 'tab' },
+    { id, on: [{ on: 'click', do: { set: 'tab', to: v } }] },
   )
-  assert.ok(
-    validateSite(doc, surfaceRegistry(), PROFILE).some(
-      p => p.path === 'props.current',
-    ),
+/** A valid tab list: two tabs, `b` and `b2`, and their panels. */
+const tabPart = () =>
+  ({
+    id: 'tl',
+    kind: 'row',
+    name: 'tl',
+    slot: {},
+    props: { tabs: 'list' },
+    children: [tabOf('b', 'a'), tabOf('b2', 'b')],
+  }) as unknown as Node
+const tabPanels = () => [panel('p1', 'a'), panel('p2', 'b')]
+const currents = (doc: SiteDocument) =>
+  validateSite(doc, reg)
+    .filter(p => p.path?.endsWith('props.current'))
+    .map(p => [p.nodeId, p.path, p.message])
+
+const kinds = (): [Node, string, Node[]][] => [
+  [schemePart(), SCHEME_SAY, []],
+  [tabPart(), TAB_SAY, tabPanels()],
+]
+
+test('a use or a variant cannot make a component part a current tab or pressed button', () => {
+  // an override
+  for (const [part, say, more] of kinds())
+    assert.deepEqual(
+      currents(
+        siteWith([use({ overrides: { b: { props: { current: true } } } })], {
+          components: [compOf(part, [], more)],
+        }),
+      ),
+      [['u', 'parts.b.props.current', say]],
+    )
+  // a variant patch, checked once over its part
+  for (const [part, say, more] of kinds())
+    assert.deepEqual(
+      currents(
+        siteWith([use()], {
+          components: [
+            compOf(
+              part,
+              [
+                {
+                  when: { look: 'b' },
+                  patch: { b: { props: { current: true } } },
+                },
+              ],
+              more,
+            ),
+          ],
+        }),
+      ),
+      [['croot', 'variants.0.patch.b.props.current', say]],
+    )
+  // a master written with current is said once, not again at the use
+  assert.equal(
+    currents(
+      siteWith([use()], {
+        components: [
+          compOf(
+            button(
+              { current: true },
+              { on: [{ on: 'click', do: { scheme: 'dark' } }] },
+            ),
+          ),
+        ],
+      }),
+    ).length,
+    1,
   )
+  // not refused: current: false, a plain button, a variant that sets current: false
+  const okDoc = (o: object, part = schemePart()) =>
+    currents(
+      siteWith([use({ overrides: { b: { props: o } } })], {
+        components: [compOf(part)],
+      }),
+    )
+  assert.deepEqual(okDoc({ current: false }), [])
+  assert.deepEqual(okDoc({ current: true }, button({})), [])
 })
