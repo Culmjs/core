@@ -10,14 +10,7 @@ import { judge } from './opening.ts'
 const sets = (o: unknown) =>
   isObj(o) && isObj(o.props) && o.props.disabled !== undefined
 
-/** A text run whose address a live row fills is drawn as a link too. */
-const rowLink = (w: Node) =>
-  w.kind === 'text' &&
-  Array.isArray(w.props?.runs) &&
-  w.props.runs.some(r => isObj(r) && 'bindHref' in r)
-
 const isLink = (w: Node) =>
-  rowLink(w) ||
   w.props?.link !== undefined ||
   w.bind?.link !== undefined ||
   control({ ...w, motion: undefined }) === 'a link'
@@ -27,8 +20,7 @@ function working(w: Node): [Node, string] | undefined {
   for (const k of w.children ?? []) {
     if (isOff(k) || (k.kind === 'field' && k.props?.disabled === true)) continue
     // a form is operated through its fields and buttons
-    const what =
-      k.kind === 'form' ? undefined : rowLink(k) ? 'a link' : control(k)
+    const what = k.kind === 'form' ? undefined : control(k)
     if (what) return [k, what]
     const deeper = working(k)
     if (deeper) return deeper

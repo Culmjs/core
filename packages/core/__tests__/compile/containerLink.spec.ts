@@ -342,6 +342,35 @@ test('a linked block holds no control or link of its own: each is refused at pro
   )
 })
 
+test('a linked block refuses a text whose address a live row fills, which is drawn as a link too, and takes one whose words alone it fills', () => {
+  const row = (run: object) =>
+    validateSite(
+      siteWith(
+        [
+          {
+            ...block('l', 'list', {}, [
+              block('it', 'box', {}, [
+                linked('row', {}, {}, [el('t', 'text', { runs: [run] })]),
+              ]),
+            ]),
+            live: { source: 'items', load: 'view', rows: 'rows' },
+            repeat: { source: 'projects' },
+          } as Node,
+        ],
+        {
+          backends: [{ name: 'api', url: 'https://api.example.com' }],
+          liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+        },
+      ),
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message])
+  const field = { from: 'item', field: 'title' }
+  assert.deepEqual(row({ text: '', bind: field }), [])
+  assert.deepEqual(row({ text: 'a', bindHref: field }), [
+    ['lk', 'props.link', NEST('a link', 't')],
+  ])
+})
+
 test('a linked block may hold text, a plain icon, a plain image, a divider, a shape and other plain blocks', () => {
   const kids: Node[] = [
     txt('a'),

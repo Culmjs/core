@@ -1,4 +1,4 @@
-import type { Component, Node } from '../document/index.ts'
+import type { Component, Node, Run } from '../document/index.ts'
 import { LINKABLE } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { type Ctx, type Tree } from './common.ts'
@@ -40,8 +40,11 @@ export function control(w: Node): string | undefined {
     case 'text':
       return hasLink(w) ||
         (Array.isArray(p.runs) &&
+          // an address a live row fills (`bindHref`) is drawn as a link too
           p.runs.some(
-            r => (r as { link?: unknown } | null)?.link !== undefined,
+            r =>
+              (r as Run | null)?.link !== undefined ||
+              (r as Run | null)?.bindHref !== undefined,
           ))
         ? 'a link'
         : undefined
