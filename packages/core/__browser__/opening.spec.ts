@@ -600,6 +600,63 @@ test('the grid-row slide stays out of a browser with interpolate-size; without i
   assert.deepEqual(rest[0], rest[1])
 })
 
+test('a details a state hides fades out where the slide is a grid row, open or closed, and still slides while it is shown', async () => {
+  const shown: Node[] = [
+    {
+      ...node('wrapx', 'column', [
+        {
+          ...node('flip', 'button'),
+          props: { label: 'Flip' },
+          on: [{ on: 'click', do: { toggle: 'x' } }],
+        },
+        {
+          ...node('accx', 'details', [text('x1', 'The answer')]),
+          props: { summary: 'Shown' },
+          style: {
+            base: { hidden: true, opacity: 0, transition: transition(true) },
+            when: [
+              { state: 'x', is: 'on', decl: { hidden: false, opacity: 1 } },
+            ],
+          },
+        },
+      ]),
+      state: [{ name: 'x', values: 'on-off', initial: 'on' }],
+    } as Node,
+  ]
+  for (const html of [undefined, noInterpolate])
+    await open(
+      async p => {
+        const acc = `document.querySelector('details')`
+        const look = `() => { const c = getComputedStyle(${acc}); return { on: c.display !== 'none', o: +c.opacity, h: ${acc}.getBoundingClientRect().height } }`
+        for (const isOpen of [false, true]) {
+          await p.evaluate(`${acc}.open = ${isOpen}`)
+          await idle(p, acc, MS + 300)
+          await p.evaluate(`window.__stop = (${REC})(${look})`)
+          await press(p, `document.querySelector('button')`)
+          await idle(p, acc, MS + 300)
+          const run = await stopped<{ on: boolean; o: number }>(p)
+          assert.ok(
+            run.some(x => x.on && between(x.o, 0.05, 0.95)),
+            `${!!html} ${isOpen} ${JSON.stringify(run)}`,
+          )
+          assert.equal(run.at(-1)!.on, false)
+          await press(p, `document.querySelector('button')`)
+          await idle(p, acc, MS + 300)
+        }
+        const full = await p.evaluate<number>(`(${look})().h`)
+        await p.evaluate(`window.__stop = (${REC})(${look})`)
+        await p.evaluate(`${acc}.open = false`)
+        await idle(p, acc, MS + 300)
+        const run = await stopped<{ h: number }>(p)
+        assert.ok(
+          run.some(x => between(x.h, run.at(-1)!.h + 1, full - 1)),
+          JSON.stringify(run),
+        )
+      },
+      { nodes: shown, ...(html && { html }) },
+    )
+})
+
 test('with a delay a closing details keeps its content drawn until its height has reached 0', async () => {
   const delayed: Node[] = [
     {

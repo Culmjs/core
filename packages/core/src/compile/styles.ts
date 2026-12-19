@@ -1347,7 +1347,8 @@ export function prepareStyles(
           : undefined
       const slide = opening
       // a fold is written after the slide and wins over it, so a details with one keeps its slide beside it
-      if (slide && !fold) late = classes => slideRules(classes, slide)
+      if (slide && !fold)
+        late = classes => slideRules(classes, slide, undefined, plays)
       // a `markerColor` in any layer, and an icon after the summary's words
       const mc = declsOf(st).some(d => d.markerColor !== undefined)
       const si = props.summaryIcon

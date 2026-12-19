@@ -69,7 +69,7 @@ export type Late = (classes: string[]) => string
 
 /**
  * The late rules each class writes: classes whose late rules are the same but for the class write them once, at the last one's place.
- * Down, not up: a class's late rules must follow its own base rule, which sets a `transition` too. They pass only base rules of other classes, none of which writes a transition, a `::details-content` or a `::backdrop` for another details or dialog.
+ * Down, not up: a class's late rules must follow its own base rule, which sets a `transition` too, and they follow its own `hold` rule as well, so they name what it holds. They pass only base rules of other classes, none of which writes a transition, a `::details-content` or a `::backdrop` for another details or dialog.
  */
 export const lateRules = (
   all: readonly { cls: string; extra?: { late?: Late } }[],
@@ -98,11 +98,13 @@ export const slideRules = (
   classes: string[],
   t: Opening,
   fold?: 'phone' | 'never',
+  /** A state shows and hides the details, so its `display` moves too (`held`). */
+  shown = false,
 ) => {
   const s = each(classes)
   const delay = t.delay ?? 0
   const slide = `height ${t.ms}ms ${EASES[t.ease]} ${delay}ms,content-visibility ${t.ms}ms allow-discrete ${delay}ms`
-  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${s('')}{interpolate-size:allow-keywords}${s('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${s('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}}}${rowRules(s, t, fold)}`
+  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${s('')}{interpolate-size:allow-keywords}${s('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${s('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}}}${rowRules(s, t, fold, shown)}`
 }
 
 /**
@@ -113,15 +115,20 @@ export const slideRules = (
 const rowRules = (
   s: ReturnType<typeof each>,
   t: Opening,
-  fold?: 'phone' | 'never',
+  fold: 'phone' | 'never' | undefined,
+  shown: boolean,
 ) => {
   if (fold === 'never') return ''
   const delay = t.delay ?? 0
   const end = delay + t.ms
   const slide = `grid-template-rows ${t.ms}ms ${EASES[t.ease]} ${delay}ms`
-  const own = `--s-do:0;transition-property:${TRANSITIONS[t.what]},--s-do;transition-duration:${t.ms}ms,0s;transition-delay:${delay}ms,${end}ms;transition-behavior:normal,allow-discrete`
+  // these lists replace the class's own, so a `display` held there is named here too
+  const [prop, dur, wait, how] = shown
+    ? [',display', `,${t.ms}ms`, `,${delay}ms`, ',allow-discrete']
+    : ['', '', '', '']
+  const own = `--s-do:0;transition-property:${TRANSITIONS[t.what]},--s-do${prop};transition-duration:${t.ms}ms,0s${dur};transition-delay:${delay}ms,${end}ms${wait};transition-behavior:normal,allow-discrete${how}`
   // from the tablet width up a fold shows the content whatever is open
-  return `@media (prefers-reduced-motion:no-preference)${fold ? ' and (max-width:600px)' : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}}}`
+  return `@media (prefers-reduced-motion:no-preference)${fold ? ' and (max-width:600px)' : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}}}`
 }
 
 /**
