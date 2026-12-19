@@ -72,6 +72,8 @@ A `details` takes `props.summaryIcon`, `style.<layer>.summary` and `style.<layer
 
 A `button` takes `style.<layer>.iconSize` on a surface as on a site (px from 4 to 128; the icon is marked `s-bi` and sized by one rule), validated and drawn the same way. The text `describeSurface` writes does not teach it.
 
+A `button` takes `props.current` (a switch that writes `aria-current="page"` and lets the button's `current` layer dress it) on a surface as on a site, validated and written the same way; any other value is refused at `props.current`. The text `describeSurface` writes does not teach it.
+
 A `shape`'s `fill` and `stroke.color` take `"currentColor"` on a surface as on a site, validated and drawn the same way (`fill:currentColor`, one class with the surface's other styles). It is refused where a site refuses it: in a mark, a gradient, a chart series and a diagram node. The text `describeSurface` writes does not teach it.
 
 A style's `bgClip` (`"padding"`, written as `background-clip:padding-box`) is taken on a surface as on a site, in every layer that takes a fill, validated and written the same way, and refused where a site refuses it. The text `describeSurface` writes does not teach it.

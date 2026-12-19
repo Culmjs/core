@@ -349,8 +349,14 @@ function button(b: Build): HtmlNode {
     (svg || shapes.length > 0 || only || said)
       ? attrs['data-l-text']
       : undefined
-  const outerAttrs =
-    innerText !== undefined ? { ...attrs, 'data-l-text': undefined } : attrs
+  // `current` marks the button as the open page, so its `current` layer dresses it
+  const current = p.current === true ? 'page' : undefined
+  const outerAttrs = {
+    ...attrs,
+    ...(innerText !== undefined ? { 'data-l-text': undefined } : {}),
+    // the key is added only when set, so a link to the open page keeps its attribute order
+    ...(current ? { 'aria-current': current } : {}),
+  }
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
   const words: HtmlNode | string =
     only && svg
@@ -404,7 +410,7 @@ function button(b: Build): HtmlNode {
       ...mail.props,
       download: p.download ? '' : undefined,
       'aria-current':
-        here && to === ctx.links.page(here.slug) ? 'page' : undefined,
+        here && to === ctx.links.page(here.slug) ? 'page' : current,
     },
     mail.text !== undefined && mail.text !== name
       ? [
