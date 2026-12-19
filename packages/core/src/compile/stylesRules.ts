@@ -444,7 +444,9 @@ export const detailsRules =
       if (!marker) css += `${bare}${flex}`
       css += `.${cls}>summary>.s-si{flex:none${icon.color ? `;color:${colorCss(icon.color)}` : ''}${icon.turn && ms ? `;transition-property:transform;transition-duration:${ms}ms;transition-timing-function:${EASES.smooth}` : ''}}`
       // On the first line of a wrapped question: the icon's top is where a centred one would sit on one line. A browser with no `lh` keeps it centred.
-      css += `@supports (height:1lh){.${cls}>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - ${icon.size ?? '1em'}${icon.size ? 'px' : ''}) / 2))}}`
+      // a drawn marker beside the icon keeps the row centred
+      if (!marker)
+        css += `@supports (height:1lh){.${cls}>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - ${icon.size ?? '1em'}${icon.size ? 'px' : ''}) / 2))}}`
       if (icon.turn)
         css += `.${cls}[open]>summary>.s-si{transform:rotate(180deg)}`
     }

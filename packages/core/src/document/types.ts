@@ -314,7 +314,7 @@ export type Decl = Partial<{
       'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
     /** The room between the words and the marker or icon, as a container's `gap`; only where the summary is a row (an icon or a drawn marker). */
     gap?: Space
-    /** As a node's `transition`, without `opening`: the summary's colours, underline and ring fade (`what: "all"` for the ring and the underline). */
+    /** As a node's `transition`, without `opening`: the summary's colours and ring fade (`colour` or `all`; the other `what` values play nothing on a summary and are refused). An underline appears at once. */
     transition?: {
       what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
       ms: number

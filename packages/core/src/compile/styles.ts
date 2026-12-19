@@ -15,6 +15,7 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
+import { checkIconSize } from '../document/icons.ts'
 import { STYLE_GROUPS, isLinked, specFor } from '../document/kinds.ts'
 import { WIDTH_LAYERS } from '../document/layers.ts'
 import {
@@ -194,9 +195,6 @@ function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
     p.style?.base?.direction !== 'column'
   )
 }
-
-const checkIconSize = (v: unknown) =>
-  typeof v === 'number' && v >= 8 && v <= 64 ? v : undefined
 
 export function prepareStyles(
   t: Node,

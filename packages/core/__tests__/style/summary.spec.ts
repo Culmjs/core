@@ -567,7 +567,7 @@ test('a details with an opening, a summary icon that turns, a summary decl and a
     '.c1{padding:8px;--s-mc:var(--s-brand);transition-property:all;',
     '.c1>summary{padding:16px 0px}',
     '.c1>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid var(--s-mc,currentColor)',
-    '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1)}@supports (height:1lh){.c1>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - 16px) / 2))}}',
+    '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1)}',
     '.c1[open]>summary>.s-si{transform:rotate(180deg)}',
     '.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;',
     '.c1>summary:where(:hover){text-decoration:underline}',
@@ -1601,4 +1601,120 @@ test('a surface takes a summary gap and transition as a site does', () => {
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   assert.ok(r.css.includes('>summary{gap:16px;transition-property:all;'), r.css)
   assert.ok(r.css.includes(':where(.c2)>summary{gap:.5em}'), r.css)
+})
+
+// --- Task 1.39, fix round 1
+
+const WHAT_SAY = (path: string, what: string) =>
+  `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours or "all" for its colours and its ring.`
+
+test('a summary transition that changes nothing a summary has is refused at its what: transform, opacity and size; colour and all play', () => {
+  for (const what of ['colour', 'all'])
+    assert.deepEqual(
+      said(
+        inPage(
+          dt(
+            { hover: { summary: { transition: { ...TRANS, what } } } },
+            { marker: 'plus' },
+          ),
+        ),
+      ),
+      [],
+      what,
+    )
+  for (const what of ['transform', 'opacity', 'size'])
+    assert.deepEqual(
+      said(
+        inPage(
+          dt(
+            { phone: { summary: { transition: { ...TRANS, what } } } },
+            { marker: 'plus' },
+          ),
+        ),
+      ),
+      [
+        [
+          'd',
+          'style.phone.summary.transition.what',
+          WHAT_SAY('style.phone', what),
+        ],
+      ],
+      what,
+    )
+  // held at a use, in an override's style
+  const master = cardOf(undefined, { marker: 'plus' })
+  assert.deepEqual(
+    usedFull(
+      master,
+      over(undefined, {
+        base: { summary: { transition: { ...TRANS, what: 'opacity' } } },
+      }),
+    ),
+    [
+      [
+        'i1',
+        'parts.go.style.base.summary.transition.what',
+        WHAT_SAY('style.base', 'opacity'),
+      ],
+    ],
+  )
+  // the authoring schema lists the two that play
+  const t = (
+    DECL_SCHEMAS.summary as {
+      properties: Record<string, { properties: { what: { enum: string[] } } }>
+    }
+  ).properties.transition
+  assert.deepEqual(t.properties.what.enum, ['colour', 'all'])
+})
+
+test('a surface refuses a summary transition that plays nothing as a site does', () => {
+  const doc = surfaceDoc(
+    n('col', 'column', {
+      children: [
+        {
+          ...ACCORDION,
+          style: {
+            base: { summary: { transition: { ...TRANS, what: 'size' } } },
+          },
+        } as Node,
+      ],
+    }),
+  )
+  assert.deepEqual(
+    validateSite(doc, surfaceRegistry(), PROFILE).map(p => [p.nodeId, p.path]),
+    [['acc', 'style.base.summary.transition.what']],
+  )
+})
+
+test('a drawn marker beside an icon keeps both centred: the first-line offset is written for the icon alone', () => {
+  for (const marker of ['plus', 'chevron'])
+    assert.ok(
+      !rules(dt(undefined, { marker, summaryIcon: ICON })).includes('1lh'),
+      marker,
+    )
+  assert.ok(
+    rules(dt(undefined, { marker: 'none', summaryIcon: ICON })).includes('1lh'),
+  )
+})
+
+test('every layer a summary takes writes its gap and transition on the summary', () => {
+  const layer = { gap: 3, transition: TRANS }
+  const css = rules(
+    dt(
+      {
+        base: { summary: layer },
+        hover: { summary: layer },
+        focus: { summary: layer },
+        open: { summary: layer },
+        dark: { summary: layer },
+        tablet: { summary: layer },
+        phone: { summary: layer },
+        when: [{ state: 'x', is: 'y', decl: { summary: layer } }],
+      },
+      { marker: 'none', summaryIcon: ICON },
+    ),
+  )
+  const n3 = css.split('gap:3px;transition-property:all').length - 1
+  // base, hover, focus, open, dark (written twice: class and media), tablet, phone, when (two selectors)
+  assert.ok(n3 >= 8, `${n3} rules in ${css}`)
 })

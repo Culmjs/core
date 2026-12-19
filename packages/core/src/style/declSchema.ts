@@ -236,7 +236,8 @@ export const DECL_SCHEMAS = {
     gap: any(...space(0, 200)),
     transition: obj(
       {
-        what: oneOf(Object.keys(TRANSITIONS)),
+        // a summary has no transform, opacity or size to change
+        what: oneOf(['colour', 'all']),
         ms: num(0, 2000),
         ease: oneOf(Object.keys(EASES)),
         delay: num(0, 2000),

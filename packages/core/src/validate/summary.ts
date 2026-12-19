@@ -1,4 +1,4 @@
-import { ICONS } from '../document/icons.ts'
+import { checkIconSize, ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import type { Node } from '../document/index.ts'
@@ -47,8 +47,7 @@ export function iconProblem(
     return { kind: 'shape' }
   if (typeof v.name !== 'string') return { kind: 'shape' }
   if (
-    (v.size !== undefined &&
-      !(typeof v.size === 'number' && v.size >= 8 && v.size <= 64)) ||
+    (v.size !== undefined && checkIconSize(v.size) === undefined) ||
     (v.turn !== undefined && v.turn !== true)
   )
     return { kind: 'shape' }
@@ -133,6 +132,15 @@ export function summaryProblems(w: Node): Problem[] {
     for (const [path, d] of declPaths(w.style))
       if (isObj(d.summary) && d.summary.gap !== undefined)
         out.push({ message: NO_ROW(path), path: `${path}.summary.gap` })
+  // a summary has no transform, opacity or size key, so those transitions would play nothing
+  for (const [path, d] of declPaths(w.style)) {
+    const what = isObj(d.summary) ? d.summary.transition?.what : undefined
+    if (what !== undefined && what !== 'colour' && what !== 'all')
+      out.push({
+        message: `Its ${path}.summary.transition.what "${what}" plays nothing: a summary has no transform, opacity or size to change. Use "colour" for its colours or "all" for its colours and its ring.`,
+        path: `${path}.summary.transition.what`,
+      })
+  }
   const st: Record<string, unknown> = isObj(w.style) ? w.style : {}
   const sum = (layer: unknown): Record<string, unknown> =>
     isObj(layer) && isObj(layer.summary) ? layer.summary : {}

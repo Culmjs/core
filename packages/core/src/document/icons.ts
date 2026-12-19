@@ -188,3 +188,7 @@ export const ICONS = {
 } satisfies Record<string, string>
 
 export type IconName = keyof typeof ICONS
+
+/** A `summaryIcon` size: a number from 8 to 64, else undefined. */
+export const checkIconSize = (v: unknown) =>
+  typeof v === 'number' && v >= 8 && v <= 64 ? v : undefined
