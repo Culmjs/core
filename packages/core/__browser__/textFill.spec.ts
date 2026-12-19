@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
+import { KERNED_WORDS, KERN_FONT } from './kernFont.ts'
 import { node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -25,6 +26,8 @@ type Opts = {
   forced?: boolean
   scheme?: 'light' | 'dark'
   width?: number
+  /** The rule that Firefox takes: its exception is made to hold here. */
+  firefox?: boolean
   site?: Partial<SiteDocument>
 }
 
@@ -36,16 +39,23 @@ async function open<T>(
   const r = compilePage(siteWith(nodes, o.site), 'home', {
     registry: sampleRegistry(),
     mode: 'live',
+    links: { page: s => s, file: () => '/pic.png' },
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const html = o.firefox
+    ? r.html.replaceAll('(-moz-appearance:none)', '(color:red)')
+    : r.html
+  assert.equal(html !== r.html, o.firefox === true)
   const p = await browser.newPage()
   try {
     await p.answer(async u =>
       u === url
-        ? { type: 'text/html', body: r.html }
-        : u === url + 'favicon.ico'
-          ? { type: 'image/x-icon', body: '' }
-          : undefined,
+        ? { type: 'text/html', body: html }
+        : u === url + 'pic.png'
+          ? { type: 'image/png', body: PICTURE }
+          : u === url + 'favicon.ico'
+            ? { type: 'image/x-icon', body: '' }
+            : undefined,
     )
     await p.setViewport(o.width ?? 700, 500)
     await p.setScheme(o.scheme ?? 'light')
@@ -59,6 +69,11 @@ async function open<T>(
   }
 }
 
+/** Yellow, one pixel. */
+const PICTURE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4/58BAAT/Af9dfQKHAAAAAElFTkSuQmCC',
+  'base64',
+)
 type Rgb = [number, number, number]
 const near = (a: Rgb, b: Rgb, by = 12) =>
   a.every((v, i) => Math.abs(v - b[i]!) <= by)
@@ -205,6 +220,105 @@ test('a block with a textFill keeps its fill: a colour, a gradient, a tint and a
       },
       { ...o, site },
     )
+})
+
+test('a picture behind the letters fills the box, and ends inside the border beside bgClip', async () => {
+  for (const clip of [false, true])
+    await open(
+      [
+        {
+          ...node('w', 'box', [
+            button({
+              base: {
+                ...SIZE,
+                textFill: RED_BLUE,
+                bgImage: 'pic',
+                border: { width: 10, color: '#00000000' },
+                ...(clip && { bgClip: 'padding' }),
+              },
+            }),
+          ]),
+          style: { base: { bg: '#00ff00' } },
+        } as Node,
+      ],
+      async p => {
+        const s = await shot(p)
+        assert.ok(near(s.at(14, 14), YELLOW), `${s.at(14, 14)}`)
+        assert.ok(near(s.at(3, 20), clip ? [0, 255, 0] : YELLOW), `${clip}`)
+        assert.ok(redInk(s) > 100, `${redInk(s)}`)
+      },
+    )
+})
+
+test('where the letters of a filled block are plain, as in Firefox, they take the first colour of the gradient that the layer draws, and an authored colour wins', async () => {
+  const WHITE: Rgb = [255, 255, 255]
+  const RED: Rgb = [255, 0, 0]
+  const GREEN: Rgb = [0, 128, 0]
+  const pale = { from: '#ffffff', to: '#c7d2fe', angle: 90 }
+  const red = { from: '#ff0000', to: '#0000ff', angle: 90 }
+  const base = { ...SIZE, textFill: pale, bg: '#111827' }
+  const cases: [string, object, Rgb, Opts?, boolean?][] = [
+    ['base', { base }, WHITE],
+    [
+      'a see-through start',
+      { base: { ...base, textFill: { ...pale, fromAlpha: 0 } } },
+      WHITE,
+    ],
+    ['ink', { base: { ...base, bg: 'ink' } }, WHITE],
+    ['an authored colour', { base: { ...base, color: '#008000' } }, GREEN],
+    [
+      'an authored colour under a gradient of another layer',
+      { base: { ...base, color: '#008000' }, phone: { textFill: red } },
+      GREEN,
+      { width: 420 },
+    ],
+    [
+      'dark',
+      { base, dark: { bg: '#ffff00', textFill: red } },
+      RED,
+      { scheme: 'dark' },
+    ],
+    [
+      'a colour of dark',
+      { base, dark: { bg: '#ffff00', color: '#008000' } },
+      GREEN,
+      { scheme: 'dark' },
+    ],
+    [
+      'phone',
+      { base, phone: { bg: '#ffff00', textFill: red } },
+      RED,
+      { width: 420 },
+    ],
+    ['hover', { base, hover: { bg: '#ffff00', textFill: red } }, RED, {}, true],
+    [
+      'a colour of hover',
+      { base, hover: { bg: '#ffff00', color: '#008000' } },
+      GREEN,
+      {},
+      true,
+    ],
+  ]
+  for (const [name, style, ink, o, over] of cases)
+    await open(
+      [button(style)],
+      async p => {
+        if (over) {
+          await p.pointer(60, 40)
+          await p.evaluate(`new Promise(r => setTimeout(r, 300))`)
+        }
+        const s = await shot(p)
+        const drawn = s.all.filter(x => near(x, ink, 20)).length
+        assert.ok(drawn > 200, `${name}: ${drawn}`)
+      },
+      { ...o, firefox: true },
+    )
+  // forced colours keep their own letters
+  await open(
+    [button({ base: { ...base, textFill: red } })],
+    async p => assert.equal(redInk(await shot(p)), 0),
+    { firefox: true, forced: true },
+  )
 })
 
 test('a hover changes the fill and the letters of a block with a textFill', async () => {
@@ -389,24 +503,26 @@ const white = (n: Node): Node =>
     style: { base: { bg: '#ffffff', padding: 20 } },
   }) as Node
 
-test('right to left, the letters that came in show the same gradient', async () => {
-  // on a busy machine the host now and then refuses to split a Hebrew text, gradient or not, and leaves it static: load it again then
-  const look = async (m?: object, tries = 3): Promise<Shot> => {
+test('right to left, in a font that kerns, a text is split into letters and words that show the same gradient', async () => {
+  const look = (m?: object) => {
     const t = title({}, m)
-    t.props = {
-      ...t.props,
-      runs: [{ text: 'שלום עולם וברכה לכולם' }],
-      dir: 'rtl',
-    }
-    const s = await open([white(t)], async p =>
-      !m || (await ended(p)) > 0 ? shot(p) : undefined,
+    t.props = { ...t.props, runs: [{ text: KERNED_WORDS }], dir: 'rtl' }
+    return open(
+      [white(t)],
+      async p => {
+        // the font is there before the motion is let go
+        await p.evaluate(
+          `(async () => { const f = new FontFace('Kerned', Uint8Array.from(atob('${KERN_FONT}'), c => c.charCodeAt(0))); document.fonts.add(await f.load()); document.querySelector('main p').style.fontFamily = 'Kerned' })()`,
+        )
+        await p.setReducedMotion(false)
+        if (m) assert.ok((await ended(p)) > 0, `${JSON.stringify(m)} is split`)
+        return shot(p)
+      },
+      { reduced: true },
     )
-    if (s) return s
-    assert.ok(tries > 1, 'never split')
-    return look(m, tries - 1)
   }
   const still = await look()
-  for (const unit of ['letters', 'words'])
+  for (const unit of ['letters', 'words', 'lines'])
     assert.ok(apart(still, await look(motion(unit))) < 0.08, unit)
 })
 

@@ -560,7 +560,7 @@ A split text keeps its kerning, so the timeline host grew by 320 bytes: `TIMELIN
 
 ## 0.0.1-beta.10: the timeline script
 
-A split text with a `textFill` paints each piece with its own part of the gradient, so the timeline host grew: `TIMELINE_SCRIPT` from 7,655 to 8,379 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,121 to 5,851. Neither counts in `appScripts`.
+A split text with a `textFill` paints each piece with its own part of the gradient, so the timeline host grew: `TIMELINE_SCRIPT` from 7,655 to 8,375 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,121 to 5,848. Neither counts in `appScripts`.
 
 ## 0.0.1-beta.9: shared scripts
 

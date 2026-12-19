@@ -719,7 +719,8 @@ test('a split-unit motion on a shimmering text is refused, a pulse beside it sho
   }
   // measured while the refusal was not there: with a shimmer the letters ended with 127 of 782 marked pixels, the words with 538 of 782, and the lines drawn
   // but never faded in; a textFill writes the same clip, and the timeline host paints its moved units one by one
-  const clip = { textFill: { from: 'ink', to: 'brand', angle: 90 } }
+  // fixed colours: a theme colour is pale on the white box in the dark scheme
+  const clip = { textFill: { from: '#111111', to: '#2255aa', angle: 90 } }
   for (const unit of ['letters', 'words']) {
     const plain = await settled(unit, {})
     assert.ok(plain > 500, `${unit} ${plain}`)

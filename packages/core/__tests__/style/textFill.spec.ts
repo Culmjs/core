@@ -31,7 +31,7 @@ const CLIPS =
 const bare = (c: string) =>
   `${CLIPS}{@media (forced-colors:none){${c}{background-image:var(--s-tf);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}}}`
 const boxed = (c: string) =>
-  `${c}{background-image:var(--s-fi,none);background-clip:var(--s-bc,border-box)}${CLIPS} and (not (-moz-appearance:none)){@media (forced-colors:none){${c}{background-image:var(--s-tf),var(--s-fi,none);-webkit-background-clip:text,var(--s-bc,border-box);background-clip:text,var(--s-bc,border-box);-webkit-text-fill-color:transparent}}}`
+  `${c}{background-image:var(--s-fi,none);background-clip:var(--s-bc,border-box)}@media (forced-colors:none){${c}{-webkit-text-fill-color:var(--s-tc,currentcolor)}}${CLIPS} and (not (-moz-appearance:none)){@media (forced-colors:none){${c}{background-image:var(--s-tf),var(--s-fi,none);-webkit-background-clip:text,var(--s-bc,border-box);background-clip:text,var(--s-bc,border-box);-webkit-text-fill-color:transparent}}}`
 
 test('a textFill with no fill beside it is written as in beta.9', () => {
   const css = page([button('a', { base: { textFill: FILL, color: 'ink' } })])
@@ -83,6 +83,25 @@ test('a picture and a clip of any layer are handed to the shared rule, so no lay
   for (const m of own.matchAll(/([^{}]*)\{([^{}]*)\}/g))
     if (m[1]!.includes(cls))
       assert.doesNotMatch(m[2]!, /background-(image|clip):/, m[0])
+})
+
+test('each layer hands over the colour of plain letters, and a block with a base colour writes none', () => {
+  const css = page([
+    button('a', {
+      base: { textFill: FILL, bg: 'ink' },
+      dark: { textFill: { ...FILL, from: '#00ff00' } },
+      hover: { color: '#123456' },
+      phone: { textFill: { ...FILL, from: '#ffffff00' } },
+    }),
+  ])
+  assert.deepEqual(
+    [...new Set([...css.matchAll(/--s-tc:([^;}]+)/g)].map(m => m[1]))].sort(),
+    ['#0000ff', '#00ff00', '#ff0000', 'currentcolor'],
+  )
+  assert.doesNotMatch(
+    page([button('a', { base: { textFill: FILL, bg: 'ink', color: 'bg' } })]),
+    /--s-tc:/,
+  )
 })
 
 test('a surface writes the same rule', () => {

@@ -194,9 +194,8 @@ export function measureLayers(
     checks.forEach(([leaf, orig]) => {
       range.selectNodeContents(leaf)
       const r = rect(range)
-      rejectMeasurement(
-        (['x', 'y'] as const).some(k => abs(r[k] - orig[k]) > 1),
-      )
+      // the edge the passes above line up: a kerned letter is not as wide alone
+      rejectMeasurement(abs(edge(r) - edge(orig)) > 1 || abs(r.y - orig.y) > 1)
     })
     // Gradient letters (textFill): a unit that moves by itself leaves the block's clipped background, so each piece of text paints its own part of the one gradient, and the block's letter layer is sized to nothing.
     if (/^text/.test(getComputedStyle(root).webkitBackgroundClip)) {

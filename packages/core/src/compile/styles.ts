@@ -42,9 +42,11 @@ import { resolveStyles } from '../style/resolveStyles.ts'
 import {
   checkColor,
   checkStyle,
+  colorCss,
   declCss,
   declsOf,
   escapeCss,
+  isClear,
   STATE_NAME,
   stateNameOk,
   type StyleCtx,
@@ -672,10 +674,24 @@ export function prepareStyles(
     // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
     const layerCss = (d: Decl, over: boolean) => {
       // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient
-      if (hasBox)
-        return declCss(d, declStyle, over)
-          .replace(/(^|;)background-image:/, '$1--s-fi:')
-          .replace(/(^|;)background-clip:/, '$1--s-bc:')
+      if (hasBox) {
+        // what the letters are where they cannot be the gradient: the author's colour, else the gradient's first one, chosen for this fill
+        const { from, to } = d.textFill ?? {}
+        const plain =
+          st.base?.color !== undefined
+            ? undefined
+            : d.color !== undefined
+              ? 'currentcolor'
+              : from && colorCss(isClear(from) ? to! : from)
+        return [
+          declCss(d, declStyle, over)
+            .replace(/(^|;)background-image:/, '$1--s-fi:')
+            .replace(/(^|;)background-clip:/, '$1--s-bc:'),
+          plain && `--s-tc:${plain}`,
+        ]
+          .filter(Boolean)
+          .join(';')
+      }
       if (w.kind !== 'divider') return declCss(d, declStyle, over)
       const border = d.border && { ...d.border, sides: undefined }
       return declCss(border ? { ...d, border } : d, declStyle, over).replace(
@@ -2386,12 +2402,12 @@ export function prepareStyles(
         .join(
           ',',
         )}{background-image:var(--s-tf);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}}}`
-    // With a fill of its own, the block clips only the gradient to its letters and keeps the fill as the layer under it. Firefox clips every layer as the last one, so it would draw the gradient as a box over the words: it keeps the fill and the plain colour. The colour stays set, so an icon and a line in `currentColor` still show.
+    // With a fill of its own, the block clips only the gradient to its letters and keeps the fill as the layer under it. Firefox clips every layer as the last one, so it would draw the gradient as a box over the words: it keeps the fill and plain letters (--s-tc). The colour stays set, so an icon and a line in `currentColor` still show.
     if (boxed.length) {
       const sel = clsOf(boxed)
         .map(c => `.${c}`)
         .join(',')
-      css += `${sel}{background-image:var(--s-fi,none);background-clip:var(--s-bc,border-box)}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (not (-moz-appearance:none)){@media (forced-colors:none){${sel}{background-image:var(--s-tf),var(--s-fi,none);-webkit-background-clip:text,var(--s-bc,border-box);background-clip:text,var(--s-bc,border-box);-webkit-text-fill-color:transparent}}}`
+      css += `${sel}{background-image:var(--s-fi,none);background-clip:var(--s-bc,border-box)}@media (forced-colors:none){${sel}{-webkit-text-fill-color:var(--s-tc,currentcolor)}}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (not (-moz-appearance:none)){@media (forced-colors:none){${sel}{background-image:var(--s-tf),var(--s-fi,none);-webkit-background-clip:text,var(--s-bc,border-box);background-clip:text,var(--s-bc,border-box);-webkit-text-fill-color:transparent}}}`
     }
     // appearAfter: hidden until the page has scrolled that far, only where the browser can tie an animation to the page's scroll and the visitor has not asked for less motion; everywhere else the block simply shows.
     if (appearing.size)
