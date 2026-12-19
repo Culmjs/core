@@ -190,7 +190,12 @@ export function visualChild(
 ) {
   if (!(['desktop', 'tablet', 'phone'] as const).some(l => shownOn(w, l)))
     return false
+  // written after every other display, so nothing hides it again
+  if (w.style?.atWidth?.some(x => x.decl.hidden === false)) return true
   const canShow = (clamp: boolean) =>
+    // `md` and `sm` hold from 601 to 767 px, which no layout below stands for
+    w.style?.md?.hidden === false ||
+    w.style?.sm?.hidden === false ||
     (scheme === 'auto' ? [false, true] : [scheme === 'dark']).some(dark =>
       Object.values(layoutDisplays(w, dark, clamp)).some(Boolean),
     )

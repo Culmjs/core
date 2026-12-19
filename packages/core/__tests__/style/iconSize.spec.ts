@@ -13,6 +13,8 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
+import { node } from '../kit.ts'
+import { comp, fs, inst, reg, withComps } from '../validate/helpers.ts'
 
 const look = {
   id: 'l',
@@ -218,4 +220,70 @@ test('iconSize on a button with no icon is refused at its own path, in every lay
     [],
   )
   assert.deepEqual(said(bare({ base: { gap: 8 } })), [])
+})
+
+test('iconSize an override, a look or a set value leaves on a button with no icon is refused at the use; with an icon it stands', () => {
+  const go = (props: object = {}, style?: unknown) =>
+    ({
+      ...node('go', 'button'),
+      props: { label: 'Go', ...props },
+      ...(style ? { style } : {}),
+    }) as Node
+  const verdict = (part: Node, use: object, master: object = {}) =>
+    validateSite(
+      withComps(
+        [{ ...inst('i1', 'card'), slot: fs(), ...use }],
+        comp('card', node('root', 'box', [part]), { props: [], ...master }),
+      ),
+      reg,
+    ).map(p => [p.nodeId, p.path, p.message])
+  const style = { base: { iconSize: 16 } }
+  const refused = [['i1', 'parts.go.style.base.iconSize', NEEDS]]
+  const by = (o: object) => ({ overrides: { go: o } })
+  assert.deepEqual(verdict(go(), by({ style })), refused)
+  assert.deepEqual(verdict(go({ icon: 'star' }), by({ style })), [])
+  assert.deepEqual(verdict(go(), by({ style, props: { icon: 'star' } })), [])
+  // a look gives the size
+  assert.deepEqual(
+    verdict(
+      go(),
+      { set: { look: 'big' } },
+      {
+        props: [
+          {
+            key: 'look',
+            label: 'Look',
+            type: 'choice',
+            options: ['no', 'big'],
+          },
+        ],
+        variants: [{ when: { look: 'big' }, patch: { go: { style } } }],
+      },
+    ),
+    refused,
+  )
+})
+
+test('an iconSize an inner use leaves on a button with no icon is told once, on the component that holds that use', () => {
+  const go = { ...node('go', 'button'), props: { label: 'Go' } } as Node
+  const style = { base: { iconSize: 16 }, hover: { iconSize: 20 } }
+  const inner = {
+    ...inst('in', 'card'),
+    overrides: { go: { style } },
+  } as Node
+  const doc = withComps(
+    ['u1', 'u2'].map((id, i) => ({
+      ...inst(id, 'outer'),
+      slot: { ...fs(), y: i * 10 },
+    })),
+    comp('card', node('root', 'box', [go]), { props: [] }),
+    comp('outer', node('root', 'box', [inner]), { props: [] }),
+  )
+  assert.deepEqual(
+    validateSite(doc, reg).map(p => [p.nodeId, p.path]),
+    [
+      ['in', 'parts.go.style.base.iconSize'],
+      ['in', 'parts.go.style.hover.iconSize'],
+    ],
+  )
 })

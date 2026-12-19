@@ -17,6 +17,7 @@ import {
   type Say,
 } from '../document/motionSteps.ts'
 import { resolveEffect } from '../registry/effect.ts'
+import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
 import { find, templateIndex, walk } from '../document/tree.ts'
@@ -348,7 +349,9 @@ export function checkComposedMotions(
   for (const t of trees) {
     if (!hasMotion(t)) continue
     const before = c.out.length
-    const { tree, over } = composed(t)
+    const { tree: whole, over } = composed(t)
+    // the compiler reads each `has` entry merged into the base layer, so what is visible here is read so too
+    const tree = resolveHas(whole)
     if (over) {
       add(
         c,

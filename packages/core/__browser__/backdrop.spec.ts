@@ -212,7 +212,7 @@ const kit = () =>
       backdrop: SCRIM,
       transition: { what: 'all', ms: MS, ease: 'smooth', opening: true },
     },
-    { closedby: 'any' },
+    { closedBy: 'any' },
     { open: { opacity: 1, scale: 1 } },
   )
 
@@ -410,19 +410,19 @@ test('maxHeight on a dialog taller than the window is the decl, not the browser 
   )
 })
 
-test('closedby: any closes on a click outside, none leaves Escape without effect and its close button works, and the default closes on Escape and not on a click outside', async () => {
+test('closedBy: any closes on a click outside, none leaves Escape without effect and its close button works, and the default closes on Escape and not on a click outside', async () => {
   await open(
     [
-      ...dialog('any', { width: { n: 300, unit: 'px' } }, { closedby: 'any' }),
+      ...dialog('any', { width: { n: 300, unit: 'px' } }, { closedBy: 'any' }),
       ...dialog(
         'none',
         { width: { n: 300, unit: 'px' } },
-        { closedby: 'none' },
+        { closedBy: 'none' },
       ),
       ...dialog(
         'req',
         { width: { n: 300, unit: 'px' } },
-        { closedby: 'closerequest' },
+        { closedBy: 'closerequest' },
       ),
       ...dialog('def', { width: { n: 300, unit: 'px' } }),
     ],
@@ -526,7 +526,7 @@ const layered = (): Node[] => {
       backdrop: SCRIM,
       transition: { what: 'all', ms: 100, ease: 'linear', opening: true },
     },
-    { closedby: 'any' },
+    { closedBy: 'any' },
     { open: { opacity: 1 } },
   ) as [Node, Node]
   const style = {

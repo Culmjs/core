@@ -484,9 +484,9 @@ const at = (kind: string, props: object, style: unknown, more = {}) =>
 const DIALOG_ONLY =
   'Its backdrop paints the dim behind a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
 const CLOSEDBY_ONLY =
-  'Its closedby says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
+  'Its closedBy says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
 const TRAP =
-  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
+  'A dialog with closedBy none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
 
 test('a backdrop on a dialog is accepted; on a popover or a block with no layer it is refused at style.base.backdrop', () => {
   const style = { base: { backdrop: '#00000080' } }
@@ -551,41 +551,41 @@ test('a part of a component is judged where it is used: a backdrop on a dialog p
   )
 })
 
-test('closedby takes any, closerequest or none on a dialog; a wrong word or a block that is no dialog is refused at props.closedby', () => {
+test('closedBy takes any, closerequest or none on a dialog; a wrong word or a block that is no dialog is refused at props.closedBy', () => {
   for (const v of ['any', 'closerequest'])
     assert.deepEqual(
-      at('box', { layer: 'dialog', closedby: v }, undefined),
+      at('box', { layer: 'dialog', closedBy: v }, undefined),
       [],
       v,
     )
   for (const bad of ['all', 'Any', '', 1, true])
     assert.deepEqual(
-      at('box', { layer: 'dialog', closedby: bad }, undefined),
-      [['x', 'props.closedby', 'Its closedby is not one of the choices.']],
+      at('box', { layer: 'dialog', closedBy: bad }, undefined),
+      [['x', 'props.closedBy', 'Its closedBy is not one of the choices.']],
       JSON.stringify(bad),
     )
   for (const props of [
-    { closedby: 'any' },
-    { layer: 'popover-auto', closedby: 'any' },
-    { layer: 'popover-manual', closedby: 'closerequest' },
+    { closedBy: 'any' },
+    { layer: 'popover-auto', closedBy: 'any' },
+    { layer: 'popover-manual', closedBy: 'closerequest' },
   ])
     assert.deepEqual(
       at('box', props, undefined),
-      [['x', 'props.closedby', CLOSEDBY_ONLY]],
+      [['x', 'props.closedBy', CLOSEDBY_ONLY]],
       JSON.stringify(props),
     )
   assert.deepEqual(
-    at('text', { closedby: 'any' }, undefined).map(x => x[1]),
-    ['props.closedby'],
+    at('text', { closedBy: 'any' }, undefined).map(x => x[1]),
+    ['props.closedBy'],
   )
-  assert.deepEqual(KINDS.box.props.closedby, {
+  assert.deepEqual(KINDS.box.props.closedBy, {
     type: 'select',
     options: ['any', 'closerequest', 'none'],
   })
 })
 
-const none = { layer: 'dialog', closedby: 'none' }
-/** A `closedby: none` dialog `x` holding `children`, beside `page`: what the site says about it. */
+const none = { layer: 'dialog', closedBy: 'none' }
+/** A `closedBy: none` dialog `x` holding `children`, beside `page`: what the site says about it. */
 const make = (children: unknown[], ...page: unknown[]) =>
   validateSite(
     put(
@@ -601,9 +601,9 @@ const make = (children: unknown[], ...page: unknown[]) =>
     ),
     reg,
   ).map(p => [p.nodeId, p.path, p.message])
-const trap = [['x', 'props.closedby', TRAP]]
+const trap = [['x', 'props.closedBy', TRAP]]
 
-test('closedby none is refused unless the dialog holds a button that closes it: a command or a click trigger, drawn, pointing at this dialog', () => {
+test('closedBy none is refused unless the dialog holds a button that closes it: a command or a click trigger, drawn, pointing at this dialog', () => {
   const other = n('other', 'box', {
     slot: fs(),
     props: { layer: 'dialog' },
@@ -652,7 +652,7 @@ test('closedby none is refused unless the dialog holds a button that closes it: 
   assert.deepEqual(make([], { ...closeBtn(), slot: fs() }), trap)
   // any and closerequest have Escape
   assert.deepEqual(
-    at('box', { layer: 'dialog', closedby: 'closerequest' }, undefined),
+    at('box', { layer: 'dialog', closedBy: 'closerequest' }, undefined),
     [],
   )
 })
@@ -683,6 +683,34 @@ test('a close button counts only when a visitor can always reach it: never hidde
     ['tablet hidden', hid('tablet')],
     ['dark hidden', hid('dark')],
     ['hover hidden', hid('hover')],
+    ['md hidden', hid('md')],
+    [
+      'an atWidth entry hides it',
+      n('wrap', 'column', {
+        style: { base: { queryWidth: true } },
+        children: [
+          btn({ style: { atWidth: [{ min: 120, decl: { hidden: true } }] } }),
+        ],
+      }),
+    ],
+    [
+      'a has entry hides it',
+      n('wrap', 'column', {
+        children: [
+          txt('beside'),
+          btn({ style: { has: [{ before: 'text', decl: { hidden: true } }] } }),
+        ],
+      }),
+    ],
+    [
+      'a has entry that does not match leaves it hidden',
+      btn({
+        style: {
+          base: { hidden: true },
+          has: [{ before: 'image', decl: { hidden: false } }],
+        },
+      }),
+    ],
     [
       'a when decl shows it, base hides it',
       when({ hidden: false }, { hidden: true }),
@@ -745,6 +773,22 @@ test('a close button counts only when a visitor can always reach it: never hidde
   ]
   for (const [what, child] of refused)
     assert.deepEqual(make([child]), trap, what)
+  // a has entry is the base layer where it matches, and nothing where it does not
+  const beside = (style: object) =>
+    n('wrap', 'column', { children: [txt('beside'), btn({ style })] })
+  assert.deepEqual(
+    make([beside({ has: [{ before: 'image', decl: { hidden: true } }] })]),
+    [],
+  )
+  assert.deepEqual(
+    make([
+      beside({
+        base: { hidden: true },
+        has: [{ before: 'text', decl: { hidden: false } }],
+      }),
+    ]),
+    [],
+  )
   // a live list is a repeat whose rows the page fetches: with none, no button
   const liveRows = n('rows', 'list', {
     repeat: { source: 'projects' },
@@ -822,7 +866,7 @@ test('a close button an instance hides with its override is not counted, and the
   const dlg = (...children: Node[]) =>
     ({
       ...node('dlg', 'box', [{ ...heading, id: 'hd1' } as Node, ...children]),
-      props: { layer: 'dialog', closedby: 'none' },
+      props: { layer: 'dialog', closedBy: 'none' },
     }) as Node
   const root = (...kids: Node[]) =>
     node('root', 'box', [txt('title'), txt('badge'), ...kids])
@@ -834,15 +878,15 @@ test('a close button an instance hides with its override is not counted, and the
       ),
       reg,
     )
-      .filter(p => /closedby/.test(`${p.path}`))
+      .filter(p => /closedBy/.test(`${p.path}`))
       .map(p => [p.nodeId, p.path, p.message])
   assert.deepEqual(verdict({}), [])
   assert.deepEqual(verdict({ overrides: { cb: { hide: { phone: true } } } }), [
-    ['i1', 'parts.dlg.props.closedby', TRAP],
+    ['i1', 'parts.dlg.props.closedBy', TRAP],
   ])
   assert.deepEqual(
     verdict({ overrides: { cb: { style: { base: { hidden: true } } } } }),
-    [['i1', 'parts.dlg.props.closedby', TRAP]],
+    [['i1', 'parts.dlg.props.closedBy', TRAP]],
   )
 })
 
@@ -850,11 +894,11 @@ test('the trap rule judges the composed tree: a close button an instance brings 
   const dlg = (...children: Node[]) =>
     ({
       ...node('dlg', 'box', [{ ...heading, id: 'hd1' } as Node, ...children]),
-      props: { layer: 'dialog', closedby: 'none' },
+      props: { layer: 'dialog', closedBy: 'none' },
     }) as Node
   const verdict = (master: Node) =>
     validateSite(withComps([using()], comp('card', master)), reg)
-      .filter(p => /closedby/.test(`${p.path}`))
+      .filter(p => /closedBy/.test(`${p.path}`))
       .map(p => [p.nodeId, p.path, p.message])
   const root = (...kids: Node[]) =>
     node('root', 'box', [txt('title'), txt('badge'), ...kids])
@@ -862,12 +906,12 @@ test('the trap rule judges the composed tree: a close button an instance brings 
   assert.deepEqual(verdict(root(dlg(closeBtn('dlg', 'cb')))), [])
   // without one: refused where the dialog is used
   assert.deepEqual(verdict(root(dlg())), [
-    ['i1', 'parts.dlg.props.closedby', TRAP],
+    ['i1', 'parts.dlg.props.closedBy', TRAP],
   ])
   // a component that nothing uses is not judged
   assert.deepEqual(
     validateSite(withComps([], comp('card', root(dlg()))), reg).filter(p =>
-      /closedby/.test(`${p.path}`),
+      /closedBy/.test(`${p.path}`),
     ),
     [],
   )
@@ -888,10 +932,10 @@ const withHeading = (d: Node): Node => ({
   children: [heading, closeBtn('d')],
 })
 
-test('closedby writes the attribute on the dialog; with no prop nothing is written; the editor draws the layer in place and writes none', () => {
-  const props = (closedby?: string) => ({
+test('closedBy writes the attribute on the dialog; with no prop nothing is written; the editor draws the layer in place and writes none', () => {
+  const props = (closedBy?: string) => ({
     layer: 'dialog',
-    ...(closedby === undefined ? {} : { closedby }),
+    ...(closedBy === undefined ? {} : { closedBy }),
   })
   for (const v of ['any', 'closerequest', 'none'])
     assert.ok(
@@ -928,7 +972,7 @@ test('the decl schemas hold backdrop and maxHeight', () => {
 
 // --- a surface
 
-test('a surface takes maxHeight as it takes maxWidth, and refuses a dialog with its backdrop and closedby under surface.overlay', () => {
+test('a surface takes maxHeight as it takes maxWidth, and refuses a dialog with its backdrop and closedBy under surface.overlay', () => {
   const doc = surfaceDoc(
     n('col', 'column', {
       style: { base: { maxHeight: { n: 240, unit: 'px' } } },
@@ -948,7 +992,7 @@ test('a surface takes maxHeight as it takes maxWidth, and refuses a dialog with 
   const refused = found(
     surfaceDoc(
       n('dlg', 'box', {
-        props: { layer: 'dialog', closedby: 'any' },
+        props: { layer: 'dialog', closedBy: 'any' },
         style: { base: { backdrop: '#00000080' } },
         children: [
           n('t', 'text', { props: { level: 'p', runs: [{ text: 'a' }] } }),
@@ -974,4 +1018,30 @@ test('a surface takes maxHeight as it takes maxWidth, and refuses a dialog with 
     PROFILE,
   ).map(p => [p.nodeId, p.path, p.message])
   assert.deepEqual(plain, [['b', 'style.base.backdrop', DIALOG_ONLY]])
+})
+
+test('the attribute spelled in lower case is no setting of a block: the prop is closedBy, as labelledBy is, and the answer names it', () => {
+  const said = (kind: string, prop: string, more = '') => [
+    [
+      'x',
+      `props.${prop}`,
+      `It has a setting "${prop}" that this kind does not have.${more}`,
+    ],
+    kind,
+  ]
+  const of = (kind: string, prop: string) => [
+    ...at(kind, { [prop]: 'any' }, undefined),
+    kind,
+  ]
+  assert.deepEqual(
+    of('box', 'closedby'),
+    said('box', 'closedby', ' Write "closedBy".'),
+  )
+  assert.deepEqual(
+    of('box', 'labelledby'),
+    said('box', 'labelledby', ' Write "labelledBy".'),
+  )
+  // a kind with no such setting, and a name that differs by more than capitals, get no other name
+  assert.deepEqual(of('text', 'closedby'), said('text', 'closedby'))
+  assert.deepEqual(of('box', 'closeBy'), said('box', 'closeBy'))
 })

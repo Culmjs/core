@@ -139,6 +139,7 @@ test('direction on a checkbox, radio or switch is refused at its path: their lab
       said(props, {
         base: { direction: 'row' },
         phone: { direction: 'column' },
+        has: [{ after: 'text', decl: { direction: 'row' } }],
       }),
       [
         [
@@ -149,9 +150,20 @@ test('direction on a checkbox, radio or switch is refused at its path: their lab
           'style.phone.direction',
           'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
         ],
+        [
+          'style.has[0].decl.direction',
+          'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
+        ],
       ],
       JSON.stringify(props),
     )
+})
+
+test('direction in a has entry of a field whose label sits above its control is the base layer once it matches, so it is taken', () => {
+  assert.deepEqual(
+    said({}, { has: [{ after: 'text', decl: { direction: 'row' } }] }),
+    [],
+  )
 })
 
 test('direction is refused in a state layer, a when layer and an atWidth layer, in a sentence that says where it goes', () => {

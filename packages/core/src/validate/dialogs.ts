@@ -11,6 +11,8 @@ import {
   hiddenEverywhere,
 } from '../document/names.ts'
 import { isOff } from '../document/kinds.ts'
+import { resolveHas } from '../document/has.ts'
+import { declsOf } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import {
   add,
@@ -45,9 +47,9 @@ export function checkDialogName(
   )
 }
 
-/** What a dialog with `closedby: 'none'` is refused with when nothing in it closes it: Escape does nothing, so a keyboard visitor has no way out. */
+/** What a dialog with `closedBy: 'none'` is refused with when nothing in it closes it: Escape does nothing, so a keyboard visitor has no way out. */
 export const CLOSEDBY_TRAP =
-  'A dialog with closedby none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
+  'A dialog with closedBy none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
 
 /** Whether a button that is not disabled closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
 const closes = (k: Node, id: string) =>
@@ -68,19 +70,14 @@ const closes = (k: Node, id: string) =>
           t.do.close === id,
       )))
 
-/** Whether a block can be left out of the page by its `hide` map, a `showIf` or `showIfAny` (an empty field draws nothing), a `repeat` or live list (no rows, no block), a `hidden: true` in any layer or `when` decl, or by being a layer itself: any one is enough, with no cascade arithmetic. */
+/** Whether a block can be left out of the page by its `hide` map, a `showIf` or `showIfAny` (an empty field draws nothing), a `repeat` or live list (no rows, no block), a `hidden: true` in any layer or in a `when` or `atWidth` entry (a `has` entry is resolved before it is asked), or by being a layer itself: any one is enough, with no cascade arithmetic. */
 const mayVanish = (k: Node): boolean =>
   Object.values(k.hide ?? {}).some(Boolean) ||
   k.showIf !== undefined ||
   k.showIfAny !== undefined ||
   k.repeat !== undefined ||
   k.props?.layer !== undefined ||
-  Object.entries(k.style ?? {}).some(([layer, v]) =>
-    layer === 'when'
-      ? Array.isArray(v) &&
-        v.some(x => isObj(x) && isObj(x.decl) && x.decl.hidden === true)
-      : isObj(v) && v.hidden === true,
-  )
+  declsOf(k.style).some(d => d.hidden === true)
 
 /** A button of the dialog's own that closes it and a visitor can always reach: it, and every block down to it, is never hidden and no layer. A close button outside a modal is no way out: the page behind it is inert. */
 const holdsCloser = (w: Node, id: string): boolean =>
@@ -93,7 +90,8 @@ export function checkClosedby(
   w: Node,
   say: (message: string, path: string) => void,
 ) {
-  if (!holdsCloser(w, w.id)) say(CLOSEDBY_TRAP, 'props.closedby')
+  // a `has` entry is the base layer where it matches, and nothing where it does not
+  if (!holdsCloser(resolveHas(w), w.id)) say(CLOSEDBY_TRAP, 'props.closedBy')
 }
 
 const hasInstanceDescendant = (w: Node): boolean =>

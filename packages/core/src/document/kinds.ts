@@ -252,7 +252,7 @@ export const COMMANDS = [
 const LAYER_PROPS: Record<string, PropField> = {
   layer: sel(LAYERS),
   open: { type: 'switch' },
-  closedby: sel(CLOSEDBY),
+  closedBy: sel(CLOSEDBY),
 }
 /** The style of a layer: the dim behind a dialog, and where a popover opens. Only the kinds that can be a layer take them. */
 const LAYER_STYLES: (keyof Decl)[] = ['backdrop', 'anchor']

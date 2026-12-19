@@ -245,13 +245,13 @@ test('a surface takes type submit on a button, which is the submit button a form
   assert.deepEqual(found(doc), [])
 })
 
-test('closedby none counts a plain close button as a way out, and not one that also follows a link or presses a form', () => {
+test('closedBy none counts a plain close button as a way out, and not one that also follows a link or presses a form', () => {
   const trap = (kids: Node[]) =>
     validateSite(
       siteWith([
         {
           ...dialog,
-          props: { layer: 'dialog', closedby: 'none' },
+          props: { layer: 'dialog', closedBy: 'none' },
           children: [...dialog.children!, ...kids],
         } as Node,
       ]),
@@ -259,10 +259,10 @@ test('closedby none counts a plain close button as a way out, and not one that a
     ).map(p => [p.nodeId, p.path])
   assert.deepEqual(trap([button('b', CLOSE)]), [])
   assert.deepEqual(trap([button('b', { ...CLOSE, link: { url: '#dlg' } })]), [
-    ['dlg', 'props.closedby'],
+    ['dlg', 'props.closedBy'],
   ])
   assert.deepEqual(trap([form(button('b', { ...CLOSE, type: 'submit' }))]), [
-    ['dlg', 'props.closedby'],
+    ['dlg', 'props.closedBy'],
   ])
   // outside a form the button is refused at its own type, and is told so
   assert.deepEqual(

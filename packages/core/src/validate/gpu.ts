@@ -256,7 +256,8 @@ export function gpuOwnerProblems(tree: Node, scheme: Look['dark']) {
     }
     if (mask && w.motion && 'gpu' in w.motion)
       covered.set(w.id, covered.get(w.id) !== false && found === mask)
-    return found
+    // an `atWidth` entry may take it away at a width nobody knows here
+    return w.style?.atWidth?.some(x => x.decl.hidden) ? 0 : found
   }
   for (const dark of scheme === 'auto' ? [false, true] : [scheme === 'dark'])
     visible(live, dark, -1)

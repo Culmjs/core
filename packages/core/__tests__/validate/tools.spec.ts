@@ -701,6 +701,15 @@ test('a firing node that repeats or is never shown refuses the tool', () => {
     judged([lazy(), g({ hide: { desktop: true, phone: true } })]),
     never,
   )
+  // a has entry that matches hides it as its base layer would
+  assert.deepEqual(
+    judged([
+      lazy(),
+      text('beside', 'Beside'),
+      g({ style: { has: [{ before: 'text', decl: { hidden: true } }] } }),
+    ]),
+    never,
+  )
   assert.deepEqual(judged([lazy(), around(none)]), never)
   assert.deepEqual(judged([lazy(), g({ hide: { phone: true } })]), {
     said: [],

@@ -125,6 +125,21 @@ test('a finding whose node is hidden at that width is unobservable', () => {
   )
 })
 
+test('a block a when or an atWidth entry shows can be observed, so its finding is fixed and not unobservable', () => {
+  const off = { base: { hidden: true } }
+  const shown = { hidden: false }
+  const at = (style: object) => {
+    const d = doc([{ ...node('a', 'box'), style } as Node])
+    return status(report([finding(['a'])]), report([]), d)
+  }
+  assert.equal(at(off), 'unobservable')
+  assert.equal(
+    at({ ...off, when: [{ state: 's', is: 'on', decl: shown }] }),
+    'fixed',
+  )
+  assert.equal(at({ ...off, atWidth: [{ min: 300, decl: shown }] }), 'fixed')
+})
+
 test('a finding with the same key in `after` is present', () => {
   const f = finding(['a'])
   assert.equal(status(report([f]), report([{ ...f }])), 'present')

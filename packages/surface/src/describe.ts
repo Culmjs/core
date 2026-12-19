@@ -70,10 +70,10 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`), or a page script (a row, column, box or list's `keys`, see `left`). `closedby` goes with `layer`. */
+/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`), or a page script (a row, column, box or list's `keys`, see `left`). `closedBy` goes with `layer`. */
 const REFUSED = new Set([
   'layer',
-  'closedby',
+  'closedBy',
   'opens',
   'command',
   'tabs',

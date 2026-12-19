@@ -553,7 +553,7 @@ function kindDef(kind: string, spec: KindSpec): Schema {
               type: 'object',
               properties: {
                 min: { type: 'integer', minimum: 120, maximum: 2000 },
-                decl,
+                decl: ref(`decl.${kind}.atWidth`),
               },
             },
           },
@@ -1127,6 +1127,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         d => !BAND_REFUSED.includes(d),
         false,
       )
+    // an entry stacks nothing, and lays out as a band does
+    defs[`decl.${k}.atWidth`] = listedDeclDef(spec, d => d !== 'z', false)
     defs[`decl.${k}.darkHover`] = darkDeclDef(spec, false)
     if (spec.role === 'container')
       defs[`decl.${k}.focusWithin`] = darkDeclDef(spec, false)

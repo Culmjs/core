@@ -803,7 +803,14 @@ test('queryWidth, atWidth and has are in the schema of the kinds that take them,
   )
   const at = (list: unknown) =>
     ok(page({ kind: 'box', style: { atWidth: list } }))
-  assert.ok(at([{ min: 448, decl: { padding: 4 } }]).ok)
+  assert.ok(at([{ min: 448, decl: { padding: 4, clampLines: 2 } }]).ok)
+  // the validator refuses z in an atWidth entry and takes it in has and when
+  assert.ok(!at([{ min: 448, decl: { z: 2 } }]).ok)
+  for (const style of [
+    { has: [{ child: 'text', decl: { z: 2 } }] },
+    { when: [{ state: 's', is: 'on', decl: { z: 2 } }] },
+  ])
+    assert.ok(ok(page({ kind: 'box', style })).ok, JSON.stringify(style))
   assert.ok(
     at([{ min: 119 }]).errors.some(
       e => e.instancePath === '/root/style/atWidth/0/min',
@@ -1681,7 +1688,7 @@ test('the authoring schema types options and bound fields, and has an islands/*.
   }
 })
 
-test('the schema names closedby with its three words on a layer kind, and backdrop and maxHeight among the style keys of the kinds that take them', () => {
+test('the schema names closedBy with its three words on a layer kind, and backdrop and maxHeight among the style keys of the kinds that take them', () => {
   const defs = (
     authoringSchema(createRegistry()) as {
       $defs: Record<
@@ -1697,19 +1704,19 @@ test('the schema names closedby with its three words on a layer kind, and backdr
       }
     ).properties
     assert.deepEqual(
-      props.closedby,
+      props.closedBy,
       { enum: ['any', 'closerequest', 'none'] },
       k,
     )
     assert.ok('backdrop' in defs[`decl.${k}`]!.properties, k)
     assert.ok('maxHeight' in defs[`decl.${k}`]!.properties, k)
   }
-  // a text takes maxHeight and no backdrop; a kind that is no layer takes no closedby
+  // a text takes maxHeight and no backdrop; a kind that is no layer takes no closedBy
   assert.ok('maxHeight' in defs['decl.text']!.properties)
   assert.ok(!('backdrop' in defs['decl.text']!.properties))
   assert.ok(
     !(
-      'closedby' in
+      'closedBy' in
       (
         (defs['kind.text']!.properties.props ?? { properties: {} }) as {
           properties: object

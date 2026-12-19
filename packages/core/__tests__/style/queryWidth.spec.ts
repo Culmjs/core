@@ -208,6 +208,16 @@ test('a has entry names a kind the core or a plug-in has, and any other name is 
   )
 })
 
+test('a has entry cannot name an instance: a use is replaced by its component, so the entry would never apply', () => {
+  for (const on of ['child', 'before', 'after'])
+    assert.deepEqual(
+      check('box', { has: [{ [on]: 'instance', decl: {} }] }).problems,
+      [
+        "style.has[0] names an instance, which is drawn as its component's top block: name the kind of that block",
+      ],
+    )
+})
+
 test('the decl of an atWidth or a has entry is held to the kind, each key at its own path', () => {
   for (const [key, label] of [
     ['atWidth', (i: number) => `style.atWidth[${i}].decl`],
@@ -258,7 +268,7 @@ test('the decl of an atWidth or a has entry is held to the kind, each key at its
   }
 })
 
-test('an atWidth or a has entry takes hidden, z and clampLines as a when decl does, and refuses them where a when decl does', () => {
+test('an atWidth or a has entry takes hidden and clampLines, and a has entry z, as a when decl does, and refuses them where a when decl does', () => {
   const when = (kind: string, decl: unknown) =>
     check(kind, { when: [{ state: 's', is: 'on', decl }] }).problems
   const entry = (kind: string, key: 'atWidth' | 'has', decl: unknown) =>
@@ -267,7 +277,9 @@ test('an atWidth or a has entry takes hidden, z and clampLines as a when decl do
     }).problems
   for (const kind of ['box', 'text', 'button'])
     for (const decl of [{ hidden: true }, { z: 2 }, { clampLines: 3 }])
-      for (const key of ['atWidth', 'has'] as const)
+      for (const key of 'z' in decl
+        ? (['has'] as const)
+        : (['atWidth', 'has'] as const))
         assert.deepEqual(
           entry(kind, key, decl),
           when(kind, decl).map(m =>
@@ -275,27 +287,31 @@ test('an atWidth or a has entry takes hidden, z and clampLines as a when decl do
           ),
           `${kind} ${key} ${JSON.stringify(decl)}`,
         )
+  assert.deepEqual(entry('box', 'has', { z: 2 }), [])
+  // md and sm refuse it for the same reason: its z-index is worked out with the block's slot and placement, by layout
+  assert.deepEqual(entry('box', 'atWidth', { padding: 4, z: 2 }), [
+    'style.atWidth[0].decl.z is not allowed: an atWidth entry cannot stack a block at a width of its container; set z in style.base, style.tablet or style.phone',
+  ])
   for (const key of ['atWidth', 'has'] as const) {
-    assert.deepEqual(entry('box', key, { hidden: true, z: 2 }), [])
+    assert.deepEqual(entry('box', key, { hidden: true }), [])
     assert.deepEqual(entry('text', key, { clampLines: 3 }), [])
   }
 })
 
-test('an atWidth entry that sets hidden writes the display after the phone block as a when layer does, z writes nothing, and clampLines is written', () => {
+test('an atWidth entry that sets hidden writes the display after the phone block as a when layer does, and clampLines is written', () => {
   const phoneAt = (css: string) => css.indexOf('@media (max-width: 600px)')
   const hid = cssOf([
     colq('q', [
       el('w', 'column', {
         phone: { padding: 2 },
         atWidth: [
-          { min: 300, decl: { hidden: true, z: 2, gap: 4 } },
+          { min: 300, decl: { hidden: true, gap: 4 } },
           { min: 600, decl: { hidden: false } },
         ],
       }),
     ]),
   ])
   assert.ok(hid.includes('@container s-q (min-width:300px){.c2{gap:4px}}'), hid)
-  assert.ok(!/\.c2\{[^}]*z-index/.test(hid), hid)
   const showAt = hid.indexOf(
     '@container s-q (min-width:300px){.c2{display:none}}@container s-q (min-width:600px){.c2{display:flex}}',
   )
@@ -423,10 +439,12 @@ test('queryWidth on a child of a row needs a width, a grow or a basis, since a w
     ),
     [],
   )
-  // fit is the width of its content, so it gives none; fill takes the row's
-  assert.deepEqual(said(row(q({ base: { queryWidth: true, width: 'fit' } }))), [
+  // a basis of fit is the width of its content, and it wins over a width; a grow shares the row all the same
+  const w300 = { base: { queryWidth: true, width: { n: 300, unit: 'px' } } }
+  assert.deepEqual(said(row(q(w300, { basis: 'fit' }))), [
     ['q', 'style.base.queryWidth', ROOM],
   ])
+  assert.deepEqual(said(row(q(w300, { basis: 'fit', grow: 1 }))), [])
   assert.deepEqual(
     said(row(q({ base: { queryWidth: true, width: 'fill' } }))),
     [],
@@ -444,6 +462,149 @@ test('queryWidth on a child of a row needs a width, a grow or a basis, since a w
       [],
       kind,
     )
+})
+
+const fitSaid = (key: string) =>
+  `Its queryWidth cannot go with ${key} "fit", the width of its content, which a width container does not have: give it a width, or remove ${key} to fill its parent.`
+
+test('a width or a maxWidth of fit is refused on a width container at its own path, in every layer, entry and override', () => {
+  const q = (style: object) =>
+    el('q', 'column', { base: { queryWidth: true }, ...style }, [tx('t')], {
+      state: [{ name: 's', values: ['a', 'b'], initial: 'a' }],
+    } as never)
+  const inside = (w: Node) => siteWith([colq('out', [tx('by'), w])])
+  for (const key of ['width', 'maxWidth']) {
+    const decl = { [key]: 'fit' }
+    for (const [style, path] of [
+      [{ base: { queryWidth: true, ...decl } }, 'style.base'],
+      [{ phone: decl }, 'style.phone'],
+      [{ md: decl }, 'style.md'],
+      [{ hover: decl }, 'style.hover'],
+      [{ when: [{ state: 's', is: 'b', decl }] }, 'style.when[0].decl'],
+      [{ atWidth: [{ min: 300, decl }] }, 'style.atWidth[0].decl'],
+      [{ has: [{ before: 'text', decl }] }, 'style.has[0].decl'],
+    ] as const)
+      assert.deepEqual(
+        said(inside(q(style))),
+        [['q', `${path}.${key}`, fitSaid(key)]],
+        path,
+      )
+  }
+  // a block that is no container takes fit, and so does the minimum of one
+  assert.deepEqual(
+    said(siteWith([el('b', 'box', { base: { width: 'fit' } })])),
+    [],
+  )
+  assert.deepEqual(said(inside(q({ phone: { minWidth: 'fit' } }))), [])
+  const card = comp('card', el('root', 'box', {}, [colq('p', [])]), {
+    props: [],
+  })
+  const use = (over?: object) => ({
+    ...pageOf(
+      el('r', 'column', {}, [
+        {
+          ...inst('i1', 'card'),
+          ...(over && { overrides: { p: { style: over } } }),
+        } as Node,
+      ]),
+    ),
+    components: [card],
+  })
+  assert.deepEqual(said(use()), [])
+  assert.deepEqual(said(use({ phone: { width: 'fit' } })), [
+    ['i1', 'parts.p.style.phone.width', fitSaid('width')],
+  ])
+})
+
+test('a popover with queryWidth needs a width, a pin or an anchor as wide as its button; a dialog fills the window up to its maximum', () => {
+  const MESSAGE =
+    'Its queryWidth needs a width on a popover, which has no parent to fill: set width in style.base, or anchor width "button" in every layer that sets an anchor.'
+  const layer = (base: object, kind = 'popover-auto', more: object = {}) =>
+    said(
+      siteWith([
+        el('go', 'button', {}, undefined, {
+          props: {
+            label: 'Open',
+            opens: 'q',
+            command: kind === 'dialog' ? 'show-modal' : 'toggle-popover',
+          },
+        } as never),
+        el(
+          'q',
+          'column',
+          { base: { queryWidth: true, ...base }, ...more },
+          [
+            el('hd', 'text', {}, undefined, {
+              props: { level: 'h2', runs: [{ text: 'Hi' }] },
+            } as never),
+          ],
+          { props: { layer: kind } } as never,
+        ),
+      ]),
+    )
+  const bad = [['q', 'style.base.queryWidth', MESSAGE]]
+  const w300 = { n: 300, unit: 'px' }
+  const side = { side: 'bottom' }
+  const button = { side: 'bottom', width: 'button' }
+  for (const base of [
+    {},
+    { maxWidth: w300 },
+    { minWidth: w300 },
+    { anchor: side },
+    { anchor: { ...side, width: 'min-button' } },
+  ])
+    assert.deepEqual(layer(base), bad, JSON.stringify(base))
+  for (const base of [{ width: w300 }, { pin: 'top' }, { anchor: button }])
+    assert.deepEqual(layer(base), [], JSON.stringify(base))
+  // an anchor with no width in a narrower layer takes the button's width back
+  assert.deepEqual(
+    layer({ anchor: button }, undefined, { tablet: { anchor: side } }),
+    bad,
+  )
+  assert.deepEqual(
+    layer({ anchor: button }, undefined, { tablet: { anchor: button } }),
+    [],
+  )
+  assert.deepEqual(layer({ maxWidth: w300 }, 'dialog'), [])
+})
+
+test('a pin with a position leaves a width container no width, and is refused', () => {
+  const pinned = (style: object) =>
+    said(siteWith([el('q', 'column', style, [])]))
+  const bad = [
+    [
+      'q',
+      'style.base.queryWidth',
+      'Its queryWidth cannot go with a pin that a position or sticky undoes, which leaves it no width: remove one of them.',
+    ],
+  ]
+  const base = { queryWidth: true, pin: 'top' }
+  assert.deepEqual(pinned({ base }), [])
+  assert.deepEqual(pinned({ base: { ...base, position: 'fixed' } }), [])
+  assert.deepEqual(pinned({ base: { ...base, position: 'relative' } }), bad)
+  assert.deepEqual(pinned({ base, phone: { position: 'absolute' } }), bad)
+  assert.deepEqual(pinned({ base, phone: { sticky: 'top' } }), bad)
+  // a pin written after the position wins over it
+  assert.deepEqual(
+    pinned({
+      base: { queryWidth: true, position: 'relative' },
+      phone: { pin: 'top' },
+    }),
+    [],
+  )
+})
+
+test('a width container with no width in base is written to fill its parent, before every width it sets in another layer; one with a width, and any other block, is written as before', () => {
+  const FILL = 'width:-moz-available;width:-webkit-fill-available;width:stretch'
+  const css = (style: object) => cssOf([el('q', 'column', style, [tx('t')])])
+  const free = css({ base: { queryWidth: true }, phone: { width: 'fill' } })
+  assert.ok(ruleOf(free, 'c1')!.includes(FILL), free)
+  assert.ok(free.indexOf(FILL) < free.indexOf('.c1{width:100%}'), free)
+  const own = css({
+    base: { queryWidth: true, width: { n: 300, unit: 'px' } },
+  })
+  assert.ok(!own.includes('stretch;') && own.includes('width:300px'), own)
+  assert.ok(!css({ base: { gap: 4 } }).includes('-available'))
 })
 
 test('the width check reads a block with its has entries merged: a has width gives the container its size, and a has direction makes its parent a line', () => {

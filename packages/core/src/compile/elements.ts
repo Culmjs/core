@@ -628,9 +628,9 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           layer === 'popover-manual' && p.open === true ? '' : undefined,
         closedby:
           layer === 'dialog' &&
-          typeof p.closedby === 'string' &&
-          CLOSEDBY.includes(p.closedby)
-            ? p.closedby
+          typeof p.closedBy === 'string' &&
+          CLOSEDBY.includes(p.closedBy)
+            ? p.closedBy
             : undefined,
       }
     : drawnOpen

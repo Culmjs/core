@@ -34,9 +34,9 @@ const sets = (o: unknown) =>
 /** What `backdrop` is refused with on a block that is no dialog: the dim it paints is the browser's dim behind a modal dialog. */
 export const BACKDROP_ONLY =
   'Its backdrop paints the dim behind a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
-/** What `props.closedby` is refused with on a block that is no dialog. */
+/** What `props.closedBy` is refused with on a block that is no dialog. */
 export const CLOSEDBY_ONLY =
-  'Its closedby says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
+  'Its closedBy says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
 
 /** What `anchor` is refused with on a block that is no popover layer: it places a popover against its button. */
 export const ANCHOR_ONLY =
@@ -55,14 +55,14 @@ export const anchorsOf = (w: unknown) =>
       )
     : []
 
-/** A node, or the patch of a look or an instance, that sets a `backdrop`, an `anchor` or a `closedby`. */
+/** A node, or the patch of a look or an instance, that sets a `backdrop`, an `anchor` or a `closedBy`. */
 const setsLayer = (o: unknown) =>
   isObj(o) &&
   ((isObj(o.style) &&
     isObj(o.style.base) &&
     o.style.base.backdrop !== undefined) ||
     anchorsOf(o).length > 0 ||
-    (isObj(o.props) && o.props.closedby !== undefined))
+    (isObj(o.props) && o.props.closedBy !== undefined))
 
 type Say = (message: string, path: string) => void
 /** `parent` is the node's parent in the tree judged, or null at the root; `scope` the composed trees a button can open this block from. */
@@ -175,8 +175,8 @@ export function checkOpenings(
 }
 
 /**
- * A `backdrop` or a `closedby` on a block that is no dialog, and an `anchor` on one that is no popover. Asked of a block of a page, header or footer as it is written (a part of a component is no layer until an instance says so)
- * and of every node of a composed tree (a look or an override may give a part its layer, its backdrop, its anchor or its closedby).
+ * A `backdrop` or a `closedBy` on a block that is no dialog, and an `anchor` on one that is no popover. Asked of a block of a page, header or footer as it is written (a part of a component is no layer until an instance says so)
+ * and of every node of a composed tree (a look or an override may give a part its layer, its backdrop, its anchor or its closedBy).
  */
 export function checkLayerOnly(w: Node, spec: KindSpec, say: Say): void {
   const layer = isObj(w.props) ? w.props.layer : undefined
@@ -195,16 +195,16 @@ export function checkLayerOnly(w: Node, spec: KindSpec, say: Say): void {
   )
     say(BACKDROP_ONLY, 'style.base.backdrop')
   if (
-    'closedby' in spec.props &&
+    'closedBy' in spec.props &&
     isObj(w.props) &&
-    w.props.closedby !== undefined
+    w.props.closedBy !== undefined
   )
-    say(CLOSEDBY_ONLY, 'props.closedby')
+    say(CLOSEDBY_ONLY, 'props.closedBy')
 }
 
 /**
- * Judges the two things only a dialog has, on the composed trees: its `backdrop` (the dim behind it) and its `closedby`. A block that is no dialog is refused
- * (`checkLayerOnly`), and a dialog Escape does not close (`closedby: 'none'`) is a site rule (`checkClosedby`: it must hold the control that closes it, which an instance may bring).
+ * Judges the two things only a dialog has, on the composed trees: its `backdrop` (the dim behind it) and its `closedBy`. A block that is no dialog is refused
+ * (`checkLayerOnly`), and a dialog Escape does not close (`closedBy: 'none'`) is a site rule (`checkClosedby`: it must hold the control that closes it, which an instance may bring).
  */
 export function checkLayerDecls(
   c: Ctx,
@@ -222,7 +222,7 @@ export function checkLayerDecls(
     if (
       isObj(w.props) &&
       w.props.layer === 'dialog' &&
-      w.props.closedby === 'none'
+      w.props.closedBy === 'none'
     )
       c.site?.checkClosedby?.(w, say)
   })

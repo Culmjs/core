@@ -433,6 +433,11 @@ export function prepareStyles(
       r.base.push(
         `${w.kind === 'box' ? 'display:block;' : ''}color:inherit;text-decoration:none`,
       )
+    // a width container is as wide as its content, which is nothing, where its parent does not stretch it: with no width it fills what its margins leave (two older names of `stretch`, then its own); a width of another layer or of a placement is written after
+    if (st.base?.queryWidth && st.base.width === undefined)
+      r.base.push(
+        'width:-moz-available;width:-webkit-fill-available;width:stretch',
+      )
     // what a row does on a phone by itself: a nav or breadcrumb wraps, any other stacks (CSS keeps a flex row a row; under `centreMaxWidth` only a layer that asks folds it). A layer that ends below 768 px and names the key means a phone too; `tablet` does not count
     const navRow = props.as === 'nav' || props.as === 'breadcrumb'
     const phoneKey =
@@ -1063,7 +1068,6 @@ export function prepareStyles(
     }[] =>
       ats0.flatMap((x, i) => {
         const d = pick(x.decl, keys)
-        delete d.z
         delete d.hidden
         // an entry that sets part of a transform restates the parts it inherits
         if (TF.some(k => d[k] !== undefined))

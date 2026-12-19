@@ -716,13 +716,13 @@ test('a filter and a scheme button take disabled as any button does', () => {
   )
 })
 
-test('a dialog with closedby none needs a close button that is not disabled, and so does a bar that opens by itself', () => {
+test('a dialog with closedBy none needs a close button that is not disabled, and so does a bar that opens by itself', () => {
   const dialog = (...kids: Node[]): Node => ({
     ...node('d', 'column', [
       text('dh', 'Title', { props: { level: 'h2', runs: [{ text: 'T' }] } }),
       ...kids,
     ]),
-    props: { layer: 'dialog', closedby: 'none' },
+    props: { layer: 'dialog', closedBy: 'none' },
   })
   const close = (id: string, props: object = {}) =>
     btn(id, { opens: 'd', command: 'close', ...props })
@@ -730,7 +730,7 @@ test('a dialog with closedby none needs a close button that is not disabled, and
   const trap = said(siteWith([dialog(close('x', OFF))]))
   assert.deepEqual(
     trap.map(x => x.slice(0, 2)),
-    [['d', 'props.closedby']],
+    [['d', 'props.closedBy']],
   )
   assert.match(trap[0]![2]!, /never hidden or disabled/)
   assert.deepEqual(said(siteWith([dialog(close('x', OFF), close('y'))])), [])

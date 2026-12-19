@@ -2063,6 +2063,11 @@ export function checkStyle(
         problems.push(
           `${label}.${k} is not allowed: the ${label.slice(6)} layer cannot ${BAND_WHAT[k as keyof Decl]} in a band of widths; set ${k} in style.base, style.tablet or style.phone`,
         )
+      // the z-index is worked out with the block's slot and placement, by layout, so an entry has none to write
+      else if (k === 'z' && label.startsWith('style.atWidth['))
+        problems.push(
+          `${label}.z is not allowed: an atWidth entry cannot stack a block at a width of its container; set z in style.base, style.tablet or style.phone`,
+        )
       else if (
         label === 'style.disabled' &&
         !DISABLED_STYLES.includes(k as keyof Decl)
@@ -2198,6 +2203,11 @@ export function checkStyle(
             `${label} is not one of child, before or after naming a kind, and a style`,
           )
         const name = w[on[0]!] as string
+        // every use is replaced by its component's tree before an entry is matched
+        if (name === 'instance')
+          return void problems.push(
+            `${label} names an instance, which is drawn as its component's top block: name the kind of that block`,
+          )
         if (!kindSpec(name as Kind, extraKinds))
           return void problems.push(
             `${label} names a kind this site does not have`,

@@ -363,7 +363,7 @@ export type Decl = Partial<{
   }
   // Text and button only. One line that scales to the width of its parent (CSS only, a close estimate from the number of characters).
   fitWidth: boolean
-  // Box, row, column, grid, free and form, base layer only. The block becomes a width container that the blocks inside it ask about with `atWidth` (a named inline-size container, `s-q`). It needs a width that does not come from its content.
+  // Box, row, column, grid, free and form, base layer only. The block becomes a width container that the blocks inside it ask about with `atWidth` (a named inline-size container, `s-q`). With no `width` in base it fills its parent; `fit` is refused.
   queryWidth: true
   // Containers only (box, row, column, grid, free). `grain`: a fine noise over the fill (0 to 1).
   grain: number

@@ -491,6 +491,8 @@ function checkComposedTrees(
   // the same for a submit or a link the compiler would drop, told once in the master or the variant
   const badSubmit = new Set<string>()
   const badLink = new Set<string>()
+  // a part an inner use already left with an icon size and no icon
+  const badIcon = new Set<string>()
   // state words, by place and sentence: one part can clash in several
   const badWords = new Set<string>()
   for (const comp of components)
@@ -783,6 +785,11 @@ function checkComposedTrees(
       if (!from || from.kind === 'instance') {
         checkAfterEffects(w, say)
         const at = placeOf(c, t, authored, tree, w)
+        let iconTold: boolean | undefined
+        checkIconSize(w, (msg, path) => {
+          iconTold ??= toldBefore(badIcon, at)
+          if (!iconTold) say(msg, path)
+        })
         let tagTold: boolean | undefined
         tagProblems(w, (msg, path) => {
           tagTold ??= toldBefore(badVariantTags, at)
@@ -1781,12 +1788,14 @@ function checkFieldDirection(
           unknown,
         ],
     ),
-    ...(Array.isArray(style.atWidth) ? style.atWidth : []).map(
-      (x, i) =>
-        [`style.atWidth[${i}].decl`, isObj(x) ? x.decl : undefined] as [
-          string,
-          unknown,
-        ],
+    ...(['atWidth', 'has'] as const).flatMap(k =>
+      (Array.isArray(style[k]) ? (style[k] as unknown[]) : []).map(
+        (x, i) =>
+          [`style.${k}[${i}].decl`, isObj(x) ? x.decl : undefined] as [
+            string,
+            unknown,
+          ],
+      ),
     ),
   ]
   for (const [at, d] of layers) {
@@ -1796,7 +1805,9 @@ function checkFieldDirection(
         'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
         `${at}.direction`,
       )
+    // a `has` entry that matches is the base layer
     else if (
+      !at.startsWith('style.has') &&
       !['style.base', ...WIDTH_LAYERS.map(l => `style.${l}`)].includes(at)
     )
       say(
@@ -2209,8 +2220,11 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     for (const [k, v] of Object.entries(pr)) {
       const f = Object.hasOwn(spec.props, k) ? spec.props[k] : undefined
       if (!f) {
+        const near = Object.keys(spec.props).find(
+          x => x.toLowerCase() === k.toLowerCase(),
+        )
         say(
-          `It has a setting "${k}" that this kind does not have.`,
+          `It has a setting "${k}" that this kind does not have.${near ? ` Write "${near}".` : ''}`,
           `props.${k}`,
         )
         continue
@@ -2329,6 +2343,13 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
 
 /** The layers of a style with their paths: the states, then each `when`, `atWidth` and `has` entry's decl. */
 const styleLayers = (st: unknown): [string, unknown][] => declPaths(st as Style)
+
+/** An `iconSize` on a button that draws no icon, on the node as written or as a use composes it. */
+function checkIconSize(w: Node, say: (message: string, path?: string) => void) {
+  if (w.kind !== 'button' || typeof w.props?.icon === 'string') return
+  for (const [at, d] of declPaths(w.style))
+    if (d.iconSize !== undefined) say(BUTTON_ICON_SIZE, `${at}.iconSize`)
+}
 
 /** A tip, a spotlight (in any layer) and a pattern that follows the pointer each draw in the node's `::after`, so a node takes one of them. */
 function checkAfterEffects(
@@ -2483,9 +2504,7 @@ export function checkSettings(
       !(isObj(w.bind) && w.bind.label !== undefined)
     )
       say('Its label is missing.', 'props.label')
-    if (typeof pr.icon !== 'string')
-      for (const [at, d] of declPaths(w.style))
-        if (d.iconSize !== undefined) say(BUTTON_ICON_SIZE, `${at}.iconSize`)
+    checkIconSize(w, say)
     // a submit button is written only for a button in a form with no link, tab or click action, and no command but close; any other would be dropped
     // a component's own tree cannot see the form its instance sits in, so it is judged without the form here; each use is held to the form in checkComposedTrees
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))

@@ -22,10 +22,21 @@ export function styleHidden(
   return desktop
 }
 
-/** Whether a node can be shown on `layout` (respecting `hide`, light/dark `style.hidden`, and `when` reveals). */
+/** Whether a node can be shown on `layout` (respecting `hide`, light/dark `style.hidden`, and what a `when` or an `atWidth` entry, or `md` and `sm` inside the tablet layout, reveals). */
 export function shownAtLayout(w: Node, layout: Layout): boolean {
   if (!shownOn(w, layout)) return false
-  if (w.style?.when?.some(x => x.decl?.hidden === false)) return true
+  const st = w.style
+  if (
+    [...(st?.when ?? []), ...(st?.atWidth ?? [])].some(
+      x => x.decl?.hidden === false,
+    )
+  )
+    return true
+  if (
+    layout === 'tablet' &&
+    (st?.md?.hidden === false || st?.sm?.hidden === false)
+  )
+    return true
   return (
     !styleHidden(w.style, layout, false) || !styleHidden(w.style, layout, true)
   )

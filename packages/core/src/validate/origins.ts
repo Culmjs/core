@@ -10,6 +10,7 @@ import {
 } from '../document/index.ts'
 import { LAYERS, isOff } from '../document/kinds.ts'
 import { nameOk } from '../document/app.ts'
+import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { fieldType, postedName, settingType } from '../document/tools.ts'
 import { shownAtLayout } from '../document/visibility.ts'
@@ -160,7 +161,12 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
   const budget: Budget = { n: 0, over: false }
   for (const root of [doc.header, page.root, doc.footer]) {
     visit(root, null, dropped, true)
-    visit(unrollInstances(root, doc.components, env, budget), null, spots)
+    // a `has` entry that hides a block counts as its base layer does
+    visit(
+      resolveHas(unrollInstances(root, doc.components, env, budget)),
+      null,
+      spots,
+    )
   }
   const uses = (n: Node) =>
     calls.get((n as Node & { [FROM]?: string })[FROM]!) ?? 1

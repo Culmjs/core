@@ -23,6 +23,8 @@ type Around = {
   forms: number
   repeat: boolean
   conditional: boolean
+  /** In a component's own tree, or in a use of one: the form around it may be on the other side. */
+  piece: boolean
 }
 
 /** Drawn only when a show condition holds. */
@@ -37,12 +39,13 @@ function visit(
   root: unknown,
   depthLimit: number,
   fn: (w: Obj, around: Around) => void,
+  piece = false,
 ) {
   const stack: [unknown, number, Around][] = [
     [
       root,
       1,
-      { actionForm: false, forms: 0, repeat: false, conditional: false },
+      { actionForm: false, forms: 0, repeat: false, conditional: false, piece },
     ],
   ]
   for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
@@ -57,6 +60,7 @@ function visit(
       forms: around.forms + (w.kind === 'form' ? 1 : 0),
       repeat: around.repeat || w.repeat !== undefined,
       conditional: around.conditional || conditional(w),
+      piece: around.piece || w.kind === 'instance',
     }
     for (let i = children.length - 1; i >= 0; i--)
       stack.push([children[i], depth + 1, inner])
@@ -69,13 +73,9 @@ function eachNode(
   depthLimit: number,
   fn: (w: Obj, around: Around) => void,
 ) {
-  for (const root of [
-    doc.header,
-    doc.footer,
-    ...doc.pages.map(p => p.root),
-    ...doc.components.map(c => c.root),
-  ])
+  for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
     visit(root, depthLimit, fn)
+  for (const { root } of doc.components) visit(root, depthLimit, fn, true)
 }
 
 /** Whether the node or anything below it passes. */
@@ -348,6 +348,18 @@ export function surfaceProblems(
           id,
         )
     }
+    // the compiler writes a submit button only in a form with an action, so anywhere else the setting does nothing
+    if (
+      kind === 'button' &&
+      p.type === 'submit' &&
+      !around.actionForm &&
+      !around.piece
+    )
+      refuse(
+        'submit',
+        'A surface submits only a form with an action, so type "submit" does nothing here. Give the form an action, or remove type.',
+        id,
+      )
     const runs = objects(p.runs)
     if (kind === 'field' && p.input === 'password')
       no('password', 'a password field')

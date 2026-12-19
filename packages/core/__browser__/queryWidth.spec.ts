@@ -51,11 +51,20 @@ const page: Node[] = [
   holder('plain', [{ ...node('mid', 'box', [asks('deep')]) }]),
 ]
 
-async function open(run: (p: Page) => Promise<void>) {
-  const r = compilePage(siteWith(page), 'home', {
-    registry: sampleRegistry(),
-    mode: 'live',
-  })
+async function open(
+  run: (p: Page) => Promise<void>,
+  nodes = page,
+  centre = false,
+) {
+  const site = siteWith(nodes)
+  const r = compilePage(
+    centre ? { ...site, centreMaxWidth: true } : site,
+    'home',
+    {
+      registry: sampleRegistry(),
+      mode: 'live',
+    },
+  )
   assert.ok(r.ok, JSON.stringify(r.problems))
   const files = new Map((r.assets ?? []).map(a => [url + a.path, a.content]))
   const p = await browser.newPage()
@@ -119,4 +128,177 @@ test('the entries follow the width of the container as the window changes, and t
     await p.setViewport(1000, 700)
     assert.equal(await padding(p, 'inwide'), '30px')
   })
+})
+
+const px = (n: number) => ({ n, unit: 'px' })
+const block = (
+  kind: Node['kind'],
+  base: object,
+  kids: Node[] = [],
+  more: object = {},
+) => ({ ...node(`n${kind}`, kind, kids), style: { base }, ...more }) as Node
+/** A container `q` with the base decls given and its words. */
+const q = (base: object = {}, more: object = {}) =>
+  ({
+    ...node('q', 'column', [words('q')]),
+    style: { base: { queryWidth: true, ...base } },
+    ...more,
+  }) as Node
+const area = { x: 0, y: 0, w: 12, h: 2, z: 0 }
+const front = { placement: { mode: 'front', x: 100, y: 0 } }
+const W600 = { maxWidth: px(600) }
+/** [what, the block in its parent, its left edge and width in a window 1,000 px wide, and 390 px wide, `centreMaxWidth`]. */
+const FILLS: [string, Node, [number, number], [number, number], boolean?][] = [
+  ['a column', block('column', {}, [q()]), [0, 1000], [0, 390]],
+  [
+    'a centred column, up to its maximum',
+    block('column', { align: 'center' }, [q(W600)]),
+    [200, 600],
+    [0, 390],
+  ],
+  [
+    'slot align start',
+    block('column', {}, [q(W600, { slot: { align: 'start' } })]),
+    [0, 600],
+    [0, 390],
+  ],
+  [
+    'slot align center',
+    block('column', {}, [q(W600, { slot: { align: 'center' } })]),
+    [200, 600],
+    [0, 390],
+  ],
+  [
+    'slot align end',
+    block('column', {}, [q(W600, { slot: { align: 'end' } })]),
+    [400, 600],
+    [0, 390],
+  ],
+  [
+    'centreMaxWidth',
+    block('column', {}, [q(W600)]),
+    [200, 600],
+    [0, 390],
+    true,
+  ],
+  [
+    'a margin and a padding',
+    block('column', { align: 'center' }, [q({ margin: 20, padding: 10 })]),
+    [20, 960],
+    [20, 350],
+  ],
+  [
+    'a margin where it is stretched',
+    block('column', {}, [q({ margin: 20 })]),
+    [20, 960],
+    [20, 350],
+  ],
+  [
+    'place',
+    block('column', {}, [q({ ...W600, place: 'end' })]),
+    [400, 600],
+    [0, 390],
+  ],
+  [
+    'a centred row that folds on a phone',
+    block('row', { align: 'center' }, [
+      q({}, { slot: { grow: 1 } }),
+      block('box', { width: px(300) }),
+    ]),
+    [0, 700],
+    [0, 390],
+  ],
+  [
+    'a basis',
+    block('row', {}, [q({}, { slot: { basis: px(300) } })]),
+    [0, 300],
+    [0, 390],
+  ],
+  [
+    'float',
+    block('box', {}, [q({ float: 'end', margin: 20 })]),
+    [20, 960],
+    [20, 350],
+  ],
+  [
+    'absolute, with one edge',
+    block('column', { position: 'relative' }, [
+      q({ position: 'absolute', inset: { left: px(100) } }),
+    ]),
+    [100, 900],
+    [100, 290],
+  ],
+  [
+    'absolute, between two edges',
+    block('column', { position: 'relative' }, [
+      q({ position: 'absolute', inset: { left: px(10), right: px(10) } }),
+    ]),
+    [10, 980],
+    [10, 370],
+  ],
+  [
+    'fixed',
+    block('column', {}, [q({ position: 'fixed' })]),
+    [0, 1000],
+    [0, 390],
+  ],
+  [
+    'pin',
+    block('column', { align: 'center' }, [q({ pin: 'top' })]),
+    [0, 1000],
+    [0, 390],
+  ],
+  ['front', block('box', {}, [q({}, front)]), [100, 900], [100, 290]],
+  [
+    'a grid cell',
+    block('grid', {}, [q(), words('b')], { props: { cols: 2 } }),
+    [0, 500],
+    [0, 195],
+  ],
+  [
+    'a grid cell, placed',
+    block('grid', {}, [q({ place: 'center' })]),
+    [0, 1000],
+    [0, 390],
+  ],
+  [
+    'a free area',
+    block('free', {}, [q({ place: 'center' }, { slot: area })]),
+    [0, 500],
+    [0, 390],
+  ],
+  [
+    'a dialog, up to its maximum',
+    block('box', {}, [
+      q(W600, { props: { layer: 'dialog', labelledBy: 'qt' } }),
+    ]),
+    [200, 600],
+    [0, 390],
+  ],
+]
+
+test('a width container with no width of its own fills its parent, inside its margins and up to its maximum, wherever its parent puts it', async () => {
+  for (const [what, root, wide, narrow, centre] of FILLS)
+    await open(
+      async p => {
+        for (const [window, at] of [
+          [1000, wide],
+          [390, narrow],
+        ] as const) {
+          await p.setViewport(window, 700)
+          assert.deepEqual(
+            await p.evaluate<number[]>(`(() => {
+              const e = [...document.querySelectorAll('p')].find(x => x.textContent === 'q').parentElement
+              if (e.tagName === 'DIALOG' && !e.open) e.showModal()
+              const r = e.getBoundingClientRect()
+              return [Math.round(r.left), Math.round(r.width)]
+            })()`),
+            at,
+            `${what} at ${window}`,
+          )
+        }
+      },
+      [root],
+      centre,
+    )
 })
