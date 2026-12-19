@@ -273,6 +273,8 @@ export type Decl = Partial<{
   /** The dim behind a dialog layer (its `::backdrop`): a colour, or `none` for no dim. Base layer only; the dialog's own rule is untouched. */
   backdrop: Color | 'none'
   bgImage: AssetId
+  /** A fill painted only inside the border, so a border with an alpha shows the page through it and not the fill. */
+  bgClip: 'padding'
   color: Color
   border: {
     width: number

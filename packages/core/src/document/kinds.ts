@@ -50,6 +50,7 @@ export const STYLE_GROUPS: Record<
   PAINT: [
     'bg',
     'bgImage',
+    'bgClip',
     'border',
     'borderTop',
     'borderRight',

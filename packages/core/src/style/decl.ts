@@ -581,6 +581,13 @@ export const PROPS = {
       return `background-image:url("${encodeURI(safe).replace(/"/g, '%22')}");background-size:cover`
     },
   },
+  // After bg and bgImage: it clips what they paint. A later layer cannot undo it, since the one value is the only one.
+  bgClip: {
+    forms: 'one of padding',
+    example: 'padding',
+    check: oneOf('padding'),
+    css: () => 'background-clip:padding-box',
+  },
   color: {
     forms: COLOR_FORMS,
     example: 'ink',

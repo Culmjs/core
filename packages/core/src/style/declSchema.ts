@@ -144,6 +144,7 @@ export const DECL_SCHEMAS = {
   bg: color,
   backdrop: any(color, oneOf(['none'])),
   bgImage: matches(ASSET_RE),
+  bgClip: word('bgClip'),
   color,
   surface: word('surface'),
   border: obj(

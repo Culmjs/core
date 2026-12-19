@@ -1136,7 +1136,7 @@ test('every style key beside every loop, in base, in hover, in md and sm and (on
   assert.deepEqual(clashes, {
     spin: ['follow'],
     pulse: ['opacity'],
-    shimmer: ['bg', 'bgImage', 'gradient', 'textStroke'],
+    shimmer: ['bg', 'bgImage', 'bgClip', 'gradient', 'textStroke'],
   })
 })
 
