@@ -444,3 +444,65 @@ test('a use or a variant patch that brings type submit or a link the compiler wo
     /<button [^>]*data-s-on="click:close:w-[^"]*" type="submit">go<\/button>/,
   )
 })
+
+test('a type submit that an instance override gives a part of a nested component is judged at the page use, with the form around it', () => {
+  // component a holds ib, a use of b, and ib's override makes b's plain button submit
+  const nested = (...page: object[]) =>
+    siteWith(page as Node[], {
+      components: [
+        comp('b', master([button('go', {})]), { props: [] }),
+        comp(
+          'a',
+          master([
+            using({
+              id: 'ib',
+              component: 'b',
+              slot: {},
+              overrides: { go: { props: { type: 'submit' } } },
+            }) as Node,
+          ]),
+          { props: [] },
+        ),
+      ],
+    })
+  const ia = using({ id: 'ia', component: 'a', slot: {} })
+  assert.deepEqual(dropped(nested(ia)), [
+    ['ia', 'parts.ib.go.props.type', SUBMIT_ONLY],
+  ])
+  const ok = nested(form({ ...ia, slot: {} } as Node))
+  assert.deepEqual(dropped(ok), [])
+  const r = compilePage(ok, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(r.html, /<button [^>]*type="submit"[^>]*>go<\/button>/)
+})
+
+test('a link that a nested instance override gives a show-modal part is told once, at the inner use', () => {
+  const doc = siteWith(
+    [using({ id: 'ia', component: 'a', slot: {} }) as Node],
+    {
+      components: [
+        comp(
+          'b',
+          master([
+            { ...dialog, id: 'dlg' } as Node,
+            button('go', { command: 'show-modal', opens: 'dlg' }),
+          ]),
+          { props: [] },
+        ),
+        comp(
+          'a',
+          master([
+            using({
+              id: 'ib',
+              component: 'b',
+              slot: {},
+              overrides: { go: { props: LINK } },
+            }) as Node,
+          ]),
+          { props: [] },
+        ),
+      ],
+    },
+  )
+  assert.deepEqual(dropped(doc), [['ib', 'parts.go.props.link', LINK_COMMAND]])
+})

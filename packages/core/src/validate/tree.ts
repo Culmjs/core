@@ -564,11 +564,15 @@ function checkComposedTrees(
           (w.kind === 'details' && pr.name !== undefined) ||
           (w.kind === 'button' && pr.opens !== undefined) ||
           (w.kind === 'button' && pr.type === 'submit') ||
+          (w.kind === 'instance' && w.overrides !== undefined) ||
           declsOf(w.style).some(d => d?.reveal || d?.side !== undefined)
         )
       }),
   )
-  for (const t of trees) {
+  // components first, so a nested override is told at its inner use before the page use of that component
+  for (const t of [...trees].sort(
+    (x, y) => +(y.which === 'component') - +(x.which === 'component'),
+  )) {
     if (!t.entries.some(e => e.w.kind === 'instance')) continue
     const hasOverrides = t.entries.some(
       ({ w }) =>
@@ -731,10 +735,19 @@ function checkComposedTrees(
           t.which === 'component' ? undefined : false
         for (let a = parent; a; a = parentMap.get(a) ?? null)
           if (a.kind === 'form') fm = true
-        if (submitDropped(w, fm) && !(vk && badSubmit.has(vk)))
+        // a component's own walk tells a nested override first; the page use of that component does not tell it again
+        const own =
+          t.comp && w !== tree
+            ? `${t.comp.id}|${w.id.slice(tree.id.length + 1)}`
+            : undefined
+        if (submitDropped(w, fm) && !(vk && badSubmit.has(vk))) {
           say(SUBMIT_ONLY, 'props.type')
-        if (linkDropped(w) && !(vk && badLink.has(vk)))
+          if (own) badSubmit.add(own)
+        }
+        if (linkDropped(w) && !(vk && badLink.has(vk))) {
           say(LINK_COMMAND, 'props.link')
+          if (own) badLink.add(own)
+        }
       }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
@@ -2429,7 +2442,7 @@ export function checkSettings(
       for (const [at, d] of declPaths(w.style))
         if (d.iconSize !== undefined) say(BUTTON_ICON_SIZE, `${at}.iconSize`)
     // a submit button is written only for a button in a form with no link, tab or click action, and no command but close; any other would be dropped
-    // shortcut: a component's tree cannot see the form its instance sits in, so only a page, header or footer is held to the form
+    // a component's own tree cannot see the form its instance sits in, so it is judged without the form here; each use is held to the form in checkComposedTrees
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
     if ((pr.command === undefined) !== (pr.opens === undefined))
