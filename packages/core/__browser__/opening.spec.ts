@@ -855,3 +855,84 @@ test('a block hidden in base and shown by a state that starts on fades in as the
     { nodes },
   )
 })
+
+test("a field a state shows plays its size keys on the control, with or without centreMaxWidth: the padding starts from the base value as the label's opacity does", async () => {
+  const field = (id: string, show: object, base: object): Node => ({
+    ...node(id, 'field'),
+    props: { name: 'name', label: id, post: id },
+    required: false,
+    style: {
+      base: {
+        hidden: true,
+        padding: [0, 0, 0, 0],
+        transition: transition(true),
+        ...base,
+      },
+      when: [{ state: 'e', is: 'on', decl: { hidden: false, ...show } }],
+    },
+  })
+  const nodes: Node[] = [
+    {
+      ...node('wrap', 'form', [
+        {
+          ...node('tg', 'button'),
+          props: { label: 'Toggle' },
+          on: [{ on: 'click', do: { toggle: 'e' } }],
+        },
+        // a size-only opening, and one with a label key too
+        field('sz', { padding: [20, 20, 20, 20] }, {}),
+        field(
+          'both',
+          { padding: [20, 20, 20, 20], opacity: 1 },
+          { opacity: 0 },
+        ),
+      ]),
+      state: [{ name: 'e', values: 'on-off', initial: 'off' }],
+    },
+  ]
+  for (const centre of [false, true])
+    await open(
+      async p => {
+        const ctl = (n: string) => `document.querySelector('[name=${n}]')`
+        const lbl = (n: string) => `${ctl(n)}.closest('label')`
+        await p.evaluate(
+          `window.__stop = (${REC})(() => ({ sz: parseFloat(getComputedStyle(${ctl('sz')}).paddingTop), both: parseFloat(getComputedStyle(${ctl('both')}).paddingTop), o: parseFloat(getComputedStyle(${lbl('both')}).opacity), d: getComputedStyle(${lbl('sz')}).display }))`,
+        )
+        await press(
+          p,
+          `[...document.querySelectorAll('button')].find(b => b.textContent === 'Toggle')`,
+        )
+        assert.ok(
+          await until(
+            p,
+            `document.querySelector('[data-s-e]').getAttribute('data-s-e') === 'on'`,
+          ),
+        )
+        await idle(p, `document.querySelector('[data-s-e]')`, MS + 200)
+        const seen = await stopped<{
+          sz: number
+          both: number
+          o: number
+          d: string
+        }>(p)
+        const shownAt = seen.filter(x => x.d !== 'none')
+        const dump = JSON.stringify(shownAt.map(x => [x.sz, x.both, x.o]))
+        // a frame in the middle of each: nothing jumps to the open value
+        assert.ok(
+          shownAt.some(x => between(x.sz, 0, 20)),
+          dump,
+        )
+        assert.ok(
+          shownAt.some(x => between(x.both, 0, 20)),
+          dump,
+        )
+        assert.ok(
+          shownAt.some(x => between(x.o, 0, 1)),
+          dump,
+        )
+        assert.equal(shownAt.at(-1)!.sz, 20)
+        assert.equal(shownAt.at(-1)!.both, 20)
+      },
+      { nodes, doc: { centreMaxWidth: centre } },
+    )
+})

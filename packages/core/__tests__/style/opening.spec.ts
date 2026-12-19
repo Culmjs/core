@@ -1678,7 +1678,7 @@ test("the plan of a tick field counts the paint keys as the label's only when th
   }
 })
 
-test('a field whose open look changes only padding is refused, with or without centreMaxWidth, by every entry point, as compile writes nothing for it', () => {
+test('a field whose open look changes only padding is accepted, with or without centreMaxWidth, by every entry point, and compile writes its starting rule on the control', () => {
   const field = n('f', 'field', {
     required: false,
     props: { key: 'k', label: 'K' },
@@ -1693,31 +1693,69 @@ test('a field whose open look changes only padding is refused, with or without c
   })
   const form = n('form', 'form', { state: STATE, children: [field] })
   const doc = surfaceDoc(n('root', 'column', { children: [form] }))
-  doc.centreMaxWidth = true
-  const refusal = [['f', 'style.base.transition', NOTHING]]
   const said = (ps: { nodeId?: string; path?: string; message: string }[]) =>
     ps.map(p => [p.nodeId, p.path, p.message])
-  // the surface's two entry points
-  assert.deepEqual(said(validateSite(doc, surfaceRegistry(), PROFILE)), refusal)
-  const r = compileSurface(doc, {
-    registry: surfaceRegistry(),
-    profile: PROFILE,
-    links: { page: s => s, file: () => '' },
-  })
-  assert.ok(!r.ok)
-  assert.deepEqual(said(r.problems), refusal)
-  // a site says the same
-  const site = siteWith([form], {
-    centreMaxWidth: true,
-  })
-  assert.deepEqual(said(validateSite(site, reg)), refusal)
-  // and without centreMaxWidth the padding is the control's too (Task 1.25), so there is the same refusal
-  doc.centreMaxWidth = false
-  assert.deepEqual(said(validateSite(doc, surfaceRegistry(), PROFILE)), refusal)
-  assert.deepEqual(
-    said(validateSite({ ...site, centreMaxWidth: false }, reg)),
-    refusal,
+  for (const centre of [true, false]) {
+    doc.centreMaxWidth = centre
+    // the surface's two entry points
+    assert.deepEqual(said(validateSite(doc, surfaceRegistry(), PROFILE)), [])
+    const r = compileSurface(doc, {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+      links: { page: s => s, file: () => '' },
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    // a site says the same
+    const site = siteWith([form], { centreMaxWidth: centre })
+    assert.deepEqual(said(validateSite(site, reg)), [])
+  }
+  // the label (c1) has nothing of its own to restate, so it writes none; the control (c2) starts from the base padding
+  const css = rules(field)
+  assert.ok(
+    css.includes('@starting-style{:where([data-s-e="on"]) .c2{padding:0px}}'),
+    css,
   )
+  assert.ok(!/\.c1[^{]*\{[^}]*padding/.test(css), css)
+  assert.ok(!/@starting-style\{[^}]*\.c1[,{]/.test(css), css)
+})
+
+test('a field whose open look changes padding and a label key plays both: the label starts from its opacity and the control from its padding', () => {
+  const field = n('f', 'field', {
+    required: false,
+    props: { key: 'k', label: 'K' },
+    style: {
+      base: {
+        hidden: true,
+        opacity: 0,
+        padding: [0, 0, 0, 0],
+        transition: MS('all', { opening: true }),
+      },
+      when: showWhen({ opacity: 1, padding: [8, 8, 8, 8] }),
+    },
+  })
+  const css = rules(field)
+  assert.ok(
+    css.includes(
+      '@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}',
+    ),
+    css,
+  )
+  assert.ok(
+    css.includes('@starting-style{:where([data-s-e="on"]) .c2{padding:0px}}'),
+    css,
+  )
+  // a field with no opening writes neither
+  const plain = rules(
+    n('f', 'field', {
+      required: false,
+      props: { key: 'k', label: 'K' },
+      style: {
+        base: { hidden: true, opacity: 0, padding: [0, 0, 0, 0] },
+        when: showWhen({ opacity: 1, padding: [8, 8, 8, 8] }),
+      },
+    }),
+  )
+  assert.ok(!plain.includes('@starting-style'), plain)
 })
 
 test('a layer that writes a transition-property only for a follow lag holds display too', () => {

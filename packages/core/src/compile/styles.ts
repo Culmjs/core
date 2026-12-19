@@ -1241,28 +1241,44 @@ export function prepareStyles(
             },
           )
         : undefined
+    // the starting rules of the looks, for the keys a block restates, written for the selectors `at` gives each look
+    const startRules =
+      (
+        keys: readonly (keyof Decl)[],
+        at: (l: (typeof looks)[number], cls: string) => string[],
+      ) =>
+      (cls: string) =>
+        looks
+          .map(l => {
+            const sels = at(l, cls)
+            const light = starting(st.base, l.decl, keys, declStyle)
+            // in the dark scheme the block starts from the dark layer's value where it sets one
+            const dark = starting(st.base, l.decl, keys, declStyle, st.dark)
+            // the scheme is tested on the block's own compound, so a holder that is the page root or the `.s-site` wrapper itself still matches
+            const scheme = (name: string) =>
+              `@starting-style{${sels.map(x => `${x}:where(.s-site.s-scheme-${name} *)`).join(',')}{${dark}}}`
+            return (
+              (light && sels.length
+                ? `@starting-style{${sels.join(',')}{${light}}}`
+                : '') +
+              (dark && dark !== light && sels.length
+                ? `${scheme('dark')}@media (prefers-color-scheme: dark){${scheme('auto')}}`
+                : '')
+            )
+          })
+          .join('')
     const openCss = plays
-      ? (cls: string) =>
-          looks
-            .map(l => {
-              const sels = l.sel
-                ? whenSels(l.sel.at, l.sel.site, cls)
-                : [`.${cls}${OPEN}`]
-              const light = starting(st.base, l.decl, keysOf, declStyle)
-              // in the dark scheme the block starts from the dark layer's value where it sets one
-              const dark = starting(st.base, l.decl, keysOf, declStyle, st.dark)
-              // the scheme is tested on the block's own compound, so a holder that is the page root or the `.s-site` wrapper itself still matches
-              const scheme = (name: string) =>
-                `@starting-style{${sels.map(x => `${x}:where(.s-site.s-scheme-${name} *)`).join(',')}{${dark}}}`
-              return (
-                (light ? `@starting-style{${sels.join(',')}{${light}}}` : '') +
-                (dark && dark !== light
-                  ? `${scheme('dark')}@media (prefers-color-scheme: dark){${scheme('auto')}}`
-                  : '')
-              )
-            })
-            .join('')
+      ? startRules(keysOf, (l, cls) =>
+          l.sel ? whenSels(l.sel.at, l.sel.site, cls) : [`.${cls}${OPEN}`],
+        )
       : undefined
+    // a field's control starts from its size keys where a state shows the field (a field is no layer); the holder is the field or one above it, so the control is its descendant
+    const ctlOpenCss =
+      plays && w.kind === 'field' && !ticked
+        ? startRules(FIELD_INPUT, (l, cls) =>
+            l.sel ? whenSels(l.sel.at, l.sel.site, cls).slice(0, 1) : [],
+          )
+        : undefined
     const extra: Extra | undefined =
       ownAll ||
       whens.length ||
@@ -1497,6 +1513,7 @@ export function prepareStyles(
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
       const ca = atRules(ctlKeys)
+      const cs = ctlOpenCss?.('')
       add(
         `${w.id}:control`,
         drawn
@@ -1511,11 +1528,13 @@ export function prepareStyles(
                 : 'field-range'
               : 'field-control',
         control,
-        cw.length || ca.length
+        cw.length || ca.length || cs
           ? {
-              key: ca.length ? JSON.stringify([cw, ca]) : JSON.stringify(cw),
+              key: JSON.stringify([cw, ca, cs ?? '']),
               when: (cls: string) =>
-                (whenFn(cw, false)?.(cls) ?? '') + (atFn(ca)?.(cls) ?? ''),
+                (whenFn(cw, false)?.(cls) ?? '') +
+                (atFn(ca)?.(cls) ?? '') +
+                (ctlOpenCss?.(cls) ?? ''),
             }
           : undefined,
       )

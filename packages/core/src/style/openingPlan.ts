@@ -83,7 +83,7 @@ export function restated(
   ) as (keyof Decl)[]
 }
 
-/** One look a block opens to: the `open` layer of a layer, or the `when` layer (at `when`) that shows it, and the keys its starting rule restates. */
+/** One look a block opens to: the `open` layer of a layer, or the `when` layer (at `when`) that shows it, and the keys its starting rules restate (a field's include its control's size keys). */
 export type OpenLook = { decl: Decl; when?: number; keys: (keyof Decl)[] }
 export type OpeningPlan =
   | { plays: true; layer: boolean; looks: OpenLook[] }
@@ -111,6 +111,8 @@ export function openingPlan(
     typeof props.layer === 'string' &&
     LAYERS.includes(props.layer)
   const keys = kind === 'field' ? labelKeys(props, style) : styles
+  // a field's size keys sit on its control, which starts from them too (compile writes that rule)
+  const startKeys = kind === 'field' ? [...keys, ...FIELD_INPUT] : keys
   const whens = keys.includes('hidden')
     ? (Array.isArray(style?.when) ? style.when : []).flatMap((x, i) =>
         isObj(x) && isObj(x.decl) && x.decl.hidden !== undefined
@@ -134,7 +136,7 @@ export function openingPlan(
       .filter(x => x.decl.hidden === false)
       .map(x => ({ decl: x.decl, when: x.i })),
   ]
-    .map(l => ({ ...l, keys: restated(base, l.decl, keys) }))
+    .map(l => ({ ...l, keys: restated(base, l.decl, startKeys) }))
     .filter(l => l.keys.length)
   if (kind === 'details' || looks.length) return { plays: true, layer, looks }
   return { plays: false, why: 'nothing' }
