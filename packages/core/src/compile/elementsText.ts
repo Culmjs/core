@@ -384,7 +384,9 @@ function button(b: Build): HtmlNode {
   if (!linked(w)) {
     const submit = ctx.surface
       ? ctx.inActionForm && submits(w)
-      : !changesState(w) && (parent === 'form' || ctx.inForm)
+      : p.type !== 'button' &&
+        !changesState(w) &&
+        (parent === 'form' || ctx.inForm)
     return el(
       'button',
       { ...outerAttrs, type: submit ? 'submit' : 'button', disabled },

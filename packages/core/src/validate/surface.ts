@@ -125,7 +125,11 @@ const actionOk = (a: unknown) =>
 const isField = (w: Obj) => w.kind === 'field'
 /** Presses the form: nothing else happens on it. The compiler writes `type="submit"` by this too. */
 export const submits = (w: Obj) =>
-  w.kind === 'button' && w.action === undefined && !present(w.on) && !linked(w)
+  w.kind === 'button' &&
+  w.action === undefined &&
+  !present(w.on) &&
+  !linked(w) &&
+  !(isObj(w.props) && w.props.type === 'button')
 /** Holds something typed, opened, played or pressed, which a redraw must give back to the same row. */
 const interactive = (w: Obj) =>
   isField(w) ||
@@ -307,7 +311,7 @@ export function surfaceProblems(
     if (kind === 'form' && w.action !== undefined && !hasSubmit(w, depth))
       refuse(
         'submit',
-        'A form with an action needs a button with no action, trigger or link, outside repeated rows and show conditions.',
+        'A form with an action needs a button with no action, trigger, link or props.type, outside repeated rows and show conditions.',
         id,
       )
     if (

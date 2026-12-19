@@ -72,6 +72,8 @@ A `details` takes `props.summaryIcon`, `style.<layer>.summary` and `style.<layer
 
 A `button` takes `style.<layer>.iconSize` on a surface as on a site (px from 4 to 128; the icon is marked `s-bi` and sized by one rule), validated and drawn the same way. The text `describeSurface` writes does not teach it.
 
+A `button` takes `props.type: "button"` on a surface as on a site: it is written `type="button"` in a form with an action, where a plain button is `type="submit"`, and it does not count as the button that presses the form (the form still needs one with no action, trigger, link or `props.type`, or `surface.submit` refuses it). Any other value is refused at `props.type`. The text `describeSurface` writes does not teach it.
+
 A `button` takes `props.current` (a switch that writes `aria-current="page"` and lets the button's `current` layer dress it) on a surface as on a site, validated and written the same way; any other value is refused at `props.current`. The text `describeSurface` writes does not teach it.
 
 A `shape`'s `fill` and `stroke.color` take `"currentColor"` on a surface as on a site, validated and drawn the same way (`fill:currentColor`, one class with the surface's other styles). It is refused where a site refuses it: in a mark, a gradient, a chart series and a diagram node. The text `describeSurface` writes does not teach it.
@@ -142,7 +144,7 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at
 | `surface.required`     | Two cases, see [Required content](#required-content)                                                                                                                                                                           |
 | `surface.rowKey`       | Rows that can be used outside a top-level, ungrouped repeat over a source with a key; and bad row key values (`INVALID_DOCUMENT`), see [Rows](#rows)                                                                           |
 | `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                              |
-| `surface.submit`       | A form with an action and no button that presses it: a button with no action, trigger or link, outside repeated rows and show conditions                                                                                       |
+| `surface.submit`       | A form with an action and no button that presses it: a button with no action, trigger, link or `props.type`, outside repeated rows and show conditions                                                                         |
 | `surface.tool`         | Tools, acts and `agents`                                                                                                                                                                                                       |
 | `surface.toggle`       | A menu with `toggle` that does not fold on phone (`foldOn` is not `"phone"`): the toggle glyph is drawn only on a menu that folds, so `toggle` would do nothing                                                                |
 | `surface.trigger`      | A trigger other than a click, a trigger action on values or live data, a list, clipboard, scheme or progress action, a style that reacts to scrolling, and a `tag`, `bind.tag`, `chunk`, `showFirst`, `done` or `busy` setting |

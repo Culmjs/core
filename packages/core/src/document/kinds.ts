@@ -597,6 +597,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       iconAfter: { type: 'switch' },
       // marks the button as the open page (aria-current="page"), which its `current` layer dresses
       current: { type: 'switch' },
+      // `button`: a link-less button in a form does not submit it
+      type: sel(['button']),
       // Provenance (a default label the owner has not written over yet).
       sample: { type: 'switch' },
       tag,
