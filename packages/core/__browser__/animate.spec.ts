@@ -1,7 +1,9 @@
 // `animate`: a spin, a pulse and a shimmer play for as long as the page is open, stop under reduced motion, and the block is drawn plain then.
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node } from '../src/index.ts'
+import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
+import { LOOK } from '../__tests__/kit.ts'
+import { contrast } from '../src/style/colors.ts'
 import { node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
 import { SKELETON, SPINNER, TITLE } from '../__tests__/animateKit.ts'
 import {
@@ -24,9 +26,9 @@ const url = 'https://site.culm.invalid/'
 async function open(
   nodes: Node[],
   run: (p: Page) => Promise<void>,
-  o: { reduced?: boolean } = {},
+  o: { reduced?: boolean; site?: Partial<SiteDocument> } = {},
 ) {
-  const r = compilePage(siteWith(nodes), 'home', {
+  const r = compilePage(siteWith(nodes, o.site), 'home', {
     registry: sampleRegistry(),
     mode: 'live',
   })
@@ -194,79 +196,136 @@ test('a shimmer moves a highlight across the letters, which stay in the page as 
   })
 })
 
-/** Reads the luminance (WCAG) of a painted pixel and the contrast between two. */
-const lum = (r: number, g: number, b: number) => {
-  const f = (v: number) =>
-    (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
-}
-const ratio = (a: number, b: number) =>
-  (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
-/** The brightest pixel of the middle third of a block, and the pixel at its corner (the fill behind the letters). */
+const hex = (r: number, g: number, b: number) =>
+  '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')
+/** The brightest pixel of the middle third of a block, the pixel at its corner (the fill behind the letters), and their WCAG contrast. */
 async function glint(p: Page, sel: string) {
   const r = await p.evaluate<{ x: number; y: number; w: number; h: number }>(
     `(() => { const b = ${sel}.getBoundingClientRect(); return { x: b.x, y: b.y, w: Math.ceil(b.width), h: Math.ceil(b.height) } })()`,
   )
   const img = decodePng(await p.screenshot(r))
   const at = (i: number) =>
-    lum(img.rgba[i]!, img.rgba[i + 1]!, img.rgba[i + 2]!)
-  let top = 0
+    hex(img.rgba[i]!, img.rgba[i + 1]!, img.rgba[i + 2]!)
+  const ground = at(0)
+  let far = 0
+  let top = ground
   for (let y = 0; y < img.height; y++)
     for (
       let x = Math.floor(img.width / 3);
       x < Math.ceil((2 * img.width) / 3);
       x++
-    )
-      top = Math.max(top, at((y * img.width + x) * 4))
-  return { top, ground: at(0), contrast: ratio(top, at(0)) }
+    ) {
+      const c = at((y * img.width + x) * 4)
+      const d = contrast(c, ground)
+      if (d > far) ((far = d), (top = c))
+    }
+  return { top, ground, contrast: far }
 }
 const SIZED = { color: 'ink', width: px(160), animate: 'shimmer' }
+const image = (sel: string) => `getComputedStyle(${sel}).backgroundImage`
+const freeze = (p: Page, ms: number) =>
+  p.evaluate(
+    `document.getAnimations().forEach(a => { a.pause(); a.currentTime = ${ms} })`,
+  )
+/** The letters at rest and half-way (the band's centre), as a ratio against the fill. */
+async function lift(p: Page, sel: string) {
+  await freeze(p, 0)
+  const rest = await glint(p, sel)
+  await freeze(p, 1000)
+  return { rest, mid: await glint(p, sel) }
+}
+const SCHEME_BUTTON: Node = {
+  ...node('sc', 'button'),
+  props: { label: 'Dark' },
+  on: [{ on: 'click', do: { scheme: 'dark' } }],
+}
+const on = (dark: 'light' | 'dark' | 'auto') => ({ look: { ...LOOK, dark } })
 
-test('in dark a shimmer has its own highlight: the band is brighter than the letters at its centre, the light band is unchanged', async t => {
+test('in dark a shimmer has its own highlight: the band lifts the letters at its centre, and the light band is unchanged', async t => {
   const blocks = [
     title('t', SIZED),
-    box('g', { ...SIZE, width: px(200), bg: '#808080' }),
+    {
+      ...box('g', { ...SIZE, width: px(200), bg: '#808080' }),
+      children: [title('u', SIZED)],
+    },
   ]
-  blocks[1] = {
-    ...blocks[1]!,
-    children: [title('u', SIZED)],
-  }
-  const image = (sel: string) => `getComputedStyle(${sel}).backgroundImage`
   const GREY = `${EL(1)}.firstElementChild`
-  const light: string[] = []
+  let light = ''
   await open(blocks, async p => {
     await p.setScheme('light')
-    light.push(await p.evaluate<string>(image(EL(0))))
-    assert.ok(!light[0]!.includes('oklch'), light[0])
+    light = await p.evaluate<string>(image(EL(0)))
+    assert.ok(!light.includes('oklch'), light)
   })
   await open(blocks, async p => {
     await p.setScheme('dark')
-    const dark = await p.evaluate<string>(image(EL(0)))
-    assert.notEqual(dark, light[0])
     assert.ok(
       await p.evaluate<boolean>(`CSS.supports('color:oklch(from red l c h)')`),
     )
-    const still = () =>
-      p.evaluate(
-        `document.getAnimations().forEach(a => { a.pause(); a.currentTime = 0 })`,
-      )
-    const half = () =>
-      p.evaluate(
-        `document.getAnimations().forEach(a => { a.currentTime = 1000 })`,
-      )
-    await still()
-    const rest = await glint(p, EL(0))
-    await half()
-    const mid = await glint(p, EL(0))
-    const midGrey = await glint(p, GREY)
-    await still()
-    const restGrey = await glint(p, GREY)
-    // the band lifts the letters at its centre (the light band's alpha .2 would dim them)
-    assert.ok(mid.top >= rest.top, `rest ${rest.top} mid ${mid.top}`)
+    assert.notEqual(await p.evaluate<string>(image(EL(0))), light)
+    const card = await lift(p, EL(0))
+    const grey = await lift(p, GREY)
+    // the old band dimmed the letters at its centre (contrast fell from 15:1 to under 2:1); this one lifts them
+    assert.ok(
+      card.mid.contrast > card.rest.contrast * 1.05,
+      JSON.stringify(card),
+    )
+    assert.ok(
+      grey.mid.contrast > grey.rest.contrast * 1.05,
+      JSON.stringify(grey),
+    )
     t.diagnostic(
-      `dark card: ground ${mid.ground.toFixed(3)}, letters at rest ${rest.contrast.toFixed(2)}:1, at the centre of the band ${mid.contrast.toFixed(2)}:1; mid-grey fill: at rest ${restGrey.contrast.toFixed(2)}:1, at the centre ${midGrey.contrast.toFixed(2)}:1`,
+      `dark card: letters at rest ${card.rest.contrast.toFixed(2)}:1, at the centre of the band ${card.mid.contrast.toFixed(2)}:1; mid-grey fill: at rest ${grey.rest.contrast.toFixed(2)}:1, at the centre ${grey.mid.contrast.toFixed(2)}:1`,
     )
   })
+})
+
+test('a light-look site with a scheme button gets the dark band after the click and after a reload, and a fixed dark site has it without a button', async () => {
+  const blocks = [title('t', SIZED), SCHEME_BUTTON]
+  await open(
+    blocks,
+    async p => {
+      await p.setScheme('light')
+      await p.evaluate(`localStorage.clear()`)
+      await p.goto(url, 15000)
+      const before = await p.evaluate<string>(image(EL(0)))
+      assert.ok(!before.includes('oklch'), before)
+      const lit = await lift(p, EL(0))
+      try {
+        await p.evaluate(
+          `document.querySelector('[data-s-on*=":scheme:dark"]').click()`,
+        )
+        const clicked = await lift(p, EL(0))
+        assert.notEqual(await p.evaluate<string>(image(EL(0))), before)
+        assert.ok(
+          clicked.mid.contrast > clicked.rest.contrast * 1.05,
+          JSON.stringify(clicked),
+        )
+        // the light band dims the letters of a light page, which the dark one does not: the two pages differ at the centre
+        assert.notEqual(clicked.mid.top, lit.mid.top)
+        await p.goto(url, 15000)
+        const reloaded = await lift(p, EL(0))
+        assert.ok(
+          reloaded.mid.contrast > reloaded.rest.contrast * 1.05,
+          JSON.stringify(reloaded),
+        )
+      } finally {
+        await p.evaluate(`localStorage.clear()`)
+      }
+    },
+    { site: on('light') },
+  )
+  await open(
+    [title('t', SIZED)],
+    async p => {
+      await p.setScheme('light')
+      const band = await lift(p, EL(0))
+      assert.ok(
+        band.mid.contrast > band.rest.contrast * 1.05,
+        JSON.stringify(band),
+      )
+    },
+    { site: on('dark') },
+  )
 })
 
 test('under reduced motion a spin, a pulse and a shimmer do not play, and the blocks are drawn as they are without animate', async () => {

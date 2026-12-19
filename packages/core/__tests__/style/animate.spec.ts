@@ -88,9 +88,9 @@ const GRADIENT =
 const shimmerRule = (c: string) =>
   `${c}{background-image:${GRADIENT};background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite}`
 // the keyframes of every loop a page uses are in the first reduced-motion block; the shimmer's rule is nested under its three guards
-const shimmered = (c: string) =>
-  `${REDUCED}{${SHIMMER_FRAMES}}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){${REDUCED}{${shimmerRule(c)}}}}`
-const SHIMMER = shimmered('.c1')
+// the look of this file is `auto`, so the dark band follows the light rule inside its guards
+const shimmered = (c: string, dark = true) =>
+  `${REDUCED}{${SHIMMER_FRAMES}}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){${REDUCED}{${shimmerRule(c)}${dark ? darkBand(c) : ''}}}}`
 
 // --- the decl
 
@@ -185,7 +185,7 @@ test('a pulse is the opacity to .5 at the half, 2 s, with the sine curve', () =>
 
 test('a shimmer is a gradient clipped to the letters, only where the clip, color-mix, colour and motion all hold', () => {
   const css = rules(words('a', base('shimmer')))
-  assert.ok(css.includes(SHIMMER), css)
+  assert.ok(css.includes(shimmered('.c1')), css)
   // nothing of it outside the guard: the plain colour is what a browser without the guard shows
   assert.equal(css.split('-webkit-text-fill-color:transparent').length, 2)
   assert.equal(css.split('@keyframes').length, 2)
@@ -202,7 +202,7 @@ const darkBand = (c: string) => {
       .split(',')
       .map(x => `:where(.s-site.s-scheme-${scheme}) ${x}`)
       .join(',')}{background-image:${DARK_GRADIENT}}`
-  return `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)) and (color:oklch(from red l c h)){@media (forced-colors:none){${REDUCED}{${on('dark')}@media (prefers-color-scheme: dark){${on('auto')}}}}}`
+  return `@supports (color:oklch(from red l c h)){${on('dark')}@media (prefers-color-scheme: dark){${on('auto')}}}`
 }
 
 test("a shimmer has its own highlight in dark: shadcn's band, after the light rule, under the saved dark scheme and the system one", () => {
@@ -210,7 +210,7 @@ test("a shimmer has its own highlight in dark: shadcn's band, after the light ru
     words('a', base('shimmer')),
     words('b', base('shimmer', { color: 'ink' })),
   )
-  assert.ok(css.includes(shimmered('.c1,.c2') + darkBand('.c1,.c2')), css)
+  assert.ok(css.includes(shimmered('.c1,.c2')), css)
   // the light band is the fallback where relative colour is missing; the dark rule changes the image only
   assert.equal(css.split('background-image:').length, 4)
 })
@@ -229,6 +229,27 @@ test('the dark band is written only on a page that has a shimmer and a dark sche
   assert.ok(!none.includes('oklch(from'), none)
   assert.ok(
     !sheet('edit', {}, words('a', base('shimmer'))).rules.includes(
+      'oklch(from',
+    ),
+  )
+})
+
+test('a light-look page with a scheme action on any node gets the dark band too: its visitor can switch it to dark', () => {
+  const light = { look: { ...look, dark: 'light' as const } }
+  for (const kind of ['button', 'box'])
+    for (const act of ['dark', 'toggle']) {
+      const css = sheet('live', light, words('a', base('shimmer')), {
+        ...words('b', {}, kind),
+        on: [{ on: 'click', do: { scheme: act } }],
+      } as Node).rules
+      assert.ok(css.includes(shimmered('.c1')), `${kind} ${act}: ${css}`)
+    }
+  const other = {
+    ...words('b', {}, 'button'),
+    on: [{ on: 'click', do: { open: 'x' } }],
+  } as Node
+  assert.ok(
+    !sheet('live', light, words('a', base('shimmer')), other).rules.includes(
       'oklch(from',
     ),
   )

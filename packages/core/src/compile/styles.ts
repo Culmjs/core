@@ -287,6 +287,8 @@ export function prepareStyles(
     pulseKinds = new Set<'ping' | 'beat'>()
   // the blocks that loop (`animate`), by loop: written once per page like the pulses
   const looping = new Map<keyof typeof LOOPS, string[]>()
+  // a scheme action on any node: the visitor can switch a light-look page to dark
+  let schemed = false
   const boxes = new Map<string, Map<string, Box>>()
   const desktopBoxes = new Map<string, Map<string, Box>>()
   const tabletBoxes = new Map<string, Map<string, Box>>()
@@ -1377,6 +1379,7 @@ export function prepareStyles(
         !!w.on?.some(t => 'filter' in t.do || 'scheme' in t.do),
       VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
     )
+    if (w.on?.some(t => 'scheme' in t.do)) schemed = true
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (decls.some(d => d.edgeFade)) edgeFaded = true
@@ -2066,15 +2069,17 @@ export function prepareStyles(
         .filter(k => k !== 'shimmer')
         .map(rule)
         .join('')}}`
-    if (looping.has('shimmer'))
-      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${rule('shimmer')}}}}`
-    // in dark the band is shadcn's brighter one (a page with a dark scheme only); a browser without relative colour keeps the light band above
-    if (looping.has('shimmer') && ctx.look.dark !== 'light') {
+    // in dark the band is shadcn's brighter one, inside the light rule's guards, only on a page that has a dark scheme or a scheme button; a browser without relative colour keeps the light band
+    if (looping.has('shimmer')) {
       const dark = (scheme: string) =>
         `${clsOf(looping.get('shimmer')!)
           .map(c => `:where(.s-site.s-scheme-${scheme}) .${c}`)
           .join(',')}{${SHIMMER_DARK}}`
-      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)) and (color:oklch(from red l c h)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${dark('dark')}@media (prefers-color-scheme: dark){${dark('auto')}}}}}`
+      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${rule('shimmer')}${
+        ctx.look.dark !== 'light' || schemed
+          ? `@supports (color:oklch(from red l c h)){${dark('dark')}@media (prefers-color-scheme: dark){${dark('auto')}}}`
+          : ''
+      }}}}`
     }
     // forced colours: a drawn control gives the browser's own, system-coloured one back (its paint is overridden there, and a mark painted as a background can vanish); a switch is a plain box again
     if (drawnTicks.length) {
