@@ -278,8 +278,8 @@ test('the nav script is a file of its own: ES2017, no markup writes, its hash is
   assert.equal(INLINE_HASHES.length, 96)
   assert.ok(!INLINE_HASHES.includes(NAV_INTEGRITY))
   // the start of the email script is what the nav script looks for in a page's text
-  assert.ok(EMAIL_SCRIPT.includes('["pointerdown","focusin"'))
-  assert.ok(NAV_SCRIPT.includes('["pointerdown","focusin"'))
+  assert.ok(EMAIL_SCRIPT.includes('["pointerdown","f'))
+  assert.ok(NAV_SCRIPT.includes('["pointerdown","f'))
 })
 
 /** Runs a shipped script against a page whose elements take every listener they are given, and lists the listeners that went on `document` or `window`. */
@@ -348,7 +348,7 @@ test('the islands script is a file of its own: ES2017, no markup writes, its has
   )
   assert.equal(INLINE_HASHES.length, 96)
   assert.ok(!INLINE_HASHES.includes(ISLANDS_INTEGRITY))
-  assert.ok(!ISLANDS_SCRIPT.includes('["pointerdown","focusin"'))
+  assert.ok(!ISLANDS_SCRIPT.includes('["pointerdown","f'))
 })
 
 test('the frame runtime ends the script of a frame document: ES2017, no markup writes, no fetch or storage, no inline hash, and it calls the module as __m', () => {
@@ -378,7 +378,7 @@ test('the frame runtime ends the script of a frame document: ES2017, no markup w
 })
 
 test('the premises of the nav script hold: no other shipped script has the email marker, and base, open and states put nothing on document or window', () => {
-  const mark = '["pointerdown","focusin"'
+  const mark = '["pointerdown","f'
   assert.ok(EMAIL_SCRIPT.includes(mark))
   for (const [name, text] of Object.entries({
     BASE_SCRIPT,

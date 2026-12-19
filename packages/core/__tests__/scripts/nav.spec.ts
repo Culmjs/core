@@ -458,7 +458,7 @@ const flush = async () => {
 const A: Spec = {
   n: '1',
   title: 'Home',
-  style: '.a{color:var(--s-brand-l)}',
+  style: '.a{--s-brand:var(--s-brand-l)}',
   main: 'home text',
   code: 'RUN-A',
   files: ['nav.js'],
@@ -466,7 +466,7 @@ const A: Spec = {
 const B: Spec = {
   n: '1',
   title: 'About',
-  style: '.b{color:var(--s-brand-l)}',
+  style: '.b{--s-brand:var(--s-brand-l)}',
   main: 'about text',
   code: 'RUN-B',
   files: ['nav.js'],
@@ -529,7 +529,10 @@ test('swaps_site_title_style', async () => {
   assert.notEqual(r.d.querySelector('.s-site'), oldSite)
   assert.equal(r.d.querySelectorAll('.s-site').length, 1)
   assert.equal(r.d.title, 'About')
-  assert.equal(r.d.querySelector('style')!.text, '.b{color:var(--s-brand-l)}')
+  assert.equal(
+    r.d.querySelector('style')!.text,
+    '.b{--s-brand:var(--s-brand-l)}',
+  )
   assert.equal(r.d.documentElement.getAttribute('lang'), 'fr')
   assert.deepEqual(r.pushed, ['https://x.test/b/'])
   // the new page's own script text, once, after the new site is in the document
@@ -689,7 +692,10 @@ test('back_restores', async () => {
   await flush()
   assert.equal(text(r.d), 'home text')
   assert.equal(r.d.title, 'Home')
-  assert.equal(r.d.querySelector('style')!.text, '.a{color:var(--s-brand-l)}')
+  assert.equal(
+    r.d.querySelector('style')!.text,
+    '.a{--s-brand:var(--s-brand-l)}',
+  )
   assert.deepEqual(r.scrolled.at(-1), [0, 120])
   assert.equal(r.pushed.length, 1, 'going back pushes nothing')
   assert.deepEqual(r.assigned, [])
@@ -770,8 +776,8 @@ test('config_is_replaced', async () => {
 })
 
 test('email_listener_once', async () => {
-  const MARK = '["pointerdown","focusin"'
-  const MAIL = MARK + ',"keydown","click"]'
+  const MARK = '["pointerdown","f'
+  const MAIL = MARK + 'ocusin","keydown","click"]'
   const mailing = (text: string) => `BASE;${MAIL}.map(add);${text}`
   const count = (r: ReturnType<typeof rig>) => r.d.ls.get('click')?.length ?? 0
   // the script texts add their own listener to `document` the way the email script does
@@ -810,7 +816,7 @@ test('email_listener_once', async () => {
   await flush()
   assert.equal(count(p), base + 1)
   assert.equal(Object.hasOwn(p.d, 'addEventListener'), false)
-  // the marker the script looks for is the one the shipped email script starts with
+  // the marker the script looks for is the one the shipped email script starts with (scripts/__tests__/gen-scripts.spec.ts: no other script holds it)
   assert.ok(EMAIL_SCRIPT.includes(MARK))
   assert.ok(NAV_SCRIPT.includes(MARK))
 })
@@ -1128,21 +1134,29 @@ test('prepended vendor or island <style> tags are not clobbered on swap', async 
     {
       ...A,
       prependStyle: '.vendor .s-site{color:red}',
-      style: '.s-site{color:var(--s-brand-l)}',
+      style: '.s-site{--s-brand:var(--s-brand-l)}',
     },
-    { '/b/': { at: { ...B, style: '.s-site{background:var(--s-brand-l)}' } } },
+    {
+      '/b/': {
+        at: { ...B, style: '.s-site{--s-brand:var(--s-brand-l);top:0}' },
+      },
+    },
   )
   r.click(r.link('/b/'))
   await flush()
   const styles = r.d.querySelectorAll('style')
   assert.equal(styles.length, 2)
   assert.equal(styles[0]!.text, '.vendor .s-site{color:red}')
-  assert.equal(styles[1]!.text, '.s-site{background:var(--s-brand-l)}')
+  assert.equal(styles[1]!.text, '.s-site{--s-brand:var(--s-brand-l);top:0}')
 
   // Case 2: vendor/island <style> is prepended after navHost booted
   const q = rig(
-    { ...A, style: '.s-site{color:var(--s-brand-l)}' },
-    { '/b/': { at: { ...B, style: '.s-site{background:var(--s-brand-l)}' } } },
+    { ...A, style: '.s-site{--s-brand:var(--s-brand-l)}' },
+    {
+      '/b/': {
+        at: { ...B, style: '.s-site{--s-brand:var(--s-brand-l);top:0}' },
+      },
+    },
   )
   const head = q.d.querySelector('head')!
   const late = new El('style', {}, [], '.island{display:block}')
@@ -1153,11 +1167,11 @@ test('prepended vendor or island <style> tags are not clobbered on swap', async 
   const qStyles = q.d.querySelectorAll('style')
   assert.equal(qStyles.length, 2)
   assert.equal(qStyles[0]!.text, '.island{display:block}')
-  assert.equal(qStyles[1]!.text, '.s-site{background:var(--s-brand-l)}')
+  assert.equal(qStyles[1]!.text, '.s-site{--s-brand:var(--s-brand-l);top:0}')
 })
 
 test("a style a host wrote before the fetched page's own is never taken for it, and a page with no style of its own is loaded in full", async () => {
-  const host = '.s-site{--s-brand:red}'
+  const host = '.s-site{--s-brand:red;background:var(--s-brand-l)}'
   const r = rig(
     { ...A, prependStyle: host },
     {

@@ -303,8 +303,8 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.10: a submit trigger that changes a state lets a form with an address post (3,104 to 3,122 bytes); was 6f44aa3e7fc96738f626164e8b50e32532b3d141f51d8d3cf958011558eec9a3
     // beta.10: a close verb lets a link or a submit button shut its dialog (3,122 to 3,205 bytes); was 05796f55b8233d91b1307c6d0caeaff9378dc0cab0ec8d8453c1d64da2efec78
     // beta.10 Task 1.33: rules of one body in one layer share a selector list, so the CSS of the pages shrinks; scripts unchanged; was 8f61f6910e98e0a6d1ce3d2d2ee60b55939c56e4e2d383fdaffb37aea016974c
-    // beta.10 Task 2.7: the states script closes one thing for one Escape and ranks a tab list's tabs for its stop (3,205 to 3,390 bytes); markup and CSS unchanged; was e784564ea2ea565de6579ff9738d1a2c03fdc0714c42714564fa99eeefd2ed9a
-    '0245eabb8241055f7392cb33d7f84ea34254bb0c2147b83545e647c544979ca1',
+    // beta.10 Task 2.7: the states script closes one thing for one Escape and ranks a tab list's tabs for its stop (3,205 to 3,453 bytes); markup and CSS unchanged; was e784564ea2ea565de6579ff9738d1a2c03fdc0714c42714564fa99eeefd2ed9a
+    'eb2dfdac4989aa5bac4a49a0c4ec21bec76f8c0f88dc267be5add969d7cc527d',
   )
 })
 

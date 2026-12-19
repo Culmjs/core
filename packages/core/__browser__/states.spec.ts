@@ -388,3 +388,33 @@ test('Escape closes a dialog or a popover that is open inside a block with an op
       })
   }
 })
+
+test('an Escape that cancels an input method composition, or closes an open picker, leaves the state open', async () => {
+  const bar: Node = {
+    ...node('bar', 'column', [toggle('menu', 'menu')]),
+    state: [onOff('menu')],
+  }
+  await open(siteWith([bar]), async p => {
+    await click(p, 'menu')
+    assert.equal(await key(p, 'Escape', ',isComposing:true'), true)
+    assert.equal(await said(p, 'menu'), 'on')
+    // no Culm style writes this select: an island or a plug-in can
+    await p.evaluate(`(()=>{
+      const s=document.createElement('style');s.textContent='#pk,#pk::picker(select){appearance:base-select}'
+      document.head.append(s)
+      document.querySelector('[data-s-menu]').insertAdjacentHTML('beforeend','<select id="pk"><option>x<option>y</select>')
+      document.querySelector('#pk').focus()})()`)
+    await p.key(' ', true)
+    await p.key(' ', false)
+    await settle()
+    const picker = () =>
+      p.evaluate<boolean>(`document.querySelector('#pk').matches(':open')`)
+    assert.equal(await picker(), true)
+    await escape(p)
+    assert.equal(await picker(), false)
+    assert.equal(await said(p, 'menu'), 'on')
+    await escape(p)
+    assert.equal(await said(p, 'menu'), 'off')
+    assert.deepEqual(p.errors, [])
+  })
+})

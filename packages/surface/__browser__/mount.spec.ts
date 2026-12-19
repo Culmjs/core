@@ -1134,7 +1134,7 @@ const tabbed = (
     surface: 'tabs',
     from: 0,
     v,
-    css: '.gone{display:none}',
+    css: '.gone{display:none}.unseen{visibility:hidden}',
     nodes: {
       '': mk('div', { 'data-s-tab': 'a' }, [{ id: 'list' }]),
       list: mk(
@@ -1191,6 +1191,7 @@ test('a tab list patched while its surface is not displayed has one tab stop tha
   const all = ['a', 'b', 'c']
   for (const [how, patch, stop] of [
     ['hides', tabbed(2, all, gone), 'b'],
+    ['makes unseen', tabbed(2, all, { a: { class: 'unseen' } }), 'b'],
     ['disables', tabbed(2, all, { a: { disabled: '' } }), 'b'],
     ['removes', tabbed(2, ['b', 'c']), 'b'],
     ['leaves', tabbed(2, all), 'a'],
@@ -1206,6 +1207,55 @@ test('a tab list patched while its surface is not displayed has one tab stop tha
     await p.send(patch)
     await show('')
     assert.equal(await stopsOf(), stop, how)
+  }
+})
+
+test('after a patch, Escape still closes the state opened last first, in either order', async () => {
+  const toggle = (k: string) =>
+    mk(
+      'button',
+      { 'data-id': k, type: 'button', 'data-s-on': `click:toggle:${k}` },
+      [k],
+    )
+  const two = (v: number, word: string) =>
+    ({
+      surface: 'two',
+      from: 0,
+      v,
+      nodes: {
+        '': mk('div', { 'data-s-a': 'off', 'data-s-b': 'off' }, [
+          { id: 'ba' },
+          { id: 'bb' },
+          word,
+        ]),
+        ba: toggle('a'),
+        bb: toggle('b'),
+      },
+    }) as unknown as Patch
+  const on = () =>
+    p.page.evaluate<string>(
+      `['a','b'].filter(k=>window.root.firstChild.getAttribute('data-s-'+k)==='on').join()`,
+    )
+  for (const order of ['ab', 'ba']) {
+    await p.load()
+    await p.mount()
+    await p.send(two(1, 'x'))
+    for (const k of order)
+      await p.page.evaluate(
+        `(()=>{const b=window.root.querySelector('[data-id=${k}]');b.focus();b.click()})()`,
+      )
+    await p.send(two(2, 'y'))
+    assert.equal(await on(), 'a,b')
+    await p.page.key('Escape', true)
+    await p.page.key('Escape', false)
+    assert.equal(await on(), order[0])
+    assert.equal(
+      await p.page.evaluate(`window.root.activeElement.textContent`),
+      order[1],
+    )
+    await p.page.key('Escape', true)
+    await p.page.key('Escape', false)
+    assert.equal(await on(), '')
   }
 })
 

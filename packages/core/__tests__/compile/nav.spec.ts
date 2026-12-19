@@ -36,7 +36,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 // beta.9 audit hardening: navHost hardened (validates swap targets before mutating, uses location.replace after pushState/popstate, catches v.finished, targets Culm style, reloads on tracker data-* changes; 2,423 to 2,497 bytes), so its integrity changed; markup and CSS outside the nav integrity hash are unchanged; was a71eb6f66b827cf0960e6fb1f850b67d45672c28a53c4aae57978390344f81f2
 // beta.10 Task 2.7: nav.js finds Culm's own style in both pages (2,497 to 2,489 bytes), so its integrity changed and nothing else; was 78cb48f94ec957fa2a047abc1382b954b46c371711daf1518f951032022d4556
 const PLAIN_SWAP_SHA =
-  'aeaf0e8cf7f0e6b9dc03dd867a6a5d4c29fea2b2b6e632fecc74fb580331fdfe'
+  '1f30c493ca212ae78ecd17b9b0016252ebdbf38476888748790a71b3ff8d86d2'
 
 test('a page that loads in full (a scheme button) loads no nav.js', () => {
   const r = page(swap([btn('b', { scheme: 'toggle' })]))

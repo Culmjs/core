@@ -1025,7 +1025,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   // taken at the base this task started from (885a89b7)
   assert.equal(
     sha('live'),
-    'e2a089599b50823cb039baaa1d915f07f33387a725b211b4e808ccf62fb87c6a',
+    'ccfe9ef1dbb5931bb4e33eaeea2daa526fb6560d7bf0c44c3406c481555247a6',
   )
   assert.equal(
     sha('edit'),

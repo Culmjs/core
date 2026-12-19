@@ -1036,8 +1036,8 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   )
   assert.equal(host, 9513)
   // 19,337 + 83: STATES_SCRIPT grew 3,122 to 3,205 B in Task 1.32
-  // and 185 more, 3,205 to 3,390 B, in Task 2.7
-  assert.equal(host + inline, 19605)
+  // and 248 more, 3,205 to 3,453 B, in Task 2.7
+  assert.equal(host + inline, 19668)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

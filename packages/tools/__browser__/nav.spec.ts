@@ -616,7 +616,8 @@ test('swap_without_site: a page with no site element, or no style, is loaded in 
 })
 
 test("swap_own_style: a swap puts the new page's own style in place of this page's own, when a host writes a style of its own first", async t => {
-  const first = '.host{color:red}'
+  // it reads a colour of Culm's, as a host that follows the theme does
+  const first = '.host{color:var(--s-brand-l)}'
   const { p, built } = await open(t, site(), '/', registry, (_path, b) =>
     b.replace(/<style>/, `<style>${first}</style><style>`),
   )

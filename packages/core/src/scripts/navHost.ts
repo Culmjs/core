@@ -18,7 +18,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
   const L = w.location,
     h = w.history,
     // the start of the email script: the page text holds its listeners when this is in it
-    mark = '["pointerdown","focusin"',
+    mark = '["pointerdown","f',
     code = (x: Document) =>
       [...x.scripts].find(s => !s.src && !s.type) as HTMLScriptElement,
     no = () => 0,
@@ -27,10 +27,10 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
         x.querySelector('meta[http-equiv=Content-Security-Policy]') ||
         x.documentElement
       ).getAttribute('content'),
-    // a page's own `<style>`: only Culm's base rules read this name, so one a host, a vendor or an island wrote before it is never taken for it
+    // a page's own `<style>`: only Culm's base rules set `--s-brand` from this name, so one a host, a vendor or an island wrote before it is never taken for it, even one that reads the colour
     css = (x: Document) =>
       [...x.querySelectorAll('style')].find(s =>
-        s.textContent!.includes('(--s-brand-l'),
+        s.textContent!.includes('and:var(--s-brand-l'),
       ),
     // include sorted `data-*` attributes so a redeploy changing tracker IDs, paths or consent reloads instead of swapping stale config
     files = (x: Document) =>

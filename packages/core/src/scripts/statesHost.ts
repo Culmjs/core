@@ -38,7 +38,12 @@ export function hostStates(
   signal?: AbortSignal,
 ): void {
   if (!signal && (d._r || !(d._r = 1))) return
-  type Held = Element & { _o?: boolean; _g?: [string, () => unknown][] }
+  /** `_O`: the states of a holder in the order they were written, on the element so a surface patch, which runs this again, keeps it. */
+  type Held = Element & {
+    _o?: boolean
+    _g?: [string, () => unknown][]
+    _O?: string[]
+  }
   /** For each tab list, the tab that is its one tab stop, with its rank. */
   type Stops = Map<Element | null, [number, Element]>
   type Media = Element & {
@@ -66,7 +71,7 @@ export function hostStates(
     cl = (e: Element, s: string): Element | null => cm(e, 'closest', s),
     on = (e: Element, t: string, f: (e: Event) => unknown) =>
       cm(e, 'addEventListener', t, f, { signal }),
-    // how fit a tab is to be the stop: enabled, then shown, then not hidden itself (which tells in a list hidden as a whole), then selected
+    // how fit a tab is to be the stop: enabled, then laid out, then not hidden itself (which tells in a list hidden as a whole), then selected
     rank = (e: Element, sel?: boolean) => {
       const c: { display?: string; visibility?: string } = w.getComputedStyle
         ? w.getComputedStyle(e)
@@ -75,15 +80,12 @@ export function hostStates(
         (!(e as HTMLButtonElement).disabled && ga(e, 'aria-disabled') != 'true'
           ? 8
           : 0) +
-        (c.visibility != 'hidden' &&
-        !(e.getClientRects && !e.getClientRects().length)
-          ? 4
-          : 0) +
-        (c.display != 'none' ? 2 : 0) +
+        (e.getClientRects && !e.getClientRects().length ? 0 : 4) +
+        (c.display != 'none' && c.visibility != 'hidden' ? 2 : 0) +
         +!!sel
       )
     },
-    vis = (e: Element) => rank(e) > 11,
+    vis = (e: Element) => rank(e) > 13,
     track = (m: Stops, t: Element, sel: boolean) => {
       const l = cl(t, TL),
         r = rank(t, sel),
@@ -96,8 +98,6 @@ export function hostStates(
   // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected or the selected one is not).
   const put = (d._P = (h, k, v) => {
     const lists: Stops = new Map(),
-      m = esc.get(h),
-      g = m && m.get(k),
       n = k.slice(O.length),
       sync = (t: Element) => {
         const e = ' ' + ga(t, A) + ' ',
@@ -112,10 +112,7 @@ export function hostStates(
         }
       }
     // the state written last is the one Escape closes first
-    if (g) {
-      m!.delete(k)
-      m!.set(k, g)
-    }
+    ;(h as Held)._O = ((h as Held)._O || []).filter(x => x != k).concat(k)
     sa(h, k, v)
     sync(h)
     cm(h, 'querySelectorAll', '[' + A + ']').forEach(sync)
@@ -188,16 +185,21 @@ export function hostStates(
             const all = (m = new Map<string, Element[]>())
             esc.set(h, all)
             on(h, 'keydown', e => {
-              const o = [...all].reverse().find(x => ga(h, x[0]) == 'on')
-              // a dialog or a popover open inside the holder lies over it: this Escape is the browser's, which closes that (`:is` drops a name an older browser does not know)
+              const l = (h as Held)._O || [],
+                o = [...all]
+                  .filter(x => ga(h, x[0]) == 'on')
+                  .sort((a, b) => l.indexOf(a[0]) - l.indexOf(b[0]))
+                  .pop()
+              // a dialog, a popover or a picker open inside the holder lies over it: this Escape is the browser's, which closes that, as is one that cancels a composition (`:is` drops a name an older browser does not know)
               if (
                 (e as KeyboardEvent).key != 'Escape' ||
                 e.defaultPrevented ||
+                (e as KeyboardEvent).isComposing ||
                 !o ||
                 cm(
                   h,
                   'querySelectorAll',
-                  ':is(:modal,:popover-open:not([popover=manual]))',
+                  ':is(:modal,select:open,:popover-open:not([popover=manual]))',
                 ).length
               )
                 return
