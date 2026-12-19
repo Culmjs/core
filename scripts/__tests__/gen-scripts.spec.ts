@@ -416,7 +416,7 @@ test('the premises of the nav script hold: no other shipped script has the email
   }
 })
 
-test('the keys script puts one keydown listener on document, once, even when document.addEventListener is hidden: a swap runs the page text again, and one from a page with a hidden address hides it', () => {
+test('the keys script puts its three listeners (click, toggle, keydown) on document, once, even when document.addEventListener is hidden: a swap runs the page text again, and one from a page with a hidden address hides it', () => {
   const add = EventTarget.prototype.addEventListener
   const on: string[] = []
   EventTarget.prototype.addEventListener = function (type, ...rest) {
@@ -431,7 +431,7 @@ test('the keys script puts one keydown listener on document, once, even when doc
       () => {}
     run()
     run()
-    assert.deepEqual(on, ['keydown'])
+    assert.deepEqual(on, ['click', 'toggle', 'keydown'])
     assert.ok(!KEYS_SCRIPT.includes('fetch('))
   } finally {
     EventTarget.prototype.addEventListener = add

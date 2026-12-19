@@ -963,3 +963,102 @@ test('keys: Escape moves no focus that was not lost: from an item of the outer m
     assert.equal(await now(p), 'm1')
   })
 })
+
+/** Two buttons for the menu and two for the submenu, as a page has with a wide and a narrow header. */
+const TWICE = (): Node[] => {
+  const opener = (id: string, opens: string): Node => ({
+    ...node(id, 'button'),
+    props: { label: id, opens, command: 'toggle-popover' },
+  })
+  return [
+    opener('wide', 'outer'),
+    opener('narrow', 'outer'),
+    keysOf(
+      'outer',
+      'column',
+      [
+        btn('m1'),
+        opener('subone', 'inner'),
+        opener('subtwo', 'inner'),
+        keysOf('inner', 'column', [btn('s1')], { layer: 'popover-auto' }),
+      ],
+      { layer: 'popover-auto' },
+    ),
+    ...Array.from({ length: 60 }, (_, i) => text(`t${i}`, `Line ${i}`)),
+  ]
+}
+
+test('keys: Escape gives the focus back without scrolling the page to the button', async () => {
+  await open(NESTED(), async p => {
+    await clickUnfocused(p, 'Open')
+    await p.evaluate(`scrollTo(0, 300)`)
+    await press(p, 'Escape')
+    await until(p, `${el('Open')} === document.activeElement`)
+    await frames(p)
+    assert.equal(await top(p), 300)
+  })
+})
+
+test('keys: of two openers the one that was used gets the focus, and another that can take it when that one is hidden by then', async () => {
+  for (const [first, sub] of [
+    ['wide', 'subtwo'],
+    ['narrow', 'subone'],
+  ] as const)
+    await open(TWICE(), async p => {
+      await clickUnfocused(p, first)
+      await clickUnfocused(p, sub)
+      await press(p, 'ArrowDown')
+      assert.equal(await now(p), 's1')
+      await press(p, 'Escape')
+      await until(p, `${el(sub)} === document.activeElement`)
+      await p.evaluate(`document.activeElement.blur()`)
+      await press(p, 'Escape')
+      await until(p, `${el(first)} === document.activeElement`)
+      // nothing of the opening is kept once the layers are closed
+      await frames(p)
+      assert.equal(
+        await p.evaluate(
+          `[...document.querySelectorAll('[popover]')].some(e => Object.keys(e).length)`,
+        ),
+        false,
+      )
+    })
+  for (const [used, other] of [
+    ['wide', 'narrow'],
+    ['narrow', 'wide'],
+  ] as const)
+    await open(TWICE(), async p => {
+      // the one not used is hidden: it is not asked
+      await p.evaluate(`${el(other)}.style.display = 'none'`)
+      await clickUnfocused(p, used)
+      await press(p, 'Escape')
+      await until(p, `${el(used)} === document.activeElement`)
+      // the one used is hidden while the menu is open: the other gets it
+      await p.evaluate(`${el(other)}.style.display = ''`)
+      await clickUnfocused(p, used)
+      await p.evaluate(`${el(used)}.style.display = 'none'`)
+      await press(p, 'Escape')
+      await until(p, `${el(other)} === document.activeElement`)
+    })
+})
+
+test("keys: a focused block around the menu that is no main or dialog keeps its arrows, and so does the page under a host's own popover", async () => {
+  await open([node('wrap', 'column', NESTED())], async p => {
+    await clickUnfocused(p, 'Open')
+    await p.evaluate(
+      `(w => { w.id = 'wrap'; w.tabIndex = 0; w.focus({ preventScroll: true }) })(document.getElementById('w-outer').parentNode)`,
+    )
+    await press(p, 'ArrowDown')
+    await until(p, `scrollY > 0`)
+    assert.equal(await p.evaluate(`document.activeElement.id`), 'wrap')
+  })
+  await open(NESTED(), async p => {
+    await clickUnfocused(p, 'Open')
+    await p.evaluate(
+      `(h => { h.popover = ''; h.textContent = 'host'; document.getElementById('w-outer').append(h); h.showPopover() })(document.createElement('div'))`,
+    )
+    await press(p, 'ArrowDown')
+    await until(p, `scrollY > 0`)
+    assert.equal(await onBody(p), true)
+  })
+})
