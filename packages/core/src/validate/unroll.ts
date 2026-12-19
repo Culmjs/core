@@ -6,6 +6,7 @@ import {
   type FontRef,
   type KindSpec,
   type Node,
+  type Override,
   type PropValue,
   type Ref,
   type Run,
@@ -248,11 +249,18 @@ export function unrollInstances(
       isObj(inst.overrides) || Array.isArray(inst.overrides)
         ? inst.overrides
         : {}
+    let topHide: Override['hide']
     for (const [id, o] of Object.entries(overrides)) {
       const master = resolvePart(byId, c, id)
-      const target = all.get(id)
-      if (master && target && !overrideProblem(o, master.kind, env, target))
+      // a nested component's top part has its use's id, so `i.t` is found at `i` when `t` is on top, however deep
+      let at = id
+      while (!all.has(at) && at.includes('.'))
+        at = at.slice(0, at.lastIndexOf('.'))
+      const target = all.get(at)
+      if (master && target && !overrideProblem(o, master.kind, env, target)) {
         applyOverride(target, o)
+        if (at !== id && target === nested) topHide = { ...topHide, ...o.hide }
+      }
     }
     const out = blockIds(inst.id, nested)
     out.name = inst.name
@@ -279,6 +287,8 @@ export function unrollInstances(
         if (!(k === 'showIf' && rootBound)) delete out[k]
       } else (out as Record<string, unknown>)[k] = inst[k]
     }
+    // the use's own `hide` replaces the master's above, not what its override of a nested top part hides
+    if (topHide) out.hide = { ...topHide, ...out.hide }
     // Slot children belong to the page, so they keep their own ids and go in after the parts are named.
     const kids = (inst.children ?? []).flatMap(
       k => go(k, stack, depth + 1) ?? [],
