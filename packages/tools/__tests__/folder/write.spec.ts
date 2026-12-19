@@ -431,6 +431,24 @@ test('cache round-trips through setPage and setSite, false included, and null re
     assert.ok(!('cache' in (await fileOf(gone.dir, f))), f)
 })
 
+test('dnsPrefetch round-trips through setPage and setSite, false included, and null removes it', async () => {
+  const fileOf = async (dir: string, file: string) =>
+    parseFile(await read(dir, file)).value as { dnsPrefetch?: unknown }
+  const set = await run([
+    { op: 'setPage', page: 'menu', dnsPrefetch: true },
+    { op: 'setSite', dnsPrefetch: false },
+  ])
+  assert.equal((await fileOf(set.dir, 'pages/menu.json')).dnsPrefetch, true)
+  assert.equal((await fileOf(set.dir, 'site.json')).dnsPrefetch, false)
+  assert.equal(set.again.doc!.dnsPrefetch, false)
+  const gone = await run([{ op: 'setSite', dnsPrefetch: null }], async dir => {
+    const f = join(dir, 'site.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(f, was.replace('"name"', '"dnsPrefetch": false,\n  "name"'))
+  })
+  assert.ok(!('dnsPrefetch' in (await fileOf(gone.dir, 'site.json'))))
+})
+
 test('navLabel round-trips through setPage, the file and a null that removes it', async () => {
   const fileOf = async (dir: string) =>
     parseFile(await read(dir, 'pages/menu.json')).value as { navLabel?: string }

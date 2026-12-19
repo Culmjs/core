@@ -268,9 +268,9 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: 'ec76e891e20f93e2a513545964f40dd654d137a922be24b9409514c164d73f4d',
+  full: '84a1e96ac97258a5fd41bbc24e9539ca6a4ae74ea3e10e8087c01af722b04f15',
   sections: '6b980c69df9650705bd44fd8d1803009adc743216ad1743366a7409f9a4bb240',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
@@ -303,19 +303,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 181 },
-      write: { description: 999, schema: 3174 },
+      write: { description: 999, schema: 3268 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 7230,
+    codexListing: 7324,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -396,7 +396,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [181, 181, 172, 181],
     'write.description': [999, 993, 902, 999],
-    'write.schema': [3174, 3096, 3092, 3174],
+    'write.schema': [3268, 3190, 3186, 3268],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
@@ -416,7 +416,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
-    'write.schema': [3822, 3744, 3740, 3822],
+    'write.schema': [3916, 3838, 3834, 3916],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
     'catalogue.description': [281, 281, 281, 281],
@@ -460,12 +460,12 @@ Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
     'write.description': [1107, 1101, 1010, 999],
-    'write.schema': [3958, 3880, 3876, 3174],
+    'write.schema': [4052, 3974, 3970, 3268],
     'describe reply': [3555, 3215, 2951, 3533],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
-    'write.schema': [4606, 4528, 4524, 3822],
+    'write.schema': [4700, 4622, 4618, 3916],
     'guide reply': [5075, 5075, 5075, 4711],
   },
   'sections gpu': FEATURE_SIZES.sections,

@@ -999,6 +999,8 @@ export type Page = {
   navLabel?: string
   /** How long a visitor's browser keeps this page: `false` never, `true` checked with the host before each use, a number of seconds without asking. The site's `cache` when unset. */
   cache?: boolean | number
+  /** `true` names the outside hosts the page links to, so a browser looks them up before a click; `false` tells it to look none up. The site's `dnsPrefetch` when unset. */
+  dnsPrefetch?: boolean
   on: boolean
   inMenu: boolean
   inFooter: boolean
@@ -1061,5 +1063,7 @@ export type SiteDocument = {
   navigation?: 'swap'
   /** How long a visitor's browser keeps a page that sets no `cache` of its own. Unset: the host decides. */
   cache?: boolean | number
+  /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */
+  dnsPrefetch?: boolean
   agents?: Agents
 }

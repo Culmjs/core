@@ -45,7 +45,7 @@ const SHARED_HOSTS = [
 /** A year, the longest a cache is asked to keep anything. */
 const MAX_CACHE = 31536000
 
-/** The site's `cache` and each page's. */
+/** The site's `cache` and `dnsPrefetch`, and each page's. */
 function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
   const pages = Array.isArray(doc.pages) ? doc.pages : []
   const holders = [
@@ -54,7 +54,7 @@ function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
   ]
   for (const { of, at } of holders) {
     if (!isObj(of)) continue
-    const { cache } = of
+    const { cache, dnsPrefetch } = of
     if (
       cache !== undefined &&
       typeof cache !== 'boolean' &&
@@ -64,6 +64,12 @@ function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
         code: 'INVALID_DOCUMENT',
         message: `cache must be true, false or a whole number of seconds from 1 to ${MAX_CACHE}.${cache === 0 ? ' Instead of 0 write true: a copy is kept and checked with the host before each use.' : ''}`,
         path: `${at}cache`,
+      })
+    if (dnsPrefetch !== undefined && typeof dnsPrefetch !== 'boolean')
+      out.push({
+        code: 'INVALID_DOCUMENT',
+        message: 'dnsPrefetch must be true or false, or left out.',
+        path: `${at}dnsPrefetch`,
       })
   }
 }

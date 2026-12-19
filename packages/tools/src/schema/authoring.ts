@@ -746,6 +746,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         },
         navigation: { const: 'swap' },
         cache,
+        dnsPrefetch: { type: 'boolean' },
         agents: {
           type: 'object',
           properties: { tools: { const: true } },
@@ -975,6 +976,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         icon: str,
         navLabel: { type: 'string', minLength: 1, maxLength: 60 },
         cache,
+        dnsPrefetch: { type: 'boolean' },
         root: ref('node'),
       },
       required: ['root'],

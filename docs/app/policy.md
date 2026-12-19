@@ -55,6 +55,17 @@ What it does not reach:
 - **Cloudflare Pages reads at most 100 rules of `_headers`**, and the policy is one. With `"host": "cloudflare"` a build with more than 99 pages whose `cache` is set is refused; for any other host, or none, it prints a notice.
 - **GitHub Pages sends its own header.** With `"host": "github-pages"` a `cache` is refused where it is written.
 
+## Looking up linked hosts early
+
+Before a browser follows a link to another site it has to look up that site's address. `dnsPrefetch` in `site.json` is for every page, and in a page's file for that page, where it wins. With neither, nothing is written and the browser decides; on an `https:` page browsers do not look up link hosts by themselves.
+
+- **`true`** writes `<link rel="dns-prefetch" href="https://<host>">` for each different outside `http` or `https` host the page's links point to, in document order, 8 at most. Email links and links between your pages write none, and neither does a link the page does not draw or one a live list fills in later. Culm knows your own host only when the caller gives it (an absolute `Links.page`, a `canonical` tag or the page's alternate), so in a folder site write links to your own pages as page links, not full addresses.
+- **`false`** writes `<meta http-equiv="x-dns-prefetch-control" content="off">`, which tells a browser that knows it to look none up.
+
+**What `true` tells others.** The visitor's DNS resolver (their provider, employer or a public service) is asked for those hosts as soon as the page opens, so it can learn which sites the page links to, and from that which page was read, before any click and without one. Leave it off, or set `false`, on a page whose links say something about the reader.
+
+Only live pages have the tags: the editor and a measured page have none. The policy does not change. **On a site with `navigation: "swap"` a page changed in place keeps the tags of the page the visitor first loaded**, because a swap does not replace the head: a `false` there stays in force on every page they go on to, and a page with `false` that is reached by a swap from a page with `true` does not get its own. If a page must have `false` however it is reached, set `false` for the whole site.
+
 ## When you add a vendor script
 
 `analytics.vendors` in `culm.json` loads a vendor's own script: Google Analytics 4 (`ga4`), Google Tag Manager (`gtm`), Meta Pixel (`metaPixel`), Fathom (`fathom`) or Cloudflare Web Analytics (`cloudflare`). You type the vendor's ID and nothing else; Culm holds the origins in a frozen table (`VENDORS`, in `@culmjs/core/document`, like `EMBEDS`), so you never type an origin or a wildcard. You must also write `"widenPolicy": true` beside `vendors`: without it the build, and core's compile, refuse `vendors` with a sentence that says so. The opt-in is a deliberate second word, because of what follows.

@@ -4,12 +4,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
-import { compileSite, policyHeader } from '@culmjs/core'
+import { compilePage, compileSite, policyHeader } from '@culmjs/core'
 import {
   node,
   sampleRegistry,
   siteWith,
   text,
+  twoPages,
 } from '../../core/__tests__/kit.ts'
 import { chromeFolder } from '../__tests__/cuj/kit.ts'
 import { buildSite } from '../src/build/bundle.ts'
@@ -224,4 +225,64 @@ test('culm dev lists a blocked call over the page, with its address', async t =>
     return ''
   })()`)
   assert.match(text, /connect-src refused https:\/\/undeclared\.example\/x/)
+})
+
+test('dnsPrefetch writes its tags in a live page under the policy with no violation, a swap keeps those of the first page, and the editor has none', async t => {
+  const registry = sampleRegistry()
+  const links = { page: (s: string) => s, file: () => undefined }
+  const button = (id: string, label: string, link: object) => ({
+    ...node(id, 'button'),
+    props: { label, link },
+  })
+  const doc = twoPages(
+    [
+      button('a', 'A', { url: 'https://one.example/x' }),
+      button('b', 'B', { url: 'https://two.example/' }),
+      button('go', 'About', { page: '/about' }),
+    ],
+    [text('t', 'About')],
+    { dnsPrefetch: true, navigation: 'swap' },
+  )
+  doc.pages[1]!.dnsPrefetch = false
+  const site = compileSite(doc, { registry, links })
+  assert.deepEqual(site.problems, [])
+  const files: Files = new Map(
+    site.files.filter(f => f.path !== '_headers').map(f => [f.path, f.content]),
+  )
+  const edit = compilePage(doc, 'home', { registry, links, mode: 'edit' })
+  assert.ok(edit.ok)
+  files.set('edit/index.html', edit.html)
+  files.set('about', files.get('about/index.html')!)
+  const { origin } = await serve(files, policyHeader(site), t)
+  const b = await openBrowser()
+  assert.ok(b.ok)
+  t.after(() => b.browser.close())
+  const p = await b.browser.newPage()
+  t.after(() => p.close())
+  await p.unblock()
+  await p.setViewport(1000, 800)
+  const tags = () =>
+    p.evaluate<string[]>(
+      `[...document.head.querySelectorAll('link[rel=dns-prefetch],meta[http-equiv=x-dns-prefetch-control]')].map(e=>e.href||e.content)`,
+    )
+  const hosts = ['https://one.example/', 'https://two.example/']
+
+  assert.ok((await p.goto(origin + '/', 10000)).ok)
+  assert.deepEqual(await tags(), hosts)
+  await p.evaluate(
+    `window.first=1;document.querySelector('a[href="/about"]').click()`,
+  )
+  for (let i = 0; i < 100; i++) {
+    if (await p.evaluate(`document.title.startsWith('About')`)) break
+    await new Promise(r => setTimeout(r, 50))
+  }
+  assert.equal(await p.evaluate(`window.first`), 1, 'swapped, not loaded')
+  assert.deepEqual(await tags(), hosts)
+
+  assert.ok((await p.goto(origin + '/about/', 10000)).ok)
+  assert.deepEqual(await tags(), ['off'])
+  assert.ok((await p.goto(origin + '/edit/', 10000)).ok)
+  assert.deepEqual(await tags(), [])
+  // a violation is a console error
+  assert.deepEqual(p.errors, [])
 })

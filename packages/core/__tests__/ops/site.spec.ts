@@ -184,6 +184,33 @@ test('setSite, addPage and setPage set cache, false included, and null removes i
   })
 })
 
+test('setSite, addPage and setPage set dnsPrefetch, false included, and null removes it', () => {
+  for (const dnsPrefetch of [true, false]) {
+    const site = ok(run('setSite', base(), { dnsPrefetch })).doc!
+    assert.equal(site.dnsPrefetch, dnsPrefetch)
+    const bare = ok(run('setSite', site, { dnsPrefetch: null })).doc!
+    assert.ok(!('dnsPrefetch' in bare))
+    const d = ok(
+      run('addPage', base(), { title: 'News', slug: '/news', dnsPrefetch }),
+    ).doc!
+    assert.equal(d.pages[2].dnsPrefetch, dnsPrefetch)
+    const set = ok(run('setPage', base(), { page: 'about', dnsPrefetch })).doc!
+    assert.equal(set.pages[1].dnsPrefetch, dnsPrefetch)
+    const gone = ok(
+      run('setPage', set, { page: 'about', dnsPrefetch: null }),
+    ).doc!
+    assert.ok(!('dnsPrefetch' in gone.pages[1]))
+  }
+  for (const [op, more] of [
+    ['setSite', {}],
+    ['setPage', { page: 'about' }],
+    ['addPage', { title: 'T', slug: '/t' }],
+  ] as const)
+    invalid(run(op, base(), { ...more, dnsPrefetch: 1 }), {
+      path: 'dnsPrefetch',
+    })
+})
+
 test('setPage with on false is allowed for a page that holds a required node', () => {
   const d = base()
   d.pages[1].root.children![0].required = true

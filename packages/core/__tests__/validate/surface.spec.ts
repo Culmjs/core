@@ -294,6 +294,18 @@ const rows: Row[] = [
     'surface.document',
     undefined,
   ],
+  [
+    'dnsPrefetch',
+    withDoc({ dnsPrefetch: false }),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'page dnsPrefetch',
+    edited(d => void (d.pages[0]!.dnsPrefetch = true)),
+    'surface.document',
+    undefined,
+  ],
   ['cache', withDoc({ cache: false }), 'surface.document', undefined],
   [
     'page cache',

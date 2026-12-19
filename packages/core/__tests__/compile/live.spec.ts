@@ -831,3 +831,22 @@ test('a favicon link in head counts toward the static elements in lowerLive', ()
   assert.ok(dom(r.html) - dom(tpl) + max! * dom(tpl) <= BUDGETS.elements)
   assert.ok(dom(r.html) - dom(tpl) + (max! + 1) * dom(tpl) > BUDGETS.elements)
 })
+
+test('the dnsPrefetch tags count toward the static elements in lowerLive', () => {
+  const doc = withApp([
+    liveList(),
+    ...[1, 2, 3].map(i => ({
+      ...node(`out${i}`, 'button'),
+      props: { label: 'Go', link: { url: `https://h${i}.example.com/` } },
+    })),
+  ])
+  doc.dnsPrefetch = true
+  const r = compilePage(doc, 'home', { registry: sampleRegistry() })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.equal(r.html.match(/rel="dns-prefetch"/g)!.length, 3)
+  const [max] = attr(r.html, 'data-l-max').map(Number)
+  const dom = (h: string) => (h.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
+  const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  assert.ok(dom(r.html) - dom(tpl) + max! * dom(tpl) <= BUDGETS.elements)
+  assert.ok(dom(r.html) - dom(tpl) + (max! + 1) * dom(tpl) > BUDGETS.elements)
+})

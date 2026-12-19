@@ -162,6 +162,8 @@ A page may also hold `"navLabel"`, 1 to 60 characters with no space at either en
 
 A page may hold `"cache"`, and `site.json` may hold it for every page that does not: `false`, `true` or a whole number of seconds from 1 to 31536000. The page's value wins; with neither, nothing is written and the host decides. `"cache": false` on the site with `"cache": 600` on one page keeps that page for ten minutes and no other. What each value sends, what each host does with it and what it cannot do is in [app/policy.md](app/policy.md#how-long-a-browser-keeps-a-page). `setPage` and `setSite` take it, and `null` removes it.
 
+`"dnsPrefetch"` goes in the same two places and is `true` or `false`: `true` names the outside hosts a page links to, so a browser looks up their addresses before a click, and `false` tells the browser to look none up. See [app/policy.md](app/policy.md#looking-up-linked-hosts-early) for what `true` tells others about your visitors.
+
 File names are free. When `addPage` creates a page file, it names it from the slug with each `/` after the first replaced by `-` (`/a/b` becomes `a-b.json`), and `home.json` for `/`. A name already taken gets `-2`.
 
 A page that is on and whose first slug segment is `assets`, `_fonts` or `culm-manifest.json` would collide with what a build writes, and is refused with the file and line of the slug.

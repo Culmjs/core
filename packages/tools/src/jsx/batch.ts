@@ -892,6 +892,7 @@ export function buildRequest(
             'icon',
             'navLabel',
             'cache',
+            'dnsPrefetch',
           ],
           path,
         )
@@ -918,6 +919,7 @@ export function buildRequest(
             'icon',
             'navLabel',
             'cache',
+            'dnsPrefetch',
           ],
           path,
         )

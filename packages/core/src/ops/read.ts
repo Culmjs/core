@@ -28,6 +28,7 @@ export type SiteOutline = {
   languages: { code: string; dir?: 'rtl' }[]
   textRange?: { min: number; max: number; displayMax?: number }
   cache?: boolean | number
+  dnsPrefetch?: boolean
   required: number
   header: number
   footer: number
@@ -48,6 +49,7 @@ export type SiteOutline = {
         slug: string
         on: boolean
         cache?: boolean | number
+        dnsPrefetch?: boolean
         nodes: number
       }
     | { component: string; name: string; uses: number }
@@ -272,8 +274,9 @@ function safe<A extends unknown[], R>(f: (...a: A) => R) {
 // ---- siteOutline
 
 /** The delivery settings a site or a page holds; one at its default is left out. */
-const delivery = ({ cache }: Record<string, unknown>) => ({
+const delivery = ({ cache, dnsPrefetch }: Record<string, unknown>) => ({
   ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
+  ...(typeof dnsPrefetch === 'boolean' ? { dnsPrefetch } : {}),
 })
 
 const names = (list: unknown) =>

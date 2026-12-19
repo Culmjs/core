@@ -1199,3 +1199,98 @@ test('a labelled tab list keeps role tablist, and a labelled panel keeps role ta
     /<div(?=[^>]*role="tabpanel")(?=[^>]*id="w-p1")(?=[^>]*aria-labelledby="w-cap")/,
   )
 })
+
+const links = { page: (s: string) => s, file: () => undefined }
+const linksTo = (...urls: string[]) =>
+  siteWith(
+    urls.map((url, i) => ({
+      ...node(`b${i}`, 'button'),
+      props: { label: 'Go', link: { url } },
+    })),
+  )
+/** The DNS tags of a compiled page, in order. */
+const dnsTags = (html: string) =>
+  html.match(
+    /<meta http-equiv="x-dns-prefetch-control"[^>]*>|<link rel="dns-prefetch"[^>]*>/g,
+  ) ?? []
+const prefetch = (host: string) =>
+  `<link rel="dns-prefetch" href="https://${host}">`
+
+test('dnsPrefetch true names each outside host the page links to once, in document order, and false writes the one meta', () => {
+  const doc = linksTo(
+    'https://b.example.com/x',
+    'http://a.example.org:8080/y',
+    'https://B.example.com/z?q=1',
+    'mailto:a@mail.example',
+    '/about',
+    '#part',
+  )
+  const bare = page(doc, { links }).html
+  assert.deepEqual(dnsTags(bare), [])
+  const on = page({ ...doc, dnsPrefetch: true }, { links }).html
+  assert.deepEqual(dnsTags(on), [
+    prefetch('b.example.com'),
+    prefetch('a.example.org'),
+  ])
+  assert.ok(on.indexOf('dns-prefetch') < on.indexOf('<style>'))
+  assert.equal(
+    dnsTags(on).reduce((h, t) => h.replace(t, ''), on),
+    bare,
+  )
+  const off = page({ ...doc, dnsPrefetch: false }, { links }).html
+  assert.deepEqual(dnsTags(off), [
+    '<meta http-equiv="x-dns-prefetch-control" content="off">',
+  ])
+})
+
+test('dnsPrefetch names 8 hosts at most, and a page wins over the site, false included', () => {
+  const doc = linksTo(
+    ...Array.from({ length: 10 }, (_, i) => `https://h${i}.example.com/`),
+  )
+  doc.dnsPrefetch = true
+  assert.deepEqual(
+    dnsTags(page(doc, { links }).html),
+    Array.from({ length: 8 }, (_, i) => prefetch(`h${i}.example.com`)),
+  )
+  doc.pages[0]!.dnsPrefetch = false
+  assert.equal(dnsTags(page(doc, { links }).html).length, 1)
+  doc.dnsPrefetch = false
+  doc.pages[0]!.dnsPrefetch = true
+  assert.equal(dnsTags(page(doc, { links }).html).length, 8)
+})
+
+test('dnsPrefetch leaves out the host of the site itself, where the host tells its address, and a link the page does not draw', () => {
+  const doc = linksTo('https://me.example.com/blog', 'https://out.example.com/')
+  doc.dnsPrefetch = true
+  const own = {
+    page: (slug: string) => `https://me.example.com${slug}`,
+    file: () => undefined,
+  }
+  const out = [prefetch('out.example.com')]
+  assert.deepEqual(dnsTags(page(doc, { links: own }).html), out)
+  const canonical = {
+    tag: 'link',
+    attrs: { rel: 'canonical', href: 'https://me.example.com/' },
+  }
+  assert.deepEqual(dnsTags(page(doc, { links, head: [canonical] }).html), out)
+  doc.pages[0]!.root.children![1]!.hide = {
+    desktop: true,
+    tablet: true,
+    phone: true,
+  }
+  assert.deepEqual(dnsTags(page(doc, { links: own }).html), [])
+})
+
+test('dnsPrefetch writes nothing in the editor or on a measured page', () => {
+  for (const dnsPrefetch of [true, false])
+    for (const mode of ['edit', 'measure'] as const)
+      assert.deepEqual(
+        dnsTags(
+          page(
+            { ...linksTo('https://a.example.com/'), dnsPrefetch },
+            { links, mode },
+          ).html,
+        ),
+        [],
+      )
+})

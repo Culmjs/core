@@ -599,6 +599,27 @@ const anyElement = (
   typeof e !== 'string' &&
   (f(e) || (e.children ?? []).some(c => anyElement(c, f)))
 
+const hostOf = (url: unknown) => {
+  try {
+    const { protocol, hostname } = new URL(String(url))
+    return /^https?:$/.test(protocol) ? hostname : ''
+  } catch {
+    return '' // a path, or nothing: no host
+  }
+}
+const MAX_DNS = 8
+/** The outside hosts the written page links to, each once, in document order. `own`: addresses of the site itself. */
+function linkedHosts(site: HtmlNode, own: unknown[]): string[] {
+  const not = new Set(['', ...own.map(hostOf)])
+  const hosts = new Set<string>()
+  anyElement(site, e => {
+    const host = e.tag === 'a' ? hostOf(e.attrs?.href) : ''
+    if (!not.has(host)) hosts.add(host)
+    return hosts.size === MAX_DNS
+  })
+  return [...hosts]
+}
+
 /** A published header or footer with nothing in it, or hidden, draws no strip. The editor always keeps both, so there is somewhere to drop blocks. */
 const shows = (w: Node, mode: 'edit' | 'live') =>
   mode === 'edit' || (!!w.children?.length && nodeCanShow(w))
@@ -910,6 +931,30 @@ export function build(
     ...[...grants.values()].flat(),
   ]
   const favicon = faviconHref(options)
+  const prefetch =
+    mode === 'live' && !p.ids
+      ? (page.dnsPrefetch ?? doc.dnsPrefetch)
+      : undefined
+  const dns: HtmlNode[] =
+    prefetch === undefined
+      ? []
+      : prefetch
+        ? linkedHosts(site, [
+            p.links.page(page.slug),
+            options.alternates?.find(a => a.code === p.lang)?.href,
+            ...(options.head ?? [])
+              .filter(t => t.attrs?.rel === 'canonical')
+              .map(t => t.attrs!.href),
+          ]).map(host => ({
+            tag: 'link',
+            attrs: { rel: 'dns-prefetch', href: `https://${host}` },
+          }))
+        : [
+            {
+              tag: 'meta',
+              attrs: { 'http-equiv': 'x-dns-prefetch-control', content: 'off' },
+            },
+          ]
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -918,6 +963,7 @@ export function build(
           // the document as sent (the skip link and the prompt included, they are real elements at run time): html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
           8 +
             Number(!!favicon) +
+            dns.length +
             siteCount +
             exemptElements +
             (gpu ? countElements(gpu.element) : 0) +
@@ -1128,6 +1174,7 @@ export function build(
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
+          ...dns,
           ...(options.head ?? []),
           // Culm's own, after the host's tags, in every mode
           ...(options.alternates ?? []).map(a => ({

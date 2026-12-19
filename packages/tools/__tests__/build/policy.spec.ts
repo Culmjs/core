@@ -388,7 +388,7 @@ test('more than 99 pages with a cache rule are refused for Cloudflare and a noti
   }
 })
 
-test('the build identity changes with cache', async () => {
+test('the build identity changes with cache and with dnsPrefetch', async () => {
   const dir = await copyFixture('site-basic')
   await setHost(dir)
   const id = async () => {
@@ -401,5 +401,9 @@ test('the build identity changes with cache', async () => {
   ids.push(await id())
   await edit(dir, 'pages/menu.json', ['cache'], true)
   ids.push(await id())
-  assert.equal(new Set(ids).size, 3)
+  await edit(dir, 'site.json', ['dnsPrefetch'], false)
+  ids.push(await id())
+  await edit(dir, 'pages/menu.json', ['dnsPrefetch'], true)
+  ids.push(await id())
+  assert.equal(new Set(ids).size, 5)
 })

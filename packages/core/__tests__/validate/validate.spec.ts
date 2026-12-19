@@ -156,6 +156,22 @@ test('INVALID_DOCUMENT: cache is true, false or 1 to 31536000 whole seconds, on 
   assert.doesNotMatch(site('x')[0]!.message, /Instead of 0/)
 })
 
+test('INVALID_DOCUMENT: dnsPrefetch is true or false, on the site and on a page', () => {
+  const p = base().pages[0]
+  for (const v of [true, false]) {
+    const doc = { ...base(), dnsPrefetch: v, pages: [{ ...p, dnsPrefetch: v }] }
+    assert.deepEqual(validateSite(doc as never, reg), [])
+  }
+  for (const v of ['on', 1, null])
+    assert.deepEqual(
+      validateSite(
+        { ...base(), dnsPrefetch: v, pages: [{ ...p, dnsPrefetch: v }] },
+        reg,
+      ).map(x => x.path),
+      ['dnsPrefetch', 'pages.0.dnsPrefetch'],
+    )
+})
+
 test('INVALID_DOCUMENT: name, header, footer, components, fonts, look, styles and languages', () => {
   const bad = (more: object) => codes({ ...base(), ...more })
   assert.ok(bad({ name: 3 }).includes('INVALID_DOCUMENT'))

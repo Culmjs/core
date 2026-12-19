@@ -197,9 +197,10 @@ const PAGE_FIELDS = [
   'icon',
   'navLabel',
   'cache',
+  'dnsPrefetch',
 ]
 /** The page fields no menu shows, so only the page itself changes. */
-const OWN_FIELDS = ['cache']
+const OWN_FIELDS = ['cache', 'dnsPrefetch']
 const COMPONENT_FIELDS = ['name', 'props', 'variants']
 
 /** Each id once, first one wins. */
@@ -277,6 +278,7 @@ export function diffAll(
     'grants',
     'navigation',
     'cache',
+    'dnsPrefetch',
     'agents',
   ])
     if (!same(da[k], db[k])) site.push(k)
@@ -397,7 +399,8 @@ export function diffAll(
     !same(da.liveSources, db.liveSources) ||
     !same(da.grants, db.grants) ||
     !same(da.navigation, db.navigation) ||
-    !same(da.cache, db.cache)
+    !same(da.cache, db.cache) ||
+    !same(da.dnsPrefetch, db.dnsPrefetch)
   const pages = [...B.pages.values()]
     .filter(
       p =>

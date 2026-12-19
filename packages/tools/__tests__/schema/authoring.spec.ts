@@ -1922,3 +1922,16 @@ test('cache is true, false or 1 to 31536000 whole seconds in the schema, on the 
   for (const cache of [0, 1.5, 31536001, 'no', null])
     assert.ok(!ok({ name: 'x', cache }).ok, `${cache}`)
 })
+
+test('dnsPrefetch is true or false in the schema, on the site and on a page', () => {
+  const ok = check(createRegistry())
+  const { page } = authoringSchema(createRegistry()).$defs as Record<
+    string,
+    { properties: Record<string, unknown> }
+  >
+  assert.deepEqual(page!.properties.dnsPrefetch, { type: 'boolean' })
+  for (const v of [true, false])
+    assert.ok(ok({ name: 'x', dnsPrefetch: v }).ok, `${v}`)
+  for (const v of ['on', 1, null])
+    assert.ok(!ok({ name: 'x', dnsPrefetch: v }).ok, `${v}`)
+})
