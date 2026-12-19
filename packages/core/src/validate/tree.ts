@@ -73,7 +73,7 @@ import { checkComposedQuery } from './query.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
-import { checkDisabled } from './disabled.ts'
+import { checkDisabled, closesBar, OPEN_BAR } from './disabled.ts'
 import { checkLinked } from './linked.ts'
 import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
@@ -782,13 +782,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
     for (const e of x?.entries ?? []) targets.set(e.w.id, e.w)
   const closers = new Set<unknown>()
   for (const e of t0.entries) {
-    const bp = isObj(e.w.props) ? e.w.props : {}
-    if (
-      e.w.kind === 'button' &&
-      !isOff(e.w) &&
-      (bp.command === 'hide-popover' || bp.command === 'toggle-popover')
-    )
-      closers.add(bp.opens)
+    if (closesBar(e.w) && !isOff(e.w)) closers.add(e.w.props!.opens)
   }
   const here = new Map(t0.entries.map(e => [e.w.id, e.w]))
   const t: TCtx = { ...t0, targets, closers, here }
@@ -2406,8 +2400,7 @@ export function checkSettings(
   if (pr.open === true && w.kind !== 'details') {
     if (pr.layer !== 'popover-manual')
       say('Open on load needs a manual popover.', 'props.open')
-    else if (!t.closers.has(w.id))
-      say('An open bar needs a close button.', 'props.open')
+    else if (!t.closers.has(w.id)) say(OPEN_BAR, 'props.open')
   }
   if (pr.layer !== undefined)
     for (let a: Entry | null = e; a; a = a.parent)

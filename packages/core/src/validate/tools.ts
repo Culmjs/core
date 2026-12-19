@@ -46,6 +46,8 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   off: 'It is a disabled button, so a tool has nothing to press.',
   fireOff:
     'The button that loads it is disabled, so a tool has nothing to press.',
+  submitOff:
+    'Every submit button of the form it would send is disabled, so no visitor can send it: enable one, or remove the tool.',
   sharedName: 'Two of its visible fields post under one name',
   sharedControl: 'Two of its parameters fill one field',
   undescribed: 'A field of it has no description, label or placeholder',

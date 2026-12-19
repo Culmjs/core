@@ -195,8 +195,9 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
         ? (t.do as Record<string, unknown>)
         : undefined
     if (!d) continue
-    // the browser holds back a disabled button's click and nothing else: its other triggers are not written
-    if (w.kind === 'button' && isOff(w) && t.on !== 'click') continue
+    // the browser holds back a disabled button's click and nothing else: its other triggers are not written, nor the pointer's on a disabled text or block
+    if (isOff(w) && (w.kind === 'button' ? t.on !== 'click' : t.on === 'hover'))
+      continue
     if (
       t.on === 'click' &&
       w.kind === 'button' &&

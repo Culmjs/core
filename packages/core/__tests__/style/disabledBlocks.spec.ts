@@ -496,6 +496,53 @@ test('the composed tree is judged: an override or a look cannot bring a control,
   )
 })
 
+test('a child that answers the pointer, by a hover motion or a hover trigger, is refused inside a disabled block, and one that is disabled too is not', () => {
+  const motion = {
+    trigger: 'hover',
+    steps: [
+      {
+        target: 'self',
+        from: { opacity: 1 },
+        to: { opacity: 0.4 },
+        durationMs: 200,
+        ease: 'ease-out',
+      },
+    ],
+  }
+  const on = [{ on: 'hover', do: { toggle: 'x' } }]
+  const child = (more: object, props: object = {}) =>
+    ({ ...node('x', 'box', [text('t', 'a')]), props, ...more }) as Node
+  const page = (kid: Node, more: object = {}) =>
+    siteWith([
+      {
+        ...node('h', 'box', [group('row', [kid], {}, more)]),
+        state: [{ name: 'x', values: 'on-off', initial: 'off' }],
+      } as unknown as Node,
+    ])
+  for (const [more, what] of [
+    [{ motion }, 'a hover motion'],
+    [{ on }, 'a hover trigger'],
+  ] as const) {
+    assert.deepEqual(said(page(child(more))), [
+      ['g', 'props.disabled', HELD(what, 'x')],
+    ])
+    const off = page(child(more, OFF))
+    assert.deepEqual(said(off), [])
+    // the disabled child writes neither
+    const { html } = compiled(off)
+    const tags = html.match(/<div\b[^>]*data-off[^>]*>/g)!
+    assert.equal(tags.length, 2)
+    for (const x of tags) assert.doesNotMatch(x, /tabindex|cm-|data-s-on/)
+  }
+  // the block's own hover trigger is not written either; one that is not the pointer's is
+  const own = compiled(
+    page(text('t', 'a'), {
+      on: [...on, { on: 'enter-view', do: { toggle: 'x' } }],
+    }),
+  ).html
+  assert.match(tag(own, 'div', 'data-off'), /data-s-on="enter-view:toggle:x"/)
+})
+
 // ---- tabs, filters, dialogs, bars, tools
 
 const tabs = (initial: string, off: string): Node =>
@@ -535,6 +582,66 @@ test('a tab takes disabled, but not the one selected when the page loads', () =>
     tag(html, 'button', 'id="w-tb"'),
     /aria-selected="false" tabindex="-1" aria-controls="w-pb" type="button" disabled="">$/,
   )
+})
+
+test('a disabled set of tabs is told what to do about its selected tab, and not to disable it', () => {
+  const doc = tabs('a', 'bc')
+  const list = doc.children![0]!
+  list.props = { ...list.props, ...OFF }
+  assert.deepEqual(said(siteWith([doc])), [
+    [
+      'l',
+      'props.disabled',
+      'Its disabled marks the block and switches off nothing inside it, and it holds the tab selected when the page loads ("ta"), which cannot be disabled: leave the selected tab enabled and remove disabled from the block, or draw the set without tabs.',
+    ],
+  ])
+})
+
+test('a bar that opens by itself is judged where it is used: an override or a look cannot disable its only close button', () => {
+  const close = (id: string) =>
+    btn(id, { opens: 'bar', command: 'hide-popover' })
+  const root = (...kids: Node[]) =>
+    node('root', 'box', [
+      {
+        ...node('bar', 'row', kids),
+        props: { layer: 'popover-manual', open: true },
+      },
+    ])
+  const use = (master: Node, o: object, more: object = {}) =>
+    said(
+      withComps(
+        [using(o)],
+        comp('card', master, { props: [], ...more } as never),
+      ) as SiteDocument,
+    )
+  const BAR = [
+    ['i1', 'parts.bar.props.open', 'An open bar needs a close button.'],
+  ]
+  const off = { overrides: { x: { props: OFF } } }
+  assert.deepEqual(use(root(close('x')), {}), [])
+  assert.deepEqual(use(root(close('x')), off), BAR)
+  assert.deepEqual(use(root(close('x'), close('y')), off), [])
+  assert.deepEqual(
+    use(
+      root(close('x')),
+      { set: { kind: 'b' } },
+      {
+        props: [
+          { key: 'kind', label: 'K', type: 'choice', options: ['a', 'b'] },
+        ],
+        variants: [{ when: { kind: 'b' }, patch: { x: { props: OFF } } }],
+      },
+    ),
+    BAR,
+  )
+  // told once when the master itself is wrong
+  const wrong = root({
+    ...close('x'),
+    props: { ...close('x').props, ...OFF },
+  } as Node)
+  assert.deepEqual(use(wrong, {}), [
+    ['bar', 'props.open', 'An open bar needs a close button.'],
+  ])
 })
 
 test('with no tab selected the tab stop is the first tab that is not disabled', () => {

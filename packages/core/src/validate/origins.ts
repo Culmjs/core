@@ -43,6 +43,8 @@ export type Reason =
   /** It is a disabled button, or the button that loads it is. */
   | 'off'
   | 'fireOff'
+  /** Every submit button of the form it sends is disabled. */
+  | 'submitOff'
   /** Two fields of a static form post under one name; `field` is the second. */
   | 'sharedName'
   /** Two parameters fill one field (the tool table gives them one key); `field` is the second's. */
@@ -295,6 +297,28 @@ const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {
   return choice ? { reason: 'choice', field: choice } : undefined
 }
 
+/** Whether a button submits the form it is in, by the rule the compiler writes `type="submit"` by (`button` in compile/elementsText.ts). */
+const submitsForm = (n: Node) => {
+  const p = n.props ?? {}
+  return (
+    n.kind === 'button' &&
+    p.link === undefined &&
+    n.bind?.link === undefined &&
+    p.tabs !== 'tab' &&
+    p.type !== 'button' &&
+    (p.command === undefined ||
+      (p.command === 'close' && p.type === 'submit')) &&
+    !triggers(n).some(t => t.on === 'click')
+  )
+}
+/** Whether a form has submit buttons and all are disabled: a visitor cannot send it, while a tool's `requestSubmit` would. */
+const submitOff = (form: Spot, spots: Spot[]) => {
+  const all = spots.filter(
+    s => submitsForm(s.node) && chain(s).find(isFormSpot) === form,
+  )
+  return all.length > 0 && all.every(s => isOff(s.node))
+}
+
 /** Whether a click on the node does more than its one trigger `d`: it follows a link, or runs a command of its own. */
 const alsoActs = (n: Node, d: unknown) =>
   n.props?.link !== undefined ||
@@ -358,6 +382,9 @@ function originOf(
   if (kind === 'liveForm' && on.some(t => t.on === 'submit'))
     return { reason: 'secondTrigger' }
 
+  if (isForm && kind !== 'triggerLoaded' && submitOff(spot, spots))
+    return { reason: 'submitOff' }
+
   // a disabled field is not read: the browser leaves it out of a post and the live script out of a send
   const shown = inForm
     .filter(s => !hidden(s) && s.node.props?.disabled !== true)
@@ -398,6 +425,8 @@ function originOf(
       return { reason: 'fireInRepeat' }
     if (hidden(fires[0]!) && !hidden(spot)) return { reason: 'fireHidden' }
     if (isOff(fire)) return { reason: 'fireOff' }
+    if (load.on === 'submit' && submitOff(fires[0]!, spots))
+      return { reason: 'submitOff' }
     const source = doc.liveSources?.find(s => s.name === node.live!.source)
     const quiet = ![
       ...(node.live!.then ?? []),

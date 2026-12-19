@@ -925,6 +925,57 @@ test('contrast hides the gradient of the element that paints it when the letters
   assert.ok(r.run! >= 20, JSON.stringify(r))
 })
 
+test('contrast reads 1:1 where a gradient text fill passes through the colour behind it, over a flat backdrop and a sampled one', async () => {
+  const ends = 'linear-gradient(90deg,#000,#fff)'
+  const r = await contrastIn(
+    clipped('flat', ends, 'background:#808080') +
+      clipped(
+        'picture',
+        ends,
+        'background-image:linear-gradient(#808080,#808080)',
+      ) +
+      // both ends on one side of the backdrop: the nearer one is what is read
+      clipped('above', 'linear-gradient(90deg,#fff,#ccc)', 'background:#333') +
+      // a translucent end is judged as it looks over the backdrop: black at a fifth over #808080 is darker still than it
+      clipped(
+        'alpha',
+        'linear-gradient(90deg,rgba(0,0,0,.2),#fff)',
+        'background:#808080',
+      ),
+  )
+  assert.equal(r.flat, 1, JSON.stringify(r)) // the ends alone read 3.95
+  assert.equal(r.picture, 1, JSON.stringify(r))
+  assert.equal(r.alpha, 1, JSON.stringify(r))
+  assert.ok(r.above! > 7.5, JSON.stringify(r))
+})
+
+test('contrast lays translucent stops over the colour the same element paints in the letters, which is no backdrop', async () => {
+  const faint = (around: string) =>
+    clipped(
+      'x',
+      'linear-gradient(90deg,rgba(255,255,255,.1),rgba(255,255,255,.1))',
+      around,
+    ).replace('margin:0;', 'margin:0;background-color:#fff;')
+  // white letters on black
+  for (const around of [
+    'background:#000',
+    'background-image:linear-gradient(#000,#000)',
+  ]) {
+    const r = await contrastIn(faint(around))
+    assert.ok(r.x! >= 20, `${around} ${JSON.stringify(r)}`)
+  }
+})
+
+test("contrast takes no stops from another block's gradient letters under a transparent text", async () => {
+  const r = await contrastIn(
+    '<div style="position:relative;height:40px">' +
+      clipped('under', 'linear-gradient(90deg,#000,#000)') +
+      '<p data-id=over style="position:absolute;inset:0;margin:0;font-size:24px;color:transparent">gradient</p></div>',
+  )
+  assert.ok(r.over! < 1.5, JSON.stringify(r))
+  assert.ok(r.under! >= 20, JSON.stringify(r))
+})
+
 test('contrast keeps sampling a clipped gradient whose stops it cannot read, as before', async () => {
   const r = await contrastIn(
     clipped('radial', 'radial-gradient(#111,#222)') +

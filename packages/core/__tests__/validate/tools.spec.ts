@@ -559,6 +559,73 @@ test('a disabled button refuses the tool it would press, and the one it would lo
   ])
 })
 
+test('a tool that sends a form is refused while every submit button of the form is disabled, and not when one is enabled or there is none', () => {
+  const WHY =
+    'Every submit button of the form it would send is disabled, so no visitor can send it: enable one, or remove the tool.'
+  const q = field('q', { key: 'q', label: 'Search' })
+  const sb = (id: string, props: object = {}, x: Partial<Node> = {}) =>
+    button(id, { props: { label: id, ...props } as never, ...x })
+  const off = { disabled: true }
+  const says = (doc: SiteDocument) =>
+    validateSite(doc, reg).map(p => [p.nodeId, p.path, p.message])
+  // how the form is sent: by its address, by a live load, and by a submit that loads another node
+  const ways: [string, (kids: Node[]) => Node[]][] = [
+    ['f', kids => [form('f', [q, ...kids], { tool: tool('a') })]],
+    [
+      'f',
+      kids => [
+        form('f', [q, ...kids], {
+          tool: tool('a'),
+          live: {
+            source: 'read',
+            load: 'submit',
+            send: { q: { field: 'q' } },
+          },
+        }),
+      ],
+    ],
+    [
+      'out',
+      kids => [
+        lazy(),
+        form('f', [q, ...kids], {
+          on: [{ on: 'submit', do: { load: 'out' } }],
+        }),
+      ],
+    ],
+  ]
+  for (const [id, way] of ways) {
+    const on = (...kids: Node[]) => says(site([x, ...way(kids)]))
+    const refused = [[id, 'tool', WHY]]
+    assert.deepEqual(on(sb('s', off)), refused)
+    assert.deepEqual(
+      on(node('r', 'row', [sb('s', off), sb('s2', off)])),
+      refused,
+    )
+    assert.deepEqual(on(sb('s')), [])
+    assert.deepEqual(on(sb('s', off), sb('s2')), [])
+    assert.deepEqual(on(), [])
+    // these submit nothing, enabled or not
+    assert.deepEqual(on(sb('s', off), sb('c', { type: 'button' })), refused)
+    assert.deepEqual(on(sb('s', off), sb('c', {}, { on: [scroll] })), refused)
+    assert.deepEqual(
+      on(sb('s', off), sb('c', { link: { url: 'https://x.org/' } })),
+      refused,
+    )
+    assert.deepEqual(on(sb('s'), sb('c', { type: 'button', ...off })), [])
+  }
+  // a component use turns the button off
+  const used = (overrides?: object) => {
+    const doc = site([
+      form('f', [q, use('u1', { overrides } as never)], { tool: tool('a') }),
+    ])
+    Object.assign(doc, card(node('root', 'box', [sb('s')])))
+    return says(doc)
+  }
+  assert.deepEqual(used(), [])
+  assert.deepEqual(used({ s: { props: off } }), [['f', 'tool', WHY]])
+})
+
 test('a firing node that repeats or is never shown refuses the tool', () => {
   const g = (x: Partial<Node> = {}) => button('g', { on: [loads], ...x })
   const around = (x: Partial<Node>, kid = g()) => ({
