@@ -9,6 +9,7 @@ import type {
 } from '../document/index.ts'
 import { find, orderedChildren, walk } from '../document/tree.ts'
 import { cssEase } from '../scripts/motionEase.ts'
+import { LINKABLE } from '../document/kinds.ts'
 import { stepsTier } from '../document/motionSteps.ts'
 import { scrollScene } from './scrollScene.ts'
 import { StateConditions, StateAnalysisLimit } from './stateConditions.ts'
@@ -112,6 +113,20 @@ function classOn(e: HtmlNode, name: string) {
   const attrs = (e.attrs ??= {})
   attrs.class = attrs.class ? `${attrs.class} ${name}` : name
   return `.${name}`
+}
+
+/** The nearest block above `depth` that is drawn as a link: the link, not a block inside it, takes the keyboard. */
+function linkAbove(
+  chain: readonly Node[],
+  depth: number,
+  rendered: ReadonlyMap<Node, HtmlNode>,
+) {
+  for (let d = depth - 1; d >= 0; d--) {
+    const a = chain[d]!,
+      el = rendered.get(a)
+    if (LINKABLE.includes(a.kind) && el?.tag === 'a' && el.attrs?.href)
+      return { node: a, el }
+  }
 }
 
 function keyboardOwner(owner: HtmlNode) {
@@ -595,6 +610,9 @@ export function motionCss(
       const m = w.motion,
         owner = rendered.get(w)
       if (!m || 'gpu' in m || !owner) return
+      // A hover owner inside a link adds no tab stop: the link's focus plays the motion.
+      const lk =
+        m.trigger === 'hover' ? linkAbove(chain, depth, rendered) : undefined
       // The fallback buys a host even when native CSS is available. Defer only
       // its execution to the host; a host-only program has no CSS branch.
       const { tier, steps } = lowerMotion(
@@ -603,6 +621,15 @@ export function motionCss(
       )
       const state = bindState(m, chain, depth, header, site, rendered)
       const hostOnly = tier === 2 || (m.trigger === 'press' && !cssPress(owner))
+      if (lk && (hostOnly || m.scrollFallback)) {
+        problems.push({
+          code: 'INVALID_NODE',
+          nodeId: lk.node.id,
+          path: 'props.link',
+          message: `Its link cannot hold a hovered motion that runs on the motion script ("${w.id}"): the link takes the keyboard and that script cannot play from it. Remove the link from the block, or give "${w.id}" a motion that needs no script (no host, tier 2 effect, pin or scroll fallback).`,
+        })
+        return
+      }
       if (hostOnly || m.scrollFallback) {
         let pinChild: Node | undefined
         if (m.pinPx) {
@@ -691,10 +718,11 @@ export function motionCss(
       if (m.trigger === 'hover' || m.trigger === 'press') {
         const ownerSel = self ? sel : classOn(owner, `cm-o${i}`)
         const hover = m.trigger === 'hover'
-        if (hover) keyboardOwner(owner)
+        if (hover && !lk) keyboardOwner(owner)
         sel =
-          ownerSel +
-          (hover ? ':is(:hover,:focus-visible)' : ':active') +
+          (lk
+            ? `:is(${ownerSel}:hover,${classOn(lk.el, `cm-l${i}`)}:focus-visible ${ownerSel})`
+            : ownerSel + (hover ? ':is(:hover,:focus-visible)' : ':active')) +
           (self ? '' : ` ${sel}`)
       } else if (typeof m.trigger === 'object') {
         if (!state) return

@@ -38,8 +38,8 @@ const card: Node = {
 const out: Node = { ...node('out', 'button'), props: { label: 'Out' } }
 const end: Node = words('end', 'The end')
 
-async function open(run: (p: Page) => Promise<void>) {
-  const r = compilePage(siteWith([card, out, end]), 'home', {
+async function open(run: (p: Page) => Promise<void>, shown: Node = card) {
+  const r = compilePage(siteWith([shown, out, end]), 'home', {
     registry: sampleRegistry(),
     mode: 'live',
   })
@@ -133,4 +133,43 @@ test('the pointer over its words is over the link: the hover fill shows and a cl
     await p.pointer(at[0], at[1], true)
     assert.equal(await read(p, 'location.hash'), '#w-end')
   })
+})
+
+const zoom: Node = {
+  ...node('zoom', 'box', [words('zt', 'Zoom')]),
+  motion: {
+    trigger: 'hover',
+    steps: [
+      {
+        target: 'self',
+        from: { opacity: 1 },
+        to: { opacity: 0.5 },
+        durationMs: 50,
+      },
+    ],
+  },
+}
+const zoomCard: Node = { ...card, children: [zoom, ...(card.children ?? [])] }
+const settled = (p: Page) =>
+  read<string>(
+    p,
+    `new Promise(r => setTimeout(() => r(getComputedStyle(${CARD}.firstElementChild).opacity), 400))`,
+  )
+
+test('a hover motion on a block inside the link plays when the link has focus and adds no tab stop', async () => {
+  await open(async p => {
+    await p.setScheme('light')
+    await p.setReducedMotion(false)
+    assert.equal(
+      await read(p, `${CARD}.querySelectorAll('[tabindex]').length`),
+      0,
+    )
+    assert.equal(await settled(p), '1')
+    await p.tab()
+    assert.equal(await read(p, `document.activeElement === ${CARD}`), true)
+    assert.equal(await settled(p), '0.5')
+    await p.tab()
+    assert.equal(await read(p, `document.activeElement.textContent`), 'Out')
+    assert.equal(await settled(p), '1')
+  }, zoomCard)
 })

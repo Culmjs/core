@@ -524,3 +524,62 @@ test('the catalogue lists link among the settings of a row, column and box, with
   assert.match(KINDS.box.props.link!.hint!, /style\.focus and style\.outline/)
   assert.ok(KINDS.box.props.link!.hint!.length <= 300)
 })
+
+const hoverCard = (link: boolean, extra: object = {}) =>
+  block('lk', 'column', link ? { props: { link: LINK } } : {}, [
+    block(
+      'z',
+      'box',
+      {
+        motion: {
+          trigger: 'hover',
+          steps: [
+            {
+              target: 'self',
+              from: { scale: 1 },
+              to: { scale: 1.1 },
+              durationMs: 200,
+            },
+          ],
+          ...extra,
+        },
+      },
+      [txt('t')],
+    ),
+  ])
+
+test('a hover motion inside a linked block adds no tab stop and plays when the link has keyboard focus', () => {
+  assert.deepEqual(said(hoverCard(true)), [])
+  const html = compiled(hoverCard(true)).html
+  const main = html.match(/<main>[\s\S]*<\/main>/)![0]
+  assert.doesNotMatch(main, /tabindex/)
+  // the link is the owner: the hovered card plays on the link's :focus-visible, the pointer on the card as before
+  assert.match(main, /<a class="c1 cm-l1" href=/)
+  assert.match(
+    html,
+    /:is\(\.cm-t1:hover,\.cm-l1:focus-visible \.cm-t1\)\{animation:cm-k1-0 200ms linear 0ms both\}/,
+  )
+  // without a link the same document keeps its own tab stop and its rule
+  const plain = compiled(hoverCard(false)).html
+  assert.match(plain, /<div class="c2 cm-t1" tabindex="0">/)
+  assert.match(
+    plain,
+    /\.cm-t1:is\(:hover,:focus-visible\)\{animation:cm-k1-0 200ms linear 0ms both\}/,
+  )
+})
+
+test('a hover motion that runs on the motion script cannot sit in a linked block: it would have no keyboard play', () => {
+  const r = compilePage(siteWith([hoverCard(true, { host: true })]), 'home', {
+    registry: reg,
+    mode: 'live',
+  })
+  assert.ok(!r.ok)
+  assert.deepEqual(
+    r.problems.map(p => [p.nodeId, p.path]),
+    [['lk', 'props.link']],
+  )
+  assert.match(
+    r.problems[0]!.message,
+    /Its link cannot hold a hovered motion that runs on the motion script \("z"\)/,
+  )
+})
