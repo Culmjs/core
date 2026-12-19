@@ -1243,6 +1243,33 @@ test('a select is a select with a blank first choice that holds the placeholder,
   )
 })
 
+test('a select option with a group is written inside an optgroup of that label, one for each run of the same group, and an option with none stays outside', () => {
+  const o = (value: string, group?: string) => ({
+    value,
+    label: value.toUpperCase(),
+    ...(group ? { group } : {}),
+  })
+  assert.equal(
+    html(
+      n('f', 'field', {
+        input: 'select',
+        options: [
+          o('a'),
+          o('b', 'Fruit & <veg>'),
+          o('c', 'Fruit & <veg>'),
+          o('d', 'Meat'),
+          o('e'),
+        ],
+        value: 'c',
+      }),
+      'live',
+      {},
+      [['f:control', 'k']],
+    ),
+    '<label>Name<select name="name" class="k"><option value=""></option><option value="a">A</option><optgroup label="Fruit &amp; &lt;veg&gt;"><option value="b">B</option><option value="c" selected="">C</option></optgroup><optgroup label="Meat"><option value="d">D</option></optgroup><option value="e">E</option></select></label>',
+  )
+})
+
 test('a checkbox is a label with its box before the words; a radio is a fieldset with a legend and a radio for each option', () => {
   const box = html(
     n('f', 'field', { name: 'name', label: 'Agree', input: 'checkbox' }),

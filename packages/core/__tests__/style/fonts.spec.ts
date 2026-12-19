@@ -273,6 +273,19 @@ test("textOf reads a field's label, placeholder and option labels", () => {
   assert.deepEqual(scriptsIn(textOf(field)), ['cyrillic', 'arabic', 'hebrew'])
 })
 
+test("textOf reads the group of a select's option, which an optgroup draws", () => {
+  const field = {
+    id: 'f',
+    kind: 'field',
+    name: 'f',
+    slot: {},
+    props: {
+      options: [{ value: 'a', label: 'a', group: 'שלום' }],
+    },
+  }
+  assert.deepEqual(scriptsIn(textOf(field)), ['hebrew'])
+})
+
 test('nfd text finds its scripts', () => {
   assert.ok(scriptsIn('język'.normalize('NFD')).includes('latin-ext'))
   assert.ok(scriptsIn('ngôn ngữ'.normalize('NFD')).includes('vietnamese'))

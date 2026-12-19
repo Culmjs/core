@@ -771,8 +771,11 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'switch',
         'range',
       ]),
-      // the choices of a `select` or `radio` (1 to 50, each { value, label }), and the bounds of a `number`, `date` or `range`: checked with `input` in validate/tree.ts
-      options: { type: 'options', hint: 'a list of {"value","label"}' },
+      // the choices of a `select` or `radio` (1 to 50, each { value, label }; a select option may add `group`, the label of the `<optgroup>` it is written in), and the bounds of a `number`, `date` or `range`: checked with `input` in validate/tree.ts
+      options: {
+        type: 'options',
+        hint: 'a list of {"value","label"}; a select option may add "group"',
+      },
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },

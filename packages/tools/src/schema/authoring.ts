@@ -458,7 +458,7 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                   type: 'array',
                   items: {
                     type: 'object',
-                    properties: { value: str, label: str },
+                    properties: { value: str, label: str, group: str },
                     required: ['value', 'label'],
                   },
                 }

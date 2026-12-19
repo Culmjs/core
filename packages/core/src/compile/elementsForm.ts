@@ -323,16 +323,24 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
         // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
         el('select', input, [
           el('option', { value: '' }, [str(p.placeholder)]),
-          ...options.map(o =>
-            el(
+          ...options.reduce<HtmlNode[]>((out, o) => {
+            const opt = el(
               'option',
               {
                 value: str(o.value),
                 selected: start(o.value) ? '' : undefined,
               },
               [str(o.label)],
-            ),
-          ),
+            )
+            const group = str(o.group)
+            const last = out[out.length - 1]
+            // one <optgroup> for each run of the same group (validation keeps a group's options together)
+            if (!group) out.push(opt)
+            else if (last?.tag === 'optgroup' && last.attrs?.label === group)
+              last.children!.push(opt)
+            else out.push(el('optgroup', { label: group }, [opt]))
+            return out
+          }, []),
         ]),
       ),
     ])

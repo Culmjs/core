@@ -1499,24 +1499,39 @@ export function propBad(
         Object.keys(v).every(k => !UNSAFE_FIELDS.includes(k))
         ? null
         : bad('is not an object of at most 32 settings.')
-    case 'options':
-      return Array.isArray(v) &&
+    case 'options': {
+      if (!(
+        Array.isArray(v) &&
         v.length > 0 &&
         v.length <= 50 &&
         v.every(
           o =>
             isObj(o) &&
-            only(o, ['value', 'label']) &&
+            only(o, ['value', 'label', 'group']) &&
             isStr(o.value) &&
             /^[\w .-]{1,64}$/u.test(o.value) &&
             isStr(o.label, 80) &&
-            o.label,
+            o.label &&
+            (o.group === undefined || (isStr(o.group, 80) && o.group)),
         ) &&
         new Set(v.map(o => o.value)).size === v.length
-        ? null
-        : bad(
-            'is not 1 to 50 { "value", "label" } choices: values different, of A-Z a-z 0-9 _ . - or a space (1 to 64), labels 1 to 80 characters.',
+      ))
+        return bad(
+          'is not 1 to 50 { "value", "label" } choices: values different, of A-Z a-z 0-9 _ . - or a space (1 to 64), labels 1 to 80 characters, and an optional "group" of 1 to 80 characters.',
+        )
+      // a group is one <optgroup>: its options are written together
+      const seen = new Set<string>()
+      let last: unknown
+      for (const { group } of v as { group?: string }[]) {
+        if (group !== last && group !== undefined && seen.has(group))
+          return bad(
+            `has the group "${group}" in two places: write the options of one group next to each other.`,
           )
+        if (group !== undefined) seen.add(group)
+        last = group
+      }
+      return null
+    }
     case 'bound':
       return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
     case 'scalar':
@@ -1636,6 +1651,15 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   )
     say(
       'Only a select or radio field has options, and it needs them.',
+      'props.options',
+    )
+  else if (
+    p.input === 'radio' &&
+    Array.isArray(p.options) &&
+    (p.options as unknown[]).some(o => isObj(o) && o.group !== undefined)
+  )
+    say(
+      'Only a select groups its options: remove the group from the options of a radio field.',
       'props.options',
     )
   const want = (k: string) =>

@@ -1517,7 +1517,10 @@ test('the authoring schema types options and bound fields, and has an islands/*.
     ok(
       field({
         input: 'select',
-        options: [{ value: 'a', label: 'A' }],
+        options: [
+          { value: 'a', label: 'A', group: 'G' },
+          { value: 'b', label: 'B' },
+        ],
         min: 1,
         max: '2030-01-31',
         step: 2,
@@ -1529,6 +1532,7 @@ test('the authoring schema types options and bound fields, and has an islands/*.
     [{ options: 'a' }, 'options'],
     [{ options: [{ value: 1, label: 'A' }] }, 'options'],
     [{ options: [{ value: 'a' }] }, 'options'],
+    [{ options: [{ value: 'a', label: 'A', group: 3 }] }, 'options'],
     [{ min: true }, 'min'],
     [{ max: [] }, 'max'],
     [{ step: {} }, 'step'],

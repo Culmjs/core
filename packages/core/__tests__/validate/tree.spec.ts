@@ -1504,6 +1504,76 @@ test('options need a select or radio, and each field bound needs the right input
   bad({ input: 'select', options: two, min: 1 }, 'props.min')
 })
 
+/** The [path, message] of each problem a field with these props has. */
+const optionMessages = (props: object) =>
+  validateSite(
+    put({
+      id: 'fm',
+      kind: 'form',
+      name: 'fm',
+      slot: fs(),
+      props: { formId: 'f' },
+      children: [
+        n({
+          id: 'a',
+          kind: 'field',
+          name: 'a',
+          slot: {},
+          props: { name: 'email', label: 'A', ...props },
+        }),
+      ],
+    }),
+    reg,
+  ).map(p => [p.path, p.message])
+
+test('a select option takes a group, and the options of one group sit together', () => {
+  const ok = (options: object[]) =>
+    assert.deepEqual(fieldWith({ input: 'select', options }), [])
+  ok([
+    { value: 'a', label: 'A', group: 'Fruit' },
+    { value: 'b', label: 'B', group: 'Fruit' },
+    { value: 'c', label: 'C' },
+    { value: 'd', label: 'D', group: 'x'.repeat(80) },
+  ])
+  // options with no group may come before or after a group
+  ok([
+    two[0],
+    { value: 'c', label: 'C', group: 'G' },
+    { value: 'd', label: 'D' },
+  ])
+})
+
+test('a group that is empty, too long, not text, split in two or on a radio is refused at props.options with a sentence that says what to do', () => {
+  const bad = (props: object, message: string) =>
+    assert.deepEqual(
+      optionMessages(props),
+      [['props.options', message]],
+      JSON.stringify(props),
+    )
+  const SHAPE =
+    'Its options is not 1 to 50 { "value", "label" } choices: values different, of A-Z a-z 0-9 _ . - or a space (1 to 64), labels 1 to 80 characters, and an optional "group" of 1 to 80 characters.'
+  for (const group of ['', 'x'.repeat(81), 3, null])
+    bad(
+      { input: 'select', options: [{ value: 'a', label: 'A', group }] },
+      SHAPE,
+    )
+  bad(
+    {
+      input: 'select',
+      options: [
+        { value: 'a', label: 'A', group: 'G' },
+        { value: 'b', label: 'B' },
+        { value: 'c', label: 'C', group: 'G' },
+      ],
+    },
+    'Its options has the group "G" in two places: write the options of one group next to each other.',
+  )
+  bad(
+    { input: 'radio', options: [{ value: 'a', label: 'A', group: 'G' }] },
+    'Only a select groups its options: remove the group from the options of a radio field.',
+  )
+})
+
 test('a checkbox or radio in a static form is refused when another field posts under its name; two text fields still share one', () => {
   const fields = (...ps: object[]) =>
     validateSite(

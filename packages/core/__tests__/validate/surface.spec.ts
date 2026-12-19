@@ -211,6 +211,11 @@ const rows: Row[] = [
       { input: 'radio', options: [{ value: 'a', label: 'A' }] },
       { input: 'number', min: 1 },
       { input: 'date', max: '2026-01-01' },
+      // a select with grouped options is a select: refused whole, so a surface never writes an optgroup
+      {
+        input: 'select',
+        options: [{ value: 'a', label: 'A', group: 'G' }],
+      },
     ] as object[]
   ).map((more, i): [string, ReturnType<typeof one>, string, string] => [
     `control ${i}`,

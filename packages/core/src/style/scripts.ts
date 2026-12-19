@@ -52,7 +52,7 @@ const SCRIPTS: Record<
 
 /**
  * Every text a node shows, joined by spaces: a text's runs, a button's label and the words it shows while it works and once done, a field's
- * label, placeholder and choices, a details block's summary, and the strings an instance sets. An icon's or a shape's label is only read aloud.
+ * label, placeholder, choices and the groups of the choices, a details block's summary, and the strings an instance sets. An icon's or a shape's label is only read aloud.
  */
 export const textOf = (n: Node): string => {
   const p = n.props ?? {}
@@ -67,7 +67,10 @@ export const textOf = (n: Node): string => {
     p.done,
     p.summary,
     ...(Array.isArray(p.options)
-      ? (p.options as { label?: unknown }[]).map(o => o?.label)
+      ? (p.options as { label?: unknown; group?: unknown }[]).flatMap(o => [
+          o?.group,
+          o?.label,
+        ])
       : []),
     ...(n.kind === 'instance' ? Object.values(n.set ?? {}) : []),
   ]
