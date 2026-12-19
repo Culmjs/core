@@ -1547,6 +1547,8 @@ const RANGE_CHECKED_MARK =
   'A range has no checked state, so its thumb has no checked look: remove style.checked.mark.'
 const SELECT_MARK =
   'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+const BUTTON_ICON_SIZE =
+  "Its iconSize sizes the button's icon, and it has none: set props.icon, or remove iconSize."
 const SELECT_CHECKED_MARK =
   'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
 const PLACEHOLDER_ONLY =
@@ -2230,6 +2232,9 @@ export function checkSettings(
       !(isObj(w.bind) && w.bind.label !== undefined)
     )
       say('Its label is missing.', 'props.label')
+    if (typeof pr.icon !== 'string')
+      for (const [at, d] of declPaths(w.style))
+        if (d.iconSize !== undefined) say(BUTTON_ICON_SIZE, `${at}.iconSize`)
     if ((pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {

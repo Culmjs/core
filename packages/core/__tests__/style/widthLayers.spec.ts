@@ -164,7 +164,7 @@ const PLACES: [string, object][] = [
   ['box', {}],
   ['tracked', {}],
   ['text', TEXT],
-  ['button', { label: 'Go' }],
+  ['button', { label: 'Go', icon: 'star' }],
   ['column', {}],
   ['grid', {}],
   ['image', { alt: 'a' }],

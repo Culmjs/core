@@ -45,7 +45,7 @@ const refusedAt = (style: unknown, kind = 'button') =>
 const BTN = '.c1{display:inline-flex;align-items:center;text-decoration:none}'
 const ICON_RULE = '.c1>.s-bi{width:var(--s-bi,1em);height:var(--s-bi,1em)}'
 
-test('iconSize is px from 4 to 128 on a button, in every layer it takes, and each bad value is refused at its own path', () => {
+test('iconSize is px from 4 to 128 on a button, in every layer it takes (not darkHover or darkFocus, which paint only), and each bad value is refused at its own path', () => {
   for (const v of [4, 12, 16, 20.5, 128])
     for (const layer of ['base', 'hover', 'focus', 'phone', 'dark'])
       assert.deepEqual(
@@ -68,6 +68,12 @@ test('iconSize is px from 4 to 128 on a button, in every layer it takes, and eac
     ),
     ['style.phone.iconSize', 'style.hover.iconSize'],
   )
+  for (const layer of ['darkHover', 'darkFocus'])
+    assert.equal(
+      refusedAt({ [layer]: { iconSize: 16 } }).length,
+      1,
+      `${layer} takes paint only`,
+    )
 })
 
 test('iconSize belongs to a button alone; every other kind says so', () => {
@@ -126,7 +132,7 @@ const onSurface = (style: unknown, props: object = {}) => {
   return { css: r.css, tree: JSON.stringify(r.tree) }
 }
 
-test('a button with an iconSize marks its icon with s-bi, with or without a label, before or after it, and an icon-less button gets no mark', () => {
+test('a button with an iconSize marks its icon with s-bi, with or without a label, before or after it', () => {
   const marked = (props: object) =>
     /"tag":"svg","attrs":\{[^}]*"class":"s-bi/.test(
       onSurface({ base: { iconSize: 16 } }, props).tree,
@@ -134,20 +140,6 @@ test('a button with an iconSize marks its icon with s-bi, with or without a labe
   assert.ok(marked({}))
   assert.ok(marked({ iconOnly: true }))
   assert.ok(marked({ iconAfter: true }))
-  const bare = compileSurface(
-    surfaceDoc(
-      n('b', 'button', {
-        props: { label: 'Go' },
-        style: { base: { iconSize: 16 } },
-      }),
-    ),
-    {
-      registry: surfaceRegistry(),
-      profile: PROFILE,
-      links: { page: s => s, file: () => '' },
-    },
-  )
-  assert.ok(bare.ok && !JSON.stringify(bare.tree).includes('s-bi'))
 })
 
 test('the icon margin follows the gap: a base gap leaves the icon no margin of its own, and the iconSize beside it changes neither', () => {
@@ -183,4 +175,47 @@ test('a surface takes iconSize as a site does: it validates and compiles there',
     validateSite(bad, surfaceRegistry(), PROFILE).map(p => [p.nodeId, p.path]),
     [['b', 'style.base.iconSize']],
   )
+})
+
+const NEEDS =
+  "Its iconSize sizes the button's icon, and it has none: set props.icon, or remove iconSize."
+const said = (node: Node) =>
+  validateSite(surfaceDoc(node), surfaceRegistry(), PROFILE)
+    .filter(p => p.nodeId === node.id && p.path?.endsWith('iconSize'))
+    .map(p => [p.path, p.message])
+const bare = (style: unknown, props: object = { label: 'Go' }) =>
+  n('b', 'button', { props, style })
+
+test('iconSize on a button with no icon is refused at its own path, in every layer and entry it can sit in', () => {
+  for (const [style, path] of [
+    [{ base: { iconSize: 16 } }, 'style.base.iconSize'],
+    [{ hover: { iconSize: 16 } }, 'style.hover.iconSize'],
+    [{ dark: { iconSize: 16 } }, 'style.dark.iconSize'],
+    [{ phone: { iconSize: 16 } }, 'style.phone.iconSize'],
+    [
+      { when: [{ state: 'e', is: 'on', decl: { iconSize: 16 } }] },
+      'style.when[0].decl.iconSize',
+    ],
+    [
+      { atWidth: [{ min: 300, decl: { iconSize: 16 } }] },
+      'style.atWidth[0].decl.iconSize',
+    ],
+    [
+      { has: [{ child: 'text', decl: { iconSize: 16 } }] },
+      'style.has[0].decl.iconSize',
+    ],
+  ] as [unknown, string][])
+    assert.deepEqual(said(bare(style)), [[path, NEEDS]], path)
+  // an icon that is not a string draws nothing either
+  assert.ok(
+    said(bare({ base: { iconSize: 16 } }, { label: 'Go', icon: 3 })).some(
+      x => x[0] === 'style.base.iconSize' && x[1] === NEEDS,
+    ),
+  )
+  // with an icon, or with no iconSize, nothing is said
+  assert.deepEqual(
+    said(bare({ base: { iconSize: 16 } }, { label: 'Go', icon: 'star' })),
+    [],
+  )
+  assert.deepEqual(said(bare({ base: { gap: 8 } })), [])
 })
