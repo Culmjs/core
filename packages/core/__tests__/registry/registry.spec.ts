@@ -515,7 +515,9 @@ test('B12: a look that is not plain data (a function, a symbol, a proxy or a thr
       (e: unknown) =>
         e instanceof Error &&
         e.constructor === Error &&
-        /^Plug-in "k": its looks must be plain data/.test(e.message),
+        /^Plug-in "k": its looks must be plain data: no functions, symbols, proxies or getters that throw\.$/.test(
+          e.message,
+        ),
     )
     assert.deepEqual(r.plugins(), [])
     assert.deepEqual(r.looks(), [])

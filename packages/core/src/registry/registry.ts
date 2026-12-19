@@ -384,7 +384,7 @@ export function createRegistry({
       copy = structuredClone(field)
     } catch {
       return refuse(
-        'its looks must be plain data: no functions, symbols or getters that throw.',
+        'its looks must be plain data: no functions, symbols, proxies or getters that throw.',
       )
     }
     for (const x of copy) {
