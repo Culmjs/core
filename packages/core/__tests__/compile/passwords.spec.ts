@@ -15,6 +15,8 @@ const SAID =
   'This form would post the password to the address `links.form` gives, and the host has not said that address expects one: set `links.passwords: true` where it is a sign-in service, or make this a live form with a POST source.'
 const PLAIN =
   'This form would post the password to an address that is not https, where others can read it on the way: give `links.form` an https address or a path of this site, or make this a live form with a POST source.'
+const UNUSABLE =
+  'This form should post the password to the address `links.form` gives, but that address cannot be used: write it as `https://host/path`, or as a path of this site that starts with one `/`, with no space before it.'
 const field = (id: string, props: object = {}): Node => ({
   ...node(id, 'field'),
   props: { name: 'name', label: id, ...props },
@@ -84,6 +86,44 @@ test('an address that others can read on the way is refused even for a sign-in s
     'HTTPS://sign-in.example',
   ])
     assert.ok(page(signIn, links(to, true)).ok, to)
+})
+
+test('an address that cannot be used is told where the host says it expects a password, not dropped', () => {
+  for (const to of [
+    'sign-in',
+    '//sso.example/in',
+    ' https://sso.example',
+    '?x',
+    'javascript:x',
+    '',
+  ]) {
+    const r = page(signIn, links(to, true))
+    assert.equal(r.ok, false, to)
+    assert.deepEqual(told(r), [
+      ['POLICY_VIOLATION', 'pw', 'props.input', UNUSABLE],
+    ])
+    // the host's contact form is as before
+    assert.ok(
+      page(siteWith([form('f', [field('who')])]), links(to, true)).ok,
+      to,
+    )
+  }
+})
+
+test('a password field in a list is told once, at its id in the document', () => {
+  const list = {
+    ...node('l', 'list', [node('row', 'column', [form('f', [pass()])])]),
+    repeat: { source: 'projects' },
+  } as Node
+  const r = compilePage(siteWith([list]), 'home', {
+    registry,
+    links: links(HOST),
+    data: {
+      rows: { projects: [{ title: 'a' }, { title: 'b' }, { title: 'c' }] },
+    } as never,
+  })
+  assert.equal(r.ok, false)
+  assert.deepEqual(told(r), [['POLICY_VIOLATION', 'pw', 'props.input', SAID]])
 })
 
 test('with no address, or none that is safe, the form posts to its own page and nothing is refused', () => {
@@ -220,6 +260,7 @@ test('the editor opens the page, is told, and draws the form without the address
     links: links(HOST),
   })
   assert.ok(part.ok && !part.html.includes(HOST))
+  assert.deepEqual(told(part), want)
   const measured = page(signIn, links(HOST), 'measure')
   assert.equal(measured.ok, false)
   assert.deepEqual(told(measured), want)

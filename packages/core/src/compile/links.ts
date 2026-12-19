@@ -16,6 +16,8 @@ export type Links = {
 export function passwordBar(to: string, links: Links): string | undefined {
   if (links.passwords !== true)
     return 'This form would post the password to the address `links.form` gives, and the host has not said that address expects one: set `links.passwords: true` where it is a sign-in service, or make this a live form with a POST source.'
+  if (!urlOk(to))
+    return 'This form should post the password to the address `links.form` gives, but that address cannot be used: write it as `https://host/path`, or as a path of this site that starts with one `/`, with no space before it.'
   if (/^[#/]/.test(to)) return undefined
   try {
     const { protocol, hostname } = new URL(to)

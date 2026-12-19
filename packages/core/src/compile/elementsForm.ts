@@ -218,18 +218,25 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
   let action = to !== undefined && urlOk(to) && !live ? to : undefined
   const inner = kids()
   // judged by what was drawn, so a field of a component, an override or a look counts
+  // an address that cannot be used counts where the host says it takes a password: dropped, the password would go to the page itself
   const bar =
-    action !== undefined && inner.some(holdsPassword)
-      ? passwordBar(action, ctx.links)
+    to !== undefined &&
+    !live &&
+    (action !== undefined || ctx.links.passwords) &&
+    inner.some(holdsPassword)
+      ? passwordBar(to, ctx.links)
       : undefined
   if (bar) {
     action = undefined
     walk(w, n => {
-      if (n.kind === 'field' && n.props?.input === 'password')
+      if (n.kind !== 'field' || n.props?.input !== 'password') return
+      // a field in a list is told once, at its id in the document (a row adds `~n`)
+      const nodeId = n.id.replace(/~[^.~]+/g, '')
+      if (!ctx.barred?.some(b => b.nodeId === nodeId))
         ctx.barred?.push({
           code: 'POLICY_VIOLATION',
           message: bar,
-          nodeId: n.id,
+          nodeId,
           path: 'props.input',
         })
     })

@@ -125,7 +125,7 @@ export type CompiledSubtree =
       html: string
       css: string
       pageCss: string
-      /** Holds the element-limit problem when the page was cut, as `compilePage` reports it. */
+      /** The page's element-limit problem when it was cut, and each password its forms may not post (`Links.passwords`), as `compilePage` reports them. */
       problems: Problem[]
     }
   | { ok: false; problems: Problem[] }
@@ -175,7 +175,17 @@ export function compileSubtree(
       { ...options, mode: 'edit' },
       nodeId,
     )
-    const site = siteElement(doc, page, p, { used: false })
+    const barred: Problem[] = []
+    const site = siteElement(
+      doc,
+      page,
+      p,
+      { used: false },
+      undefined,
+      undefined,
+      undefined,
+      barred,
+    )
     const found = elementsFor(site, nodeId)
     const used = new Set<string>()
     for (const e of found) classesOf(e, used)
@@ -185,7 +195,10 @@ export function compileSubtree(
       html: found.map(writeHtml).join(''),
       css: split(sheet.rules, used, true),
       pageCss: pageWideCss(doc, p, sheet, site),
-      problems: cutProblems(p.over, options.registry.limits.depth),
+      problems: [
+        ...cutProblems(p.over, options.registry.limits.depth),
+        ...barred,
+      ],
     }
   } catch (e) {
     return refused(failed(pageId, e))
