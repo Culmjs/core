@@ -307,3 +307,97 @@ test('a page with no two rules of one body in a layer compiles byte for byte as 
   assert.ok(r.ok && was.ok)
   assert.equal(r.html, was.html)
 })
+
+// ---- the rules `opening` writes after a class's base rule
+
+const slider = (id: string, pad: number, t: object = {}, props: object = {}) =>
+  ({
+    id,
+    kind: 'details',
+    name: id,
+    slot: {},
+    props: { summary: id, ...props },
+    style: {
+      base: {
+        padding: pad,
+        transition: { what: 'all', ms: 200, ease: 'out', opening: true, ...t },
+      },
+    },
+  }) as Node
+const page = (...children: Node[]) => ({ ...kitPage, children }) as Node
+const count = (css: string, part: string) => css.split(part).length - 1
+
+test('details of two classes with one opening write its slide once, after the last one’s base rule, as selector lists', () => {
+  const doc = page(slider('a', 4), slider('b', 8))
+  const { css, classOf } = compileStyles(doc, ctx)
+  const [a, b] = ['a', 'b'].map(id => classOf.get(id)!)
+  const list = (tail: string) => `.${a}${tail},.${b}${tail}`
+  const E = 'cubic-bezier(0,0,0.2,1)'
+  const slide = `height 200ms ${E} 0ms,content-visibility 200ms allow-discrete 0ms`
+  const row = `grid-template-rows 200ms ${E} 0ms`
+  const group = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${list('')}{interpolate-size:allow-keywords}${list('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${list('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete 200ms}}}@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${list('')}{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}${list(':where([open])')}{--s-do:1;transition-delay:0ms,0s}${list('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${row}}@container style(--s-do:1){${list('::details-content')}{content-visibility:visible}}${list('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${row},overflow 0s allow-discrete 200ms}${list('>div')}{min-height:0}}}`
+  assert.ok(css.includes(group), css)
+  // after both base rules, which set a transition too
+  assert.ok(css.indexOf(group) > css.indexOf(`.${b}{padding:8px`), css)
+  const off = unshared(() => compileStyles(doc, ctx)).css
+  assert.ok(off.length - css.length > 900, `${off.length} to ${css.length}`)
+  // a third class adds its selectors only
+  const three = compileStyles(page(...doc.children!, slider('c', 12)), ctx).css
+  assert.equal(count(three, '{--s-do:0;'), 1)
+})
+
+test('details whose slides differ, or that fold, keep their own; one class alone is written as with sharing off', () => {
+  for (const other of [
+    slider('b', 8, { ms: 300 }),
+    slider('b', 8, { ease: 'smooth' }),
+    slider('b', 8, { delay: 50 }),
+    slider('b', 8, { what: 'colour' }),
+    slider('b', 8, {}, { foldOn: 'phone' }),
+  ]) {
+    const { css } = compileStyles(page(slider('a', 4), other), ctx)
+    assert.equal(count(css, '{--s-do:0;'), 2, css)
+  }
+  const one = page(slider('a', 4))
+  assert.equal(
+    compileStyles(one, ctx).css,
+    unshared(() => compileStyles(one, ctx)).css,
+  )
+})
+
+test('two dialogs of two classes write the fade of their backdrop once', () => {
+  const dialog = (id: string, pad: number) =>
+    ({
+      id,
+      kind: 'box',
+      name: id,
+      slot: {},
+      props: { layer: 'dialog' },
+      style: {
+        base: {
+          opacity: 0,
+          padding: pad,
+          backdrop: '#00000080',
+          transition: { what: 'all', ms: 200, ease: 'out', opening: true },
+        },
+        open: { opacity: 1 },
+      },
+    }) as Node
+  const { css, classOf } = compileStyles(
+    page(dialog('a', 4), dialog('b', 8)),
+    ctx,
+  )
+  const [a, b] = ['a', 'b'].map(id => classOf.get(id)!)
+  assert.equal(count(css, 'transition-duration:inherit'), 1, css)
+  assert.ok(
+    css.includes(
+      `.${a}::backdrop,.${b}::backdrop{opacity:0;transition-property:opacity;`,
+    ),
+    css,
+  )
+  assert.ok(
+    css.includes(
+      `@starting-style{.${a}[open]::backdrop,.${b}[open]::backdrop{opacity:0}}`,
+    ),
+    css,
+  )
+})

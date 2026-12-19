@@ -236,8 +236,15 @@ const twice = (doc: SiteDocument, o: CompileOptions) => {
 const noStyle = (html: string) =>
   html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '<style></style>')
 
-async function same(doc: SiteDocument, o: CompileOptions, shares: boolean) {
+async function same(
+  doc: SiteDocument,
+  o: CompileOptions,
+  shares: boolean,
+  as: (html: string) => string = h => h,
+) {
   const { off, on } = twice(doc, o)
+  off.html = as(off.html)
+  on.html = as(on.html)
   assert.equal(noStyle(on.html), noStyle(off.html), 'the markup is as before')
   if (shares) assert.ok(on.css.length < off.css.length, 'some rules share')
   const a = await looks(browser, off.html, off.assets)
@@ -313,6 +320,131 @@ test('the same page with ranges and tab lists computes the same styles with rule
 test('fields of every input type in every layer (the states page) compute the same styles with rules shared, with and without centreMaxWidth', async () => {
   for (const centre of [false, true])
     await same(baselineDoc(centre), { registry }, true)
+})
+
+// details and dialogs with one `opening`, each of another class
+const slide = { what: 'all', ms: 200, ease: 'out', opening: true } as const
+const sliding = (
+  id: string,
+  pad: number,
+  more: object = {},
+  kids: Node[] = [],
+) =>
+  ({
+    ...node(id, 'details', [text(`${id}t`, `Words of ${id}`), ...kids]),
+    props: { summary: `More ${id}` },
+    style: { base: { padding: pad, transition: slide }, ...more },
+  }) as Node
+const fading = (id: string, pad: number): Node[] => [
+  {
+    ...node(`o${id}`, 'button'),
+    props: { label: `Open ${id}`, opens: id, command: 'show-modal' },
+  } as Node,
+  {
+    ...node(id, 'box', [
+      text(`${id}h`, id, { props: { level: 'h2', runs: [{ text: id }] } }),
+    ]),
+    props: { layer: 'dialog' },
+    style: {
+      base: { opacity: 0, padding: pad, transition: slide },
+      open: { opacity: 1 },
+    },
+  } as Node,
+]
+const own = { what: 'opacity', ms: 90, ease: 'linear' } as const
+const slides = siteWith([
+  sliding('s1', 4),
+  sliding('s2', 8, { hover: { transition: own } }),
+  sliding('s3', 12, { tablet: { padding: 2 }, phone: { transition: own } }, [
+    sliding('s4', 16),
+  ]),
+  sliding('s5', 20, { open: { bg: 'muted' } }),
+  ...fading('g1', 4),
+  ...fading('g2', 8),
+])
+/** The page as a browser with no `interpolate-size` (Safari, Firefox) or no `overlay` reads it. */
+const without = (html: string) =>
+  html
+    .replaceAll('(interpolate-size:allow-keywords)', '(no-such:x)')
+    .replaceAll('(overlay:auto)', '(no-such:x)')
+/** The page with each slide and fade standing half-way: a very long transition that began half its length ago. */
+const halfWay = (html: string) =>
+  html
+    .replaceAll(
+      '200ms cubic-bezier(0,0,0.2,1) 0ms',
+      '2000000ms linear -1000000ms',
+    )
+    .replaceAll(
+      'transition-duration:200ms;transition-timing-function:cubic-bezier(0,0,0.2,1);transition-delay:0ms',
+      'transition-duration:2000000ms;transition-timing-function:linear;transition-delay:-1000000ms',
+    )
+    .replaceAll(' 200ms', ' 2000000ms')
+    .replaceAll(',200ms', ',2000000ms')
+
+test('details and dialogs of several classes with one opening write its rules once and compute the same styles, with interpolate-size and without', async () => {
+  // Chrome lists no animation for a `::details-content` transition, so the reader cannot finish one: the slide takes no time here
+  const still = (html: string) =>
+    html.replace(
+      /(height|content-visibility|grid-template-rows|discrete) 200ms/g,
+      '$1 0ms',
+    )
+  for (const as of [still, (h: string) => still(without(h))])
+    await same(slides, { registry }, true, as)
+})
+
+test('half-way, open and under reduced motion the shared slide and fade draw what the separate ones do', async () => {
+  const { off, on } = twice(slides, { registry })
+  const read = async (html: string, reduced: boolean) => {
+    const p = await browser.newPage()
+    try {
+      await p.answer(async u =>
+        u === 'https://site.culm.invalid/'
+          ? { type: 'text/html', body: html }
+          : { type: 'text/plain', body: '' },
+      )
+      await p.setReducedMotion(reduced)
+      await p.setViewport(1280, 900)
+      assert.ok((await p.goto('https://site.culm.invalid/', 15000)).ok)
+      return await p.evaluate<{
+        open: number[]
+        closing: number[]
+        fade: string[]
+      }>(`(async () => {
+        const all = [...document.querySelectorAll('details')]
+        const wait = () => new Promise(r => setTimeout(r, 120))
+        const h = () => all.map(d => Math.round(d.getBoundingClientRect().height * 10) / 10)
+        const out = { shut: h() }
+        all.forEach(d => { d.open = true })
+        await wait()
+        out.open = h()
+        all.forEach(d => { d.open = false })
+        await wait()
+        out.closing = h()
+        out.fade = []
+        for (const d of document.querySelectorAll('dialog')) {
+          d.showModal()
+          await wait()
+          out.fade.push((+getComputedStyle(d, '::backdrop').opacity).toFixed(2))
+          d.close()
+        }
+        return out
+      })()`)
+    } finally {
+      await p.close()
+    }
+  }
+  for (const as of [(h: string) => h, without])
+    for (const reduced of [false, true]) {
+      const a = await read(halfWay(as(off.html)), reduced)
+      assert.deepEqual(await read(halfWay(as(on.html)), reduced), a)
+      assert.deepEqual(a.fade, reduced ? ['1.00', '1.00'] : ['0.50', '0.50'])
+      const full = await read(as(off.html), true)
+      if (!reduced)
+        a.open.forEach((h, i) =>
+          assert.ok(h < full.open[i]! - 3, `${i}: ${h} of ${full.open[i]}`),
+        )
+      else assert.deepEqual(a, full)
+    }
 })
 
 test('every fixture page computes the same styles with rules shared', async () => {

@@ -3,7 +3,15 @@ import type { Browser, Page } from '../../tools/src/measure/browser.ts'
 
 const URL = 'https://site.culm.invalid/'
 export const WIDTHS = [1280, 1000, 700, 620, 390] as const
-const PSEUDO = ['', '::before', '::after', '::placeholder', '::marker']
+const PSEUDO = [
+  '',
+  '::before',
+  '::after',
+  '::placeholder',
+  '::marker',
+  '::details-content',
+  '::backdrop',
+]
 
 /** Each state pseudo-class matches every element (and `[open]` every element): one pass reads every state layer on at once. */
 export const forced = (css: string) =>

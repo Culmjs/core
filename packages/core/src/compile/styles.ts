@@ -57,7 +57,17 @@ import { markColours } from './tickMark.ts'
 import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
 import { ANCHORED, anchorRules } from './anchor.ts'
-import { OPEN, backdropRules, held, holdRules, starting } from './opening.ts'
+import {
+  OPEN,
+  backdropFade,
+  backdropFill,
+  held,
+  holdRules,
+  lateRules,
+  slideRules,
+  starting,
+  type Late,
+} from './opening.ts'
 import {
   DENSITY,
   drifting,
@@ -1290,6 +1300,7 @@ export function prepareStyles(
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
     let relined: ((cls: string) => string) | undefined
+    let late: Late | undefined
     if (placed && aligned(''))
       more.push({ key: `aligned|${aligned('')}`, rules: aligned })
     // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words
@@ -1335,6 +1346,8 @@ export function prepareStyles(
           ? props.foldOn
           : undefined
       const slide = opening
+      // a fold is written after the slide and wins over it, so a details with one keeps its slide beside it
+      if (slide && !fold) late = classes => slideRules(classes, slide)
       // a `markerColor` in any layer, and an icon after the summary's words
       const mc = declsOf(st).some(d => d.markerColor !== undefined)
       const si = props.summaryIcon
@@ -1350,7 +1363,7 @@ export function prepareStyles(
       if (mk || fold || slide || mc || icon)
         more.push({
           key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}${mc ? `|mc|${props.marker}` : ''}${icon ? `|icon|${JSON.stringify(icon)}|${props.marker}` : ''}${sg ? '|sg' : ''}`,
-          rules: detailsRules(mk, ms, fold, slide, {
+          rules: detailsRules(mk, ms, fold, fold && slide, {
             markerColor: mc,
             marker: props.marker,
             icon,
@@ -1481,9 +1494,10 @@ export function prepareStyles(
       return v && SITE_HEX.test(v) ? v : undefined
     }
     const backdrop =
-      dim !== undefined || fade
-        ? (cls: string) => backdropRules(cls, dim, fade, light)
+      dim !== undefined
+        ? (cls: string) => backdropFill(cls, dim, light)
         : undefined
+    if (fade) late = backdropFade
     // a popover's `anchor`: its opener's name and its place against it. The editor draws a layer in place, so it writes none
     const popover =
       ctx.mode === 'live' &&
@@ -1576,11 +1590,13 @@ export function prepareStyles(
       st.dark?.hidden ||
       hold ||
       backdrop ||
+      late ||
       anchored
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${late ? `|${late([''])}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
             ...(reopened && { openAt }),
             ...(refold.length && { refold }),
+            ...(late && { late }),
             dark: !!st.dark?.hidden,
             restoresInline:
               whens.some(x => x.late && x.css === 'display:inline') ||
@@ -2110,6 +2126,7 @@ export function prepareStyles(
             : []),
         ]
       : []
+  const lates = lateRules(all)
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
     // `summary` is the selector of a details' summary rule for the layer, written right after the layer's own rule
     const rules = (
@@ -2137,7 +2154,9 @@ export function prepareStyles(
               `@container s-q (min-width:${x.min}px){${sel(e.cls, e.kind)}{${x.css}}}`,
           ),
         ...openItems(e.cls, sel('\0', e.kind, e.pressed), e.extra?.openAt?.[v]),
-        v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '',
+        v === 'base'
+          ? (e.extra?.base?.(e.cls) ?? '') + (lates.get(e.cls) ?? '')
+          : '',
         v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'
           ? (e.extra?.[v]?.(e.cls) ?? '')
           : '',

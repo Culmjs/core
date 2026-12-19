@@ -11,7 +11,7 @@ import { LIGHT_STATES, WIDTH_LAYERS } from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { EASES, PROPS, colorCss } from '../style/decl.ts'
-import { slideRules, type Opening } from './opening.ts'
+import { slideRules, type Late, type Opening } from './opening.ts'
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
 export type CompileKind =
@@ -210,6 +210,8 @@ export type Extra = {
   /** What a width layer that sets part of a transform writes for the open look, and what that look starts from there, right after the layer's own rule. */
   openAt?: Partial<Record<Variant, { css: string; from: string }>>
   base?: (cls: string) => string
+  /** Written after `base`, once for the classes that write the same (`lateRules`). */
+  late?: Late
   when?: (cls: string) => string
   /** Written in the width layers' media blocks, right after the class's own rule of that layer. */
   tablet?: (cls: string) => string
@@ -455,7 +457,7 @@ export const detailsRules =
         css += `.${cls}[open]>summary>.s-si{transform:rotate(180deg)}`
     }
     // before the fold, so a fold wins
-    if (slide) css += slideRules(cls, slide, fold)
+    if (slide) css += slideRules([cls], slide, fold)
     if (fold) {
       const inert = `.${cls}::details-content{content-visibility:visible;height:auto;overflow:visible}${bare}.${cls}>summary{pointer-events:none;cursor:default}.${cls}>summary::after{display:none}`
       css += `@supports selector(::details-content){${fold === 'phone' ? `@media (min-width:601px){${inert}}` : inert}}`
