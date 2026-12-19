@@ -77,6 +77,9 @@ class El {
   remove() {
     this.calls.push('remove')
   }
+  close() {
+    this.calls.push('close')
+  }
 }
 
 function run(
@@ -190,6 +193,39 @@ test('a verb outside the list does nothing', () => {
   r.byId.set('w-t', t)
   a.fire('click')
   assert.deepEqual(t.calls, [])
+})
+
+test('close shuts a dialog on a click; a submit button shuts it only while its form is valid', () => {
+  class Form extends El {
+    valid = true
+    checkValidity() {
+      this.calls.push('check')
+      return this.valid
+    }
+  }
+  const dlg = new El(),
+    link = new El(undefined, { 'data-s-on': 'click:close:w-d' }),
+    form = new Form(),
+    save = new El(form, { type: 'submit', 'data-s-on': 'click:close:w-d' })
+  ;(save as unknown as { form: Form }).form = form
+  const r = run([link, save], { HTMLFormElement: Form })
+  r.byId.set('w-d', dlg)
+  link.fire('click')
+  assert.deepEqual(dlg.calls, ['close'])
+  form.valid = false
+  save.fire('click')
+  assert.deepEqual(
+    dlg.calls,
+    ['close'],
+    'an invalid form leaves the dialog open',
+  )
+  form.valid = true
+  save.fire('click')
+  assert.deepEqual(dlg.calls, ['close', 'close'])
+  // a target that is no dialog, or is not there, does nothing and never throws
+  r.byId.set('w-d', new El())
+  Object.defineProperty(r.byId.get('w-d'), 'close', { value: undefined })
+  link.fire('click')
 })
 
 test('reduced motion keeps state changes', () => {

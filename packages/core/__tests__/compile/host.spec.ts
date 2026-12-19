@@ -301,7 +301,8 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.9 audit hardening round 2: statesHost keeps hover active while pointer or focus remains inside the trigger and compacts track/stop/hover (3,011 to 2,991 bytes); markup and CSS outside scripts/CSP hashes unchanged; was a0c93da269eae98a23ed75cb83565de0fa80ecc700656d0908233b0595c23b14
     // beta.9 hidden-tab-list stop fix (owner ruling 2026-12-14): a selected tab in a hidden tab list keeps the stop (2,991 to 3,104 bytes); was 22bd9012c0e859e90e70cef6549795f78cdae5cd30887ab720b5fcf63c2c8274
     // beta.10: a submit trigger that changes a state lets a form with an address post (3,104 to 3,122 bytes); was 6f44aa3e7fc96738f626164e8b50e32532b3d141f51d8d3cf958011558eec9a3
-    '05796f55b8233d91b1307c6d0caeaff9378dc0cab0ec8d8453c1d64da2efec78',
+    // beta.10: a close verb lets a link or a submit button shut its dialog (3,122 to 3,205 bytes); was 05796f55b8233d91b1307c6d0caeaff9378dc0cab0ec8d8453c1d64da2efec78
+    '8f61f6910e98e0a6d1ce3d2d2ee60b55939c56e4e2d383fdaffb37aea016974c',
   )
 })
 

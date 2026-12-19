@@ -1828,14 +1828,42 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         else if (p.value > hi!)
           say('Its value is above its max.', 'props.value')
       }
-    } else if (!choice)
+    } else if (
+      p.input === 'password' ||
+      p.input === 'checkbox' ||
+      p.input === 'switch'
+    )
       say(
-        'A radio, a select or a range field takes value, the choice or the position it starts with. Remove value, or make the input a radio, a select or a range.',
+        'A password, a checkbox or a switch field takes no value. Remove value, or for a checkbox or a switch use checked.',
         'props.value',
       )
     else if (typeof p.value === 'number')
       say(
-        'A radio or a select field takes value as the text of the option it starts on: write it in quotes.',
+        choice
+          ? 'A radio or a select field takes value as the text of the option it starts on: write it in quotes.'
+          : 'A text, email, search, number, date or message field takes value as text, what it starts with: write it in quotes.',
+        'props.value',
+      )
+    // a browser empties a value it cannot read (HTML's valid floating-point number: no plus sign, no spaces, no hex, no bare dot), so a number or a date that does not parse is refused here
+    else if (
+      p.input === 'number' &&
+      typeof p.value === 'string' &&
+      !(
+        /^-?(\d+|\d*\.\d+)([eE][+-]?\d+)?$/.test(p.value) &&
+        Number.isFinite(Number(p.value))
+      )
+    )
+      say(
+        'Its value is not a number: a number field starts with a number written as text, for example "3.5".',
+        'props.value',
+      )
+    else if (
+      p.input === 'date' &&
+      typeof p.value === 'string' &&
+      !boundOk(p.value)
+    )
+      say(
+        'Its value is not a day: a date field starts on a day written YYYY-MM-DD, for example "2026-12-17".',
         'props.value',
       )
     else if (typeof p.value === 'string' && Array.isArray(p.options)) {
@@ -2340,8 +2368,12 @@ export function checkSettings(
     if ((pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
-      if (pr.link !== undefined)
-        say('A button with a command cannot also have a link.', 'props.link')
+      // a close button follows its link too: the states script shuts the dialog, the browser follows the link
+      if (pr.link !== undefined && pr.command !== 'close')
+        say(
+          'A button with a command cannot also have a link, unless the command is close.',
+          'props.link',
+        )
       const target = t.targets.get(pr.opens)
       const layer = isObj(target?.props) ? target.props.layer : undefined
       if (!target)

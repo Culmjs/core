@@ -840,6 +840,19 @@ test('queryWidth, atWidth and has are in the schema of the kinds that take them,
   )
 })
 
+test('a button takes type button or submit, the one that lets a close button press its form', () => {
+  const schema = authoringSchema(createRegistry()) as {
+    $defs: Record<
+      string,
+      { properties: { props: { properties: Record<string, unknown> } } }
+    >
+  }
+  assert.deepEqual(
+    schema.$defs['kind.button']!.properties.props.properties.type,
+    { enum: ['button', 'submit'] },
+  )
+})
+
 test('a field takes disabled, checked and value, and a disabled layer of paint and opacity only; no other kind has the layer', () => {
   const schema = authoringSchema(createRegistry()) as {
     $defs: Record<

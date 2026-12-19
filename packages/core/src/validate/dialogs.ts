@@ -42,7 +42,12 @@ export const CLOSEDBY_TRAP =
 /** Whether a button closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
 const closes = (k: Node, id: string) =>
   k.kind === 'button' &&
-  ((isObj(k.props) && k.props.command === 'close' && k.props.opens === id) ||
+  // a close button with a link closes only while a script runs, and one with `type: "submit"` only when its form is valid: neither is a sure way out
+  ((isObj(k.props) &&
+    k.props.command === 'close' &&
+    k.props.opens === id &&
+    k.props.link === undefined &&
+    k.props.type !== 'submit') ||
     (Array.isArray(k.on) &&
       k.on.some(
         t =>

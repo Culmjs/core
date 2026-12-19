@@ -161,10 +161,16 @@ export function hostStates(
                         ? 'auto'
                         : 'smooth',
                   })
-                : /^p(lay|ause)$/.test(v) &&
-                  (t = (t as Media)[v as 'play' | 'pause']()) &&
-                  t.catch &&
-                  t.catch(() => 0))
+                : v == 'close'
+                  ? // a submit button shuts its dialog only when its form will go through; an invalid one keeps both open for the browser's own message
+                    t.close &&
+                    (ga(el, 'type') != 'submit' ||
+                      cm((el as J).form, 'checkValidity')) &&
+                    cm(t, 'close')
+                  : /^p(lay|ause)$/.test(v) &&
+                    (t = (t as Media)[v as 'play' | 'pause']()) &&
+                    t.catch &&
+                    t.catch(() => 0))
           }
         }
         if (h && v == 'toggle' && ev == 'click') {

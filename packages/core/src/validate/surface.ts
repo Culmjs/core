@@ -311,7 +311,7 @@ export function surfaceProblems(
     if (kind === 'form' && w.action !== undefined && !hasSubmit(w, depth))
       refuse(
         'submit',
-        'A form with an action needs a button with no action, trigger, link or props.type, outside repeated rows and show conditions.',
+        'A form with an action needs a button with no action, trigger or link, and not of type "button", outside repeated rows and show conditions.',
         id,
       )
     if (
@@ -350,7 +350,7 @@ export function surfaceProblems(
       no('password', 'a password field')
     // a switch is a checkbox with a track: `surface.control` keeps its frozen message, which does not name one
     if (kind === 'field' && p.input === 'switch') no('switch', 'a switch field')
-    // the surface host draws no select, fieldset, option or slider, and takes no value, min, max or step
+    // the surface host draws no select, fieldset, option or slider, and takes no min, max or step
     if (
       kind === 'field' &&
       (['select', 'checkbox', 'radio', 'range'].includes(p.input as string) ||

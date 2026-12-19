@@ -375,6 +375,14 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
       /[ ,]open(,|$)/,
     )
     assert.ok(!/^- [a-z]+\.(layer|tabs):/m.test(r.text))
+    // the field line teaches none of the props that only a field's own control takes (a text field takes `value` all the same: the text is full)
+    const fieldLine = kindLines.find(l => l.startsWith('- field('))!
+    assert.match(fieldLine, /name/)
+    for (const w of ['disabled', 'checked', 'value'])
+      assert.ok(
+        !new RegExp(`[ ,(]${w}(,|\\)|$)`).test(fieldLine),
+        `${w}: ${fieldLine}`,
+      )
     const input = r.text.split('\n').find(l => l.startsWith('- field.input:'))!
     assert.ok(input && !input.includes('password'), input)
     assert.ok(

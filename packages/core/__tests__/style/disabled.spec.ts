@@ -118,17 +118,12 @@ test('value is the choice a radio or a select starts with: one of its options, a
         `${input} ${JSON.stringify(value)}`,
       )
   const OTHER =
-    'A radio, a select or a range field takes value, the choice or the position it starts with. Remove value, or make the input a radio, a select or a range.'
-  for (const props of [
-    {},
-    { input: 'text' },
-    { input: 'checkbox' },
-    { input: 'email' },
-  ])
+    'A password, a checkbox or a switch field takes no value. Remove value, or for a checkbox or a switch use checked.'
+  for (const input of ['checkbox', 'switch', 'password'])
     assert.deepEqual(
-      said({ ...props, value: 'a' }),
+      said({ input, value: 'a' }),
       [['props.value', OTHER]],
-      JSON.stringify(props),
+      input,
     )
   // a value of another type is the type's own refusal
   assert.deepEqual(
@@ -144,7 +139,142 @@ test('value is the choice a radio or a select starts with: one of its options, a
   assert.ok(String(long).endsWith('"v9", and 20 more.'), String(long))
 })
 
+test('value is the text a text input starts with: accepted on text, email, search, number, date and a message, refused on a password, checkbox and switch', () => {
+  for (const props of [
+    {},
+    { input: 'text' },
+    { input: 'email' },
+    { input: 'search' },
+    { input: 'number' },
+    { name: 'message' },
+    { name: 'email' },
+  ])
+    assert.deepEqual(said({ ...props, value: '12' }), [], JSON.stringify(props))
+  assert.deepEqual(said({ input: 'date', value: '2026-12-17' }), [])
+  assert.deepEqual(said({ value: 'x'.repeat(500) }), [])
+  assert.deepEqual(said({ value: 'x'.repeat(501) }), [
+    ['props.value', 'Its value is not text or a number, or is too long.'],
+  ])
+  assert.deepEqual(said({ value: '' }), [])
+})
+
+test('a text input takes value as text, a number input as the text of a number and a date input as a day, and each bad one is told what to write', () => {
+  const TEXT =
+    'A text, email, search, number, date or message field takes value as text, what it starts with: write it in quotes.'
+  for (const props of [
+    {},
+    { input: 'text' },
+    { input: 'email' },
+    { input: 'search' },
+    { input: 'number' },
+    { input: 'date' },
+  ])
+    assert.deepEqual(
+      said({ ...props, value: 3 }),
+      [['props.value', TEXT]],
+      JSON.stringify(props),
+    )
+  for (const value of [
+    'abc',
+    '',
+    ' ',
+    '1e999',
+    '0x10',
+    '+3',
+    ' 3 ',
+    '5.',
+    '1,5',
+    '.',
+  ])
+    assert.deepEqual(said({ input: 'number', value }), [
+      [
+        'props.value',
+        'Its value is not a number: a number field starts with a number written as text, for example "3.5".',
+      ],
+    ])
+  for (const value of ['3.5', '-2', '0', '1e3', '.5', '-0', '1E-2'])
+    assert.deepEqual(said({ input: 'number', value }), [])
+  for (const value of ['today', '2026-13-01', '2026-2-3', ''])
+    assert.deepEqual(said({ input: 'date', value }), [
+      [
+        'props.value',
+        'Its value is not a day: a date field starts on a day written YYYY-MM-DD, for example "2026-12-17".',
+      ],
+    ])
+})
+
 // ---- the attributes
+
+test('a text field writes its value as the value attribute, a textarea as its content, and a field with no value is written as it was', () => {
+  const at = (props: Record<string, unknown>, tag: string) =>
+    tagOf(compiled(field({ ...props, key: 'k' })).html, tag).replace(
+      / class="\w+"/,
+      '',
+    )
+  assert.equal(
+    at({ value: 'Pedro Duarte' }, 'input'),
+    '<input name="name" data-key="k" value="Pedro Duarte" autocomplete="name">',
+  )
+  assert.equal(
+    at({ input: 'email', value: 'a@b.co' }, 'input'),
+    '<input name="name" data-key="k" type="email" value="a@b.co" autocomplete="email">',
+  )
+  assert.equal(
+    at({ input: 'date', value: '2026-12-17' }, 'input'),
+    '<input name="name" data-key="k" type="date" value="2026-12-17">',
+  )
+  // a text that could close or open a tag is written as text
+  assert.equal(
+    at({ value: '"><b>&' }, 'input'),
+    '<input name="name" data-key="k" value="&quot;&gt;&lt;b&gt;&amp;" autocomplete="name">',
+  )
+  const area = (value: string) =>
+    compiled(field({ name: 'message', value })).html.match(
+      /<textarea[^>]*>([\s\S]*?)<\/textarea>/,
+    )![1]
+  assert.equal(area('a <b> & c'), 'a &lt;b&gt; &amp; c')
+  // the parser drops one newline straight after <textarea>, so a text that starts with one is written with one more
+  assert.equal(area('\nabc'), '\n\nabc')
+  assert.equal(
+    at({ input: 'email' }, 'input'),
+    '<input name="name" data-key="k" type="email" autocomplete="email">',
+  )
+  // a disabled field shows its text; the editor, which disables every control, shows it too
+  assert.match(
+    tagOf(compiled(field({ value: 'v', disabled: true })).html, 'input'),
+    / disabled="" [^>]*value="v"/,
+  )
+  assert.match(
+    tagOf(compiled(field({ value: 'v' }), 'edit').html, 'input'),
+    / disabled="" [^>]*value="v"/,
+  )
+})
+
+test('the starting text of a field is drawn on a surface as on a site', () => {
+  const on = (value: string) =>
+    surfaceDoc(
+      n('fm', 'form', {
+        children: [
+          n('f', 'field', { props: { name: 'name', label: 'Who', value } }),
+          n('go', 'button', { props: { label: 'Go' } }),
+        ],
+      }),
+    )
+  const draw = (value: string) => {
+    const doc = on(value)
+    assert.deepEqual(found(doc), [])
+    const r = compileSurface(doc, {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+      links: { page: s => s, file: () => '' },
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return JSON.stringify(r.tree)
+  }
+  assert.match(draw('Pedro'), /"value":"Pedro"/)
+  assert.match(draw('Ada'), /"value":"Ada"/)
+  assert.doesNotMatch(draw('Ada'), /Pedro/)
+})
 
 test('a disabled field writes the attribute on its control: the input, the textarea, the select, and every radio of a group', () => {
   const at = (props: Record<string, unknown>, tag: string) =>

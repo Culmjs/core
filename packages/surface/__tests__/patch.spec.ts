@@ -103,6 +103,43 @@ test('a text change sends one entry', () => {
   )
 })
 
+test("a patch of a field's value sends the field alone, in its own attribute or, for a textarea, in its text", () => {
+  const doc = () =>
+    surfaceDoc(
+      n('fm', 'form', {
+        children: [
+          n('t', 'field', {
+            props: { name: 'name', label: 'T', value: 'Pedro' },
+          }),
+          n('m', 'field', { props: { name: 'message', label: 'M' } }),
+        ],
+      }),
+    )
+  const send = (...ops: unknown[]) =>
+    changed(entries(tree(doc())), entries(after(doc(), ...ops)))
+  const one = send({
+    op: 'setProps',
+    tree: home,
+    id: 't',
+    props: { value: 'Ada' },
+  })
+  assert.deepEqual(Object.keys(one), ['t'])
+  assert.equal(
+    (one.t!.content![1] as { attrs: Record<string, string> }).attrs.value,
+    'Ada',
+  )
+  const two = send({
+    op: 'setProps',
+    tree: home,
+    id: 'm',
+    props: { value: 'Hi' },
+  })
+  assert.deepEqual(Object.keys(two), ['m'])
+  assert.deepEqual((two.m!.content![1] as { content: string[] }).content, [
+    'Hi',
+  ])
+})
+
 test('a move sends both parents', () => {
   const ids = Object.keys(
     sent({ op: 'move', tree: home, id: 'a', parent: 'box', index: 0 }),

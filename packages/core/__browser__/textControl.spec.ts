@@ -270,3 +270,51 @@ test('a colour scheme on a control and on a link holds in a dark page, and one w
     assert.equal(await scheme(p, `${links}[1]`), 'normal')
   })
 })
+
+test("a field's value is what its control holds: an input, a number, a textarea that starts with a newline, and a disabled one; a reset returns to it", async () => {
+  const form: Node = node('fm', 'form', [
+    field('a', undefined, { value: 'Pedro "Duarte" <b>' }),
+    field('n', undefined, { input: 'number', value: '3.5' }),
+    field('d', undefined, { input: 'date', value: '2026-12-17' }),
+    field('m', undefined, { name: 'message', value: '\nline two & <i>' }),
+    field('x', undefined, { value: 'kept', disabled: true }),
+  ])
+  await open([form], 'light', 800, async p => {
+    const read = () =>
+      p.evaluate<string[]>(
+        `[...document.querySelectorAll('form input:not([type=hidden]):not([name=website]),form textarea')].map(c => c.value + '|' + c.disabled)`,
+      )
+    const want = [
+      'Pedro "Duarte" <b>|false',
+      '3.5|false',
+      '2026-12-17|false',
+      '\nline two & <i>|false',
+      'kept|true',
+    ]
+    assert.deepEqual(await read(), want)
+    await p.evaluate(
+      `{ const c = document.querySelectorAll('form input:not([type=hidden]):not([name=website]),form textarea'); c[0].value = 'typed'; c[1].value = '7'; c[2].value = '2020-01-01'; c[3].value = 'typed' }`,
+    )
+    assert.deepEqual((await read()).slice(0, 4), [
+      'typed|false',
+      '7|false',
+      '2020-01-01|false',
+      'typed|false',
+    ])
+    await p.evaluate(`document.querySelector('form').reset()`)
+    assert.deepEqual(await read(), want)
+  })
+})
+
+test('a number input keeps exactly the values validation accepts, and empties the ones it refuses', async () => {
+  await open([node('fm', 'form', [field('a')])], 'light', 800, async p => {
+    const kept = (v: string) =>
+      p.evaluate<string>(
+        `(() => { const i = document.createElement('input'); i.type = 'number'; i.setAttribute('value', ${JSON.stringify(v)}); return i.value })()`,
+      )
+    for (const v of ['3.5', '-2', '0', '1e3', '.5', '-0', '1E-2'])
+      assert.equal(await kept(v), v)
+    for (const v of ['0x10', '+3', ' 3 ', '5.', '1,5', '.', 'abc', ''])
+      assert.equal(await kept(v), '', JSON.stringify(v))
+  })
+})

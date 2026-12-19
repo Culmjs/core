@@ -745,6 +745,61 @@ test('a patch that turns disabled on and off disables and enables the same contr
   )
 })
 
+test("a text field's value is drawn, a patch changes it on a control nobody typed in, and a submission sends it; typed text is kept", async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode(
+        [
+          field('note', 'note', { value: 'Pedro' }),
+          field('body', 'body', { name: 'message', value: 'Hello' }),
+          field('long', 'long', { name: 'message', value: '\nabc' }),
+          send,
+        ],
+        'save',
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  // a surface builds its elements with no parser, so a leading newline is written once
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id="long"] [data-key]').value`,
+    ),
+    '\nabc',
+  )
+  const shown = () =>
+    p.page.evaluate<[string, string]>(
+      `[window.root.querySelector('[data-id="note"] [data-key]').value, window.root.querySelector('[data-id="body"] [data-key]').value]`,
+    )
+  const sentOf = async () =>
+    (await p.events()).map(e => (e as { input?: object }).input).at(-1)
+  assert.deepEqual(await shown(), ['Pedro', 'Hello'])
+  await click('send')
+  assert.deepEqual(await sentOf(), {
+    note: 'Pedro',
+    body: 'Hello',
+    long: '\nabc',
+  })
+  const set = (id: string, value: string) =>
+    ok(s.apply([{ op: 'setProps', tree: home, id, props: { value } }])).patch
+  await p.send(set('note', 'Ada'))
+  await p.send(set('body', 'World'))
+  assert.deepEqual(await shown(), ['Ada', 'World'])
+  await click('send')
+  assert.deepEqual(await sentOf(), {
+    note: 'Ada',
+    body: 'World',
+    long: '\nabc',
+  })
+  // a control the visitor typed in keeps what they typed: a patch changes the starting text, not their own
+  await setValue('note', 'typed')
+  await p.send(set('note', 'Zed'))
+  assert.deepEqual(await shown(), ['typed', 'World'])
+})
+
 test('every submit is cancelled; a form with no action reports nothing', async () => {
   const s = make()
   ok(s.apply([formNode([field('note', 'note'), send], 'save')] as never))

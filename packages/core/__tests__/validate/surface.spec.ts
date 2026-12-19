@@ -822,7 +822,7 @@ test('a submit button under a show condition does not count', () => {
   )
   assert.equal(
     p[0].message,
-    'A form with an action needs a button with no action, trigger, link or props.type, outside repeated rows and show conditions.',
+    'A form with an action needs a button with no action, trigger or link, and not of type "button", outside repeated rows and show conditions.',
   )
 })
 

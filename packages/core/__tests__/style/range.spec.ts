@@ -156,17 +156,18 @@ test("a range's value is a number inside its bounds (0 to 100 when it sets none)
       ],
     ])
   }
-  // any other input has no value to start on
-  for (const value of ['a', 3])
-    assert.deepEqual(said({ input: 'number', value }), [
+  // a text field starts with text; a checkbox, a switch and a password start with none
+  assert.deepEqual(said({ input: 'number', value: '3' }), [])
+  for (const input of ['checkbox', 'switch', 'password'])
+    assert.deepEqual(said({ input, value: 'a' }), [
       [
         'props.value',
-        'A radio, a select or a range field takes value, the choice or the position it starts with. Remove value, or make the input a radio, a select or a range.',
+        'A password, a checkbox or a switch field takes no value. Remove value, or for a checkbox or a switch use checked.',
       ],
     ])
   assert.equal(
     KINDS.field.props.value!.hint,
-    'a radio or a select: the option it starts on; a range: the number it starts at (a tool and a live send read it as text)',
+    'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read it as text)',
   )
 })
 

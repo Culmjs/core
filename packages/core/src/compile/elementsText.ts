@@ -278,13 +278,37 @@ export function textElement(b: Build): HtmlNode | null {
   }
 }
 
-const commandOf = (w: Node, ctx: Pick<Inner, 'targets'>) => {
+/**
+ * A close button that also follows a link or submits its form. A browser runs a command on neither an `a` nor a submit button, so the states
+ * script shuts the dialog (a submit only when its form is valid). A close button in a form submits it only with `type: "submit"`; with none it keeps the command and presses nothing, as before.
+ */
+export const closesAlso = (
+  w: Node,
+  ctx: Pick<Inner, 'inForm' | 'surface'>,
+): boolean => {
+  const p = w.props ?? {}
+  return (
+    w.kind === 'button' &&
+    !ctx.surface &&
+    p.command === 'close' &&
+    typeof p.opens === 'string' &&
+    SAFE_ID.test(p.opens) &&
+    (isObj(p.link) || (!!ctx.inForm && p.type === 'submit' && !changesState(w)))
+  )
+}
+
+const commandOf = (
+  w: Node,
+  ctx: Pick<Inner, 'targets' | 'inForm' | 'surface'>,
+) => {
   const p = w.props ?? {}
   return typeof p.command === 'string' &&
     COMMANDS.includes(p.command) &&
     typeof p.opens === 'string' &&
     SAFE_ID.test(p.opens)
-    ? invoker(domId(p.opens), p.command)
+    ? closesAlso(w, ctx)
+      ? undefined
+      : invoker(domId(p.opens), p.command)
     : nativeCommand(w, ctx)
 }
 
@@ -303,7 +327,7 @@ const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
  */
 export function rendersButton(
   w: Node,
-  ctx: Pick<Inner, 'tabs' | 'targets'>,
+  ctx: Pick<Inner, 'tabs' | 'targets' | 'inForm' | 'surface'>,
 ): boolean {
   return (
     ctx.tabs?.get(w.id)?.role === 'tab' || !!commandOf(w, ctx) || !linked(w)

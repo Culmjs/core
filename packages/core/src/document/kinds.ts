@@ -611,8 +611,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       iconAfter: { type: 'switch' },
       // marks the button as the open page (aria-current="page"), which its `current` layer dresses
       current: { type: 'switch' },
-      // `button`: a link-less button in a form does not submit it
-      type: sel(['button']),
+      // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
+      type: sel(['button', 'submit']),
       // Provenance (a default label the owner has not written over yet).
       sample: { type: 'switch' },
       tag,
@@ -797,16 +797,17 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
-      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text) or the number a range starts at: all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
         type: 'switch',
         hint: 'a checkbox or a switch only: starts ticked',
       },
+      // 500: a starting text is a few lines at most (a message's textarea holds the longest); an option's own value is 1 to 64 characters (`options`), so a radio or a select never reaches it
       value: {
         type: 'scalar',
-        maxLength: 64,
-        hint: 'a radio or a select: the option it starts on; a range: the number it starts at (a tool and a live send read it as text)',
+        maxLength: 500,
+        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read it as text)',
       },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
       rows: {

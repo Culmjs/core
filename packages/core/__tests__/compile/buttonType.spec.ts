@@ -38,18 +38,19 @@ const said = (node: Node) =>
     .filter(p => p.nodeId === 'b')
     .map(p => [p.path, p.message])
 
-test('type is a select prop of a button with the one option button, and of no other kind', () => {
+test('type is a select prop of a button with the options button and submit, and of no other kind', () => {
   assert.deepEqual(KINDS.button.props.type, {
     type: 'select',
-    options: ['button'],
+    options: ['button', 'submit'],
   })
   assert.equal(KINDS.box.props.type, undefined)
   assert.equal(KINDS.text.props.type, undefined)
 })
 
-test('a button takes type: "button", and any other value is refused at props.type', () => {
+test('a button takes type: "button" or "submit", and any other value is refused at props.type', () => {
   assert.deepEqual(said(button('b', { type: 'button' })), [])
-  for (const type of ['submit', 'reset', 'Button', true, 1, null, {}])
+  assert.deepEqual(said(button('b', { type: 'submit' })), [])
+  for (const type of ['reset', 'Button', true, 1, null, {}])
     assert.deepEqual(
       said(button('b', { type })),
       [['props.type', 'Its type is not one of the choices.']],
@@ -128,10 +129,10 @@ test('a surface action form whose only button has type: "button" is refused as o
   assert.deepEqual(found(lone), [['POLICY_VIOLATION', 'surface.submit', 'fm']])
   assert.equal(
     validateSite(lone, surfaceRegistry(), PROFILE)[0]!.message,
-    'A form with an action needs a button with no action, trigger, link or props.type, outside repeated rows and show conditions.',
+    'A form with an action needs a button with no action, trigger or link, and not of type "button", outside repeated rows and show conditions.',
   )
   const bad = surfaceDoc(
-    n('b', 'button', { props: { label: 'b', type: 'submit' } }),
+    n('b', 'button', { props: { label: 'b', type: 'reset' } }),
   )
   assert.deepEqual(
     validateSite(bad, surfaceRegistry(), PROFILE).map(p => p.path),

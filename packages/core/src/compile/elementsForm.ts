@@ -390,10 +390,14 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     label,
     // a `message` is a textarea unless it names another input, which a textarea cannot be (a password stays masked)
     isTextarea(p)
-      ? el('textarea', {
-          ...input,
-          rows: typeof p.rows === 'number' ? p.rows : 3,
-        })
+      ? el(
+          'textarea',
+          { ...input, rows: typeof p.rows === 'number' ? p.rows : 3 },
+          // an HTML parser drops one newline straight after the tag, so a page writes a text that starts with one with another; a surface builds its elements with no parser
+          typeof p.value === 'string' && p.value
+            ? [(p.value[0] === '\n' && !ctx.surface ? '\n' : '') + p.value]
+            : [],
+        )
       : {
           tag: 'input',
           attrs: {
@@ -402,8 +406,13 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
             min: bound('min'),
             max: bound('max'),
             step: bound('step'),
-            // where a range starts: a number (validate/tree.ts)
-            value: p.input === 'range' ? bound('value') : undefined,
+            // where a range starts: a number; what another input starts with: its text (validate/tree.ts)
+            value:
+              p.input === 'range'
+                ? bound('value')
+                : typeof p.value === 'string' && p.input !== 'password'
+                  ? p.value
+                  : undefined,
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined

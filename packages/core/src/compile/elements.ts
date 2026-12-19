@@ -47,7 +47,7 @@ import {
 import { formElement } from './elementsForm.ts'
 import { islandElement } from './islands.ts'
 import { shapeElement } from './elementsShape.ts'
-import { textElement } from './elementsText.ts'
+import { closesAlso, textElement } from './elementsText.ts'
 import { type HtmlNode } from './html.ts'
 import { href, knownMedia, linkProps } from './links.ts'
 
@@ -247,6 +247,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     if (t.on === 'scroll' && !rest?.startsWith('progress:')) rest = undefined
     if (rest) entries.push(`${t.on}:${rest}`)
   }
+  if (closesAlso(w, ctx))
+    entries.push(`click:close:${domId(w.props!.opens as string)}`)
   if (entries.length) out['data-s-on'] = entries.join(' ')
   if (own.length) out['data-l-on'] = own.join(' ')
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
