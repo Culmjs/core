@@ -694,21 +694,26 @@ test('a close button counts only when a visitor can always reach it: never hidde
       }),
     ],
     [
+      'a has entry shows it, as the block beside it may be left out of a page',
+      n('wrap', 'column', {
+        children: [
+          txt('beside'),
+          btn({
+            style: {
+              base: { hidden: true },
+              has: [{ before: 'text', decl: { hidden: false } }],
+            },
+          }),
+        ],
+      }),
+    ],
+    [
       'a has entry hides it',
       n('wrap', 'column', {
         children: [
           txt('beside'),
           btn({ style: { has: [{ before: 'text', decl: { hidden: true } }] } }),
         ],
-      }),
-    ],
-    [
-      'a has entry that does not match leaves it hidden',
-      btn({
-        style: {
-          base: { hidden: true },
-          has: [{ before: 'image', decl: { hidden: false } }],
-        },
       }),
     ],
     [
@@ -773,22 +778,6 @@ test('a close button counts only when a visitor can always reach it: never hidde
   ]
   for (const [what, child] of refused)
     assert.deepEqual(make([child]), trap, what)
-  // a has entry is the base layer where it matches, and nothing where it does not
-  const beside = (style: object) =>
-    n('wrap', 'column', { children: [txt('beside'), btn({ style })] })
-  assert.deepEqual(
-    make([beside({ has: [{ before: 'image', decl: { hidden: true } }] })]),
-    [],
-  )
-  assert.deepEqual(
-    make([
-      beside({
-        base: { hidden: true },
-        has: [{ before: 'text', decl: { hidden: false } }],
-      }),
-    ]),
-    [],
-  )
   // a live list is a repeat whose rows the page fetches: with none, no button
   const liveRows = n('rows', 'list', {
     repeat: { source: 'projects' },

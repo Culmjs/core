@@ -56,6 +56,14 @@ test('an instance of a known component passes; a missing component is UNKNOWN_CO
     [['INVALID_NODE', 'i1', 'set.nope']],
     'a value for a property the component lacks is refused',
   )
+  assert.match(
+    validateSite(
+      d({ overrides: { badge: { props: { Level: 'h2' } } } }),
+      reg,
+    )[0]!.message,
+    /is not a setting this part has\. Write "level"\./,
+    'a setting that differs only in capitals is named',
+  )
   assert.ok(
     ids(d({ overrides: { ghost: { hide: { phone: 'yes' } } } })).has('i1'),
     'its shape is still checked',

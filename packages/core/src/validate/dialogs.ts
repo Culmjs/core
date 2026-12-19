@@ -11,7 +11,6 @@ import {
   hiddenEverywhere,
 } from '../document/names.ts'
 import { isOff } from '../document/kinds.ts'
-import { resolveHas } from '../document/has.ts'
 import { declsOf } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import {
@@ -70,7 +69,7 @@ const closes = (k: Node, id: string) =>
           t.do.close === id,
       )))
 
-/** Whether a block can be left out of the page by its `hide` map, a `showIf` or `showIfAny` (an empty field draws nothing), a `repeat` or live list (no rows, no block), a `hidden: true` in any layer or in a `when` or `atWidth` entry (a `has` entry is resolved before it is asked), or by being a layer itself: any one is enough, with no cascade arithmetic. */
+/** Whether a block can be left out of the page by its `hide` map, a `showIf` or `showIfAny` (an empty field draws nothing), a `repeat` or live list (no rows, no block), a `hidden: true` in any layer or in a `when`, `atWidth` or `has` entry, or by being a layer itself: any one is enough, with no cascade arithmetic. */
 const mayVanish = (k: Node): boolean =>
   Object.values(k.hide ?? {}).some(Boolean) ||
   k.showIf !== undefined ||
@@ -90,8 +89,7 @@ export function checkClosedby(
   w: Node,
   say: (message: string, path: string) => void,
 ) {
-  // a `has` entry is the base layer where it matches, and nothing where it does not
-  if (!holdsCloser(resolveHas(w), w.id)) say(CLOSEDBY_TRAP, 'props.closedBy')
+  if (!holdsCloser(w, w.id)) say(CLOSEDBY_TRAP, 'props.closedBy')
 }
 
 const hasInstanceDescendant = (w: Node): boolean =>

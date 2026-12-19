@@ -136,9 +136,14 @@ export function overrideBad(
         if (icon) return `has a summaryIcon that ${icon}`
         continue
       }
+      const near =
+        !f &&
+        Object.keys(spec.props).find(x => x.toLowerCase() === k.toLowerCase())
       const p = f
         ? propBad(c, f, v, k, refs)
-        : bad('is not a setting this part has.')
+        : bad(
+            `is not a setting this part has.${near ? ` Write "${near}".` : ''}`,
+          )
       if (p) return `has a ${k} that ${p.message}`
     }
   }
