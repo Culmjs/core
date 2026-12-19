@@ -233,6 +233,16 @@ export const DECL_SCHEMAS = {
       shadowLayer,
       list(shadowLayer, 1, 4),
     ),
+    gap: any(...space(0, 200)),
+    transition: obj(
+      {
+        what: oneOf(Object.keys(TRANSITIONS)),
+        ms: num(0, 2000),
+        ease: oneOf(Object.keys(EASES)),
+        delay: num(0, 2000),
+      },
+      ['what', 'ms', 'ease'],
+    ),
   }),
   markerColor: color,
   iconSize: num(4, 128),

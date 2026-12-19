@@ -24,6 +24,10 @@ export const NO_MARKER =
 export const NO_MARKER_ICON =
   'Its markerColor has no marker to paint, since its summary icon takes the place of the native marker: give the icon a color, choose a drawn marker (plus, chevron or chevron-end), or remove markerColor.'
 
+/** What a `summary.gap` is refused with where the summary is not a row: the native marker leaves no gap to set. */
+export const NO_ROW = (path: string) =>
+  `Its ${path}.summary.gap has no row to space: a summary with the native marker or none is not a row. Give the details a summaryIcon or a drawn marker (plus, chevron or chevron-end), or remove gap.`
+
 type Say = (message: string, path?: string) => void
 type Problem = { message: string; path: string }
 
@@ -121,6 +125,14 @@ export function summaryProblems(w: Node): Problem[] {
     for (const [path, d] of declPaths(w.style))
       if (d.markerColor !== undefined)
         out.push({ message, path: `${path}.markerColor` })
+  // the summary is a flex row only with an icon or a drawn marker: `gap` has nothing to space in any other
+  if (
+    pr.summaryIcon === undefined &&
+    !['plus', 'chevron', 'chevron-end'].includes(pr.marker as string)
+  )
+    for (const [path, d] of declPaths(w.style))
+      if (isObj(d.summary) && d.summary.gap !== undefined)
+        out.push({ message: NO_ROW(path), path: `${path}.summary.gap` })
   const st: Record<string, unknown> = isObj(w.style) ? w.style : {}
   const sum = (layer: unknown): Record<string, unknown> =>
     isObj(layer) && isObj(layer.summary) ? layer.summary : {}

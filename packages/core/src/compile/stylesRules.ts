@@ -10,7 +10,7 @@ import {
 import { LIGHT_STATES } from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
-import { PROPS, colorCss } from '../style/decl.ts'
+import { EASES, PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Opening } from './opening.ts'
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
@@ -416,7 +416,10 @@ export const detailsRules =
       ? `;transition-property:transform;transition-duration:${ms}ms`
       : ''
     const bare = `.${cls}>summary{list-style:none}.${cls}>summary::-webkit-details-marker{display:none}`
-    const flex = `.${cls}>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}`
+    // a layer's `summary.gap` (same weight, written earlier) must win, so the default drops to zero weight where one is set
+    const flex = more.gap
+      ? `.${cls}>summary{display:flex;justify-content:space-between;align-items:center}:where(.${cls})>summary{gap:.5em}`
+      : `.${cls}>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}`
     // `--s-mc` is the marker's colour where a layer sets `markerColor`; without it each marker keeps its own
     const mc = more.markerColor
     let css = ''
@@ -439,7 +442,9 @@ export const detailsRules =
     if (icon) {
       // an icon after the words: the summary is a flex row, so the native marker is gone with its display
       if (!marker) css += `${bare}${flex}`
-      css += `.${cls}>summary>.s-si{flex:none${icon.color ? `;color:${colorCss(icon.color)}` : ''}${icon.turn && ms ? `;transition-property:transform;transition-duration:${ms}ms` : ''}}`
+      css += `.${cls}>summary>.s-si{flex:none${icon.color ? `;color:${colorCss(icon.color)}` : ''}${icon.turn && ms ? `;transition-property:transform;transition-duration:${ms}ms;transition-timing-function:${EASES.smooth}` : ''}}`
+      // On the first line of a wrapped question: the icon's top is where a centred one would sit on one line. A browser with no `lh` keeps it centred.
+      css += `@supports (height:1lh){.${cls}>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - ${icon.size ?? '1em'}${icon.size ? 'px' : ''}) / 2))}}`
       if (icon.turn)
         css += `.${cls}[open]>summary>.s-si{transform:rotate(180deg)}`
     }
@@ -455,7 +460,13 @@ export const detailsRules =
 export type SummaryMore = {
   markerColor?: boolean
   marker?: unknown
-  icon?: { turn: boolean; color?: Parameters<typeof colorCss>[0] }
+  icon?: {
+    turn: boolean
+    color?: Parameters<typeof colorCss>[0]
+    size?: number
+  }
+  /** Some layer sets `summary.gap`. */
+  gap?: boolean
 }
 /** A menu folded into a native disclosure: the panel hangs under the summary, or above it with data-up. */
 export const dropdownRules =

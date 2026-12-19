@@ -101,7 +101,7 @@ test('summary takes padding, radius, bg, color, underline and shadow, each in th
     )
   assert.equal(
     hint('summary'),
-    '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?}, each in the form of its own decl, at least one; a details only, for example {"padding":16,"shadow":"soft"}',
+    '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl (a transition takes no opening), at least one; a details only, for example {"padding":16,"shadow":"soft"}',
   )
   for (const bad of [
     {},
@@ -257,7 +257,14 @@ test('the authoring schema holds summary and markerColor and agrees with the che
     'color',
     'underline',
     'shadow',
+    'gap',
+    'transition',
   ])
+  assert.deepEqual(s.properties.gap, DECL_SCHEMAS.gap)
+  assert.deepEqual(
+    Object.keys((s.properties.transition as { properties: object }).properties),
+    ['what', 'ms', 'ease', 'delay'],
+  )
   assert.deepEqual(s.properties.padding, DECL_SCHEMAS.padding)
   assert.deepEqual(s.properties.radius, DECL_SCHEMAS.radius)
   assert.deepEqual(s.properties.shadow, DECL_SCHEMAS.shadow)
@@ -344,7 +351,7 @@ test('the accordion trigger compiles to the summary rules of each layer, each ri
       '.c1{background-color:var(--s-bg)}',
       '.c1>summary{padding:16px 0px;border-radius:6px}',
       '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}',
-      '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms}.c1[open]>summary>.s-si{transform:rotate(180deg)}',
+      '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1)}@supports (height:1lh){.c1>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - 16px) / 2))}}.c1[open]>summary>.s-si{transform:rotate(180deg)}',
       // hover: the item's own keys keep the whole item, the summary's follow the summary
       '.c1:where(:hover){background-color:var(--s-line)}',
       '.c1>summary:where(:hover){text-decoration:underline}',
@@ -452,12 +459,12 @@ test('the icon’s turn is a transition only when markerMs asks for one; without
         summaryIcon: { name: 'plus', turn: true },
       }),
     ),
-    '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary>.s-si{flex:none}.c1[open]>summary>.s-si{transform:rotate(180deg)}',
+    '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary>.s-si{flex:none}@supports (height:1lh){.c1>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - 1em) / 2))}}.c1[open]>summary>.s-si{transform:rotate(180deg)}',
   )
   // no turn: the icon stays as it is drawn, whatever markerMs is
   assert.equal(
     rules(dt(undefined, { markerMs: 200, summaryIcon: { name: 'plus' } })),
-    '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary>.s-si{flex:none}',
+    '.c1>summary{list-style:none}.c1>summary::-webkit-details-marker{display:none}.c1>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}.c1>summary>.s-si{flex:none}@supports (height:1lh){.c1>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - 1em) / 2))}}',
   )
   // a page that has a transition carries the reduced-motion rule that stops the turn
   assert.ok(
@@ -560,7 +567,7 @@ test('a details with an opening, a summary icon that turns, a summary decl and a
     '.c1{padding:8px;--s-mc:var(--s-brand);transition-property:all;',
     '.c1>summary{padding:16px 0px}',
     '.c1>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid var(--s-mc,currentColor)',
-    '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms}',
+    '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1)}@supports (height:1lh){.c1>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - 16px) / 2))}}',
     '.c1[open]>summary>.s-si{transform:rotate(180deg)}',
     '.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;',
     '.c1>summary:where(:hover){text-decoration:underline}',
@@ -1019,7 +1026,7 @@ test('a surface takes the details as a site does: the icon, the summary rules an
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   for (const part of [
-    '>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms}',
+    '>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1)}@supports (height:1lh){.c2>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - 16px) / 2))}}',
     '>summary:where(:hover){text-decoration:underline}',
     '>summary:where(:focus-visible){outline:none;box-shadow:0px 0px 0px 3px var(--s-brand)}',
     '[open], :popover-open)>summary{color:var(--s-ink)}',
@@ -1358,4 +1365,240 @@ test('the same rule is held on what a use composes: an override or a look that a
   )
   assert.equal(usedFull(withLook, { set: { look: 'b' } }).length, 1)
   assert.deepEqual(usedFull(withLook, { set: { look: 'a' } }), [])
+})
+
+// --- Task 1.39: a summary's gap and transition, and the icon on the first line
+
+const TRANS = { what: 'all', ms: 150, ease: 'smooth' }
+const GAP_ROW = (path: string) =>
+  `Its ${path}.summary.gap has no row to space: a summary with the native marker or none is not a row. Give the details a summaryIcon or a drawn marker (plus, chevron or chevron-end), or remove gap.`
+
+test('summary takes a gap in the forms of a container’s gap and a transition in the form of a node’s, without opening', () => {
+  for (const summary of [
+    { gap: 16 },
+    { gap: 0 },
+    { gap: { step: 'm' } },
+    { gap: { n: 5, unit: '%' } },
+    { transition: TRANS },
+    { transition: { what: 'colour', ms: 0, ease: 'linear', delay: 50 } },
+    { gap: 16, transition: TRANS, padding: 8 },
+  ])
+    assert.deepEqual(
+      refusedAt({ base: { summary } }),
+      [],
+      JSON.stringify(summary),
+    )
+  for (const bad of [
+    { gap: 201 },
+    { gap: -1 },
+    { gap: 'wide' },
+    { transition: { ...TRANS, opening: true } },
+    { transition: { what: 'all', ms: 150 } },
+    { transition: { ...TRANS, ms: 3000 } },
+    { transition: { ...TRANS, ease: 'bouncy' } },
+    { transition: 'all' },
+  ])
+    assert.deepEqual(
+      refusedAt({ hover: { summary: bad } }),
+      [
+        `style.hover.summary has a value that is not allowed; it takes ${hint('summary')}`,
+      ],
+      JSON.stringify(bad),
+    )
+  // the layers that take a summary take its new keys; a dark state layer still refuses the summary
+  assert.deepEqual(
+    refusedAt({
+      focus: { summary: { gap: 8 } },
+      dark: { summary: { transition: TRANS } },
+      phone: { summary: { gap: 4 } },
+    }),
+    [],
+  )
+  assert.equal(refusedAt({ darkHover: { summary: { gap: 8 } } }).length, 1)
+})
+
+test('summary.gap and summary.transition write on the summary, the gap after the row’s own default, in every layer; a document without them is as it was', () => {
+  const kit = (summary: object, props: object = {}) =>
+    rules(
+      dt(
+        { base: { summary }, hover: { summary: { gap: 4 } } },
+        { marker: 'none', summaryIcon: { name: 'plus' }, ...props },
+      ),
+    )
+  const css = kit({ gap: 16, transition: TRANS })
+  // the default gap drops to zero weight so the summary's own gap, written earlier, still wins
+  assert.ok(
+    css.includes(
+      '.c1>summary{gap:16px;transition-property:all;transition-duration:150ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms}',
+    ),
+    css,
+  )
+  assert.ok(
+    css.includes(
+      '.c1>summary{display:flex;justify-content:space-between;align-items:center}:where(.c1)>summary{gap:.5em}',
+    ),
+    css,
+  )
+  assert.ok(css.includes('.c1>summary:where(:hover){gap:4px}'), css)
+  assert.ok(
+    css.indexOf('.c1>summary{gap:16px') <
+      css.indexOf(':where(.c1)>summary{gap:.5em}'),
+  )
+  // the same kind of rule in a drawn marker's row
+  for (const marker of ['plus', 'chevron'])
+    assert.ok(
+      rules(dt({ base: { summary: { gap: 8 } } }, { marker })).includes(
+        ':where(.c1)>summary{gap:.5em}',
+      ),
+    )
+  // no gap anywhere: the default stays inside the row's rule, as before
+  assert.ok(
+    kit({ padding: 4 }, {}).includes('align-items:center;gap:.5em}') === false,
+    'a hover gap still moves the default',
+  )
+  assert.ok(
+    rules(
+      dt({ base: { summary: { padding: 4 } } }, { marker: 'plus' }),
+    ).includes('align-items:center;gap:.5em}'),
+  )
+  // the page carries the reduced-motion rule that stops the summary's fade
+  assert.ok(
+    live(
+      inPage(
+        dt({ base: { summary: { transition: TRANS } } }, { marker: 'plus' }),
+      ),
+    ).css.includes(
+      '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+    ),
+  )
+})
+
+test('the summary transition leaves the icon’s turn, the fold’s transition and the details’ own transition as they were', () => {
+  const css = rules(
+    dt(
+      {
+        base: {
+          transition: { what: 'all', ms: 200, ease: 'smooth', opening: true },
+          summary: { transition: TRANS },
+        },
+      },
+      { marker: 'none', markerMs: 200, summaryIcon: ICON },
+    ),
+  )
+  assert.ok(
+    css.includes(
+      '.c1>summary>.s-si{flex:none;color:var(--s-muted);transition-property:transform;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1)}',
+    ),
+  )
+  assert.ok(css.includes('.c1::details-content{display:flow-root;height:0'))
+  assert.ok(
+    css.includes('.c1{transition-property:all;transition-duration:200ms'),
+  )
+  assert.ok(
+    css.includes(
+      '.c1>summary{transition-property:all;transition-duration:150ms',
+    ),
+  )
+})
+
+test('the icon sits on the first line: start-aligned and offset by half the line minus the icon, with the older markers byte for byte as before', () => {
+  assert.ok(
+    rules(dt(undefined, { marker: 'none', summaryIcon: ICON })).includes(
+      '@supports (height:1lh){.c1>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - 16px) / 2))}}',
+    ),
+  )
+  assert.ok(
+    rules(dt(undefined, { summaryIcon: { name: 'plus' } })).includes(
+      'calc((1lh - 1em) / 2)',
+    ),
+  )
+  for (const marker of ['plus', 'chevron', 'chevron-end', 'none'])
+    assert.ok(!rules(dt(undefined, { marker })).includes('1lh'), marker)
+})
+
+test('a summary gap with no row to space is refused at its own path; an icon or a drawn marker makes the row', () => {
+  const style = { base: { summary: { gap: 16 } } }
+  for (const props of [{}, { marker: 'none' }, { marker: 'default' }])
+    assert.deepEqual(
+      said(inPage(dt(style, props))),
+      [['d', 'style.base.summary.gap', GAP_ROW('style.base')]],
+      JSON.stringify(props),
+    )
+  for (const props of [
+    { marker: 'plus' },
+    { marker: 'chevron' },
+    { marker: 'chevron-end' },
+    { summaryIcon: { name: 'plus' } },
+    { marker: 'none', summaryIcon: ICON },
+  ])
+    assert.deepEqual(said(inPage(dt(style, props))), [], JSON.stringify(props))
+  // each layer that sets it is named, a `when` decl too
+  assert.deepEqual(
+    said(
+      inPage(
+        dt({
+          hover: { summary: { gap: 4 } },
+          when: [{ state: 'x', is: 'y', decl: { summary: { gap: 2 } } }],
+        }),
+      ),
+    )
+      .map(x => x[1])
+      .filter(x => x?.endsWith('gap')),
+    ['style.hover.summary.gap', 'style.when[0].decl.summary.gap'],
+  )
+})
+
+test('a summary gap is held at the use: an override that takes the row away is refused at the instance', () => {
+  const master = cardOf({ base: { summary: { gap: 12 } } }, { marker: 'plus' })
+  assert.deepEqual(usedFull(master), [])
+  assert.deepEqual(usedFull(master, over({ marker: 'chevron' })), [])
+  assert.deepEqual(usedFull(master, over({ marker: 'none' })), [
+    ['i1', 'parts.go.style.base.summary.gap', GAP_ROW('style.base')],
+  ])
+})
+
+test('a summary transition does not take the focus mark: the ring on the summary is still the mark, and an outline removed with it passes', () => {
+  assert.deepEqual(
+    marks(trigger({ base: { summary: { transition: TRANS } } })),
+    [],
+  )
+  assert.deepEqual(
+    marks(
+      trigger({
+        focus: { ...NONE, summary: { shadow: RING, transition: TRANS } },
+      }),
+    ),
+    [],
+  )
+  // a ring that draws nothing is still refused, a transition beside it or not
+  assert.equal(
+    marks(trigger({ focus: { ...NONE, summary: { transition: TRANS } } }))
+      .length,
+    1,
+  )
+})
+
+test('a surface takes a summary gap and transition as a site does', () => {
+  const doc = surfaceDoc(
+    n('col', 'column', {
+      children: [
+        {
+          ...ACCORDION,
+          style: {
+            ...ACCORDION.style,
+            base: { summary: { gap: 16, transition: TRANS } },
+          },
+        } as Node,
+      ],
+    }),
+  )
+  assert.deepEqual(found(doc), [])
+  const r = compileSurface(doc, {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+    links: { page: s => s, file: () => '' },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.css.includes('>summary{gap:16px;transition-property:all;'), r.css)
+  assert.ok(r.css.includes(':where(.c2)>summary{gap:.5em}'), r.css)
 })

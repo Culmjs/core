@@ -313,6 +313,8 @@ const SUMMARY_KEYS = [
   'color',
   'underline',
   'shadow',
+  'gap',
+  'transition',
 ] as const
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
@@ -982,7 +984,7 @@ export const PROPS = {
   // Written on the summary by compile/styles.ts, never in the details' own rule: each key goes through its own decl's check and CSS (`declCss` below), so the summary's `shadow` is a ring the focus guard reads (validate/focusMark.ts).
   summary: {
     forms:
-      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?}, each in the form of its own decl, at least one; a details only',
+      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl (a transition takes no opening), at least one; a details only',
     example: { padding: 16, shadow: 'soft' },
     check: (v: unknown): Record<string, unknown> | undefined => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, [...SUMMARY_KEYS]))
@@ -991,7 +993,12 @@ export const PROPS = {
       for (const k of SUMMARY_KEYS) {
         if (v[k] === undefined) continue
         const x = PROPS[k].check(v[k])
-        if (x === undefined) return undefined
+        // a summary never opens or closes: its transition has no `opening`
+        if (
+          x === undefined ||
+          (k === 'transition' && 'opening' in (x as object))
+        )
+          return undefined
         out[k] = x
       }
       return out

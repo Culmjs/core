@@ -195,6 +195,9 @@ function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
   )
 }
 
+const checkIconSize = (v: unknown) =>
+  typeof v === 'number' && v >= 8 && v <= 64 ? v : undefined
+
 export function prepareStyles(
   t: Node,
   ctx: {
@@ -1111,15 +1114,18 @@ export function prepareStyles(
           ? {
               turn: (si as { turn?: unknown }).turn === true,
               color: checkColor((si as { color?: unknown }).color),
+              size: checkIconSize((si as { size?: unknown }).size),
             }
           : undefined
+      const sg = declsOf(st).some(d => d.summary?.gap !== undefined)
       if (mk || fold || slide || mc || icon)
         more.push({
-          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}${mc ? `|mc|${props.marker}` : ''}${icon ? `|icon|${JSON.stringify(icon)}` : ''}`,
+          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}${mc ? `|mc|${props.marker}` : ''}${icon ? `|icon|${JSON.stringify(icon)}` : ''}${sg ? '|sg' : ''}`,
           rules: detailsRules(mk, ms, fold, slide, {
             markerColor: mc,
             marker: props.marker,
             icon,
+            gap: sg,
           }),
         })
     }

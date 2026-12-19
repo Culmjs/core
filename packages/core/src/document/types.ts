@@ -303,7 +303,7 @@ export type Decl = Partial<{
     'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
   // Button, icon, field and details only, in the `focus` and `darkFocus` layers only (a details writes it on its summary). The focus mark: `none` removes the outline (and validation then wants a ring that draws on the applied style); a colour alone recolours the outline the element has; `width` (1 to 64) draws it `solid`; `offset` is px.
   outline: 'none' | { color: Color; width?: number; offset?: number }
-  // Details only. The summary's own look: padding, corners, a background, a text colour, an underline and a shadow (the ring). Written on the `<summary>`; in `hover` and `focus` it follows the summary's own state (the other keys of `hover` keep the whole item). Not in `darkHover` or `darkFocus`.
+  // Details only. The summary's own look: padding, corners, a background, a text colour, an underline, a shadow (the ring), a gap (only where the summary is a row: an icon or a drawn marker) and a transition (no `opening`). Written on the `<summary>`; in `hover` and `focus` it follows the summary's own state (the other keys of `hover` keep the whole item). Not in `darkHover` or `darkFocus`.
   summary: {
     padding?: SpaceBox
     radius?: Box4 | { n: Box4; unit: '%' }
@@ -312,6 +312,15 @@ export type Decl = Partial<{
     underline?: boolean
     shadow?:
       'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
+    /** The room between the words and the marker or icon, as a container's `gap`; only where the summary is a row (an icon or a drawn marker). */
+    gap?: Space
+    /** As a node's `transition`, without `opening`: the summary's colours, underline and ring fade (`what: "all"` for the ring and the underline). */
+    transition?: {
+      what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
+      ms: number
+      ease: Ease
+      delay?: number
+    }
   }
   // Details only. The colour of the marker: the drawn plus, chevron or end chevron, or the browser's own marker. Not with `marker: "none"`.
   markerColor: Color
