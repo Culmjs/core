@@ -314,6 +314,15 @@ test('a list keeps the alignment an atWidth entry gives it where a width layer n
   assert.ok(one! > 300 && two! > 200 && one! > two!, `${one} ${two}`)
 })
 
+test('a justify in a width layer does not move the rows an atWidth entry aligns', async () => {
+  const decl = { align: 'center' as const }
+  const tablet = { justify: 'end' as const }
+  assert.deepEqual(
+    await listLook({ tablet, atWidth: [{ min: 200, decl }] }, 900),
+    await listLook({ tablet, base: decl }, 900),
+  )
+})
+
 test('a block that snaps only in a state and does not scroll in base leaves an outer row to scroll freely', async () => {
   const inner = (overflow: boolean): Node => ({
     ...node('in', 'row', items()),

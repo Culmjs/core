@@ -1100,7 +1100,7 @@ export function prepareStyles(
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
         if (own) css = withBeside(css, x.decl, underAt(i))
-        if (own && isList && aligns(x.decl))
+        if (own && isList && (aligns(x.decl) || x.decl.justify !== undefined))
           css = [css, listAt(i, 'base').css].filter(Boolean).join(';')
         const turn = own && turnOf(x.decl)
         const sum =
@@ -1141,7 +1141,8 @@ export function prepareStyles(
         if (
           aligns(st[v]) ||
           st[v]?.hidden === false ||
-          ((v === 'tablet' || v === 'phone') && listDisplay(w, v, st))
+          v === 'tablet' ||
+          v === 'phone'
         )
           ats0.forEach((x, i) => {
             const css = aligns(x.decl) && listAt(i, v).css
