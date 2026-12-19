@@ -174,6 +174,8 @@ const PLACES: [string, object][] = [
   // a mark is drawn only on a tick control, and a switch always draws itself
   ['field', { name: 'email', label: 'Email', input: 'range' }],
   ['field', { name: 'email', label: 'Email', input: 'switch' }],
+  // only a message is a textarea, which takes a resize
+  ['field', { name: 'message', label: 'Message' }],
 ]
 const placed = (kind: string, props: object, style: unknown): Node[] => {
   // a follow sits on a block inside a tracked box

@@ -174,6 +174,8 @@ export const DECL_SCHEMAS = {
   }),
   placeholder: color,
   colorScheme: oneOf(['light', 'dark', 'normal']),
+  fieldSizing: oneOf(['content']),
+  resize: oneOf(['none', 'vertical']),
   appearance: oneOf(['none']),
   mark: some({ color, size: num(4, 64) }),
   gradient: obj(

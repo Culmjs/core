@@ -45,7 +45,7 @@ export const selectIcon = (props: unknown): string | undefined =>
 
 /**
  * The style keys of a field's label, the element `hidden` hides: its own, but for the control's (a tick box's or radio group's wrapper takes them all, bar the paint of a drawn one).
- * Under `centreMaxWidth` the input's sizing keys belong to the control too. `appearance`, `mark`, `placeholder` and `colorScheme` are the control's and its pseudo-element's, never the label's.
+ * Under `centreMaxWidth` the input's sizing keys belong to the control too. `appearance`, `mark`, `placeholder`, `colorScheme`, `fieldSizing` and `resize` are the control's and its pseudo-element's, never the label's.
  */
 export const labelKeys = (
   props: unknown,
@@ -61,6 +61,8 @@ export const labelKeys = (
       k !== 'mark' &&
       k !== 'placeholder' &&
       k !== 'colorScheme' &&
+      k !== 'fieldSizing' &&
+      k !== 'resize' &&
       (tick
         ? !(drawn && STYLE_GROUPS.PAINT.includes(k))
         : !STYLE_GROUPS.PAINT.includes(k) &&

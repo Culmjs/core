@@ -106,7 +106,7 @@ const left = (key: string, keys: string[], kind: string) =>
   REFUSED.has(key) ||
   (kind === 'text' && key === 'dir') ||
   (kind === 'details' && key === 'summaryIcon') ||
-  (kind === 'field' && key === 'disabled') ||
+  (kind === 'field' && (key === 'disabled' || key === 'rows')) ||
   (kind === 'field' && CONTROL.has(key)) ||
   (key === 'open' && keys.includes('layer'))
 

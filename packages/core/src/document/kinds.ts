@@ -781,6 +781,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         maxLength: 64,
         hint: 'a radio or a select: the option it starts on; a range: the number it starts at (a tool and a live send read it as text)',
       },
+      // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
+      rows: {
+        type: 'number',
+        min: 1,
+        max: 20,
+        int: true,
+        hint: 'a message field only: how many lines its box shows (default 3)',
+      },
       // a name from core's icon table, drawn at the end of a select that sets `style.base.appearance` to none: checked with `input` in validate/tree.ts
       icon: {
         type: 'text',
@@ -801,6 +809,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'gap',
       'placeholder',
       'colorScheme',
+      'fieldSizing',
+      'resize',
     ],
     states: ['focus', 'checked', 'invalid', 'disabled'],
     bindable: [],

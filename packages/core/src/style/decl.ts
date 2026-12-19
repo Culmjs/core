@@ -730,6 +730,20 @@ export const PROPS = {
     check: oneOf('light', 'dark', 'normal'),
     css: (v: string) => `color-scheme:${v}`,
   },
+  // Written on the control of a field (compile/styles.ts): it sizes to its own text.
+  fieldSizing: {
+    forms: '"content"',
+    example: 'content',
+    check: oneOf('content'),
+    css: (v: string) => `field-sizing:${v}`,
+  },
+  // Written on the control of a message field, a textarea (compile/styles.ts): its corner grip.
+  resize: {
+    forms: '"none" or "vertical"',
+    example: 'none',
+    check: oneOf('none', 'vertical'),
+    css: (v: string) => `resize:${v}`,
+  },
   // Written on the control by compile/styles.ts: the browser's own box (on a select, its arrow) is dropped, and the control's paint draws it.
   appearance: {
     forms: '"none"',

@@ -444,6 +444,10 @@ export type Decl = Partial<{
   placeholder: Color
   // A field's control and a button. The colour scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring): `light` or `dark` whatever the page's, or `normal`, the browser's default (light unless the page has a `color-scheme` meta); leave it unset to follow the page.
   colorScheme: 'light' | 'dark' | 'normal'
+  // A field's control: a text, email, password, search, number, date, message or select field (not a checkbox, radio, switch or range). `content` sizes the control to its text, so a message field grows with its words and a text field widens with them; the control's own `minHeight` and `maxHeight` bound it.
+  fieldSizing: 'content'
+  // A message field drawn as a textarea: whether its corner grip shows. `none` hides it, `vertical` lets a person drag its height only.
+  resize: 'none' | 'vertical'
   // Checkbox, radio, switch, range and select fields, base layer only. `none` draws a tick control or a range from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row (a switch is always drawn); on a range the control is the track and `mark` is the thumb; on a select it drops the browser's arrow.
   appearance: 'none'
   // Checkbox, radio, switch and range fields, and a select with an icon. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64); the thumb of a drawn range, always; on a select, the colour and size (default 16) of its icon.

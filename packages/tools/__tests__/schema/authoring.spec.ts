@@ -992,6 +992,69 @@ test('a field takes a placeholder colour, a control size and a colour scheme, a 
     assert.equal(ok(form(bad)).ok, false, JSON.stringify(bad))
 })
 
+test('a field takes rows (a number, like its neighbours; the validator holds 1 to 20) and the decls fieldSizing and resize, and no dark state layer, the disabled layer, a button or a text takes them', () => {
+  const schema = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<
+      string,
+      {
+        properties: Record<string, unknown> & {
+          props?: { properties: Record<string, unknown> }
+        }
+      }
+    >
+  }
+  assert.deepEqual(
+    schema.$defs['kind.field']!.properties.props!.properties.rows,
+    {
+      type: 'number',
+    },
+  )
+  assert.ok('fieldSizing' in schema.$defs['decl.field']!.properties)
+  assert.ok('resize' in schema.$defs['decl.field']!.properties)
+  assert.ok(!('fieldSizing' in schema.$defs['decl.button']!.properties))
+  assert.ok(!('resize' in schema.$defs['decl.text']!.properties))
+  assert.deepEqual(
+    (schema.$defs['style.fieldSizing'] as unknown as { enum: string[] }).enum,
+    ['content'],
+  )
+  assert.deepEqual(
+    (schema.$defs['style.resize'] as unknown as { enum: string[] }).enum,
+    ['none', 'vertical'],
+  )
+  const ok = check(createRegistry())
+  const form = (props: object, style?: object) =>
+    page({
+      kind: 'form',
+      children: [
+        {
+          id: 'f',
+          kind: 'field',
+          props: { name: 'message', ...props },
+          ...(style ? { style } : {}),
+        },
+      ],
+    })
+  const good = ok(
+    form(
+      { rows: 5 },
+      {
+        base: { fieldSizing: 'content', resize: 'none' },
+        dark: { resize: 'vertical' },
+        md: { fieldSizing: 'content' },
+      },
+    ),
+  )
+  assert.ok(good.ok, JSON.stringify(good.errors))
+  for (const bad of [
+    form({ rows: '5' }),
+    form({}, { base: { fieldSizing: 'fixed' } }),
+    form({}, { base: { resize: 'both' } }),
+    form({}, { darkHover: { resize: 'none' } }),
+    form({}, { disabled: { fieldSizing: 'content' } }),
+  ])
+    assert.equal(ok(bad).ok, false, JSON.stringify(bad))
+})
+
 test('a field takes an icon as text, and a select takes appearance and a mark beside it', () => {
   const schema = authoringSchema(createRegistry()) as unknown as {
     $defs: Record<

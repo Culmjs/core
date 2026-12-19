@@ -1368,6 +1368,8 @@ export function prepareStyles(
                 'input',
                 'outline',
                 'colorScheme',
+                'fieldSizing',
+                'resize',
                 ...motion,
                 // a select drops the browser's arrow with it, a range its native track
                 ...(props.input === 'select' || range ? ['appearance'] : []),

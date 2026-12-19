@@ -15,6 +15,7 @@ import {
 import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
+import { isTextarea } from '../document/tools.ts'
 import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
@@ -1550,6 +1551,12 @@ const SELECT_CHECKED_MARK =
   'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
 const PLACEHOLDER_ONLY =
   'Its placeholder applies to a text, email, password, search, number or message field only: remove it, or set input to one of them.'
+const SIZING_ONLY =
+  'Its fieldSizing applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
+const RESIZE_ONLY =
+  'Its resize applies to a message field drawn as a textarea only: remove it, or make the field a message with no input but text.'
+const ROWS_ONLY =
+  'Only a message field drawn as a textarea takes rows. Remove rows, or make the field a message with no input but text.'
 const SIZE_ONLY =
   'Its input.size applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
 /** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio, a switch or a range; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox, radio or range takes a mark only when `appearance` is `none`: the browser's own box and slider draw no mark. */
@@ -1596,6 +1603,11 @@ function checkTickStyle(
     // a tick box and a slider are sized in em, so a text size would resize them
     if (isObj(d.input) && d.input.size !== undefined && (tick || range))
       say(SIZE_ONLY, `${at}.input.size`)
+    // a tick box and a slider have no text to size to, and only a textarea has a grip
+    if (d.fieldSizing !== undefined && (tick || range))
+      say(SIZING_ONLY, `${at}.fieldSizing`)
+    if (d.resize !== undefined && !isTextarea(p))
+      say(RESIZE_ONLY, `${at}.resize`)
     // a select, a date, a tick box and a slider show no placeholder
     if (
       d.placeholder !== undefined &&
@@ -1675,6 +1687,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         : 'Only a checkbox or a switch field takes checked. Remove checked, or make the input a checkbox or a switch.',
       'props.checked',
     )
+  if (typeof p.rows === 'number' && !isTextarea(p)) say(ROWS_ONLY, 'props.rows')
   checkTickStyle(w.style, p, say)
   // a value that is no text is refused with every other prop's type
   if (typeof p.icon === 'string') {

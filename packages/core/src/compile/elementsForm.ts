@@ -1,5 +1,5 @@
 import { postedName, type Link } from '../document/index.ts'
-import { fieldRole } from '../document/tools.ts'
+import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
@@ -381,8 +381,11 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   return el('label', attrs, [
     label,
     // a `message` is a textarea unless it names another input, which a textarea cannot be (a password stays masked)
-    role === 'message' && (p.input === undefined || p.input === 'text')
-      ? el('textarea', { ...input, rows: 3 })
+    isTextarea(p)
+      ? el('textarea', {
+          ...input,
+          rows: typeof p.rows === 'number' ? p.rows : 3,
+        })
       : {
           tag: 'input',
           attrs: {
