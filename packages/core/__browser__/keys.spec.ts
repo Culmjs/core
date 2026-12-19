@@ -777,3 +777,189 @@ test('keys: a linked row and a current button or link inside a keys container ar
     assert.equal(await now(p), 'card')
   })
 })
+
+/** A menu with a submenu, the submenu's markup inside the menu (the form a kit writes), and text long enough to scroll. */
+const NESTED = (more: object = {}): Node[] => [
+  {
+    ...node('open', 'button'),
+    props: { label: 'Open', opens: 'outer', command: 'toggle-popover' },
+  },
+  keysOf(
+    'outer',
+    'column',
+    [
+      btn('m1'),
+      {
+        ...node('sub', 'button'),
+        props: { label: 'Sub', opens: 'inner', command: 'toggle-popover' },
+      },
+      keysOf('inner', 'column', [btn('s1'), btn('s2')], {
+        layer: 'popover-auto',
+      }),
+      btn('m3'),
+    ],
+    { layer: 'popover-auto', ...more },
+  ),
+  ...Array.from({ length: 60 }, (_, i) => text(`t${i}`, `Line ${i}`)),
+]
+const layers = (p: Page) =>
+  p.evaluate<string>(
+    `[...document.querySelectorAll(':popover-open')].map(e => e.id.slice(2)).join()`,
+  )
+const onBody = (p: Page) =>
+  p.evaluate<boolean>(`document.activeElement === document.body`)
+/** Clicks with a trusted mouse and drops the focus: where WebKit, which focuses no clicked button, leaves the visitor. (A script's click would let one Escape close every layer it opened.) */
+const clickUnfocused = async (p: Page, who: string) => {
+  const [x, y] = await p.evaluate<[number, number]>(
+    `(r => [r.x + r.width / 2, r.y + r.height / 2])(${el(who)}.getBoundingClientRect())`,
+  )
+  await p.pointer(x, y, true)
+  await p.evaluate(`document.activeElement.blur()`)
+}
+const top = (p: Page) => p.evaluate<number>(`scrollY`)
+
+test('keys: with nothing focused, ArrowDown and ArrowUp go into the menu that is open, and the page does not scroll', async () => {
+  for (const [key, first, then] of [
+    ['ArrowDown', 'm1', 'Sub'],
+    ['ArrowUp', 'm3', 'Sub'],
+  ] as const)
+    await open(NESTED(), async p => {
+      await clickUnfocused(p, 'Open')
+      await until(p, isOpen)
+      assert.equal(await onBody(p), true)
+      // after an in-place page change the focus is on `main`, and a click in it leaves it there
+      if (key === 'ArrowUp')
+        await p.evaluate(
+          `(m => { m.tabIndex = -1; m.focus({ preventScroll: true }) })(document.querySelector('main'))`,
+        )
+      await press(p, key)
+      assert.equal(await now(p), first)
+      await press(p, key)
+      assert.equal(await now(p), then)
+      await frames(p)
+      assert.equal(await top(p), 0)
+    })
+})
+
+test('keys: with nothing focused and a menu open inside a menu, the arrow goes into the inner one, wherever its markup is', async () => {
+  const apart: Node[] = [
+    keysOf(
+      'inner',
+      'column',
+      [
+        btn('s1'),
+        {
+          ...node('all', 'button'),
+          props: { label: 'All', opens: 'outer', command: 'hide-popover' },
+        },
+      ],
+      { layer: 'popover-auto' },
+    ),
+    {
+      ...node('open', 'button'),
+      props: { label: 'Open', opens: 'outer', command: 'toggle-popover' },
+    },
+    keysOf(
+      'outer',
+      'column',
+      [
+        btn('m1'),
+        {
+          ...node('sub', 'button'),
+          props: { label: 'Sub', opens: 'inner', command: 'toggle-popover' },
+        },
+      ],
+      { layer: 'popover-auto' },
+    ),
+  ]
+  for (const doc of [NESTED(), apart])
+    await open(doc, async p => {
+      await clickUnfocused(p, 'Open')
+      await clickUnfocused(p, 'Sub')
+      assert.deepEqual((await layers(p)).split(',').sort(), ['inner', 'outer'])
+      await press(p, 'ArrowDown')
+      assert.equal(await now(p), 's1')
+    })
+})
+
+test('keys: with nothing focused the page scrolls as before when no menu is open, when the open one opened by itself on load, and when a manual layer is open; a text field keeps its keys', async () => {
+  const scrolls = async (p: Page) => {
+    await p.evaluate(`document.activeElement.blur()`)
+    const from = await top(p)
+    await press(p, 'ArrowDown')
+    await until(p, `scrollY > ${from}`)
+    assert.equal(await onBody(p), true)
+  }
+  await open(NESTED(), scrolls)
+  await open(NESTED({ layer: 'popover-manual', open: true }), async p => {
+    await until(p, isOpen)
+    await scrolls(p)
+  })
+  await open(NESTED({ layer: 'popover-manual' }), async p => {
+    await clickUnfocused(p, 'Open')
+    await until(p, isOpen)
+    await scrolls(p)
+  })
+  await open(NESTED(), async p => {
+    await clickUnfocused(p, 'Open')
+    for (const key of ['ArrowLeft', 'Home'] as const) {
+      await press(p, key)
+      assert.equal(await onBody(p), true, key)
+    }
+    await p.evaluate(
+      `(i => { document.body.prepend(i); i.id = 'free'; i.focus({ preventScroll: true }) })(document.createElement('input'))`,
+    )
+    await press(p, 'ArrowDown')
+    assert.equal(await p.evaluate(`document.activeElement.id`), 'free')
+  })
+})
+
+test('keys: Escape in a menu inside a menu closes the inner one and gives the focus to the button that opened it, so the arrows go on', async () => {
+  // by keyboard, then with nothing focused, as after a mouse in WebKit
+  for (const mouse of [false, true])
+    await open(NESTED(), async p => {
+      if (mouse) {
+        await clickUnfocused(p, 'Open')
+        await clickUnfocused(p, 'Sub')
+      } else {
+        await focus(p, 'Open')
+        await press(p, 'Enter')
+        await until(p, isOpen)
+        await focus(p, 'Sub')
+        await press(p, 'Enter')
+        await focus(p, 's1')
+      }
+      await press(p, 'Escape')
+      await until(p, `${el('Sub')} === document.activeElement`)
+      assert.equal(await layers(p), 'outer')
+      await press(p, 'ArrowDown')
+      assert.equal(await now(p), 'm3')
+      await press(p, 'Escape')
+      await until(p, `${el('Open')} === document.activeElement`)
+      assert.equal(await layers(p), '')
+    })
+})
+
+test('keys: Escape moves no focus that was not lost: from an item of the outer menu while the inner is open, or when a script takes the key', async () => {
+  await open(NESTED(), async p => {
+    await focus(p, 'Open')
+    await press(p, 'Enter')
+    await focus(p, 'Sub')
+    await press(p, 'Enter')
+    await focus(p, 'm3')
+    await press(p, 'Escape')
+    await until(
+      p,
+      `!document.querySelector('#w-inner').matches(':popover-open')`,
+    )
+    await frames(p)
+    assert.equal(await now(p), 'm3')
+    await p.evaluate(
+      `addEventListener('keydown', e => e.preventDefault(), true)`,
+    )
+    await focus(p, 'm1')
+    await press(p, 'Escape')
+    await frames(p)
+    assert.equal(await now(p), 'm1')
+  })
+})
