@@ -176,9 +176,68 @@ const claimed = (w: Node, path: string) => {
   return isObj(set) && set[key!] !== undefined
 }
 
-const claimedAbove = (e: Entry, path: string) => {
+const claimedAbove = (e: StateScope, path: string) => {
   for (let a = e.parent; a; a = a.parent) if (claimed(a.w, path)) return true
   return false
+}
+
+/** The settings of a node, raw or composed, whose word a state held on it or around it also writes. */
+export function claimProblems(
+  c: Ctx,
+  t: Tree,
+  e: StateScope,
+  say: (message: string, path: string) => void,
+  headerStates?: StateDecl[],
+) {
+  const { w } = e
+  for (const [path, prop, names] of claims) {
+    if (!claimed(w, path)) continue
+    const name = names.find(n => stateIn(c, t, e, n, headerStates))
+    if (name)
+      say(
+        `Its ${prop} is written as data-s-${name}, which the state "${name}" held here or around it also uses; rename the state.`,
+        path,
+      )
+  }
+}
+
+/** Why a node may not hold a state of that name: a block around it writes the same word for a setting. */
+export const heldBad = (e: StateScope, name: string): string | undefined => {
+  const hit = claims.find(
+    ([path, , ns]) => ns.includes(name) && claimedAbove(e, path),
+  )
+  return (
+    hit &&
+    `The state "${name}" would read the data-s-${name} an ancestor writes for its ${hit[1]}; rename the state.`
+  )
+}
+
+/** Why an action may not sit on its button: it reads a word a state held there also writes. */
+const readBad = (c: Ctx, w: Node, trig: unknown): string | undefined => {
+  const off = ownRead(c, w, trig)
+  return (
+    off &&
+    `This action reads data-s-${off} on its own button, which the state "${off}" held here also writes; rename the state.`
+  )
+}
+
+/** The state words of a composed node: its settings, the states it holds and what its own actions read. */
+export function stateWordProblems(
+  c: Ctx,
+  t: Tree,
+  e: StateScope,
+  say: (message: string, path: string) => void,
+  headerStates?: StateDecl[],
+) {
+  claimProblems(c, t, e, say, headerStates)
+  for (const { name } of e.w.state ?? []) {
+    const m = heldBad(e, name)
+    if (m) say(m, 'state')
+  }
+  e.w.on?.forEach((trig, i) => {
+    const m = readBad(c, e.w, trig)
+    if (m) say(m, `on.${i}.do`)
+  })
 }
 
 export function checkStates(
@@ -270,28 +329,14 @@ export function checkStates(
           say(`Its state "${name}" is already held by its component.`, 'state')
         else {
           // a state of a tool prop's name would read the `data-s-<name>` an ancestor writes for it
-          const hit = claims.find(
-            ([path, , ns]) => ns.includes(name) && claimedAbove(e, path),
-          )
-          if (hit)
-            say(
-              `The state "${name}" would read the data-s-${name} an ancestor writes for its ${hit[1]}; rename the state.`,
-              'state',
-            )
+          const m = heldBad(e, name)
+          if (m) say(m, 'state')
         }
         names.add(name)
       }
     }
   }
-  for (const [path, prop, names] of claims) {
-    if (!claimed(w, path)) continue
-    const name = names.find(n => stateIn(c, t, e, n))
-    if (name)
-      say(
-        `Its ${prop} is written as data-s-${name}, which the state "${name}" held here or around it also uses; rename the state.`,
-        path,
-      )
-  }
+  claimProblems(c, t, e, say)
   tagProblems(w, say)
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
@@ -299,12 +344,8 @@ export function checkStates(
     else
       w.on.forEach((trig, i) => {
         const m = triggerBad(c, t, e, trig)
-        const off = ownRead(c, w, trig)
-        if (off)
-          say(
-            `This action reads data-s-${off} on its own button, which the state "${off}" held here also writes; rename the state.`,
-            `on.${i}.do`,
-          )
+        const off = readBad(c, w, trig)
+        if (off) say(off, `on.${i}.do`)
         const read = listRead(c, t, trig)
         if (read)
           say(

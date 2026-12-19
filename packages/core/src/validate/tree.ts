@@ -85,8 +85,12 @@ import {
   currentProblem,
   checkStates,
   checkTabs,
+  claimProblems,
+  heldBad,
   stateIn,
+  stateWordProblems,
   tagProblems,
+  type StateScope,
 } from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
@@ -487,6 +491,8 @@ function checkComposedTrees(
   // the same for a submit or a link the compiler would drop, told once in the master or the variant
   const badSubmit = new Set<string>()
   const badLink = new Set<string>()
+  // state words, by place and sentence: one part can clash in several
+  const badWords = new Set<string>()
   for (const comp of components)
     for (const { w } of c.compTrees.get(comp.id)?.entries ?? []) {
       if (currentProblem(w)) badCurrent.add(`${comp.id}|${w.id}`)
@@ -498,15 +504,45 @@ function checkComposedTrees(
     if (!ct || !comp.variants.length) continue
     const before = c.out.length
     let parts: Map<string, Node> | undefined
+    const entryOf = new Map(ct.entries.map(e => [e.w, e]))
+    const holders = ct.entries.filter(e => e.w.state?.length)
     comp.variants.forEach((v, vi) => {
       if (!isObj(v) || !isObj(v.patch)) return
+      // a look can give a block a word that a state below it uses
+      const told = new Set<string>()
+      for (const e of holders)
+        for (let a = e.parent; a; a = a.parent) {
+          const id = a.w.id
+          const props = Object.hasOwn(v.patch, id)
+            ? v.patch[id]!.props
+            : undefined
+          if (!props) continue
+          const above = { w: { ...a.w, props }, parent: null }
+          for (const { name } of e.w.state!) {
+            const msg = heldBad({ w: e.w, parent: above }, name)
+            if (!msg) continue
+            badWords.add(`${comp.id}|${e.w.id}|${msg}`)
+            const path = `variants.${vi}.patch.${id.slice(0, 40)}.props.${name}`
+            if (!told.has(path)) add(c, ct.root, msg, path)
+            told.add(path)
+          }
+        }
       for (const [partId, o] of Object.entries(v.patch)) {
         if (
           !isObj(o) ||
           !isObj(o.props) ||
-          !['tag', 'current', 'type', 'link', 'command', 'opens', 'tabs'].some(
-            k => (o.props as Record<string, unknown>)[k] !== undefined,
-          )
+          ![
+            'tag',
+            'done',
+            'busy',
+            'chunk',
+            'current',
+            'type',
+            'link',
+            'command',
+            'opens',
+            'tabs',
+          ].some(k => (o.props as Record<string, unknown>)[k] !== undefined)
         )
           continue
         const part = (parts ??= partsOf(c, comp)).get(partId)
@@ -522,6 +558,18 @@ function checkComposedTrees(
             badVariantTags.add(`${comp.id}|${partId}`)
             add(c, ct.root, msg, where(path))
           })
+        claimProblems(
+          c,
+          ct,
+          {
+            w: patched,
+            parent: entryOf.get(part)?.parent ?? null,
+          },
+          (msg, path) => {
+            badWords.add(`${comp.id}|${partId}|${msg}`)
+            add(c, ct.root, msg, where(path))
+          },
+        )
         const m =
           o.props.current === undefined ? undefined : currentProblem(patched)
         if (m && !currentProblem(part)) {
@@ -557,9 +605,17 @@ function checkComposedTrees(
           w.kind === 'embed' ||
           w.kind === 'island' ||
           pr.tag !== undefined ||
+          pr.done !== undefined ||
+          pr.busy !== undefined ||
+          pr.chunk !== undefined ||
+          w.state !== undefined ||
+          (isObj(w.bind) && w.bind.tag !== undefined) ||
           (w.kind === 'button' &&
             Array.isArray(w.on) &&
-            w.on.some(x => isObj(x) && isObj(x.do) && 'filter' in x.do)) ||
+            w.on.some(
+              x =>
+                isObj(x) && isObj(x.do) && ('filter' in x.do || 'copy' in x.do),
+            )) ||
           (w.kind === 'shape' &&
             (pr.shadow !== undefined ||
               (isObj(pr.geometry) &&
@@ -593,6 +649,7 @@ function checkComposedTrees(
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
+    const scopes = new Map<Node, StateScope>()
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
@@ -706,6 +763,21 @@ function checkComposedTrees(
             'props.command',
           )
       }
+      const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
+      scopes.set(w, scope)
+      // a use can bring a setting under a state, or a state under a setting, on blocks the page wrote too
+      stateWordProblems(
+        c,
+        t,
+        scope,
+        (msg, path) => {
+          const at = placeOf(c, t, authored, tree, w)
+          const key = (k?: string) => k && `${k}|${msg}`
+          if (!toldBefore(badWords, { used: key(at.used), own: key(at.own) }))
+            say(msg, path)
+        },
+        hdr?.state ?? [],
+      )
       const from = authored.get(w.id)
       // a use, a set value or a look can bring a second of the effects that share the ::after, or a bad/multi-word tag
       if (!from || from.kind === 'instance') {

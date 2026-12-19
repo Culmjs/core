@@ -1,11 +1,11 @@
-import type { Component, Node, Problem } from '../document/index.ts'
+import type { Component, FontRef, Node, Problem } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
-import { applyOverride } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
 import { partsOf } from './components.ts'
 import { TOGGLE } from './surface.ts'
+import { unrollInstances } from './unroll.ts'
 import {
   add,
   addComposed,
@@ -105,6 +105,66 @@ const replays = (c: Ctx, w: Node): boolean => {
   const spec = specOf(c, w.kind)
   const play = spec && openingPlan(w.kind, w.props, w.style, spec.styles)
   return !!play?.plays && !play.layer && w.kind !== 'details'
+}
+/**
+ * The looks that make part `partId` of a component's own live row play its opening, by index. The part is composed alone, as a page would compose it:
+ * a look is judged with every look that applies beside it, and the one it cannot open without is named. None where the component's default form already opens it.
+ */
+const openingLooks = (c: Ctx, comp: Component, partId: string, part: Node) => {
+  const own = comp.variants.map(v => ({
+    when: v.when,
+    patch: Object.hasOwn(v.patch, partId) ? { [partId]: v.patch[partId]! } : {},
+  }))
+  const opens = (o: { style?: Node['style'] }) =>
+    isObj(o.style?.base?.transition) && o.style.base.transition.opening === true
+  if (![part, ...own.flatMap(v => Object.values(v.patch))].some(opens))
+    return []
+  const alone = {
+    ...comp,
+    root: { ...part, children: [] },
+    props: comp.props.filter(p => p.type === 'choice' || p.part === partId),
+  }
+  const plays = (set: Record<string, string>, without?: number) =>
+    replays(
+      c,
+      unrollInstances(
+        {
+          id: 'u',
+          kind: 'instance',
+          name: '',
+          slot: {},
+          component: comp.id,
+          set,
+        },
+        [
+          {
+            ...alone,
+            variants: own.map((v, i) =>
+              i === without ? { ...v, patch: {} } : v,
+            ),
+          },
+        ],
+        { fonts: [...c.fonts] as FontRef[], styles: c.styles, kinds: c.kinds },
+      ),
+    )
+  if (plays({})) return []
+  const vals = defaultValues(comp)
+  const named = new Set<number>()
+  own.forEach(({ when, patch }) => {
+    if (!Object.keys(patch).length || !plays(when)) return
+    const beside = own.flatMap((v, i) =>
+      Object.keys(v.patch).length &&
+      Object.entries(v.when).every(
+        ([k, x]) => ({ ...vals, ...when })[k] === x,
+      ) &&
+      !Object.entries(v.when).every(([k, x]) => vals[k] === x)
+        ? [i]
+        : [],
+    )
+    const at = beside.find(i => !plays(when, i)) ?? beside.at(-1)
+    if (at !== undefined) named.add(at)
+  })
+  return [...named]
 }
 /** Whether a use binds the show-or-hide property of its component's top part. */
 const bindsTop = (c: Ctx, w: Node): boolean => {
@@ -232,6 +292,23 @@ export function checkComposedRows(
               p.part,
               Array.isArray(p.default) ? p.default : [{ text: p.default }],
             )
+        const patched = new Set(
+          comp.variants.flatMap(v => Object.keys(v.patch)),
+        )
+        for (const partId of patched) {
+          const part = parts.get(partId)
+          if (!part || part.kind === 'instance' || !inRow.has(part)) continue
+          for (const vi of openingLooks(c, comp, partId, part)) {
+            add(
+              c,
+              t.root,
+              ROW_OPENING,
+              `variants.${vi}.patch.${partId.slice(0, 40)}.style.base.transition`,
+              UC,
+            )
+            compIssues.add(`${comp.id}|${partId}|row-opening`)
+          }
+        }
         comp.variants.forEach((v, vi) => {
           if (!isObj(v) || !isObj(v.patch)) return
           const active =
@@ -240,17 +317,8 @@ export function checkComposedRows(
           if (active) return
           for (const [partId, o] of Object.entries(v.patch)) {
             const part = parts.get(partId)
-            if (!part || !isObj(o)) continue
+            if (!part || !isObj(o) || !isObj(o.props)) continue
             const at = `variants.${vi}.patch.${partId.slice(0, 40)}`
-            if (inRow.has(part) && !replays(c, part)) {
-              const patched = structuredClone({ ...part, children: [] })
-              applyOverride(patched, o)
-              if (replays(c, patched)) {
-                add(c, t.root, ROW_OPENING, `${at}.style.base.transition`, UC)
-                compIssues.add(`${comp.id}|${partId}|row-opening`)
-              }
-            }
-            if (!isObj(o.props)) continue
             const rawProps = isObj(part.props) ? part.props : {}
             const bp: Record<string, unknown> = defRuns.has(partId)
               ? { ...rawProps, runs: defRuns.get(partId) }
@@ -271,7 +339,10 @@ export function checkComposedRows(
               runsHave(op.runs, x => fromValue(x.bindHref))
             ) {
               add(c, t.root, valueBind('link'), `${at}.props.runs`, UC)
-              compIssues.add(`${comp.id}|${partId}|val-href`)
+              ;(op.runs as unknown[]).forEach((x, ri) => {
+                if (isObj(x) && fromValue(x.bindHref))
+                  compIssues.add(`${comp.id}|${partId}|val-href.${ri}`)
+              })
             }
             if (
               mp.level === 'code' &&
@@ -333,7 +404,7 @@ export function checkComposedRows(
           (p.runs as unknown[]).forEach((x, ri) => {
             if (!isObj(x)) return
             if (fromValue(x.bindHref)) {
-              say(w, valueBind('link'), 'props.runs', 'val-href', local =>
+              say(w, valueBind('link'), 'props.runs', `val-href.${ri}`, local =>
                 reportedValue.has(`link:${local}:${ri}`),
               )
             } else if (p.level === 'code' && fromValue(x.bind))

@@ -744,3 +744,160 @@ test('a tag an override or a look gives a part is judged once, at the use or the
     [['INVALID_NODE', 'x', 'props.tag']],
   )
 })
+
+test('a state word is refused next to the setting that writes it, however components bring the two together', () => {
+  const st = (name: string) => ({
+    state: [{ name, values: 'on-off' as const, initial: 'off' as const }],
+  })
+  const use = (id: string, component: string, more: object = {}) =>
+    ({ ...node(id, 'instance'), component, ...more }) as Node
+  const comp = (id: string, root: Node, more: object = {}) =>
+    ({
+      id,
+      name: id,
+      props: [],
+      variants: [],
+      root,
+      ...more,
+    }) as unknown as SiteDocument['components'][number]
+  const look = {
+    key: 'look',
+    label: 'L',
+    type: 'choice',
+    options: ['one', 'two'],
+  }
+  const on = (children: Node[], ...components: SiteDocument['components']) =>
+    problems(siteWith(children, { components }))
+  const bad = (id: string, path: string) => [['INVALID_NODE', id, path]]
+  const words: [string, string, string, unknown][] = [
+    ['tag', 'box', 'tag', 'ai'],
+    ['done', 'button', 'done', 'Copied'],
+    ['busy', 'button', 'busy', 'Wait'],
+    ['label', 'button', 'done', 'Copied'],
+    ['chunk', 'list', 'chunk', 3],
+  ]
+  for (const [state, kind, prop, value] of words) {
+    const part = (more: object = {}, props: Node['props'] = {}): Node => ({
+      ...(kind === 'list'
+        ? rows('x', props)
+        : kind === 'button'
+          ? btn('x', [], props)
+          : { ...node('x', 'box'), props }),
+      ...more,
+    })
+    const set = { [prop]: value } as Node['props']
+    const given = { overrides: { x: { props: set } } }
+    const held = st(state)
+    const col = (id: string, child: Node, more: object = {}): Node => ({
+      ...node(id, 'column', [child]),
+      ...more,
+    })
+    const at = `props.${prop}`
+    const inner = bad('u', `parts.x.${at}`)
+    const plain = comp('b', col('broot', part()))
+    const holds = comp('b', col('broot', part(held)))
+    const around = comp('b', col('broot', col('w', part(), held)))
+    const has = comp('b', col('broot', part({}, set)))
+    const top = comp('b', part())
+    const says = (
+      what: string,
+      want: unknown,
+      children: Node[],
+      ...components: SiteDocument['components']
+    ) =>
+      assert.deepEqual(on(children, ...components), want, `${state}: ${what}`)
+
+    says('override', inner, [use('u', 'b', given)], holds)
+    says(
+      'state around, in the component',
+      inner,
+      [use('u', 'b', given)],
+      around,
+    )
+    says(
+      'state around the use',
+      inner,
+      [col('w', use('u', 'b', given), held)],
+      plain,
+    )
+    says('the master sets it', inner, [col('w', use('u', 'b'), held)], has)
+    says(
+      'the use holds the state, the master sets it',
+      bad('u', at),
+      [use('u', 'b', held)],
+      comp('b', part({}, set)),
+    )
+    says(
+      'the use holds the state and sets it',
+      bad('u', at),
+      [use('u', 'b', { ...held, ...given })],
+      top,
+    )
+    const looks = (more: object) =>
+      comp('b', col('broot', part(more)), {
+        props: [look],
+        variants: [{ when: { look: 'two' }, patch: given.overrides }],
+      })
+    const chosen = use('u', 'b', { set: { look: 'two' } })
+    const inLook = bad('broot', `variants.0.patch.x.${at}`)
+    says('a look nothing uses', inLook, [], looks(held))
+    says('a look in use', inLook, [chosen, use('v', 'b')], looks(held))
+    says('a look under a state', inner, [col('w', chosen, held)], looks({}))
+    // inside another component it is told there, and not at the uses of that one
+    says(
+      'nested',
+      bad('i', `parts.x.${at}`),
+      [use('p', 'a'), use('q', 'a')],
+      comp('a', col('aroot', use('i', 'b', given))),
+      holds,
+    )
+    says(
+      'another state name',
+      [],
+      [col('w', use('u', 'b', { ...given, ...st('mode') }), st('pane'))],
+      plain,
+    )
+  }
+
+  // a bound tag, under a state around the use
+  assert.deepEqual(
+    on(
+      [{ ...node('w', 'column', [use('u', 'b')]), ...st('tag') }],
+      comp('b', node('broot', 'column', [rows()])),
+    ),
+    bad('u', 'parts.rowsit.bind.tag'),
+  )
+  // the state sits below the block that writes the word
+  const below = node('broot', 'column', [
+    node('x', 'box', [
+      { ...node('y', 'column'), ...st('tag') },
+      { ...node('z', 'column'), ...st('mode') },
+    ]),
+  ])
+  const tagged = { x: { props: { tag: 'ai' } } }
+  assert.deepEqual(
+    on([use('u', 'b', { overrides: tagged })], comp('b', below)),
+    bad('u', 'parts.y.state'),
+  )
+  assert.deepEqual(
+    on(
+      [use('u', 'b', { set: { look: 'two' } })],
+      comp('b', below, {
+        props: [look],
+        variants: [{ when: { look: 'two' }, patch: tagged }],
+      }),
+    ),
+    bad('broot', 'variants.0.patch.x.props.tag'),
+  )
+  assert.deepEqual(
+    on(
+      [{ ...node('w', 'box', [use('u', 'b')]), props: { tag: 'ai' } }],
+      comp('b', { ...node('broot', 'column'), ...st('tag') }),
+    ),
+    bad('u', 'state'),
+  )
+  // what a copy button reads, beside a state its use holds; `more` and `filter` name a list of their own tree, so no such button is a component's top block
+  const copy = comp('b', btn('x', [click({ copy: 'address' })]))
+  assert.deepEqual(on([use('u', 'b', st('done'))], copy), bad('u', 'on.0.do'))
+  assert.deepEqual(on([use('u', 'b', st('busy'))], copy), [])
+})

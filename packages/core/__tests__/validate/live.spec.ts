@@ -2020,3 +2020,107 @@ test('a site value frozen by a use inside a component is told at that use only, 
   })
   assert.deepEqual(found(both), [[UNSUPPORTED, 'u', 'parts.t.props.runs']])
 })
+
+test('a look that plays an opening in a live row is judged with the looks that apply beside it', () => {
+  const move = { what: 'opacity', ms: 200, ease: 'smooth' }
+  const base = { hidden: true, opacity: 0 }
+  const when = [
+    { state: 'site.theme', is: 'on', decl: { hidden: false, opacity: 1 } },
+  ]
+  const style = (s: object) => ({ x: { style: s } })
+  const opens = style({
+    base: { ...base, transition: { ...move, opening: true } },
+    when,
+  })
+  const still = style({ base: { transition: move } })
+  const look = (pick: object, patch: object) => ({ when: pick, patch })
+  const feed = (variants: object[], kids: Node[] = [], x: object = {}) =>
+    found(
+      site(kids, {
+        values: [TOKEN, THEME],
+        components: [
+          comp(
+            'feed',
+            [
+              liveList({
+                children: [
+                  node('row', 'column', [{ ...node('x', 'box'), ...x }]),
+                ],
+              }),
+            ],
+            { props: [choice('look'), choice('move')], variants },
+          ),
+        ],
+      }),
+    )
+  const pick = (set: object) => use('u', 'feed', { set })
+  const at = (n: number) => [
+    [UNSUPPORTED, 'feedroot', `variants.${n}.patch.x.style.base.transition`],
+  ]
+
+  // a look beside it takes the opening away: the default one of another choice, or a later one of the same choice
+  for (const beside of [{ move: 'a' }, { look: 'b' }])
+    assert.deepEqual(
+      feed(
+        [look({ look: 'b' }, opens), look(beside, still)],
+        [pick({ look: 'b' })],
+      ),
+      [],
+    )
+  // a look beside it gives the rest: refused used or not
+  const shown = look({ move: 'a' }, style({ when }))
+  const turnsOn = look(
+    { look: 'b' },
+    style({ base: { transition: { ...move, opening: true } } }),
+  )
+  for (const kids of [[], [pick({ look: 'b' })]])
+    assert.deepEqual(feed([shown, turnsOn], kids, { style: { base } }), at(1))
+  // of two looks of one pick, the one that opens is named, once
+  const faint = look({ look: 'b' }, style({ base: { bg: '#ffffff' } }))
+  assert.deepEqual(feed([faint, look({ look: 'b' }, opens)]), at(1))
+  assert.deepEqual(
+    feed([look({ look: 'b' }, opens), look({ look: 'b' }, opens)]),
+    at(1),
+  )
+  // two looks that open only together are told at the use that picks both
+  const pair = [look({ move: 'b' }, style({ when })), turnsOn]
+  assert.deepEqual(feed(pair, [], { style: { base } }), [])
+  assert.deepEqual(
+    feed(pair, [pick({ look: 'b', move: 'b' })], { style: { base } }),
+    [[UNSUPPORTED, 'u', 'parts.x.style.base.transition']],
+  )
+})
+
+test("a site value in one run's link does not hide the same problem in another run", () => {
+  const val = { from: 'value', field: 'theme' }
+  const inner = comp(
+    'b',
+    [{ ...node('t', 'text'), props: { level: 'p', runs: [{ text: 'x' }] } }],
+    {
+      props: [
+        {
+          key: 'k',
+          label: 'K',
+          type: 'link',
+          part: 't',
+          field: 'link',
+          run: 0,
+        },
+      ],
+    },
+  )
+  const outer = comp('a', [use('i', 'b', { bind: { k: val } })])
+  const runs = [{ text: 'x' }, { text: 'y', bindHref: val }]
+  assert.deepEqual(
+    found(
+      site([use('u', 'a', { overrides: { 'i.t': { props: { runs } } } })], {
+        values: [TOKEN, THEME],
+        components: [outer, inner],
+      }),
+    ),
+    [
+      [UNSUPPORTED, 'i', 'bind.k'],
+      [UNSUPPORTED, 'u', 'parts.i.t.props.runs'],
+    ],
+  )
+})
