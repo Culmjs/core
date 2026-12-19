@@ -678,9 +678,10 @@ export function prepareStyles(
         // what the letters are where they cannot be the gradient: the author's colour, else the gradient's first one, chosen for this fill
         const { from, to } = d.textFill ?? {}
         const plain =
-          st.base?.color !== undefined
+          // the block's own colour: one that its site text style brings was not chosen for this fill
+          w.style?.base?.color !== undefined
             ? undefined
-            : d.color !== undefined
+            : over && d.color !== undefined
               ? 'currentcolor'
               : from && colorCss(isClear(from) ? to! : from)
         return [

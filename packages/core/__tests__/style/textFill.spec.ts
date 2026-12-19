@@ -5,6 +5,7 @@ import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import type { Node, Style } from '../../src/index.ts'
 import { n, PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 import { sampleRegistry, siteWith } from '../kit.ts'
+import { defaultSiteStyles } from '../../src/style/siteStyles.ts'
 
 const FILL = { from: '#ff0000', to: '#0000ff', angle: 90 }
 const TF = '--s-tf:linear-gradient(90deg,#ff0000,#0000ff)'
@@ -102,6 +103,23 @@ test('each layer hands over the colour of plain letters, and a block with a base
     page([button('a', { base: { textFill: FILL, bg: 'ink', color: 'bg' } })]),
     /--s-tc:/,
   )
+})
+
+test('a colour that a site text style brings is not the colour chosen for this fill', () => {
+  const doc = siteWith([
+    n('a', 'text', {
+      props: { level: 'p', runs: [{ text: 'Go' }], textStyle: 'body' },
+      style: { base: { textFill: FILL, bg: '#111827' } } as Style,
+    }),
+  ])
+  const styles = defaultSiteStyles(doc.look)
+  assert.ok(styles.text.find(t => t.id === 'body')!.decl.color !== undefined)
+  const r = compilePage({ ...doc, styles }, 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(r.css, /--s-tc:#ff0000/)
 })
 
 test('a surface writes the same rule', () => {
