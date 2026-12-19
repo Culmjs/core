@@ -236,6 +236,73 @@ test("a range field's own input width is kept in a row: the control keeps it bes
   )
 })
 
+// the flex written in each layer is the one that layer's cascade needs: a width set only in a narrower or a state layer does not reach the layers it does not apply to
+const flexRules = (style: Record<string, unknown>) => {
+  const { css, html } = compiled(field({ input: 'range' }, style))
+  const { ctl } = classesOf(html)
+  // a width layer's rule is written as `:where(.s-site--live) .cN{...}`, so match the class itself
+  return [...css.matchAll(new RegExp(`\\.${ctl}\\{([^}]*)\\}`, 'g'))]
+    .map(m => m[1]!)
+    .filter(r => r.includes('flex:'))
+}
+
+test("a row range field whose input width is set only in the phone layer keeps flex 1 1 0% at base and takes the width's flex in the phone layer", () => {
+  const rules = flexRules({
+    base: { direction: 'row' },
+    phone: { input: { width: 40 } },
+  })
+  assert.ok(
+    rules.some(r => r.includes('flex:1 1 0%') && !r.includes('width:40px')),
+    rules.join('|'),
+  )
+  assert.ok(
+    rules.some(r => r.includes('flex:0 0 auto') && r.includes('width:40px')),
+    rules.join('|'),
+  )
+  assert.equal(
+    rules.filter(r => r.includes('flex:0 0 auto')).length,
+    1,
+    rules.join('|'),
+  )
+})
+
+test('a row range field whose input width is set only in the hover layer keeps flex 1 1 0% and no flex 0 0 auto', () => {
+  const rules = flexRules({
+    base: { direction: 'row' },
+    hover: { input: { width: 40 } },
+  })
+  assert.ok(
+    rules.some(r => r.includes('flex:1 1 0%')),
+    rules.join('|'),
+  )
+  assert.equal(
+    rules.some(r => r.includes('flex:0 0 auto')),
+    false,
+    rules.join('|'),
+  )
+})
+
+test('a width set at base reaches a later layer that says row again, and one that says column goes back to flex 0 1 auto', () => {
+  const rules = flexRules({
+    base: { input: { width: 40 } },
+    md: { direction: 'row' },
+    phone: { direction: 'column' },
+  })
+  assert.ok(
+    rules.some(r => r.includes('flex:0 0 auto')),
+    rules.join('|'),
+  )
+  assert.ok(
+    rules.some(r => r.includes('flex:0 1 auto')),
+    rules.join('|'),
+  )
+  assert.equal(
+    rules.some(r => r.includes('flex:1 1 0%')),
+    false,
+    rules.join('|'),
+  )
+})
+
 test("a select with an icon puts the flex rule on its holder, which is the label's second item", () => {
   const { css, html } = compiled(
     field(

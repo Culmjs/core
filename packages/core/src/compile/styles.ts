@@ -1430,16 +1430,28 @@ export function prepareStyles(
       const icon = selectIcon(props)
       const isSwitch = props.input === 'switch'
       // in a row the control takes the width the words leave (its own `width:100%` would shorten them); back to a column it is the size it was. A select's icon holder is the label's item, not the select.
-      // a range field that sets `input.width` keeps it beside the words (`flex:1 1 0%` would override it)
-      const ownWidth = declsOf(st).some(d => d.input?.width !== undefined)
-      const flexOf = (v: Variant) =>
-        st[v]?.direction === 'row'
-          ? ownWidth
-            ? 'flex:0 0 auto'
-            : 'flex:1 1 0%'
-          : st[v]?.direction === 'column'
-            ? 'flex:0 1 auto'
-            : ''
+      // a row whose control has its own `input.width` (a range) keeps it: `flex:1 1 0%` would override it. The width and the direction cascade base, tablet, md, sm, phone, so each layer takes only what reaches it; a state layer's width never does.
+      const flexAt: Partial<Record<Variant, string>> = {}
+      let dir: string | undefined
+      let own = false
+      for (const v of ['base', ...WIDTH_LAYERS] as const) {
+        const d = st[v]?.direction
+        const sets = st[v]?.input?.width !== undefined
+        const was = own
+        own = own || sets
+        flexAt[v] =
+          d === 'row'
+            ? own
+              ? 'flex:0 0 auto'
+              : 'flex:1 1 0%'
+            : d === 'column'
+              ? 'flex:0 1 auto'
+              : dir === 'row' && sets && !was
+                ? 'flex:0 0 auto'
+                : ''
+        dir = d ?? dir
+      }
+      const flexOf = (v: Variant) => flexAt[v] ?? ''
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
         if (!icon && !ticked && flexOf(v)) control[v].push(flexOf(v))
