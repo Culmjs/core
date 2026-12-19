@@ -10,6 +10,56 @@ export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map(t=
 /**
  * Added only when the page has a container with `keys` (`data-keys`): delegated listeners on the document, put there once (a swap runs this text again, and one from a page with a hidden address hides `document.addEventListener`, so they are added through the prototype). The arrow keys, Home and End move focus between the buttons and links of the container that holds the focused one, and from the button that opened an open popover into the container inside it.
  * WebKit focuses no clicked button, so after a mouse the focus is on the body (or on a `main` or dialog around it): ArrowDown and ArrowUp then go into the innermost open auto popover, the one no other open one is inside of or opened from. A manual one, which may stay open beside a text, takes no key then.
+ * On an item that opens a layer with `keys`, the side arrow of the text's direction opens it and goes to its first item; in a layer opened from another open one the opposite arrow closes it and goes back to its opener. In a container laid out as a row, where the side arrows move between the items, ArrowDown enters.
+ * In an open layer the pointer, when it moves (not when the page moves under it: the same place on the screen), focuses the item it is on, so the focused and the hovered row are one; never from a field, and never by touch.
  * A browser gives the focus back only for the outermost popover: after an Escape that closed one and lost the focus, the opener that was pressed gets it (`_K` on the popover, until it closes), else the first that can take it, and the page does not scroll to it. It moves focus and nothing else.
  */
-export const KEYS_SOURCE = `;document._k||(document._k=1,(function(){var d=document,q=':not([popovertargetaction=hide])',on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,n!="keydown"),by=x=>"[popovertarget="+JSON.stringify(x.id)+"]"+q;on("click",e=>{var b=e.target.closest&&e.target.closest("[popovertarget]"+q),f=b&&d.getElementById(b.getAttribute("popovertarget"));if(f)f._K=b});on("toggle",e=>{if(e.newState=="closed")delete e.target._K});on("keydown",e=>{var t=e.target,k=e.key,v=/^Arrow(Up|Down)$/.test(k),z=k=="Escape",o,c,a,i,m,f,u;if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!z&&!v&&!/^(Arrow(Left|Right)|Home|End)$/.test(k)||!t.matches)return;if(!z&&t.matches("a[href]:not([data-embed]),button")){if(t.getAttribute("role")=="tab")return;c=t.closest("[data-keys]");if(!c){f=d.getElementById(t.getAttribute("popovertarget")||"");if(f&&!f.matches(":popover-open"))f=0}}else{a=[...d.querySelectorAll("[popover]:not([popover=manual]):is(:popover-open)")];f=a.find(x=>!a.some(y=>y!=x&&(x.contains(y)||x.querySelector(by(y)))));if(f&&!(t.contains(f)&&t.matches("body,main,dialog"))&&!(z&&f.contains(t)))f=0}if(o=!c){if(!f||!z&&!v)return;c=f.hasAttribute("data-keys")?f:f.querySelector("[data-keys]");if(!c)return}if(z){u=f._K;setTimeout(()=>{var x=d.activeElement;if(!f.matches(":popover-open")&&(!x||x==t||x==d.body||f.contains(x)))[u,...d.querySelectorAll(by(f))].some(x=>x&&(x.focus({preventScroll:true}),d.activeElement==x))});return}a=[...c.querySelectorAll("a[href]:not([data-embed]),button")].filter(x=>x.closest("[data-keys]")==c&&(x==t||!x.disabled&&x.getAttribute("aria-disabled")!="true"&&x.getAttribute("role")!="tab"&&(x.checkVisibility?x.checkVisibility({visibilityProperty:1}):x.getClientRects().length)));m=a.length;i=a.indexOf(t);if(!m||!o&&i<0)return;f=k=="Home"?0:k=="End"?m-1:o?k=="ArrowDown"?0:m-1:(i+(k=="ArrowDown"||k!="ArrowUp"&&(k=="ArrowRight")!=(getComputedStyle(c).direction=="rtl")?1:-1)+m)%m;e.preventDefault();a[f].focus()})})())`
+export const KEYS_SOURCE = `;document._k||(document._k=1,(function(){
+var d=document,q=':not([popovertargetaction=hide])',SHOWN=":popover-open",ITEM="a[href]:not([data-embed]),button",
+on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,n!="keydown"),
+by=x=>"[popovertarget="+JSON.stringify(x.id)+"]"+q,
+keysIn=f=>f.hasAttribute("data-keys")?f:f.querySelector("[data-keys]"),
+fit=x=>!x.disabled&&x.getAttribute("aria-disabled")!="true"&&x.getAttribute("role")!="tab"&&(x.checkVisibility?x.checkVisibility({visibilityProperty:1}):x.getClientRects().length),at;
+on("click",e=>{var b=e.target.closest&&e.target.closest("[popovertarget]"+q),f=b&&d.getElementById(b.getAttribute("popovertarget"));if(f)f._K=b});
+on("toggle",e=>{if(e.newState=="closed")delete e.target._K});
+on("pointermove",e=>{
+var x=e.target,a=d.activeElement,h=e.screenX+" "+e.screenY,c,f;
+if(h==at)return;
+at=h;
+if(e.pointerType=="touch"||e.buttons||!x.closest||!(x=x.closest(ITEM))||x==a||!fit(x)||!(c=x.closest("[data-keys]"))||!(f=x.closest("[popover]"))||!f.contains(c)||!f.matches(SHOWN)||a&&!a.matches("body,main,dialog,"+ITEM))return;
+x.focus({preventScroll:true,focusVisible:false})
+});
+on("keydown",e=>{
+var t=e.target,k=e.key,v=/^Arrow(Up|Down)$/.test(k),z=k=="Escape",o,c,a,i,m,f,u,s,w,r;
+if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!z&&!v&&!/^(Arrow(Left|Right)|Home|End)$/.test(k)||!t.matches)return;
+if(!z&&t.matches(ITEM)){
+if(t.getAttribute("role")=="tab")return;
+c=t.closest("[data-keys]");
+f=t.matches(q)&&d.getElementById(t.getAttribute("popovertarget")||"");
+if(c){
+s=getComputedStyle(c);w=/flex/.test(s.display)&&/^row/.test(s.flexDirection);r=s.direction=="rtl";
+if(f&&k==(w?"ArrowDown":r?"ArrowLeft":"ArrowRight")&&(m=keysIn(f))){
+e.preventDefault();
+if(!f.matches(SHOWN)){f._K=t;f.showPopover({source:t})}
+c=m;o=1;k="ArrowDown"
+}else if(!w&&k==(r?"ArrowRight":"ArrowLeft")&&(f=t.closest("[popover]"))&&f.contains(c)&&(u=f._K||d.querySelector(by(f)))&&(m=u.closest("[popover]"))&&m!=f&&m.matches(SHOWN)){
+e.preventDefault();f.hidePopover();u.focus({preventScroll:true,focusVisible:true});return
+}
+}else if(f&&!f.matches(SHOWN))f=0
+}else{
+a=[...d.querySelectorAll("[popover]:not([popover=manual]):is(:popover-open)")];
+f=a.find(x=>!a.some(y=>y!=x&&(x.contains(y)||x.querySelector(by(y)))));
+if(f&&!(t.contains(f)&&t.matches("body,main,dialog"))&&!(z&&f.contains(t)))f=0
+}
+if(!c){if(!f||!z&&!v)return;o=1;c=keysIn(f);if(!c)return}
+if(z){
+u=f._K;
+setTimeout(()=>{var x=d.activeElement;if(!f.matches(SHOWN)&&(!x||x==t||x==d.body||f.contains(x)))[u,...d.querySelectorAll(by(f))].some(x=>x&&(x.focus({preventScroll:true,focusVisible:true}),d.activeElement==x))});
+return
+}
+a=[...c.querySelectorAll(ITEM)].filter(x=>x.closest("[data-keys]")==c&&(x==t||fit(x)));
+m=a.length;i=a.indexOf(t);
+if(!m||!o&&i<0)return;
+f=k=="Home"?0:k=="End"?m-1:o?k=="ArrowDown"?0:m-1:(i+(k=="ArrowDown"||k!="ArrowUp"&&(k=="ArrowRight")!=r?1:-1)+m)%m;
+e.preventDefault();a[f].focus({focusVisible:true})
+})})())`

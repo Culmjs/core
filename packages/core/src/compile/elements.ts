@@ -81,6 +81,9 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
         if (typeof load === 'string') ids.add(load)
       }
       if (typeof w.props?.labelledBy === 'string') ids.add(w.props.labelledBy)
+      // the layer a button opens on hover, which may describe the button
+      if (w.props?.openOn === 'hover' && typeof w.props.opens === 'string')
+        ids.add(w.props.opens)
       anchor(w.props?.link)
       anchor(w.props?.viewAll)
       if (Array.isArray(w.props?.runs))

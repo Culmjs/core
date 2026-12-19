@@ -636,6 +636,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       download: { type: 'switch' },
       opens: { type: 'id' },
       command: sel(COMMANDS),
+      openOn: {
+        ...sel(['hover']),
+        hint: 'with a command that opens a popover: also opens it when the mouse rests on the button or the keyboard focus comes to it',
+      },
       tabs: sel(['tab']),
       icon: { type: 'text', maxLength: 80 },
       iconOnly: { type: 'switch' },

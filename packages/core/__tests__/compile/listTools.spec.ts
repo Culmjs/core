@@ -13,7 +13,7 @@ import {
 } from '../../src/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
 import {
-  INLINE_HASHES,
+  BASE_SCRIPT,
   SCHEME_INTEGRITY,
   SCHEME_SCRIPT,
   TOOLS_SCRIPT,
@@ -334,7 +334,7 @@ test('a scheme action puts its restore script right after .s-site, listed in the
   assert.ok(r.html.lastIndexOf('s-site', at) > 0)
   // the policy lists its hash together with the base script's, unchanged
   assert.ok(r.html.includes(`&#39;${SCHEME_INTEGRITY}&#39;`))
-  assert.ok(r.html.includes(`&#39;${INLINE_HASHES[0]}&#39;`))
+  assert.ok(r.html.includes(`&#39;${sha(BASE_SCRIPT)}&#39;`))
   assert.equal(r.stats.scriptBytes.base, 304)
   assert.equal(
     r.stats.scriptBytes.tools,

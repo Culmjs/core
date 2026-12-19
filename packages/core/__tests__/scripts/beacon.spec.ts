@@ -7,7 +7,6 @@ import {
   BEACON_INTEGRITY,
   BEACON_PATH,
   BEACON_SCRIPT,
-  INLINE_HASHES,
 } from '../../src/scripts/scriptsMin.ts'
 
 type Sent = { url: string; init: Record<string, unknown> }
@@ -216,7 +215,6 @@ test('the shipped file: ES2017, no markup writes, its hash is no inline hash, an
     BEACON_INTEGRITY,
     `sha256-${createHash('sha256').update(BEACON_SCRIPT).digest('base64')}`,
   )
-  assert.ok(!INLINE_HASHES.includes(BEACON_INTEGRITY))
   // the visitor's cookies and storage are never read or written
   assert.doesNotMatch(BEACON_SCRIPT, /cookie|localStorage|sessionStorage/)
 })

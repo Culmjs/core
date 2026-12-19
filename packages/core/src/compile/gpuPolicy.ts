@@ -4,9 +4,13 @@ import {
   KEYS_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
-  INLINE_HASHES,
+  STATES_SCRIPT,
+  TIMELINE_SCRIPT,
   GPU_HOST_INTEGRITY,
+  GPU_LOADER_SCRIPT,
+  HOVER_SCRIPT,
 } from '../scripts/scriptsMin.ts'
+import { integrityOf } from '../registry/island.ts'
 import { writeHtml } from './html.ts'
 import { sitePolicy } from './policy.ts'
 
@@ -48,39 +52,41 @@ export type InlineScript = Extract<PageScript, { code: string }>
 /** The scripts that are written into the page. */
 export const inlineScripts = (scripts: PageScript[]): InlineScript[] =>
   scripts.filter((s): s is InlineScript => s.code !== undefined)
-const bases = [
-  BASE_SCRIPT,
-  BASE_SCRIPT + OPEN_SCRIPT,
-  BASE_SCRIPT + EMAIL_SCRIPT,
-  BASE_SCRIPT + OPEN_SCRIPT + EMAIL_SCRIPT,
-  // the same four with the keys script last: INLINE_HASHES holds them after the first 48
-  BASE_SCRIPT + KEYS_SCRIPT,
-  BASE_SCRIPT + OPEN_SCRIPT + KEYS_SCRIPT,
-  BASE_SCRIPT + EMAIL_SCRIPT + KEYS_SCRIPT,
-  BASE_SCRIPT + OPEN_SCRIPT + EMAIL_SCRIPT + KEYS_SCRIPT,
-]
+/** The text of the one inline script the page carries. */
+export const joinScripts = (inline: InlineScript[]) =>
+  inline.map(s => s.code).join(';')
 
-/** Hash addresses from the same finite script selection used by gen:scripts. */
+/** Every text each inline script can have. The base script has optional parts, each there or not, always in this order. */
+const KNOWN: Record<InlineScript['name'], ReadonlySet<string>> = {
+  base: new Set(
+    [OPEN_SCRIPT, EMAIL_SCRIPT, KEYS_SCRIPT, HOVER_SCRIPT].reduce(
+      (texts, part) => [...texts, ...texts.map(t => t + part)],
+      [BASE_SCRIPT],
+    ),
+  ),
+  states: new Set([STATES_SCRIPT]),
+  timeline: new Set([TIMELINE_SCRIPT, PLAYBACK_TIMELINE_SCRIPT]),
+  gpuLoader: new Set([GPU_LOADER_SCRIPT]),
+}
+// one entry for each selection of known texts that a page has used
+const hashes = new Map<string, string>()
+
+/** The hashes a page's policy lists: the inline script's, only when every part of it is a script Culm ships, then the files'. */
 export function executableHashes(scripts: PageScript[]): string[] {
   const files = scripts.flatMap(s => (s.integrity ? [s.integrity] : []))
   const inline = inlineScripts(scripts)
   if (!inline.length) return files
-  const base = bases.indexOf(inline[0].code)
-  if (base < 0) throw new Error('Unknown base script.')
-  const has = (name: PageScript['name']) => scripts.some(s => s.name === name)
-  const gpu = has('gpuLoader')
-  const playback = scripts.some(
-    s => s.name === 'timeline' && s.code === PLAYBACK_TIMELINE_SCRIPT,
-  )
-  const hash =
-    INLINE_HASHES[
-      (base >= 4 ? 48 : 0) +
-        (base % 4) +
-        (has('states') ? 4 : 0) +
-        (playback ? 32 : has('timeline') ? 8 : 0) +
-        (gpu ? (playback ? 8 : 16) : 0)
-    ]
-  return gpu ? [hash, GPU_HOST_INTEGRITY, ...files] : [hash, ...files]
+  if (inline[0]!.name !== 'base' || !KNOWN.base.has(inline[0]!.code))
+    throw new Error('Unknown base script.')
+  if (!inline.every(s => KNOWN[s.name]?.has(s.code)))
+    throw new Error('Unknown script.')
+  const text = joinScripts(inline)
+  let hash = hashes.get(text)
+  if (!hash)
+    hashes.set(text, (hash = integrityOf(new TextEncoder().encode(text))))
+  return inline.some(s => s.name === 'gpuLoader')
+    ? [hash, GPU_HOST_INTEGRITY, ...files]
+    : [hash, ...files]
 }
 
 export const policyMeta = (content: string) =>

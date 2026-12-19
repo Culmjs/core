@@ -28,6 +28,7 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_SCRIPT,
   EMAIL_SCRIPT,
+  HOVER_SCRIPT,
   KEYS_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
@@ -45,7 +46,6 @@ import {
   TOOLS_SCRIPT,
   POINTER_SCRIPT,
   FRAME_SCRIPT,
-  INLINE_HASHES,
 } from '../../packages/core/src/scripts/scriptsMin.ts'
 import {
   pageScriptPolicy,
@@ -184,12 +184,17 @@ test('the production GPU executable is already ES2017', () => {
   }
 })
 
-test('all 96 joined inline selections authorize exactly the executable bytes they deliver', () => {
+test('every selection of inline scripts authorizes exactly the executable bytes it delivers', () => {
   const hash = (s: string) =>
     `sha256-${createHash('sha256').update(s).digest('base64')}`
   for (const open of ['', OPEN_SCRIPT])
     for (const email of ['', EMAIL_SCRIPT])
-      for (const keys of ['', KEYS_SCRIPT])
+      for (const keys of [
+        '',
+        KEYS_SCRIPT,
+        HOVER_SCRIPT,
+        KEYS_SCRIPT + HOVER_SCRIPT,
+      ])
         for (const states of [false, true])
           for (const timeline of [
             '',
@@ -214,12 +219,36 @@ test('all 96 joined inline selections authorize exactly the executable bytes the
             }
 })
 
+test('a script that is not one of the shipped ones gets no hash: a base, states, timeline or GPU loader text with anything added, left out or in another order is refused', () => {
+  const refused = (...scripts: PageScript[]) =>
+    assert.throws(
+      () => pageScriptPolicy(scripts),
+      /^Error: Unknown (base )?script\.$/,
+    )
+  const base: PageScript = { name: 'base', code: BASE_SCRIPT }
+  for (const code of [
+    '',
+    BASE_SCRIPT + 'alert(1)',
+    BASE_SCRIPT + KEYS_SCRIPT + KEYS_SCRIPT,
+    BASE_SCRIPT + HOVER_SCRIPT + KEYS_SCRIPT,
+    BASE_SCRIPT + ';' + STATES_SCRIPT,
+    KEYS_SCRIPT,
+  ])
+    refused({ name: 'base', code })
+  for (const name of ['states', 'timeline', 'gpuLoader'] as const)
+    refused(base, { name, code: 'alert(1)' })
+  refused(base, { name: 'states', code: STATES_SCRIPT + ';alert(1)' })
+  refused(base, { name: 'timeline', code: STATES_SCRIPT })
+  refused({ name: 'states', code: STATES_SCRIPT })
+})
+
 test('the shipped scripts use no syntax newer than ES2017 and make no request and touch no storage', () => {
   for (const s of [
     BASE_SCRIPT,
     OPEN_SCRIPT,
     EMAIL_SCRIPT,
     KEYS_SCRIPT,
+    HOVER_SCRIPT,
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
@@ -240,7 +269,7 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
   }
 })
 
-test('the live script is a file of its own: ES2017, no markup writes, its hash is no inline hash', () => {
+test('the live script is a file of its own: ES2017, no markup writes', () => {
   const out = (target: string) =>
     transformSync(LIVE_SCRIPT, { target, minify: false }).code
   assert.equal(out('es2017'), out('esnext'))
@@ -256,11 +285,9 @@ test('the live script is a file of its own: ES2017, no markup writes, its hash i
     LIVE_INTEGRITY,
     `sha256-${createHash('sha256').update(LIVE_SCRIPT).digest('base64')}`,
   )
-  assert.equal(INLINE_HASHES.length, 96)
-  assert.ok(!INLINE_HASHES.includes(LIVE_INTEGRITY))
 })
 
-test('the nav script is a file of its own: ES2017, no markup writes, its hash is no inline hash', () => {
+test('the nav script is a file of its own: ES2017, no markup writes', () => {
   const out = (target: string) =>
     transformSync(NAV_SCRIPT, { target, minify: false }).code
   assert.equal(out('es2017'), out('esnext'))
@@ -275,8 +302,6 @@ test('the nav script is a file of its own: ES2017, no markup writes, its hash is
     NAV_INTEGRITY,
     `sha256-${createHash('sha256').update(NAV_SCRIPT).digest('base64')}`,
   )
-  assert.equal(INLINE_HASHES.length, 96)
-  assert.ok(!INLINE_HASHES.includes(NAV_INTEGRITY))
   // the start of the email script is what the nav script looks for in a page's text
   assert.ok(EMAIL_SCRIPT.includes('["pointerdown","f'))
   assert.ok(NAV_SCRIPT.includes('["pointerdown","f'))
@@ -346,8 +371,6 @@ test('the islands script is a file of its own: ES2017, no markup writes, its has
     ISLANDS_INTEGRITY,
     `sha256-${createHash('sha256').update(ISLANDS_SCRIPT).digest('base64')}`,
   )
-  assert.equal(INLINE_HASHES.length, 96)
-  assert.ok(!INLINE_HASHES.includes(ISLANDS_INTEGRITY))
   assert.ok(!ISLANDS_SCRIPT.includes('["pointerdown","f'))
 })
 
@@ -370,11 +393,6 @@ test('the frame runtime ends the script of a frame document: ES2017, no markup w
   assert.ok(FRAME_SCRIPT.endsWith('(typeof __m=="function"?__m:0,document)'))
   // nothing in it closes a script or opens a comment
   assert.ok(!/<\/script|<!--/i.test(FRAME_SCRIPT))
-  assert.ok(
-    !INLINE_HASHES.includes(
-      `sha256-${createHash('sha256').update(FRAME_SCRIPT).digest('base64')}`,
-    ),
-  )
 })
 
 test('the premises of the nav script hold: no other shipped script has the email marker, and base, open and states put nothing on document or window', () => {
@@ -384,6 +402,7 @@ test('the premises of the nav script hold: no other shipped script has the email
     BASE_SCRIPT,
     OPEN_SCRIPT,
     KEYS_SCRIPT,
+    HOVER_SCRIPT,
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
@@ -416,7 +435,7 @@ test('the premises of the nav script hold: no other shipped script has the email
   }
 })
 
-test('the keys script puts its three listeners (click, toggle, keydown) on document, once, even when document.addEventListener is hidden: a swap runs the page text again, and one from a page with a hidden address hides it', () => {
+test('the keys script puts its four listeners (click, toggle, pointermove, keydown) on document, once, even when document.addEventListener is hidden: a swap runs the page text again, and one from a page with a hidden address hides it', () => {
   const add = EventTarget.prototype.addEventListener
   const on: string[] = []
   EventTarget.prototype.addEventListener = function (type, ...rest) {
@@ -431,8 +450,38 @@ test('the keys script puts its three listeners (click, toggle, keydown) on docum
       () => {}
     run()
     run()
-    assert.deepEqual(on, ['click', 'toggle', 'keydown'])
+    assert.deepEqual(on, ['click', 'toggle', 'pointermove', 'keydown'])
     assert.ok(!KEYS_SCRIPT.includes('fetch('))
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
+test('the hover script puts its listeners on document, once, even when document.addEventListener is hidden, as the keys script does', () => {
+  const add = EventTarget.prototype.addEventListener
+  const on: string[] = []
+  EventTarget.prototype.addEventListener = function (type, ...rest) {
+    on.push(type)
+    return add.call(this, type, ...(rest as [never]))
+  }
+  try {
+    const doc = new EventTarget()
+    ;(doc as unknown as { addEventListener: () => void }).addEventListener =
+      () => {}
+    const run = () => new Function('document', HOVER_SCRIPT)(doc)
+    run()
+    run()
+    assert.deepEqual(on, [
+      'pointerover',
+      'pointermove',
+      'pointerout',
+      'pointerdown',
+      'click',
+      'keydown',
+      'keydown',
+      'focusin',
+      'focusout',
+    ])
   } finally {
     EventTarget.prototype.addEventListener = add
   }

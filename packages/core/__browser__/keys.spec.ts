@@ -698,9 +698,9 @@ test('keys: a menubar whose buttons open anchored menus: the arrows move between
     assert.equal(await now(p), 'file')
     await press(p, 'Enter')
     await until(p, m1Open)
-    // the button is an item of the bar, so ArrowDown keeps to the bar (1.35: entering the menu with an arrow is not built)
+    // in a row ArrowDown goes into the menu of its button
     await press(p, 'ArrowDown')
-    assert.equal(await now(p), 'edit')
+    assert.equal(await now(p), 'new')
     await focus(p, 'file')
     await p.tab()
     assert.equal(await now(p), 'new', 'Tab goes into the open menu')
@@ -1061,4 +1061,190 @@ test("keys: a focused block around the menu that is no main or dialog keeps its 
     await until(p, `scrollY > 0`)
     assert.equal(await onBody(p), true)
   })
+})
+
+const opened = (p: Page, id: string) =>
+  p.evaluate<boolean>(
+    `document.getElementById('w-${id}').matches(':popover-open')`,
+  )
+
+test('keys: ArrowRight on an item that opens a menu opens it and goes to its first item, ArrowLeft closes it and goes back to that item; ArrowDown and ArrowUp pass it', async () => {
+  await open(NESTED(), async p => {
+    await focus(p, 'Open')
+    await press(p, 'Enter')
+    await until(p, isOpen)
+    await press(p, 'ArrowDown')
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'Sub')
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'm3')
+    assert.equal(await opened(p, 'inner'), false)
+    await press(p, 'ArrowUp')
+    await press(p, 'ArrowRight')
+    assert.equal(await now(p), 's1')
+    assert.equal(await opened(p, 'inner'), true)
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 's2')
+    await press(p, 'ArrowLeft')
+    assert.equal(await now(p), 'Sub')
+    assert.deepEqual(
+      [await opened(p, 'outer'), await opened(p, 'inner')],
+      [true, false],
+    )
+    // open already: the arrow only enters
+    await press(p, 'Enter')
+    await until(
+      p,
+      `document.getElementById('w-inner').matches(':popover-open')`,
+    )
+    await press(p, 'ArrowRight')
+    assert.equal(await now(p), 's1')
+    // in the outermost menu ArrowLeft is the item before, as ever, and closes nothing
+    await press(p, 'ArrowLeft')
+    await press(p, 'ArrowLeft')
+    assert.equal(await now(p), 'm1')
+    assert.equal(await opened(p, 'outer'), true)
+    await frames(p)
+    assert.equal(await top(p), 0)
+  })
+})
+
+test('keys: in a right-to-left page ArrowLeft enters a submenu and ArrowRight leaves it', async () => {
+  await open(
+    NESTED(),
+    async p => {
+      await focus(p, 'Open')
+      await press(p, 'Enter')
+      await until(p, isOpen)
+      await focus(p, 'Sub')
+      await press(p, 'ArrowLeft')
+      assert.equal(await now(p), 's1')
+      await press(p, 'ArrowRight')
+      assert.equal(await now(p), 'Sub')
+      assert.equal(await opened(p, 'inner'), false)
+    },
+    {
+      lang: 'fa',
+      doc: { languages: [{ code: 'en' }, { code: 'fa', dir: 'rtl' }] },
+    },
+  )
+})
+
+test('keys: in a row the side arrows move between the items and ArrowDown opens the menu of one and enters it; an item that opens a layer without keys is an item like any other', async () => {
+  await open(menubar(true), async p => {
+    await focus(p, 'file')
+    await press(p, 'ArrowRight')
+    assert.equal(await now(p), 'edit')
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'undo')
+    assert.equal(await opened(p, 'm2'), true)
+    // the bar is no open layer, so this menu is no submenu
+    await press(p, 'ArrowLeft')
+    assert.equal(await now(p), 'redo')
+    await press(p, 'Escape')
+    await until(p, `${el('edit')} === document.activeElement`)
+  })
+  const info = {
+    ...node('note', 'column', [btn('n1')]),
+    props: { layer: 'popover-auto' },
+  } as Node
+  await open(
+    [
+      keysOf('m', 'column', [
+        btn('a', {
+          props: { label: 'a', opens: 'note', command: 'toggle-popover' },
+        } as Partial<Node>),
+        btn('b'),
+      ]),
+      info,
+    ],
+    async p => {
+      await focus(p, 'a')
+      await press(p, 'ArrowRight')
+      assert.equal(await now(p), 'b')
+      assert.equal(await opened(p, 'note'), false)
+    },
+  )
+})
+
+/** Moves the trusted mouse onto a thing a test means by name. */
+const hover = async (p: Page, who: string, dx = 0) => {
+  const [x, y] = await p.evaluate<[number, number]>(
+    `(r => [r.x + r.width / 2, r.y + r.height / 2])(${el(who)}.getBoundingClientRect())`,
+  )
+  await p.pointer(x + dx, y)
+}
+const ring = (p: Page) =>
+  p.evaluate<boolean>(`document.activeElement.matches(':focus-visible')`)
+
+test('keys: in an open menu the pointer moves the focus, with no ring and no scroll, so one row is lit; leaving the menu leaves the focus, and the arrows go on from there', async () => {
+  await open(NESTED(), async p => {
+    await focus(p, 'Open')
+    await press(p, 'Enter')
+    await until(p, isOpen)
+    await press(p, 'ArrowDown')
+    assert.equal(await now(p), 'm1')
+    assert.equal(await ring(p), true)
+    await hover(p, 'm3')
+    assert.equal(await now(p), 'm3')
+    assert.equal(await ring(p), false)
+    assert.equal(await top(p), 0)
+    await p.pointer(700, 500)
+    assert.equal(await now(p), 'm3')
+    await press(p, 'ArrowUp')
+    assert.equal(await now(p), 'Sub')
+    assert.equal(await ring(p), true)
+    // after a click, which leaves the focus nowhere in WebKit
+    await p.evaluate(`document.activeElement.blur()`)
+    await hover(p, 'm1')
+    assert.equal(await now(p), 'm1')
+  })
+})
+
+test('keys: the pointer moves no focus outside an open layer, off an item that takes none, while a field has it, by touch, or when only the page moves under it', async () => {
+  const q: Node = {
+    ...node('q', 'field'),
+    props: { name: 'name', label: 'Q', input: 'text' },
+  }
+  await open(
+    [
+      keysOf('bar', 'column', [btn('out')]),
+      node('fm', 'form', [
+        {
+          ...node('open', 'button'),
+          props: { label: 'Open', opens: 'layer', command: 'toggle-popover' },
+        },
+        keysOf('layer', 'column', [btn('a'), btn('b'), btn('off'), q], {
+          layer: 'popover-auto',
+        }),
+      ]),
+    ],
+    async p => {
+      await hover(p, 'out')
+      assert.equal(await onBody(p), true)
+      await p.evaluate(`${el('off')}.disabled = true`)
+      await focus(p, 'Open')
+      await press(p, 'Enter')
+      await until(p, isOpen)
+      await focus(p, 'a')
+      await hover(p, 'off')
+      assert.equal(await now(p), 'a')
+      await focus(p, 'q')
+      await hover(p, 'b')
+      assert.equal(await now(p), 'q')
+      await focus(p, 'a')
+      const move = (type: string, at: number) =>
+        p.evaluate(
+          `${el('b')}.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: '${type}', screenX: ${at}, screenY: ${at} }))`,
+        )
+      await move('touch', 5)
+      assert.equal(await now(p), 'a')
+      await move('mouse', 7)
+      assert.equal(await now(p), 'b')
+      // the same place again: the page moved, not the mouse
+      await focus(p, 'a')
+      await move('mouse', 7)
+      assert.equal(await now(p), 'a')
+    },
+  )
 })

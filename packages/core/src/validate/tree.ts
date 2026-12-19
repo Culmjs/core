@@ -491,6 +491,7 @@ function checkComposedTrees(
   // the same for a submit or a link the compiler would drop, told once in the master or the variant
   const badSubmit = new Set<string>()
   const badLink = new Set<string>()
+  const badOpenOn = new Set<string>()
   // a part an inner use already left with an icon size and no icon
   const badIcon = new Set<string>()
   // state words, by place and sentence: one part can clash in several
@@ -500,6 +501,7 @@ function checkComposedTrees(
       if (currentProblem(w)) badCurrent.add(`${comp.id}|${w.id}`)
       if (submitDropped(w, undefined)) badSubmit.add(`${comp.id}|${w.id}`)
       if (linkDropped(w)) badLink.add(`${comp.id}|${w.id}`)
+      if (openOnDropped(w)) badOpenOn.add(`${comp.id}|${w.id}`)
     }
   for (const comp of components) {
     const ct = c.compTrees.get(comp.id)
@@ -543,6 +545,7 @@ function checkComposedTrees(
             'link',
             'command',
             'opens',
+            'openOn',
             'tabs',
           ].some(k => (o.props as Record<string, unknown>)[k] !== undefined)
         )
@@ -588,6 +591,10 @@ function checkComposedTrees(
         if (linkDropped(patched) && !linkDropped(part)) {
           badLink.add(`${comp.id}|${partId}`)
           add(c, ct.root, LINK_COMMAND, where('props.link'))
+        }
+        if (openOnDropped(patched) && !openOnDropped(part)) {
+          badOpenOn.add(`${comp.id}|${partId}`)
+          add(c, ct.root, OPEN_ON, where('props.openOn'))
         }
       }
     })
@@ -806,6 +813,8 @@ function checkComposedTrees(
           say(SUBMIT_ONLY, 'props.type')
         if (linkDropped(w) && !toldBefore(badLink, at))
           say(LINK_COMMAND, 'props.link')
+        if (openOnDropped(w) && !toldBefore(badOpenOn, at))
+          say(OPEN_ON, 'props.openOn')
       }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
@@ -2443,6 +2452,21 @@ const linkDropped = (w: Node) => {
   )
 }
 
+/** An `openOn` with nothing to open: it goes beside a command that shows a popover. A bad value has the sentence of a select. */
+const openOnDropped = (w: Node) => {
+  const pr = isObj(w.props) ? w.props : {}
+  return (
+    w.kind === 'button' &&
+    pr.openOn === 'hover' &&
+    !(
+      typeof pr.opens === 'string' &&
+      (pr.command === 'toggle-popover' || pr.command === 'show-popover')
+    )
+  )
+}
+const OPEN_ON =
+  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or remove openOn.'
+
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
 const beats = (st: Style) => declsOf(st).some(d => d?.pulse?.kind === 'beat')
@@ -2508,6 +2532,7 @@ export function checkSettings(
     // a component's own tree cannot see the form its instance sits in, so it is judged without the form here; each use is held to the form in checkComposedTrees
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
+    if (openOnDropped(w)) say(OPEN_ON, 'props.openOn')
     if ((pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {

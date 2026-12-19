@@ -4,7 +4,6 @@ import { test } from 'node:test'
 import { transformSync } from 'esbuild'
 import { hostVendors } from '../../src/scripts/vendorsHost.ts'
 import {
-  INLINE_HASHES,
   VENDORS_INTEGRITY,
   VENDORS_PATH,
   VENDORS_SCRIPT,
@@ -197,7 +196,6 @@ test('the shipped file is ES2017, has no markup writes, its hash is no inline ha
     VENDORS_INTEGRITY,
     `sha256-${createHash('sha256').update(VENDORS_SCRIPT).digest('base64')}`,
   )
-  assert.ok(!INLINE_HASHES.includes(VENDORS_INTEGRITY))
   assert.match(VENDORS_SCRIPT, /^\(function/)
   assert.doesNotMatch(
     VENDORS_SCRIPT,

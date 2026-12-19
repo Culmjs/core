@@ -405,7 +405,8 @@ export function surfaceProblems(
     if (
       p.layer !== undefined ||
       p.opens !== undefined ||
-      p.command !== undefined
+      p.command !== undefined ||
+      (kind === 'button' && p.openOn !== undefined)
     )
       no('overlay', 'a layer or a command that opens one')
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)

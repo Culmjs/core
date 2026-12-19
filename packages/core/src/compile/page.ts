@@ -69,6 +69,7 @@ import {
   VENDORS_PATH,
   VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  HOVER_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
@@ -90,6 +91,7 @@ import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
 import {
   executableHashes,
+  joinScripts,
   inlineScripts,
   withPolicy,
   type PageScript,
@@ -826,6 +828,8 @@ export function build(
     const open = anyElement(site, e => e.attrs?.['data-s-open'] !== undefined)
     // a container with `keys` (not `data-s-`: that prefix is a state's and loads the states script)
     const keys = anyElement(site, e => e.attrs?.['data-keys'] !== undefined)
+    // a button that opens its layer on hover
+    const hover = anyElement(site, e => e.attrs?.['data-hover'] !== undefined)
     // Decided from what was written, not from the source trees: a node that is not drawn writes nothing for the script to read.
     // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script), `open`, and what
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
@@ -859,7 +863,8 @@ export function build(
         BASE_SCRIPT +
         (open ? OPEN_SCRIPT : '') +
         (mail.used ? EMAIL_SCRIPT : '') +
-        (keys ? KEYS_SCRIPT : ''),
+        (keys ? KEYS_SCRIPT : '') +
+        (hover ? HOVER_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })
@@ -1065,7 +1070,7 @@ export function build(
       raw: { kind: 'script', content: SCHEME_SCRIPT },
     })
   if (gpu) body.push(gpu.element)
-  const written = inline.map(s => s.code).join(';')
+  const written = joinScripts(inline)
   if (inline.length)
     body.push({ tag: 'script', raw: { kind: 'script', content: written } })
   if (live?.used)

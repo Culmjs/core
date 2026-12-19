@@ -577,6 +577,17 @@ test('a row, a column, a box and a list take keys: "arrows" in the authoring sch
     assert.ok(!('keys' in props(kind)), kind)
 })
 
+test('a button takes openOn: "hover" in the authoring schema, and no other value', () => {
+  const ok = check(createRegistry())
+  const opener = (openOn: string) =>
+    page({
+      kind: 'button',
+      props: { label: 'x', opens: 'lay', command: 'toggle-popover', openOn },
+    })
+  assert.ok(ok(opener('hover')).ok)
+  assert.ok(!ok(opener('focus')).ok)
+})
+
 test('a details takes a summaryIcon, a summary decl, a markerColor and the focus layers in the authoring schema, and the dark state layers take its markerColor but not its summary', () => {
   const ok = check(createRegistry())
   const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }

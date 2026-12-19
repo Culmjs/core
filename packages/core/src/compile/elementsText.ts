@@ -334,6 +334,49 @@ export function rendersButton(
   )
 }
 
+/** Kinds that only show something: a layer of these alone, with no link, can be read out as one description. */
+const SHOWN_ONLY = new Set([
+  'text',
+  'icon',
+  'image',
+  'shape',
+  'divider',
+  'box',
+  'row',
+  'column',
+  'grid',
+])
+const readsOut = (w: Node): boolean =>
+  SHOWN_ONLY.has(w.kind) &&
+  !linked(w) &&
+  !(Array.isArray(w.props?.runs) ? w.props.runs : []).some(
+    r => isObj(r) && 'link' in r && r.link !== undefined,
+  ) &&
+  (w.children ?? []).every(readsOut)
+
+/**
+ * What a button that opens its layer on hover carries on a published page: the mark the hover script reads and, when the layer holds words and
+ * pictures only (a tooltip), `aria-describedby`, so a screen reader says them with the button. A layer with a link or a control is not flattened
+ * into a description: the button says whether it is open, as any popover's does.
+ */
+const onHover = ({ p, ctx, attrs }: Build, cmd: Attrs): Attrs => {
+  if (
+    ctx.mode !== 'live' ||
+    ctx.surface ||
+    p.openOn !== 'hover' ||
+    !['toggle', 'show'].includes(String(cmd.popovertargetaction))
+  )
+    return {}
+  const layer = ctx.targets?.get(p.opens as string)
+  return {
+    'data-hover': true,
+    'aria-describedby':
+      layer && readsOut(layer) && !attrs['aria-description']
+        ? domId(layer.id)
+        : undefined,
+  }
+}
+
 function button(b: Build): HtmlNode {
   const { w, p, ctx, attrs, parent } = b
   const { mode } = ctx
@@ -401,7 +444,7 @@ function button(b: Build): HtmlNode {
   if (ctx.tabs?.get(w.id)?.role === 'tab') return real()
   // A command button needs a target in the same document: the browser does the rest.
   const cmd = commandOf(w, ctx)
-  if (cmd) return real(cmd)
+  if (cmd) return real({ ...cmd, ...onHover(b, cmd) })
   // With no link a button is a real button, so the keyboard reaches it and a screen reader announces it. Only the button validation counts
   // as a submit on a surface; one that changes a state or scrolls does not submit; a form's other button submits it, which an `a` can't
   // (including inside row/column/grid/box nested under a form).

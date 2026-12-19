@@ -440,6 +440,43 @@ test('keys_after_mail: a swap from a page with a hidden address, or through one,
   }
 })
 
+test('hover_after_swap: a page swapped in with a button that opens its layer on hover opens it once, also after a page that has one', async t => {
+  const doc = site()
+  const tip = (id: string): Node[] => [
+    {
+      ...go(`${id}b`, 'Tip', '/'),
+      props: {
+        label: 'Tip',
+        opens: `${id}l`,
+        command: 'toggle-popover',
+        openOn: 'hover',
+      },
+    },
+    {
+      ...node(`${id}l`, 'column', [text(`${id}t`, 'Words')]),
+      props: { layer: 'popover-auto' },
+    },
+  ]
+  doc.pages[0]!.root.children!.unshift(...tip('h'))
+  doc.pages[1]!.root.children!.unshift(...tip('a'))
+  const { p } = await open(t, doc)
+  await mark(p)
+  const shown = `document.querySelector('main :popover-open')?.textContent==='Words'`
+  for (const to of ['', '/about/', '/']) {
+    if (to) await visit(p, to, to === '/' ? 'Home page' : 'About page')
+    const [x, y] = await p.evaluate<[number, number]>(
+      `(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('main [data-hover]').getBoundingClientRect())`,
+    )
+    await p.pointer(1270, 890)
+    await p.pointer(x, y)
+    await until(p, shown)
+    await p.pointer(1270, 890)
+    await until(p, `!document.querySelector(':popover-open')`)
+  }
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
 test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the canvas draws, and going back is clean', async t => {
   const { p, built } = await open(t, site())
   const gpuHtml = built.files.find(f => f.path === 'gpu/index.html')!.content
