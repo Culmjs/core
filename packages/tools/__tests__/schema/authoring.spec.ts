@@ -1217,6 +1217,32 @@ test('md and sm are style layers of every kind, between tablet and phone, and ta
       )
 })
 
+test('a field takes direction, row or column, in the layers a width changes: the schema lists it for every layer of a field, and a form with a row field passes', () => {
+  const schema = authoringSchema(createRegistry()) as unknown as {
+    $defs: Record<
+      string,
+      { properties: Record<string, unknown>; enum?: string[] }
+    >
+  }
+  assert.ok('direction' in schema.$defs['decl.field']!.properties)
+  assert.deepEqual(schema.$defs['style.direction']!.enum, ['row', 'column'])
+  const ok = check(createRegistry())
+  const form = (style: object) =>
+    page({
+      kind: 'form',
+      children: [{ id: 'f', kind: 'field', props: { name: 'name' }, style }],
+    })
+  assert.ok(
+    ok(
+      form({
+        base: { direction: 'row', gap: 8 },
+        phone: { direction: 'column' },
+      }),
+    ).ok,
+  )
+  assert.equal(ok(form({ base: { direction: 'diagonal' } })).ok, false)
+})
+
 test("md and sm of a field take a tick control's mark, the size of its input, a gap and a site colour at an alpha, as tablet and phone do", () => {
   const schema = authoringSchema(createRegistry()) as unknown as {
     $defs: Record<

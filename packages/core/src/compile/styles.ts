@@ -617,6 +617,11 @@ export function prepareStyles(
       // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
       if (w.kind === 'menu' && st[v]?.overflow === 'scroll-x')
         r[v].push('flex-wrap:nowrap')
+      // a field in a row has its words centred on its control; back to a column, the label stretches again
+      if (w.kind === 'field' && st[v]?.direction)
+        r[v].push(
+          `align-items:${st[v]!.direction === 'row' ? 'center' : 'normal'}`,
+        )
       // A button lays its label out as a flex item, so its text alignment moves the label unless `justify` places it.
       const ta = w.kind === 'button' ? st[v]?.textAlign : undefined
       if (ta && st[v]?.justify === undefined)
@@ -1424,8 +1429,16 @@ export function prepareStyles(
       ) as (keyof Decl)[]
       const icon = selectIcon(props)
       const isSwitch = props.input === 'switch'
+      // in a row the control takes the width the words leave (its own `width:100%` would shorten them); back to a column it is the size it was. A select's icon holder is the label's item, not the select.
+      const flexOf = (v: Variant) =>
+        st[v]?.direction === 'row'
+          ? 'flex:1 1 0%'
+          : st[v]?.direction === 'column'
+            ? 'flex:0 1 auto'
+            : ''
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
+        if (!icon && !ticked && flexOf(v)) control[v].push(flexOf(v))
         // a drawn radio is a circle until the author's own corners say otherwise
         if (drawn && v === 'base' && props.input === 'radio')
           control.base.push('border-radius:50%')
@@ -1542,6 +1555,7 @@ export function prepareStyles(
             declCss(pick(st[v], ['mark']), declStyle, v !== 'base'),
           )
           if (s) holder[v].push(s)
+          if (flexOf(v)) holder[v].push(flexOf(v))
         }
         const hw = whenRules(['mark'], false).map(x => ({
           ...x,

@@ -816,6 +816,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'appearance',
       'mark',
       'gap',
+      'direction',
       'placeholder',
       'colorScheme',
       'fieldSizing',

@@ -98,6 +98,8 @@ A select's `icon`, `appearance: "none"` and the `group` of its options are a sit
 
 A `field` takes the `disabled` style layer on a surface as on a site (paint and `opacity` only, any other key refused at its path), and a text field or a textarea takes `props.disabled`; a submission leaves a disabled one out. The text `describeSurface` writes does not teach either.
 
+A text field or a textarea takes `direction` (and `gap`) on a surface as on a site: `style.base.direction: "row"` puts its label beside its control, and a width layer can set it back to `"column"`. The text `describeSurface` writes does not teach it.
+
 ## Refusals
 
 | Case                                                                                                                       | Code                                |

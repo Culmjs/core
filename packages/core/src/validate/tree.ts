@@ -44,7 +44,7 @@ import {
   checkStyle,
   declsOf,
 } from '../style/decl.ts'
-import { declPaths } from '../document/layers.ts'
+import { declPaths, WIDTH_LAYERS } from '../document/layers.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import {
@@ -1641,6 +1641,57 @@ function checkTickStyle(
   }
 }
 
+/** `direction` puts a field's words beside its control. It is for a field whose label sits above its control, and it changes with the width, never with a state: the control's own size is written with it, and no state layer writes that. */
+function checkFieldDirection(
+  style: unknown,
+  p: Record<string, unknown>,
+  say: (message: string, path?: string) => void,
+) {
+  if (!isObj(style)) return
+  const above = !['checkbox', 'radio', 'switch'].includes(p.input as string)
+  // the dark layers of a state and the disabled layer refuse it already, as they refuse any layout key
+  const layers: [string, unknown][] = [
+    ...[
+      'base',
+      ...WIDTH_LAYERS,
+      'hover',
+      'focus',
+      'checked',
+      'invalid',
+      'dark',
+    ].map(k => [`style.${k}`, style[k]] as [string, unknown]),
+    ...(Array.isArray(style.when) ? style.when : []).map(
+      (x, i) =>
+        [`style.when[${i}].decl`, isObj(x) ? x.decl : undefined] as [
+          string,
+          unknown,
+        ],
+    ),
+    ...(Array.isArray(style.atWidth) ? style.atWidth : []).map(
+      (x, i) =>
+        [`style.atWidth[${i}].decl`, isObj(x) ? x.decl : undefined] as [
+          string,
+          unknown,
+        ],
+    ),
+  ]
+  for (const [at, d] of layers) {
+    if (!isObj(d) || d.direction === undefined) continue
+    if (!above)
+      say(
+        'Its direction applies to a field whose label sits above its control (text, number, message, select or range): remove it, or change the input.',
+        `${at}.direction`,
+      )
+    else if (
+      !['style.base', ...WIDTH_LAYERS.map(l => `style.${l}`)].includes(at)
+    )
+      say(
+        'Its direction applies on the base layer and the width layers (tablet, md, sm, phone) only: a field changes direction with the width, not with a state.',
+        `${at}.direction`,
+      )
+  }
+}
+
 /** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number (for a date, a whole number of days). The names a static form posts are checked on the composed page (`postNameProblems`). */
 function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const w = e.w
@@ -1715,6 +1766,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     )
   if (typeof p.rows === 'number' && !isTextarea(p)) say(ROWS_ONLY, 'props.rows')
   checkTickStyle(w.style, p, say)
+  checkFieldDirection(w.style, p, say)
   // a value that is no text is refused with every other prop's type
   if (typeof p.icon === 'string') {
     const base = isObj(w.style) && isObj(w.style.base) ? w.style.base : {}
