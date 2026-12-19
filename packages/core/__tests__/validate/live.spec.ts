@@ -2021,6 +2021,89 @@ test('a site value frozen by a use inside a component is told at that use only, 
   assert.deepEqual(found(both), [[UNSUPPORTED, 'u', 'parts.t.props.runs']])
 })
 
+test('a disabled, a row and a state-word problem in nested components are each told once at a use, at their own path', () => {
+  const flag = (name: string) => ({
+    state: [{ name, values: 'on-off', initial: 'off' }],
+  })
+  const part = { ...node('x', 'box'), props: { tag: 'ai' } }
+  const held = {
+    ...node('off', 'row', [
+      { ...node('go', 'button'), props: { label: 'Go' } } as Node,
+    ]),
+    props: { disabled: true },
+  }
+  const wrap = comp('wrap', [text('t', 'Hi')], {
+    props: [
+      {
+        key: 'shown',
+        label: 'S',
+        type: 'toggle',
+        part: 'wraproot',
+        field: 'hidden',
+      },
+    ],
+  })
+  const bind = { shown: { from: 'site', field: 'flag' } }
+  // `outer` uses `mid`, whose top block is a use of `wrap`, and holds a state round its use of `low`
+  const components = [
+    comp('outer', [
+      use('m', 'mid'),
+      {
+        ...node('w', 'column', [use('l', 'low')]),
+        ...flag('tag'),
+      } as unknown as Node,
+    ]),
+    { ...comp('mid', []), root: use('midroot', 'wrap', { bind }) },
+    comp('low', [held, part]),
+    wrap,
+  ]
+  const told = (uses: Node[], cs = components) =>
+    validateSite(site(uses, { components: cs }), reg)
+      .map(p => `${p.nodeId} ${p.path}`)
+      .sort()
+  const inComponents = ['l parts.x.props.tag', 'midroot showIf']
+  // the row and the state word are told on the component nearest to them; disabled on the page's use, which could disable the button too
+  assert.deepEqual(told([use('u', 'outer')]), [
+    ...inComponents,
+    'u parts.l.off.props.disabled',
+  ])
+  assert.deepEqual(
+    told([
+      use('u', 'outer', {
+        overrides: { 'l.go': { props: { disabled: true } } },
+      }),
+    ]),
+    inComponents,
+  )
+
+  // a page use that brings two of them to a component that is right by itself, two levels down
+  const fine = [
+    comp('outer', [
+      { ...node('w', 'column', [use('l', 'low')]), ...flag('tag') } as Node,
+    ]),
+    comp('low', [
+      { ...held, props: {} },
+      { ...part, props: {} },
+    ]),
+  ]
+  assert.deepEqual(told([use('u', 'outer')], fine), [])
+  assert.deepEqual(
+    told(
+      [
+        use('u', 'outer', {
+          overrides: {
+            'l.off': { props: { disabled: true } },
+            'l.x': { props: { tag: 'ai' } },
+          },
+        }),
+        use('v', 'outer'),
+      ],
+      fine,
+    ),
+    ['u parts.l.off.props.disabled', 'u parts.l.x.props.tag'],
+  )
+})
+
 test('a look that plays an opening in a live row is judged with the looks that apply beside it', () => {
   const move = { what: 'opacity', ms: 200, ease: 'smooth' }
   const base = { hidden: true, opacity: 0 }
