@@ -6,6 +6,7 @@ import type {
   Problem,
 } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
+import { applyOverride } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
@@ -141,7 +142,11 @@ const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
   return out
 }
 /** Whether anything a part, its looks or its properties write could be wrong (`wrongs`), so a component with nothing to judge composes no look. */
-const mayBeWrong = (parts: (Node | Override)[], defaults: unknown[]) => {
+const mayBeWrong = (
+  parts: (Node | Override)[],
+  defaults: unknown[],
+  row: boolean,
+) => {
   const props = parts.map(o => (isObj(o.props) ? o.props : {}))
   const runs = [...props.map(p => p.runs), ...defaults]
   return (
@@ -149,12 +154,36 @@ const mayBeWrong = (parts: (Node | Override)[], defaults: unknown[]) => {
     runs.some(r => runsHave(r, x => fromValue(x.bindHref))) ||
     (props.some(p => p.level === 'code') &&
       runs.some(r => runsHave(r, x => !!x.bind || !!x.bindHref))) ||
-    parts.some(o => o.style?.base?.transition?.opening === true)
+    (row && parts.some(o => o.style?.base?.transition?.opening === true))
   )
 }
+/** The looks that apply by default (`byDefault`), and those that apply when a use makes the pick of look `i` (`picked[i]`), by index and in order. */
+const looksBeside = (comp: Component) => {
+  const vals = defaultValues(comp)
+  const under = (values: Record<string, unknown>) =>
+    comp.variants.flatMap((v, i) =>
+      Object.entries(v.when).every(([k, x]) => values[k] === x) ? [i] : [],
+    )
+  return {
+    byDefault: under(vals),
+    picked: comp.variants.map(v => under({ ...vals, ...v.when })),
+  }
+}
+/** The field of look `o` that a problem at `path` is told at: the one it names, or, when the look brings the other half of the pair, what the look does set. */
+const toldAt = (o: Override, path: string): string => {
+  const has = path
+    .split('.')
+    .reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), o)
+  if (has !== undefined) return path
+  if (path === 'props.runs') return 'props.level'
+  return o.style ? 'style' : 'props'
+}
+/** How many times a site's parts are composed again to find which of several looks is at fault; past it, the look whose pick is wrong is named. */
+const MAX_NAMING = 1000
 /**
- * What the looks of a component make wrong in its part `partId`, by the look's index. The part is composed alone, as a page would compose it: a look is
- * judged with every look that applies beside it, and the one it is not wrong without is named. What is wrong in the component's default form is left to its own tree.
+ * What the looks of a component make wrong in its part `partId`, by the look's index. The part is composed alone, as a page would compose it (its defaults, then
+ * each look that applies, in order): a look is judged with every look beside it, and the one it is not wrong without is named. Looks that apply together are told
+ * once for the same problem. What is wrong in the component's default form is left to its own tree.
  */
 const lookWrongs = (
   c: Ctx,
@@ -162,69 +191,66 @@ const lookWrongs = (
   partId: string,
   part: Node,
   row: boolean,
+  { byDefault, picked }: ReturnType<typeof looksBeside>,
+  naming: { left: number },
 ): (Wrong & { vi: number })[] => {
-  const own = comp.variants.map(v => ({
-    when: v.when,
-    patch: Object.hasOwn(v.patch, partId) ? { [partId]: v.patch[partId]! } : {},
-  }))
-  const props = comp.props.filter(p => p.type === 'choice' || p.part === partId)
+  const own = comp.variants.map(v =>
+    Object.hasOwn(v.patch, partId) ? v.patch[partId] : undefined,
+  )
+  const props = comp.props.filter(p => p.type !== 'choice' && p.part === partId)
   if (
     !mayBeWrong(
-      [part, ...own.flatMap(v => Object.values(v.patch))],
+      [part, ...own.filter(o => o !== undefined)],
       props.map(p => p.default),
+      row,
     )
   )
     return []
-  const alone = { ...comp, root: { ...part, children: [] }, props }
-  const env = {
-    fonts: [...c.fonts] as FontRef[],
-    styles: c.styles,
-    kinds: c.kinds,
+  const master = unrollInstances(
+    { id: 'u', kind: 'instance', name: '', slot: {}, component: comp.id },
+    [{ ...comp, root: { ...part, children: [] }, props, variants: [] }],
+    { fonts: [...c.fonts] as FontRef[], styles: c.styles, kinds: c.kinds },
+  )
+  // the part under some looks, built from the one under all but the last of them, so picks that share looks share the work
+  const composed = new Map([['', master]])
+  const compose = (on: number[]): Node => {
+    const key = on.join()
+    let w = composed.get(key)
+    if (!w) {
+      const under = compose(on.slice(0, -1))
+      w = { ...under, style: { ...under.style } }
+      // it was held to the save check already, so a page would not drop it
+      applyOverride(w, own[on.at(-1)!]!)
+      composed.set(key, w)
+    }
+    return w
   }
   const memo = new Map<string, Wrong[]>()
-  const judge = (set: Record<string, string>, without?: number): Wrong[] => {
-    const key = JSON.stringify([set, without])
+  const judge = (looks: number[]): Wrong[] => {
+    const on = looks.filter(i => own[i])
+    const key = on.join()
     let hit = memo.get(key)
-    if (!hit) {
-      const variants = own.map((v, i) =>
-        i === without ? { ...v, patch: {} } : v,
-      )
-      const use: Node = {
-        id: 'u',
-        kind: 'instance',
-        name: '',
-        slot: {},
-        component: comp.id,
-        set,
-      }
-      hit = wrongs(c, unrollInstances(use, [{ ...alone, variants }], env), row)
-      memo.set(key, hit)
-    }
+    if (!hit) memo.set(key, (hit = wrongs(c, compose(on), row)))
     return hit
   }
-  const vals = defaultValues(comp)
-  const applies = (when: object, values: Record<string, unknown>) =>
-    Object.entries(when).every(([k, x]) => values[k] === x)
-  const byDefault = new Set(judge({}).map(x => x.tag))
+  const known = new Set(judge(byDefault).map(x => x.tag))
   const out = new Map<string, Wrong & { vi: number }>()
-  for (const { when, patch } of own) {
-    if (!Object.keys(patch).length) continue
-    const found = judge(when).filter(x => !byDefault.has(x.tag))
-    if (!found.length) continue
-    const beside = own.flatMap((v, i) =>
-      Object.keys(v.patch).length &&
-      applies(v.when, { ...vals, ...when }) &&
-      !applies(v.when, vals)
-        ? [i]
-        : [],
-    )
-    for (const x of found) {
-      const vi =
-        beside.find(i => !judge(when, i).some(y => y.tag === x.tag)) ??
-        beside.at(-1)!
-      out.set(`${vi}|${x.tag}`, { ...x, vi })
+  own.forEach((o, self) => {
+    if (!o) return
+    const looks = picked[self]!
+    for (const x of judge(looks)) {
+      if (known.has(x.tag)) continue
+      const beside = looks.filter(i => own[i] && !byDefault.includes(i))
+      if (beside.some(i => out.has(`${i}|${x.tag}`))) continue
+      const cures = (i: number) =>
+        naming.left-- > 0 &&
+        !judge(looks.filter(k => k !== i)).some(y => y.tag === x.tag)
+      const sets = (i: number) => toldAt(own[i]!, x.path) === x.path
+      const from = [self, ...beside]
+      const vi = from.find(cures) ?? from.find(sets) ?? self
+      out.set(`${vi}|${x.tag}`, { ...x, vi, path: toldAt(own[vi]!, x.path) })
     }
-  }
+  })
   return [...out.values()].sort((a, b) => a.vi - b.vi)
 }
 /** Whether a use binds the show-or-hide property of its component's top part. */
@@ -286,6 +312,7 @@ export function checkComposedRows(
 
   // Issues already reported on a component's own tree or variant (`<compId>|<localPartId>|<tag>`), so plain uses don't repeat them.
   const compIssues = new Set<string>()
+  const naming = { left: MAX_NAMING }
 
   for (const t of innerFirst(c, trees)) {
     const before = c.out.length
@@ -339,13 +366,22 @@ export function checkComposedRows(
         const comp = t.comp
         const parts = partsOf(c, comp)
         const inRow = liveRowParts(t.root)
+        const beside = looksBeside(comp)
         for (const partId of new Set(
           comp.variants.flatMap(v => Object.keys(v.patch)),
         )) {
           const part = parts.get(partId)
           if (!part || part.kind === 'instance') continue
           const said = new Set<string>()
-          for (const x of lookWrongs(c, comp, partId, part, inRow.has(part))) {
+          for (const x of lookWrongs(
+            c,
+            comp,
+            partId,
+            part,
+            inRow.has(part),
+            beside,
+            naming,
+          )) {
             compIssues.add(`${comp.id}|${partId}|${x.tag}`)
             const path = `variants.${x.vi}.patch.${partId.slice(0, 40)}.${x.path}`
             if (!said.has(path + x.message)) add(c, t.root, x.message, path, UC)

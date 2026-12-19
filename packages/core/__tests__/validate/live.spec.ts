@@ -1559,7 +1559,7 @@ test('instance overrides and component variants refuse menu toggle without foldO
         ],
       }),
     ),
-    [[UNSUPPORTED, 'cardroot', 'variants.0.patch.t.props.runs']],
+    [[UNSUPPORTED, 'cardroot', 'variants.0.patch.t.props.level']],
   )
   assert.deepEqual(
     found(
@@ -1715,7 +1715,7 @@ test('a component-hosted live list refuses slotted row state/triggers and overri
         ],
       }),
     ),
-    [[UNSUPPORTED, 'lroot', 'variants.0.patch.mt.props.runs']],
+    [[UNSUPPORTED, 'lroot', 'variants.0.patch.mt.props.level']],
   )
 })
 
@@ -1878,7 +1878,7 @@ test('instance.set and component.props[].default value-bound runs are refused wi
   )
   assert.deepEqual(
     found(site([], { values: [TOKEN, THEME], components: [varComp] })),
-    [[UNSUPPORTED, 'croot', 'variants.0.patch.t.props.runs']],
+    [[UNSUPPORTED, 'croot', 'variants.0.patch.t.props.level']],
   )
   assert.deepEqual(
     found(
@@ -1887,7 +1887,7 @@ test('instance.set and component.props[].default value-bound runs are refused wi
         components: [varComp],
       }),
     ),
-    [[UNSUPPORTED, 'croot', 'variants.0.patch.t.props.runs']],
+    [[UNSUPPORTED, 'croot', 'variants.0.patch.t.props.level']],
   )
 })
 
@@ -2080,7 +2080,7 @@ test('a look that plays an opening in a live row is judged with the looks that a
   assert.deepEqual(feed([faint, look({ look: 'b' }, opens)]), at(1))
   assert.deepEqual(
     feed([look({ look: 'b' }, opens), look({ look: 'b' }, opens)]),
-    at(1),
+    at(0),
   )
   // two looks that open only together are told at the use that picks both
   const pair = [look({ move: 'b' }, style({ when })), turnsOn]
@@ -2168,7 +2168,7 @@ test('a look on a menu or a text is judged with the looks that apply beside it',
   // each look is wrong on its own, and right with the look that applies beside it: the default one of another choice, or one of the same pick
   const rows: [string, Node, object, object, string, boolean?][] = [
     ['toggle', menu(), { toggle: 'icon' }, { foldOn: 'phone' }, 'toggle'],
-    ['code', words('p', said), { level: 'code' }, { level: 'p' }, 'runs'],
+    ['code', words('p', said), { level: 'code' }, { level: 'p' }, 'level'],
     ['words', words('code'), { runs: said }, { level: 'p' }, 'runs'],
     ['link', words('p'), { runs: href }, { runs: [{ text: 'y' }] }, 'runs'],
     [
@@ -2176,7 +2176,7 @@ test('a look on a menu or a text is judged with the looks that apply beside it',
       words('p', [{ text: '', bind: cell }]),
       { level: 'code' },
       { level: 'p' },
-      'runs',
+      'level',
       true,
     ],
   ]
@@ -2236,4 +2236,158 @@ test('a look on a menu or a text is judged with the looks that apply beside it',
     judged(words('p'), [[pick, { runs: [...href, ...href] }]]),
     at(0, 'runs'),
   )
+})
+
+test('a look is named by a field it sets', () => {
+  const val = { from: 'value', field: 'theme' }
+  const said = [{ text: '', bind: val }]
+  const judged = (part: Node, looks: [object, object][], row = false) =>
+    found(
+      site([], {
+        values: [TOKEN, THEME],
+        components: [
+          comp(
+            'c',
+            [
+              row
+                ? liveList({ children: [node('row', 'column', [part])] })
+                : part,
+            ],
+            {
+              props: [choice('look'), choice('other')],
+              variants: looks.map(([when, t]) => ({ when, patch: { t } })),
+            },
+          ),
+        ],
+      }),
+    ).map(p => p[2])
+  const words = { ...node('t', 'text'), props: { level: 'p', runs: said } }
+  const pick = { look: 'b' }
+  assert.deepEqual(
+    judged(words as Node, [[pick, { props: { level: 'code' } }]]),
+    ['variants.0.patch.t.props.level'],
+  )
+  assert.deepEqual(
+    judged(words as Node, [[pick, { props: { level: 'code', runs: said } }]]),
+    ['variants.0.patch.t.props.runs'],
+  )
+  // an opening that needs two looks is told at the one with the transition, or at the style of the one that brings the rest
+  const base = { hidden: true, opacity: 0 }
+  const opening = {
+    style: {
+      base: {
+        ...base,
+        transition: { what: 'opacity', ms: 200, ease: 'smooth', opening: true },
+      },
+    },
+  }
+  const shown = {
+    style: {
+      when: [
+        { state: 'site.theme', is: 'on', decl: { hidden: false, opacity: 1 } },
+      ],
+    },
+  }
+  const box = node('t', 'box')
+  assert.deepEqual(
+    judged(
+      box,
+      [
+        [pick, shown],
+        [{ ...pick, other: 'b' }, opening],
+      ],
+      true,
+    ),
+    ['variants.1.patch.t.style.base.transition'],
+  )
+  assert.deepEqual(
+    judged(
+      box,
+      [
+        [{ other: 'a' }, opening],
+        [pick, shown],
+      ],
+      true,
+    ),
+    ['variants.1.patch.t.style'],
+  )
+})
+
+test('naming the look at fault takes bounded time, however many looks apply together', () => {
+  const href = (text: string) => [
+    { text, bindHref: { from: 'value', field: 'theme' } },
+  ]
+  const plain = [{ text: 'x' }]
+  const N = 100
+  const keys = Array.from({ length: 31 }, (_, i) => `k${i}`)
+  const patch = (runs: object[]) =>
+    Object.fromEntries(
+      Array.from({ length: N }, (_, i) => [`t${i}`, { props: { runs } }]),
+    )
+  // `when` of look i; a last look, which applies by default, makes every text right or says nothing of its words
+  const doc = (when: (i: number) => object, right: boolean) =>
+    site([], {
+      values: [TOKEN, THEME],
+      components: [
+        comp(
+          'c',
+          Array.from({ length: N }, (_, i) => text(`t${i}`, 'x')),
+          {
+            props: [...keys, 'last'].map(choice),
+            variants: [
+              ...keys.map((_, i) => ({
+                when: when(i),
+                patch: patch(href(`l${i}`)),
+              })),
+              {
+                when: { last: 'a' },
+                patch: right
+                  ? patch(plain)
+                  : Object.fromEntries(
+                      Object.keys(patch(plain)).map(id => [
+                        id,
+                        { props: { level: 'p' } },
+                      ]),
+                    ),
+              },
+            ],
+          },
+        ),
+      ],
+    })
+  const took = (d: SiteDocument, wrong: boolean) => {
+    const t0 = performance.now()
+    const ps = validateSite(d, reg)
+    const ms = performance.now() - t0
+    assert.equal(
+      new Set(ps.map(p => p.path!.split('.')[3])).size,
+      wrong ? N : 0,
+      JSON.stringify(ps[0]),
+    )
+    return ms
+  }
+  const picked = (ks: string[]) => Object.fromEntries(ks.map(k => [k, 'b']))
+  const shapes: [string, (i: number) => object][] = [
+    ['nested', i => picked(keys.slice(0, i + 1))],
+    [
+      'half shared, half apart',
+      i => picked(i < 15 ? [keys[0]!] : [keys[0]!, keys[i]!]),
+    ],
+    [
+      'half apart, half shared',
+      i => picked(i < 15 ? [keys[30]!, keys[i]!] : [keys[30]!]),
+    ],
+  ]
+  for (const [what, when] of shapes) {
+    // the same looks with nothing wrong, measured in the same run, so the ratio holds on a loaded machine
+    const right = doc(when, true)
+    const wrong = doc(when, false)
+    took(right, false)
+    const base = Math.min(took(right, false), took(right, false))
+    const named = Math.min(took(wrong, true), took(wrong, true))
+    assert.ok(
+      named < base * 8,
+      `${what}: ${Math.round(named)} ms to name, ${Math.round(base)} ms with nothing wrong`,
+    )
+  }
 })
