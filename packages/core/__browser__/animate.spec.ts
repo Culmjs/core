@@ -217,7 +217,10 @@ async function glint(p: Page, sel: string) {
     ) {
       const c = at((y * img.width + x) * 4)
       const d = contrast(c, ground)
-      if (d > far) ((far = d), (top = c))
+      if (d > far) {
+        far = d
+        top = c
+      }
     }
   return { top, ground, contrast: far }
 }
