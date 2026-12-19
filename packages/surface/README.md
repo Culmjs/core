@@ -105,6 +105,8 @@ const view = mountSurface(el, {
 })
 ```
 
+**Serve the mount of the same release as the server, and deploy the mount first.** A newer mount draws what an older server sends. An older mount (0.0.1-beta.9 or before) throws on a patch that holds an attribute it does not know: `disabled`, `value`, `data-off` or `aria-disabled`, which a disabled field, button, text or block and a field's starting text write. While the document holds one, it throws on every snapshot too; once the prop is cleared, a snapshot draws again. A page that is open during the deploy keeps its old mount until it is reloaded. The frame of `@culmjs/surface/mcp-apps` carries its own mount, so the same holds for a frame a host has cached.
+
 How a patch gets from the server to `view.patch` is the product's own transport. Send each `patch` from `apply` or `setData` to `view.patch`.
 
 - If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
