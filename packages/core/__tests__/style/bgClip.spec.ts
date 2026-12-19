@@ -277,3 +277,170 @@ test('a surface validates and compiles bgClip exactly as a site does', () => {
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   assert.ok(r.css.includes(CLIP), r.css)
 })
+
+// --- wave 3: bgClip beside the forms of the other lanes
+
+test("bgClip is a paint key in darkHover, darkFocus, focusWithin, disabled, an atWidth and a has entry, and compiles in each; a field's input and a details' summary keep refusing it", () => {
+  const text = n('t', 'text', { props: { runs: [{ text: 'Hi' }] } })
+  const nodes = [
+    n('fm', 'form', {
+      style: {
+        base: { queryWidth: true },
+        focusWithin: { bgClip: 'padding' },
+      },
+      children: [
+        text,
+        box('pad', {
+          base: { bg: 'brand' },
+          atWidth: [{ min: 300, decl: { bgClip: 'padding' } }],
+          has: [{ before: 'text', decl: { bgClip: 'padding' } }],
+        } as never),
+        n('go', 'button', {
+          props: { label: 'Go' },
+          style: {
+            base: { bg: 'brand' },
+            darkHover: { bgClip: 'padding' },
+            darkFocus: { bgClip: 'padding' },
+          },
+        }),
+        n('f', 'field', {
+          props: { name: 'email', label: 'E', input: 'email' },
+          style: { base: { bg: 'brand' }, disabled: { bgClip: 'padding' } },
+        }),
+      ],
+    }),
+  ]
+  assert.deepEqual(said(nodes), [])
+  const r = compilePage(siteWith(nodes), 'home', {
+    registry: reg,
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const css = r.css
+  for (const rule of [
+    // focusWithin on the form
+    /\.c\d+:where\(:focus-within\)\{background-clip:padding-box\}/,
+    // the has entry is merged into the box's base, the atWidth entry is its own container rule
+    /\.(c\d+)\{min-width:0;background-color:var\(--s-brand\);background-clip:padding-box\}/,
+    /@container s-q \(min-width:300px\)\{\.c\d+\{background-clip:padding-box\}\}/,
+    // darkHover and darkFocus in both dark schemes
+    /:where\(\.s-site\.s-scheme-dark\) \.c\d+:where\(:hover\)\{background-clip:padding-box\}/,
+    /:where\(\.s-site\.s-scheme-auto\) \.c\d+:where\(:hover\)\{background-clip:padding-box\}/,
+    /:where\(\.s-site\.s-scheme-dark\) \.c\d+:where\(:focus-visible\)\{background-clip:padding-box\}/,
+    // a field's disabled layer
+    /\.c\d+:where\(:disabled\)\{background-clip:padding-box\}/,
+  ])
+    assert.match(css, rule)
+  // the two decls that take their own bg are not paint layers of the block: they keep refusing bgClip, at the decl
+  assert.deepEqual(
+    checkStyle('field', {
+      base: { input: { bg: 'brand', bgClip: 'padding' } },
+    } as never).problems.map(p => p.split(' has ')[0]),
+    ['style.base.input'],
+  )
+  assert.deepEqual(
+    checkStyle('details', {
+      base: { summary: { bg: 'brand', bgClip: 'padding' } },
+    } as never).problems.map(p => p.split(' has ')[0]),
+    ['style.base.summary'],
+  )
+})
+
+test('bgClip beside a textFill, which clips the fill to the letters, is refused at the bgClip, on a text, a button, a component part and a surface', () => {
+  const FILL = { from: 'brand', to: 'ink', angle: 90 }
+  const SAID =
+    "Its bgClip and its textFill both write the block's background clip: keep one."
+  const text = (id: string, style: object) =>
+    n(id, 'text', { props: { runs: [{ text: 'Hi' }] }, style: style as Style })
+  assert.deepEqual(
+    said([
+      text('a', { base: { textFill: FILL, bgClip: 'padding' } }),
+      text('b', { base: { textFill: FILL }, hover: { bgClip: 'padding' } }),
+      n('c', 'button', {
+        props: { label: 'Go' },
+        style: { base: { textFill: FILL }, phone: { bgClip: 'padding' } },
+      }),
+      // a textFill only in a later layer paints nothing, so the clip stands
+      text('d', { hover: { textFill: FILL }, base: { bgClip: 'padding' } }),
+      text('e', { base: { bgClip: 'padding' } }),
+    ]),
+    [
+      ['a', 'style.base.bgClip', SAID],
+      ['b', 'style.hover.bgClip', SAID],
+      ['c', 'style.phone.bgClip', SAID],
+    ],
+  )
+  // an instance override of a part, beside the master's textFill
+  const card = comp(
+    'card',
+    master([button('go', { base: { textFill: FILL } } as never)]),
+    { props: [] },
+  )
+  assert.deepEqual(
+    validateSite(
+      withComps(
+        [
+          using({
+            overrides: { go: { style: { hover: { bgClip: 'padding' } } } },
+          }),
+        ],
+        card,
+      ),
+      hreg,
+    ).map(p => p.message),
+    [SAID],
+  )
+  // a look that patches the clip onto the part
+  const looked = comp(
+    'card',
+    master([button('go', { base: { textFill: FILL } } as never)]),
+    {
+      props: [
+        { key: 'look', label: 'Look', type: 'choice', options: ['a', 'b'] },
+      ],
+      variants: [
+        {
+          when: { look: 'b' },
+          patch: { go: { style: { hover: { bgClip: 'padding' } } } },
+        },
+      ] as never,
+    },
+  )
+  assert.deepEqual(
+    validateSite(withComps([using({ set: { look: 'b' } })], looked), hreg).map(
+      p => p.message,
+    ),
+    [SAID],
+  )
+  // a textFill in a has entry is merged into the base, so it clips there too
+  const words = n('w', 'text', { props: { runs: [{ text: 'Hi' }] } })
+  assert.deepEqual(
+    said([
+      n('q', 'box', {
+        style: { base: { queryWidth: true } },
+        children: [
+          words,
+          text('h', {
+            base: { bgClip: 'padding' },
+            has: [{ before: 'text', decl: { textFill: FILL } }],
+          }),
+        ],
+      }),
+    ]),
+    [['h', 'style.base.bgClip', SAID]],
+  )
+  // a surface says the same
+  assert.deepEqual(
+    validateSite(
+      surfaceDoc(
+        n('s', 'button', {
+          props: { label: 'X' },
+          style: { base: { textFill: FILL, bgClip: 'padding' } },
+        }),
+      ),
+      surfaceRegistry(),
+      PROFILE,
+    ).map(p => [p.nodeId, p.path, p.message]),
+    [['s', 'style.base.bgClip', SAID]],
+  )
+})

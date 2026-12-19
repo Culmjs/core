@@ -672,3 +672,172 @@ test('a surface takes a placeholder colour, a control size and a colour scheme a
     [['f', 'style.base.input']],
   )
 })
+
+// ---- wave 3: the text control's forms and 1.23's beside the width layers, atWidth, has and disabled
+
+test("a text control's size, placeholder and scheme, and a textarea's fieldSizing and resize, compile in md, sm, an atWidth and a has entry, the placeholder in disabled, and the phone floor stays last whatever layer set the size", () => {
+  const words = {
+    id: 't',
+    kind: 'text',
+    name: 'T',
+    slot: {},
+    props: { runs: [{ text: 'Hi' }] },
+  } as Node
+  const at = (id: string, label: string, props: object, style: unknown) =>
+    ({
+      id,
+      kind: 'field',
+      name: id,
+      slot: {},
+      props: { label, ...props },
+      style,
+    }) as Node
+  const EMAIL = { name: 'email', input: 'email' }
+  const DECL = {
+    input: { size: 14 },
+    placeholder: 'muted',
+    colorScheme: 'light',
+    fieldSizing: 'content',
+  }
+  const nodes = [
+    words,
+    at('a', 'Md', EMAIL, { md: { ...DECL, input: { size: 15 } }, sm: DECL }),
+    at('b', 'At', EMAIL, { atWidth: [{ min: 300, decl: DECL }] }),
+    at('c', 'Has', EMAIL, { has: [{ before: 'text', decl: DECL }] }),
+    at(
+      'm',
+      'Msg',
+      { name: 'message', rows: 2 },
+      {
+        md: { resize: 'none' },
+        sm: { resize: 'vertical' },
+        atWidth: [{ min: 300, decl: { resize: 'none' } }],
+        has: [{ before: 'text', decl: { resize: 'vertical' } }],
+        disabled: { placeholder: 'brand' },
+      },
+    ),
+  ]
+  assert.deepEqual(validateSite(docOf(...nodes), reg), [])
+  const { html, css } = compiled(nodes)
+  const ctl = (label: string) => {
+    const m = new RegExp(
+      `>${label}<(?:input|textarea)[^>]* class="(c[0-9a-z]+)(?: (c[0-9a-z]+))?"`,
+    ).exec(html)
+    assert.ok(m, html)
+    return { c: m[1]!, ph: m[2] }
+  }
+  const a = ctl('Md')
+  const b = ctl('At')
+  const c = ctl('Has')
+  const m = ctl('Msg')
+  const LIVE = ':where(.s-site--live)'
+  const SET = '--s-fs:14px;color-scheme:light;field-sizing:content'
+  // md and sm, in their bands, each its own rule on the control and on the placeholder
+  const md = css.indexOf('@media (max-width: 767px){')
+  const sm = css.indexOf('@media (max-width: 639px){')
+  const phone = css.indexOf('@media (max-width: 600px){')
+  assert.ok(md > 0 && sm > md && phone > sm, css)
+  const band = (from: number) => css.slice(from, css.indexOf('}}', from) + 2)
+  assert.ok(
+    band(md).includes(
+      `${LIVE} .${a.c}{--s-fs:15px;color-scheme:light;field-sizing:content}`,
+    ),
+    band(md),
+  )
+  assert.ok(band(sm).includes(`${LIVE} .${a.c}{${SET}}`), band(sm))
+  assert.ok(
+    band(sm).includes(`${LIVE} .${a.ph}::placeholder{color:var(--s-muted)}`),
+  )
+  assert.ok(band(md).includes(`${LIVE} .${m.c}{resize:none}`), band(md))
+  assert.ok(band(sm).includes(`${LIVE} .${m.c}{resize:vertical}`), band(sm))
+  // an atWidth entry is its own container rule; a has entry is merged into the base
+  assert.ok(css.includes(`@container s-q (min-width:300px){.${b.c}{${SET}}}`))
+  assert.ok(
+    css.includes(
+      `@container s-q (min-width:300px){.${b.ph}::placeholder{color:var(--s-muted)}}`,
+    ),
+  )
+  assert.ok(
+    css.includes(`@container s-q (min-width:300px){.${m.c}{resize:none}}`),
+  )
+  assert.deepEqual(rulesFor(css, `.${c.c}`).slice(-1), [
+    `${SET};font-size:var(--s-fs,max(16px,1em))`,
+  ])
+  assert.ok(css.includes(`.${c.ph}::placeholder{color:var(--s-muted)}`))
+  assert.ok(css.includes(`.${m.c}{resize:vertical}`))
+  assert.ok(
+    css.includes(
+      `.${m.ph}:where(:disabled)::placeholder{color:var(--s-brand)}`,
+    ),
+  )
+  // each control reads the variable, and the floor is in the phone block, after md and sm, for every field whatever set its size
+  for (const x of [a, b, c]) {
+    assert.ok(
+      css.includes(`.${x.c}{font-size:var(--s-fs,max(16px,1em))}`) ||
+        rulesFor(css, `.${x.c}`).some(r =>
+          r.endsWith('font-size:var(--s-fs,max(16px,1em))'),
+        ),
+      x.c,
+    )
+    assert.ok(
+      band(phone).includes(
+        `${LIVE} .${x.c}{font-size:max(16px,var(--s-fs,1em))}`,
+      ),
+      band(phone),
+    )
+  }
+})
+
+test('the has entry of a tick field refuses the placeholder, input.size, fieldSizing and resize at the entry, as a layer does', () => {
+  const words = {
+    id: 't',
+    kind: 'text',
+    name: 'T',
+    slot: {},
+    props: { runs: [{ text: 'Hi' }] },
+  } as Node
+  const box = field(
+    { input: 'checkbox' },
+    {
+      has: [
+        {
+          before: 'text',
+          decl: {
+            placeholder: 'muted',
+            input: { size: 14 },
+            fieldSizing: 'content',
+            resize: 'none',
+          },
+        },
+      ],
+    },
+  )
+  assert.deepEqual(
+    validateSite(docOf(words, box), reg)
+      .filter(p => p.nodeId === 'f')
+      .map(p => p.path),
+    [
+      'style.has[0].decl.input.size',
+      'style.has[0].decl.fieldSizing',
+      'style.has[0].decl.resize',
+      'style.has[0].decl.placeholder',
+    ],
+  )
+  // a field is a leaf: the focusWithin around it is a container's, and a container takes no placeholder there
+  assert.deepEqual(
+    validateSite(
+      siteWith([
+        {
+          id: 'fm',
+          kind: 'form',
+          name: 'Fm',
+          slot: {},
+          style: { focusWithin: { placeholder: 'muted' } },
+          children: [field({ input: 'email' })],
+        } as Node,
+      ]),
+      reg,
+    ).map(p => [p.nodeId, p.path]),
+    [['fm', 'style.focusWithin.placeholder']],
+  )
+})

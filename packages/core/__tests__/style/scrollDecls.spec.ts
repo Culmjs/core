@@ -327,3 +327,165 @@ test('a surface takes the four as a site does and writes the same rules', () => 
   )
   assert.equal(r.css.split(SHARED).length, 2)
 })
+
+// --- wave 3: the four beside md, sm, atWidth and has
+
+test('md, sm and an atWidth entry write the four in their own rules, a has entry in the base, and an edgeFade set only there still writes the shared rule', () => {
+  const S = {
+    scrollbar: 'thin',
+    scrollPadding: 8,
+    overscroll: 'contain',
+    edgeFade: true,
+  }
+  const words = n('t', 'text', { props: { runs: [{ text: 'Hi' }] } })
+  const holder = (...kids: Node[]) =>
+    n('q', 'box', { style: { base: { queryWidth: true } }, children: kids })
+  const SET =
+    'scrollbar-width:thin;scroll-padding:8px;overscroll-behavior-x:contain;-webkit-mask-image:'
+  const LIVE = ':where(.s-site--live)'
+  const doc = siteWith([
+    holder(
+      words,
+      row(
+        {
+          base: { overflow: 'scroll-x' },
+          md: S,
+          sm: { scrollbar: 'none', edgeFade: false },
+        },
+        'm',
+        'm',
+      ),
+      row(
+        { base: { overflow: 'scroll-x' }, atWidth: [{ min: 300, decl: S }] },
+        'w',
+        'w',
+      ),
+      row(
+        { base: { overflow: 'scroll-x' }, has: [{ before: 'text', decl: S }] },
+        'h',
+        'h',
+      ),
+    ),
+  ])
+  assert.deepEqual(said(...doc.pages[0]!.root.children!), [])
+  const { css, html } = compiled(doc)
+  const [m, w, h] = [
+    ...html.matchAll(/<div class="(c\w+)"><div class="c\w+"><\/div>/g),
+  ].map(x => x[1]!)
+  assert.ok(m && w && h, html)
+  const md = css.indexOf('@media (max-width: 767px){')
+  const sm = css.indexOf('@media (max-width: 639px){')
+  assert.ok(md > 0 && sm > md, css)
+  assert.ok(
+    css.slice(md, sm).includes(`${LIVE} .${m}{${SET}`),
+    css.slice(md, sm),
+  )
+  assert.ok(
+    css
+      .slice(sm)
+      .includes(
+        `${LIVE} .${m}{scrollbar-width:none;-webkit-mask-image:none;mask-image:none;animation:none}`,
+      ),
+    css.slice(sm),
+  )
+  assert.ok(css.includes(`@container s-q (min-width:300px){.${w}{${SET}`), css)
+  assert.ok(css.includes(`.${h}{overflow-x:auto;${SET}`), css)
+  // the shared keyframes come with the first edgeFade: true, wherever it is set
+  for (const style of [
+    {
+      base: { overflow: 'scroll-x' },
+      atWidth: [{ min: 300, decl: { edgeFade: true } }],
+    },
+    { base: { overflow: 'scroll-x' }, md: { edgeFade: true } },
+    {
+      base: { overflow: 'scroll-x' },
+      has: [{ before: 'text', decl: { edgeFade: true } }],
+    },
+  ]) {
+    const one = compiled(siteWith([holder(words, row(style))])).css
+    assert.equal(
+      one.split('@keyframes s-ef-s{').length,
+      2,
+      JSON.stringify(style),
+    )
+  }
+})
+
+test('an edgeFade in an atWidth or a has entry is refused beside a mask or a fade anywhere on the block, and a motion step on that block is refused', () => {
+  const words = n('t', 'text', { props: { runs: [{ text: 'Hi' }] } })
+  const holder = (...kids: Node[]) =>
+    n('q', 'box', { style: { base: { queryWidth: true } }, children: kids })
+  const MASK = { edge: 'bottom', strength: 50 }
+  const KEEP =
+    "Its edgeFade and its mask both write the block's mask: keep one."
+  const KEEP_FADE =
+    "Its edgeFade and its fade both write the block's mask: keep one."
+  const cases: [unknown, string, string][] = [
+    [
+      {
+        base: { overflow: 'scroll-x', mask: MASK },
+        has: [{ before: 'text', decl: { edgeFade: true } }],
+      },
+      'style.has[0].decl.edgeFade',
+      KEEP,
+    ],
+    [
+      {
+        base: { overflow: 'scroll-x', mask: MASK },
+        atWidth: [{ min: 300, decl: { edgeFade: false } }],
+      },
+      'style.atWidth[0].decl.edgeFade',
+      KEEP,
+    ],
+    [
+      {
+        base: { overflow: 'scroll-x' },
+        atWidth: [{ min: 300, decl: { edgeFade: true } }],
+        has: [{ before: 'text', decl: { fade: 'bottom' } }],
+      },
+      'style.atWidth[0].decl.edgeFade',
+      KEEP_FADE,
+    ],
+  ]
+  for (const [style, path, message] of cases)
+    assert.deepEqual(
+      said(holder(words, row(style))).filter(p => p[0] === 'g'),
+      [['g', path, message]],
+      path,
+    )
+  const moved = (style: unknown) =>
+    said(
+      holder(
+        words,
+        n('g', 'row', {
+          style: style as never,
+          motion: {
+            trigger: 'load',
+            steps: [
+              {
+                target: 'self',
+                from: { opacity: 0 },
+                to: { opacity: 1 },
+                durationMs: 400,
+                ease: 'ease-out',
+              },
+            ],
+          } as never,
+        }),
+      ),
+    ).map(p => p[1])
+  assert.deepEqual(
+    moved({
+      base: { overflow: 'scroll-x' },
+      atWidth: [{ min: 300, decl: { edgeFade: true } }],
+    }),
+    ['motion.steps.0'],
+  )
+  assert.deepEqual(
+    moved({
+      base: { overflow: 'scroll-x' },
+      has: [{ before: 'text', decl: { edgeFade: true } }],
+    }),
+    ['motion.steps.0'],
+  )
+})

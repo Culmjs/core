@@ -1226,3 +1226,168 @@ test('a compact update that sets atWidth or has on a block is refused with what 
       assert.deepEqual(await innerOf(store), stored)
     }
 })
+
+test('a setting that puts in or takes out an optional part with atWidth and has is answered ok, and a rewrite of the page after it is not refused as a changed list', async () => {
+  const { API_VERSION } = await import('@culmjs/core')
+  const reg = createRegistry()
+  const text = (id: string, word: string, style?: object) => ({
+    id,
+    kind: 'text',
+    name: id,
+    slot: {},
+    props: { runs: [{ text: word }] },
+    ...(style ? { style } : {}),
+  })
+  reg.use({
+    name: 'parts',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [
+      {
+        id: 'badge',
+        version: 1,
+        name: 'Badge',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            optional: ['note'],
+            tree: {
+              id: 'root',
+              kind: 'row',
+              name: 'Badge',
+              slot: {},
+              style: { base: { queryWidth: true } },
+              children: [
+                text('label', 'New'),
+                text('note', 'Fresh', {
+                  atWidth: [{ min: 300, decl: { color: 'brand' } }],
+                  has: [{ before: 'text', decl: { padding: 2 } }],
+                }),
+              ],
+            } as never,
+          },
+        ],
+        settings: [
+          {
+            key: 'note',
+            label: 'Note',
+            type: 'select',
+            options: [
+              { label: 'None', value: '' },
+              { label: 'Fresh', value: 'fresh' },
+            ],
+            actions: [
+              {
+                do: 'choose',
+                options: { '': { parts: [] }, any: { parts: ['note'] } },
+                default: 'any',
+              },
+            ],
+          } as never,
+        ],
+      },
+    ],
+  })
+  const store = memoryStore({
+    s: { ...emptySite('Ada', LOOK), styles: STYLES },
+  })
+  const open = async (jsonOps: boolean) => {
+    const server = createMcpServer({
+      store,
+      registry: reg,
+      site: 's',
+      data,
+      browser: fakeBrowser() as never,
+      fetch: fakeFetch([]) as never,
+      jsonOps,
+    })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '0' })
+    await Promise.all([server.connect(b), client.connect(a)])
+    closers.push(() => client.close())
+    return async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args })
+      const t = (r.content as { text: string }[])[0]!.text
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { error: r.isError === true, json: JSON.parse(t) as any }
+    }
+  }
+  const ops = await open(true)
+  const jsx = await open(false)
+  const rev = async () => (await ops('describe')).json.revision as number
+  const block = async () => {
+    const head = (await store.head('s')) as unknown as { doc: SiteDocument }
+    return head.doc.pages[0]!.root.children![0]!
+  }
+  const put = await ops('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'badge', id: 'b1' }],
+  })
+  assert.equal(put.error, false, JSON.stringify(put.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+  const on = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  assert.equal(on.error, false, JSON.stringify(on.json))
+  assert.equal(on.json.warning, undefined, on.json.warning)
+  const note = (await block()).children![1]!
+  assert.equal(note.id, 'b1.note')
+  assert.deepEqual(note.style, {
+    atWidth: [{ min: 300, decl: { color: 'brand' } }],
+    has: [{ before: 'text', decl: { padding: 2 } }],
+  })
+  // the page read back and written again holds the part's lists as they are: no refusal, nothing changes
+  const read = await jsx('read', { what: 'page', page: 'home', format: 'jsx' })
+  const page = String(read.json.jsx)
+  assert.match(page, /atWidth: \[/)
+  const again = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(again.error, false, JSON.stringify(again.json))
+  assert.deepEqual((await block()).children![1]!.style, note.style)
+  // a rewrite that leaves the part out removes it; the setting then puts it back, lists and all, and the same rewrite holds again
+  const [head, rest] = page.split(/(?=<Text\s+id="b1\.note")/)
+  assert.ok(rest, page)
+  const without =
+    head + rest!.slice(rest!.indexOf('</Text>') + '</Text>'.length)
+  const gone = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${without}</Page>`,
+  })
+  assert.equal(gone.error, false, JSON.stringify(gone.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+  const reput = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  assert.equal(reput.error, false, JSON.stringify(reput.json))
+  assert.deepEqual((await block()).children![1], note)
+  const twice = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(twice.error, false, JSON.stringify(twice.json))
+  assert.deepEqual((await block()).children![1], note)
+  // and the setting takes the part out again
+  const off = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: '' } }],
+  })
+  assert.equal(off.error, false, JSON.stringify(off.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+})

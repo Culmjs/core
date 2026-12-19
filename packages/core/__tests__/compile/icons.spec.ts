@@ -253,3 +253,130 @@ test('a select field and a details summary take the new names where they take a 
       name,
     )
 })
+
+// ---- wave 3: the five icons, a button's iconSize, a select's icon and a summary icon together
+
+const shown = (nodes: Node[]) => {
+  const r = compilePage(siteWith(nodes), 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r
+}
+const selectOf = (icon: string, style: object = {}): Node =>
+  ({
+    id: 'fm',
+    kind: 'form',
+    name: 'Fm',
+    slot: {},
+    children: [
+      {
+        id: 'sel',
+        kind: 'field',
+        name: 'Sel',
+        slot: {},
+        props: {
+          name: 'name',
+          label: 'Who',
+          input: 'select',
+          icon,
+          options: [{ value: 'a', label: 'A' }],
+        },
+        style: { base: { appearance: 'none', ...style } },
+      },
+    ],
+  }) as Node
+
+test("each of the five is drawn as a select's icon in its holder, sized by the mark, and as a details' summary icon", () => {
+  for (const name of ADDED) {
+    const sel = shown([selectOf(name, { mark: { size: 18 } })])
+    assert.ok(
+      sel.html.includes(`<select name="name" class="`) &&
+        new RegExp(
+          `<span class="(c\\w+)"><select [^>]*>.*?</select>${SVG(LUCIDE[name]).replace(/[()[\]{}.*+?^$|\\]/g, '\\$&')}</span>`,
+        ).test(sel.html),
+      `${name}: ${sel.html}`,
+    )
+    assert.match(sel.css, /\{[^}]*--s-mk:18px\}/, name)
+    const det = shown([
+      {
+        id: 'd',
+        kind: 'details',
+        name: 'D',
+        slot: {},
+        props: { summary: 'Q', summaryIcon: { name, size: 16 } },
+        children: [],
+      } as Node,
+    ])
+    assert.ok(
+      det.html.includes(
+        `<summary>Q${SVG(LUCIDE[name])
+          .replace('width="1em" height="1em"', 'width="16" height="16"')
+          .replace('</svg>', '')
+          .replace(/>(<path)/, ' class="s-si">$1')}</svg></summary>`,
+      ),
+      `${name}: ${det.html}`,
+    )
+  }
+})
+
+test("a button's iconSize sizes only its icon: a currentColor chevron beside it follows the button's colour and is not sized, and a select's icon takes the mark, not iconSize", () => {
+  const chev = {
+    id: 'ch',
+    kind: 'shape',
+    name: 'Ch',
+    slot: {},
+    props: {
+      geometry: { type: 'path', d: 'M2 6L8 12L14 6', view: [16, 16] },
+      fill: 'none',
+      stroke: { color: 'currentColor', width: 2 },
+    },
+    placement: { mode: 'behind' },
+  } as Node
+  const btn = {
+    id: 'btn',
+    kind: 'button',
+    name: 'Btn',
+    slot: {},
+    props: { label: 'Open', icon: 'chevrons-up-down', iconAfter: true },
+    style: {
+      base: { color: 'ink', gap: 8, iconSize: 20 },
+      hover: { color: 'brand', iconSize: 24 },
+    },
+    children: [chev],
+  } as Node
+  const r = shown([btn, selectOf('chevrons-up-down', { mark: { size: 18 } })])
+  const b = /<button class="(c\w+)"/.exec(r.html)![1]!
+  // the drawn chevron keeps its own class and currentColor; only the icon carries s-bi
+  assert.match(
+    r.html,
+    /<button [^>]*><svg class="c\w+" [^>]*style="fill:none;stroke:currentColor;stroke-width:2"><path d="M2 6L8 12L14 6"><\/path><\/svg>Open<svg [^>]*stroke="currentColor"[^>]* class="s-bi" style="flex:none">/,
+  )
+  assert.equal(r.html.split('class="s-bi"').length, 2)
+  assert.ok(
+    r.css.includes(`.${b}>.s-bi{width:var(--s-bi,1em);height:var(--s-bi,1em)}`),
+  )
+  assert.match(
+    r.css,
+    new RegExp(`\\.${b}\\{[^}]*color:var\\(--s-ink\\);--s-bi:20px`),
+  )
+  assert.ok(
+    r.css.includes(`.${b}:where(:hover){color:var(--s-brand);--s-bi:24px}`),
+    r.css,
+  )
+  // the select's holder is sized by its mark; iconSize is a button's and a field refuses it
+  assert.match(r.css, /\.c\w+\{--s-mk:18px\}/)
+  assert.deepEqual(
+    validateSite(
+      siteWith([selectOf('chevrons-up-down', { iconSize: 18 })]),
+      sampleRegistry(),
+    ).map(p => [p.path, p.message]),
+    [
+      [
+        'style.base.iconSize',
+        'Its style.base.iconSize does not apply to field.',
+      ],
+    ],
+  )
+})
