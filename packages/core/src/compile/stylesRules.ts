@@ -205,6 +205,8 @@ export type Extra = {
   restoresInline?: boolean
   /** The dark layer hides the block: its `display:none` is written after the tablet and phone blocks. */
   dark?: boolean
+  /** What a width layer that sets part of a transform writes for the open look, and what that look starts from there, right after the layer's own rule. */
+  openAt?: Partial<Record<Variant, { css: string; from: string }>>
   base?: (cls: string) => string
   when?: (cls: string) => string
   /** Written in the width layers' media blocks, right after the class's own rule of that layer. */

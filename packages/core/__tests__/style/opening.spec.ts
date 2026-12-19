@@ -1804,3 +1804,39 @@ test('a layer that writes a transition-property only for a follow lag holds disp
     dlg,
   )
 })
+
+test('a width layer that sets part of a transform writes the open look again in its block, live and in the editor, and only beside an open transform', () => {
+  const css = (style: Node['style'], mode: 'live' | 'edit' = 'live') => {
+    const r = compilePage(
+      siteWith([
+        {
+          ...node('d', 'box', [text('t', 'x')]),
+          props: { layer: 'dialog', labelledBy: 't' },
+          style,
+        },
+      ]),
+      'home',
+      { registry: sampleRegistry(), mode },
+    )
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.css
+  }
+  const px = (n: number) => ({ n, unit: 'px' as const })
+  const phone = { move: { x: px(0), y: px(40) } }
+  const both = { base: { scale: 0.95 }, open: { scale: 1 }, phone }
+  const rule = (site: string) =>
+    new RegExp(
+      `:where\\(\\.s-site--${site}\\) \\.(c\\w+)\\{transform:([^}]*)\\}:where\\(\\.s-site--${site}\\) \\.\\1:where\\(\\[open\\], :popover-open\\)\\{transform:([^}]*)\\}`,
+    )
+  for (const [mode, site] of [
+    ['live', 'live'],
+    ['edit', 'phone'],
+  ] as const) {
+    const m = rule(site).exec(css(both, mode))
+    assert.ok(m, mode)
+    assert.match(m[2]!, /0\.95/)
+    assert.doesNotMatch(m[3]!, /0\.95/)
+    assert.match(m[3]!, /40px/)
+  }
+  assert.doesNotMatch(css({ ...both, open: { bg: 'bg' } }), rule('live'))
+})

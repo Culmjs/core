@@ -1414,7 +1414,28 @@ export function prepareStyles(
             l.sel ? whenSels(l.sel.at, l.sel.site, cls).slice(0, 1) : [],
           )
         : undefined
+    // a transform is one declaration, so a width layer that sets part of one would take the `open` layer's part too: the open look is written again in that layer's block, the parts the layer sets last, as the write order has it
+    const openAt: NonNullable<Extra['openAt']> = {}
+    const turns = (d: Decl | undefined) => TF.some(k => d?.[k] !== undefined)
+    if (turns(st.open))
+      for (const [i, v] of WIDTH_LAYERS.entries()) {
+        if (!turns(st[v])) continue
+        const wide = WIDTH_LAYERS.slice(0, i + 1).map(l => pick(st[l], TF))
+        const from = declCss(
+          Object.assign(pick(st.base, TF), ...wide),
+          declStyle,
+          true,
+        )
+        const css = declCss(
+          Object.assign(pick(st.base, TF), pick(st.open, TF), ...wide),
+          declStyle,
+          true,
+        )
+        if (css !== from) openAt[v] = { css, from: isLayer ? from : '' }
+      }
+    const reopened = Object.keys(openAt).length > 0
     const extra: Extra | undefined =
+      reopened ||
       ownAll ||
       whens.length ||
       ats.length ||
@@ -1424,7 +1445,8 @@ export function prepareStyles(
       backdrop ||
       anchored
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}`,
+            ...(reopened && { openAt }),
             dark: !!st.dark?.hidden,
             restoresInline:
               whens.some(x => x.late && x.css === 'display:inline') ||
@@ -1926,6 +1948,21 @@ export function prepareStyles(
   }
   const apart = (a: string, b: string) =>
     a !== b && ![...(nodesOf.get(a) ?? [])].some(x => nodesOf.get(b)?.has(x))
+  const openItems = (
+    cls: string,
+    sel: string,
+    open: { css: string; from: string } | undefined,
+  ): RuleItem[] =>
+    open
+      ? [
+          { cls, tmpl: `${sel}${OPEN}`, body: open.css },
+          ...(open.from
+            ? [
+                `@starting-style{${sel.replace('\0', cls)}${OPEN}{${open.from}}}`,
+              ]
+            : []),
+        ]
+      : []
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
     // `summary` is the selector of a details' summary rule for the layer, written right after the layer's own rule
     const rules = (
@@ -1946,6 +1983,7 @@ export function prepareStyles(
         ...(summary && e.sum?.[v]
           ? [{ cls: e.cls, tmpl: summary('\0'), body: e.sum[v] }]
           : []),
+        ...openItems(e.cls, sel('\0', e.kind, e.pressed), e.extra?.openAt?.[v]),
         v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '',
         v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'
           ? (e.extra?.[v]?.(e.cls) ?? '')
