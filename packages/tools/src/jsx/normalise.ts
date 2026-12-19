@@ -960,6 +960,13 @@ function layer(
   }
   let dividerColor: unknown
   const here = kindDef(w.kind, c.registry)
+  const takes = (k: string) =>
+    !!here &&
+    ((here.styles as string[]).includes(k) ||
+      // with a link the block takes focus; whether it has one is validation's to say (an update does not name it)
+      (k === 'outline' &&
+        (name === 'focus' || name === 'darkFocus') &&
+        ['row', 'column', 'box'].includes(w.kind)))
   // A CSS `transform` string is Culm's `rotate` and `move`.
   const entries = Object.entries(decl).flatMap(
     ([k, v]): [string, unknown][] => {
@@ -972,7 +979,7 @@ function layer(
     const k = own(ALIAS, k0) ?? own(ALIAS, camel) ?? camel
     let v = v0
     if (v === null) {
-      if (here && (here.styles as string[]).includes(k)) out[k] = null
+      if (takes(k)) out[k] = null
       continue
     }
     if (
@@ -1012,7 +1019,7 @@ function layer(
         })
       else x.note(`${k0} is written ${k}`)
     }
-    if (!here || !(here.styles as string[]).includes(k)) {
+    if (!takes(k)) {
       if (k === 'bg' && w.kind === 'shape' && name === 'base') {
         const r = fix(x, 'bg', v)
         if (r !== DROP && w.props.fill === undefined) {
