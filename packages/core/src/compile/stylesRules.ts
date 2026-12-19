@@ -153,6 +153,7 @@ export const VARIANTS = [
   'focus',
   'current',
   'open',
+  'expanded',
   'checked',
   'invalid',
   'dark',
@@ -172,6 +173,8 @@ const STATE_TAIL: Record<(typeof LIGHT_STATES)[number], string> = {
   focus: ':where(:focus-visible)',
   current: ':where([aria-current="page"])',
   open: ':where([open], :popover-open)',
+  // another element's state, which no tail of the button's can say: compile/styles.ts writes the whole selector
+  expanded: '',
   checked: ':where(:checked)',
   invalid: ':where(:user-invalid)',
 }

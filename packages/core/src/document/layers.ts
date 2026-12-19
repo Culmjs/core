@@ -13,6 +13,7 @@ export const STATES: readonly StyleLayer[] = Object.freeze([
   'focus',
   'current',
   'open',
+  'expanded',
   'checked',
   'invalid',
   'dark',
@@ -68,6 +69,7 @@ export const LIGHT_STATES = [
   'focus',
   'current',
   'open',
+  'expanded',
   'checked',
   'invalid',
 ] as const

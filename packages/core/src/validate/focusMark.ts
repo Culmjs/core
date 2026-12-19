@@ -133,6 +133,7 @@ const WHERE: Record<string, string> = {
   phone: 'on a phone',
   current: 'on the current page',
   open: 'when open',
+  expanded: 'while the layer it opens is open',
   checked: 'when checked',
   invalid: 'when invalid',
   when: 'in a state a `when` rule sets',

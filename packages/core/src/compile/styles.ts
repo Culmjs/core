@@ -16,7 +16,13 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
-import { STYLE_GROUPS, isLinked, isOff, specFor } from '../document/kinds.ts'
+import {
+  STYLE_GROUPS,
+  isLinked,
+  isOff,
+  opensLayer,
+  specFor,
+} from '../document/kinds.ts'
 import {
   whenDecls,
   WIDTH_LAYERS,
@@ -281,6 +287,8 @@ export function prepareStyles(
       inline?: Partial<Record<Variant, string>>
       extra?: Extra
       pressed?: boolean
+      /** The id of the layer a button opens, for its `expanded` layer. */
+      opens?: string
       /** A details' summary rule of each layer, written right after the layer's own rule. */
       sum?: Record<Variant, string>
     }
@@ -347,6 +355,7 @@ export function prepareStyles(
     extra?: Extra,
     pressed = false,
     sum?: Record<Variant, string>,
+    opens?: string,
   ) => {
     const r = Object.fromEntries(
       VARIANTS.map(v => [v, rules[v].join(';')]),
@@ -361,6 +370,8 @@ export function prepareStyles(
       // only a class that has a current layer differs by it
       pressed && !!r.current,
       ...(sum ? [sum] : []),
+      // and only one that has an expanded layer by what it opens
+      ...(r.expanded ? [opens] : []),
     ])
     let e = classes.get(key)
     if (!e) {
@@ -371,6 +382,7 @@ export function prepareStyles(
         extra,
         pressed: pressed && !!r.current,
         sum,
+        opens,
       }
       // Keep explicit show/restore declarations in their original cascade positions.
       // An actual inline motion target can opt into an atomic box at these points.
@@ -409,6 +421,12 @@ export function prepareStyles(
       delete st.base?.unitHover
       for (const d of declsOf(st)) if (d.cursor === 'pointer') delete d.cursor
     }
+    // the layer a button opens; its `expanded` layer has nothing to follow without one
+    const opens =
+      w.kind === 'button' && opensLayer(props) && SAFE_ID.test(props.opens)
+        ? props.opens
+        : undefined
+    if (opens === undefined) delete st.expanded
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
       boxes.set(w.id, phoneBoxes(w))
@@ -1779,6 +1797,7 @@ export function prepareStyles(
       // a filter or scheme button the tools script marks aria-pressed
       w.kind === 'button' && (schemes || !!w.on?.some(t => 'filter' in t.do)),
       VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
+      opens,
     )
     if ([st.focus, st.darkFocus].some(d => d?.outline === 'none'))
       unringed.push({
@@ -2233,7 +2252,12 @@ export function prepareStyles(
     // `summary` is the selector of a details' summary rule for the layer, written right after the layer's own rule
     const rules = (
       v: Variant,
-      sel: (c: string, kind: CompileKind, pressed?: boolean) => string,
+      sel: (
+        c: string,
+        kind: CompileKind,
+        pressed?: boolean,
+        opens?: string,
+      ) => string,
       summary?: (c: string) => string,
     ) => {
       const items = all.flatMap((e): RuleItem[] => [
@@ -2241,7 +2265,7 @@ export function prepareStyles(
           ? [
               {
                 cls: e.cls,
-                tmpl: `${sel('\0', e.kind, e.pressed)}${PSEUDO[e.kind] ?? ''}`,
+                tmpl: `${sel('\0', e.kind, e.pressed, e.opens)}${PSEUDO[e.kind] ?? ''}`,
                 body: (inline?.has(e.cls) && e.inline?.[v]) || e.r[v],
               },
             ]
@@ -2324,7 +2348,11 @@ export function prepareStyles(
     for (const [v] of STATE_SEL)
       css += rules(
         v,
-        (c, k, p) => stateSel(v, c, k, p),
+        // `expanded` reads the layer the button opens, wherever it sits in the page, with no weight beside the class
+        v === 'expanded'
+          ? (c, _k, _p, opens) =>
+              `:where(:root:has(#${domId(opens!).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}`
+          : (c, k, p) => stateSel(v, c, k, p),
         c => summaryOf(v, c),
       )
     // A layer for the dark scheme: the saved scheme's selector, then the system's under its media query.

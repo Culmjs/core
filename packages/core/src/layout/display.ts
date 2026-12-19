@@ -13,6 +13,7 @@ export const interactiveLayers = [
   'focus',
   'current',
   'open',
+  'expanded',
   'checked',
   'invalid',
 ] as const

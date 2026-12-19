@@ -1,4 +1,5 @@
 import { EMBED_PROVIDERS } from './embed.ts'
+import { isObj } from './rules.ts'
 import type { CoreKind, Decl, Kind, Node, StyleLayer } from './types.ts'
 
 export const MAX_NODES = 2000
@@ -248,6 +249,11 @@ export const COMMANDS = [
   'show-modal',
   'close',
 ]
+/** Whether a button's settings open a layer: it names one, with a command that opens it. */
+export const opensLayer = (p: unknown): p is { opens: string } =>
+  isObj(p) &&
+  typeof p.opens === 'string' &&
+  ['toggle-popover', 'show-popover', 'show-modal'].includes(`${p.command}`)
 /** Native layers: `layer` makes a container a popover or a `dialog`; `open` shows a popover when the page loads (a cookie bar). */
 const LAYER_PROPS: Record<string, PropField> = {
   layer: sel(LAYERS),
@@ -651,7 +657,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'outline',
       'colorScheme',
     ],
-    states: ['pressed', 'focus', 'current', 'disabled'],
+    states: ['pressed', 'focus', 'current', 'expanded', 'disabled'],
     bindable: ['label', 'link', 'tag'],
     label: 'Button',
     icon: 'mouse-pointer',

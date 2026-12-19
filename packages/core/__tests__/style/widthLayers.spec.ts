@@ -74,13 +74,14 @@ test('md and sm are style layers written between tablet and phone, widest first,
     'sm',
     'phone',
   ])
-  assert.deepEqual(WRITE_ORDER.slice(0, 11), [
+  assert.deepEqual(WRITE_ORDER.slice(0, 12), [
     'base',
     'hover',
     'pressed',
     'focus',
     'current',
     'open',
+    'expanded',
     'checked',
     'invalid',
     'dark',

@@ -88,3 +88,23 @@ test('a when entry keeps its hover, dark and darkHover: written, emitted, and ch
     ],
   )
 })
+
+test('states={{ expanded }} is the style.expanded of a button that opens a layer, and emit writes it back the same way', () => {
+  const registry = createRegistry()
+  const b = buildWrite(emptySite('S', LOOK), registry, {
+    page: 'home',
+    jsx: '<Column id="c"><Button id="b" opens="p" command="toggle-popover" states={{ expanded: { bg: "muted" } }}>Open</Button><Column id="p" layer="popover-auto"><Text id="t">Hi</Text></Column></Column>',
+  })
+  assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+  const node = b.ops.find(o => o.op === 'add')!.node as Node
+  assert.deepEqual(
+    (node.children![0]!.style as Record<string, unknown>).expanded,
+    {
+      bg: 'muted',
+    },
+  )
+  assert.match(
+    emit(node, '', registry),
+    /states=\{\{ expanded: \{ bg: "muted" \} \}\}/,
+  )
+})

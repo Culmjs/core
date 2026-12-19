@@ -444,6 +444,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
       'focus',
       'current',
       'open',
+      'expanded',
       'checked',
       'invalid',
       'dark',
@@ -467,6 +468,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
         l =>
           l !== 'when' &&
           l !== 'open' &&
+          l !== 'expanded' &&
           l !== 'checked' &&
           l !== 'invalid' &&
           l !== 'focusWithin',
@@ -485,7 +487,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
     { look, mode: 'live', style: ctx },
   )
   const seen = WRITE_ORDER.filter(
-    l => !['open', 'checked', 'invalid', 'focusWithin'].includes(l),
+    l => !['open', 'expanded', 'checked', 'invalid', 'focusWithin'].includes(l),
   ).map(l => css.indexOf(`radius:${order[l]! + 1}px`))
   assert.ok(
     seen.every(i => i >= 0),
@@ -498,7 +500,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
   )
   // the layers only a field takes (checked, invalid) are written in their places too: every layer a field has, in one sheet
   const own = WRITE_ORDER.filter(
-    l => !['pressed', 'current', 'open', 'focusWithin'].includes(l),
+    l => !['pressed', 'current', 'open', 'expanded', 'focusWithin'].includes(l),
   )
   const fieldStyle = {
     ...Object.fromEntries(
@@ -537,6 +539,7 @@ test('the dark scheme is judged with the focus layers of dark, in the compiler o
         'pressed',
         'focus',
         'current',
+        'expanded',
         'checked',
         'invalid',
         'darkFocus',

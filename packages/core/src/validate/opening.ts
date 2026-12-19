@@ -1,5 +1,6 @@
 import type { Component, KindSpec, Node } from '../document/index.ts'
 import { openingPlan } from '../style/openingPlan.ts'
+import { opensLayer } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { walk } from '../document/tree.ts'
 import type { Scope } from './anchors.ts'
@@ -42,6 +43,10 @@ export const CLOSEDBY_ONLY =
 export const ANCHOR_ONLY =
   'Its anchor places a popover against the button that opens it, so it applies to a popover layer only: remove it, or make the block a popover.'
 
+/** What `expanded` is refused with on a button that opens no layer. */
+export const EXPANDED_ONLY =
+  'Its expanded layer holds while the popover or dialog the button opens is open, and this button opens none: set opens and the command toggle-popover, show-popover or show-modal, or remove expanded.'
+
 /** The layers an `anchor` sits in, widest last: the order the compiler writes them. */
 export const ANCHOR_AT = ['base', 'tablet', 'md', 'sm', 'phone'] as const
 /** The layers of a node's style that hold an `anchor`. */
@@ -55,12 +60,13 @@ export const anchorsOf = (w: unknown) =>
       )
     : []
 
-/** A node, or the patch of a look or an instance, that sets a `backdrop`, an `anchor` or a `closedBy`. */
+/** A node, or the patch of a look or an instance, that sets a `backdrop`, an `anchor`, an `expanded` layer or a `closedBy`. */
 const setsLayer = (o: unknown) =>
   isObj(o) &&
   ((isObj(o.style) &&
     isObj(o.style.base) &&
     o.style.base.backdrop !== undefined) ||
+    (isObj(o.style) && o.style.expanded !== undefined) ||
     anchorsOf(o).length > 0 ||
     (isObj(o.props) && o.props.closedBy !== undefined))
 
@@ -175,11 +181,18 @@ export function checkOpenings(
 }
 
 /**
- * A `backdrop` or a `closedBy` on a block that is no dialog, and an `anchor` on one that is no popover. Asked of a block of a page, header or footer as it is written (a part of a component is no layer until an instance says so)
+ * A `backdrop` or a `closedBy` on a block that is no dialog, an `anchor` on one that is no popover, and an `expanded` layer on a button that opens nothing. Asked of a block of a page, header or footer as it is written (a part of a component is no layer until an instance says so)
  * and of every node of a composed tree (a look or an override may give a part its layer, its backdrop, its anchor or its closedBy).
  */
 export function checkLayerOnly(w: Node, spec: KindSpec, say: Say): void {
   const layer = isObj(w.props) ? w.props.layer : undefined
+  if (
+    spec.states.includes('expanded') &&
+    isObj(w.style) &&
+    w.style.expanded !== undefined &&
+    !opensLayer(w.props)
+  )
+    say(EXPANDED_ONLY, 'style.expanded')
   if (
     spec.styles.includes('anchor') &&
     layer !== 'popover-auto' &&
