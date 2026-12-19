@@ -70,7 +70,7 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`). `closedby` goes with `layer`. */
+/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`), or a page script (`keys`). `closedby` goes with `layer`. */
 const REFUSED = new Set([
   'layer',
   'closedby',
@@ -78,6 +78,7 @@ const REFUSED = new Set([
   'command',
   'tabs',
   'src',
+  'keys',
 ])
 /** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`), and `checked`, `value` and `icon` belong to the checkbox, radio and select it refuses; a plug-in kind keeps its own of these names. */
 const CONTROL = new Set([

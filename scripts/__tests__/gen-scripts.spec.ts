@@ -28,6 +28,7 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_SCRIPT,
   EMAIL_SCRIPT,
+  KEYS_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
@@ -183,29 +184,34 @@ test('the production GPU executable is already ES2017', () => {
   }
 })
 
-test('all 48 joined inline selections authorize exactly the executable bytes they deliver', () => {
+test('all 96 joined inline selections authorize exactly the executable bytes they deliver', () => {
   const hash = (s: string) =>
     `sha256-${createHash('sha256').update(s).digest('base64')}`
   for (const open of ['', OPEN_SCRIPT])
     for (const email of ['', EMAIL_SCRIPT])
-      for (const states of [false, true])
-        for (const timeline of ['', TIMELINE_SCRIPT, PLAYBACK_TIMELINE_SCRIPT])
-          for (const gpu of [false, true]) {
-            const scripts: PageScript[] = [
-              { name: 'base', code: BASE_SCRIPT + open + email },
-            ]
-            if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
-            if (timeline) scripts.push({ name: 'timeline', code: timeline })
-            if (gpu)
-              scripts.push({ name: 'gpuLoader', code: GPU_LOADER_SCRIPT })
-            assert.deepEqual(
-              pageScriptPolicy(scripts).match(/sha256-[A-Za-z0-9+/=]+/g),
-              [
-                hash(scripts.map(s => s.code).join(';')),
-                ...(gpu ? [hash(GPU_HOST_SCRIPT)] : []),
-              ],
-            )
-          }
+      for (const keys of ['', KEYS_SCRIPT])
+        for (const states of [false, true])
+          for (const timeline of [
+            '',
+            TIMELINE_SCRIPT,
+            PLAYBACK_TIMELINE_SCRIPT,
+          ])
+            for (const gpu of [false, true]) {
+              const scripts: PageScript[] = [
+                { name: 'base', code: BASE_SCRIPT + open + email + keys },
+              ]
+              if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
+              if (timeline) scripts.push({ name: 'timeline', code: timeline })
+              if (gpu)
+                scripts.push({ name: 'gpuLoader', code: GPU_LOADER_SCRIPT })
+              assert.deepEqual(
+                pageScriptPolicy(scripts).match(/sha256-[A-Za-z0-9+/=]+/g),
+                [
+                  hash(scripts.map(s => s.code).join(';')),
+                  ...(gpu ? [hash(GPU_HOST_SCRIPT)] : []),
+                ],
+              )
+            }
 })
 
 test('the shipped scripts use no syntax newer than ES2017 and make no request and touch no storage', () => {
@@ -213,6 +219,7 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     BASE_SCRIPT,
     OPEN_SCRIPT,
     EMAIL_SCRIPT,
+    KEYS_SCRIPT,
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
@@ -249,7 +256,7 @@ test('the live script is a file of its own: ES2017, no markup writes, its hash i
     LIVE_INTEGRITY,
     `sha256-${createHash('sha256').update(LIVE_SCRIPT).digest('base64')}`,
   )
-  assert.equal(INLINE_HASHES.length, 48)
+  assert.equal(INLINE_HASHES.length, 96)
   assert.ok(!INLINE_HASHES.includes(LIVE_INTEGRITY))
 })
 
@@ -268,7 +275,7 @@ test('the nav script is a file of its own: ES2017, no markup writes, its hash is
     NAV_INTEGRITY,
     `sha256-${createHash('sha256').update(NAV_SCRIPT).digest('base64')}`,
   )
-  assert.equal(INLINE_HASHES.length, 48)
+  assert.equal(INLINE_HASHES.length, 96)
   assert.ok(!INLINE_HASHES.includes(NAV_INTEGRITY))
   // the start of the email script is what the nav script looks for in a page's text
   assert.ok(EMAIL_SCRIPT.includes('["pointerdown","focusin"'))
@@ -339,7 +346,7 @@ test('the islands script is a file of its own: ES2017, no markup writes, its has
     ISLANDS_INTEGRITY,
     `sha256-${createHash('sha256').update(ISLANDS_SCRIPT).digest('base64')}`,
   )
-  assert.equal(INLINE_HASHES.length, 48)
+  assert.equal(INLINE_HASHES.length, 96)
   assert.ok(!INLINE_HASHES.includes(ISLANDS_INTEGRITY))
   assert.ok(!ISLANDS_SCRIPT.includes('["pointerdown","focusin"'))
 })
@@ -376,6 +383,7 @@ test('the premises of the nav script hold: no other shipped script has the email
   for (const [name, text] of Object.entries({
     BASE_SCRIPT,
     OPEN_SCRIPT,
+    KEYS_SCRIPT,
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
@@ -405,6 +413,28 @@ test('the premises of the nav script hold: no other shipped script has the email
     const r = listenersOnPage(text)
     assert.deepEqual(r.onPage, [], name)
     if (name !== 'OPEN_SCRIPT') assert.ok(r.onElements > 0, name)
+  }
+})
+
+test('the keys script puts one keydown listener on document, once, even when document.addEventListener is hidden: a swap runs the page text again, and one from a page with a hidden address hides it', () => {
+  const add = EventTarget.prototype.addEventListener
+  const on: string[] = []
+  EventTarget.prototype.addEventListener = function (type, ...rest) {
+    on.push(type)
+    return add.call(this, type, ...(rest as [never]))
+  }
+  try {
+    const doc = new EventTarget()
+    const run = () => new Function('document', KEYS_SCRIPT)(doc)
+    // what the navigation script does for a swap from a page with a hidden address
+    ;(doc as unknown as { addEventListener: () => void }).addEventListener =
+      () => {}
+    run()
+    run()
+    assert.deepEqual(on, ['keydown'])
+    assert.ok(!KEYS_SCRIPT.includes('fetch('))
+  } finally {
+    EventTarget.prototype.addEventListener = add
   }
 })
 

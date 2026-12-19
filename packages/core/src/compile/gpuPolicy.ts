@@ -1,6 +1,7 @@
 import {
   BASE_SCRIPT,
   EMAIL_SCRIPT,
+  KEYS_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
   INLINE_HASHES,
@@ -52,6 +53,11 @@ const bases = [
   BASE_SCRIPT + OPEN_SCRIPT,
   BASE_SCRIPT + EMAIL_SCRIPT,
   BASE_SCRIPT + OPEN_SCRIPT + EMAIL_SCRIPT,
+  // the same four with the keys script last: INLINE_HASHES holds them after the first 48
+  BASE_SCRIPT + KEYS_SCRIPT,
+  BASE_SCRIPT + OPEN_SCRIPT + KEYS_SCRIPT,
+  BASE_SCRIPT + EMAIL_SCRIPT + KEYS_SCRIPT,
+  BASE_SCRIPT + OPEN_SCRIPT + EMAIL_SCRIPT + KEYS_SCRIPT,
 ]
 
 /** Hash addresses from the same finite script selection used by gen:scripts. */
@@ -68,7 +74,8 @@ export function executableHashes(scripts: PageScript[]): string[] {
   )
   const hash =
     INLINE_HASHES[
-      base +
+      (base >= 4 ? 48 : 0) +
+        (base % 4) +
         (has('states') ? 4 : 0) +
         (playback ? 32 : has('timeline') ? 8 : 0) +
         (gpu ? (playback ? 8 : 16) : 0)

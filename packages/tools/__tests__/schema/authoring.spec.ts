@@ -551,6 +551,32 @@ test('a row, a column and a box take a link, and with it the focus layers and th
     assert.ok(!('link' in props(kind)), kind)
 })
 
+test('a row, a column, a box and a list take keys: "arrows" in the authoring schema, and no other kind does', () => {
+  const ok = check(createRegistry())
+  for (const kind of ['row', 'column', 'box', 'list'])
+    assert.ok(ok(page({ kind, props: { keys: 'arrows' } })).ok, kind)
+  assert.ok(!ok(page({ kind: 'column', props: { keys: 'wasd' } })).ok)
+  const props = (kind: string) =>
+    (
+      authoringSchema(createRegistry()) as {
+        $defs: Record<
+          string,
+          {
+            properties: {
+              props: {
+                properties: Record<string, { enum?: string[] }>
+              }
+            }
+          }
+        >
+      }
+    ).$defs[`kind.${kind}`]!.properties.props.properties
+  for (const kind of ['row', 'column', 'box', 'list'])
+    assert.deepEqual(props(kind).keys?.enum, ['arrows'], kind)
+  for (const kind of ['grid', 'free', 'text', 'button'])
+    assert.ok(!('keys' in props(kind)), kind)
+})
+
 test('a details takes a summaryIcon, a summary decl, a markerColor and the focus layers in the authoring schema, and the dark state layers take its markerColor but not its summary', () => {
   const ok = check(createRegistry())
   const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }

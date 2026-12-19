@@ -658,6 +658,12 @@ export function checkTabs(c: Ctx, t: Tree) {
         )
           loose = true
       }
+      if (lp.keys !== undefined)
+        say(
+          w,
+          'A tab list already moves with the arrow keys: remove keys.',
+          'props.keys',
+        )
       if (!tabCount) say(w, 'A tab list needs at least one tab.')
       if (loose)
         say(w, 'A tab list can only hold tabs, with no other buttons or links.')

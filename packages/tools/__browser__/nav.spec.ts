@@ -357,6 +357,81 @@ test('email_listener_once: after three swaps one click reaches one email handler
   }
 })
 
+/** A column of three buttons named `<id>1` to `<id>3` with `keys`, for the pages of a swapping site. */
+const keysMenu = (id: string): Node => ({
+  ...node(
+    id,
+    'column',
+    [1, 2, 3].map(n => ({
+      ...node(`${id}${n}`, 'button'),
+      props: { label: `${id}${n}` },
+    })),
+  ),
+  props: { keys: 'arrows' },
+})
+/** Focuses the button named `who`, presses a trusted ArrowDown and says which button has the focus. */
+async function arrowFrom(p: Page, who: string) {
+  await p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(who)}).focus()`,
+  )
+  await p.key('ArrowDown', true)
+  await p.key('ArrowDown', false)
+  return p.evaluate<string>(`document.activeElement.textContent.trim()`)
+}
+
+test('keys_listener_once: a menu with `keys` on two pages that swap: after three swaps no keydown listener was added, and one arrow key moves focus one item', async t => {
+  const doc = site()
+  doc.pages[0]!.root.children!.push(keysMenu('hm'))
+  doc.pages[1]!.root.children!.push(keysMenu('am'))
+  const { p } = await open(t, doc)
+  await mark(p)
+  // every keydown listener put on the document from here on (the email script's go through its own property, which a swap may hide)
+  await p.evaluate(`(() => {
+    const add = EventTarget.prototype.addEventListener
+    window.__keydown = 0
+    EventTarget.prototype.addEventListener = function (type, ...rest) {
+      if (this === document && type === 'keydown') window.__keydown++
+      return add.call(this, type, ...rest)
+    }
+  })()`)
+  for (const [href, copy] of [
+    ['/about/', 'About page'],
+    ['/', 'Home page'],
+    ['/about/', 'About page'],
+  ] as const)
+    await visit(p, href, copy)
+  assert.ok(await same(p), 'swapped, not reloaded')
+  assert.equal(await p.evaluate(`window.__keydown`), 0)
+  assert.equal(await arrowFrom(p, 'am1'), 'am2')
+  assert.deepEqual(p.errors, [])
+})
+
+test('keys_after_mail: a swap from a page with a hidden address, or through one, to a page with `keys` still moves focus with the arrow keys', async t => {
+  for (const route of [
+    ['/mail/', '/about/'],
+    ['/', '/mail/', '/about/'],
+    ['/', '/contact/', '/mail/', '/about/'],
+  ]) {
+    const doc = site()
+    doc.pages[1]!.root.children!.push(keysMenu('am'))
+    const { p } = await open(t, doc, route[0])
+    await mark(p)
+    for (const href of route.slice(1))
+      await visit(
+        p,
+        href,
+        {
+          '/mail/': 'Mail page',
+          '/contact/': 'Contact page',
+          '/about/': 'About page',
+        }[href]!,
+      )
+    assert.ok(await same(p), route.join(' '))
+    assert.equal(await arrowFrom(p, 'am1'), 'am2', route.join(' '))
+    assert.deepEqual(p.errors, [], route.join(' '))
+  }
+})
+
 test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the canvas draws, and going back is clean', async t => {
   const { p, built } = await open(t, site())
   const gpuHtml = built.files.find(f => f.path === 'gpu/index.html')!.content

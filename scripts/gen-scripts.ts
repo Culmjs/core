@@ -12,6 +12,7 @@ import {
 import {
   BASE_SOURCE,
   EMAIL_SOURCE,
+  KEYS_SOURCE,
   OPEN_SOURCE,
 } from '../packages/core/src/scripts/base.ts'
 
@@ -183,6 +184,7 @@ export function render(checked = RELEASE_CHECKED): string {
     BASE_SCRIPT: minify(BASE_SOURCE),
     OPEN_SCRIPT: minify(OPEN_SOURCE),
     EMAIL_SCRIPT: minify(EMAIL_SOURCE),
+    KEYS_SCRIPT: minify(KEYS_SOURCE),
     STATES_SCRIPT: shipHost(),
     TIMELINE_SCRIPT: renderTimeline(),
     PLAYBACK_TIMELINE_SCRIPT: renderTimeline(true),
@@ -216,13 +218,16 @@ export function render(checked = RELEASE_CHECKED): string {
     FRAME_SCRIPT,
   }
   // 0..31 preserve full/no-timeline selections. 32..47 are playback-only:
-  // bits 0..2 as before, bit 3 for the GPU. Hash the exact joined script.
-  const hashes = Array.from({ length: 48 }, (_, i) =>
-    hash(
+  // bits 0..2 as before, bit 3 for the GPU. 48..95 are the same 48 with the keys script ending the base script.
+  // Hash the exact joined script.
+  const hashes = Array.from({ length: 96 }, (_, n) => {
+    const i = n % 48
+    return hash(
       [
         scripts.BASE_SCRIPT +
           (i & 1 ? scripts.OPEN_SCRIPT : '') +
-          (i & 2 ? scripts.EMAIL_SCRIPT : ''),
+          (i & 2 ? scripts.EMAIL_SCRIPT : '') +
+          (n >= 48 ? scripts.KEYS_SCRIPT : ''),
         ...(i & 4 ? [scripts.STATES_SCRIPT] : []),
         ...(i >= 32
           ? [scripts.PLAYBACK_TIMELINE_SCRIPT]
@@ -231,8 +236,8 @@ export function render(checked = RELEASE_CHECKED): string {
             : []),
         ...((i >= 32 ? i & 8 : i & 16) ? [GPU_LOADER_SCRIPT] : []),
       ].join(';'),
-    ),
-  )
+    )
+  })
   const body = Object.entries(scripts)
     .map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}\n`)
     .join('')

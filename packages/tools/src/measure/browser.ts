@@ -23,6 +23,18 @@ export type Answer = {
   type: string
   body: Uint8Array | string
 }
+/** The keys `Page.key` sends, with their virtual key codes. */
+const KEY_CODES = {
+  Enter: 13,
+  ' ': 32,
+  Escape: 27,
+  End: 35,
+  Home: 36,
+  ArrowLeft: 37,
+  ArrowUp: 38,
+  ArrowRight: 39,
+  ArrowDown: 40,
+} as const
 export type Page = {
   /** Requests the page's answer refused, in order. */
   blocked: string[]
@@ -37,8 +49,8 @@ export type Page = {
   setTouch(enabled: boolean): Promise<void>
   /** Move focus with the browser's normal sequential keyboard navigation. */
   tab(): Promise<void>
-  /** Send one trusted activation-key transition, allowing observation while held. */
-  key(key: 'Enter' | ' ' | 'Escape', down: boolean): Promise<void>
+  /** Send one trusted key transition (an activation key, Escape, an arrow key, Home or End), allowing observation while held. */
+  key(key: keyof typeof KEY_CODES, down: boolean): Promise<void>
   /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too. */
   pointer(x: number, y: number, click?: boolean): Promise<void>
   /** Actual browser accessibility names, in tree order. */
@@ -750,14 +762,14 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       await s('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
     },
     key(key, down) {
-      // Escape makes no text, so it goes as a raw key down
-      const text = key === 'Escape' ? undefined : key === 'Enter' ? '\r' : ' '
+      // Escape and the movement keys make no text, so they go as a raw key down
+      const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : undefined
       return s('Input.dispatchKeyEvent', {
         type: down ? (text === undefined ? 'rawKeyDown' : 'keyDown') : 'keyUp',
         ...(down && text !== undefined && { text }),
         key,
         code: key === ' ' ? 'Space' : key,
-        windowsVirtualKeyCode: key === ' ' ? 32 : key === 'Escape' ? 27 : 13,
+        windowsVirtualKeyCode: KEY_CODES[key],
       })
     },
     async pointer(x, y, click) {

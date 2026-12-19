@@ -208,6 +208,8 @@ const FX = [
 const prop = (w: Node, k: string) => w.props?.[k]
 const sel = (options: string[]): PropField => ({ type: 'select', options })
 const pattern: PropField = { type: 'pattern' }
+/** The arrow keys, Home and End move focus between the buttons and links inside the container (the base script's keys part). A tab list already does, and refuses it. */
+const keys: PropField = sel(['arrows'])
 /** The pointer's place, written on the container for the `follow` and `spotlight` styles of the blocks in it (scripts/pointerHost.ts). Unlisted: the one-line kind listings and the surface description it would grow are pinned. */
 const track: PropField = {
   type: 'track',
@@ -335,6 +337,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       content: sel(['item']),
       link: linkOn,
       tabs: sel(['list', 'panel']),
+      keys,
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
     },
@@ -371,6 +374,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       track,
       tag,
       tabs: sel(['list', 'panel']),
+      keys,
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
     },
@@ -401,6 +405,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       track,
       tag,
       tabs: sel(['list', 'panel']),
+      keys,
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
     },
@@ -477,6 +482,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       reversed: { type: 'switch' },
       start: { type: 'number', min: 1, max: 9999, int: true },
       divide: { type: 'switch' },
+      keys,
       // How many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn.
       chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
       showFirst: { type: 'switch', unlisted: true },

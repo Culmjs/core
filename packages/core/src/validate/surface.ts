@@ -395,6 +395,9 @@ export function surfaceProblems(
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
       no('cursor', 'a pattern that follows the pointer')
     // a surface runs no pointer or list-tools script, so these would do nothing
+    // the arrow keys are the base script's, which a surface does not run
+    if (p.keys !== undefined)
+      no('trigger', 'a setting that moves focus with the arrow keys')
     if (
       [p.tag, p.chunk, p.showFirst, p.done, p.busy].some(
         v => v !== undefined,

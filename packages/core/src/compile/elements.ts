@@ -380,6 +380,13 @@ function draw(
         ? true
         : undefined,
     ...ctx.tabs?.get(w.id),
+    // the base script's keys part moves focus between the buttons and links inside (no role, no tabindex); a surface runs no page script
+    'data-keys':
+      ctx.surface ||
+      p.keys !== 'arrows' ||
+      !['box', 'row', 'column', 'list'].includes(w.kind)
+        ? undefined
+        : true,
     // a surface host reads which action was pressed here; only validated surfaces have one
     'data-a': ctx.surface ? w.action?.name : undefined,
     'data-t': ctx.tools?.get(w.id),

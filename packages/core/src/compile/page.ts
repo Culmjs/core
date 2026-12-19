@@ -27,6 +27,7 @@ import type { FontRef } from '../document/index.ts'
 import {
   BASE_SCRIPT,
   EMAIL_SCRIPT,
+  KEYS_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
@@ -800,6 +801,8 @@ export function build(
     : TIMELINE_SCRIPT
   if (mode === 'live') {
     const open = anyElement(site, e => e.attrs?.['data-s-open'] !== undefined)
+    // a container with `keys` (not `data-s-`: that prefix is a state's and loads the states script)
+    const keys = anyElement(site, e => e.attrs?.['data-keys'] !== undefined)
     // Decided from what was written, not from the source trees: a node that is not drawn writes nothing for the script to read.
     // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script), `open`, and what
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
@@ -832,7 +835,8 @@ export function build(
       code:
         BASE_SCRIPT +
         (open ? OPEN_SCRIPT : '') +
-        (mail.used ? EMAIL_SCRIPT : ''),
+        (mail.used ? EMAIL_SCRIPT : '') +
+        (keys ? KEYS_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })
