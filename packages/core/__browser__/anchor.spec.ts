@@ -563,6 +563,36 @@ test('width button makes the layer exactly as wide as a 200 px button, narrower 
   })
 })
 
+test("a phone anchor width beats the layer's own width of a wider layer, whichever wider layer sets it: 200 px at 390", async () => {
+  const wider = ['tablet', 'md', 'sm'] as const
+  const nodes: Node[] = []
+  wider.forEach((own, i) => {
+    nodes.push(
+      opener(`ob${i}`, `ol${i}`, fixedAt(20, 100 + i * 100, 200, 40)),
+      {
+        ...layer(`ol${i}`, {}),
+        style: {
+          base: { padding: 0, border: { width: 0, color: 'line' } },
+          [own]: { width: px(300), height: px(30) },
+          phone: { anchor: { side: 'bottom', width: 'button', gap: 4 } },
+        },
+      },
+    )
+  })
+  await open(
+    nodes,
+    async p => {
+      for (const [i, own] of wider.entries()) {
+        const m = await shown(p, `ob${i}`, `ol${i}`)
+        assert.equal(m.b.w, 200, 'the button is 200 wide')
+        assert.equal(m.l.w, 200, `phone anchor width after own ${own} width`)
+        await hide(p, `ol${i}`)
+      }
+    },
+    { w: 390, h: 800 },
+  )
+})
+
 test('a layer with an anchor and a transition opening is against its button from the first frame it is drawn, and stays there while it fades out', async () => {
   const MS = 1200
   const nodes: Node[] = [

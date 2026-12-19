@@ -328,6 +328,34 @@ test('a width layer that leaves the width out resets what a wider layer set, and
   )
 })
 
+test("each width layer's anchor is written right after that layer's own rule, so a narrower anchor width beats a wider layer's own width and a wider anchor loses to a narrower layer's own", () => {
+  const px = { n: 300, unit: 'px' }
+  const A = { side: 'bottom', width: 'button' }
+  const sup = `@supports ${SUPPORT} and (width:anchor-size(width))`
+  for (const [own, media] of [
+    ['tablet', '@media (max-width: 1024px)'],
+    ['md', '@media (max-width: 767px)'],
+    ['sm', '@media (max-width: 639px)'],
+  ] as const) {
+    const r = rules(
+      opener(),
+      layer({ [own]: { width: px }, phone: { anchor: A } }),
+    )
+    const phone = r.indexOf(`@media (max-width: 600px){${sup}`)
+    assert.ok(phone > 0, r)
+    assert.ok(r.indexOf(`${media}{`) > 0 && r.indexOf(`${media}{`) < phone, r)
+    assert.ok(r.lastIndexOf('width:300px', phone) > 0, r)
+  }
+  // a wider anchor is before a narrower layer's own width
+  const r = rules(
+    opener(),
+    layer({ tablet: { anchor: A }, phone: { width: px } }),
+  )
+  const anchor = r.indexOf(`@media (max-width: 1024px){${sup}`)
+  assert.ok(anchor > 0, r)
+  assert.ok(r.indexOf('width:300px', anchor) > anchor, r)
+})
+
 test("the anchor names its opener by the layer's own id, so two layers and a component used twice never share a name", () => {
   const r = rules(
     opener('b1', 'p1'),
@@ -608,6 +636,49 @@ test('a layer of the header or the footer is opened from the header and the foot
   }
 })
 
+test('a header or footer layer is opened from the pages too: it is refused only when no page has a button for it, or a page has two', () => {
+  const pop = n('hx', 'box', {
+    props: { layer: 'popover-auto' },
+    style: A,
+    children: [
+      n('ht', 'text', { props: { level: 'p', runs: [{ text: 'a' }] } }),
+    ],
+  })
+  const go = (id: string) =>
+    ({
+      ...n(id, 'button', {
+        props: { label: 'Open', opens: 'hx', command: 'toggle-popover' },
+      }),
+      slot: fs(),
+    }) as Node
+  const page = (id: string, ...kids: Node[]) => ({
+    ...put(...kids).pages[0]!,
+    id,
+    slug: `/${id}`,
+    root: n('r' + id, 'free', { children: kids }),
+  })
+  for (const which of ['header', 'footer'] as const) {
+    const doc = (...pages: ReturnType<typeof page>[]) =>
+      ({
+        ...put(),
+        pages,
+        [which]: n('bar', 'row', { children: [pop] }),
+      }) as never
+    const v = (...pages: ReturnType<typeof page>[]) =>
+      validateSite(doc(...pages), reg).map(p => [p.nodeId, p.path, p.message])
+    assert.deepEqual(v(page('a', go('g1'))), [], which)
+    assert.deepEqual(v(page('a', go('g1')), page('b')), [], which)
+    assert.deepEqual(v(page('a'), page('b')), [
+      ['hx', 'style.base.anchor', NONE],
+    ])
+    assert.deepEqual(
+      v(page('a', go('g1'), go('g2'))),
+      [['hx', 'style.base.anchor', MANY]],
+      which,
+    )
+  }
+})
+
 test('two buttons that open the layer are refused; one that only hides it, or that opens another layer, is no second', () => {
   assert.deepEqual(
     at('box', { layer: 'popover-auto' }, A, btn(), btn({}, 'b2')),
@@ -667,6 +738,33 @@ test('two buttons that open the layer are refused; one that only hides it, or th
       btn({}, 'b3', 'other', 'toggle-popover'),
       other,
     ),
+    [],
+  )
+})
+
+test('a button in a row of a repeated list is one button per row, so a layer it opens is refused as having many openers', () => {
+  const row = {
+    ...n('rows', 'list', {
+      children: [
+        n('item', 'column', {
+          children: [
+            n('rb', 'button', {
+              props: { label: 'Open', opens: 'x', command: 'toggle-popover' },
+            }),
+          ],
+        }),
+      ],
+    }),
+    repeat: { source: 'projects' },
+    slot: fs(),
+  }
+  assert.deepEqual(
+    at('box', { layer: 'popover-auto' }, A, row).map(x => [x[1], x[2]]),
+    [['style.base.anchor', MANY]],
+  )
+  // the layer without an anchor, and a button outside the list, are as before
+  assert.deepEqual(
+    at('box', { layer: 'popover-auto' }, {}, row).map(x => x[2]),
     [],
   )
 })

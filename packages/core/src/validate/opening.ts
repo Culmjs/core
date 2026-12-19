@@ -64,13 +64,13 @@ const setsLayer = (o: unknown) =>
     (isObj(o.props) && o.props.closedby !== undefined))
 
 type Say = (message: string, path: string) => void
-/** `parent` is the node's parent in the tree judged, or null at the root; `scope` the composed trees a button can open this block from: its own, and the header and footer. */
+/** `parent` is the node's parent in the tree judged, or null at the root; `scopes` the composed trees a button can open this block from, one list per page it is drawn on: its own, and the header and footer. */
 type Visit = (
   w: Node,
   spec: KindSpec,
   say: Say,
   parent: Node | null,
-  scope: () => Node[],
+  scopes: () => Node[][],
 ) => void
 
 /**
@@ -135,13 +135,20 @@ export function judge(
             ? add(c, w, message, path)
             : addComposed(c, t, authored, tree, w, message, path),
         parent,
-        () => [
-          ...new Set(
-            [t, c.header, c.footer].flatMap(x =>
-              x ? [x === t ? tree : composed(x).tree] : [],
+        () =>
+          // a header or footer is drawn on every page, so a page's own button can open its layer
+          (t.which === 'header' || t.which === 'footer'
+            ? c.pages.length
+              ? c.pages
+              : [t]
+            : [t]
+          ).map(p => [
+            ...new Set(
+              [t, p, c.header, c.footer].flatMap(x =>
+                x ? [x === t ? tree : composed(x).tree] : [],
+              ),
             ),
-          ),
-        ],
+          ]),
       )
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)
@@ -200,18 +207,25 @@ export function checkLayerDecls(
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
 ): void {
-  judge(c, trees, composed, components, setsLayer, (w, spec, say, _, scope) => {
-    checkLayerOnly(w, spec, say)
-    if (
-      anchorsOf(w).length &&
-      ['popover-auto', 'popover-manual'].includes(`${w.props?.layer}`)
-    )
-      c.site?.checkAnchor?.(w, scope(), say)
-    if (
-      isObj(w.props) &&
-      w.props.layer === 'dialog' &&
-      w.props.closedby === 'none'
-    )
-      c.site?.checkClosedby?.(w, say)
-  })
+  judge(
+    c,
+    trees,
+    composed,
+    components,
+    setsLayer,
+    (w, spec, say, _, scopes) => {
+      checkLayerOnly(w, spec, say)
+      if (
+        anchorsOf(w).length &&
+        ['popover-auto', 'popover-manual'].includes(`${w.props?.layer}`)
+      )
+        c.site?.checkAnchor?.(w, scopes(), say)
+      if (
+        isObj(w.props) &&
+        w.props.layer === 'dialog' &&
+        w.props.closedby === 'none'
+      )
+        c.site?.checkClosedby?.(w, say)
+    },
+  )
 }

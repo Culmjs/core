@@ -21,10 +21,6 @@ const FLIPS =
   'position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline'
 const SIZE = '(width:anchor-size(width))'
 const WIDTH = { button: 'width', 'min-button': 'min-width' } as const
-const WIDE = [
-  ['tablet', 1024],
-  ['phone', 600],
-] as const
 
 type Anchor = NonNullable<Decl['anchor']>
 /** The anchor of each layer that may hold one. */
@@ -53,28 +49,30 @@ const support = (a: Anchor | undefined) =>
 
 /**
  * What a popover layer with an `anchor` writes besides its own rule (docs/overview.md): the name of its opener, and its placement against it, under `@supports`.
- * `base` follows the layer's base rule; `widths` is written with the layers that react to a state and before the layer's own width rules, so a width layer's own `width` still wins.
+ * `base` follows the layer's base rule; `tablet` and `phone` follow that width layer's own rule inside its media query (the caller wraps it), so a narrower layer's anchor
+ * beats a wider layer's own `width` and a wider layer's anchor loses to a narrower layer's own.
  * The opener is every button that opens the layer by `toggle-popover` or `show-popover` (validation leaves one), found by its `commandfor`, which the compiler writes beside the layer's DOM id.
  */
 export function anchorRules(domId: string, id: string, a: Anchors) {
   const name = `[commandfor="${domId}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:${nameOf(id)}}`
+  const at = (layer: 'tablet' | 'phone') => (cls: string) => {
+    const x = a[layer]
+    return x
+      ? `${support(x)}{${rule(
+          cls,
+          id,
+          x,
+          [a.base, ...(layer === 'phone' ? [a.tablet] : [])].filter(
+            y => y !== undefined,
+          ),
+        )}}`
+      : ''
+  }
   return {
     key: JSON.stringify([id, a.base, a.tablet, a.phone]),
     base: (cls: string) =>
       `${support(a.base)}{${name}${a.base ? rule(cls, id, a.base, []) : ''}}`,
-    widths: (cls: string) =>
-      WIDE.map(([layer, px], i) => {
-        const x = a[layer]
-        return x
-          ? `@media (max-width: ${px}px){${support(x)}{${rule(
-              cls,
-              id,
-              x,
-              [a.base, ...WIDE.slice(0, i).map(([l]) => a[l])].filter(
-                y => y !== undefined,
-              ),
-            )}}}`
-          : ''
-      }).join(''),
+    tablet: at('tablet'),
+    phone: at('phone'),
   }
 }

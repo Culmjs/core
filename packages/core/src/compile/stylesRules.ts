@@ -207,6 +207,9 @@ export type Extra = {
   dark?: boolean
   base?: (cls: string) => string
   when?: (cls: string) => string
+  /** Written in the tablet and phone media blocks, right after the class's own rule of that layer. */
+  tablet?: (cls: string) => string
+  phone?: (cls: string) => string
   show?: (cls: string, motionInline?: boolean) => string
 }
 /** A text style sits under the block's own base: its declarations apply, and the block's own values win. A missing style is ignored. */

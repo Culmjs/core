@@ -51,24 +51,27 @@ const opens = (b: Node, id: string) => {
   )
 }
 
-/** How many buttons a visitor can see that open the layer `id`, in the trees given: a block hidden on every layout holds none. */
+/** How many buttons a visitor can see that open the layer `id`, in the trees given: a block hidden on every layout holds none, and one under a repeated block is one button per row (two or more). */
 const openers = (roots: Node[], id: string): number => {
-  const count = (w: Node): number =>
-    hiddenEverywhere(w)
-      ? 0
-      : (opens(w, id) ? 1 : 0) +
-        (w.children ?? []).reduce((n, k) => n + count(k), 0)
+  const count = (w: Node): number => {
+    if (hiddenEverywhere(w)) return 0
+    const n =
+      (opens(w, id) ? 1 : 0) +
+      (w.children ?? []).reduce((m, k) => m + count(k), 0)
+    return w.repeat !== undefined && n > 0 ? 2 : n
+  }
   return roots.reduce((n, r) => n + count(r), 0)
 }
 
 /**
  * What a popover layer's `anchor` needs of the site, asked of the composed layer (site-only, so the sentences stay out of a surface's client, which has no layers):
  * one drawn button that opens it, none that is not the opener, no decl of its own that places it, and no width the anchor also sets in the same layer.
- * `scope` is the composed trees a button can sit in: the layer's own, the header and the footer. Each problem is at the first layer that sets the anchor.
+ * `scopes` lists the composed trees a button can sit in, one list per page the layer is drawn on: the layer's own tree, the header and the footer (a header or footer layer is drawn on every page, so it has one list per page).
+ * No opener in any list is NONE; more than one in any list is MANY. Each problem is at the first layer that sets the anchor.
  */
 export function checkAnchor(
   w: Node,
-  scope: Node[],
+  scopes: Node[][],
   say: (message: string, path: string) => void,
 ): void {
   const layers = anchorsOf(w)
@@ -79,9 +82,9 @@ export function checkAnchor(
   if (decls.some(([, d]) => d.margin !== undefined)) say(ANCHOR_MARGIN, first)
   if (isObj(w.props) && w.props.open === true) say(ANCHOR_AT_LOAD, first)
   else {
-    const n = openers(scope, w.id)
-    if (n === 0) say(ANCHOR_NO_OPENER, first)
-    if (n > 1) say(ANCHOR_MANY_OPENERS, first)
+    const n = scopes.map(s => openers(s, w.id))
+    if (n.every(x => x === 0)) say(ANCHOR_NO_OPENER, first)
+    if (n.some(x => x > 1)) say(ANCHOR_MANY_OPENERS, first)
   }
   for (const l of layers) {
     const a = (w.style as Record<string, { anchor?: { width?: string } }>)[l]!

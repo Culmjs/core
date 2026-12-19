@@ -1265,13 +1265,14 @@ export function prepareStyles(
                     (anchored?.base(cls) ?? '')
                 : undefined,
             when:
-              openCss || whenFn(whens, false) || ats.length || anchored
+              openCss || whenFn(whens, false) || ats.length
                 ? (cls: string) =>
                     (whenFn(whens, false)?.(cls) ?? '') +
                     (openCss?.(cls) ?? '') +
-                    (atFn(ats)?.(cls) ?? '') +
-                    (anchored?.widths(cls) ?? '')
+                    (atFn(ats)?.(cls) ?? '')
                 : undefined,
+            tablet: anchored?.tablet,
+            phone: anchored?.phone,
             show:
               whenFn(whens, true) || atVis.length
                 ? (cls: string, motionInline = false) =>
@@ -1715,7 +1716,10 @@ export function prepareStyles(
               ? `${sel(e.cls, e.kind, e.pressed)}${PSEUDO[e.kind] ?? ''}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
               : '') +
             (summary && e.sum?.[v] ? `${summary(e.cls)}{${e.sum[v]}}` : '') +
-            (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : ''),
+            (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : '') +
+            (v === 'tablet' || v === 'phone'
+              ? (e.extra?.[v]?.(e.cls) ?? '')
+              : ''),
         )
         .join('')
     // Every variant selector weighs 0,1,0 like the base, so source order decides: base, the states, dark, tablet, phone.
