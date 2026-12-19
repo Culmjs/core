@@ -434,6 +434,8 @@ restore(store, registry, { site: 'main', to: 0, baseRevision: 3, key: 'undo-1' }
 
 Options: `registry` (required), `data`, `mode` (`'live'`, `'edit'` or `'measure'`), `links` (how page slugs and file ids become addresses), `lang` and `fontBase`.
 
+`links` is `{ page(slug), file(id), form?(), passwords? }`. `form()` gives the address a static form posts to; without it a form posts to its own page. `passwords: true` says that this address is a sign-in service that expects a password. Without it a page whose static form holds a password field is refused where `form()` gives an address (`POLICY_VIOLATION`, at the field's `props.input`), so that a password does not reach a service that mails or stores what it gets; with it the address still has to be `https:`, a path of the site, or `http:` on this machine (`localhost`, `127.x`, `[::1]`). `compilePage` refuses the page in `live` and `measure` mode and `compileSite` leaves it out. In `edit` mode the page opens, the problem is in `problems`, and the form is written without the address. A live form, which sends its fields to a source, is not concerned.
+
 A product that compiles Culm pages inside its own service can add five things of its own:
 
 - `head`: tags written into every page's `<head>`, in every mode, after the title and before the style. No head tag can run a script or change the policy. Some do change page-wide behaviour: a `rel="icon"` link can override the favicon link Culm writes, and a `meta` named `referrer` or `color-scheme` applies to the whole page. Only these are taken:

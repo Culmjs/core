@@ -491,6 +491,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
       // wrapped, not spread: a class instance keeps its prototype methods and their `this`
       page: (slug: string) => (L ? L.page(slug) : slug),
       ...(L?.form ? { form: () => (L.form as () => string)() } : {}),
+      ...(L?.passwords === true ? { passwords: true } : {}),
       // checked once here, so image, video and background image all get undefined for an unsafe address
       file: (id: string) => {
         const f = L?.file(id)
@@ -639,6 +640,7 @@ export function siteElement(
   rendered?: Map<Node, HtmlNode>,
   marks?: ReturnType<typeof toolMarks>,
   missingMedia?: Map<string, Problem>,
+  barred?: Problem[],
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
@@ -652,6 +654,7 @@ export function siteElement(
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(missingMedia ? { missingMedia } : {}),
+    ...(barred ? { barred } : {}),
     ...(p.icons ? { icons: p.icons } : {}),
     mode,
     ...(p.ids ? { ids: true } : {}),
@@ -765,6 +768,7 @@ export function build(
   const agent = p.ids ? undefined : asked
   const plans = agent && toolPlans(doc, options.registry, page.id)
   const missingMedia = new Map<string, Problem>()
+  const barred: Problem[] = []
   const site = siteElement(
     doc,
     page,
@@ -773,7 +777,10 @@ export function build(
     rendered,
     plans && toolMarks(plans),
     missingMedia,
+    barred,
   )
+  // the editor still opens the page: it is told, and the form has no address
+  if (barred.length && mode === 'live') return { ok: false, problems: barred }
   // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of
   // those pages holds Culm's cookie prompt, just after the skip link (hidden until the loader finds no choice), so a swap never meets a page without one.
   const vended = vendorsOf(options.analytics)
@@ -1329,6 +1336,7 @@ export function build(
     problems: [
       ...cutProblems(p.over, options.registry.limits.depth),
       ...missingMedia.values(),
+      ...barred,
       ...lostTagProblems(p.lostTags),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause

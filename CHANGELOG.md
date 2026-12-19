@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [0.0.1-beta.10] - 2026-12-19
 
-A release that lets a kit draw its components the way shadcn's look and behave: drawn checkboxes, switches, selects and sliders, dialogs and popovers that open with a transition and find their place, style layers for `disabled`, focus inside a block and hover in dark, and a block that follows its own width. A plug-in can add its own measured checks, a host can word the page title, and a site can set page caching and DNS prefetch. Check one change before you upgrade: a static form whose `submit` trigger sets a state now posts and leaves the page, where it used to stay on it (see Changed and Compatibility).
+A release that lets a kit draw its components the way shadcn's look and behave: drawn checkboxes, switches, selects and sliders, dialogs and popovers that open with a transition and find their place, style layers for `disabled`, focus inside a block and hover in dark, and a block that follows its own width. A plug-in can add its own measured checks, a host can word the page title, and a site can set page caching and DNS prefetch. Check two changes before you upgrade: a static form whose `submit` trigger sets a state now posts and leaves the page, where it used to stay on it (see Changed and Compatibility). And a host that takes a password through `links.form` must now set `links.passwords` (see Compatibility).
 
 ### Added
 
@@ -87,6 +87,7 @@ A release that lets a kit draw its components the way shadcn's look and behave: 
 
 ### Fixed
 
+- **A password is posted only to an address that expects one.** A static form with a password field posted it to whatever address the host gave for its forms (`links.form`), also to a service that mails what it gets. Such a page is refused now (`POLICY_VIOLATION`, at the field's `props.input`) until the host sets `links.passwords: true`, which says that the address is a sign-in service; with it, an address that is not `https:`, a path of the site, or `http:` on this machine (`localhost`, `127.x`, `[::1]`) is still refused. `compileSite` leaves the page out, a measured page is refused as the live one is, and the editor opens it with the problem listed and the form without its address. A live form, a surface and a host that sets no `links.form` (`culm build`, `culm dev` and `culm check` set none) are as before.
 - **Gradient letters keep their block's fill.** A `textFill` beside a `bg`, `gradient` or `bgImage` clipped the fill to the letters too, so a filled button lost its box. The fill is drawn now, on whichever layer sets it (`hover`, `dark`, a width, a `when`), with the letters' gradient over it; `bgClip: "padding"` beside a `textFill` ends the fill inside the border. The button's icon, which took the letters' transparent colour, shows in its `color`. Firefox cannot clip one layer of a background to text and leave the next in its box, so there the fill is drawn with plain letters: in the block's `color` where it sets one, else in the gradient's `from` colour of the layer that shows. Under forced colours the letters are plain too. The contrast check judges the letters against that fill.
 - **Gradient letters stay drawn while they move.** With a `motion` on its `letters` or `words` a text with a `textFill` lost the units that had moved, and on its `lines` they never faded in. The timeline host now gives each piece of a split text its own part of the gradient, so one gradient runs across the whole text, as without the motion, in Chrome, Safari and Firefox. `TIMELINE_SCRIPT` grew from 7,655 to 8,375 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,121 to 5,848.
 - **A right-to-left text in a font that kerns is split into letters.** The last check of a split compared the left edge of each letter, while the split lines up the right one in a right-to-left text. A kerned letter is not as wide alone, so the whole split was refused and the text stayed still. The check compares the edge the split lines up.
@@ -107,7 +108,15 @@ A release that lets a kit draw its components the way shadcn's look and behave: 
 
 ### Compatibility
 
-No existing option changes. Nine kinds of document that 0.0.1-beta.9 accepts are drawn or behave differently (beside the one Escape and the tab keys of every page with states, under Changed and Fixed):
+**A host that signs people in with a static form must add one setting.** If your service passes `links.form` and a page holds a static form with a password field, that page no longer compiles until you say the address expects a password:
+
+```ts
+links: { page, file, form: () => 'https://accounts.example.com/sign-in', passwords: true }
+```
+
+The address has to be `https:` or a path of the site. Do not set it for a form-mail service: a password sent there is mailed in plain text.
+
+No other option changes. Nine kinds of document that 0.0.1-beta.9 accepts are drawn or behave differently (beside the one Escape and the tab keys of every page with states, under Changed and Fixed):
 
 - **A static form whose `submit` trigger sets a state.** On a form with an address, 0.0.1-beta.9 sent nothing and stayed on the page; now the form posts and the visitor leaves the page, whenever the trigger finds its holder (see Changed).
 - **A field that sets `height`, `minHeight`, `maxHeight` or `padding` on a site without `centreMaxWidth`** (a text, email, password, search, number, date, select, message or range field). It has them on its control now, not its label (see Changed).

@@ -63,6 +63,8 @@ const links = {
   page: (slug: string) => slug,
   file: (id: string) => `/f/${id}`,
   form: () => '/_forms',
+  // the plain forms below hold a password field
+  passwords: true,
 }
 const liveList = (more: Partial<Live> = {}): Node => ({
   ...projectsList(),

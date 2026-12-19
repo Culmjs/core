@@ -1,4 +1,4 @@
-import { postedName, type Link } from '../document/index.ts'
+import { postedName, walk, type Link } from '../document/index.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
@@ -13,7 +13,7 @@ import {
   type Build,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { href } from './links.ts'
+import { href, passwordBar } from './links.ts'
 import { selectIcon } from '../style/openingPlan.ts'
 
 /** The kinds that gather others: embed, menu, form, field and details. */
@@ -215,8 +215,25 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
   const to = ctx.links.form?.()
   const live = isObj(w.live)
   // A live form is sent by the live script. Without the script its native submit must do nothing: no address, `method="dialog"` (a no-op outside a dialog), no static form id, and no `name` on its fields (the script reads `data-key`). The honeypot stays: the script reads it.
-  const action = to !== undefined && urlOk(to) && !live ? to : undefined
+  let action = to !== undefined && urlOk(to) && !live ? to : undefined
   const inner = kids()
+  // judged by what was drawn, so a field of a component, an override or a look counts
+  const bar =
+    action !== undefined && inner.some(holdsPassword)
+      ? passwordBar(action, ctx.links)
+      : undefined
+  if (bar) {
+    action = undefined
+    walk(w, n => {
+      if (n.kind === 'field' && n.props?.input === 'password')
+        ctx.barred?.push({
+          code: 'POLICY_VIOLATION',
+          message: bar,
+          nodeId: n.id,
+          path: 'props.input',
+        })
+    })
+  }
   if (live) unname(inner)
   return el('form', { ...attrs, action, method: live ? 'dialog' : 'post' }, [
     live
@@ -239,6 +256,11 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
     ...inner,
   ])
 }
+
+const holdsPassword = (e: HtmlNode | string): boolean =>
+  typeof e !== 'string' &&
+  ((e.tag === 'input' && e.attrs?.type === 'password') ||
+    (e.children ?? []).some(holdsPassword))
 
 /** Takes the `name` off every control below, so a native submit would carry nothing. An element with the tag `keep` is no control and keeps its own. */
 function unname(
