@@ -119,6 +119,8 @@ export function overrideBad(
   o: unknown,
   kind: Kind,
   refs: Refs,
+  /** The part the change is for: it is linked when it, or the change, carries a `link`, and then takes a focus style. */
+  part?: Node,
 ): string | null {
   const spec = specOf(c, kind)
   if (!spec) return 'is for a part this site does not know.'
@@ -141,7 +143,13 @@ export function overrideBad(
     }
   }
   if (o.style !== undefined) {
-    const p = styleBad(c, kind, o.style)
+    const p = styleBad(
+      c,
+      kind,
+      o.style,
+      (isObj(o.props) && o.props.link !== undefined) ||
+        part?.props?.link !== undefined,
+    )
     if (p.length) return `has a style that is not allowed: ${p[0].message}`
   }
   if (o.hide !== undefined && !hideOk(o.hide))
@@ -227,7 +235,7 @@ export function onPart(
     p.run !== undefined
       ? runChange(part.props?.runs, p.run, p.field!, v)
       : changeFor(p.field!, v, true)
-  return change ? overrideBad(c, change, part.kind, refs) : null
+  return change ? overrideBad(c, change, part.kind, refs, part) : null
 }
 
 /** A layer in a component used inside a repeat: the hazards the direct rules guard against, found through the master and any nested ones. */
@@ -318,7 +326,7 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
       // A part the master has lost is dropped when the page renders, so only the shape is checked.
       const part = resolvePart(c.comps, comp, id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs)
+        ? overrideBad(c, o, part.kind, refs, part)
         : 'names a part the component does not have.'
       if (m)
         return bad(
@@ -520,7 +528,7 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
     for (const [id, o] of Object.entries(v.patch)) {
       const part = parts.get(id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs)
+        ? overrideBad(c, o, part.kind, refs, part)
         : 'is not a part of the component.'
       if (m) push(`A look's change to "${id.slice(0, 40)}" ${m}`, 'variants')
     }

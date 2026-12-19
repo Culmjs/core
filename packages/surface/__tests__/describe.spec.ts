@@ -421,6 +421,45 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     )
 })
 
+test('the kind lines leave out the link of a row, column and box, which a surface takes, and keep the link of a button', async () => {
+  for (const spelling of ['core', 'outline'] as const) {
+    const r = describeSurface(registry(), P, { spelling })
+    assert.ok(r.ok)
+    const lines = r.text.split('\n').filter(l => /^- [a-z.-]+\(/.test(l))
+    for (const k of ['box', 'row', 'column'])
+      assert.ok(
+        !/[ ,]link(,|$)/.test(lines.find(l => l.startsWith(`- ${k}(`))!),
+        `${spelling} ${k}`,
+      )
+    assert.match(
+      lines.find(l => l.startsWith('- button('))!,
+      /[ ,]link(,|$)/,
+    )
+  }
+  assert.ok(
+    !(await refused({
+      id: 'c',
+      kind: 'box',
+      props: { link: { url: 'https://x.org/' } },
+      children: [
+        {
+          id: 't',
+          kind: 'text',
+          props: { level: 'p', runs: [{ text: 'Hi' }] },
+        },
+      ],
+    })),
+  )
+  assert.ok(
+    await refused({
+      id: 'c',
+      kind: 'box',
+      props: { link: { url: 'https://x.org/' } },
+      children: [{ id: 'b', kind: 'button', props: { label: 'Go' } }],
+    }),
+  )
+})
+
 test('a kind no surface takes is left out; a plug-in kind keeps its bounds', () => {
   const r = markerRegistry()
   r.use({

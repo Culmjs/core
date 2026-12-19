@@ -155,7 +155,7 @@ export type KindSpec = {
   inner?: string[]
   props: Record<string, PropField>
   styles: (keyof Decl)[]
-  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`; `focusWithin` is every container's and is not in this array, see `takesLayer`; the catalogue lists it). */
+  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`; `focusWithin` is every container's and is not in this array, see `takesLayer`; the catalogue lists it). A row, column or box with a `link` also takes `focus` (and the `outline` decl): see `specFor`. */
   states: StyleLayer[]
   bindable: string[]
   repeatable: boolean
@@ -225,6 +225,11 @@ const said: PropField = {
 }
 const ANY = { min: 0, max: Infinity }
 const AS = ['div', 'section', 'article', 'aside']
+/** A link on a container: the block is drawn as one `a`, takes the `focus` layer and the `outline` decl, and holds no control or link of its own (validate/linked.ts). */
+const linkOn: PropField = {
+  type: 'link',
+  hint: 'a page, url, email or file; the block becomes one link, takes style.focus and style.outline, and may hold no button, field, link or other control',
+}
 
 export const LAYERS = ['popover-auto', 'popover-manual', 'dialog']
 /** How a visitor may close a dialog: by a click outside or Escape, by Escape only, or by nothing but a control of its own. */
@@ -328,6 +333,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       track,
       tag,
       content: sel(['item']),
+      link: linkOn,
       tabs: sel(['list', 'panel']),
       labelledBy: { type: 'id' },
       ...LAYER_PROPS,
@@ -360,6 +366,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(['div', 'nav', 'breadcrumb']),
       divide: { type: 'switch' },
+      link: linkOn,
       pattern,
       track,
       tag,
@@ -389,6 +396,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       as: sel(AS),
       side: sel(['left']),
       divide: { type: 'switch' },
+      link: linkOn,
       pattern,
       track,
       tag,
@@ -951,6 +959,43 @@ export function kindSpec(
   extra?: ReadonlyMap<string, KindSpec>,
 ): KindSpec | undefined {
   return Object.hasOwn(KINDS, kind) ? KINDS[kind as CoreKind] : extra?.get(kind)
+}
+
+/** The containers whose `link` makes them an `a`. */
+export const LINKABLE: readonly Kind[] = ['row', 'column', 'box']
+
+/** Whether a node of a linkable kind carries a `link`: it is a link, so it takes keyboard focus. */
+export const isLinked = (w: Pick<Node, 'kind' | 'props'>): boolean =>
+  LINKABLE.includes(w.kind) && w.props?.link !== undefined
+
+const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
+/**
+ * The spec a node is judged and compiled by. A row, column or box with a `link` (`linked`) is an `a` that takes focus, so it also takes the `focus` layer
+ * (and `darkFocus` with it) and the `outline` decl; without one it keeps refusing both. Every other kind, and a plug-in's, is its own spec.
+ */
+export function specFor(
+  kind: Kind,
+  linked: boolean,
+  extra?: ReadonlyMap<string, KindSpec>,
+): KindSpec | undefined {
+  const spec = kindSpec(kind, extra)
+  if (
+    !spec ||
+    !linked ||
+    !LINKABLE.includes(kind) ||
+    spec !== KINDS[kind as CoreKind]
+  )
+    return spec
+  let out = linkedSpecs.get(spec)
+  if (!out) {
+    out = Object.freeze({
+      ...spec,
+      styles: [...spec.styles, 'outline'] as (keyof Decl)[],
+      states: [...spec.states, 'focus'] as StyleLayer[],
+    }) as KindSpec
+    linkedSpecs.set(spec, out)
+  }
+  return out
 }
 
 /** Whether a kind takes a layer beyond the ones every kind has: it lists the layer in `states` (`darkFocus` goes with `focus`), or the layer is `focusWithin` and the kind is a container. */

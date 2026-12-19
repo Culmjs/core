@@ -21,7 +21,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import { STATES, declsOf } from '../document/layers.ts'
-import { takesLayer } from '../document/kinds.ts'
+import { specFor, takesLayer } from '../document/kinds.ts'
 
 export { STATES, declsOf }
 
@@ -1951,11 +1951,13 @@ export function checkStyle(
   s: unknown,
   styles?: Pick<SiteStyles, 'colors' | 'shadows'>,
   extraKinds?: ReadonlyMap<string, KindSpec>,
+  /** The node carries a `link` (a row, column or box then takes the `focus` layer and the `outline` decl, see `specFor`). */
+  linked = false,
 ): { style?: Style; problems: string[] } {
   const problems: string[] = []
   const style: Style = {}
   if (!isObj(s)) return { problems: ['style must be an object'] }
-  const spec = kindSpec(kind, extraKinds)
+  const spec = specFor(kind, linked, extraKinds)
   if (!spec) return { problems: [`${kind} is not a known kind`] }
   const allowed = new Set<string>(spec.styles)
   for (const key of Object.keys(s))

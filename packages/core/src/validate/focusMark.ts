@@ -306,7 +306,7 @@ export function focusMarkProblems(
   return out
 }
 
-/** A node that is a button, icon, field or details with a focus layer that removes the outline, or a patch that adds one. */
+/** A node that is a button, icon, field, details or linked block with a focus layer that removes the outline, or a patch that adds one. */
 const patched = (o: unknown) => isObj(o) && removesOutline(o.style)
 
 /**

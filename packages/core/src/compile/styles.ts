@@ -1,6 +1,5 @@
 import {
   KINDS,
-  kindSpec,
   walk,
   type KindSpec,
   type Box,
@@ -16,7 +15,7 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
-import { STYLE_GROUPS } from '../document/kinds.ts'
+import { STYLE_GROUPS, isLinked, specFor } from '../document/kinds.ts'
 import { WIDTH_LAYERS } from '../document/layers.ts'
 import {
   FIELD_INPUT,
@@ -336,14 +335,20 @@ export function prepareStyles(
   }
 
   walk(t, (w, p) => {
-    const spec = kindSpec(w.kind, ctx.kinds)
+    const link = isLinked(w)
+    const spec = specFor(w.kind, link, ctx.kinds)
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
     if (!spec) return
     const r = noRules()
     const props = w.props ?? {}
     const checked =
-      checkStyle(w.kind, withTextStyle(w, textStyles), siteStyles, ctx.kinds)
-        .style ?? {}
+      checkStyle(
+        w.kind,
+        withTextStyle(w, textStyles),
+        siteStyles,
+        ctx.kinds,
+        link,
+      ).style ?? {}
     const st = (rtl ? mirrorStyle(checked) : checked) ?? {}
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
@@ -399,6 +404,11 @@ export function prepareStyles(
       KINDS.image.props.fit.options?.includes(props.fit)
     )
       r.base.push(`object-fit:${props.fit}`)
+    // a linked block is an `a`: it keeps the text colour, takes no underline, and a box is block as a div is (a row and a column are flex already)
+    if (link)
+      r.base.push(
+        `${w.kind === 'box' ? 'display:block;' : ''}color:inherit;text-decoration:none`,
+      )
     if (w.kind === 'row') {
       if (props.as === 'nav' || props.as === 'breadcrumb')
         r.phone.push('flex-wrap:wrap')

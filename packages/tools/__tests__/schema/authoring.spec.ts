@@ -530,6 +530,27 @@ test('outline is a style of a button, an icon and a field, in its forms, in the 
         )
 })
 
+test('a row, a column and a box take a link, and with it the focus layers and the outline', () => {
+  const ok = check(createRegistry())
+  const link = { url: 'https://x.org/' }
+  const style = {
+    focus: { outline: { color: 'brand', width: 2 } },
+    darkFocus: { outline: 'none' },
+  }
+  for (const kind of ['row', 'column', 'box'])
+    assert.ok(ok(page({ kind, props: { link }, style })).ok, kind)
+  const props = (kind: string) =>
+    (
+      authoringSchema(createRegistry()) as {
+        $defs: Record<string, { properties: { props: { properties: object } } }>
+      }
+    ).$defs[`kind.${kind}`]!.properties.props.properties
+  for (const kind of ['row', 'column', 'box'])
+    assert.ok('link' in props(kind), kind)
+  for (const kind of ['grid', 'list', 'free', 'text'])
+    assert.ok(!('link' in props(kind)), kind)
+})
+
 test('a details takes a summaryIcon, a summary decl, a markerColor and the focus layers in the authoring schema, and the dark state layers take its markerColor but not its summary', () => {
   const ok = check(createRegistry())
   const ring = { shadow: { x: 0, y: 0, blur: 0, spread: 3, color: 'brand' } }

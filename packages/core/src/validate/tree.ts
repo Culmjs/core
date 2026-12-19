@@ -16,7 +16,7 @@ import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
-import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
+import { ID_RE, SHAPE_LIMITS, isLinked } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
@@ -73,6 +73,7 @@ import { checkComposedQuery } from './query.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
+import { checkLinked } from './linked.ts'
 import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
 import {
@@ -422,6 +423,7 @@ export function checkTrees(
   checkOpenings(c, trees, composed, components)
   checkAnimates(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)
+  checkLinked(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
   checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
@@ -925,8 +927,10 @@ export function styleBad(
   c: Checks,
   kind: Kind,
   style: unknown,
+  /** The node carries a `link` (see `specFor`). */
+  linked = false,
 ): { message: string; path: string }[] {
-  const r = checkStyle(kind, style, c.styles, c.kinds)
+  const r = checkStyle(kind, style, c.styles, c.kinds, linked)
   const out = r.problems.map(p => ({
     message: `Its ${p}.`,
     path: /^style(?:\.[A-Za-z0-9_]+|\[\d+\])*/.exec(p)?.[0] ?? 'style',
@@ -2129,7 +2133,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   )
     say('Its text style is not one this site has.', 'props.textStyle')
   if (w.style !== undefined) {
-    const sb = styleBad(c, w.kind, w.style)
+    const sb = styleBad(c, w.kind, w.style, isLinked(w))
     if (
       !sb.length &&
       declsOf(w.style).some(d => d?.reveal) &&

@@ -7,7 +7,7 @@ import {
   type Node,
   type Pattern,
 } from '../document/index.ts'
-import { CLOSEDBY, LAYERS } from '../document/kinds.ts'
+import { CLOSEDBY, LAYERS, isLinked } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
 import {
@@ -49,7 +49,7 @@ import { islandElement } from './islands.ts'
 import { shapeElement } from './elementsShape.ts'
 import { textElement } from './elementsText.ts'
 import { type HtmlNode } from './html.ts'
-import { href, knownMedia } from './links.ts'
+import { href, knownMedia, linkProps } from './links.ts'
 
 export { stateAttrs, type ElementCtx } from './elementsBase.ts'
 
@@ -593,6 +593,12 @@ function container(b: Build, spec: KindSpec): HtmlNode {
   let tag =
     w.kind === 'table-cell' && head ? 'th' : spec.tag(b.parent, w, b.grand)
   if (!TAGS.has(tag) || (tag === 'dialog' && layer !== 'dialog')) tag = 'div'
+  // A linked block is one `a`; a link that points nowhere leaves a plain block, as an icon's does.
+  const to =
+    isLinked(w) && isObj(p.link)
+      ? href(p.link as Link, ctx.doc, ctx.links)
+      : undefined
+  if (to !== undefined) tag = 'a'
   // The editor draws a layer in place, where `[open]` is what its open look is written for: one whose transition opens is drawn at that look.
   const drawnOpen =
     !layer &&
@@ -642,6 +648,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           ? labelOf(ctx, 'breadcrumb')
           : undefined,
       ...named,
+      ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
       'data-track': ctx.surface
         ? undefined
