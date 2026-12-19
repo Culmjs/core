@@ -21,7 +21,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
 import { STATES, declsOf } from '../document/layers.ts'
-import { specFor, takesLayer } from '../document/kinds.ts'
+import { LINKABLE, specFor, takesLayer } from '../document/kinds.ts'
 
 export { STATES, declsOf }
 
@@ -2102,7 +2102,12 @@ export function checkStyle(
     if (d === undefined) continue
     // darkFocus goes with the focus layer: a kind that cannot take focus has nothing for it to restyle
     if (!UNIVERSAL.includes(st) && !takesLayer(spec, st)) {
-      problems.push(`style.${st} does not apply to ${kind}`)
+      problems.push(
+        `style.${st} does not apply to ${kind}` +
+          (LINKABLE.includes(kind) && (st === 'focus' || st === 'darkFocus')
+            ? ' unless it has a link'
+            : ''),
+      )
       continue
     }
     if (!isObj(d)) {

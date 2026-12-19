@@ -973,6 +973,7 @@ test('a ring that the details itself cuts off is no mark: each key that clips or
     ['overflow', { overflow: 'scroll-y' }],
     ['clip', { clip: 'pill' }],
     ['clip', { clip: 'arch' }],
+    ['clampLines', { clampLines: 2 }],
     ['mask', { mask: { edge: 'bottom', strength: 50 } }],
     ['fade', { fade: 'bottom' }],
   ]
@@ -1049,6 +1050,7 @@ test('the room of a clipped details is read through the layers: a width layer ke
       ['style.base.overflow'],
     ],
     [{ open: clip }, ['style.open.overflow']],
+    [{ phone: { clampLines: 1 } }, ['style.phone.clampLines']],
   ] as [object, string[]][])
     assert.deepEqual(at(style), found, JSON.stringify(style))
 })

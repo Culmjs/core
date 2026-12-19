@@ -272,6 +272,7 @@ test("a summary's ring is cut by its details without padding, and whole with pad
     { overflow: 'clip' },
     { overflow: 'scroll-x' },
     { clip: 'pill' },
+    { clampLines: 2 },
     { cut: { shape: 'chamfer', size: 2 } },
   ] as const) {
     const name = JSON.stringify(base)

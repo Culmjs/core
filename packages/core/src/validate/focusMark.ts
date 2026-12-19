@@ -244,6 +244,7 @@ const paddingOf = (v: unknown): number[] => {
 const clipsOf = (d: Decl): string[] => [
   ...(d.overflow !== undefined && d.overflow !== 'visible' ? ['overflow'] : []),
   ...(d.clip !== undefined ? ['clip'] : []),
+  ...(d.clampLines !== undefined ? ['clampLines'] : []),
   ...cutsOf(d).filter(k => k !== 'clip'),
 ]
 /** The layers that hold together with `l`, whatever else does: the base, and for a width layer the wider ones. */

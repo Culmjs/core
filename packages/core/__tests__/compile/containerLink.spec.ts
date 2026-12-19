@@ -164,7 +164,7 @@ test('without a link a row, a column and a box refuse the focus layer, the dark 
     for (const layer of ['focus', 'darkFocus'])
       assert.deepEqual(
         checkStyle(kind as 'box', { [layer]: { bg: 'ink' } }).problems,
-        [`style.${layer} does not apply to ${kind}`],
+        [`style.${layer} does not apply to ${kind} unless it has a link`],
         `${kind} ${layer}`,
       )
     assert.deepEqual(
@@ -182,7 +182,7 @@ test('without a link a row, a column and a box refuse the focus layer, the dark 
   // a link in the same node, bad or absent, does not lend it
   assert.deepEqual(
     checkStyle('box', { focus: {} }, undefined, undefined, false).problems,
-    ['style.focus does not apply to box'],
+    ['style.focus does not apply to box unless it has a link'],
   )
 })
 
