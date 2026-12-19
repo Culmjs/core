@@ -242,7 +242,7 @@ function entryOf(
     return { error: `"${name}" is not a package name.` }
   if (sub.some(part => !SUB_PART_RE.test(part)))
     return {
-      error: `"${name}" is not a package subpath. Write the package name, a "/" and a subpath its "exports" lists; no part may start with ".".`,
+      error: `"${name}" is not a package subpath. Write the package name, a "/" and a subpath its "exports" lists; each part is made of lower-case letters, digits, "-", "_", "~" and ".", and does not start with ".".`,
     }
   const root = join(dir, 'node_modules', pkgName)
   let pkg: unknown

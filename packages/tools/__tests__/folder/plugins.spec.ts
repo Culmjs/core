@@ -1664,7 +1664,7 @@ test('a subpath of a package that is not installed says so, naming the package',
   }
 })
 
-test('a subpath with "." or ".." as a part, a part that starts with ".", an empty part or a character outside a package name is refused, and nothing is imported', async () => {
+test('a subpath with "." or ".." as a part, a part that starts with ".", an empty part or a character outside a package name (a capital letter, a space) is refused with the reason, and nothing is imported', async () => {
   const dir = subProject()
   try {
     const bad = [
@@ -1684,7 +1684,7 @@ test('a subpath with "." or ".." as a part, a part that starts with ".", an empt
       r.plugins.refused.map(p => p.reason),
       bad.map(
         n =>
-          `"${n}" is not a package subpath. Write the package name, a "/" and a subpath its "exports" lists; no part may start with ".".`,
+          `"${n}" is not a package subpath. Write the package name, a "/" and a subpath its "exports" lists; each part is made of lower-case letters, digits, "-", "_", "~" and ".", and does not start with ".".`,
       ),
     )
     assert.deepEqual(declared(r), [])
