@@ -1,7 +1,8 @@
 // A range input: the browser's own slider tinted by the brand, and a drawn one (appearance none) with its own track and thumb, in a real browser.
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node, type Style } from '../src/index.ts'
+import { Ajv2020 } from 'ajv/dist/2020.js'
+import { compilePage, toolPlans, type Node, type Style } from '../src/index.ts'
 import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -255,3 +256,38 @@ for (const scheme of ['light', 'dark'] as const)
       },
     )
   })
+
+test('what a tool is told about a range or a number is what the browser takes: no value it refuses is one the browser keeps, and the other way round unless the description gives the steps', async () => {
+  const cases: object[] = [
+    {},
+    { min: -50 },
+    { max: 10 },
+    { min: 0.5 },
+    { value: 2.5 },
+    { step: 10, value: 5 },
+    { step: 0.25, max: 1 },
+    { input: 'number', step: 10, value: '5' },
+    { input: 'number', step: 10, value: '20' },
+  ]
+  for (const props of cases) {
+    const v0 = { name: 'name', label: 'v', post: 'v', input: 'range' }
+    const form = {
+      ...forms({ ...node('v', 'field'), props: { ...v0, ...props } }),
+      tool: { name: 'go', description: 'Go.' },
+    } as Node
+    const { v } = toolPlans(siteWith([form]), sampleRegistry(), 'home')[0]!
+      .input.properties!
+    const takes = new Ajv2020({ strict: false }).compile(v as object)
+    await open([form], 'light', async p => {
+      for (const x of [-60, -50, -1, 0, 0.5, 1, 2.5, 5, 9, 15, 20, 100, 500]) {
+        const keeps = await js<boolean>(
+          p,
+          `(() => { const c = ${CTL('v')}; c.value = '${x}'; return c.value === '${x}' && c.checkValidity() })()`,
+        )
+        const at = JSON.stringify({ props, x, v })
+        if (keeps) assert.ok(takes(x), at)
+        else if (!/steps of/.test(v!.description!)) assert.ok(!takes(x), at)
+      }
+    })
+  }
+})

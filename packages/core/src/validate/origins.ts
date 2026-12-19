@@ -580,14 +580,28 @@ function entries(f: Found): ToolEntry[] {
       node: node.id,
       input: schema(
         paramsOf(o).map(({ name, field }) => {
-          const { input, options, min, max, step } = field.props!
+          const {
+            input,
+            options,
+            min: low,
+            max: high,
+            step,
+            value,
+          } = field.props!
+          // a slider with no bound of its own still has one: the browser's
+          const slider = input === 'range'
+          const min = low ?? (slider ? 0 : undefined)
+          const max = high ?? (slider ? 100 : undefined)
           const num = fieldType({ ...field.props }) === 'number'
           const date = input === 'date'
-          const stepped = num && typeof step === 'number' ? step : 0
-          // HTML counts steps from `min`; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+          const stepped =
+            num && typeof step === 'number' ? step : slider ? 1 : 0
+          // HTML counts steps from the `min` the field writes, else from its `value`, else from 0; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+          const from = num ? Number(low ?? value ?? 0) : 0
           const multiple =
             stepped &&
-            typeof min !== 'number' &&
+            (typeof low !== 'number' || step === undefined) &&
+            from % stepped === 0 &&
             Number.isInteger(stepped * 1024)
               ? stepped
               : 0
@@ -595,13 +609,12 @@ function entries(f: Found): ToolEntry[] {
           // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
           const days = date && typeof step === 'number' && step > 1 ? step : 0
           const note = [
-            days &&
-              `every ${days} days from ${typeof min === 'string' ? min : '1970-01-01'}`,
+            days && `every ${days} days from ${min || value || '1970-01-01'}`,
             date && !days && typeof min === 'string' && `from ${min}`,
             date && typeof max === 'string' && `to ${max}`,
             stepped &&
               !multiple &&
-              `steps of ${stepped}${typeof min === 'number' ? ` from ${min}` : ''}`,
+              `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
           ].filter(Boolean)
           return {
             name,

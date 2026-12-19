@@ -310,6 +310,45 @@ test('a form tool schema types a field by its input, and states a date format an
   assert.equal(ok({ name: 1.2 }), false)
 })
 
+test('a number or a date with a step and a value but no min counts its steps from the value, as the browser does', () => {
+  const doc = site([
+    x,
+    form(
+      'f',
+      [
+        field('a', { input: 'number', label: 'A', step: 10, value: '5' }),
+        field('b', {
+          name: 'email',
+          input: 'number',
+          label: 'B',
+          step: 10,
+          value: '20',
+        }),
+        field('c', {
+          name: 'message',
+          input: 'date',
+          label: 'C',
+          step: 7,
+          value: '2026-01-05',
+        }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(doc), [])
+  const p = toolsOf(doc, reg, 'home')[0]!.input.properties
+  assert.deepEqual(p.name, {
+    type: 'number',
+    description: 'A (steps of 10 from 5)',
+  })
+  assert.deepEqual(p.email, {
+    type: 'number',
+    description: 'B',
+    multipleOf: 10,
+  })
+  assert.equal(p.message!.description, 'C (every 7 days from 2026-01-05)')
+})
+
 test('a step binary cannot hold is described, not a multipleOf, and one-sided date bounds read as one', () => {
   const doc = site([
     x,

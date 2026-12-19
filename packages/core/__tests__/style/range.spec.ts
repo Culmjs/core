@@ -746,41 +746,43 @@ test('a surface refuses a range under surface.control, as it refuses a select, a
   assert.equal(r.ok, false)
 })
 
-test('a tool reads a range as a number, with the bounds and the step a number field declares', () => {
+test('a tool reads a range as a number and is told the bounds and the step a slider has, also those it does not set', () => {
   assert.equal(fieldType({ name: 'volume', input: 'range' }), 'number')
   const param = (props: Record<string, unknown>) => {
     const doc = siteWith([
       {
-        ...formOf(field(props)),
+        ...formOf(field({ input: 'range', ...props })),
         tool: { name: 'set_volume', description: 'Set the volume.' },
       },
     ])
     assert.deepEqual(validateSite(doc, reg), [])
-    const plans = toolPlans(doc, reg, 'home')
-    assert.equal(plans.length, 1)
-    return plans[0]!.input.properties!.name
+    const { type, description, ...rest } = toolPlans(doc, reg, 'home')[0]!.input
+      .properties!.name as Record<string, unknown>
+    assert.equal(type, 'number')
+    return [description, rest]
   }
-  assert.deepEqual(param({ input: 'range' }), {
-    type: 'number',
-    description: 'Volume',
-  })
-  assert.deepEqual(param({ input: 'range', step: 0.5 }), {
-    type: 'number',
-    description: 'Volume',
-    multipleOf: 0.5,
-  })
-  assert.deepEqual(
-    param({ input: 'range', min: 0, max: 10, step: 2, value: 4 }),
-    {
-      type: 'number',
-      description: 'Volume (steps of 2 from 0)',
-      minimum: 0,
-      maximum: 10,
-    },
-  )
-  for (const more of [{}, { min: 1 }, { max: 9 }, { step: 0.1 }, { step: 2 }])
-    assert.deepEqual(
-      param({ input: 'range', ...more }),
-      param({ input: 'number', ...more }),
-    )
+  const bounds = { minimum: 0, maximum: 100 }
+  for (const [props, words, rest] of [
+    [{}, 'Volume', { ...bounds, multipleOf: 1 }],
+    [{ value: 4 }, 'Volume', { ...bounds, multipleOf: 1 }],
+    [{ min: -50 }, 'Volume', { minimum: -50, maximum: 100, multipleOf: 1 }],
+    [{ max: 10 }, 'Volume', { minimum: 0, maximum: 10, multipleOf: 1 }],
+    [{ step: 0.5 }, 'Volume', { ...bounds, multipleOf: 0.5 }],
+    // the browser counts steps from `min`, else from `value`
+    [
+      { min: 0.5 },
+      'Volume (steps of 1 from 0.5)',
+      { minimum: 0.5, maximum: 100 },
+    ],
+    [{ value: 2.5 }, 'Volume (steps of 1 from 2.5)', bounds],
+    [{ step: 10, value: 5 }, 'Volume (steps of 10 from 5)', bounds],
+    [{ step: 10, value: 20 }, 'Volume', { ...bounds, multipleOf: 10 }],
+    [{ step: 0.1 }, 'Volume (steps of 0.1)', bounds],
+    [
+      { min: 0, max: 10, step: 2, value: 4 },
+      'Volume (steps of 2 from 0)',
+      { minimum: 0, maximum: 10 },
+    ],
+  ] as const)
+    assert.deepEqual(param(props), [words, rest], JSON.stringify(props))
 })
