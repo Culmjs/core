@@ -68,6 +68,15 @@ const NAME = (id = 'p1') =>
 /** The rule of one anchor layer: `props` is what follows the margin reset. */
 const rule = (margin: string, area: string, more = '', id = 'p1') =>
   `.c2{margin:0${margin};position-anchor:--s-a-${id};position-area:${area};${FLIPS}${more}}`
+/** The rule of an anchor whose layer keeps its content's width, and the last position it is given: under the button, or over it for `top`. */
+const wide = (margin: string, area: string, gap = 0, more = '') => {
+  const top = area.startsWith('block-start')
+  const face = top ? 'margin-block-end' : 'margin-block-start'
+  return (
+    `.c2{margin:0${margin};position-anchor:--s-a-p1;position-area:${area}${more};width:max-content;max-width:100vw;${FLIPS},--s-a-p1,--s-a-p1 flip-block}` +
+    `@position-try --s-a-p1{position-area:${top ? 'block-start' : 'block-end'};margin:0${gap ? `;${face}:${gap}px` : ''};width:fit-content}`
+  )
+}
 const anchored = (a: object, extra: object = {}) =>
   rules(opener(), layer({ base: { anchor: a, ...extra } }))
 
@@ -219,7 +228,8 @@ test('every side and align writes its position-area, its flips and its gap on th
         const m = gap ? `;${FACING[side]}:${gap}px` : ''
         assert.ok(
           r.includes(
-            `@supports ${SUPPORT}{${NAME()}${rule(m, AREAS[side][align])}}`,
+            // above and below, centred, the room is the window's width: nothing to keep
+            `@supports ${SUPPORT}{${NAME()}${align === 'center' && (side === 'bottom' || side === 'top') ? rule(m, AREAS[side][align]) : wide(m, AREAS[side][align], gap)}}`,
           ),
           `${side} ${align} ${gap}: ${r}`,
         )
@@ -239,7 +249,7 @@ test("the whole sheet of one anchored layer, written in its place after the laye
       layer({ base: { anchor: { side: 'bottom', align: 'start', gap: 4 } } }),
     ),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:inline-flex;align-items:center;text-decoration:none}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
-      `@supports ${SUPPORT}{${NAME()}${rule(';margin-block-start:4px', 'block-end span-inline-end')}}`,
+      `@supports ${SUPPORT}{${NAME()}${wide(';margin-block-start:4px', 'block-end span-inline-end', 4)}}`,
   )
 })
 
@@ -266,9 +276,9 @@ test('a tablet and a phone layer state the decl whole: a media block that writes
       tablet: { anchor: { side: 'start', gap: 2 } },
     }),
   )
-  const base = `@supports ${SUPPORT}{${NAME()}${rule(';margin-inline-start:8px', 'inline-end span-block-end')}}`
-  const tablet = `@media (max-width: 1024px){@supports ${SUPPORT}{${rule(';margin-inline-end:2px', 'inline-start')}}}`
-  const phone = `@media (max-width: 600px){@supports ${SUPPORT}{${rule('', 'block-end span-inline-end')}}}`
+  const base = `@supports ${SUPPORT}{${NAME()}${wide(';margin-inline-start:8px', 'inline-end span-block-end', 8)}}`
+  const tablet = `@media (max-width: 1024px){@supports ${SUPPORT}{${wide(';margin-inline-end:2px', 'inline-start', 2)}}}`
+  const phone = `@media (max-width: 600px){@supports ${SUPPORT}{${wide('', 'block-end span-inline-end')}}}`
   assert.ok(r.includes(base), r)
   assert.ok(r.includes(tablet), r)
   assert.ok(r.includes(phone), r)
@@ -301,9 +311,23 @@ test('a width layer that leaves the width out resets what a wider layer set, and
   )
   assert.ok(
     r.includes(
-      `@media (max-width: 600px){@supports ${SUPPORT}{${rule('', 'block-end', ';width:auto')}}}`,
+      `@media (max-width: 600px){@supports ${SUPPORT}{${wide('', 'block-end')}}}`,
     ),
     r,
+  )
+  // with every anchor above or below and centred, the plain reset
+  const plain = rules(
+    opener(),
+    layer({
+      base: { anchor: { side: 'top', width: 'button' } },
+      phone: { anchor: { side: 'bottom' } },
+    }),
+  )
+  assert.ok(
+    plain.includes(
+      `@media (max-width: 600px){@supports ${SUPPORT}{${rule('', 'block-end', ';width:auto')}}}`,
+    ),
+    plain,
   )
   const min = rules(
     opener(),
@@ -314,9 +338,57 @@ test('a width layer that leaves the width out resets what a wider layer set, and
   )
   assert.ok(
     min.includes(
-      `@media (max-width: 1024px){@supports ${SUPPORT} and (width:anchor-size(width)){${rule('', 'inline-end', ';min-width:auto;width:anchor-size(width)')}}}`,
+      `@media (max-width: 1024px){@supports ${SUPPORT} and (width:anchor-size(width)){.c2{margin:0;position-anchor:--s-a-p1;position-area:inline-end;min-width:auto;width:anchor-size(width);max-width:none;${FLIPS}}}}`,
     ),
     min,
+  )
+})
+
+test("a layer as wide as its content keeps that width; one whose width comes from its style, its button, a ratio, a container or a state's layer is written as it would be without", () => {
+  const px = (n: number) => ({ n, unit: 'px' })
+  const A = { side: 'end' }
+  const KEEPS = 'width:max-content'
+  for (const base of [{}, { width: 'fit' }, { minWidth: px(90) }])
+    assert.ok(
+      rules(opener(), layer({ base: { anchor: A, ...base } })).includes(KEEPS),
+      JSON.stringify(base),
+    )
+  for (const style of [
+    { base: { anchor: A, width: px(200) } },
+    { base: { anchor: A, width: 'fill' } },
+    { base: { anchor: { side: 'end', width: 'button' } } },
+    { base: { anchor: A, aspect: 1.5, height: px(90) } },
+    { base: { anchor: A, queryWidth: true } },
+    { base: { anchor: A }, open: { width: px(200) } },
+  ]) {
+    const r = rules(opener(), layer(style))
+    assert.ok(
+      !r.includes(KEEPS) && !r.includes('@position-try'),
+      JSON.stringify(style),
+    )
+    assert.ok(
+      r.includes(`position-area:inline-end;${FLIPS}`),
+      `${JSON.stringify(style)} ${r}`,
+    )
+  }
+  // a maximum of its own is the only one written
+  const capped = rules(
+    opener(),
+    layer({ base: { anchor: A, maxWidth: px(300) } }),
+  )
+  assert.ok(capped.includes(KEEPS) && !capped.includes('100vw'), capped)
+  // a width in a width layer stands there, and `fit` brings the content's back, though neither layer holds an anchor
+  const at = (style: object) => {
+    const r = rules(opener(), layer(style))
+    return r.slice(r.indexOf('@media (max-width: 600px)')).replace('{;', '{')
+  }
+  assert.equal(
+    at({ base: { anchor: A }, phone: { width: px(200) } }),
+    `@media (max-width: 600px){:where(.s-site--live) .c2{width:200px}@supports ${SUPPORT}{.c2{max-width:none;${FLIPS}}}}`,
+  )
+  assert.equal(
+    at({ base: { anchor: A, width: px(200) }, phone: { width: 'fit' } }),
+    `@media (max-width: 600px){:where(.s-site--live) .c2{width:fit-content}@supports ${SUPPORT}{.c2{width:max-content;max-width:100vw;${FLIPS},--s-a-p1,--s-a-p1 flip-block}@position-try --s-a-p1{position-area:block-end;margin:0;width:fit-content}}}`,
   )
 })
 
@@ -1082,9 +1154,9 @@ test('md and sm take an anchor as tablet and phone do: accepted, written in thei
   const size = `${sup} and (width:anchor-size(width))`
   const tablet = `@media (max-width: 1024px){${size}{${rule(';margin-inline-end:2px', 'inline-start', ';width:anchor-size(width)')}}}`
   // md leaves the width out: it takes back the button width a wider layer set
-  const md = `@media (max-width: 767px){${sup}{${rule(';margin-block-end:4px', 'block-start span-inline-start', ';width:auto')}}}`
-  const sm = `@media (max-width: 639px){${size}{${rule('', 'block-end span-inline-end', ';width:auto;min-width:anchor-size(width)')}}}`
-  const phone = `@media (max-width: 600px){${sup}{${rule('', 'block-end', ';width:auto;min-width:auto')}}}`
+  const md = `@media (max-width: 767px){${sup}{${wide(';margin-block-end:4px', 'block-start span-inline-start', 4)}}}`
+  const sm = `@media (max-width: 639px){${size}{${wide('', 'block-end span-inline-end', 0, ';min-width:anchor-size(width)')}}}`
+  const phone = `@media (max-width: 600px){${sup}{${wide('', 'block-end', 0, ';min-width:auto')}}}`
   for (const x of [tablet, md, sm, phone])
     assert.ok(r.includes(x), `${x}\n${r}`)
   assert.ok(r.indexOf(tablet) < r.indexOf(md), r)

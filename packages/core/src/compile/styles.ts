@@ -156,6 +156,27 @@ const ownWidths = (d: Decl | undefined) =>
     d?.minWidth !== undefined && 'min-width',
   ].filter(x => x !== false)
 
+/**
+ * What an anchor may hold to the content's width: nothing where the width comes from elsewhere (`other`: a ratio and a height, a width container) or
+ * a layer outside the base and the width layers (a state, an `atWidth`) sets one, which the anchor would not follow.
+ */
+const contentWide = (st: NonNullable<Node['style']>, other: boolean) => {
+  const anchored = ANCHORED.map(l => st[l])
+  if (
+    other ||
+    declsOf(st).some(d => d.width !== undefined && !anchored.includes(d))
+  )
+    return undefined
+  return {
+    width: Object.fromEntries(
+      ANCHORED.flatMap(l =>
+        st[l]?.width === undefined ? [] : [[l, st[l].width === 'fit']],
+      ),
+    ),
+    capped: anchored.some(d => d?.maxWidth !== undefined),
+  }
+}
+
 const displayOf = (spec: KindSpec, w: Node) => {
   const d = spec.display(w)
   return typeof d === 'string' && DISPLAY.test(d) ? d : 'block'
@@ -1632,6 +1653,7 @@ export function prepareStyles(
               sm: ownWidths(st.sm),
               phone: ownWidths(st.phone),
             },
+            contentWide(st, !!ratio || !!st.base?.queryWidth),
           )
         : undefined
     // the starting rules of the looks, for the keys a block restates, written for the selectors `at` gives each look

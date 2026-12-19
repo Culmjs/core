@@ -889,3 +889,253 @@ test('a layer that sets side end in base, top in md and bottom in sm opens besid
     near(m.l, { x: m.b.x, y: m.b.b + 6 }, 'below at 620 (sm)')
   })
 })
+
+/** A popover as wide as its words: nothing but the anchor and what a case adds. */
+const worded = (words: string, base: object, more: object = {}): Node => ({
+  ...node('tip', 'row', [word('tipt', words)]),
+  props: { layer: 'popover-auto' },
+  style: {
+    base: {
+      padding: [4, 8, 4, 8],
+      border: { width: 0, color: 'line' },
+      ...base,
+    },
+    ...more,
+  },
+})
+const LONG = 'A longer sentence that goes on and on. '.repeat(8).trim()
+/** Opens the one layer and gives its box and its button's. */
+const shownAt = async (p: Page): Promise<{ tip: R; b: R }> => {
+  await p.evaluate(`${DOM('b')}.click()`)
+  assert.ok(
+    await until(p, `document.getElementById('w-tip').matches(':popover-open')`),
+  )
+  await frames(p, 3)
+  return { tip: await rectOf(p, 'tip'), b: await rectOf(p, 'b') }
+}
+const same = (a: number, b: number, why: string) =>
+  assert.ok(Math.abs(a - b) < 1, `${why}: ${a} is not ${b}`)
+
+test('a layer as wide as its words keeps that width near the edge and flips when it does not fit, at every distance, on both sides', async () => {
+  for (const fit of [{}, { width: 'fit' }])
+    for (const side of ['end', 'start'] as const) {
+      let whole = 0
+      for (const space of [400, 120, 80, 60, 45, 35]) {
+        const left = side === 'end' ? 1280 - 100 - space : space
+        await open(
+          [
+            opener('b', 'tip', fixedAt(left, 300)),
+            worded('Add to library', { anchor: { side, gap: 4 }, ...fit }),
+          ],
+          async p => {
+            const { tip, b } = await shownAt(p)
+            whole ||= tip.w
+            same(tip.w, whole, `width at ${side} ${space}`)
+            const there = whole + 4 <= space
+            if ((side === 'end') === there) same(tip.x, b.r + 4, 'after it')
+            else same(tip.r, b.x - 4, 'before it')
+          },
+        )
+      }
+    }
+})
+
+test('a layer as wide as its words that starts or ends with its button flips to the other end near the edge, above and below, also in a right-to-left page', async () => {
+  for (const side of ['bottom', 'top'] as const)
+    for (const align of ['start', 'end'] as const)
+      for (const rtl of [false, true]) {
+        // the edge the layer would run into
+        const right = (align === 'start') !== rtl
+        await open(
+          [
+            opener('b', 'tip', fixedAt(right ? 1220 : 10, 300, 50)),
+            worded('Add to library', { anchor: { side, align } }),
+          ],
+          async p => {
+            if (rtl) await p.evaluate(`document.documentElement.dir = 'rtl'`)
+            const { tip, b } = await shownAt(p)
+            assert.ok(tip.h < 40, `one line: ${tip.h}`)
+            if (right) same(tip.r, b.r, `${side} ${align} ${rtl}`)
+            else same(tip.x, b.x, `${side} ${align} ${rtl}`)
+          },
+        )
+      }
+})
+
+test('a long text wraps and never goes past the window, at 1280 and at 390 px, on every side and align, with no maximum, with one, and where it fits nowhere', async () => {
+  for (const [w, left] of [
+    [1280, 600],
+    [390, 150],
+    [390, 280],
+  ] as const)
+    for (const side of ['bottom', 'top', 'start', 'end'] as const)
+      for (const align of ['start', 'center', 'end'] as const)
+        await open(
+          [
+            opener('b', 'tip', fixedAt(left, 330, 90)),
+            worded(LONG, { anchor: { side, align, gap: 4 } }),
+          ],
+          async p => {
+            const { tip, b } = await shownAt(p)
+            const at = `${w} ${left} ${side} ${align} ${JSON.stringify(tip)}`
+            assert.ok(tip.x >= -0.5 && tip.r <= w + 0.5, at)
+            assert.ok(tip.h > 40, `wraps: ${at}`)
+            assert.ok(tip.w > 200, `not squeezed: ${at}`)
+            // it covers its button nowhere
+            assert.ok(
+              tip.b <= b.y + 1 ||
+                tip.y >= b.b - 1 ||
+                tip.r <= b.x + 1 ||
+                tip.x >= b.r - 1,
+              `beside: ${at}`,
+            )
+          },
+          { w, h: 700 },
+        )
+  for (const [max, w] of [
+    [300, 1280],
+    [300, 390],
+    [600, 390],
+  ] as const)
+    for (const side of ['end', 'bottom'] as const)
+      await open(
+        [
+          opener('b', 'tip', fixedAt(w === 390 ? 150 : 600, 330, 90)),
+          worded(LONG, {
+            anchor: { side, align: 'start' },
+            maxWidth: px(max),
+          }),
+        ],
+        async p => {
+          const { tip } = await shownAt(p)
+          same(tip.w, Math.min(max, w), `${max} at ${w} ${side}`)
+          assert.ok(tip.x >= -0.5 && tip.r <= w + 0.5)
+        },
+        { w, h: 700 },
+      )
+  // taller than the window wherever it goes
+  await open(
+    [
+      opener('b', 'tip', fixedAt(150, 80, 90)),
+      worded(LONG.repeat(6), { anchor: { side: 'end' } }),
+    ],
+    async p => {
+      const { tip } = await shownAt(p)
+      assert.ok(tip.w <= 390.5, `${tip.w}`)
+    },
+    { w: 390, h: 200 },
+  )
+})
+
+test('a width of its own stands, in the base and in any width layer, beside an anchor and where the layer does not fit', async () => {
+  const at = async (
+    w: number,
+    base: object,
+    more: object,
+    want: number | 'words',
+  ) =>
+    open(
+      [
+        opener('b', 'tip', fixedAt(w - 160, 300)),
+        worded('Add to library', { anchor: { side: 'end' }, ...base }, more),
+      ],
+      async p => {
+        const { tip } = await shownAt(p)
+        const why = JSON.stringify([w, base, more])
+        if (want === 'words')
+          assert.ok(tip.w > 90 && tip.w < 140 && tip.h < 40, `${why} ${tip.w}`)
+        else same(tip.w, want, why)
+      },
+      { w },
+    )
+  await at(1280, { width: px(220) }, {}, 220)
+  await at(1280, { minWidth: px(180) }, {}, 180)
+  await at(1280, { anchor: { side: 'end', width: 'button' } }, {}, 100)
+  await at(1280, { anchor: { side: 'end', width: 'min-button' } }, {}, 'words')
+  // `fill` is the room beside the button, as before
+  await at(1280, { width: 'fill' }, {}, 60)
+  for (const [layer, w] of [
+    ['tablet', 1000],
+    ['md', 760],
+    ['sm', 630],
+    ['phone', 390],
+  ] as const) {
+    await at(w, {}, { [layer]: { width: px(190) } }, 190)
+    await at(1280, {}, { [layer]: { width: px(190) } }, 'words')
+    await at(w, { width: px(190) }, { [layer]: { width: 'fit' } }, 'words')
+    await at(
+      w,
+      { anchor: { side: 'end', width: 'button' } },
+      { [layer]: { anchor: { side: 'end' } } },
+      'words',
+    )
+    await at(
+      w,
+      {},
+      { [layer]: { anchor: { side: 'end', width: 'button' } } },
+      100,
+    )
+  }
+})
+
+test('a layer that fits on neither side opens under its button, over it for a top one, with its words whole; a hover card with blocks and a submenu do too', async () => {
+  const words = 'A tooltip with rather more words'
+  for (const side of ['end', 'start', 'top'] as const)
+    await open(
+      [
+        opener('b', 'tip', fixedAt(60, 300, 270)),
+        worded(words, {
+          anchor: { side, align: side === 'top' ? 'start' : 'center', gap: 6 },
+          width: 'fit',
+        }),
+      ],
+      async p => {
+        const { tip, b } = await shownAt(p)
+        assert.ok(tip.h < 40, `one line: ${tip.w} x ${tip.h}`)
+        if (side === 'top') same(tip.b, b.y - 6, 'over it')
+        else same(tip.y, b.b + 6, 'under it')
+      },
+      { w: 390, h: 700 },
+    )
+  const card: Node = {
+    ...worded('', { anchor: { side: 'end', gap: 4 } }),
+    kind: 'column',
+    children: [
+      word('c1', 'The framework that writes one document'),
+      node('c2', 'row', [word('c3', 'Joined'), word('c4', 'December 2026')]),
+    ],
+  }
+  let whole = 0
+  for (const left of [500, 1120])
+    await open([opener('b', 'tip', fixedAt(left, 300)), card], async p => {
+      const { tip, b } = await shownAt(p)
+      whole ||= tip.w
+      same(tip.w, whole, 'the card')
+      if (left === 1120) same(tip.r, b.x - 4, 'flipped')
+    })
+  const menu = (id: string, side: string, kids: Node[]): Node => ({
+    ...node(id, 'column', kids),
+    props: { layer: 'popover-auto', keys: 'arrows' },
+    style: { base: { anchor: { side, align: 'start' } as Anchor } },
+  })
+  await open(
+    [
+      opener('b', 'tip', fixedAt(1150, 300)),
+      menu('tip', 'bottom', [
+        word('m1', 'Team'),
+        opener('sub', 'inner'),
+        menu('inner', 'end', [word('s1', 'Invite by email address')]),
+      ]),
+    ],
+    async p => {
+      const { tip } = await shownAt(p)
+      await p.evaluate(`${DOM('sub')}.click()`)
+      await frames(p, 3)
+      const inner = await rectOf(p, 'inner'),
+        sub = await rectOf(p, 'sub')
+      assert.ok(tip.r <= 1280.5 && inner.x >= 0)
+      assert.ok(inner.h < 50, `one line: ${inner.w} x ${inner.h}`)
+      same(inner.r, sub.x, 'the submenu flips to the other side')
+    },
+  )
+})

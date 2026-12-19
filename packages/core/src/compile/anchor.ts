@@ -31,15 +31,73 @@ export type Anchors = Partial<
 export type OwnWidths = Partial<
   Record<'tablet' | 'md' | 'sm' | 'phone', readonly string[]>
 >
+/**
+ * What the style of a layer that may be as wide as its content says of its width: in each layer, whether it is the content's (`fit`) or one of its
+ * own (absent: it says nothing), and whether any layer sets a `max-width`.
+ */
+export type Fit = {
+  width: Partial<Record<Layer, boolean>>
+  capped: boolean
+}
 /** The width layers narrowest last: a width layer's anchor follows the wider anchors and leaves alone the own widths of its layer and the wider ones. */
 const WIDTHS = ['tablet', 'md', 'sm', 'phone'] as const
 type Width = (typeof WIDTHS)[number]
 /** The layers an anchor sits in, in the order they are written. */
 export const ANCHORED = ['base', ...WIDTHS] as const
+type Layer = (typeof ANCHORED)[number]
 
 /** The custom name of a layer's anchor: its page-unique id, with the dots of an unrolled id and the tilde of a repeat made safe for a name (neither is in an id, so two ids never meet). */
 const nameOf = (id: string) =>
   `--s-a-${id.replace(/\./g, '_').replace(/~/g, '-')}`
+
+const CONTENT = ';width:max-content'
+/** The sides whose `position-area` alone is as wide as the window: there the room beside the button squeezes no layer. */
+const roomy = (a: Anchor) =>
+  (a.side === 'bottom' || a.side === 'top') &&
+  (a.align === undefined || a.align === 'center')
+
+/**
+ * What a layer as wide as its content adds to its rule, for each layer that changes it. A popover shrinks to the room beside its button, down to a
+ * letter a line, so it would always fit and never flip. It keeps its content's width instead and flips when that does not fit. Where it fits on
+ * neither side it opens under the button (over it for `top`), as wide as the window lets it: the last position, `@position-try`, where a long text
+ * wraps. The `max-width` holds a layer that fits nowhere, not even there, to the window. A width of its own, in the layers that set one, stands as
+ * without this.
+ */
+const contentWidth = (id: string, a: Anchors, fit: Fit | undefined) => {
+  const out = new Map<Layer, { hold: string; last: string }>()
+  if (!fit || ANCHORED.every(l => !a[l] || roomy(a[l]))) return out
+  let content = fit.width.base ?? true,
+    anchor: Anchor | undefined,
+    held = false,
+    owned = false,
+    button = false
+  for (const l of ANCHORED) {
+    const said = fit.width[l],
+      x = a[l]
+    if (said !== undefined) content = said
+    if (l !== 'base') owned ||= said !== undefined
+    // the anchor's own width, and the width a narrower anchor takes back
+    if (x?.width === 'button') content = false
+    else if (x && button && !owned) content = true
+    button ||= x?.width === 'button'
+    anchor = x ?? anchor
+    if (!anchor || (!x && said === undefined)) continue
+    if (content) {
+      const side = anchor.side === 'top' ? 'top' : 'bottom',
+        name = nameOf(id)
+      out.set(l, {
+        hold: `${CONTENT}${fit.capped ? '' : ';max-width:100vw'};${FLIPS},${name},${name} flip-block`,
+        last: `@position-try ${name}{position-area:${AREAS[side][0]};margin:0${anchor.gap ? `;${FACING[side]}:${anchor.gap}px` : ''};width:fit-content}`,
+      })
+    } else if (held)
+      out.set(l, {
+        hold: `${fit.capped ? '' : ';max-width:none'};${FLIPS}`,
+        last: '',
+      })
+    held ||= content
+  }
+  return out
+}
 
 /** The one rule of one layer: all four margins, the area, the flips, and what the width follows (a wider layer's width is taken back first, unless an own width of this layer or a wider one sets it). */
 const rule = (
@@ -48,6 +106,7 @@ const rule = (
   a: Anchor,
   wider: readonly Anchor[],
   owned: readonly string[],
+  hold: string,
 ) => {
   const own = a.width && WIDTH[a.width]
   const back = (['button', 'min-button'] as const)
@@ -58,12 +117,14 @@ const rule = (
         !owned.includes(WIDTH[w]),
     )
     .map(w => `${WIDTH[w]}:auto`)
+    // the content's width, stated whole, takes back any other
+    .filter(d => !(hold.startsWith(CONTENT) && d === 'width:auto'))
   const [side, ...ends] = AREAS[a.side]
   const align = a.align === 'start' ? ends[0] : a.align === 'end' ? ends[1] : ''
   return (
     `.${cls}{margin:0${a.gap ? `;${FACING[a.side]}:${a.gap}px` : ''};position-anchor:${nameOf(id)};` +
-    `position-area:${side}${align && ` ${align}`};${FLIPS}` +
-    `${[...back, ...(own ? [`${own}:anchor-size(width)`] : [])].map(d => `;${d}`).join('')}}`
+    `position-area:${side}${align && ` ${align}`}${hold ? '' : `;${FLIPS}`}` +
+    `${[...back, ...(own ? [`${own}:anchor-size(width)`] : [])].map(d => `;${d}`).join('')}${hold}}`
   )
 }
 const support = (a: Anchor | undefined) =>
@@ -80,27 +141,40 @@ export function anchorRules(
   id: string,
   a: Anchors,
   own: OwnWidths = {},
+  fit?: Fit,
 ) {
   const name = `[commandfor="${domId}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:${nameOf(id)}}`
+  const widths = contentWidth(id, a, fit)
   const at = (layer: Width) => (cls: string) => {
     const x = a[layer]
+    const { hold = '', last = '' } = widths.get(layer) ?? {}
+    // a width of the layer's own changes what a wider layer's anchor holds
+    if (!x)
+      return hold && `${support(undefined)}{.${cls}{${hold.slice(1)}}${last}}`
     const reach = WIDTHS.slice(0, WIDTHS.indexOf(layer) + 1)
-    return x
-      ? `${support(x)}{${rule(
-          cls,
-          id,
-          x,
-          [a.base, ...reach.slice(0, -1).map(l => a[l])].filter(
-            y => y !== undefined,
-          ),
-          reach.flatMap(l => own[l] ?? []),
-        )}}`
-      : ''
+    const wider = [a.base, ...reach.slice(0, -1).map(l => a[l])]
+    return `${support(x)}{${rule(
+      cls,
+      id,
+      x,
+      wider.filter(y => y !== undefined),
+      reach.flatMap(l => own[l] ?? []),
+      hold,
+    )}${last}}`
   }
   return {
-    key: JSON.stringify([id, a.base, a.tablet, a.md, a.sm, a.phone, own]),
+    key: JSON.stringify([
+      id,
+      a.base,
+      a.tablet,
+      a.md,
+      a.sm,
+      a.phone,
+      own,
+      [...widths],
+    ]),
     base: (cls: string) =>
-      `${support(a.base)}{${name}${a.base ? rule(cls, id, a.base, [], []) : ''}}`,
+      `${support(a.base)}{${name}${a.base ? rule(cls, id, a.base, [], [], widths.get('base')?.hold ?? '') + (widths.get('base')?.last ?? '') : ''}}`,
     tablet: at('tablet'),
     md: at('md'),
     sm: at('sm'),
