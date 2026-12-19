@@ -77,6 +77,7 @@ import {
   STATE_SEL,
   TF,
   LOOPS,
+  SHIMMER_DARK,
   PULSES,
   TIP_CSS,
   VARIANTS,
@@ -2067,6 +2068,14 @@ export function prepareStyles(
         .join('')}}`
     if (looping.has('shimmer'))
       css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${rule('shimmer')}}}}`
+    // in dark the band is shadcn's brighter one (a page with a dark scheme only); a browser without relative colour keeps the light band above
+    if (looping.has('shimmer') && ctx.look.dark !== 'light') {
+      const dark = (scheme: string) =>
+        `${clsOf(looping.get('shimmer')!)
+          .map(c => `:where(.s-site.s-scheme-${scheme}) .${c}`)
+          .join(',')}{${SHIMMER_DARK}}`
+      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)) and (color:oklch(from red l c h)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${dark('dark')}@media (prefers-color-scheme: dark){${dark('auto')}}}}}`
+    }
     // forced colours: a drawn control gives the browser's own, system-coloured one back (its paint is overridden there, and a mark painted as a background can vanish); a switch is a plain box again
     if (drawnTicks.length) {
       const all = clsOf(drawnTicks.map(t => `${t.id}:control`))

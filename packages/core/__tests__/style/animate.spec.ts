@@ -191,6 +191,49 @@ test('a shimmer is a gradient clipped to the letters, only where the clip, color
   assert.equal(css.split('@keyframes').length, 2)
 })
 
+// shadcn's dark centre (`@variant dark` of its shimmer utility), and the two stops beside it mixed half-way with the letters
+const HI =
+  'oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))'
+const MID = `color-mix(in oklch,${HI},currentColor 50%)`
+const DARK_GRADIENT = `linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),${MID} calc(50% - 1.5ch - 20px),${HI} 50%,${MID} calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px))`
+const darkBand = (c: string) => {
+  const on = (scheme: string) =>
+    `${c
+      .split(',')
+      .map(x => `:where(.s-site.s-scheme-${scheme}) ${x}`)
+      .join(',')}{background-image:${DARK_GRADIENT}}`
+  return `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)) and (color:oklch(from red l c h)){@media (forced-colors:none){${REDUCED}{${on('dark')}@media (prefers-color-scheme: dark){${on('auto')}}}}}`
+}
+
+test("a shimmer has its own highlight in dark: shadcn's band, after the light rule, under the saved dark scheme and the system one", () => {
+  const css = rules(
+    words('a', base('shimmer')),
+    words('b', base('shimmer', { color: 'ink' })),
+  )
+  assert.ok(css.includes(shimmered('.c1,.c2') + darkBand('.c1,.c2')), css)
+  // the light band is the fallback where relative colour is missing; the dark rule changes the image only
+  assert.equal(css.split('background-image:').length, 4)
+})
+
+test('the dark band is written only on a page that has a shimmer and a dark scheme', () => {
+  const fixed = (dark: Look['dark']) =>
+    sheet('live', { look: { ...look, dark } }, words('a', base('shimmer')))
+      .rules
+  assert.ok(!fixed('light').includes('oklch(from'), fixed('light'))
+  for (const d of ['auto', 'dark'] as const)
+    assert.ok(fixed(d).includes(darkBand('.c1')), d)
+  const none = rules(
+    words('a', base('spin'), 'box'),
+    words('b', base('pulse'), 'box'),
+  )
+  assert.ok(!none.includes('oklch(from'), none)
+  assert.ok(
+    !sheet('edit', {}, words('a', base('shimmer'))).rules.includes(
+      'oklch(from',
+    ),
+  )
+})
+
 test('a page writes the keyframes of the loops it uses, once, and one rule for the blocks that share a loop', () => {
   const css = rules(
     words('a', base('spin'), 'box'),
@@ -495,6 +538,11 @@ test('a surface takes animate as a site does: the three kit blocks validate and 
   for (const frames of [SPIN_FRAMES, PULSE_FRAMES, SHIMMER_FRAMES])
     assert.ok(r.css.includes(frames), r.css)
   assert.ok(r.css.includes('animation:s-lp-shimmer 2s linear infinite'), r.css)
+  assert.ok(
+    r.css.includes(`:where(.s-site.s-scheme-dark) `) &&
+      r.css.includes('oklch(from currentColor'),
+    r.css,
+  )
   assert.ok(!r.css.includes('@property'), r.css)
   const bad = validateSite(
     surfaceDoc(n('b', 'box', { style: base('shimmer') })),

@@ -194,6 +194,81 @@ test('a shimmer moves a highlight across the letters, which stay in the page as 
   })
 })
 
+/** Reads the luminance (WCAG) of a painted pixel and the contrast between two. */
+const lum = (r: number, g: number, b: number) => {
+  const f = (v: number) =>
+    (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+}
+const ratio = (a: number, b: number) =>
+  (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+/** The brightest pixel of the middle third of a block, and the pixel at its corner (the fill behind the letters). */
+async function glint(p: Page, sel: string) {
+  const r = await p.evaluate<{ x: number; y: number; w: number; h: number }>(
+    `(() => { const b = ${sel}.getBoundingClientRect(); return { x: b.x, y: b.y, w: Math.ceil(b.width), h: Math.ceil(b.height) } })()`,
+  )
+  const img = decodePng(await p.screenshot(r))
+  const at = (i: number) =>
+    lum(img.rgba[i]!, img.rgba[i + 1]!, img.rgba[i + 2]!)
+  let top = 0
+  for (let y = 0; y < img.height; y++)
+    for (
+      let x = Math.floor(img.width / 3);
+      x < Math.ceil((2 * img.width) / 3);
+      x++
+    )
+      top = Math.max(top, at((y * img.width + x) * 4))
+  return { top, ground: at(0), contrast: ratio(top, at(0)) }
+}
+const SIZED = { color: 'ink', width: px(160), animate: 'shimmer' }
+
+test('in dark a shimmer has its own highlight: the band is brighter than the letters at its centre, the light band is unchanged', async t => {
+  const blocks = [
+    title('t', SIZED),
+    box('g', { ...SIZE, width: px(200), bg: '#808080' }),
+  ]
+  blocks[1] = {
+    ...blocks[1]!,
+    children: [title('u', SIZED)],
+  }
+  const image = (sel: string) => `getComputedStyle(${sel}).backgroundImage`
+  const GREY = `${EL(1)}.firstElementChild`
+  const light: string[] = []
+  await open(blocks, async p => {
+    await p.setScheme('light')
+    light.push(await p.evaluate<string>(image(EL(0))))
+    assert.ok(!light[0]!.includes('oklch'), light[0])
+  })
+  await open(blocks, async p => {
+    await p.setScheme('dark')
+    const dark = await p.evaluate<string>(image(EL(0)))
+    assert.notEqual(dark, light[0])
+    assert.ok(
+      await p.evaluate<boolean>(`CSS.supports('color:oklch(from red l c h)')`),
+    )
+    const still = () =>
+      p.evaluate(
+        `document.getAnimations().forEach(a => { a.pause(); a.currentTime = 0 })`,
+      )
+    const half = () =>
+      p.evaluate(
+        `document.getAnimations().forEach(a => { a.currentTime = 1000 })`,
+      )
+    await still()
+    const rest = await glint(p, EL(0))
+    await half()
+    const mid = await glint(p, EL(0))
+    const midGrey = await glint(p, GREY)
+    await still()
+    const restGrey = await glint(p, GREY)
+    // the band lifts the letters at its centre (the light band's alpha .2 would dim them)
+    assert.ok(mid.top >= rest.top, `rest ${rest.top} mid ${mid.top}`)
+    t.diagnostic(
+      `dark card: ground ${mid.ground.toFixed(3)}, letters at rest ${rest.contrast.toFixed(2)}:1, at the centre of the band ${mid.contrast.toFixed(2)}:1; mid-grey fill: at rest ${restGrey.contrast.toFixed(2)}:1, at the centre ${midGrey.contrast.toFixed(2)}:1`,
+    )
+  })
+})
+
 test('under reduced motion a spin, a pulse and a shimmer do not play, and the blocks are drawn as they are without animate', async () => {
   const blocks = [
     box('a', { animate: 'spin' }),

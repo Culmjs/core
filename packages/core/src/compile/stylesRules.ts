@@ -374,10 +374,15 @@ export const LOOPS = {
   shimmer: {
     frames:
       '@keyframes s-lp-shimmer{from{background-position:100% 0}to{background-position:0 0}}',
-    // a highlight band, its ends the block's own colour, that crosses the letters from left to right
+    // a highlight band (the light one; SHIMMER_DARK is its dark twin), its ends the block's own colour, that crosses the letters from left to right
     anim: 'background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),color-mix(in oklab,currentColor 60%,transparent) calc(50% - 1.5ch - 20px),color-mix(in oklab,currentColor 20%,transparent) 50%,color-mix(in oklab,currentColor 60%,transparent) calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px));background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite',
   },
 }
+/** A shimmer's band in the dark scheme: shadcn's brighter centre (the letters' colour lifted to at least .8 lightness and 0.4 more opaque) in the same stops as the light band. */
+const DARK_HI =
+  'oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))'
+const DARK_MID = `color-mix(in oklch,${DARK_HI},currentColor 50%)`
+export const SHIMMER_DARK = `background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),${DARK_MID} calc(50% - 1.5ch - 20px),${DARK_HI} 50%,${DARK_MID} calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px))`
 /** The words a text or button shows, after bound data was filled in (expand), for sizing a line to its parent. */
 export const wordsOf = (w: Node) =>
   w.kind === 'button'
