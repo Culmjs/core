@@ -973,8 +973,6 @@ test('a ring that the details itself cuts off is no mark: each key that clips or
     ['overflow', { overflow: 'scroll-y' }],
     ['clip', { clip: 'pill' }],
     ['clip', { clip: 'arch' }],
-    ['clip', { clip: 'blob' }],
-    ['cut', { cut: CUT }],
     ['mask', { mask: { edge: 'bottom', strength: 50 } }],
     ['fade', { fade: 'bottom' }],
   ]
@@ -997,8 +995,28 @@ test('a ring that the details itself cuts off is no mark: each key that clips or
     assert.deepEqual(marks({ base: decl }), [])
   }
   // what clips nothing
-  for (const base of [{ overflow: 'visible' }, { clip: 'circle' }, {}])
+  for (const base of [{ overflow: 'visible' }, {}])
     assert.deepEqual(at({ base }), [])
+  // a circle and a blob can leave the summary out whole, whatever the padding
+  for (const clip of ['circle', 'blob'])
+    for (const padding of [0, 24, { step: 's' }])
+      assert.deepEqual(
+        at({ base: { clip, padding } }),
+        ['style.base.clip'],
+        clip,
+      )
+  // a cut goes as deep as its size, so the padding has to hold it and the ring
+  for (const shape of ['chamfer', 'notch'])
+    for (const [padding, ok] of [
+      [3, false],
+      [14, false],
+      [15, true],
+    ] as const)
+      assert.deepEqual(
+        at({ base: { cut: { ...CUT, shape }, padding } }),
+        ok ? [] : ['style.base.cut'],
+        `${shape} ${padding}`,
+      )
   // a round mask leaves no edge to draw in
   assert.deepEqual(
     at({ base: { mask: { edge: 'radial', strength: 50 }, padding: 12 } }),
@@ -1051,6 +1069,13 @@ test('what is said of a summary ring that is cut is true, and the padding it adv
       'Its style.base.mask fades out the edge of the details, where the focus ring of its summary is, and the focus outline is removed, so keyboard focus has no mark; remove mask.',
     ],
   )
+  const why = (base: object) => marks(trigger({ base })).map(x => x[2])
+  assert.deepEqual(why({ cut: CUT, padding: 3 }), [
+    'Its style.base.cut cuts off the focus ring of its summary, which is drawn outside the summary, and the focus outline is removed, so keyboard focus has no mark; give the details a padding of 15 px or more on every side, in each layer that sets its padding, or remove cut.',
+  ])
+  assert.deepEqual(why({ clip: 'circle', padding: 24 }), [
+    'Its style.base.clip can cut off the whole summary with its focus ring, whatever the padding, and the focus outline is removed, so keyboard focus can be left with no mark; remove clip.',
+  ])
   // a ring set off to one side needs its room there alone; a blur or a named shadow needs 1 px
   const ring = (shadow: unknown, padding: unknown) =>
     marks({

@@ -15,7 +15,6 @@ const FOCUS = { light: ['focus'], dark: ['focus', 'darkFocus'] }
 /** Layers that never take the mark: `pressed` is momentary, and a disabled control or button cannot take focus. */
 const MOMENTARY = new Set(['pressed', 'disabled'])
 const clear = isClear
-const isRadio = (props: unknown) => isObj(props) && props.input === 'radio'
 const num = (v: unknown) => (typeof v === 'number' ? v : 0)
 /** A shadow draws when a layer of it has a blur, a spread above 0 or an offset, in a colour that is not fully clear; a site shadow is not read here. */
 const shadowDraws = (v: unknown): boolean =>
@@ -184,17 +183,25 @@ function layersOf(
   return out
 }
 
-/** The keys that cut a block to its own box or less (a clip path or a mask), so nothing it draws outside shows: not the shadow, nor the default outline. `clip: "circle"` is not one: on a wide block its circle is taller than the block, and the ring shows above and below. */
+/** The shapes of `clip` that can hide a whole ring at some size of the block: a circle hides it on a square and leaves part of it on a wide or tall one. `pill` and `arch` cut what is inside alone. */
+const HIDES = ['circle', 'blob']
+/** The keys that cut a block to its own box or less (a clip path or a mask), so a shadow, which is drawn outside, can be gone whole; a default outline is cut the same way. */
 const cutsOf = (d: Decl): string[] => [
   ...(d.cut !== undefined ? ['cut'] : []),
-  ...(d.clip === 'blob' ? ['clip'] : []),
+  ...(HIDES.includes(d.clip as string) ? ['clip'] : []),
   ...['mask', 'fade'].filter(k => d[k] !== undefined),
   ...(d.edgeFade === true ? ['edgeFade'] : []),
 ]
-/** Whether a cut also takes a border drawn on `sides`: a round one leaves none of the edge, and a fade takes the sides it ends at. */
-const takesBorder = (k: string, d: Decl, sides: string[]): boolean => {
+/** Whether a cut also takes a border drawn on `sides`: a blob and a round mask leave none of the edge, a fade takes the sides it ends at, and a circle leaves out a `small` control inside the block whole. */
+const takesBorder = (
+  k: string,
+  d: Decl,
+  sides: string[],
+  small: boolean,
+): boolean => {
   const edge = k === 'mask' && isObj(d.mask) ? d.mask.edge : undefined
-  if (k === 'clip' || edge === 'radial') return true
+  if (k === 'clip') return d.clip === 'blob' || small
+  if (edge === 'radial') return true
   const gone =
     k === 'edgeFade' ? ['left', 'right'] : [k === 'fade' ? d.fade : edge]
   return sides.every(s => gone.includes(s))
@@ -220,10 +227,8 @@ const paddingOf = (v: unknown): number[] => {
 /** The keys that cut what a details holds at its own edge. */
 const clipsOf = (d: Decl): string[] => [
   ...(d.overflow !== undefined && d.overflow !== 'visible' ? ['overflow'] : []),
-  ...(d.clip !== undefined && d.clip !== 'circle' && d.clip !== 'blob'
-    ? ['clip']
-    : []),
-  ...cutsOf(d),
+  ...(d.clip !== undefined ? ['clip'] : []),
+  ...cutsOf(d).filter(k => k !== 'clip'),
 ]
 /** The layers that hold together with `l`, whatever else does: the base, and for a width layer the wider ones. */
 const under = (l: Layer, x: Layer) =>
@@ -234,6 +239,10 @@ const under = (l: Layer, x: Layer) =>
     WRITE_ORDER.indexOf(x.name as never) < WRITE_ORDER.indexOf(l.name as never))
 
 type Cut = { key: string; layer: Layer }
+/** Whether a clip or a mask can hide the summary's ring whatever the padding of the details. */
+const noRoom = (key: string, d: Decl) =>
+  (key === 'clip' && HIDES.includes(d.clip as string)) ||
+  (key === 'mask' && isObj(d.mask) && d.mask.edge === 'radial')
 /** What cuts the summary's ring at the edge of its details, where the padding leaves no room for it: read for each layer that clips, with each other layer that could hold beside it. */
 function summaryCut(layers: Layer[], shadow: unknown): Cut | undefined {
   const reach = ringReach(shadow)
@@ -245,11 +254,12 @@ function summaryCut(layers: Layer[], shadow: unknown): Cut | undefined {
           held.findLast(x => x.raw[k] !== undefined)?.raw[k]
         if (!clipsOf({ [key]: last(key) }).length) continue
         const room = paddingOf(last('padding'))
+        // a cut goes as deep as its size
+        const { cut } = layer.raw
+        const deep = key === 'cut' && isObj(cut) ? num(cut.size) : 0
         if (
-          (key === 'mask' &&
-            isObj(layer.raw.mask) &&
-            layer.raw.mask.edge === 'radial') ||
-          !reach.some(r => r.every((n, i) => room[i]! >= n))
+          noRoom(key, layer.raw) ||
+          !reach.some(r => r.every((n, i) => !n || room[i]! >= n + deep))
         )
           return { key, layer }
       }
@@ -283,14 +293,11 @@ export function focusMarkProblems(
   const details = kind === 'details'
   const t = kind === 'field' ? tickOf(props, style as never) : undefined
   const native = !!t && t.tick && !t.drawn
-  // only a button, an icon, a linked block and a native tick box or radio group draw the ring on the box the cut is on: a field's other controls sit inside it
+  // a native tick box or radio group draws the ring on the box the cut is on, as a button does; any other field's control sits inside that box, where a clip or a cut can leave it out whole (a mask over it is not judged)
+  const inner = kind === 'field' && !native
+  const small = inner && !!t?.tick
   const cuts = (d: Decl): string[] =>
-    kind === 'field' && !native
-      ? []
-      : // a radio group's border and shadow start at its legend, inside the box
-        cutsOf(d).filter(
-          k => !(t?.tick && isRadio(props) && (k === 'cut' || k === 'clip')),
-        )
+    cutsOf(d).filter(k => !inner || k === 'cut' || k === 'clip')
   const ringsOf = details ? [DETAILS_RING] : RINGS
   /** `.summary` for a details: where the ring's key sits inside the layer. */
   const tail = details ? '.summary' : ''
@@ -330,7 +337,8 @@ export function focusMarkProblems(
               )
               .find(
                 x =>
-                  r.name === 'shadow' || takesBorder(x.key, x.layer.raw, sides),
+                  r.name === 'shadow' ||
+                  takesBorder(x.key, x.layer.raw, sides, small),
               )
       return {
         r,
@@ -393,24 +401,32 @@ export function focusMarkProblems(
       const { key, layer } = x.cut
       const path = `${layer.path}.${key}`
       const there = WHERE[layer.name] ? ` ${WHERE[layer.name]}` : here
-      const gone = `and the focus outline is removed, so keyboard focus has no mark${there}`
+      // what a circle, or a cut around a control, hides turns on the block's size
+      const may = details
+        ? key === 'clip' && noRoom(key, layer.raw)
+        : inner || layer.raw[key] === 'circle'
+      const gone = `and the focus outline is removed, so keyboard focus ${may ? 'can be left with' : 'has'} no mark${there}`
       if (details) {
+        const { cut } = layer.raw
         const need = Math.ceil(
-          Math.min(...ringReach(x.m!.decl.shadow).map(r => Math.max(...r))),
+          Math.min(...ringReach(x.m!.decl.shadow).map(r => Math.max(...r))) +
+            (key === 'cut' && isObj(cut) ? num(cut.size) : 0),
         )
         say(
           path,
-          isObj(layer.raw.mask) && layer.raw.mask.edge === 'radial'
-            ? `Its ${path} fades out the edge of the details, where the focus ring of its summary is, ${gone}; remove ${key}.`
-            : `Its ${path} cuts off the focus ring of its summary, which is drawn outside the summary, ${gone}; give the details a padding of ${need} px or more on every side, in each layer that sets its padding, or remove ${key}.`,
+          may
+            ? `Its ${path} can cut off the whole summary with its focus ring, whatever the padding, ${gone}; remove ${key}.`
+            : noRoom(key, layer.raw)
+              ? `Its ${path} fades out the edge of the details, where the focus ring of its summary is, ${gone}; remove ${key}.`
+              : `Its ${path} cuts off the focus ring of its summary, which is drawn outside the summary, ${gone}; give the details a padding of ${need} px or more on every side, in each layer that sets its padding, or remove ${key}.`,
         )
         continue
       }
       if (x.r.name === 'border') {
         say(
           path,
-          `Its ${path} hides the edge of the block its focus border is drawn on, ${gone}; ${
-            takesBorder(key, layer.raw, SIDE_NAMES)
+          `Its ${path} ${inner ? 'can cut off the control with its whole focus ring' : 'hides the edge of the block its focus border is drawn on'}, ${gone}; ${
+            takesBorder(key, layer.raw, SIDE_NAMES, small)
               ? ''
               : 'draw the border on all four sides, border: { width, color }, or '
           }remove ${key}.`,
@@ -420,13 +436,13 @@ export function focusMarkProblems(
       // a border is drawn inside the block: the way out where the cut leaves the edge, and no layer sets a border over it
       const way =
         !border?.m &&
-        !takesBorder(key, layer.raw, SIDE_NAMES) &&
+        !takesBorder(key, layer.raw, SIDE_NAMES, small) &&
         !layers
           .slice(layers.indexOf(x.m!) + 1)
           .some(l => !MOMENTARY.has(l.name) && sets(border!.r, l.decl))
       say(
         path,
-        `Its ${path} cuts off the focus shadow, which is drawn outside the block, ${gone}; ${
+        `Its ${path} ${inner ? 'can cut off the control with its whole focus ring' : `${may ? 'can cut off the whole' : 'cuts off the'} focus shadow, which is drawn outside the block`}, ${gone}; ${
           way
             ? `draw the focus mark with a border in ${x.m!.path}, border: { width, color }, or `
             : ''
