@@ -530,6 +530,70 @@ function delta(from: Obj, to: Obj): Obj {
 }
 const some = (o: Obj) => Object.keys(o).length > 0
 
+/**
+ * The `setStyle` operations that make the `when` list of a block into `to`, in its order, since a later entry wins. An operation finds an entry by its state
+ * and value, changes it where it is, adds one that is not there last, and removes one with nothing left. So a list whose order they cannot give is cleared
+ * from the first entry that differs and added again, and one that names a state and value twice can only be kept as it is.
+ */
+function updateWhen(
+  from: Obj[],
+  to: Obj[],
+  set: (when: Obj, decl: Obj) => void,
+  say: (message: string) => void,
+) {
+  if (canon(from) === canon(to)) return
+  const key = (e: Obj) => canon([e.state, e.is])
+  const twice = to.find((e, i) => to.findIndex(x => key(x) === key(e)) < i)
+  if (twice)
+    return say(
+      `when names the state "${twice.state as string}" being "${twice.is as string}" twice: write one entry for each state and value.`,
+    )
+  const parts = (e: Obj) => WHEN_PARTS.filter(p => some((e[p] as Obj) ?? {}))
+  // an entry that sets nothing draws nothing, and no operation can store one
+  const kept = to.filter(e => parts(e).length)
+  const among = (list: Obj[], e: Obj) => list.find(x => key(x) === key(e))
+  const left = [
+    ...from.filter(e => among(kept, e)),
+    ...kept.filter(e => !among(from, e)),
+  ]
+  const inPlace = canon(left.map(key)) === canon(kept.map(key))
+  const pairs = new Set(from.map(key)).size < from.length
+  const first = pairs
+    ? 0
+    : from.findIndex((e, i) => !kept[i] || key(e) !== key(kept[i]))
+  const gone = inPlace ? from.filter(e => !among(kept, e)) : from.slice(first)
+  const at = (e: Obj, part: string) => ({
+    state: e.state,
+    is: e.is,
+    ...(part !== 'decl' && { layer: part }),
+  })
+  for (const e of gone) {
+    const held = parts(e)
+    for (const part of held.length ? held : ['decl'])
+      set(
+        at(e, part),
+        Object.fromEntries(
+          Object.keys((e[part] as Obj) ?? {}).map(k => [k, null]),
+        ),
+      )
+  }
+  for (const e of kept) {
+    const was = gone.includes(among(from, e)!) ? undefined : among(from, e)
+    const changes = WHEN_PARTS.map(part => ({
+      part,
+      decl: delta((was?.[part] as Obj) ?? {}, (e[part] as Obj) ?? {}),
+    })).filter(x => some(x.decl))
+    // what sets something goes before what only clears, so the entry never passes through empty and keeps its place
+    const sets = (x: { decl: Obj }) =>
+      Object.values(x.decl).some(v => v !== null)
+    for (const { part, decl } of [
+      ...changes.filter(sets),
+      ...changes.filter(x => !sets(x)),
+    ])
+      set(at(e, part), decl)
+  }
+}
+
 function update(
   tree: unknown,
   o: Node,
@@ -555,40 +619,12 @@ function update(
   for (const k of FIXED_LISTS)
     if (canon(s[k] ?? []) !== canon(w.layers[k] ?? []))
       errs.push(new JsxError(listSaid(k), w.at, w.path))
-  const oldWhen = (s.when as Obj[] | undefined) ?? []
-  const newWhen = (w.layers.when as Obj[] | undefined) ?? []
-  const same = (a: Obj, b: Obj) => a.state === b.state && a.is === b.is
-  const whenAt = (x: Obj, part: string) => ({
-    when: {
-      state: x.state,
-      is: x.is,
-      ...(part !== 'decl' && { layer: part }),
-    },
-  })
-  for (const nw of newWhen) {
-    const was = oldWhen.find(x => same(x, nw))
-    const changes = WHEN_PARTS.map(part => ({
-      part,
-      decl: delta((was?.[part] as Obj) ?? {}, (nw[part] as Obj) ?? {}),
-    })).filter(x => some(x.decl))
-    // an entry with nothing left is removed, and one added again goes last, where it wins: what sets something goes before what only clears
-    const sets = (x: { decl: Obj }) =>
-      Object.values(x.decl).some(v => v !== null)
-    for (const { part, decl } of [
-      ...changes.filter(sets),
-      ...changes.filter(x => !sets(x)),
-    ])
-      push({ op: 'setStyle', layer: whenAt(nw, part), decl })
-  }
-  for (const ow of oldWhen)
-    if (!newWhen.some(x => same(x, ow)))
-      for (const part of WHEN_PARTS) {
-        const decl = Object.fromEntries(
-          Object.keys((ow[part] as Obj) ?? {}).map(k => [k, null]),
-        )
-        if (part === 'decl' || some(decl))
-          push({ op: 'setStyle', layer: whenAt(ow, part), decl })
-      }
+  updateWhen(
+    (s.when as Obj[] | undefined) ?? [],
+    (w.layers.when as Obj[] | undefined) ?? [],
+    (when, decl) => push({ op: 'setStyle', layer: { when }, decl }),
+    said => errs.push(new JsxError(said, w.at, w.path)),
+  )
   const x = o as unknown as Obj
   const slot =
     canon(o.slot ?? {}) !== canon(w.extras.slot ?? {})
