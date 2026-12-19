@@ -431,14 +431,14 @@ test('what judges a hidden block judges a top part that an override or a look hi
       { phone: true },
       n => [
         box(
-          { layer: 'dialog', closedby: 'none' },
+          { layer: 'dialog', closedBy: 'none' },
           { ...words('h2'), id: 'h' },
           {
             ...n,
           },
         ),
       ],
-      /^A dialog with closedby none cannot be closed/,
+      /^A dialog with closedBy none cannot be closed/,
     ],
     [
       'a form, which is required by its kind',

@@ -434,7 +434,11 @@ export function prepareStyles(
         `${w.kind === 'box' ? 'display:block;' : ''}color:inherit;text-decoration:none`,
       )
     // a width container is as wide as its content, which is nothing, where its parent does not stretch it: with no width it fills what its margins leave (two older names of `stretch`, then its own); a width of another layer or of a placement is written after
-    if (st.base?.queryWidth && st.base.width === undefined)
+    const h = st.base?.height
+    // an `aspect` beside a height of its own is a width too
+    const ratio =
+      st.base?.aspect !== undefined && typeof h === 'object' && h.unit !== '%'
+    if (st.base?.queryWidth && st.base.width === undefined && !ratio)
       r.base.push(
         'width:-moz-available;width:-webkit-fill-available;width:stretch',
       )

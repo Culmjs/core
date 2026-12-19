@@ -83,7 +83,7 @@ const SETTINGS: [string, Obj][] = [
   ['button', { label: 'B', current: true, link: { page: '/' } }],
   ['button', { label: 'B', type: 'submit' }],
   ['button', { label: 'X', opens: 'd', command: 'close' }],
-  ['column', { layer: 'dialog', labelledBy: 't', closedby: 'none' }],
+  ['column', { layer: 'dialog', labelledBy: 't', closedBy: 'none' }],
   ['field', { key: 'k', label: 'L', input: 'switch', checked: true }],
   ['field', { key: 'k', label: 'L', input: 'range', value: 5, min: 0, max: 9 }],
   [

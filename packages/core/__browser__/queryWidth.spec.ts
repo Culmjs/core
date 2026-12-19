@@ -182,6 +182,20 @@ const FILLS: [string, Node, [number, number], [number, number], boolean?][] = [
     true,
   ],
   [
+    'an aspect beside a height, which is a width',
+    block('column', { align: 'center' }, [q({ height: px(200), aspect: 1.5 })]),
+    [350, 300],
+    [45, 300],
+  ],
+  [
+    'an aspect alone, or beside a height of its parent',
+    block('column', { align: 'center' }, [
+      q({ height: { n: 50, unit: '%' }, aspect: 1.5, maxWidth: px(600) }),
+    ]),
+    [200, 600],
+    [0, 390],
+  ],
+  [
     'a margin and a padding',
     block('column', { align: 'center' }, [q({ margin: 20, padding: 10 })]),
     [20, 960],
