@@ -87,6 +87,70 @@ const kit = (dark: 'auto' | 'dark'): SiteDocument => {
   return doc
 }
 
+// the new forms together, each on blocks that differ in their base only, so the rules of the other layers share
+const off = (id: string, kind: 'text' | 'box' | 'button', n: number): Node =>
+  ({
+    ...(kind === 'box'
+      ? node(id, 'box', [text(`${id}t`, id)])
+      : kind === 'text'
+        ? text(id, id)
+        : node(id, 'button')),
+    props: {
+      ...(kind === 'text' && { runs: [{ text: id }] }),
+      ...(kind === 'button' && { label: id }),
+      disabled: true,
+    },
+    style: {
+      base: { padding: n, maxWidth: { fillLess: n } },
+      hover: { bg: 'muted' },
+      dark: { bg: 'ink', color: 'bg' },
+      disabled: { opacity: 0.5, bg: 'line' },
+      tablet: { maxWidth: 'none' },
+      phone: { maxWidth: { fillLess: 32 }, maxHeight: 'none' },
+    },
+  }) as Node
+const shimmer = (id: string, size: number): Node =>
+  text(id, 'Uploading report.pdf', {
+    style: { base: { size, animate: 'shimmer', color: 'ink' } },
+  })
+const accordion = (id: string, pad: number): Node =>
+  ({
+    ...node(id, 'details'),
+    props: {
+      summary: `More ${id}`,
+      marker: 'none',
+      summaryIcon: { name: 'chevron-down', size: 16, turn: true },
+      markerMs: 200,
+    },
+    style: {
+      base: {
+        padding: pad,
+        maxWidth: { fillLess: pad },
+        maxHeight: 'none',
+        summary: {
+          gap: 16,
+          transition: { what: 'all', ms: 150, ease: 'ease' },
+        },
+      },
+      hover: { summary: { underline: true } },
+      phone: { summary: { gap: 8 } },
+    },
+  }) as Node
+const forms = (dark: 'auto' | 'dark'): SiteDocument => {
+  const doc = siteWith([
+    ...(['text', 'box', 'button'] as const).flatMap(k => [
+      off(`${k}1`, k, 8),
+      off(`${k}2`, k, 12),
+    ]),
+    shimmer('s1', 14),
+    shimmer('s2', 20),
+    accordion('a1', 8),
+    accordion('a2', 12),
+  ])
+  doc.look = { ...doc.look, dark }
+  return doc
+}
+
 const twice = (doc: SiteDocument, o: CompileOptions) => {
   sharing.on = false
   const off = compilePage(doc, 'home', o)
@@ -137,6 +201,22 @@ test('the kit-shaped page on a dark site computes the same styles with rules sha
 
 test('the kit-shaped page in the editor computes the same styles with rules shared', async () => {
   await same(kit('auto'), { registry, mode: 'edit' }, true)
+})
+
+test('a page of the fills-less and none maxima, a shimmer, a summary gap, transition and icon, and the disabled layer computes the same styles with rules shared', async () => {
+  for (const dark of ['auto', 'dark'] as const)
+    await same(forms(dark), { registry }, true)
+  const { css } = twice(forms('auto'), { registry }).on
+  for (const want of [
+    /max-width:calc\(100% - 8px\)/,
+    /max-width:none/,
+    /oklch\(from currentColor/,
+    /(?:\.\w+:where\(\[data-off\]\),?){2,}\{/,
+    /(?:\.\w+:where\(:disabled\),?){2}\{/,
+    /\.\w+>summary,[^{}]*\.\w+>summary\{gap:8px\}/,
+    /margin-top:max\(0px,calc\(\(1lh - 16px\) \/ 2\)\)/,
+  ])
+    assert.match(css, want)
 })
 
 test('fields of every input type in every layer (the states page) compute the same styles with rules shared, with and without centreMaxWidth', async () => {

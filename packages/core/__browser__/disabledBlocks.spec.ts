@@ -322,3 +322,38 @@ for (const scheme of ['light', 'dark'] as const)
       scheme,
     )
   })
+
+test('a disabled block, text and button fill less than their parent, and a disabled text and button go on shimmering', async () => {
+  const base = {
+    width: 'fill',
+    maxWidth: { fillLess: 32 },
+  }
+  const style = { base, disabled: { opacity: 0.5 } } as Node['style']
+  const loop = {
+    ...style,
+    base: { ...base, animate: 'shimmer' },
+  } as Node['style']
+  await open(
+    [
+      node('c', 'column', [
+        { ...node('g', 'box', [text('gt', 'Words')]), props: OFF, style },
+        text('t', 'a', {
+          props: { runs: [{ text: 'Loading' }], ...OFF },
+          style: loop,
+        }),
+        btn('b', OFF, { style: loop }),
+      ]),
+    ],
+    async p => {
+      const kid = `document.querySelector('[data-off]').parentElement.children`
+      const read = await p.evaluate<[number, string, string[]][]>(
+        `[...${kid}].map(e => [e.parentElement.getBoundingClientRect().width - e.getBoundingClientRect().width, getComputedStyle(e).opacity, e.getAnimations().map(a => a.animationName + ' ' + a.playState)])`,
+      )
+      assert.deepEqual(read, [
+        [32, '0.5', []],
+        [32, '0.5', ['s-lp-shimmer running']],
+        [32, '0.5', ['s-lp-shimmer running']],
+      ])
+    },
+  )
+})

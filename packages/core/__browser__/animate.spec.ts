@@ -2,9 +2,8 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
-import { LOOK } from '../__tests__/kit.ts'
 import { contrast } from '../src/style/colors.ts'
-import { node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
+import { LOOK, node, sampleRegistry, siteWith, text } from '../__tests__/kit.ts'
 import { SKELETON, SPINNER, TITLE } from '../__tests__/animateKit.ts'
 import {
   openBrowser,
@@ -267,7 +266,7 @@ test('in dark a shimmer has its own highlight: the band lifts the letters at its
     assert.notEqual(await p.evaluate<string>(image(EL(0))), light)
     const card = await lift(p, EL(0))
     const grey = await lift(p, GREY)
-    // the old band dimmed the letters at its centre (contrast fell from 15:1 to under 2:1); this one lifts them
+    // the old band dimmed the letters at its centre (contrast fell from 15:1 to about 4.4:1); this one lifts them
     assert.ok(
       card.mid.contrast > card.rest.contrast * 1.05,
       JSON.stringify(card),

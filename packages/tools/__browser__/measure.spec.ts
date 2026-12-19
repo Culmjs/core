@@ -893,12 +893,15 @@ test('contrast reads a gradient text fill by its stops, the lowest of them, over
       clipped('pale', 'linear-gradient(90deg,#000,#ddd)') +
       // black at half strength over white is #808080: 3.9:1 (with the other stop black)
       clipped('half', 'linear-gradient(90deg,#000,rgba(0,0,0,.5))') +
+      // three stops: the middle one, #777, is the lowest on white (4.5:1)
+      clipped('three', 'linear-gradient(90deg,#111,#777,#111)') +
       // on black, the dimmer stop #888 is 5.9:1
       clipped('onblack', 'linear-gradient(90deg,#fff,#888)', 'background:#000'),
   )
   assert.ok(r.dark! >= 15 && r.dark! <= 17, JSON.stringify(r)) // read as 1:1 before
   assert.ok(r.pale! >= 1.3 && r.pale! <= 1.5, JSON.stringify(r))
   assert.ok(r.half! >= 3.8 && r.half! <= 4.1, JSON.stringify(r))
+  assert.ok(r.three! >= 4.4 && r.three! <= 4.6, JSON.stringify(r))
   assert.ok(r.onblack! >= 5.7 && r.onblack! <= 6.1, JSON.stringify(r))
 })
 
@@ -982,6 +985,45 @@ test('contrast keeps sampling a clipped gradient whose stops it cannot read, as 
       clipped('mixed', 'linear-gradient(90deg,#111,lch(40% 50 30))'),
   )
   assert.ok(r.radial! < 1.5 && r.mixed! < 1.5, JSON.stringify(r))
+})
+
+test('a looping shimmer is judged by its plain letters in light and in dark: a measured page draws no band', async () => {
+  const run = async (bg: string, style: object) => {
+    const d = clone()
+    d.look.dark = 'auto'
+    d.pages[0]!.root.children!.push({
+      id: 'xb',
+      kind: 'box',
+      name: 'b',
+      slot: {},
+      style: { base: { bg } },
+      children: [
+        {
+          id: 'xt',
+          kind: 'text',
+          name: 't',
+          slot: {},
+          props: { runs: [{ text: 'Uploading report.pdf' }] },
+          style: { base: style },
+        },
+      ],
+    } as never)
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280] }),
+    )
+    return r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === 'xt')
+      .map(x => [x.theme, x.observed])
+      .sort()
+  }
+  const animate = 'shimmer'
+  // the centre of a light band is the letters at a fifth, under 2:1: a check that saw it would report every shimmer
+  assert.deepEqual(await run('bg', { animate, color: 'ink' }), [])
+  // a faint one is reported with the ratio of its own colour
+  assert.deepEqual(await run('#888888', { animate, color: '#777777' }), [
+    ['dark', 1.2],
+    ['light', 1.2],
+  ])
 })
 
 test('a textFill is judged by its stops: a dark one passes, a pale one raises contrast with the lowest stop as observed', async () => {

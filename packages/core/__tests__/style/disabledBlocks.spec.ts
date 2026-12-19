@@ -327,6 +327,29 @@ test('the layer is written after the dark layers and before the width layers: a 
     }
 })
 
+test('a disabled text, block and button take a maximum that fills less, and a disabled text and button keep their shimmer', () => {
+  const maxWidth = { fillLess: 32 }
+  const style = {
+    base: { maxWidth },
+    disabled: { opacity: 0.5 },
+    phone: { maxWidth: 'none' },
+  } as Node['style']
+  const loop = { base: { maxWidth, animate: 'shimmer' } } as Node['style']
+  const run = { runs: [{ text: 'a' }], ...OFF }
+  const doc = siteWith([
+    ...GROUPS.map(k => group(k, [], {}, { id: k, style })),
+    text('t', 'a', { props: run, style: loop }),
+    btn('b', OFF, { style: loop }),
+  ])
+  assert.deepEqual(said(doc), [])
+  const { css } = compiled(doc)
+  assert.match(css, /max-width:calc\(100% - 32px\)/)
+  assert.match(css, /max-width:none/)
+  // the loop is written for both, with nothing that stops it while disabled
+  assert.match(css, /\.\w+,\.\w+\{background-image:linear-gradient\(110deg/)
+  assert.doesNotMatch(css, /:disabled[^{]*\{[^}]*animation/)
+})
+
 test('an override and a look that set a key outside the layer are refused at their own path', () => {
   const doc = withComps(
     [

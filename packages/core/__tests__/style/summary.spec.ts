@@ -1473,6 +1473,16 @@ test('summary.gap and summary.transition write on the summary, the gap after the
   )
 })
 
+test('a summary transition takes the ease curve, as a node’s does', () => {
+  const summary = { transition: { what: 'colour', ms: 150, ease: 'ease' } }
+  assert.deepEqual(refusedAt({ base: { summary } }), [])
+  assert.match(
+    rules(dt({ base: { summary } })),
+    /\.c1>summary\{[^}]*transition-duration:150ms;transition-timing-function:cubic-bezier\(0\.25,0\.1,0\.25,1\);/,
+  )
+  assert.ok(JSON.stringify(DECL_SCHEMAS.summary).includes('"ease"]'))
+})
+
 test('the summary transition leaves the icon’s turn, the fold’s transition and the details’ own transition as they were', () => {
   const css = rules(
     dt(
