@@ -437,7 +437,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [493, 475, 493, 471],
+    'describe reply': [494, 476, 494, 472],
     'guide reply': [4708, 4708, 4708, 4708],
   },
   sections: {
@@ -452,7 +452,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [493, 475, 493, 471],
+    'describe reply': [494, 476, 494, 472],
   },
 }
 // the same with the GPU capability: only these differ
