@@ -537,9 +537,12 @@ test('a text field writes the layer on its label and its control, after darkFocu
   )
   const label = /<label class="(\w+)"/.exec(html)![1]!
   const control = /<input[^>]*class="(\w+)"/.exec(html)![1]!
-  const lr = rulesOf(css, label).filter(r => r.includes('disabled'))
+  // the hover rules leave a disabled field out, and are not the layer's
+  const layer = (r: string) =>
+    /[(](:has[(])?:disabled/.test(r) && !r.includes(':not(')
+  const lr = rulesOf(css, label).filter(layer)
   assert.deepEqual(lr, [`.${label}:where(:has(:disabled)){opacity:0.5`])
-  const cr = rulesOf(css, control).filter(r => r.includes('disabled'))
+  const cr = rulesOf(css, control).filter(layer)
   assert.equal(cr.length, 1)
   assert.match(
     cr[0]!,

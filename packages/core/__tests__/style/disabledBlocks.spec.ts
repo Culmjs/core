@@ -874,3 +874,51 @@ test('a surface refuses a disabled block that holds something that still works, 
     [['x', 'props.disabled', LINK]],
   )
 })
+
+test('on a page that holds a disabled node, the hover and press looks of its kind leave it out, and no other page or kind changes', () => {
+  const style = {
+    hover: { bg: 'ink' },
+    pressed: { bg: 'line' },
+    darkHover: { bg: 'bg' },
+  }
+  const hov: Node['style'] = {
+    hover: { bg: 'ink', opacity: 0.9 },
+    darkHover: { bg: 'bg' },
+  }
+  const field = (id: string, props: object = {}): Node => ({
+    ...node(id, 'field'),
+    props: { name: 'name', label: id, post: id, ...props },
+    style: hov,
+  })
+  const doc = (off: object) =>
+    siteWith([
+      btn('a', off, { style }),
+      btn('b', {}, { style }),
+      node('fm', 'form', [field('f', off)]),
+      group('box', [text('t', 'x')], off, { style: hov }),
+      { ...node('r', 'row', [text('u', 'x')]), style: hov },
+    ])
+  const tails = (css: string) => [
+    ...new Set(css.match(/:where\(:(?:hover|active)[^{]*(?=\{)/g)),
+  ]
+  const on = compiled(doc({ disabled: false }))
+  assert.ok(tails(on.css).length && !tails(on.css).join().includes(':not('))
+  assert.ok(!on.css.includes('button:disabled'))
+  const live = compiled(doc(OFF)).css
+  for (const x of [
+    ':where(:hover:not(:disabled))',
+    ':where(:active:not(:disabled))',
+    ':where(:hover:not(:has(:disabled)))',
+    ':where(:hover:not([data-off]))',
+  ])
+    assert.ok(live.includes(x), x)
+  // the row is of another kind than the disabled box
+  assert.match(live, /:where\(:hover\)/)
+  assert.equal(
+    live.split(':where(.s-site button:disabled){cursor:default}').length,
+    2,
+  )
+  const edit = compiled(doc(OFF), 'edit').css
+  assert.ok(edit.includes(':where(:hover:not([data-off]))'))
+  assert.ok(!/:not\(:disabled|button:disabled\)/.test(edit))
+})

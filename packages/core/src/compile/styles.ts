@@ -16,7 +16,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
-import { STYLE_GROUPS, isLinked, specFor } from '../document/kinds.ts'
+import { STYLE_GROUPS, isLinked, isOff, specFor } from '../document/kinds.ts'
 import { WIDTH_LAYERS } from '../document/layers.ts'
 import {
   FIELD_INPUT,
@@ -281,6 +281,8 @@ export function prepareStyles(
   const appearing = new Map<number, string[]>(),
     revealed: string[] = [],
     sided: { id: string; w: number }[] = []
+  // the kinds of the page's disabled nodes
+  const offKinds = new Set<string>()
   let tips = false,
     toTop = false
   // the spotlight blocks
@@ -363,6 +365,14 @@ export function prepareStyles(
         link,
       ).style ?? {}
     const st = (rtl ? mirrorStyle(checked) : checked) ?? {}
+    // a disabled block, field or button answers no pointer: no hover or press look (`answers`), no lifting letters and no hand
+    if (isOff(w) || (w.kind === 'field' && props.disabled === true)) {
+      offKinds.add(
+        w.kind === 'text' && props.level === 'code' ? 'code' : w.kind,
+      )
+      delete st.base?.unitHover
+      for (const d of declsOf(st)) if (d.cursor === 'pointer') delete d.cursor
+    }
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
       boxes.set(w.id, phoneBoxes(w))
@@ -1940,6 +1950,9 @@ export function prepareStyles(
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::before`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:${GRAIN};mix-blend-mode:overlay;opacity:var(--s-grain,0)}`
     }
     if (edgeFaded) css += EDGE_FADE
+    // the base sheet gives every button the hand; no weight, so a cursor the author chooses wins (the editor disables every button)
+    if (offKinds.has('button') && ctx.mode !== 'edit')
+      css += ':where(.s-site button:disabled){cursor:default}'
     // the parent of a line that fits its width measures it
     if (fitted.length)
       css += `:has(${clsOf(fitted)
@@ -1956,6 +1969,20 @@ export function prepareStyles(
       c => `.${c}`,
       c => summaryOf('base', c),
     )
+    const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
+    const offSel = (k: CompileKind) =>
+      k === 'button' || ON_CONTROL.has(k)
+        ? off
+        : FIELD_WRAPS.has(k)
+          ? `:has(${off})`
+          : '[data-off]'
+    // a hover or press look, on a page that holds a disabled node of the kind, leaves that node out: the class may be an enabled one's too
+    const answers = (v: Variant, k: CompileKind) => {
+      const own = tails.get(v)!
+      return offKinds.has(FIELD_WRAPS.has(k) || ON_CONTROL.has(k) ? 'field' : k)
+        ? `${own.slice(0, -1)}:not(${offSel(k)}))`
+        : own
+    }
     // A menu's current layer styles its current link, the one place a menu renders aria-current.
     // A Form field's wrapper is never focused itself: its focus layer applies while the control inside has focus.
     // A details' focus layer applies while its summary has focus; the summary's own rule is written on the summary.
@@ -1981,7 +2008,9 @@ export function prepareStyles(
                 ? `.${c}:where(:focus-within)`
                 : v === 'focus' && k === 'details'
                   ? `.${c}:where(:has(>summary:focus-visible))`
-                  : `.${c}${tails.get(v)}`
+                  : v === 'hover' || v === 'pressed'
+                    ? `.${c}${answers(v, k)}`
+                    : `.${c}${tails.get(v)}`
     for (const [v] of STATE_SEL)
       css += rules(
         v,
@@ -2025,14 +2054,7 @@ export function prepareStyles(
     // A container's own state: the block or anything inside it has focus. After both dark layers, so it holds in either scheme; only the disabled layer follows.
     css += rules('focusWithin', (c, k) => stateSel('focusWithin', c, k))
     // After every state layer and both dark ones, so a disabled look wins in either scheme. A control and a button are `:disabled`, a field's label and a tick field's row or group hold one, and a text or a block carries the marker; the editor writes `disabled` on every control and button, so there the layer follows the marker alone.
-    const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
-    css += rules('disabled', (c, k) =>
-      k === 'button' || ON_CONTROL.has(k)
-        ? `.${c}:where(${off})`
-        : FIELD_WRAPS.has(k)
-          ? `.${c}:where(:has(${off}))`
-          : `.${c}:where([data-off])`,
-    )
+    css += rules('disabled', (c, k) => `.${c}:where(${offSel(k)})`)
     if (codeColors.size) {
       const all = [...codeColors.values()]
       css += all
