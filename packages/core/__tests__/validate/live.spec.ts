@@ -1890,3 +1890,133 @@ test('instance.set and component.props[].default value-bound runs are refused wi
     [[UNSUPPORTED, 'croot', 'variants.0.patch.t.props.runs']],
   )
 })
+
+const use = (id: string, component: string, more: object = {}) =>
+  ({ ...node(id, 'instance'), component, ...more }) as unknown as Node
+const comp = (id: string, children: Node[], more: object = {}) =>
+  ({
+    id,
+    name: id,
+    props: [],
+    variants: [],
+    root: node(`${id}root`, 'column', children),
+    ...more,
+  }) as unknown as SiteDocument['components'][number]
+const choice = (key: string) => ({
+  key,
+  label: key,
+  type: 'choice',
+  options: ['a', 'b'],
+})
+
+test("a component whose top block is a use that binds that component's top part to a condition is refused", () => {
+  const wrap = comp('wrap', [text('t', 'Hi')], {
+    props: [
+      {
+        key: 'shown',
+        label: 'S',
+        type: 'toggle',
+        part: 'wraproot',
+        field: 'hidden',
+      },
+    ],
+  })
+  const bind = { shown: { from: 'site', field: 'flag' } }
+  const top = { ...comp('top', []), root: use('toproot', 'wrap', { bind }) }
+  const doc = site([use('u', 'top')], { components: [top, wrap] })
+  assert.deepEqual(found(doc), [[UNSUPPORTED, 'toproot', 'showIf']])
+  assert.match(
+    validateSite(doc, reg)[0]!.message,
+    /^The component's top block has a show condition, but a top block cannot hide itself/,
+  )
+  // below the top block the condition holds
+  assert.deepEqual(
+    found(
+      site([use('u', 'low')], {
+        components: [comp('low', [use('i', 'wrap', { bind })]), wrap],
+      }),
+    ),
+    [],
+  )
+})
+
+test("a look that makes a block of the component's own live row play its opening is refused at the look, used or not", () => {
+  const opens = {
+    style: {
+      base: {
+        hidden: true,
+        opacity: 0,
+        transition: { what: 'opacity', ms: 200, ease: 'smooth', opening: true },
+      },
+      when: [
+        { state: 'site.theme', is: 'on', decl: { hidden: false, opacity: 1 } },
+      ],
+    },
+  }
+  const listed = (patch: object) =>
+    comp(
+      'feed',
+      [liveList({ children: [node('row', 'column', [node('x', 'box')])] })],
+      {
+        props: [choice('look')],
+        variants: [{ when: { look: 'b' }, patch: { x: patch } }],
+      },
+    )
+  const withFeed = (kids: Node[], patch: object = opens) =>
+    found(site(kids, { values: [TOKEN, THEME], components: [listed(patch)] }))
+  const told = [
+    [UNSUPPORTED, 'feedroot', 'variants.0.patch.x.style.base.transition'],
+  ]
+  const set = { set: { look: 'b' } }
+  assert.deepEqual(withFeed([]), told)
+  assert.deepEqual(withFeed([use('u', 'feed', set), use('v', 'feed')]), told)
+  assert.deepEqual(
+    withFeed([use('u', 'feed', set)], { style: { base: { opacity: 0.5 } } }),
+    [],
+  )
+})
+
+test('a site value frozen by a use inside a component is told at that use only, and two looks are judged together', () => {
+  const val = { from: 'value', field: 'theme' }
+  const values = [TOKEN, THEME]
+  const inner = (level: string, field: string, run?: number) =>
+    comp(
+      'b',
+      [{ ...node('t', 'text'), props: { level, runs: [{ text: 'x' }] } }],
+      {
+        props: [
+          {
+            key: 'k',
+            label: 'K',
+            type: field,
+            part: 't',
+            field,
+            ...(run === undefined ? {} : { run }),
+          },
+        ],
+      },
+    )
+  const bound = use('i', 'b', { bind: { k: val } })
+  for (const b of [inner('p', 'link', 0), inner('code', 'text')])
+    for (const a of [comp('a', [bound]), { ...comp('a', []), root: bound }])
+      assert.deepEqual(
+        found(site([use('u', 'a')], { values, components: [a, b] })),
+        [[UNSUPPORTED, 'i', 'bind.k']],
+      )
+
+  const looks = comp('c', [text('t', 'x')], {
+    props: [choice('x'), choice('y')],
+    variants: [
+      { when: { x: 'b' }, patch: { t: { props: { level: 'code' } } } },
+      {
+        when: { y: 'b' },
+        patch: { t: { props: { runs: [{ text: '', bind: val }] } } },
+      },
+    ],
+  })
+  const both = site([use('u', 'c', { set: { x: 'b', y: 'b' } })], {
+    values,
+    components: [looks],
+  })
+  assert.deepEqual(found(both), [[UNSUPPORTED, 'u', 'parts.t.props.runs']])
+})

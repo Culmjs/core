@@ -1,5 +1,6 @@
 import type { Component, Node, Problem } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
+import { applyOverride } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
@@ -8,6 +9,8 @@ import { TOGGLE } from './surface.ts'
 import {
   add,
   addComposed,
+  innerFirst,
+  placeOf,
   specOf,
   type Ctx,
   type Tree,
@@ -97,6 +100,27 @@ const WIRED_ONCE = [
 ]
 const ROW_OPENING =
   'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
+/** Whether a block of a row would play its opening again with each load. */
+const replays = (c: Ctx, w: Node): boolean => {
+  const spec = specOf(c, w.kind)
+  const play = spec && openingPlan(w.kind, w.props, w.style, spec.styles)
+  return !!play?.plays && !play.layer && w.kind !== 'details'
+}
+/** Whether a use binds the show-or-hide property of its component's top part. */
+const bindsTop = (c: Ctx, w: Node): boolean => {
+  const comp =
+    w.kind === 'instance' ? c.comps.get(w.component as string) : undefined
+  return (
+    !!comp &&
+    comp.props.some(
+      p =>
+        p.field === 'hidden' &&
+        p.part === comp.root.id &&
+        isObj(w.bind) &&
+        w.bind[p.key] !== undefined,
+    )
+  )
+}
 const rowTrigger = (verb: string) =>
   `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
 const rowBind = (k: string) =>
@@ -115,22 +139,6 @@ export function checkComposedRows(
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
 ): void {
-  // Check components bottom-up before pages so a defect owned by a component master or variant is reported once on the component.
-  const compOrder: Tree[] = []
-  const seenComp = new Set<Tree>()
-  const visitComp = (t: Tree) => {
-    if (seenComp.has(t)) return
-    seenComp.add(t)
-    for (const { w } of t.entries)
-      if (w.kind === 'instance' && typeof w.component === 'string') {
-        const used = c.compTrees.get(w.component)
-        if (used) visitComp(used)
-      }
-    compOrder.push(t)
-  }
-  for (const t of trees) if (t.comp) visitComp(t)
-  const ordered = [...compOrder, ...trees.filter(t => !t.comp)]
-
   // Recursive gate: compose a tree only when it, or a component it uses, holds a live list, menu toggle, or value binding.
   const memo = new Map<Tree, boolean>()
   const needs = (t: Tree): boolean => {
@@ -158,25 +166,18 @@ export function checkComposedRows(
   // Issues already reported on a component's own tree or variant (`<compId>|<localPartId>|<tag>`), so plain uses don't repeat them.
   const compIssues = new Set<string>()
 
-  for (const t of ordered) {
+  for (const t of innerFirst(c, trees)) {
     const before = c.out.length
     try {
       const r = t.root
-      const top =
-        r.showIf !== undefined || r.showIfAny !== undefined
-          ? r
-          : r.kind === 'instance'
-            ? (() => {
-                const x = composed(t)
-                return x.over ? r : x.tree
-              })()
-            : r
-      if (top.showIf !== undefined || top.showIfAny !== undefined)
+      // a use on top hides through a property of its component's top part; unrolling drops that condition, so it is read off the use
+      const shown = r.showIf !== undefined || bindsTop(c, r)
+      if (shown || r.showIfAny !== undefined)
         add(
           c,
           r,
           `${WHO[t.which]} has a show condition, but a top block cannot hide itself, so the condition would be ignored and the content would still be published. Remove the condition from this block, put the content inside one new block, and put the condition on that new block.`,
-          top.showIf !== undefined ? 'showIf' : 'showIfAny',
+          shown ? 'showIf' : 'showIfAny',
           UC,
         )
 
@@ -204,13 +205,10 @@ export function checkComposedRows(
           ) {
             add(c, w, valueBind(k), `bind.${k}`, UC)
             if (comp && p && typeof p.part === 'string') {
-              const instId =
-                t.comp && w !== t.root ? `${t.root.id}.${w.id}` : w.id
-              const cid =
-                p.part === comp.root.id ? instId : `${instId}.${p.part}`
-              if (p.field === 'text') reportedValue.add(`code:${cid}`)
+              const at = p.part === comp.root.id ? w.id : `${w.id}.${p.part}`
+              if (p.field === 'text') reportedValue.add(`code:${at}`)
               else if (p.field === 'link' && typeof p.run === 'number')
-                reportedValue.add(`link:${cid}:${p.run}`)
+                reportedValue.add(`link:${at}:${p.run}`)
             }
           }
         }
@@ -242,14 +240,23 @@ export function checkComposedRows(
           if (active) return
           for (const [partId, o] of Object.entries(v.patch)) {
             const part = parts.get(partId)
-            if (!part || !isObj(o) || !isObj(o.props)) continue
+            if (!part || !isObj(o)) continue
+            const at = `variants.${vi}.patch.${partId.slice(0, 40)}`
+            if (inRow.has(part) && !replays(c, part)) {
+              const patched = structuredClone({ ...part, children: [] })
+              applyOverride(patched, o)
+              if (replays(c, patched)) {
+                add(c, t.root, ROW_OPENING, `${at}.style.base.transition`, UC)
+                compIssues.add(`${comp.id}|${partId}|row-opening`)
+              }
+            }
+            if (!isObj(o.props)) continue
             const rawProps = isObj(part.props) ? part.props : {}
             const bp: Record<string, unknown> = defRuns.has(partId)
               ? { ...rawProps, runs: defRuns.get(partId) }
               : rawProps
             const op = o.props
             const mp: Record<string, unknown> = { ...bp, ...op }
-            const at = `variants.${vi}.patch.${partId.slice(0, 40)}`
             if (
               part.kind === 'menu' &&
               mp.toggle !== undefined &&
@@ -303,27 +310,17 @@ export function checkComposedRows(
         tree = x.tree
       }
       const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
-      const say = (w: Node, message: string, path: string, tag: string) => {
-        const localId =
-          t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-        let ownerId = localId
-        while (!authored.has(ownerId) && ownerId.includes('.'))
-          ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-        const owner = authored.get(ownerId)
-        if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-          const comp = c.comps.get(owner.component)
-          if (comp) {
-            const partId =
-              localId === ownerId
-                ? comp.root.id
-                : localId.slice(ownerId.length + 1)
-            if (compIssues.has(`${comp.id}|${partId}|${tag}`)) {
-              if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
-              return
-            }
-          }
-        }
-        if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
+      const say = (
+        w: Node,
+        message: string,
+        path: string,
+        tag: string,
+        told?: (local: string) => boolean,
+      ) => {
+        const at = placeOf(c, t, authored, tree, w)
+        const onUsed = compIssues.has(`${at.used}|${tag}`)
+        if (at.own) compIssues.add(`${at.own}|${tag}`)
+        if (onUsed || told?.(at.local)) return
         if (tree === t.root) add(c, w, message, path, UC)
         else addComposed(c, t, authored, tree, w, message, path, UC)
       }
@@ -336,14 +333,13 @@ export function checkComposedRows(
           (p.runs as unknown[]).forEach((x, ri) => {
             if (!isObj(x)) return
             if (fromValue(x.bindHref)) {
-              if (!reportedValue.has(`link:${w.id}:${ri}`))
-                say(w, valueBind('link'), 'props.runs', 'val-href')
-            } else if (
-              p.level === 'code' &&
-              fromValue(x.bind) &&
-              !reportedValue.has(`code:${w.id}`)
-            )
-              say(w, valueBind('text'), 'props.runs', 'val-code')
+              say(w, valueBind('link'), 'props.runs', 'val-href', local =>
+                reportedValue.has(`link:${local}:${ri}`),
+              )
+            } else if (p.level === 'code' && fromValue(x.bind))
+              say(w, valueBind('text'), 'props.runs', 'val-code', local =>
+                reportedValue.has(`code:${local}`),
+              )
           })
         if (row) {
           if (fromItem(w.showIf)) say(w, ROW_CONDITION, 'showIf', 'row-showIf')
@@ -369,11 +365,7 @@ export function checkComposedRows(
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
           // a block a state shows is drawn anew with each load, and a block that is new starts from its starting rule; a details has none, and a layer opens only when told to
-          const spec = specOf(c, w.kind)
-          const play = spec
-            ? openingPlan(w.kind, w.props, w.style, spec.styles)
-            : undefined
-          if (play?.plays && !play.layer && w.kind !== 'details')
+          if (replays(c, w))
             say(w, ROW_OPENING, 'style.base.transition', 'row-opening')
           if (Array.isArray(w.on))
             w.on.forEach((x, i) => {

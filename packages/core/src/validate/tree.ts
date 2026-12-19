@@ -53,12 +53,15 @@ import {
   bad,
   fieldsOf,
   idOf,
+  innerFirst,
   isInt,
   isNum,
   isStr,
   oneOf,
   only,
+  placeOf,
   specOf,
+  toldBefore,
   type Bad,
   type Checks,
   type Ctx,
@@ -572,9 +575,7 @@ function checkComposedTrees(
       }),
   )
   // components first, so a nested override is told at its inner use before the page use of that component
-  for (const t of [...trees].sort(
-    (x, y) => +(y.which === 'component') - +(x.which === 'component'),
-  )) {
+  for (const t of innerFirst(c, trees)) {
     if (!t.entries.some(e => e.w.kind === 'instance')) continue
     const hasOverrides = t.entries.some(
       ({ w }) =>
@@ -592,25 +593,6 @@ function checkComposedTrees(
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
-    const variantKey = (w: Node): string | undefined => {
-      const localId =
-        t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-      let ownerId = localId
-      while (!authored.has(ownerId) && ownerId.includes('.'))
-        ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-      const owner = authored.get(ownerId)
-      if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-        const comp = c.comps.get(owner.component)
-        if (comp) {
-          const partId =
-            localId === ownerId
-              ? comp.root.id
-              : localId.slice(ownerId.length + 1)
-          return `${comp.id}|${partId}`
-        }
-      }
-      return t.comp ? `${t.comp.id}|${localId}` : undefined
-    }
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
@@ -728,28 +710,23 @@ function checkComposedTrees(
       // a use, a set value or a look can bring a second of the effects that share the ::after, or a bad/multi-word tag
       if (!from || from.kind === 'instance') {
         checkAfterEffects(w, say)
-        const vk = variantKey(w)
-        if (!(vk && badVariantTags.has(vk))) tagProblems(w, say)
+        const at = placeOf(c, t, authored, tree, w)
+        let tagTold: boolean | undefined
+        tagProblems(w, (msg, path) => {
+          tagTold ??= toldBefore(badVariantTags, at)
+          if (!tagTold) say(msg, path)
+        })
         const cur = currentProblem(w)
-        if (cur && !(vk && badCurrent.has(vk))) say(cur, 'props.current')
+        if (cur && !toldBefore(badCurrent, at)) say(cur, 'props.current')
         // a use, a variant or a set value can bring a submit or a link the compiler drops; the composed tree sees the form a component's own tree cannot
         let fm: boolean | undefined =
           t.which === 'component' ? undefined : false
         for (let a = parent; a; a = parentMap.get(a) ?? null)
           if (a.kind === 'form') fm = true
-        // a component's own walk tells a nested override first; the page use of that component does not tell it again
-        const own =
-          t.comp && w !== tree
-            ? `${t.comp.id}|${w.id.slice(tree.id.length + 1)}`
-            : undefined
-        if (submitDropped(w, fm) && !(vk && badSubmit.has(vk))) {
+        if (submitDropped(w, fm) && !toldBefore(badSubmit, at))
           say(SUBMIT_ONLY, 'props.type')
-          if (own) badSubmit.add(own)
-        }
-        if (linkDropped(w) && !(vk && badLink.has(vk))) {
+        if (linkDropped(w) && !toldBefore(badLink, at))
           say(LINK_COMMAND, 'props.link')
-          if (own) badLink.add(own)
-        }
       }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other

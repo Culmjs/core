@@ -12,7 +12,16 @@ import {
 } from '../document/names.ts'
 import { isOff } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
-import { add, addComposed, type Ctx, type TCtx, type Tree } from './common.ts'
+import {
+  add,
+  addComposed,
+  innerFirst,
+  placeOf,
+  toldBefore,
+  type Ctx,
+  type TCtx,
+  type Tree,
+} from './common.ts'
 import { unrollInstances } from './unroll.ts'
 
 /**
@@ -207,7 +216,7 @@ export function checkComposedDialogs(
         ({ w }) => w.props?.layer === 'dialog',
       ),
   )
-  for (const t of trees) {
+  for (const t of innerFirst(c, trees)) {
     const hasInst = t.entries.some(e => e.w.kind === 'instance')
     const hasDialog = t.entries.some(({ w }) => w.props?.layer === 'dialog')
     if (!hasInst && !hasDialog) continue
@@ -227,30 +236,13 @@ export function checkComposedDialogs(
       drawn ??= drawnTargets(
         ...(t.which === 'component' ? [tree] : [tree, hdr, ftr]),
       )
-      const localId =
-        t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-      if (t.comp && badVariantDialogs.has(`${t.comp.id}|${localId}`)) return
-      const from = authored.get(w.id)
-      if (!from || from.kind === 'instance') {
-        let ownerId = localId
-        while (!authored.has(ownerId) && ownerId.includes('.'))
-          ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-        const owner = authored.get(ownerId)
-        if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-          const comp = c.comps.get(owner.component)
-          const partId = comp
-            ? localId === ownerId
-              ? comp.root.id
-              : localId.slice(ownerId.length + 1)
-            : undefined
-          if (comp && partId && badVariantDialogs.has(`${comp.id}|${partId}`))
-            return
-        }
-      }
       checkDialogName(
         w,
         id => drawn!.has(id),
-        (msg, path) => addComposed(c, t, authored, tree, w, msg, path),
+        (msg, path) => {
+          if (!toldBefore(badVariantDialogs, placeOf(c, t, authored, tree, w)))
+            addComposed(c, t, authored, tree, w, msg, path)
+        },
       )
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)

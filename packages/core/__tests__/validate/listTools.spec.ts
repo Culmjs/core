@@ -669,3 +669,78 @@ test('props.tag word-loss and single-word filter checks apply through overrides,
     [['INVALID_NODE', 'croot', 'variants.0.patch.b.props.tag']],
   )
 })
+
+test('a tag an override or a look gives a part is judged once, at the use or the look that gives it', () => {
+  const use = (id: string, component: string, more: object = {}) =>
+    ({ ...node(id, 'instance'), component, ...more }) as Node
+  const comp = (id: string, children: Node[], more: object = {}) =>
+    ({
+      id,
+      name: id,
+      props: [],
+      variants: [],
+      root: node(`${id}root`, 'column', children),
+      ...more,
+    }) as unknown as SiteDocument['components'][number]
+  const tagged = (tag: string) => ({ x: { props: { tag } } })
+  const box = comp('b', [node('x', 'box')])
+  const bad = { overrides: tagged('\u00e9t\u00e9 ai') }
+
+  assert.deepEqual(
+    problems(siteWith([use('u', 'b', bad)], { components: [box] })),
+    [['INVALID_NODE', 'u', 'parts.x.props.tag']],
+  )
+  // inside another component: told there, and not at the uses of that one
+  assert.deepEqual(
+    problems(
+      siteWith([use('u', 'a'), use('v', 'a')], {
+        components: [comp('a', [use('i', 'b', bad)]), box],
+      }),
+    ),
+    [['INVALID_NODE', 'i', 'parts.x.props.tag']],
+  )
+  // a look, chosen by a use inside another component
+  const looks = comp('b', [node('x', 'box')], {
+    props: [
+      { key: 'look', label: 'L', type: 'choice', options: ['one', 'two'] },
+    ],
+    variants: [{ when: { look: 'two' }, patch: tagged('\u00e9t\u00e9') }],
+  })
+  assert.deepEqual(
+    problems(
+      siteWith([use('u', 'a')], {
+        components: [
+          comp('a', [use('i', 'b', { set: { look: 'two' } })]),
+          looks,
+        ],
+      }),
+    ),
+    [['INVALID_NODE', 'broot', 'variants.0.patch.x.props.tag']],
+  )
+  // a filter button keeps to one word, and a tag wrong in both ways is told both
+  const filter = comp('f', [
+    rows(),
+    btn('x', [click({ filter: 'rows' })], { tag: 'ai' }),
+  ])
+  const inner = (tag: string) =>
+    siteWith([use('u', 'a')], {
+      components: [
+        comp('a', [use('i', 'f', { overrides: tagged(tag) })]),
+        filter,
+      ],
+    })
+  const one = ['INVALID_NODE', 'i', 'parts.x.props.tag']
+  assert.deepEqual(problems(inner('ai web')), [one])
+  assert.deepEqual(problems(inner('ai web \u00e9t\u00e9')), [one, one])
+  // a master with a bad tag is refused on the component, though its use gives a good one
+  assert.deepEqual(
+    problems(
+      siteWith([use('u', 'b', { overrides: tagged('ai') })], {
+        components: [
+          comp('b', [{ ...node('x', 'box'), props: { tag: '\u00e9t\u00e9' } }]),
+        ],
+      }),
+    ),
+    [['INVALID_NODE', 'x', 'props.tag']],
+  )
+})
