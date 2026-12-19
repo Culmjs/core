@@ -256,6 +256,24 @@ test("an edgeFade beside another decl that writes the block's mask or animation 
     ).length,
     1,
   )
+  // an edgeFade: false on a later layer writes mask-image: none and animation: none, so it is a rival too
+  assert.deepEqual(
+    said(
+      n('g', 'row', {
+        style: {
+          base: { overflow: 'scroll-x', mask: { edge: 'right', strength: 20 } },
+          phone: { edgeFade: false },
+        },
+      }),
+    ),
+    [
+      [
+        'g',
+        'style.phone.edgeFade',
+        "Its edgeFade and its mask both write the block's mask: keep one.",
+      ],
+    ],
+  )
   // an animate is refused by the check that owns the loops, since edgeFade writes the animation
   const loop = said(
     n('g', 'row', { style: { base: { edgeFade: true, animate: 'spin' } } }),

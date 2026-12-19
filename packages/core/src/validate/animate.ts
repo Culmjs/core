@@ -64,11 +64,12 @@ export function checkAnimates(
     trees,
     composed,
     components,
-    o => isObj(o) && declsOf(o.style as never).some(d => d.edgeFade),
+    o =>
+      isObj(o) && declsOf(o.style as never).some(d => d.edgeFade !== undefined),
     (w, _spec, say) => {
       const all = declPaths(w.style as never)
       for (const [layer, d] of all)
-        if (d.edgeFade)
+        if (d.edgeFade !== undefined)
           for (const [k, what] of Object.entries(EDGE_RIVALS))
             if (all.some(([, x]) => x[k as keyof Decl] !== undefined))
               say(keepOneEdge(k, what), `${layer}.edgeFade`)

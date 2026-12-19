@@ -258,13 +258,22 @@ const moves = (target: string, loop: string) =>
 const splits = (unit: string) =>
   `This step moves the ${unit} of a text with animate shimmer, which paints the letters from the block's background; ${unit} that move by themselves leave it: drop the step or the shimmer, or use a pulse.`
 
-/** Whether `n` or a block below it sets an `animate`. */
+/** What a motion step is refused with where its target (`target`) sets an `edgeFade`, which draws with an `animation` of its own. */
+const fades = (target: string) =>
+  `This step moves ${target}, which has an edgeFade, and a motion would replace the animation that draws the fade: put the edgeFade on a block inside it, or the motion on a block around it.`
+
+/** Whether a block sets an `edgeFade` on any layer. */
+const fading = (n: Node | undefined) =>
+  declsOf(n?.style).some(d => d.edgeFade !== undefined)
+
+/** Whether `n` or a block below it sets an `animate` or an `edgeFade`. */
 const loops = (n: Node): boolean =>
   isObj(n) &&
   (!!n.style?.base?.animate ||
+    fading(n) ||
     (Array.isArray(n.children) && n.children.some(loops)))
 
-/** A motion's `animation` replaces a loop's, and a script's step runs above it, so a step whose target has an `animate` of its own is refused.
+/** A motion's `animation` replaces a loop's, and a script's step runs above it, so a step whose target has an `animate` or an `edgeFade` of its own is refused.
  * So is a split-unit step on a text with a shimmer, which paints its letters from the block's background: a unit that moves by itself leaves it and vanishes.
  * A `path` target is another element than the block, and a spin or a pulse on a text shows beside moving units. */
 function checkLoopMotion(owner: Node, steps: Step[], say: Say) {
@@ -280,11 +289,9 @@ function checkLoopMotion(owner: Node, steps: Step[], say: Say) {
       say(splits(t), `motion.steps.${i}`)
     for (const n of stepTargets(owner, s)) {
       const loop = n?.style?.base?.animate
-      if (n && loop)
-        say(
-          moves(n === owner ? 'the block itself' : `"${n.id}"`, loop),
-          `motion.steps.${i}`,
-        )
+      const name = n === owner ? 'the block itself' : `"${n?.id}"`
+      if (n && loop) say(moves(name, loop), `motion.steps.${i}`)
+      if (fading(n)) say(fades(name), `motion.steps.${i}`)
     }
   })
 }

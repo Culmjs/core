@@ -366,7 +366,7 @@ export type Decl = Partial<{
   scrollPadding: number
   // A horizontal scroll that reaches the block's end does not carry on to the page (a back swipe); `overflow: scroll-y` already does this for vertical.
   overscroll: 'contain'
-  // A row that scrolls along its inline axis fades each end only while there is more to scroll to (scroll-driven, so no script). Not with `mask`, `fade`, `pulse`, `appearAfter` or `animate` on the same block.
+  // A row that scrolls along its inline axis fades each end only while there is more to scroll to (scroll-driven, so no script). Not with `mask`, `fade`, `pulse`, `appearAfter`, `animate` or a `motion` that moves the block.
   edgeFade: boolean
   hidden: boolean
   position: 'relative' | 'absolute' | 'fixed' | 'sticky'

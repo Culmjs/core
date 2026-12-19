@@ -809,6 +809,47 @@ const motionAt = (root: Node) =>
     .filter(p => /^motion/.test(`${p.path}`))
     .map(p => [p.nodeId, p.path, p.message])
 
+const FADED = (target: string) =>
+  `This step moves ${target}, which has an edgeFade, and a motion would replace the animation that draws the fade: put the edgeFade on a block inside it, or the motion on a block around it.`
+
+test('a motion step on a block with an edgeFade is refused at motion.steps.<i>, on any layer and for a scroll or a load trigger; on its parent or its child it is accepted', () => {
+  const fade = { base: { overflow: 'scroll-x' }, phone: { edgeFade: true } }
+  for (const trigger of ['scroll', 'load']) {
+    const m = { ...MOVE('self'), trigger }
+    assert.deepEqual(
+      motionAt(n('x', 'row', { style: fade, motion: m })),
+      [['x', 'motion.steps.0', FADED('the block itself')]],
+      trigger,
+    )
+    const kid = n('k', 'row', { style: fade })
+    assert.deepEqual(
+      motionAt(
+        n('x', 'box', {
+          children: [kid],
+          motion: { ...MOVE({ id: 'k' }), trigger },
+        }),
+      ),
+      [['x', 'motion.steps.0', FADED('"k"')]],
+      `${trigger} by id`,
+    )
+    assert.deepEqual(
+      motionAt(n('x', 'box', { children: [kid], motion: m })),
+      [],
+      `${trigger} parent`,
+    )
+    assert.deepEqual(
+      motionAt(
+        n('x', 'row', {
+          style: fade,
+          children: [n('c', 'box', { motion: m })],
+        }),
+      ),
+      [],
+      `${trigger} child`,
+    )
+  }
+})
+
 test('a motion step on a block that loops is refused at motion.steps.<i>, CSS-driven or script-driven, for each loop; on its parent or its child it is accepted', () => {
   for (const [loop, kind, props] of [
     ['spin', 'box', {}],
