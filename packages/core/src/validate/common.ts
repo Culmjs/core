@@ -16,6 +16,7 @@ import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
+import type { checkAnchor } from './anchors.ts'
 import type {
   checkComposedDialogs,
   checkClosedby,
@@ -77,6 +78,7 @@ export type SiteChecks = {
   postNameProblems?: typeof postNameProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
+  checkAnchor?: typeof checkAnchor
   checkClosedby?: typeof checkClosedby
   checkDialogName?: typeof checkDialogName
   checkRawDialog?: typeof checkRawDialog

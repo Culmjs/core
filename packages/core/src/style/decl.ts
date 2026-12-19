@@ -496,6 +496,13 @@ const sideBorder = (side: string): Prop => ({
     `border-${side}:${v.width}px ${v.style ?? 'solid'} ${colorCss(v.color)}`,
 })
 
+/** The words of an `anchor` (compile/anchor.ts writes each): the side of the opener, where along it, and what the layer's width follows. */
+export const ANCHOR_SIDES = ['bottom', 'top', 'start', 'end'] as const
+export const ANCHOR_ALIGNS = ['start', 'center', 'end'] as const
+export const ANCHOR_WIDTHS = ['button', 'min-button'] as const
+/** The layers an `anchor` sits in. */
+export const ANCHOR_LAYERS = ['style.base', 'style.tablet', 'style.phone']
+
 export const PROPS = {
   width: sz('width'),
   minWidth: sz('min-width'),
@@ -569,6 +576,35 @@ export const PROPS = {
     forms: `${COLOR_FORMS}, or "none" for no dim`,
     example: '#00000080',
     check: (v: unknown) => (v === 'none' ? v : color(v)),
+    css: () => '',
+  },
+  // Written by compile/styles.ts as rules after the layer's own, never in the block's own rule.
+  anchor: {
+    forms: `{"side":${ANCHOR_SIDES.map(w => `"${w}"`).join(' | ')},"align"?:${ANCHOR_ALIGNS.map(w => `"${w}"`).join(' | ')},"gap"?:0 to 64 whole px,"width"?:${ANCHOR_WIDTHS.map(w => `"${w}"`).join(' | ')}}`,
+    example: { side: 'bottom', align: 'start', gap: 4 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['side', 'align', 'gap', 'width']))
+        return undefined
+      const side = oneOf(...ANCHOR_SIDES)(v.side)
+      if (side === undefined) return undefined
+      const out: NonNullable<Decl['anchor']> = { side }
+      if (v.align !== undefined) {
+        const align = oneOf(...ANCHOR_ALIGNS)(v.align)
+        if (align === undefined) return undefined
+        out.align = align
+      }
+      if (v.gap !== undefined) {
+        const gap = int(v.gap, 0, 64)
+        if (gap === undefined) return undefined
+        out.gap = gap
+      }
+      if (v.width !== undefined) {
+        const width = oneOf(...ANCHOR_WIDTHS)(v.width)
+        if (width === undefined) return undefined
+        out.width = width
+      }
+      return out
+    },
     css: () => '',
   },
   bgImage: {
@@ -1951,6 +1987,10 @@ export function checkStyle(
         problems.push(`${label}.${k} is not a style property`)
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
+      else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
+        problems.push(
+          `${label}.anchor applies in the base, tablet and phone layers only: move it to one of them`,
+        )
       else if (!allowed.has(k))
         problems.push(
           `${label}.${k} does not apply to ${kind}` +

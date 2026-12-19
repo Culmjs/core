@@ -52,7 +52,9 @@ import {
 import { stylesOf } from '../style/siteStyles.ts'
 import { SITE_HEX, lookCss } from '../style/look.ts'
 
+import { SAFE_ID, domId } from './elementsBase.ts'
 import { shapeRefs } from './elementsShape.ts'
+import { anchorRules } from './anchor.ts'
 import { OPEN, backdropRules, held, holdRules, starting } from './opening.ts'
 import {
   DENSITY,
@@ -1204,6 +1206,19 @@ export function prepareStyles(
       dim !== undefined || fade
         ? (cls: string) => backdropRules(cls, dim, fade, light)
         : undefined
+    // a popover's `anchor`: its opener's name and its place against it. The editor draws a layer in place, so it writes none
+    const popover =
+      ctx.mode === 'live' &&
+      (props.layer === 'popover-auto' || props.layer === 'popover-manual') &&
+      SAFE_ID.test(w.id)
+    const anchored =
+      popover && (st.base?.anchor || st.tablet?.anchor || st.phone?.anchor)
+        ? anchorRules(domId(w.id), w.id, {
+            base: st.base?.anchor,
+            tablet: st.tablet?.anchor,
+            phone: st.phone?.anchor,
+          })
+        : undefined
     const openCss = plays
       ? (cls: string) =>
           looks
@@ -1233,26 +1248,29 @@ export function prepareStyles(
       atVis.length ||
       st.dark?.hidden ||
       hold ||
-      backdrop
+      backdrop ||
+      anchored
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}`,
             dark: !!st.dark?.hidden,
             restoresInline:
               whens.some(x => x.late && x.css === 'display:inline') ||
               atVis.some(x => x.css === 'display:inline'),
             base:
-              ownAll || hold || backdrop
+              ownAll || hold || backdrop || anchored
                 ? (cls: string) =>
                     (ownAll?.rules(cls) ?? '') +
                     (hold?.(cls) ?? '') +
-                    (backdrop?.(cls) ?? '')
+                    (backdrop?.(cls) ?? '') +
+                    (anchored?.base(cls) ?? '')
                 : undefined,
             when:
-              openCss || whenFn(whens, false) || ats.length
+              openCss || whenFn(whens, false) || ats.length || anchored
                 ? (cls: string) =>
                     (whenFn(whens, false)?.(cls) ?? '') +
                     (openCss?.(cls) ?? '') +
-                    (atFn(ats)?.(cls) ?? '')
+                    (atFn(ats)?.(cls) ?? '') +
+                    (anchored?.widths(cls) ?? '')
                 : undefined,
             show:
               whenFn(whens, true) || atVis.length

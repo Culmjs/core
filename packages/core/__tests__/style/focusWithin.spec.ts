@@ -182,7 +182,9 @@ test('focusWithin takes paint only: every key a dark state layer takes, and ever
         [
           BASE_ONLY.includes(k)
             ? `style.focusWithin.${k} applies on the base layer only`
-            : `style.focusWithin.${k} is not allowed: a focusWithin layer changes paint only; set ${k} in style.base`,
+            : k === 'anchor'
+              ? 'style.focusWithin.anchor applies in the base, tablet and phone layers only: move it to one of them'
+              : `style.focusWithin.${k} is not allowed: a focusWithin layer changes paint only; set ${k} in style.base`,
         ],
         k,
       )

@@ -193,7 +193,7 @@ const placed = (kind: string, props: object, style: unknown): Node[] => {
     : [w]
 }
 
-test('a key table: every style key is written into the media block of md and sm where it writes anything, or refused there; the refused are z, clampLines and outline', () => {
+test('a key table: every style key is written into the media block of md and sm where it writes anything, or refused there; the refused are z, clampLines, outline and anchor', () => {
   const refused = new Set<string>()
   const untested: string[] = []
   for (const key of Object.keys(PROPS)) {
@@ -217,7 +217,7 @@ test('a key table: every style key is written into the media block of md and sm 
           assert.match(
             r.problems[0]!,
             new RegExp(
-              `is not allowed: the ${layer} layer cannot|does not belong in this layer`,
+              `is not allowed: the ${layer} layer cannot|does not belong in this layer|applies in the base, tablet and phone layers only`,
             ),
           )
           refused.add(key)
@@ -241,7 +241,12 @@ test('a key table: every style key is written into the media block of md and sm 
       if (!tested) untested.push(`${layer} ${key}`)
     }
   }
-  assert.deepEqual([...refused].sort(), ['clampLines', 'outline', 'z'])
+  assert.deepEqual([...refused].sort(), [
+    'anchor',
+    'clampLines',
+    'outline',
+    'z',
+  ])
   assert.deepEqual(untested, [])
 })
 

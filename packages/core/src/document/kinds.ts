@@ -242,8 +242,8 @@ const LAYER_PROPS: Record<string, PropField> = {
   open: { type: 'switch' },
   closedby: sel(CLOSEDBY),
 }
-/** The style of a dialog layer: the dim behind it. Only the kinds that can be a layer take it. */
-const LAYER_STYLES: (keyof Decl)[] = ['backdrop']
+/** The style of a layer: the dim behind a dialog, and where a popover opens. Only the kinds that can be a layer take them. */
+const LAYER_STYLES: (keyof Decl)[] = ['backdrop', 'anchor']
 const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 
 /** A flow container: its tag comes from `as`, or `layer: dialog`, and a List's item is an `li`. */

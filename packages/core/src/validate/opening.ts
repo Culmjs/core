@@ -37,17 +37,41 @@ export const BACKDROP_ONLY =
 export const CLOSEDBY_ONLY =
   'Its closedby says how a visitor closes a dialog, so it applies to a dialog layer only: remove it, or make the block a dialog.'
 
-/** A node, or the patch of a look or an instance, that sets a `backdrop` or a `closedby`. */
+/** What `anchor` is refused with on a block that is no popover layer: it places a popover against its button. */
+export const ANCHOR_ONLY =
+  'Its anchor places a popover against the button that opens it, so it applies to a popover layer only: remove it, or make the block a popover.'
+
+/** The layers an `anchor` sits in, widest last: the order the compiler writes them. */
+export const ANCHOR_AT = ['base', 'tablet', 'phone'] as const
+/** The layers of a node's style that hold an `anchor`. */
+export const anchorsOf = (w: unknown) =>
+  isObj(w) && isObj(w.style)
+    ? ANCHOR_AT.filter(
+        l =>
+          isObj(w.style) &&
+          isObj(w.style[l]) &&
+          w.style[l].anchor !== undefined,
+      )
+    : []
+
+/** A node, or the patch of a look or an instance, that sets a `backdrop`, an `anchor` or a `closedby`. */
 const setsLayer = (o: unknown) =>
   isObj(o) &&
   ((isObj(o.style) &&
     isObj(o.style.base) &&
     o.style.base.backdrop !== undefined) ||
+    anchorsOf(o).length > 0 ||
     (isObj(o.props) && o.props.closedby !== undefined))
 
 type Say = (message: string, path: string) => void
-/** `parent` is the node's parent in the tree judged, or null at the root. */
-type Visit = (w: Node, spec: KindSpec, say: Say, parent: Node | null) => void
+/** `parent` is the node's parent in the tree judged, or null at the root; `scope` the composed trees a button can open this block from: its own, and the header and footer. */
+type Visit = (
+  w: Node,
+  spec: KindSpec,
+  say: Say,
+  parent: Node | null,
+  scope: () => Node[],
+) => void
 
 /**
  * Judges what a node of the style compile applies: a tree of a page, header or footer, with every instance unrolled (master, looks, `set`, overrides)
@@ -111,6 +135,13 @@ export function judge(
             ? add(c, w, message, path)
             : addComposed(c, t, authored, tree, w, message, path),
         parent,
+        () => [
+          ...new Set(
+            [t, c.header, c.footer].flatMap(x =>
+              x ? [x === t ? tree : composed(x).tree] : [],
+            ),
+          ),
+        ],
       )
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)
@@ -132,11 +163,18 @@ export function checkOpenings(
 }
 
 /**
- * A `backdrop` or a `closedby` on a block that is no dialog. Asked of a block of a page, header or footer as it is written (a part of a component is no dialog until an instance says so)
- * and of every node of a composed tree (a look or an override may give a part its layer, its backdrop or its closedby).
+ * A `backdrop` or a `closedby` on a block that is no dialog, and an `anchor` on one that is no popover. Asked of a block of a page, header or footer as it is written (a part of a component is no layer until an instance says so)
+ * and of every node of a composed tree (a look or an override may give a part its layer, its backdrop, its anchor or its closedby).
  */
 export function checkLayerOnly(w: Node, spec: KindSpec, say: Say): void {
-  if (isObj(w.props) && w.props.layer === 'dialog') return
+  const layer = isObj(w.props) ? w.props.layer : undefined
+  if (
+    spec.styles.includes('anchor') &&
+    layer !== 'popover-auto' &&
+    layer !== 'popover-manual'
+  )
+    for (const l of anchorsOf(w)) say(ANCHOR_ONLY, `style.${l}.anchor`)
+  if (layer === 'dialog') return
   if (
     spec.styles.includes('backdrop') &&
     isObj(w.style) &&
@@ -162,8 +200,13 @@ export function checkLayerDecls(
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
 ): void {
-  judge(c, trees, composed, components, setsLayer, (w, spec, say) => {
+  judge(c, trees, composed, components, setsLayer, (w, spec, say, _, scope) => {
     checkLayerOnly(w, spec, say)
+    if (
+      anchorsOf(w).length &&
+      ['popover-auto', 'popover-manual'].includes(`${w.props?.layer}`)
+    )
+      c.site?.checkAnchor?.(w, scope(), say)
     if (
       isObj(w.props) &&
       w.props.layer === 'dialog' &&

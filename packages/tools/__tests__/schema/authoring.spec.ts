@@ -1610,6 +1610,58 @@ test('the schema names closedby with its three words on a layer kind, and backdr
   )
 })
 
+test('an anchor on a popover layer passes the authoring schema in the base, tablet and phone layers, and a bad side, gap or key fails; a text takes none', () => {
+  const ok = check(createRegistry())
+  const page = (style: object, kind = 'box') => ({
+    id: 'p',
+    title: 'P',
+    slug: '/p',
+    root: {
+      kind: 'column',
+      children: [{ kind, props: { layer: 'popover-auto' }, style }],
+    },
+  })
+  const a = { side: 'end', align: 'start', gap: 8, width: 'min-button' }
+  for (const kind of ['free', 'box', 'row', 'column']) {
+    const r = ok(
+      page(
+        {
+          base: { anchor: a },
+          tablet: { anchor: { side: 'start' } },
+          phone: { anchor: { side: 'bottom', gap: 0 } },
+        },
+        kind,
+      ),
+    )
+    assert.ok(r.ok, `${kind}: ${JSON.stringify(r.errors)}`)
+  }
+  for (const [bad, at] of [
+    [{ side: 'left' }, '/side'],
+    [{}, ''],
+    [{ side: 'bottom', align: 'middle' }, '/align'],
+    [{ side: 'bottom', gap: 65 }, '/gap'],
+    [{ side: 'bottom', gap: -1 }, '/gap'],
+    [{ side: 'bottom', width: 'fill' }, '/width'],
+    [{ side: 'bottom', flip: false }, ''],
+  ] as const) {
+    const x = ok(page({ base: { anchor: bad } }))
+    assert.equal(x.ok, false, JSON.stringify(bad))
+    assert.ok(
+      x.errors.some(e => e.instancePath.endsWith(`/anchor${at}`)),
+      `${JSON.stringify(bad)}: ${JSON.stringify(x.errors.map(e => e.instancePath))}`,
+    )
+  }
+  const defs = (
+    authoringSchema(createRegistry()) as {
+      $defs: Record<string, { properties: Record<string, unknown> }>
+    }
+  ).$defs
+  for (const k of ['free', 'box', 'row', 'column'])
+    assert.ok('anchor' in defs[`decl.${k}`]!.properties, k)
+  for (const k of ['text', 'grid', 'button', 'details', 'image'])
+    assert.ok(!('anchor' in defs[`decl.${k}`]!.properties), k)
+})
+
 test('a colour at an alpha and a mix of two pass in a decl, a site text style and a site shadow, and a bad one fails', () => {
   const ok = check(createRegistry())
   const A = { style: 'a' }

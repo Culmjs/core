@@ -1,3 +1,4 @@
+import { checkAnchor } from './anchors.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
 import {
   checkClosedby,
@@ -21,6 +22,7 @@ export const SITE: SiteChecks = {
   postNameProblems,
   checkApp,
   imageOriginProblems,
+  checkAnchor,
   checkClosedby,
   checkDialogName,
   checkRawDialog,

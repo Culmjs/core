@@ -2,6 +2,9 @@
 // A schema may be looser than the property's `check` (a rule across fields), never stricter.
 import type { Decl } from '../document/index.ts'
 import {
+  ANCHOR_ALIGNS,
+  ANCHOR_SIDES,
+  ANCHOR_WIDTHS,
   ASSET_RE,
   COLOR_NAMES,
   CORNERS,
@@ -143,6 +146,15 @@ export const DECL_SCHEMAS = {
   align: word('align'),
   bg: color,
   backdrop: any(color, oneOf(['none'])),
+  anchor: obj(
+    {
+      side: oneOf(ANCHOR_SIDES),
+      align: oneOf(ANCHOR_ALIGNS),
+      gap: num(0, 64),
+      width: oneOf(ANCHOR_WIDTHS),
+    },
+    ['side'],
+  ),
   bgImage: matches(ASSET_RE),
   bgClip: word('bgClip'),
   color,

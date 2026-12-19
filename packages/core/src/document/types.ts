@@ -272,6 +272,13 @@ export type Decl = Partial<{
   bg: Color
   /** The dim behind a dialog layer (its `::backdrop`): a colour, or `none` for no dim. Base layer only; the dialog's own rule is untouched. */
   backdrop: Color | 'none'
+  /** A popover layer opens against the button that opens it: the side of the button, where along it, the gap and, if wanted, the layer's width from the button's. Base, tablet and phone layers only; the layer's own rules are written by compile/styles.ts. */
+  anchor: {
+    side: 'bottom' | 'top' | 'start' | 'end'
+    align?: 'start' | 'center' | 'end'
+    gap?: number
+    width?: 'button' | 'min-button'
+  }
   bgImage: AssetId
   /** A fill painted only inside the border, so a border with an alpha shows the page through it and not the fill. */
   bgClip: 'padding'
