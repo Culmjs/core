@@ -192,7 +192,7 @@ export function checkShown(
       const l = locate(h.id)
       const inst = own.get(l.top)
       const rest = l.rest ? l.rest.split('.') : []
-      // an instance's own `hide` is the use's, never the master's (the unroll keeps only the use's)
+      // a `hide` at a use's id comes from the use, an override or a look, never the master's own top block (the unroll leaves that one out)
       if (!rest.length && rel.startsWith('hide.')) return undefined
       let c =
         inst?.kind === 'instance'

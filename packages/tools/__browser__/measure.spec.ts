@@ -100,6 +100,63 @@ test('a text of #777 on #888 raises contrast, with the ratio as observed', async
   )
 })
 
+test('contrast leaves out a component whose top block an override or a look hides on the phone, and reports it where it shows', async () => {
+  const dim = { base: { size: 18, color: '#777777', bg: '#888888' } } as const
+  const hide = { phone: true } as const
+  for (const [use, variants] of [
+    [{ overrides: { t: { hide } } }, []],
+    [{ set: { look: 'b' } }, [{ when: { look: 'b' }, patch: { t: { hide } } }]],
+    [{}, []],
+  ] as [Partial<Node>, SiteDocument['components'][number]['variants']][]) {
+    const d = clone()
+    const top: Node = {
+      id: 't',
+      kind: 'text',
+      name: 't',
+      slot: {},
+      props: { level: 'p', runs: [{ text: 'Dim words' }] },
+      style: dim,
+    }
+    d.components = [
+      ...d.components,
+      {
+        id: 'dim',
+        name: 'Dim',
+        root: top,
+        props: [
+          { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] },
+        ],
+        variants,
+      },
+    ]
+    const root = d.pages[0]!.root
+    root.children = [
+      ...(root.children ?? []),
+      {
+        id: 'dimuse',
+        kind: 'instance',
+        name: 'dimuse',
+        slot: {},
+        component: 'dim',
+        ...use,
+      },
+    ]
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [390, 1280] }),
+    )
+    const at = new Set(
+      r.findings
+        .filter(x => x.check === 'contrast' && x.nodes[0] === 'dimuse')
+        .map(x => x.width),
+    )
+    assert.deepEqual(
+      [...at].sort(),
+      Object.keys(use).length ? [1280] : [1280, 390],
+      JSON.stringify(use),
+    )
+  }
+})
+
 test('a fixed-dark site with a scheme toggle is measured light too, and one without is not', async () => {
   const seen = async (toggle: boolean) => {
     const d = clone()

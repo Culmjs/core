@@ -794,12 +794,12 @@ test('H2: a required instance hidden through its component root is refused, with
     ),
     [['required', 'i1', 'style.base.hidden']],
   )
-  // a hide an override gives the component root is dropped by the unroll (m1): the instance is shown
+  // a hide an override gives the component root hides the instance (m1)
   assert.deepEqual(
     probs(
       hosted({ overrides: { croot: { hide: { phone: true } } } }, [], false),
     ),
-    [],
+    [['required', 'i1', 'hide.phone']],
   )
   assert.deepEqual(
     probs(
@@ -871,10 +871,13 @@ test('H2: content in an instance slot is refused when the slot host, or a part a
       ['required', 'rt', undefined],
     ],
   )
-  // a hide an override gives the root is dropped by the unroll (m1)
+  // and so does a hide an override gives the root (m1)
   assert.deepEqual(
     probs(hosted({ overrides: { croot: { hide: { desktop: true } } } })),
-    [],
+    [
+      ['required', 'i1', 'hide.desktop'],
+      ['required', 'rt', undefined],
+    ],
   )
   // the visible twins
   assert.deepEqual(probs(hosted()), [])
@@ -1296,10 +1299,13 @@ const findIn = (root: Node, id: string) => {
   return hit
 }
 
-test('m1: a hide an override puts on the component root is dropped by the unroll, and the guard agrees', () => {
+test("m1: a hide an override puts on the component root is kept by the unroll, and refused as the instance's own is", () => {
   const d = levels(1, { required: true, overrides: { kroot: hidePhone } })
-  assert.equal(findIn(unrolledPage(d), 'u0')?.hide, undefined)
-  okSite(d)
+  assert.deepEqual(findIn(unrolledPage(d), 'u0')?.hide, { phone: true })
+  assert.deepEqual(req3(d), [
+    ['required', 'u0', 'hide.phone'],
+    ['required', 'u0', 'parts.title'],
+  ])
   // the instance's own hide is kept, and refused
   const own = levels(1, { required: true, hide: { phone: true } })
   assert.deepEqual(findIn(unrolledPage(own), 'u0')?.hide, { phone: true })

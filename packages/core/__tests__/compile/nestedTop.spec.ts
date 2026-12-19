@@ -1,11 +1,12 @@
-// Task 2.9: an override reaches the top part of a nested component, which an unrolled tree names by its use's id (`i`, not `i.t`).
+// Task 2.9: an override reaches the top part of a nested component, which an unrolled tree names by its use's id (`i`, not `i.t`), and a `hide` on a top part is kept.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { validateSite } from '../../src/index.ts'
 import type { Component, Node, SiteDocument } from '../../src/index.ts'
-import { plan } from '../../src/ops/index.ts'
+import { pageOutline, plan } from '../../src/ops/index.ts'
 import { node, projectsList, sampleRegistry, siteWith } from '../kit.ts'
+import { unrollEnv, unrollInstances } from '../../src/validate/unroll.ts'
 import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const reg = sampleRegistry()
@@ -267,4 +268,275 @@ test('detaching a use keeps the override on a nested top part', () => {
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
     assert.match(JSON.stringify(r.doc.pages), /"level":"h2"/, w.what)
   }
+})
+
+const PICK = { set: { look: 'b' } }
+type Hide = { desktop?: true; tablet?: true; phone?: true }
+const HIDES: Hide[] = [
+  { phone: true },
+  { tablet: true },
+  { desktop: true },
+  { desktop: true, tablet: true, phone: true },
+]
+/**
+ * Each way a change hides `top`, the top part `t` of component `b`, with the same site written with that `hide` on the use of `b` itself, which was always
+ * kept. The use of `b` sits on the page, inside a component, on top of one, and on top of two.
+ */
+const hidings = (top: Node, hide: Hide, more: object = {}) => {
+  const looked = {
+    ...more,
+    props: [{ key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }],
+    variants: [{ when: { look: 'b' }, patch: { t: { hide } } }],
+  }
+  const plain = comp('b', top, more)
+  const over = { overrides: { t: { hide } } }
+  // the page's use, and the components between it and `b`, for a given use of `b`
+  const places: [string, (more: object) => [Node, Component[]]][] = [
+    ['on the page', m => [use('u', 'b', m), []]],
+    [
+      'inside a component',
+      m => [
+        use('u', 'a'),
+        [comp('a', node('aroot', 'column', [use('i', 'b', m)]))],
+      ],
+    ],
+    [
+      'on top of a component',
+      m => [use('u', 'm'), [comp('m', use('i', 'b', m))]],
+    ],
+    [
+      'on top of two',
+      m => [
+        use('u', 'y'),
+        [comp('y', use('j', 'm')), comp('m', use('i', 'b', m))],
+      ],
+    ],
+  ]
+  return places.flatMap(([where, at], n) => {
+    const key = ['t', 'i.t', 'i.t', 'j.i.t'][n]!
+    const [u, between] = at({})
+    // a `hide` written on a component's own top block is the master's, not a use's, so the twin has it on the page's use
+    const [twin, around]: [Node, Component[]] = where.startsWith('on top')
+      ? [{ ...u, hide }, between]
+      : at({ hide })
+    const same = { node: twin, components: [...around, plain] }
+    const [o, betweenO] = at(over)
+    const [l, betweenL] = at(PICK)
+    return [
+      {
+        what: `an override, ${where}`,
+        node: o,
+        components: [...betweenO, plain],
+        same,
+        key,
+      },
+      {
+        what: `a look, ${where}`,
+        node: l,
+        components: [...betweenL, comp('b', top, looked)],
+        same,
+        key,
+      },
+    ]
+  })
+}
+type Drawn = { node: Node; components: Component[] }
+const siteOf = (
+  d: Drawn,
+  around = (n: Node): Node[] => [n],
+  more: Partial<SiteDocument> = {},
+) => siteWith(around(d.node), { components: d.components, ...more })
+
+test("a hide an override or a look gives a component's top part is applied, as one written on the use is: one tree, one page, one surface", () => {
+  for (const hide of HIDES)
+    for (const h of hidings(words(), hide)) {
+      const what = `${h.what}, ${Object.keys(hide)}`
+      const tree = (x: Drawn) => {
+        const d = siteOf(x)
+        assert.deepEqual(problems(d), [], what)
+        return unrollInstances(
+          d.pages[0]!.root,
+          d.components,
+          unrollEnv(d, reg.kinds(), reg.styles()),
+        )
+      }
+      // every check and every page is made from this tree
+      assert.deepEqual(tree(h), tree(h.same), what)
+      const page = html(siteOf(h))
+      const twin = html(siteOf(h.same))
+      assert.equal(page.html, twin.html, what)
+      assert.equal(page.stats.elements, twin.stats.elements, what)
+      const all = Object.keys(hide).length === 3
+      assert.equal(/Master/.test(page.html), !all, what)
+      assert.match(page.css, /display:none/, what)
+      const surface = (x: Drawn) => {
+        const r = compileSurface(
+          { ...surfaceDoc(x.node), components: x.components },
+          {
+            registry: surfaceRegistry(),
+            profile: { ...PROFILE, pieces: x.components.map(c => c.id) },
+            links: { page: s => s, file: () => '' },
+          },
+        )
+        assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+        return [r.tree, r.css]
+      }
+      assert.deepEqual(surface(h), surface(h.same), what)
+    }
+})
+
+test("a use's own hide joins the one its override or its look gives the top part, and the master's own stays out", () => {
+  const read = (x: Drawn) => {
+    const d = siteOf(x)
+    const root = unrollInstances(
+      d.pages[0]!.root,
+      d.components,
+      unrollEnv(d, reg.kinds(), reg.styles()),
+    )
+    return root.children![0]!.hide
+  }
+  for (const h of hidings(words(), { phone: true }).slice(0, 2)) {
+    assert.deepEqual(read(h), { phone: true }, h.what)
+    assert.deepEqual(
+      read({ ...h, node: { ...h.node, hide: { tablet: true } } }),
+      { tablet: true, phone: true },
+      h.what,
+    )
+  }
+  const own = { ...words(), hide: { phone: true as const } }
+  assert.equal(
+    read({ node: use('u', 'b'), components: [comp('b', own)] }),
+    undefined,
+  )
+})
+
+test('what judges a hidden block judges a top part that an override or a look hides', () => {
+  const box = (props: object, ...children: Node[]): Node =>
+    ({ ...node('d', 'box', children), props }) as Node
+  const ALL: Hide = { desktop: true, tablet: true, phone: true }
+  const cases: [string, Node, Hide, (n: Node) => Node[], RegExp][] = [
+    [
+      'the heading that names a dialog',
+      words('h2'),
+      ALL,
+      n => [box({ layer: 'dialog' }, n)],
+      /^A dialog needs a name/,
+    ],
+    [
+      'the button that closes a dialog',
+      {
+        ...node('t', 'button'),
+        props: { label: 'Close' },
+      } as Node,
+      { phone: true },
+      n => [
+        box(
+          { layer: 'dialog', closedby: 'none' },
+          { ...words('h2'), id: 'h' },
+          {
+            ...n,
+          },
+        ),
+      ],
+      /^A dialog with closedby none cannot be closed/,
+    ],
+    [
+      'a form, which is required by its kind',
+      {
+        ...node('t', 'form', [
+          {
+            ...node('f', 'field'),
+            props: { name: 'email', label: 'Email' },
+          } as Node,
+        ]),
+        props: { formId: 'f' },
+      } as Node,
+      { phone: true },
+      n => [n],
+      /must stay on the page, but it is hidden/,
+    ],
+    [
+      'a field of a form',
+      {
+        ...node('t', 'field'),
+        props: { name: 'email', label: 'Email' },
+      } as Node,
+      { phone: true },
+      n => [
+        {
+          ...node('f', 'form', [n]),
+          props: { formId: 'f' },
+        } as Node,
+      ],
+      /must stay on the page, but it is hidden/,
+    ],
+    [
+      'a required text',
+      { ...words(), required: true },
+      { tablet: true },
+      n => [n],
+      /must stay on the page, but it is hidden/,
+    ],
+  ]
+  for (const [what, top, hide, around, says] of cases)
+    // a component that holds a field outside a form is refused for that, so the field is used on the page only
+    for (const h of hidings(top, hide).slice(0, top.kind === 'field' ? 2 : 8)) {
+      // the page's use points the button at the page's dialog
+      const aim = (x: Drawn): Drawn => {
+        if (top.kind !== 'button') return x
+        const { overrides = {} } = x.node
+        const props = { command: 'close', opens: 'd' }
+        return {
+          ...x,
+          node: {
+            ...x.node,
+            overrides: {
+              ...overrides,
+              [h.key]: { ...overrides[h.key], props },
+            },
+          },
+        }
+      }
+      // a hide written on a use inside a component is also told where it is written, which a look or an override is not
+      const told = (x: Drawn) =>
+        validateSite(siteOf(aim(x), around), reg).map(x => ({
+          ...x,
+          message: x.message.replace(/ The hiding is written in .*$/, ''),
+        }))
+      const got = told(h)
+      const twin = told(h.same)
+      assert.ok(got.length > 0, `${what}: ${h.what}`)
+      assert.match(got[0]!.message, says, `${what}: ${h.what}`)
+      assert.deepEqual(got, twin, `${what}: ${h.what}`)
+    }
+})
+
+test('the page outline lists the layouts an override or a look hides a use on, as its own hide', () => {
+  const row = (x: Drawn) => {
+    const r = pageOutline({ revision: 0, doc: siteOf(x) } as never, {
+      page: 'home',
+    })
+    assert.ok(r.ok, JSON.stringify(r))
+    return r.rows.find(o => o.id === 'u')!.hidden
+  }
+  for (const hide of HIDES)
+    for (const h of hidings(words(), hide)) {
+      // inside a component the hidden block is a part of the use, which the outline of a page does not list
+      const want = h.what.endsWith('inside a component')
+        ? undefined
+        : ['desktop', 'tablet', 'phone'].filter(l => l in hide)
+      assert.deepEqual(row(h), want, h.what)
+      assert.deepEqual(row(h.same), want, h.what)
+    }
+  const [first] = hidings(words(), { phone: true })
+  assert.deepEqual(
+    row({ ...first!, node: { ...first!.node, hide: { tablet: true } } }),
+    ['tablet', 'phone'],
+  )
+  // a component that cannot be read leaves the outline as it was
+  for (const bad of [{ id: 'b' }, { ...first!.components[0], variants: [{}] }])
+    assert.equal(
+      row({ node: use('u', 'b'), components: [bad as Component] }),
+      undefined,
+    )
 })

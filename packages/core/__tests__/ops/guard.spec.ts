@@ -437,10 +437,7 @@ test('refused through plan: a required instance hidden through its component roo
     [overAt('i1', { croot: { style: { base: { hidden: true } } } })],
     'required',
   )
-  // a hide an override gives the component root is dropped by the unroll, so the instance is shown (m1)
-  assert.ok(
-    plan(d, reg, req([overAt('i1', { croot: { hide: { phone: true } } })])).ok,
-  )
+  must(d, [overAt('i1', { croot: { hide: { phone: true } } })], 'required')
   d.components[0].props.push(
     prop('rootshow', 'toggle', 'hidden', {
       part: 'croot',

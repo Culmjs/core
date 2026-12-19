@@ -2443,8 +2443,10 @@ test('naming the look at fault takes bounded time, however many looks apply toge
     const right = doc(when, true)
     const wrong = doc(when, false)
     took(right, false)
-    const base = Math.min(took(right, false), took(right, false))
-    const named = Math.min(took(wrong, true), took(wrong, true))
+    const best = (d: SiteDocument, w: boolean) =>
+      Math.min(...[1, 2, 3, 4].map(() => took(d, w)))
+    const base = best(right, false)
+    const named = best(wrong, true)
     assert.ok(
       named < base * 5,
       `${what}: ${Math.round(named)} ms to name, ${Math.round(base)} ms with nothing wrong`,
