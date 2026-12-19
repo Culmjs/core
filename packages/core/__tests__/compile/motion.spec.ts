@@ -204,6 +204,93 @@ test('a nested scrollport only blocks views in which a complete owner-to-target 
     )
   }
 })
+const scrollIn = (style: Node['style'], over: Partial<Node> = {}) => {
+  const hero = text('hero', 'Reed', {
+    motion: { trigger: 'scroll', steps: [rise()] },
+    ...over,
+  })
+  const scroller = node('scroller', 'column', [hero])
+  scroller.style = style
+  const wrap = node('wrap', 'column', [scroller])
+  wrap.style = { base: { queryWidth: true } }
+  return compilePage(siteWith([wrap]), 'home', { registry })
+}
+test('a scrollport that only md, sm or atWidth makes refuses a native viewport track too', () => {
+  const at = (overflow: 'scroll-x' | 'scroll-y' | 'clip') => [
+    { md: { overflow } },
+    { sm: { overflow } },
+    { atWidth: [{ min: 200, decl: { overflow } }] },
+    // 640 to 767 px scrolls, though a phone does not
+    { md: { overflow }, sm: { overflow: 'visible' as const } },
+    // 601 to 639 px scrolls, though a phone does not
+    { sm: { overflow }, phone: { overflow: 'visible' as const } },
+    // the container is wide enough on a desktop, though the narrower layers stop the scrolling
+    {
+      atWidth: [{ min: 200, decl: { overflow } }],
+      tablet: { overflow: 'visible' as const },
+    },
+  ]
+  for (const overflow of ['scroll-x', 'scroll-y'] as const)
+    for (const style of at(overflow)) {
+      const r = scrollIn(style)
+      assert.ok(
+        !r.ok &&
+          r.problems.some(
+            p =>
+              p.nodeId === 'hero' &&
+              p.path === 'motion.trigger' &&
+              /scroller/.test(p.message),
+          ),
+        JSON.stringify([style, r.problems]),
+      )
+    }
+  for (const style of at('clip')) {
+    const r = scrollIn(style)
+    assert.ok(r.ok, JSON.stringify([style, r.problems]))
+  }
+})
+test('a scrollport in a width layer refuses nothing where the target is not shown or a narrower layer stops it', () => {
+  const hidden = (style: Node['style']) => ({ style })
+  for (const [style, over] of [
+    [{ md: { overflow: 'scroll-x' } }, hidden({ md: { hidden: true } })],
+    [{ sm: { overflow: 'scroll-x' } }, hidden({ sm: { hidden: true } })],
+    // hidden from 640 to 767 px only, where it scrolls
+    [
+      { md: { overflow: 'scroll-x' }, sm: { overflow: 'visible' } },
+      hidden({ md: { hidden: true }, sm: { hidden: false } }),
+    ],
+    [
+      { tablet: { overflow: 'scroll-x' }, md: { overflow: 'visible' } },
+      hidden({ tablet: { hidden: true }, md: { hidden: false } }),
+    ],
+    [
+      {
+        atWidth: [{ min: 200, decl: { overflow: 'scroll-x' } }],
+        tablet: { overflow: 'visible' },
+      },
+      { hide: { desktop: true } },
+    ],
+  ] as [Node['style'], Partial<Node>][]) {
+    const r = scrollIn(style, over)
+    assert.ok(r.ok, JSON.stringify([style, over, r.problems]))
+  }
+  // shown only in the band that scrolls, or only in a wide container that scrolls
+  for (const [style, over] of [
+    [
+      { md: { overflow: 'scroll-x' }, sm: { overflow: 'visible' } },
+      hidden({ base: { hidden: true }, md: { hidden: false } }),
+    ],
+    [
+      { base: { overflow: 'scroll-x' } },
+      hidden({
+        base: { hidden: true },
+        atWidth: [{ min: 200, decl: { hidden: false } }],
+      }),
+    ],
+  ] as [Node['style'], Partial<Node>][])
+    assert.equal(scrollIn(style, over).ok, false, JSON.stringify(style))
+})
+
 test('a phone-hidden child cannot exempt its visible sibling from the scrollport refusal', () => {
   const first = text('first', 'Hidden', { hide: { phone: true } })
   const second = text('second', 'Visible')

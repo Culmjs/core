@@ -96,7 +96,7 @@ export function lowerGpu(
     return found
   }
   try {
-    visit(site, 63, false)
+    visit(site, -1, false) // every width and scheme
   } catch (e) {
     // No region has been marked yet. Over-complex display conditions keep the static fallback.
     if (e instanceof StateAnalysisLimit) return

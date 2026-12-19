@@ -695,3 +695,28 @@ test('the policy closes base-uri and object-src', () => {
   const headers = site.files.find(f => f.path === '_headers')!.content
   assert.match(headers, /base-uri 'none'; object-src 'none'/)
 })
+
+test('the static content of a GPU region is read in every width layer: a band that hides it is refused, and no region is delivered there', () => {
+  const doc = (caption: Node['style'], wrap?: Node['style']) => {
+    const hero = owner()
+    hero.children![0].style = caption
+    const section = { ...node('section', 'box', [hero]), style: wrap }
+    return siteWith([section], { customEffects: [def] })
+  }
+  const bands: Node['style'][] = [
+    { md: { hidden: true } },
+    { sm: { hidden: true } },
+    // a phone shows it; 640 to 767 px, then 601 to 639 px, does not
+    { md: { hidden: true }, sm: { hidden: false } },
+    { sm: { hidden: true }, phone: { hidden: false } },
+  ]
+  for (const style of bands) {
+    const bad = compilePage(doc(style), 'home', { registry, data })
+    assert.ok(
+      !bad.ok && bad.problems.some(p => /on every layout/.test(p.message)),
+      JSON.stringify([style, bad.problems]),
+    )
+    // the whole region is hidden there, so nothing is missing
+    assert.ok(page(doc(style, style)).gpu, JSON.stringify(style))
+  }
+})

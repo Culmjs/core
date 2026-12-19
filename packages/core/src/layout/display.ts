@@ -1,4 +1,4 @@
-import type { Decl, Layout, Look, Node, Style } from '../document/index.ts'
+import type { Decl, Look, Node, Style } from '../document/index.ts'
 import { WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
 import { shownOn, wrapping, type LayoutFlag } from './placement.ts'
 
@@ -69,14 +69,17 @@ export function childLayoutDisplay(
     return 'restore'
 }
 
-/** Possible display on each layout in this theme, before the late state visibility
+/** The widths a block can look different at, widest first: the three layouts, and the bands of `md` (640 to 767 px) and `sm` (601 to 639 px) between a tablet and a phone. */
+export const WIDTHS = ['desktop', ...WIDTH_LAYERS] as const
+
+/** Possible display at each width in this theme, before the late state visibility
  * rules. Keep the breakpoints distinct: a phone reset mustn't also reveal tablet. */
 export function layoutDisplays(
   w: Node,
   dark: boolean,
   stateClamp = false,
   hovered = false,
-): Record<Layout, boolean> {
+): Record<(typeof WIDTHS)[number], boolean> {
   const s = w.style,
     base = s?.base?.hidden,
     tablet = s?.tablet?.hidden
@@ -112,6 +115,14 @@ export function layoutDisplays(
     visible = true
   if (w.hide?.tablet) visible = false
   const onTablet = visible
+  // a band keeps what the layer above it shows, unless it says
+  const band = (l: 'md' | 'sm', wider: boolean, above: boolean | undefined) => {
+    const own = s?.[l]?.hidden
+    if (own === undefined || (dark && s?.dark?.hidden)) return wider
+    return !own && (!!above || wider)
+  }
+  const md = band('md', onTablet, tablet ?? base)
+  const sm = band('sm', md, s?.md?.hidden ?? tablet ?? base)
   if (
     w.hide?.desktop ||
     w.hide?.tablet ||
@@ -126,7 +137,13 @@ export function layoutDisplays(
   )
     visible = false
   else if (phone === false && above) visible = true
-  return { desktop, tablet: onTablet, phone: visible && !w.hide?.phone }
+  return {
+    desktop,
+    tablet: onTablet,
+    md,
+    sm,
+    phone: visible && !w.hide?.phone,
+  }
 }
 
 /** State shows/hides come last. A later hide for the same value wins; covering

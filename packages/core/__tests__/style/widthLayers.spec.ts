@@ -421,8 +421,32 @@ test('hidden is read at the phone layout through sm and md, and not at the table
   assert.deepEqual(layoutDisplays(w, false), {
     desktop: true,
     tablet: true,
+    md: true,
+    sm: false,
     phone: false,
   })
+  // a band between a tablet and a phone that alone hides, or alone shows, is told apart from both
+  const at = (style: Node['style'], hide?: Node['hide']) =>
+    Object.values(layoutDisplays(text('b', 'x', { style, hide }), false))
+  assert.deepEqual(at({ md: { hidden: true }, sm: { hidden: false } }), [
+    true,
+    true,
+    false,
+    true,
+    true,
+  ])
+  assert.deepEqual(
+    at({ base: { hidden: true }, md: { hidden: false }, sm: { hidden: true } }),
+    [false, false, true, false, false],
+  )
+  // `hide.tablet` holds down to 601 px, and a band shows the block again only where a style above it hid it
+  assert.deepEqual(at({ md: { hidden: false } }, { tablet: true }), [
+    true,
+    false,
+    false,
+    false,
+    true,
+  ])
   assert.deepEqual(
     layoutDisplays(
       text('v', 'x', {
@@ -430,7 +454,7 @@ test('hidden is read at the phone layout through sm and md, and not at the table
       }),
       false,
     ),
-    { desktop: false, tablet: false, phone: true },
+    { desktop: false, tablet: false, md: false, sm: true, phone: true },
   )
 })
 

@@ -340,6 +340,50 @@ test('native support alone never attaches a nested fallback scene to the wrong s
     )
 })
 
+test('a scroller that only md, sm or atWidth makes plays the timeline fallback, and is refused without it', async () => {
+  for (const [style, width, scrolls] of [
+    [{ md: { overflow: 'scroll-x' } }, 390, 'auto'],
+    [{ sm: { overflow: 'scroll-x' } }, 390, 'auto'],
+    [
+      { md: { overflow: 'scroll-x' }, sm: { overflow: 'visible' } },
+      700,
+      'auto',
+    ],
+    [{ atWidth: [{ min: 200, decl: { overflow: 'scroll-x' } }] }, 1280, 'auto'],
+    [{ md: { overflow: 'scroll-x' } }, 1280, 'visible'],
+  ] as const) {
+    const motion: Motion = { trigger: 'scroll', steps: [fade] }
+    const hero = { ...node('hero', 'column', [text('title', 'Reed')]), motion }
+    const doc = siteWith([
+      node('before', 'box'),
+      {
+        ...node('wrap', 'column', [
+          { ...node('scroller', 'column', [hero]), style: style as never },
+        ]),
+        style: { base: { queryWidth: true } },
+      },
+      node('after', 'box'),
+    ])
+    const refused = compilePage(doc, 'home', { registry: sampleRegistry() })
+    assert.ok(!refused.ok, JSON.stringify(style))
+    motion.scrollFallback = 'timeline'
+    const got = await read<[string, ...number[]]>(
+      doc,
+      `const hero=get('hero');get('before').style.height=get('after').style.height='1800px';hero.style.height='900px';
+      const top=hero.getBoundingClientRect().top+scrollY,out=[getComputedStyle(get('scroller')).overflowX];
+      for(const f of [0,.5,1]){scrollTo(0,top-innerHeight+f*(innerHeight+hero.offsetHeight));for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(r));out.push(+getComputedStyle(hero).opacity)}
+      return out`,
+      width,
+    )
+    assert.equal(got[0], scrolls, JSON.stringify([style, width, got]))
+    for (const [i, p] of [0, 0.5, 1].entries())
+      assert.ok(
+        Math.abs((got[i + 1] as number) - p) < 0.02,
+        JSON.stringify([style, width, got]),
+      )
+  }
+})
+
 test('viewport motion seeks on desktop when its owner is hidden on the only scrolling layout', async () => {
   const hero = {
     ...node('hero', 'column', [text('title', 'Reed')]),
