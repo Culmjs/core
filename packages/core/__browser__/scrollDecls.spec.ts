@@ -91,6 +91,21 @@ const read = (p: Page, id: number) =>
       }
     })()`,
   )
+/** The two fade lengths, read on each frame until they are `want` or 5 s have passed: a scroll timeline has no value before the page's first sample of it. */
+const fades = (p: Page, id: number, want: [string, string]) =>
+  p.evaluate<[string, string]>(
+    `new Promise(res => {
+      const e = [...document.querySelectorAll('*')].filter(x => getComputedStyle(x).overflowX === 'auto')[${id}]
+      const want = ${JSON.stringify(want)}, t0 = performance.now()
+      const f = () => {
+        const c = getComputedStyle(e)
+        const got = [c.getPropertyValue('--s-efs').trim(), c.getPropertyValue('--s-efe').trim()]
+        if ((got[0] === want[0] && got[1] === want[1]) || performance.now() - t0 > 5000) res(got)
+        else requestAnimationFrame(f)
+      }
+      f()
+    })`,
+  )
 const scrollTo = (p: Page, id: number, x: number | 'end') =>
   p.evaluate(
     `(() => {
@@ -119,22 +134,17 @@ const FULL_LEN = 'calc(0% + min(12%, 40px))'
 
 test('edgeFade fades the start only once the row has scrolled, and the end only until it has reached it', async () => {
   await open([scroller('s', FULL)], async p => {
-    const at = async (x: number | 'end') => {
+    const at = async (
+      x: number | 'end',
+      want: [string, string],
+      why: string,
+    ) => {
       await scrollTo(p, 0, x)
-      const r = await read(p, 0)
-      return [r.efs, r.efe]
+      assert.deepEqual(await fades(p, 0, want), want, why)
     }
-    assert.deepEqual(
-      await at(0),
-      [NONE, FULL_LEN],
-      'at the start only the end fades',
-    )
-    assert.deepEqual(await at(100), [FULL_LEN, FULL_LEN], 'inside both fade')
-    assert.deepEqual(
-      await at('end'),
-      [FULL_LEN, NONE],
-      'at the end only the start fades',
-    )
+    await at(0, [NONE, FULL_LEN], 'at the start only the end fades')
+    await at(100, [FULL_LEN, FULL_LEN], 'inside both fade')
+    await at('end', [FULL_LEN, NONE], 'at the end only the start fades')
     const r = await read(p, 0)
     assert.match(
       String(r.mask),
@@ -150,6 +160,8 @@ test('a row that fits fades neither end, and a row without edgeFade has no mask'
       scroller('plain', { scrollbar: 'none' }),
     ],
     async p => {
+      // past the first sample, so a fade that did play would show
+      await scrollTo(p, 0, 0)
       // the first row does not scroll: its overflow is auto, so it is found by index among the two that are
       const fits = await read(p, 0)
       assert.equal(fits.efs, '0px')
@@ -183,14 +195,13 @@ test('a right-to-left page fades the start where the row starts, on the right', 
       const r = await read(p, 0)
       assert.match(String(r.mask), /^linear-gradient\(to left,/)
       assert.deepEqual(
-        [r.efs, r.efe],
+        await fades(p, 0, [NONE, FULL_LEN]),
         [NONE, FULL_LEN],
         'its start is its right edge',
       )
       // scrolling to the end of an rtl row is a negative scrollLeft, and its end is the left edge
       await scrollTo(p, 0, -1000)
-      const e = await read(p, 0)
-      assert.deepEqual([e.efs, e.efe], [FULL_LEN, NONE])
+      assert.deepEqual(await fades(p, 0, [FULL_LEN, NONE]), [FULL_LEN, NONE])
     },
     'fa',
   )
