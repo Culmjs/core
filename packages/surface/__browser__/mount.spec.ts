@@ -673,6 +673,237 @@ test('a submission reports the visible keyed inputs, typed', async () => {
   assert.equal('later' in last.input, false)
 })
 
+test('a patch that turns disabled on and off disables and enables the same control, keeps its text, and a submission leaves a disabled one out', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode(
+        [
+          field('note', 'note'),
+          field('body', 'body', { name: 'message' }),
+          send,
+        ],
+        'save',
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const state = () =>
+    p.page.evaluate<[boolean, boolean, string, boolean, boolean]>(
+      `(() => { const i = window.root.querySelector('[data-id="note"] [data-key]'), b = window.root.querySelector('[data-id="body"] [data-key]')
+        return [i.disabled, i === window.input, i.value, b.disabled, i.matches(':disabled')] })()`,
+    )
+  await p.page.evaluate(
+    `window.input = window.root.querySelector('[data-id="note"] [data-key]')`,
+  )
+  await setValue('note', 'kept')
+  await setValue('body', 'b')
+  assert.deepEqual(await state(), [false, true, 'kept', false, false])
+  // on: the text control is disabled, still the same element with its text
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id: 'note', props: { disabled: true } },
+      ]),
+    ).patch,
+  )
+  assert.deepEqual(await state(), [true, true, 'kept', false, true])
+  // the textarea next to it is untouched; a submission carries the enabled field only
+  await click('send')
+  assert.deepEqual(
+    (await p.events()).map(e => (e as { input?: object }).input),
+    [{ body: 'b' }],
+  )
+  // off again: enabled, the same element, the same text, and the key is back
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id: 'note', props: { disabled: false } },
+      ]),
+    ).patch,
+  )
+  assert.deepEqual(await state(), [false, true, 'kept', false, false])
+  await click('send')
+  assert.deepEqual(
+    (await p.events()).map(e => (e as { input?: object }).input).at(-1),
+    { note: 'kept', body: 'b' },
+  )
+  // a textarea too
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id: 'body', props: { disabled: true } },
+      ]),
+    ).patch,
+  )
+  await click('send')
+  assert.deepEqual(
+    (await p.events()).map(e => (e as { input?: object }).input).at(-1),
+    { note: 'kept' },
+  )
+})
+
+test('a patch that turns disabled on and off a button keeps the element, and a disabled one reports no press and submits nothing', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode([field('note', 'note'), send], 'save'),
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'go',
+          kind: 'button',
+          props: { label: 'Go', icon: 'star' },
+          action: act('done'),
+        },
+      },
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const set = async (disabled: boolean) => {
+    for (const id of ['go', 'send'])
+      await p.send(
+        ok(
+          s.apply([
+            { op: 'setProps', tree: home, id, props: { disabled } },
+          ] as never),
+        ).patch,
+      )
+  }
+  const GO = `window.root.querySelector('[data-id="go"]')`
+  await p.page.evaluate(`window.go = ${GO}`)
+  // a trusted click: on the words, then on the icon inside the button
+  const at = async (expr: string) => {
+    const [x, y] = await p.page.evaluate<[number, number]>(
+      `(r => [r.x + r.width / 2, r.y + r.height / 2])(${expr}.getBoundingClientRect())`,
+    )
+    await p.page.pointer(x, y, true)
+  }
+  const all = async () => {
+    await at(GO)
+    await at(`${GO}.querySelector('svg')`)
+    await click('go')
+    await click('send')
+    await pressInto('note')
+    return (await p.events()).length
+  }
+  await set(true)
+  assert.equal(await p.page.evaluate(`${GO}.disabled`), true)
+  assert.equal(await all(), 0)
+  await set(false)
+  assert.equal(
+    await p.page.evaluate(`${GO} === window.go && !${GO}.disabled`),
+    true,
+  )
+  assert.equal(await all(), 5)
+})
+
+test('a patch that turns disabled on and off a text and a block keeps the element, and changes its attributes and its look', async () => {
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      ...(['text', 'row', 'column', 'box', 'grid'] as const).map(kind =>
+        n(kind, kind, {
+          props: kind === 'text' ? { runs: [{ text: 'Words' }] } : {},
+          style: { base: { opacity: 1 }, disabled: { opacity: 0.5 } },
+          ...(kind !== 'text' && { children: [t(`${kind}t`)] }),
+        }),
+      ),
+    ),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const read = (id: string) =>
+    p.page.evaluate<unknown[]>(
+      `(e => ['data-off','aria-disabled','role'].map(a => e.getAttribute(a)).concat(getComputedStyle(e).opacity, e === (window['was-${id}'] ??= e)))(window.root.querySelector('[data-id="${id}"]'))`,
+    )
+  for (const id of ['text', 'row', 'column', 'box', 'grid']) {
+    const plain = [null, null, null, '1', true]
+    assert.deepEqual(await read(id), plain, id)
+    for (const disabled of [true, false]) {
+      await p.send(
+        ok(
+          s.apply([
+            { op: 'setProps', tree: home, id, props: { disabled } },
+          ] as never),
+        ).patch,
+      )
+      assert.deepEqual(
+        await read(id),
+        !disabled
+          ? plain
+          : id === 'text'
+            ? ['', null, null, '0.5', true]
+            : ['', 'true', 'group', '0.5', true],
+        `${id} ${disabled}`,
+      )
+    }
+  }
+})
+
+test("a text field's value is drawn, a patch changes it on a control nobody typed in, and a submission sends it; typed text is kept", async () => {
+  const s = make()
+  ok(
+    s.apply([
+      formNode(
+        [
+          field('note', 'note', { value: 'Pedro' }),
+          field('body', 'body', { name: 'message', value: 'Hello' }),
+          field('long', 'long', { name: 'message', value: '\nabc' }),
+          send,
+        ],
+        'save',
+      ),
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  // a surface builds its elements with no parser, so a leading newline is written once
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id="long"] [data-key]').value`,
+    ),
+    '\nabc',
+  )
+  const shown = () =>
+    p.page.evaluate<[string, string]>(
+      `[window.root.querySelector('[data-id="note"] [data-key]').value, window.root.querySelector('[data-id="body"] [data-key]').value]`,
+    )
+  const sentOf = async () =>
+    (await p.events()).map(e => (e as { input?: object }).input).at(-1)
+  assert.deepEqual(await shown(), ['Pedro', 'Hello'])
+  await click('send')
+  assert.deepEqual(await sentOf(), {
+    note: 'Pedro',
+    body: 'Hello',
+    long: '\nabc',
+  })
+  const set = (id: string, value: string) =>
+    ok(s.apply([{ op: 'setProps', tree: home, id, props: { value } }])).patch
+  await p.send(set('note', 'Ada'))
+  await p.send(set('body', 'World'))
+  assert.deepEqual(await shown(), ['Ada', 'World'])
+  await click('send')
+  assert.deepEqual(await sentOf(), {
+    note: 'Ada',
+    body: 'World',
+    long: '\nabc',
+  })
+  // a control the visitor typed in keeps what they typed: a patch changes the starting text, not their own
+  await setValue('note', 'typed')
+  await p.send(set('note', 'Zed'))
+  assert.deepEqual(await shown(), ['typed', 'World'])
+})
+
 test('every submit is cancelled; a form with no action reports nothing', async () => {
   const s = make()
   ok(s.apply([formNode([field('note', 'note'), send], 'save')] as never))
@@ -935,6 +1166,251 @@ test('a click trigger changes a state once, after patches', async () => {
     ),
     false,
   )
+})
+
+/** A tab list of `vs` whose selected tab is the state's value; `more` adds attributes to a tab. */
+const tabbed = (
+  v: number,
+  vs: string[],
+  more: Record<string, Record<string, string>> = {},
+): Patch =>
+  ({
+    surface: 'tabs',
+    from: 0,
+    v,
+    css: '.gone{display:none}.unseen{visibility:hidden}',
+    nodes: {
+      '': mk('div', { 'data-s-tab': 'a' }, [{ id: 'list' }]),
+      list: mk(
+        'div',
+        { role: 'tablist' },
+        vs.map(id => ({ id })),
+      ),
+      ...Object.fromEntries(
+        vs.map(x => [
+          x,
+          mk(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              'data-s-on': `click:set:tab:${x}`,
+              'aria-selected': String(x === 'a'),
+              tabindex: x === 'a' ? '0' : '-1',
+              ...more[x],
+            },
+            [x],
+          ),
+        ]),
+      ),
+    },
+  }) as unknown as Patch
+const stopsOf = () =>
+  p.page.evaluate<string>(
+    `[...window.root.querySelectorAll('[role=tab]')].filter(t=>t.tabIndex===0).map(t=>t.textContent).join()`,
+  )
+
+test('a tab list keeps one tab stop when a patch hides, disables or removes the selected tab, and gives it back', async () => {
+  const gone = { a: { class: 'gone' } }
+  const all = ['a', 'b', 'c']
+  for (const [how, patch] of [
+    ['hides', (v: number) => tabbed(v, all, gone)],
+    ['disables', (v: number) => tabbed(v, all, { a: { disabled: '' } })],
+    ['removes', (v: number) => tabbed(v, ['b', 'c'])],
+  ] as const) {
+    await p.load()
+    await p.mount()
+    await p.send(tabbed(1, all))
+    assert.equal(await stopsOf(), 'a', how)
+    await p.send(patch(2))
+    assert.equal(await stopsOf(), 'b', how)
+    // the tab is back and is still the selected one
+    await p.send(tabbed(3, all))
+    assert.equal(await stopsOf(), 'a', how)
+  }
+})
+
+test('a tab list patched while its surface is not displayed has one tab stop that can take focus once it is', async () => {
+  const gone = { a: { class: 'gone' } }
+  const all = ['a', 'b', 'c']
+  for (const [how, patch, stop] of [
+    ['hides', tabbed(2, all, gone), 'b'],
+    ['makes unseen', tabbed(2, all, { a: { class: 'unseen' } }), 'b'],
+    ['disables', tabbed(2, all, { a: { disabled: '' } }), 'b'],
+    ['removes', tabbed(2, ['b', 'c']), 'b'],
+    ['leaves', tabbed(2, all), 'a'],
+  ] as const) {
+    await p.load()
+    await p.mount()
+    await p.send(tabbed(1, all))
+    const show = (v: string) =>
+      p.page.evaluate(
+        `document.querySelector('#host').parentNode.style.display='${v}'`,
+      )
+    await show('none')
+    await p.send(patch)
+    await show('')
+    assert.equal(await stopsOf(), stop, how)
+  }
+})
+
+const press = async (key: Parameters<typeof p.page.key>[0]) => {
+  await p.page.key(key, true)
+  await p.page.key(key, false)
+}
+const focused = () =>
+  p.page.evaluate<string | null>(
+    `window.root.activeElement?.getAttribute('data-id') ?? null`,
+  )
+const disable = async (s: ReturnType<typeof make>, id: string, off: boolean) =>
+  p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', tree: home, id, props: { disabled: off } },
+      ] as never),
+    ).patch,
+  )
+
+test('a patch that disables a tab, also the one the visitor selected, takes it out of the tab keys and the tab stop, and gives it back', async () => {
+  const vs = ['a', 'b', 'c']
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('h', 'column', {
+        state: [{ name: 'tab', values: vs, initial: 'a' }],
+        children: [
+          n('l', 'row', {
+            props: { tabs: 'list' },
+            children: vs.map(v =>
+              n(v, 'button', {
+                props: { label: v, tabs: 'tab' },
+                on: [{ on: 'click', do: { set: 'tab', to: v } }],
+              }),
+            ),
+          }),
+          ...vs.map(v =>
+            n(`p${v}`, 'box', {
+              props: { tabs: 'panel' },
+              style: {
+                base: { hidden: true },
+                when: [{ state: 'tab', is: v, decl: { hidden: false } }],
+              },
+              children: [t(`w${v}`)],
+            }),
+          ),
+        ],
+      }),
+    ),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const focus = (id: string) =>
+    p.page.evaluate(`window.root.querySelector('[data-id="${id}"]').focus()`)
+  await disable(s, 'b', true)
+  await focus('a')
+  await press('ArrowRight')
+  assert.equal(await focused(), 'c')
+  await press('ArrowLeft')
+  assert.equal(await focused(), 'a')
+  await disable(s, 'b', false)
+  await press('ArrowRight')
+  assert.equal(await focused(), 'b')
+  assert.equal(await stopsOf(), 'b')
+  // b is the selected tab now
+  await disable(s, 'b', true)
+  assert.equal(await stopsOf(), 'a')
+  assert.equal(await attr('host', 'h', 'data-s-tab'), 'b')
+  await focus('c')
+  await press('ArrowLeft')
+  assert.equal(await focused(), 'a')
+  await focus('c')
+  await press('ArrowRight')
+  assert.equal(await focused(), 'a')
+  await click('c')
+  await disable(s, 'c', true)
+  assert.equal(await stopsOf(), 'a')
+  await disable(s, 'c', false)
+  assert.equal(await stopsOf(), 'c')
+})
+
+test('Escape after a patch disabled the button that opened a state closes it and does not send focus to that button', async () => {
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      holder(
+        'st',
+        trigger('tg', { toggle: 'menu' }),
+        trigger('tg2', { toggle: 'menu' }),
+        n('in', 'button', { props: { label: 'in' } }),
+      ),
+    ),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  // the second press has no opener left that can take focus
+  for (const [off, to] of [
+    ['tg', 'tg2'],
+    ['tg2', 'in'],
+  ] as const) {
+    await click(off)
+    assert.equal(await attr('host', 'st', 'data-s-menu'), 'on')
+    await disable(s, off, true)
+    await p.page.evaluate(`window.root.querySelector('[data-id="in"]').focus()`)
+    await press('Escape')
+    assert.equal(await attr('host', 'st', 'data-s-menu'), 'off')
+    assert.equal(await focused(), to)
+  }
+})
+
+test('after a patch, Escape still closes the state opened last first, in either order', async () => {
+  const toggle = (k: string) =>
+    mk(
+      'button',
+      { 'data-id': k, type: 'button', 'data-s-on': `click:toggle:${k}` },
+      [k],
+    )
+  const two = (v: number, word: string) =>
+    ({
+      surface: 'two',
+      from: 0,
+      v,
+      nodes: {
+        '': mk('div', { 'data-s-a': 'off', 'data-s-b': 'off' }, [
+          { id: 'ba' },
+          { id: 'bb' },
+          word,
+        ]),
+        ba: toggle('a'),
+        bb: toggle('b'),
+      },
+    }) as unknown as Patch
+  const on = () =>
+    p.page.evaluate<string>(
+      `['a','b'].filter(k=>window.root.firstChild.getAttribute('data-s-'+k)==='on').join()`,
+    )
+  for (const order of ['ab', 'ba']) {
+    await p.load()
+    await p.mount()
+    await p.send(two(1, 'x'))
+    for (const k of order)
+      await p.page.evaluate(
+        `(()=>{const b=window.root.querySelector('[data-id=${k}]');b.focus();b.click()})()`,
+      )
+    await p.send(two(2, 'y'))
+    assert.equal(await on(), 'a,b')
+    await p.page.key('Escape', true)
+    await p.page.key('Escape', false)
+    assert.equal(await on(), order[0])
+    assert.equal(
+      await p.page.evaluate(`window.root.activeElement.textContent`),
+      order[1],
+    )
+    await p.page.key('Escape', true)
+    await p.page.key('Escape', false)
+    assert.equal(await on(), '')
+  }
 })
 
 test('a state survives a patch to its holder and follows its row', async () => {

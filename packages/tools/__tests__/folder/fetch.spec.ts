@@ -14,7 +14,15 @@ import { tmpdir } from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { checkSiteFont, createRegistry } from '@culmjs/core'
+import {
+  API_VERSION,
+  KINDS,
+  checkSiteFont,
+  createRegistry,
+  defaultSiteStyles,
+  emptySite,
+  validateSite,
+} from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { startFake } from '../fakeSources.ts'
 import {
@@ -25,6 +33,7 @@ import {
 } from '../../src/folder/fetch.ts'
 import { readHeld } from '../../src/folder/held.ts'
 import { openProject } from '../../src/folder/project.ts'
+import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
 import { buildWrite } from '../../src/jsx/write.ts'
 
@@ -179,6 +188,111 @@ test('a repeat bound to data/items.json counts the row text: a Cyrillic title fe
       /cyrillic/.test(f),
     ),
   )
+})
+
+test('words an override or a look writes beside a colour or on a kind of a plug-in count: their Cyrillic fetches the cyrillic subset', async () => {
+  const registry = createRegistry()
+  registry.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    kinds: { callout: { ...KINDS.text, label: 'Callout' } },
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-ink', name: 'Ink', value: '#112233' }],
+    },
+  })
+  const words = { props: { runs: [{ text: 'Привет' }] } }
+  const inked = {
+    ...words,
+    style: { base: { color: { style: 'kit-ink' } } },
+  }
+  const look = { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] }
+  const use = (more: object) => ({
+    id: 'u',
+    kind: 'instance',
+    name: 'u',
+    slot: {},
+    component: 'c',
+    ...more,
+  })
+  for (const [what, kind, more, variants] of [
+    ['an override', 'text', { overrides: { t: inked } }, []],
+    ['a kind', 'callout', { overrides: { t: words } }, []],
+    [
+      'a look',
+      'text',
+      { set: { look: 'b' } },
+      [{ when: { look: 'b' }, patch: { t: inked } }],
+    ],
+  ] as [string, string, object, object[]][]) {
+    const { dir, doc, o } = await site()
+    const d = emptySite('x', doc.look)
+    d.components = [
+      {
+        id: 'c',
+        name: 'c',
+        props: [look],
+        variants,
+        root: {
+          id: 't',
+          kind,
+          name: 't',
+          slot: {},
+          props: { level: 'p', runs: [{ text: 'Hi' }] },
+        },
+      },
+    ] as never
+    d.pages[0]!.root.children = [use(more)] as never
+    assert.deepEqual(validateSite(d, registry), [], what)
+    // what an MCP server of the folder passes is the project's registry
+    const project = { ...(await openProject(dir)), registry }
+    const served = await folderMcpOptions(dir, project, undefined, o)
+    const r = await served.fetch(set(slab()), d)
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.ok(
+      (await readdir(join(dir, 'fonts/roboto-slab'))).some(f =>
+        /cyrillic/.test(f),
+      ),
+      what,
+    )
+  }
+})
+
+test('a stored site whose styles lack a list is fetched for, so its check can say what is wrong', async () => {
+  const registry = createRegistry()
+  registry.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: {
+      namespace: 'kit',
+      colors: [{ id: 'kit-ink', name: 'Ink', value: '#112233' }],
+      shadows: [
+        {
+          id: 'kit-low',
+          name: 'Low',
+          value: { x: 0, y: 1, blur: 2, spread: 0, color: 'ink' },
+        },
+      ],
+    },
+  })
+  for (const list of ['colors', 'shadows'] as const) {
+    const { dir, doc, o } = await site()
+    const d = structuredClone(doc)
+    d.styles = structuredClone(defaultSiteStyles(d.look))
+    delete (d.styles as Partial<typeof d.styles>)[list]
+    const r = await fetchFor(dir, d, set(slab()), { ...o, registry })
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.ok(
+      validateSite(d, registry).some(p => p.path === 'styles'),
+      list,
+    )
+  }
 })
 
 test('text behind an empty showIf counts, since the batch may clear the condition: its Cyrillic words fetch the cyrillic subset', async () => {

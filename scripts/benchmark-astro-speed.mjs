@@ -195,14 +195,7 @@ for (const [name, core, fixture, effect] of [
     availableMedia: new Set(['/assets/survey.svg']),
   })
   assert.ok(compiled.ok, JSON.stringify(compiled.problems))
-  assert.ok(
-    compiled.problems.every(
-      p =>
-        effect === custom.name &&
-        ['gpuHostScript', 'sharedScripts'].includes(p.path),
-    ),
-    JSON.stringify(compiled.problems),
-  )
+  assert.deepEqual(compiled.problems, [])
   variants[name] = assets(compiled.html, compiled.assets?.[0]?.content)
   if (name.endsWith('-poster')) variants[name]['/assets/survey.svg'] = poster
 }

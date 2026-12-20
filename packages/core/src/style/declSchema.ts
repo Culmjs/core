@@ -2,6 +2,9 @@
 // A schema may be looser than the property's `check` (a rule across fields), never stricter.
 import type { Decl } from '../document/index.ts'
 import {
+  ANCHOR_ALIGNS,
+  ANCHOR_SIDES,
+  ANCHOR_WIDTHS,
   ASSET_RE,
   COLOR_NAMES,
   CORNERS,
@@ -63,10 +66,20 @@ const bool: Schema = { type: 'boolean' }
 const word = (k: keyof Decl): Schema =>
   oneOf(PROPS[k].forms.slice('one of '.length).split(', '))
 
+const colorRef = obj({ style: matches(STYLE_ID_RE) })
 const color = any(
   oneOf(COLOR_NAMES),
   matches(/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/),
-  obj({ style: matches(STYLE_ID_RE) }),
+  colorRef,
+  obj({ style: matches(STYLE_ID_RE), alpha: num(0, 1) }),
+  obj({
+    mix: {
+      type: 'array',
+      prefixItems: [colorRef, colorRef, num(0, 100)],
+      minItems: 3,
+      maxItems: 3,
+    },
+  }),
 )
 /** `{ n, unit }`, each unit with its own range. */
 const lengths = (ranges: Record<string, Range>): Schema[] =>
@@ -74,6 +87,11 @@ const lengths = (ranges: Record<string, Range>): Schema[] =>
     obj({ n: num(lo, hi), unit: { const: unit } }),
   )
 const size = any(oneOf(['fit', 'fill']), ...lengths(SIZE_RANGE))
+const maxSize = any(
+  oneOf(['fit', 'fill', 'none']),
+  obj({ fillLess: { ...num(0, 2000), type: 'integer' } }),
+  ...lengths(SIZE_RANGE),
+)
 const offset = any(...lengths(OFFSET_RANGE))
 const trackSide = any(oneOf(['fit']), ...lengths(SIZE_RANGE))
 const track = any(
@@ -118,9 +136,10 @@ const flipParts = { x: bool, y: bool, blur: num(0, 20) }
 export const DECL_SCHEMAS = {
   width: size,
   minWidth: size,
-  maxWidth: size,
+  maxWidth: maxSize,
   height: size,
   minHeight: size,
+  maxHeight: maxSize,
   aspect: num(0.25, 4),
   padding: spaceBox(0, 400),
   margin: spaceBox(-400, 400),
@@ -131,7 +150,18 @@ export const DECL_SCHEMAS = {
   justify: word('justify'),
   align: word('align'),
   bg: color,
+  backdrop: any(color, oneOf(['none'])),
+  anchor: obj(
+    {
+      side: oneOf(ANCHOR_SIDES),
+      align: oneOf(ANCHOR_ALIGNS),
+      gap: num(0, 64),
+      width: oneOf(ANCHOR_WIDTHS),
+    },
+    ['side'],
+  ),
   bgImage: matches(ASSET_RE),
+  bgClip: word('bgClip'),
   color,
   surface: word('surface'),
   border: obj(
@@ -151,7 +181,21 @@ export const DECL_SCHEMAS = {
     ...box4(999),
     obj({ n: any(...box4(100)), unit: { const: '%' } }),
   ),
-  input: some({ bg: color, color, border: color, radius: num(0, 999) }),
+  input: some({
+    bg: color,
+    color,
+    border: color,
+    radius: num(0, 999),
+    width: { ...num(4, 96), type: 'integer' },
+    height: { ...num(4, 96), type: 'integer' },
+    size: num(8, 240),
+  }),
+  placeholder: color,
+  colorScheme: oneOf(['light', 'dark', 'normal']),
+  fieldSizing: oneOf(['content']),
+  resize: oneOf(['none', 'vertical']),
+  appearance: oneOf(['none']),
+  mark: some({ color, size: num(4, 64) }),
   gradient: obj(
     {
       angle: num(0, 360),
@@ -171,6 +215,38 @@ export const DECL_SCHEMAS = {
     shadowLayer,
     list(shadowLayer, 1, 4),
   ),
+  outline: any(
+    oneOf(['none']),
+    obj({ color, width: num(1, 64), offset: num(-100, 100) }, ['color']),
+  ),
+  summary: some({
+    padding: spaceBox(0, 400),
+    radius: any(
+      ...box4(999),
+      obj({ n: any(...box4(100)), unit: { const: '%' } }),
+    ),
+    bg: color,
+    color,
+    underline: bool,
+    shadow: any(
+      oneOf(Object.keys(SHADOWS)),
+      shadowLayer,
+      list(shadowLayer, 1, 4),
+    ),
+    gap: any(...space(0, 200)),
+    transition: obj(
+      {
+        // a summary has no transform, opacity or size to change
+        what: oneOf(['colour', 'all']),
+        ms: num(0, 2000),
+        ease: oneOf(Object.keys(EASES)),
+        delay: num(0, 2000),
+      },
+      ['what', 'ms', 'ease'],
+    ),
+  }),
+  markerColor: color,
+  iconSize: num(4, 128),
   // A whole number or a step is only bounded here (also weight, order, z, textStroke.width and the like): `check` takes a
   // computed value a hair off one (0.57 * 100), which `type: 'integer'` and `multipleOf` refuse.
   opacity: num(0, 1),
@@ -204,6 +280,7 @@ export const DECL_SCHEMAS = {
   ),
   textFill: obj(textFillParts, ['from', 'to', 'angle']),
   fitWidth: bool,
+  queryWidth: { const: true },
   upper: bool,
   textAlign: word('textAlign'),
   order: num(-50, 50),
@@ -212,6 +289,10 @@ export const DECL_SCHEMAS = {
   pin: word('pin'),
   overflow: word('overflow'),
   snap: bool,
+  scrollbar: word('scrollbar'),
+  scrollPadding: num(0, 200),
+  overscroll: word('overscroll'),
+  edgeFade: bool,
   hidden: bool,
   position: word('position'),
   inset: some(Object.fromEntries(SIDES.map(side => [side, offset]))),
@@ -290,9 +371,11 @@ export const DECL_SCHEMAS = {
       ms: num(0, 2000),
       ease: oneOf(Object.keys(EASES)),
       delay: num(0, 2000),
+      opening: { const: true },
     },
     ['what', 'ms', 'ease'],
   ),
+  animate: oneOf(['pulse', 'spin', 'shimmer']),
   fit: word('fit'),
   focus: obj({ x: num(0, 100), y: num(0, 100) }),
   linkHover: some({

@@ -7,7 +7,13 @@ import {
   MAX_VALUES,
   nameOk,
 } from '../document/app.ts'
-import { backendUrlOk, isObj, isNum, originOk } from '../document/rules.ts'
+import {
+  backendUrlOk,
+  isInt,
+  isObj,
+  isNum,
+  originOk,
+} from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
 
 const VALUE_KEYS = new Set(['name', 'type', 'initial', 'keep', 'secret'])
@@ -36,6 +42,38 @@ const SHARED_HOSTS = [
   'github.io',
 ]
 
+/** A year, the longest a cache is asked to keep anything. */
+const MAX_CACHE = 31536000
+
+/** The site's `cache` and `dnsPrefetch`, and each page's. */
+function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
+  const pages = Array.isArray(doc.pages) ? doc.pages : []
+  const holders = [
+    { of: doc, at: '' },
+    ...pages.map((of: unknown, i) => ({ of, at: `pages.${i}.` })),
+  ]
+  for (const { of, at } of holders) {
+    if (!isObj(of)) continue
+    const { cache, dnsPrefetch } = of
+    if (
+      cache !== undefined &&
+      typeof cache !== 'boolean' &&
+      !isInt(cache, 1, MAX_CACHE)
+    )
+      out.push({
+        code: 'INVALID_DOCUMENT',
+        message: `cache must be true, false or a whole number of seconds from 1 to ${MAX_CACHE}.${cache === 0 ? ' Instead of 0 write true: a copy is kept and checked with the host before each use.' : ''}`,
+        path: `${at}cache`,
+      })
+    if (dnsPrefetch !== undefined && typeof dnsPrefetch !== 'boolean')
+      out.push({
+        code: 'INVALID_DOCUMENT',
+        message: 'dnsPrefetch must be true or false, or left out.',
+        path: `${at}dnsPrefetch`,
+      })
+  }
+}
+
 /** The problems of the `backends` and `origins` keys. `out` is the checker's list. */
 export function checkApp(
   doc: Record<string, unknown>,
@@ -47,6 +85,7 @@ export function checkApp(
   const { backends, origins } = doc
   checkValues(doc, out)
   checkGrants(doc, out, registry)
+  checkDelivery(doc, out)
   if (doc.navigation !== undefined && doc.navigation !== 'swap')
     add('INVALID_DOCUMENT', 'navigation must be "swap".', 'navigation')
   if (backends !== undefined) {

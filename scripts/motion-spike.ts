@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url'
 import { transformSync } from 'esbuild'
-import { BUDGETS, byteLength } from '../packages/core/src/compile/budgets.ts'
+import { byteLength } from '../packages/core/src/compile/budgets.ts'
 import {
   BASE_SCRIPT,
   EMAIL_SCRIPT,
@@ -19,7 +19,6 @@ export function measureScripts(base: string, states: string, host: string) {
     joins: (parts.length - 1) * byteLength(separator),
     timelinePrototype: byteLength(host),
     total,
-    headroom: BUDGETS.sharedScripts - total,
   }
 }
 

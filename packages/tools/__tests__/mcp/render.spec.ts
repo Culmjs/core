@@ -793,3 +793,53 @@ test('renderImage replaces env.doc.look cleanly for shipped plugin looks and rej
     JSON.stringify(!overridden.ok && overridden.problems),
   )
 })
+
+test('B28: a shipped look renders with its own heading and body fonts, whatever fonts the folder site lists', async () => {
+  const reg = createRegistry()
+  reg.use({
+    name: 'kit',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    styles: { namespace: 'kit' },
+    looks: [
+      {
+        id: 'kit-paper',
+        name: 'Paper',
+        family: 'Editorial',
+        brand: '#224488',
+        ink: '#111111',
+        bg: '#faf8f4',
+        headingFont: 'cat:lora',
+        bodyFont: 'cat:inter',
+        corners: 6,
+        dark: 'auto',
+      },
+    ],
+  })
+  for (const fonts of [[], ['sys:serif']] as const) {
+    let answer:
+      | ((url: string) => Promise<{ body: string | Uint8Array } | undefined>)
+      | undefined
+    const browser = fakeBrowser()
+    const page = await browser.newPage()
+    page.answer = (async (fn: typeof answer) => {
+      answer = fn
+    }) as never
+    const doc = siteWith([])
+    doc.fonts = [...fonts]
+    const r = await renderImage(
+      {
+        node: { kind: 'text', id: 't1', text: 'Hello' },
+        look: { id: 'kit-paper' },
+        size: '800x600',
+      },
+      { doc, registry: reg, lenient: true, browser: browser as never },
+    )
+    assert.equal(r.ok, true, JSON.stringify(!r.ok && r.problems))
+    const body = String((await answer!('https://frame.culm.invalid/'))!.body)
+    assert.match(body, /font-family:"Lora"/, fonts.join())
+    assert.match(body, /font-family:"Inter"/, fonts.join())
+  }
+})

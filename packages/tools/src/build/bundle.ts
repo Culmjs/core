@@ -254,19 +254,64 @@ export const policyDelivery = (
   host: Project['config']['host'],
 ): PolicyDelivery => (host === 'github-pages' ? 'meta-only' : 'header')
 
+/** Cloudflare Pages reads this many rules of `_headers`; the policy is one of them. */
+const CLOUDFLARE_RULES = 100
+
+/** What a host cannot do with the site's `cache` settings. Shared with the dev server. */
+export function cacheProblems(
+  doc: SiteDocument,
+  loaded: Loaded,
+  host: Project['config']['host'],
+): Located[] {
+  const problem = (message: string, path: string) =>
+    loaded.map.locateProblem(bad(message, { path }))
+  if (host === 'github-pages')
+    return [
+      ...(doc.cache === undefined ? [] : ['cache']),
+      ...doc.pages.flatMap((p, i) =>
+        p.cache === undefined ? [] : [`pages.${i}.cache`],
+      ),
+    ].map(path =>
+      problem(
+        'GitHub Pages sends its own Cache-Control and takes none from a site, so cache does nothing there. Remove it, or serve the site from another host and name it under "host" in culm.json.',
+        path,
+      ),
+    )
+  const rules = doc.pages.filter(
+    p => p.on && (p.cache ?? doc.cache) !== undefined,
+  ).length
+  return host === 'cloudflare' && rules >= CLOUDFLARE_RULES
+    ? [
+        problem(
+          `cache is set for ${rules} pages, each a rule of _headers, and Cloudflare Pages reads at most ${CLOUDFLARE_RULES - 1} beside the policy. Set cache on fewer pages and not on the site, or remove it and set a Cache Rule in the Cloudflare dashboard.`,
+          doc.cache === undefined ? 'pages' : 'cache',
+        ),
+      ]
+    : []
+}
+
 /** The files a host needs besides `_headers` (which Netlify and Cloudflare Pages read): its own file for the policy header, or what makes it serve the output as it is. */
 export function hostFiles(
   host: Project['config']['host'],
   site: CompiledSite,
 ): { path: string; content: string }[] {
   const header = { key: 'Content-Security-Policy', value: policyHeader(site) }
+  const cached = (source: (path: string) => string) =>
+    (site.cache ?? []).map(c => ({
+      source: source(c.path),
+      headers: [{ key: 'Cache-Control', value: c.value }],
+    }))
   const json = (v: unknown) => JSON.stringify(v, null, 2) + '\n'
   if (host === 'vercel')
     return [
       {
         path: 'vercel.json',
         content: json({
-          headers: [{ source: '/(.*)', headers: [header] }],
+          // Vercel serves a page with and without the last slash, and a source matches one exact path
+          headers: [
+            { source: '/(.*)', headers: [header] },
+            ...cached(path => path.replace(/(?<=.)\/$/, '{/}?')),
+          ],
         }),
       },
     ]
@@ -278,7 +323,10 @@ export function hostFiles(
           hosting: {
             public: '.',
             ignore: ['firebase.json', '**/.*', '**/node_modules/**'],
-            headers: [{ source: '**', headers: [header] }],
+            headers: [
+              { source: '**', headers: [header] },
+              ...cached(path => path),
+            ],
           },
         }),
       },
@@ -519,6 +567,7 @@ export async function buildPreflight(
     problems.push(foreignProblem(target))
 
   problems.push(...slugProblems(doc, loaded))
+  problems.push(...cacheProblems(doc, loaded, project.config.host))
 
   // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
   // differs on disk from the approval fails the build whether or not the site uses it.
@@ -554,7 +603,7 @@ export async function buildSite(
       manifest: Manifest
       files: string[]
       policyDelivery: PolicyDelivery
-      /** What the build says without failing: a package that is waiting for approval and is not used. */
+      /** What the build says without failing: a package that is waiting for approval and is not used, and, where the host is not named, more cache rules than Cloudflare Pages reads. */
       notices: Located[]
       tools: ShippedTools
     }
@@ -721,7 +770,18 @@ export async function buildSite(
     out: target,
     manifest,
     policyDelivery: policyDelivery(project.config.host),
-    notices: loaded.notices.filter(n => n.file === LOCK_FILE),
+    notices: [
+      ...loaded.notices.filter(n => n.file === LOCK_FILE),
+      // a named host is not Cloudflare: that one refused above
+      ...((!project.config.host || project.config.host === 'other') &&
+      (site.cache?.length ?? 0) >= CLOUDFLARE_RULES
+        ? [
+            bad(
+              `cache is set for ${site.cache!.length} pages, each a rule of _headers. If you serve this site from Cloudflare Pages, it reads at most ${CLOUDFLARE_RULES - 1} beside the policy: set cache on fewer pages.`,
+            ),
+          ]
+        : []),
+    ],
     tools: shippedTools(doc, project, site),
     files: [
       ...written.map(f => f.path),

@@ -14,7 +14,9 @@ import {
 } from '../document/index.ts'
 import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
-import { ID_RE, SHAPE_LIMITS } from '../document/kinds.ts'
+import { ICONS } from '../document/icons.ts'
+import { isTextarea } from '../document/tools.ts'
+import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
@@ -26,18 +28,23 @@ import {
   hasControl,
   urlOk,
 } from '../document/rules.ts'
-import { PLACEMENT_MODES, effectivePlacement } from '../layout/placement.ts'
+import {
+  PLACEMENT_EDGES,
+  PLACEMENT_MODES,
+  effectivePlacement,
+} from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
 import { checkSiteStyles } from '../style/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import {
   checkColor,
+  colorStyles,
   checkSize,
   checkStyle,
   declsOf,
-  STATES,
 } from '../style/decl.ts'
+import { declPaths, whenDecls, WIDTH_LAYERS } from '../document/layers.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import {
@@ -46,12 +53,15 @@ import {
   bad,
   fieldsOf,
   idOf,
+  innerFirst,
   isInt,
   isNum,
   isStr,
   oneOf,
   only,
+  placeOf,
   specOf,
+  toldBefore,
   type Bad,
   type Checks,
   type Ctx,
@@ -62,8 +72,26 @@ import {
   type Tree,
   type Which,
 } from './common.ts'
+import { checkComposedQuery } from './query.ts'
+import { checkFocusMarks } from './focusMark.ts'
+import { checkAnimates } from './animate.ts'
+import { checkSummaries, checkSummary } from './summary.ts'
+import { checkDisabled, closesBar, OPEN_BAR } from './disabled.ts'
+import { checkLinked } from './linked.ts'
+import { checkLayerDecls, checkLayerOnly, checkOpenings } from './opening.ts'
 import { checkIsland, islandBad } from './islands.ts'
-import { checkStates, checkTabs, stateIn, tagProblems } from './states.ts'
+import {
+  checkCurrentButton,
+  currentProblem,
+  checkStates,
+  checkTabs,
+  claimProblems,
+  heldBad,
+  stateIn,
+  stateWordProblems,
+  tagProblems,
+  type StateScope,
+} from './states.ts'
 import { checkData, refsFor, rowOf } from './data.ts'
 import {
   appScope,
@@ -303,6 +331,7 @@ export function checkTrees(
   const c: Ctx = {
     reg,
     site,
+    centre: doc.centreMaxWidth === true,
     effects: new Map(),
     gpuSettings,
     kinds: reg.kinds(),
@@ -397,7 +426,15 @@ export function checkTrees(
   c.site?.checkComposedDialogs?.(c, trees, composed, components, env)
   c.site?.checkComposedMotions?.(c, trees, doc.fonts, doc.look.dark, composed)
   checkComposedLive(c, trees, composed)
+  checkFocusMarks(c, trees, composed, components)
+  checkSummaries(c, trees, composed)
+  checkOpenings(c, trees, composed, components)
+  checkAnimates(c, trees, composed, components)
+  checkLayerDecls(c, trees, composed, components)
+  checkLinked(c, trees, composed, components)
+  checkDisabled(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
+  checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
     const authored = new Map<string, Node>()
@@ -449,32 +486,116 @@ function checkComposedTrees(
   components: Component[],
 ) {
   const badVariantTags = new Set<string>()
+  // a part whose own master or a variant patch is already refused for current, so its use is not told again
+  const badCurrent = new Set<string>()
+  // the same for a submit or a link the compiler would drop, told once in the master or the variant
+  const badSubmit = new Set<string>()
+  const badLink = new Set<string>()
+  const badOpenOn = new Set<string>()
+  // a part an inner use already left with an icon size and no icon
+  const badIcon = new Set<string>()
+  // state words, by place and sentence: one part can clash in several
+  const badWords = new Set<string>()
+  for (const comp of components)
+    for (const { w } of c.compTrees.get(comp.id)?.entries ?? []) {
+      if (currentProblem(w)) badCurrent.add(`${comp.id}|${w.id}`)
+      if (submitDropped(w, undefined)) badSubmit.add(`${comp.id}|${w.id}`)
+      if (linkDropped(w)) badLink.add(`${comp.id}|${w.id}`)
+      if (openOnDropped(w)) badOpenOn.add(`${comp.id}|${w.id}`)
+    }
   for (const comp of components) {
     const ct = c.compTrees.get(comp.id)
     if (!ct || !comp.variants.length) continue
     const before = c.out.length
     let parts: Map<string, Node> | undefined
+    const entryOf = new Map(ct.entries.map(e => [e.w, e]))
+    const holders = ct.entries.filter(e => e.w.state?.length)
     comp.variants.forEach((v, vi) => {
       if (!isObj(v) || !isObj(v.patch)) return
+      // a look can give a block a word that a state below it uses
+      const told = new Set<string>()
+      for (const e of holders)
+        for (let a = e.parent; a; a = a.parent) {
+          const id = a.w.id
+          const props = Object.hasOwn(v.patch, id)
+            ? v.patch[id]!.props
+            : undefined
+          if (!props) continue
+          const above = { w: { ...a.w, props }, parent: null }
+          for (const { name } of e.w.state!) {
+            const msg = heldBad({ w: e.w, parent: above }, name)
+            if (!msg) continue
+            badWords.add(`${comp.id}|${e.w.id}|${msg}`)
+            const path = `variants.${vi}.patch.${id.slice(0, 40)}.props.${name}`
+            if (!told.has(path)) add(c, ct.root, msg, path)
+            told.add(path)
+          }
+        }
       for (const [partId, o] of Object.entries(v.patch)) {
-        if (!isObj(o) || !isObj(o.props) || o.props.tag === undefined) continue
+        if (
+          !isObj(o) ||
+          !isObj(o.props) ||
+          ![
+            'tag',
+            'done',
+            'busy',
+            'chunk',
+            'current',
+            'type',
+            'link',
+            'command',
+            'opens',
+            'openOn',
+            'tabs',
+          ].some(k => (o.props as Record<string, unknown>)[k] !== undefined)
+        )
+          continue
         const part = (parts ??= partsOf(c, comp)).get(partId)
         if (!part) continue
-        tagProblems(
+        const patched = {
+          ...part,
+          props: { ...(isObj(part.props) ? part.props : {}), ...o.props },
+        }
+        const where = (path: string) =>
+          `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`
+        if (o.props.tag !== undefined)
+          tagProblems(patched, (msg, path) => {
+            badVariantTags.add(`${comp.id}|${partId}`)
+            add(c, ct.root, msg, where(path))
+          })
+        claimProblems(
+          c,
+          ct,
           {
-            ...part,
-            props: { ...(isObj(part.props) ? part.props : {}), ...o.props },
+            w: patched,
+            parent: entryOf.get(part)?.parent ?? null,
           },
           (msg, path) => {
-            badVariantTags.add(`${comp.id}|${partId}`)
-            add(
-              c,
-              ct.root,
-              msg,
-              `variants.${vi}.patch.${partId.slice(0, 40)}.${path}`,
-            )
+            badWords.add(`${comp.id}|${partId}|${msg}`)
+            add(c, ct.root, msg, where(path))
           },
         )
+        const m =
+          o.props.current === undefined ? undefined : currentProblem(patched)
+        if (m && !currentProblem(part)) {
+          badCurrent.add(`${comp.id}|${partId}`)
+          add(c, ct.root, m, where('props.current'))
+        }
+        if (
+          submitDropped(patched, undefined) &&
+          !submitDropped(part, undefined)
+        ) {
+          badSubmit.add(`${comp.id}|${partId}`)
+          add(c, ct.root, SUBMIT_ONLY, where('props.type'))
+        }
+        if (linkDropped(patched) && !linkDropped(part)) {
+          badLink.add(`${comp.id}|${partId}`)
+          add(c, ct.root, LINK_COMMAND, where('props.link'))
+        }
+        if (openOnDropped(patched) && !openOnDropped(part)) {
+          badOpenOn.add(`${comp.id}|${partId}`)
+          add(c, ct.root, OPEN_ON, where('props.openOn'))
+        }
       }
     })
     c.site?.own?.(c.out, before, ct.origRoot ?? ct.root)
@@ -493,9 +614,17 @@ function checkComposedTrees(
           w.kind === 'embed' ||
           w.kind === 'island' ||
           pr.tag !== undefined ||
+          pr.done !== undefined ||
+          pr.busy !== undefined ||
+          pr.chunk !== undefined ||
+          w.state !== undefined ||
+          (isObj(w.bind) && w.bind.tag !== undefined) ||
           (w.kind === 'button' &&
             Array.isArray(w.on) &&
-            w.on.some(x => isObj(x) && isObj(x.do) && 'filter' in x.do)) ||
+            w.on.some(
+              x =>
+                isObj(x) && isObj(x.do) && ('filter' in x.do || 'copy' in x.do),
+            )) ||
           (w.kind === 'shape' &&
             (pr.shadow !== undefined ||
               (isObj(pr.geometry) &&
@@ -504,11 +633,14 @@ function checkComposedTrees(
           (w.kind === 'text' && pr.textStyle !== undefined) ||
           (w.kind === 'details' && pr.name !== undefined) ||
           (w.kind === 'button' && pr.opens !== undefined) ||
+          (w.kind === 'button' && pr.type === 'submit') ||
+          (w.kind === 'instance' && w.overrides !== undefined) ||
           declsOf(w.style).some(d => d?.reveal || d?.side !== undefined)
         )
       }),
   )
-  for (const t of trees) {
+  // components first, so a nested override is told at its inner use before the page use of that component
+  for (const t of innerFirst(c, trees)) {
     if (!t.entries.some(e => e.w.kind === 'instance')) continue
     const hasOverrides = t.entries.some(
       ({ w }) =>
@@ -526,25 +658,7 @@ function checkComposedTrees(
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
-    const variantKey = (w: Node): string | undefined => {
-      const localId =
-        t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-      let ownerId = localId
-      while (!authored.has(ownerId) && ownerId.includes('.'))
-        ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-      const owner = authored.get(ownerId)
-      if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-        const comp = c.comps.get(owner.component)
-        if (comp) {
-          const partId =
-            localId === ownerId
-              ? comp.root.id
-              : localId.slice(ownerId.length + 1)
-          return `${comp.id}|${partId}`
-        }
-      }
-      return t.comp ? `${t.comp.id}|${localId}` : undefined
-    }
+    const scopes = new Map<Node, StateScope>()
     walk(tree, (w, parent) => {
       parentMap.set(w, parent)
       const say = (message: string, path?: string, code?: Code) =>
@@ -658,12 +772,49 @@ function checkComposedTrees(
             'props.command',
           )
       }
+      const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
+      scopes.set(w, scope)
+      // a use can bring a setting under a state, or a state under a setting, on blocks the page wrote too
+      stateWordProblems(
+        c,
+        t,
+        scope,
+        (msg, path) => {
+          const at = placeOf(c, t, authored, tree, w)
+          const key = (k?: string) => k && `${k}|${msg}`
+          if (!toldBefore(badWords, { used: key(at.used), own: key(at.own) }))
+            say(msg, path)
+        },
+        hdr?.state ?? [],
+      )
       const from = authored.get(w.id)
       // a use, a set value or a look can bring a second of the effects that share the ::after, or a bad/multi-word tag
       if (!from || from.kind === 'instance') {
         checkAfterEffects(w, say)
-        const vk = variantKey(w)
-        if (!(vk && badVariantTags.has(vk))) tagProblems(w, say)
+        const at = placeOf(c, t, authored, tree, w)
+        let iconTold: boolean | undefined
+        checkIconSize(w, (msg, path) => {
+          iconTold ??= toldBefore(badIcon, at)
+          if (!iconTold) say(msg, path)
+        })
+        let tagTold: boolean | undefined
+        tagProblems(w, (msg, path) => {
+          tagTold ??= toldBefore(badVariantTags, at)
+          if (!tagTold) say(msg, path)
+        })
+        const cur = currentProblem(w)
+        if (cur && !toldBefore(badCurrent, at)) say(cur, 'props.current')
+        // a use, a variant or a set value can bring a submit or a link the compiler drops; the composed tree sees the form a component's own tree cannot
+        let fm: boolean | undefined =
+          t.which === 'component' ? undefined : false
+        for (let a = parent; a; a = parentMap.get(a) ?? null)
+          if (a.kind === 'form') fm = true
+        if (submitDropped(w, fm) && !toldBefore(badSubmit, at))
+          say(SUBMIT_ONLY, 'props.type')
+        if (linkDropped(w) && !toldBefore(badLink, at))
+          say(LINK_COMMAND, 'props.link')
+        if (openOnDropped(w) && !toldBefore(badOpenOn, at))
+          say(OPEN_ON, 'props.openOn')
       }
       if (w.style !== undefined) {
         // a use's override can add the follow or the pulse to a part that holds the other
@@ -696,18 +847,14 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
     for (const e of x?.entries ?? []) targets.set(e.w.id, e.w)
   const closers = new Set<unknown>()
   for (const e of t0.entries) {
-    const bp = isObj(e.w.props) ? e.w.props : {}
-    if (
-      e.w.kind === 'button' &&
-      (bp.command === 'hide-popover' || bp.command === 'toggle-popover')
-    )
-      closers.add(bp.opens)
+    if (closesBar(e.w) && !isOff(e.w)) closers.add(e.w.props!.opens)
   }
   const here = new Map(t0.entries.map(e => [e.w.id, e.w]))
   const t: TCtx = { ...t0, targets, closers, here }
   for (const e of t.entries) checkId(c, e, seen)
   for (const e of t.entries) checkNode(c, t, e)
   checkTabs(c, t)
+  checkCurrentButton(c, t)
   if (t.comp) checkVariantWhen(c, t.root, t.comp.variants)
   if (t.comp)
     for (const b of componentBad(c, t))
@@ -884,12 +1031,22 @@ export function styleBad(
   c: Checks,
   kind: Kind,
   style: unknown,
+  /** The node carries a `link` (see `specFor`). */
+  linked = false,
 ): { message: string; path: string }[] {
-  const r = checkStyle(kind, style, c.styles, c.kinds)
+  const r = checkStyle(kind, style, c.styles, c.kinds, linked)
   const out = r.problems.map(p => ({
     message: `Its ${p}.`,
     path: /^style(?:\.[A-Za-z0-9_]+|\[\d+\])*/.exec(p)?.[0] ?? 'style',
   }))
+  // `opening` is the base layer's: the decl's own check does not know which layer it is in
+  for (const [path, d] of declPaths(r.style))
+    if (path !== 'style.base' && d.transition?.opening)
+      out.push({
+        message:
+          'Its transition opening applies on the base layer only: move it to base.',
+        path: `${path}.transition`,
+      })
   for (const d of declsOf(r.style)) {
     const f = d.font as unknown
     if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
@@ -1114,13 +1271,16 @@ const colorBad = (c: Checks, v: unknown): boolean => {
   const k = checkColor(v)
   return (
     k === undefined ||
-    (typeof k === 'object' && !c.styles.colors.some(x => x.id === k.style))
+    (typeof k === 'object' &&
+      colorStyles(k).some(id => !c.styles.colors.some(x => x.id === id)))
   )
 }
 
+const CURRENT = 'currentColor'
+
 const paintBad = (c: Checks, v: unknown): string | null => {
   if (v === 'none') return null
-  if (isObj(v) && !Object.hasOwn(v, 'style')) {
+  if (isObj(v) && !Object.hasOwn(v, 'style') && !Object.hasOwn(v, 'mix')) {
     const radialOk =
       v.radial === undefined ||
       (Array.isArray(v.radial) &&
@@ -1149,10 +1309,12 @@ const paintBad = (c: Checks, v: unknown): string | null => {
       radialOk
     )
       return null
-    return 'is not a valid gradient; it takes {"from":<colour>,"to":<colour>,"angle"?:0 to 360,"radial"?:[cx,cy,r]} or {"stops":[...]}, for example {"from":"brand","to":"ink","angle":135}'
+    return JSON.stringify(v).includes('"currentColor"')
+      ? 'is a gradient with a colour of "currentColor"; only a whole fill or stroke follows the text colour, so name a site colour or a #rrggbb in each stop.'
+      : 'is not a valid gradient; it takes {"from":<colour>,"to":<colour>,"angle"?:0 to 360,"radial"?:[cx,cy,r]} or {"stops":[...]}, for example {"from":"brand","to":"ink","angle":135}'
   }
   return colorBad(c, v)
-    ? 'is not a paint; it takes a site colour name, a #rrggbb colour, a gradient or "none", for example "brand", "#1f2937", {"from":"brand","to":"ink","angle":135} or "none"'
+    ? 'is not a paint; it takes a site colour name, a #rrggbb colour, "currentColor" (the text colour around the shape), a gradient or "none", for example "brand", "#1f2937", {"from":"brand","to":"ink","angle":135}, "currentColor" or "none"'
     : null
 }
 
@@ -1299,6 +1461,14 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         (!m.font.startsWith('sys:') && !c.fonts.has(m.font)))
     )
       return bad(`mark ${i} names a font the site does not have.`)
+    if (m.fill === CURRENT)
+      return bad(
+        `mark ${i} cannot be filled "currentColor"; only the shape's own fill and stroke follow the text colour, so give the mark a colour or leave its fill out to take the shape's.`,
+      )
+    if (isObj(m.stroke) && m.stroke.color === CURRENT)
+      return bad(
+        `mark ${i} cannot be stroked "currentColor"; only the shape's own fill and stroke follow the text colour, so give the mark a colour or leave its stroke out to take the shape's.`,
+      )
     if (m.fill !== undefined) {
       const pb = paintBad(c, m.fill)
       if (pb) return bad(`mark ${i} ${pb}`)
@@ -1436,14 +1606,18 @@ export function propBad(
       return null
     }
     case 'paint': {
-      const m = paintBad(c, v)
+      // only a shape's own fill follows the text colour: a mark, a gradient stop and a series name theirs
+      const m = v === CURRENT ? null : paintBad(c, v)
       return m ? bad(m) : null
     }
     case 'stroke':
-      return !strokeBad(c, v)
+      return !strokeBad(
+        c,
+        isObj(v) && v.color === CURRENT ? { ...v, color: 'ink' } : v,
+      )
         ? null
         : bad(
-            'is not a valid stroke; it takes {"color":<colour>,"width":0 to 200,"dash"?:[on,off]}, for example {"color":"ink","width":2}',
+            'is not a valid stroke; it takes {"color":<colour or "currentColor">,"width":0 to 200,"dash"?:[on,off]}, for example {"color":"ink","width":2}',
           )
     case 'marks':
       return marksBad(c, v)
@@ -1455,26 +1629,46 @@ export function propBad(
         Object.keys(v).every(k => !UNSAFE_FIELDS.includes(k))
         ? null
         : bad('is not an object of at most 32 settings.')
-    case 'options':
-      return Array.isArray(v) &&
+    case 'options': {
+      if (!(
+        Array.isArray(v) &&
         v.length > 0 &&
         v.length <= 50 &&
         v.every(
           o =>
             isObj(o) &&
-            only(o, ['value', 'label']) &&
+            only(o, ['value', 'label', 'group']) &&
             isStr(o.value) &&
             /^[\w .-]{1,64}$/u.test(o.value) &&
             isStr(o.label, 80) &&
-            o.label,
+            o.label &&
+            (o.group === undefined || (isStr(o.group, 80) && o.group)),
         ) &&
         new Set(v.map(o => o.value)).size === v.length
-        ? null
-        : bad(
-            'is not 1 to 50 { "value", "label" } choices: values different, of A-Z a-z 0-9 _ . - or a space (1 to 64), labels 1 to 80 characters.',
+      ))
+        return bad(
+          'is not 1 to 50 { "value", "label" } choices: values different, of A-Z a-z 0-9 _ . - or a space (1 to 64), labels 1 to 80 characters, and an optional "group" of 1 to 80 characters.',
+        )
+      // a group is one <optgroup>: its options are written together
+      const seen = new Set<string>()
+      let last: unknown
+      for (const { group } of v as { group?: string }[]) {
+        if (group !== last && group !== undefined && seen.has(group))
+          return bad(
+            `has the group "${group}" in two places: write the options of one group next to each other.`,
           )
+        if (group !== undefined) seen.add(group)
+        last = group
+      }
+      return null
+    }
     case 'bound':
       return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
+    case 'scalar':
+      return (typeof v === 'number' && Number.isFinite(v)) ||
+        (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
+        ? null
+        : bad('is not text or a number, or is too long.')
     case 'list':
       return listBad(c, f, v, key, refs, code)
     default:
@@ -1490,6 +1684,147 @@ const boundOk = (v: unknown) =>
       // `toJSON` is null for a month or day no date has, where `toISOString` throws
       !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
+const TICK_MARK =
+  'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
+const RANGE_MARK =
+  'Its mark is the thumb, drawn only when the control is: set style.base.appearance to "none".'
+const RANGE_CHECKED_MARK =
+  'A range has no checked state, so its thumb has no checked look: remove style.checked.mark.'
+const SELECT_MARK =
+  'Its mark is drawn only when the select has an icon: set props.icon, or remove mark.'
+const BUTTON_ICON_SIZE =
+  "Its iconSize sizes the button's icon, and it has none: set props.icon, or remove iconSize."
+const SELECT_CHECKED_MARK =
+  'A select has no checked state, so its icon has no checked look: remove style.checked.mark.'
+const PLACEHOLDER_ONLY =
+  'Its placeholder applies to a text, email, password, search, number or message field only: remove it, or set input to one of them.'
+const SIZING_ONLY =
+  'Its fieldSizing applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
+const RESIZE_ONLY =
+  'Its resize applies to a message field drawn as a textarea only: remove it, or make the field a message with no input but text.'
+const ROWS_ONLY =
+  'Only a message field drawn as a textarea takes rows. Remove rows, or make the field a message with no input but text.'
+const SIZE_ONLY =
+  'Its input.size applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
+/** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio, a switch or a range; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox, radio or range takes a mark only when `appearance` is `none`: the browser's own box and slider draw no mark. */
+function checkTickStyle(
+  style: unknown,
+  p: Record<string, unknown>,
+  say: (message: string, path?: string) => void,
+) {
+  if (!isObj(style)) return
+  const tick =
+    p.input === 'checkbox' || p.input === 'radio' || p.input === 'switch'
+  const drawn =
+    p.input === 'switch' ||
+    (isObj(style.base) && style.base.appearance === 'none')
+  const pick = p.input === 'select'
+  const range = p.input === 'range'
+  const layers: [string, unknown][] = declPaths(style as Style)
+  const only = (k: string) =>
+    k === 'appearance'
+      ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
+      : k === 'mark'
+        ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
+        : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
+  for (const [at, d] of layers) {
+    if (!isObj(d)) continue
+    for (const k of ['appearance', 'mark'])
+      if (d[k] !== undefined) {
+        if (pick) {
+          if (k === 'mark' && at === 'style.checked')
+            say(SELECT_CHECKED_MARK, `${at}.mark`)
+          else if (k === 'mark' && p.icon === undefined)
+            say(SELECT_MARK, `${at}.mark`)
+        } else if (range) {
+          if (k === 'mark' && at === 'style.checked')
+            say(RANGE_CHECKED_MARK, `${at}.mark`)
+          else if (k === 'mark' && !drawn) say(RANGE_MARK, `${at}.mark`)
+        } else if (!tick) say(only(k), `${at}.${k}`)
+        else if (k === 'mark' && !drawn) say(TICK_MARK, `${at}.mark`)
+      }
+    if (isObj(d.input))
+      for (const k of ['width', 'height'])
+        if (d.input[k] !== undefined && !tick && !range)
+          say(only(`input.${k}`), `${at}.input.${k}`)
+    // a tick box and a slider are sized in em, so a text size would resize them
+    if (isObj(d.input) && d.input.size !== undefined && (tick || range))
+      say(SIZE_ONLY, `${at}.input.size`)
+    // a tick box and a slider have no text to size to, and only a textarea has a grip
+    if (d.fieldSizing !== undefined && (tick || range))
+      say(SIZING_ONLY, `${at}.fieldSizing`)
+    if (d.resize !== undefined && !isTextarea(p))
+      say(RESIZE_ONLY, `${at}.resize`)
+    // a select, a date, a tick box and a slider show no placeholder
+    if (
+      d.placeholder !== undefined &&
+      (tick || range || pick || p.input === 'date')
+    )
+      say(PLACEHOLDER_ONLY, `${at}.placeholder`)
+    // a switch's thumb is its track's height less 4 px
+    const h = isObj(d.input) ? d.input.height : undefined
+    if (p.input === 'switch' && typeof h === 'number' && h >= 4 && h < 8)
+      say(
+        'Its input.height is below 8, and a switch draws its thumb 4 px smaller than the track: use 8 to 96.',
+        `${at}.input.height`,
+      )
+  }
+}
+
+/** `direction` puts a field's words beside its control. It is for a field whose label sits above its control, and it changes with the width, never with a state: the control's own size is written with it, and no state layer writes that. */
+function checkFieldDirection(
+  style: unknown,
+  p: Record<string, unknown>,
+  say: (message: string, path?: string) => void,
+) {
+  if (!isObj(style)) return
+  const above = !['checkbox', 'radio', 'switch'].includes(p.input as string)
+  // the dark layers of a state and the disabled layer refuse it already, as they refuse any layout key
+  const layers: [string, unknown][] = [
+    ...[
+      'base',
+      ...WIDTH_LAYERS,
+      'hover',
+      'focus',
+      'checked',
+      'invalid',
+      'dark',
+    ].map(k => [`style.${k}`, style[k]] as [string, unknown]),
+    ...(Array.isArray(style.when) ? style.when : []).flatMap((x, i) =>
+      whenDecls(x).map(([k, d]): [string, unknown] => [
+        `style.when[${i}].${k}`,
+        d,
+      ]),
+    ),
+    ...(['atWidth', 'has'] as const).flatMap(k =>
+      (Array.isArray(style[k]) ? (style[k] as unknown[]) : []).map(
+        (x, i) =>
+          [`style.${k}[${i}].decl`, isObj(x) ? x.decl : undefined] as [
+            string,
+            unknown,
+          ],
+      ),
+    ),
+  ]
+  for (const [at, d] of layers) {
+    if (!isObj(d) || d.direction === undefined) continue
+    if (!above)
+      say(
+        'Its direction applies to a field whose label sits above its control (text, number, date, message, select or range): remove it, or change the input.',
+        `${at}.direction`,
+      )
+    // a `has` entry that matches is the base layer
+    else if (
+      !at.startsWith('style.has') &&
+      !['style.base', ...WIDTH_LAYERS.map(l => `style.${l}`)].includes(at)
+    )
+      say(
+        'Its direction applies on the base layer and the width layers (tablet, md, sm, phone) only: a field changes direction with the width, not with a state.',
+        `${at}.direction`,
+      )
+  }
+}
+
 /** What a field's `input` allows beside it: choices for a select or radio, min and max for a number or date, and a step for a number (for a date, a whole number of days). The names a static form posts are checked on the composed page (`postNameProblems`). */
 function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const w = e.w
@@ -1502,8 +1837,17 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       'Only a select or radio field has options, and it needs them.',
       'props.options',
     )
+  else if (
+    p.input === 'radio' &&
+    Array.isArray(p.options) &&
+    (p.options as unknown[]).some(o => isObj(o) && o.group !== undefined)
+  )
+    say(
+      'Only a select groups its options: remove the group from the options of a radio field.',
+      'props.options',
+    )
   const want = (k: string) =>
-    p.input === 'number'
+    p.input === 'number' || p.input === 'range'
       ? 'number'
       : p.input === 'date'
         ? k === 'step'
@@ -1515,6 +1859,27 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       say(`Its ${k} does not fit its input.`, `props.${k}`)
   if (typeof p.min === typeof p.max && p.min! > p.max!)
     say('Its min is above its max.', 'props.min')
+  // a range with one bound runs to the other's default, 0 or 100
+  else if (
+    p.input === 'range' &&
+    p.max === undefined &&
+    typeof p.min === 'number' &&
+    p.min > 100
+  )
+    say(
+      'Its min is above its max, which is 100 when it sets none: set max, or lower min.',
+      'props.min',
+    )
+  else if (
+    p.input === 'range' &&
+    p.min === undefined &&
+    typeof p.max === 'number' &&
+    p.max < 0
+  )
+    say(
+      'Its max is below its min, which is 0 when it sets none: set min, or raise max.',
+      'props.max',
+    )
   if ((p.step as number) <= 0) say('Its step is not above 0.', 'props.step')
   // a date's step is in days
   else if (
@@ -1524,6 +1889,106 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     !Number.isInteger(p.step)
   )
     say('Its step is a whole number of days.', 'props.step')
+  const choice = p.input === 'radio' || p.input === 'select'
+  if (p.checked !== undefined && p.input !== 'checkbox' && p.input !== 'switch')
+    say(
+      choice
+        ? 'A radio or a select field names the choice it starts with in value, not checked: use value, and remove checked.'
+        : 'Only a checkbox or a switch field takes checked. Remove checked, or make the input a checkbox or a switch.',
+      'props.checked',
+    )
+  if (typeof p.rows === 'number' && !isTextarea(p)) say(ROWS_ONLY, 'props.rows')
+  checkTickStyle(w.style, p, say)
+  checkFieldDirection(w.style, p, say)
+  // a value that is no text is refused with every other prop's type
+  if (typeof p.icon === 'string') {
+    const base = isObj(w.style) && isObj(w.style.base) ? w.style.base : {}
+    if (p.input !== 'select')
+      say(
+        'Only a select field takes icon. Remove icon, or make the input a select.',
+        'props.icon',
+      )
+    else if (!Object.hasOwn(ICONS, p.icon))
+      say(
+        'Its icon is not an icon core has: use a name from its icon table, for example "chevron-down".',
+        'props.icon',
+      )
+    else if (base.appearance !== 'none')
+      say(
+        'Its icon would be drawn beside the browser\'s own arrow: set style.base.appearance to "none", or remove icon.',
+        'props.icon',
+      )
+  }
+  if (p.value !== undefined) {
+    if (p.input === 'range') {
+      if (typeof p.value === 'string')
+        say(
+          'A range field takes value as a number, the position it starts at: write it without quotes, for example 50.',
+          'props.value',
+        )
+      else if (typeof p.value === 'number' && Number.isFinite(p.value)) {
+        // a range with no bounds runs from 0 to 100
+        const [lo, hi] = [p.min, p.max].map((b, i) =>
+          typeof b === 'number' ? b : i ? 100 : 0,
+        )
+        if (p.value < lo!) say('Its value is below its min.', 'props.value')
+        else if (p.value > hi!)
+          say('Its value is above its max.', 'props.value')
+      }
+    } else if (
+      p.input === 'password' ||
+      p.input === 'checkbox' ||
+      p.input === 'switch'
+    )
+      say(
+        'A password, a checkbox or a switch field takes no value. Remove value, or for a checkbox or a switch use checked.',
+        'props.value',
+      )
+    else if (typeof p.value === 'number')
+      say(
+        choice
+          ? 'A radio or a select field takes value as the text of the option it starts on: write it in quotes.'
+          : 'A text, email, search, number, date or message field takes value as text, what it starts with: write it in quotes.',
+        'props.value',
+      )
+    // a browser empties a value it cannot read (HTML's valid floating-point number: no plus sign, no spaces, no hex, no bare dot), so a number or a date that does not parse is refused here
+    else if (
+      p.input === 'number' &&
+      typeof p.value === 'string' &&
+      !(
+        /^-?(\d+|\d*\.\d+)([eE][+-]?\d+)?$/.test(p.value) &&
+        Number.isFinite(Number(p.value))
+      )
+    )
+      say(
+        'Its value is not a number: a number field starts with a number written as text, for example "3.5".',
+        'props.value',
+      )
+    else if (
+      p.input === 'date' &&
+      typeof p.value === 'string' &&
+      !boundOk(p.value)
+    )
+      say(
+        'Its value is not a day: a date field starts on a day written YYYY-MM-DD, for example "2026-12-17".',
+        'props.value',
+      )
+    else if (typeof p.value === 'string' && Array.isArray(p.options)) {
+      const values = (p.options as unknown[]).flatMap(o =>
+        isObj(o) && typeof o.value === 'string' ? [o.value] : [],
+      )
+      if (values.length && !values.includes(p.value))
+        say(
+          `Its value is not one of its options. It takes one of: ${values
+            .slice(0, 10)
+            .map(v => `"${v}"`)
+            .join(
+              ', ',
+            )}${values.length > 10 ? `, and ${values.length - 10} more` : ''}.`,
+          'props.value',
+        )
+    }
+  }
 }
 
 export function listBad(
@@ -1763,8 +2228,11 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     for (const [k, v] of Object.entries(pr)) {
       const f = Object.hasOwn(spec.props, k) ? spec.props[k] : undefined
       if (!f) {
+        const near = Object.keys(spec.props).find(
+          x => x.toLowerCase() === k.toLowerCase(),
+        )
         say(
-          `It has a setting "${k}" that this kind does not have.`,
+          `It has a setting "${k}" that this kind does not have.${near ? ` Write "${near}".` : ''}`,
           `props.${k}`,
         )
         continue
@@ -1777,7 +2245,9 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         refs,
         w.kind === 'text' && pr.level === 'code',
       )
-      if (p) say(`Its ${k} ${p.message}`, `props.${k}`, p.code)
+      // a details' summaryIcon has its own sentences (validate/summary.ts)
+      if (p && !(w.kind === 'details' && k === 'summaryIcon'))
+        say(`Its ${k} ${p.message}`, `props.${k}`, p.code)
     }
     for (const [k, f] of Object.entries(spec.props))
       if (f.required && pr[k] === undefined)
@@ -1801,7 +2271,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   )
     say('Its text style is not one this site has.', 'props.textStyle')
   if (w.style !== undefined) {
-    const sb = styleBad(c, w.kind, w.style)
+    const sb = styleBad(c, w.kind, w.style, isLinked(w))
     if (
       !sb.length &&
       declsOf(w.style).some(d => d?.reveal) &&
@@ -1879,16 +2349,15 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   checkPlacement(w, parent, say)
 }
 
-/** The layers of a style with their paths: the states, then each `when` layer's decl. */
-const styleLayers = (st: unknown): [string, unknown][] =>
-  isObj(st)
-    ? [
-        ...STATES.map(k => [`style.${k}`, st[k]] as [string, unknown]),
-        ...(Array.isArray(st.when) ? st.when : []).map(
-          (x, i) => [`style.when[${i}].decl`, x?.decl] as [string, unknown],
-        ),
-      ]
-    : []
+/** The layers of a style with their paths: the states, then each `when`, `atWidth` and `has` entry's decl. */
+const styleLayers = (st: unknown): [string, unknown][] => declPaths(st as Style)
+
+/** An `iconSize` on a button that draws no icon, on the node as written or as a use composes it. */
+function checkIconSize(w: Node, say: (message: string, path?: string) => void) {
+  if (w.kind !== 'button' || typeof w.props?.icon === 'string') return
+  for (const [at, d] of declPaths(w.style))
+    if (d.iconSize !== undefined) say(BUTTON_ICON_SIZE, `${at}.iconSize`)
+}
 
 /** A tip, a spotlight (in any layer) and a pattern that follows the pointer each draw in the node's `::after`, so a node takes one of them. */
 function checkAfterEffects(
@@ -1949,6 +2418,55 @@ function checkFollowStyle(
   if (scaled && beats(st as Style)) say(BEAT_FOLLOW, `${scaled[0]}.follow`)
 }
 
+const SUBMIT_ONLY =
+  'Only a button in a form takes type "submit": one with no link, tab or click action, and no command but close. Remove type, or put the button in a form.'
+const inForm = (e: Entry) => {
+  for (let a = e.parent; a; a = a.parent) if (a.w.kind === 'form') return true
+  return false
+}
+const LINK_COMMAND =
+  'A button with a command cannot also have a link, unless the command is close.'
+/** A `type: "submit"` the compiler would drop: a link, a tab, a click action, a command but close, or no form (`inForm` undefined: a component's own tree, which cannot see the form its use sits in). */
+const submitDropped = (w: Node, inForm: boolean | undefined) => {
+  const pr = isObj(w.props) ? w.props : {}
+  return (
+    w.kind === 'button' &&
+    pr.type === 'submit' &&
+    (pr.link !== undefined ||
+      pr.tabs === 'tab' ||
+      (pr.command !== undefined && pr.command !== 'close') ||
+      (Array.isArray(w.on) &&
+        w.on.some(x => isObj(x) && x.on === 'click' && isObj(x.do))) ||
+      inForm === false)
+  )
+}
+/** A link the compiler would drop: only a close button follows its link. */
+const linkDropped = (w: Node) => {
+  const pr = isObj(w.props) ? w.props : {}
+  return (
+    w.kind === 'button' &&
+    typeof pr.opens === 'string' &&
+    typeof pr.command === 'string' &&
+    pr.link !== undefined &&
+    pr.command !== 'close'
+  )
+}
+
+/** An `openOn` with nothing to open: it goes beside a command that shows a popover. A bad value has the sentence of a select. */
+const openOnDropped = (w: Node) => {
+  const pr = isObj(w.props) ? w.props : {}
+  return (
+    w.kind === 'button' &&
+    pr.openOn === 'hover' &&
+    !(
+      typeof pr.opens === 'string' &&
+      (pr.command === 'toggle-popover' || pr.command === 'show-popover')
+    )
+  )
+}
+const OPEN_ON =
+  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or remove openOn.'
+
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
 const beats = (st: Style) => declsOf(st).some(d => d?.pulse?.kind === 'beat')
@@ -1975,8 +2493,7 @@ export function checkSettings(
   if (pr.open === true && w.kind !== 'details') {
     if (pr.layer !== 'popover-manual')
       say('Open on load needs a manual popover.', 'props.open')
-    else if (!t.closers.has(w.id))
-      say('An open bar needs a close button.', 'props.open')
+    else if (!t.closers.has(w.id)) say(OPEN_BAR, 'props.open')
   }
   if (pr.layer !== undefined)
     for (let a: Entry | null = e; a; a = a.parent)
@@ -1985,6 +2502,9 @@ export function checkSettings(
         break
       }
   if (pr.layer === 'dialog') c.site?.checkRawDialog?.(c, t, w, say)
+  // a part of a component may be given its layer by an instance; the composed pass judges it there
+  const spec = t.which === 'component' ? undefined : specOf(c, w.kind)
+  if (spec) checkLayerOnly(w, spec, say)
   if (pr.layer === 'dialog' && parent?.kind === 'list')
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',
@@ -2000,17 +2520,24 @@ export function checkSettings(
     say('Its id is not a valid id for that provider.', 'props.id')
   if (w.kind === 'details' && typeof pr.summary !== 'string')
     say('Its summary is missing.', 'props.summary')
+  checkSummary(c, w, pr, say)
   if (w.kind === 'button') {
     if (
       pr.label === undefined &&
       !(isObj(w.bind) && w.bind.label !== undefined)
     )
       say('Its label is missing.', 'props.label')
+    checkIconSize(w, say)
+    // a submit button is written only for a button in a form with no link, tab or click action, and no command but close; any other would be dropped
+    // a component's own tree cannot see the form its instance sits in, so it is judged without the form here; each use is held to the form in checkComposedTrees
+    if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
+      say(SUBMIT_ONLY, 'props.type')
+    if (openOnDropped(w)) say(OPEN_ON, 'props.openOn')
     if ((pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
-      if (pr.link !== undefined)
-        say('A button with a command cannot also have a link.', 'props.link')
+      // a close button follows its link too: the states script shuts the dialog, the browser follows the link
+      if (linkDropped(w)) say(LINK_COMMAND, 'props.link')
       const target = t.targets.get(pr.opens)
       const layer = isObj(target?.props) ? target.props.layer : undefined
       if (!target)
@@ -2042,12 +2569,32 @@ export function checkPlacement(
     isObj(v) &&
     only(
       v,
-      partial ? ['mode', 'x', 'y'] : ['mode', 'x', 'y', 'tablet', 'phone'],
+      partial
+        ? ['mode', 'x', 'y', 'from']
+        : ['mode', 'x', 'y', 'from', 'tablet', 'phone'],
     ) &&
     ((partial && v.mode === undefined) || oneOf(v.mode, PLACEMENT_MODES)) &&
     (v.x === undefined || isNum(v.x, -2000, 2000)) &&
-    (v.y === undefined || isNum(v.y, -2000, 2000))
+    (v.y === undefined || isNum(v.y, -2000, 2000)) &&
+    (v.from === undefined || oneOf(v.from, PLACEMENT_EDGES))
   const p = placement as Obj
+  // a bad `from` is named at its own path; the rest of a bad placement is one sentence at `placement`
+  let badFrom = false
+  for (const [v, where] of isObj(p)
+    ? ([
+        [p, 'placement'],
+        [p.tablet, 'placement.tablet'],
+        [p.phone, 'placement.phone'],
+      ] as const)
+    : [])
+    if (isObj(v) && v.from !== undefined && !oneOf(v.from, PLACEMENT_EDGES)) {
+      badFrom = true
+      say(
+        `Its ${where}.from is not "start" or "end"; use "end" to place it from the end edge, or leave it out for the start.`,
+        `${where}.from`,
+      )
+    }
+  if (badFrom) return
   if (
     !parent ||
     !valid(p) ||
@@ -2059,6 +2606,24 @@ export function checkPlacement(
     const v = effectivePlacement(w, layout)
     if (v.mode !== 'front' && v.mode !== 'behind' && (v.x || v.y))
       say('Only floating placement can have offsets.', 'placement')
+    // reported where a layer sets the mode or the edge, not again on the layers that only inherit them
+    const own = layout === false ? p : layout === 'tablet' ? p.tablet : p.phone
+    if (
+      v.from === 'end' &&
+      v.mode !== 'front' &&
+      v.mode !== 'behind' &&
+      (layout === false || (isObj(own) && (own.mode ?? own.from) !== undefined))
+    ) {
+      const where =
+        layout === false
+          ? 'placement'
+          : `placement.${layout === true ? 'phone' : 'tablet'}`
+      const sets = isObj(own) && own.from !== undefined
+      say(
+        `Its ${where}${sets ? '.from' : ''} places it from the end edge, but its mode is not front or behind; set mode to front or behind, or set from to "start".`,
+        `${where}${sets ? '.from' : ''}`,
+      )
+    }
     if (
       v.mode.startsWith('wrap-') &&
       (!(w.kind === 'image' || w.kind === 'video') ||

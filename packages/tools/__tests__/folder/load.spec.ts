@@ -532,7 +532,8 @@ test('the hero title follows its text and its row stacks on a phone, so a nowrap
   assert.match(
     c.css,
     new RegExp(
-      `@media \\(max-width: 600px\\)\\{[^]*?\\.${inner}\\{flex-direction:column\\}`,
+      // a rule several classes share lists each of them
+      `@media \\(max-width: 600px\\)\\{[^]*?\\.${inner}(?:,[^{}]*)?\\{flex-direction:column\\}`,
     ),
   )
 })

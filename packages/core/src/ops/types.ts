@@ -64,7 +64,16 @@ export type Op =
   | ({ op: 'setText'; text: string } & At)
   | ({
       op: 'setStyle'
-      layer: StyleLayer | { when: { state: string; is: string } }
+      /** A `when` entry's `layer` names its own `hover`, `dark` or `darkHover`; without one, its `decl`. */
+      layer:
+        | StyleLayer
+        | {
+            when: {
+              state: string
+              is: string
+              layer?: 'hover' | 'dark' | 'darkHover'
+            }
+          }
       decl: Nullable<Decl>
     } & At)
   | ({ op: 'setHidden'; layout: Layout; hidden: boolean } & At)
@@ -115,6 +124,8 @@ export type Op =
       inFooter?: boolean
       icon?: string
       navLabel?: string
+      cache?: boolean | number
+      dnsPrefetch?: boolean
     }
   | { op: 'removePage'; page: string }
   | {
@@ -126,8 +137,10 @@ export type Op =
       inMenu?: boolean
       inFooter?: boolean
       icon?: string
-      /** `null` takes it away. */
+      /** `null` takes this one and the two below away. */
       navLabel?: string | null
+      cache?: boolean | number | null
+      dnsPrefetch?: boolean | null
     }
   | { op: 'movePage'; page: string; index: number }
   | {
@@ -136,6 +149,8 @@ export type Op =
       languages?: Language[]
       centreMaxWidth?: boolean
       navigation?: 'swap' | null
+      cache?: boolean | number | null
+      dnsPrefetch?: boolean | null
     }
   | { op: 'setLook'; look: Look }
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }

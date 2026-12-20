@@ -51,8 +51,10 @@ export function measureLayers(
   const layer = (u: Unit) =>
     groups[u] || (groups[u] = new Map<HTMLElement, number>())
   const originals: [Text, HTMLElement, ShadowRoot][] = []
-  const restore = () =>
+  const restore = () => {
     originals.splice(0).forEach(([t, r]) => r.replaceWith(t))
+    if (root.style.backgroundSize) root.style.backgroundSize = ''
+  }
   let budget = 2000 - doc.querySelectorAll('*').length
   const span = (
     cls: string,
@@ -192,10 +194,49 @@ export function measureLayers(
     checks.forEach(([leaf, orig]) => {
       range.selectNodeContents(leaf)
       const r = rect(range)
-      rejectMeasurement(
-        (['x', 'y'] as const).some(k => abs(r[k] - orig[k]) > 1),
-      )
+      // the edge the passes above line up: a kerned letter is not as wide alone
+      rejectMeasurement(abs(edge(r) - edge(orig)) > 1 || abs(r.y - orig.y) > 1)
     })
+    // Gradient letters (textFill): a unit that moves by itself leaves the block's clipped background, so each piece of text paints its own part of the one gradient, and the block's letter layer is sized to nothing.
+    if (/^text/.test(getComputedStyle(root).webkitBackgroundClip)) {
+      // layout positions: no transform of the block or around it counts
+      const at = (e: HTMLElement) => {
+        let x = 0,
+          y = 0
+        for (let p: HTMLElement | null = e; p;) {
+          x += p.offsetLeft
+          y += p.offsetTop
+          p = p.offsetParent as HTMLElement | null
+          if (p) {
+            x += p.clientLeft
+            y += p.clientTop
+          }
+        }
+        return [x, y] as const
+      }
+      const pieces: HTMLElement[] = []
+      originals.forEach(([, r]) => {
+        const texts = doc.createTreeWalker(r, 4)
+        for (let t; (t = texts.nextNode() as Text | null);) {
+          const e = span('')
+          t.replaceWith(e)
+          e.append(t)
+          texts.currentNode = t
+          // room for what a glyph draws outside its box, which takes no space (Firefox would break the word for it)
+          if (t.data.trim())
+            e.style.cssText += ';padding:.5em;margin:0 -.5em;white-space:nowrap'
+          pieces.push(e)
+        }
+      })
+      const [x, y] = at(root),
+        size = `${root.clientWidth || root.offsetWidth}px ${root.clientHeight || root.offsetHeight}px`
+      pieces
+        .map(e => [e, at(e)] as const)
+        .forEach(([e, o]) => {
+          e.style.cssText += `;background:var(--s-tf) ${x + root.clientLeft - o[0]}px ${y + root.clientTop - o[1]}px/${size};-webkit-background-clip:text;background-clip:text`
+        })
+      root.style.backgroundSize = '0 0,cover'
+    }
   } catch {
     restore()
     groups = {}

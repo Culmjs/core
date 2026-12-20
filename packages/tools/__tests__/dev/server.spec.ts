@@ -110,6 +110,17 @@ const get = async (dev: Dev, path: string) => {
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+test('dev answers no-cache whatever cache a page sets', async () => {
+  await withDev(
+    async ({ dev }) => {
+      const r = await fetch(dev.url + '/')
+      assert.equal(r.status, 200)
+      assert.equal(r.headers.get('cache-control'), 'no-cache')
+    },
+    dir => edit(dir, 'site.json', ['cache'], 600),
+  )
+})
+
 test('dev serves exact built host bytes as JavaScript, keeps _headers private and authorizes only its extra client', async () => {
   await withDev(async ({ dev, dir }) => {
     const built = await buildSite(await openProject(dir))

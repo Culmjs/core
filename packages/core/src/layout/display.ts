@@ -1,7 +1,10 @@
-import type { Decl, Layout, Look, Node, Style } from '../document/index.ts'
+import type { Decl, Look, Node, Style } from '../document/index.ts'
+import { whenDecls, WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
 import { shownOn, wrapping, type LayoutFlag } from './placement.ts'
 
-type Layer = 'base' | 'tablet' | 'phone'
+export type Layer = 'base' | WidthLayer
+/** The layers from the widest down: each inherits the one before it. */
+const DOWN: readonly Layer[] = ['base', ...WIDTH_LAYERS]
 type Align = NonNullable<Decl['align']>
 
 export const interactiveLayers = [
@@ -10,6 +13,7 @@ export const interactiveLayers = [
   'focus',
   'current',
   'open',
+  'expanded',
   'checked',
   'invalid',
 ] as const
@@ -22,15 +26,16 @@ export function listDisplay(
 ): { display: 'grid' | 'flex'; align: Align } | undefined {
   if (w.kind !== 'list' && !(w.kind === 'column' && w.repeat)) return
   const at = <K extends 'align' | 'direction'>(v: Layer, k: K): Decl[K] =>
-    style[v]?.[k] ??
-    (v === 'phone' ? style.tablet?.[k] : undefined) ??
-    style.base?.[k]
+    DOWN.slice(0, DOWN.indexOf(v) + 1)
+      .reverse()
+      .map(l => style[l]?.[k])
+      .find(x => x !== undefined)
   const grid = (v: Layer) =>
     (at(v, 'align') === 'center' || at(v, 'align') === 'end') &&
     at(v, 'direction') !== 'row'
   const align = at(layer, 'align') ?? 'stretch'
   if (grid(layer)) return { display: 'grid', align }
-  if (layer !== 'base' && grid(layer === 'phone' ? 'tablet' : 'base'))
+  if (layer !== 'base' && grid(DOWN[DOWN.indexOf(layer) - 1]!))
     return { display: 'flex', align }
 }
 
@@ -40,7 +45,10 @@ export const orderedBox = (w: Node, layout: LayoutFlag): boolean =>
   !!w.children?.some(
     c =>
       c.style?.tablet?.order !== undefined ||
-      (layout === true && c.style?.phone?.order !== undefined),
+      (layout === true &&
+        (c.style?.md?.order !== undefined ||
+          c.style?.sm?.order !== undefined ||
+          c.style?.phone?.order !== undefined)),
   )
 
 /** A change in the placement/order of children can write a visible display for their parent. */
@@ -62,18 +70,28 @@ export function childLayoutDisplay(
     return 'restore'
 }
 
-/** Possible display on each layout in this theme, before the late state visibility
+/** The widths a block can look different at, widest first: the three layouts, and the bands of `md` (640 to 767 px) and `sm` (601 to 639 px) between a tablet and a phone. */
+export const WIDTHS = ['desktop', ...WIDTH_LAYERS] as const
+
+/** Possible display at each width in this theme, before the late state visibility
  * rules. Keep the breakpoints distinct: a phone reset mustn't also reveal tablet. */
 export function layoutDisplays(
   w: Node,
   dark: boolean,
   stateClamp = false,
   hovered = false,
-): Record<Layout, boolean> {
+): Record<(typeof WIDTHS)[number], boolean> {
   const s = w.style,
     base = s?.base?.hidden,
-    tablet = s?.tablet?.hidden,
-    phone = s?.phone?.hidden
+    tablet = s?.tablet?.hidden
+  // the phone layout is inside sm and md too: the nearest of them that says, and what the layers above it say
+  const bands = ['phone', 'sm', 'md'] as const
+  const own = bands.findIndex(l => s?.[l]?.hidden !== undefined)
+  const phone = own < 0 ? undefined : s![bands[own]!]!.hidden
+  const above =
+    [...bands.slice(own + 1), 'tablet' as const]
+      .map(l => s?.[l]?.hidden)
+      .find(h => h !== undefined) ?? base
   let visible = !base && !w.hide?.desktop
   // State layers precede dark and the breakpoint rules. Clamping supplies its own display.
   // :hover can change an existing box, but it can't supply the very first
@@ -98,6 +116,14 @@ export function layoutDisplays(
     visible = true
   if (w.hide?.tablet) visible = false
   const onTablet = visible
+  // a band keeps what the layer above it shows, unless it says
+  const band = (l: 'md' | 'sm', wider: boolean, above: boolean | undefined) => {
+    const own = s?.[l]?.hidden
+    if (own === undefined || (dark && s?.dark?.hidden)) return wider
+    return !own && (!!above || wider)
+  }
+  const md = band('md', onTablet, tablet ?? base)
+  const sm = band('sm', md, s?.md?.hidden ?? tablet ?? base)
   if (
     w.hide?.desktop ||
     w.hide?.tablet ||
@@ -111,8 +137,14 @@ export function layoutDisplays(
     (tablet !== undefined ? tablet : s?.dark?.hidden !== false && base)
   )
     visible = false
-  else if (phone === false && (tablet ?? base)) visible = true
-  return { desktop, tablet: onTablet, phone: visible && !w.hide?.phone }
+  else if (phone === false && above) visible = true
+  return {
+    desktop,
+    tablet: onTablet,
+    md,
+    sm,
+    phone: visible && !w.hide?.phone,
+  }
 }
 
 /** State shows/hides come last. A later hide for the same value wins; covering
@@ -124,6 +156,16 @@ export function stateDisplay(
 ): boolean | 'cut' | undefined {
   const whens = w.style?.when
   if (!whens?.length) return
+  // a hover, dark or darkHover of an entry may show it: how many schemes and pointers hide it again is not worked out
+  if (
+    whens.some(
+      x =>
+        values(x.state) !== 'cut' &&
+        values(x.state)?.includes(x.is) &&
+        whenDecls(x).some(([k, d]) => k !== 'decl' && d.hidden === false),
+    )
+  )
+    return true
   const later = new Map<string, Set<string>>()
   for (let i = whens.length - 1; i >= 0; i--) {
     const { state, is, decl } = whens[i]
@@ -159,7 +201,12 @@ export function visualChild(
 ) {
   if (!(['desktop', 'tablet', 'phone'] as const).some(l => shownOn(w, l)))
     return false
+  // written after every other display, so nothing hides it again
+  if (w.style?.atWidth?.some(x => x.decl.hidden === false)) return true
   const canShow = (clamp: boolean) =>
+    // `md` and `sm` hold from 601 to 767 px, which no layout below stands for
+    w.style?.md?.hidden === false ||
+    w.style?.sm?.hidden === false ||
     (scheme === 'auto' ? [false, true] : [scheme === 'dark']).some(dark =>
       Object.values(layoutDisplays(w, dark, clamp)).some(Boolean),
     )

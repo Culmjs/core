@@ -481,10 +481,11 @@ test('field paint targets the control while layout and type stay on the label in
       rules.every(r => !/background-color|border:|border-radius/.test(r)),
       'no duplicate paint on label',
     )
-    assert.ok(css.includes(`.${k}{min-width:0;padding:12px;font-size:20px}`))
+    assert.ok(css.includes(`.${k}{min-width:0;font-size:20px}`))
+    // the size keys (the padding here) are the control's too, with or without centreMaxWidth
     assert.ok(
       css.includes(
-        `.${c}{background-color:var(--s-brand);border:2px solid var(--s-ink);border-radius:8px}`,
+        `.${c}{padding:12px;background-color:var(--s-brand);border:2px solid var(--s-ink);border-radius:8px}`,
       ),
     )
     assert.ok(
@@ -500,12 +501,18 @@ test('field paint targets the control while layout and type stay on the label in
         `:where(.s-site.s-scheme-auto) .${c}{background-color:var(--s-bg)}`,
       ),
     )
-    assert.ok(css.includes(`:where(.s-site--live) .${c}{border-radius:4px}`))
     assert.ok(
-      css.includes(`:where(.s-site--live) .${k}{padding:6px;font-size:16px}`),
+      css.includes(
+        `:where(.s-site--live) .${c}{padding:6px;border-radius:4px}`,
+      ),
     )
+    assert.ok(css.includes(`:where(.s-site--live) .${k}{font-size:16px}`))
     if (mode === 'edit')
-      assert.ok(css.includes(`:where(.s-site--phone) .${c}{border-radius:4px}`))
+      assert.ok(
+        css.includes(
+          `:where(.s-site--phone) .${c}{padding:6px;border-radius:4px}`,
+        ),
+      )
     assert.match(
       css,
       /box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:44px;padding:\.6em \.8em;border:1px solid color-mix\(in srgb,var\(--s-ink\) 50%,var\(--s-bg\)\);border-radius:var\(--s-radius,6px\);background-color:var\(--s-bg\);color:var\(--s-ink\);font:inherit;font-size:max\(16px,1em\)/,
@@ -864,7 +871,7 @@ test("a form field's wrapper takes its focus layer when the control inside has f
     name: 'F',
     slot: {},
     props: { name: 'email' },
-    style: { focus: { padding: 4 } },
+    style: { focus: { opacity: 0.5 } },
   }
   const { css, classOf } = compileStyles(
     {
@@ -882,7 +889,7 @@ test("a form field's wrapper takes its focus layer when the control inside has f
     ctx(),
   )
   const k = classOf.get('f')!
-  assert.ok(css.includes(`.${k}:where(:focus-within){padding:4px}`))
+  assert.ok(css.includes(`.${k}:where(:focus-within){opacity:0.5}`))
   assert.ok(!css.includes(`.${k}:where(:focus-visible)`))
 })
 
@@ -936,7 +943,7 @@ test('open, checked and invalid selectors', () => {
   )
   const f = compileFor({
     kind: 'field',
-    style: { checked: { padding: 2 }, invalid: { padding: 3 } },
+    style: { checked: { opacity: 0.8 }, invalid: { opacity: 0.7 } },
   })
   assert.match(f, /:where\(:checked\)/)
   assert.match(f, /:where\(:has\(:user-invalid\)\)/)
@@ -2348,8 +2355,8 @@ test('divide selectors keep every `of` clause inside the :nth-child parentheses'
   const { divideRules } = await import('../../src/compile/stylesRules.ts')
   const css =
     ['x', 'y', 'g1', 'g2', 'g3']
-      .map(g => divideRules([g, g, g])('c'))
-      .join('') + divideRules(['g2', 'g3', 'y'])('c')
+      .map(g => divideRules([g, g, g, g, g])('c'))
+      .join('') + divideRules(['g2', 'g3', 'g3', 'y', 'y'])('c')
   const ofs = [...css.matchAll(/ of /g)]
   assert.ok(ofs.length > 0)
   for (const m of ofs) {
@@ -3058,4 +3065,189 @@ test('a button with both justify and textAlign in the same layer keeps its justi
   )
   // a layer that sets textAlign without justify still moves the label there
   assert.match(css, new RegExp(`\\.${cls}\\{[^}]*justify-content:flex-end`))
+})
+
+const MOVE = (ms: number) =>
+  `transition-property:color,background-color,border-color;transition-duration:${ms}ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms`
+
+const fieldTree = (f: Node): Node => ({
+  ...page,
+  children: [
+    {
+      id: 'fm',
+      kind: 'form',
+      name: 'Fm',
+      slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+      children: [f],
+    },
+  ],
+})
+const rulesOf = (css: string, cls: string) =>
+  css.split('}').filter(r => r.includes(`.${cls}`) && !r.includes(`.${cls}-`))
+
+test("a field's transition is written on its label and on its control, in every layer, once each", () => {
+  const t = (ms: number) => ({ what: 'colour', ms, ease: 'smooth' }) as const
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'email' },
+    style: {
+      base: { bg: 'brand', opacity: 0.9, transition: t(150) },
+      hover: { bg: 'ink', transition: t(90) },
+      phone: { transition: t(60) },
+      when: [{ state: 'tab', is: 'on', decl: { transition: t(30) } }],
+    } as Node['style'],
+  }
+  const { css, classOf } = compileStyles(fieldTree(f), ctx())
+  const k = classOf.get('f')!,
+    c = classOf.get('f:control')!
+  for (const [cls, own] of [
+    [k, 'min-width:0;opacity:0.9;'],
+    [c, 'background-color:var(--s-brand);'],
+  ] as const) {
+    assert.ok(css.includes(`.${cls}{${own}${MOVE(150)}}`), `${cls} base`)
+    assert.ok(css.includes(`.${cls}:where(:hover){`), `${cls} hover`)
+    assert.ok(css.includes(MOVE(90)), 'hover time')
+    // the label and the control write the same phone rule, so they share it
+    assert.ok(
+      css.includes(
+        `:where(.s-site--live) .${k},:where(.s-site--live) .${c}{${MOVE(60)}}`,
+      ),
+      `${cls} phone`,
+    )
+    assert.ok(
+      css.includes(`[data-s-tab="on"]`) && css.includes(MOVE(30)),
+      `${cls} when`,
+    )
+    // no rule carries the property twice
+    for (const r of rulesOf(css, cls))
+      assert.ok(
+        (r.match(/transition-property:/g) ?? []).length <= 1,
+        `${cls}: ${r}`,
+      )
+  }
+  assert.ok(
+    css.includes(
+      `.${c}:where(:hover){background-color:var(--s-ink);${MOVE(90)}}`,
+    ),
+  )
+})
+
+test("a field's opacity transition is still written on its label, as before, and now on its control", () => {
+  const OP = (ms: number) =>
+    `transition-property:opacity;transition-duration:${ms}ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms`
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'email' },
+    style: {
+      base: {
+        opacity: 1,
+        transition: { what: 'opacity', ms: 200, ease: 'smooth' },
+      },
+    },
+  }
+  const { css, classOf } = compileStyles(fieldTree(f), ctx())
+  const k = classOf.get('f')!,
+    c = classOf.get('f:control')!
+  assert.ok(css.includes(`.${k}{min-width:0;opacity:1;${OP(200)}}`), css)
+  assert.ok(css.includes(`.${c}{${OP(200)}}`), css)
+})
+
+test("a tick box's row keeps its transition (it carries the paint) and the box takes it too", () => {
+  const f: Node = {
+    id: 'f',
+    kind: 'field',
+    name: 'F',
+    slot: {},
+    props: { name: 'agree', input: 'checkbox' },
+    style: {
+      base: {
+        bg: 'brand',
+        transition: { what: 'colour', ms: 150, ease: 'smooth' },
+      },
+    },
+  }
+  const tree: Node = {
+    ...page,
+    children: [
+      {
+        id: 'fm',
+        kind: 'form',
+        name: 'Fm',
+        slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+        children: [f],
+      },
+    ],
+  }
+  const { css, classOf } = compileStyles(tree, ctx())
+  const k = classOf.get('f')!,
+    c = classOf.get('f:control')!
+  assert.ok(
+    css.includes(
+      `.${k}{min-width:0;background-color:var(--s-brand);${MOVE(150)}}`,
+    ),
+    css,
+  )
+  assert.ok(css.includes(`.${c}{${MOVE(150)}}`), css)
+})
+
+test('a table row takes a transition, in a plain table and in a table that repeats', () => {
+  const t = { what: 'colour', ms: 150, ease: 'smooth' } as const
+  const tr = (id: string): Node => ({
+    id,
+    kind: 'table-row',
+    name: id,
+    slot: {},
+    style: { base: { transition: t }, hover: { bg: 'brand' } },
+    children: [
+      { id: `${id}c`, kind: 'table-cell', name: 'c', slot: {}, props: {} },
+    ],
+  })
+  const table = (
+    id: string,
+    children: Node[],
+    repeat?: Node['repeat'],
+  ): Node => ({
+    id,
+    kind: 'table',
+    name: id,
+    slot: { x: 0, y: 0, w: 24, h: 4, z: 0 },
+    props: { header: false },
+    ...(repeat ? { repeat } : {}),
+    children,
+  })
+  const plain = compileStyles(
+    { ...page, children: [table('tb', [tr('r1')])] },
+    ctx(),
+  )
+  assert.ok(plain.css.includes(`.${plain.classOf.get('r1')!}{${MOVE(150)}}`))
+  assert.ok(
+    plain.css.includes(
+      `.${plain.classOf.get('r1')!}:where(:hover){background-color:var(--s-brand)}`,
+    ),
+  )
+  const out = expand(
+    {
+      ...page,
+      children: [table('tp', [tr('h'), tr('b')], { source: 'rows' })],
+    },
+    {
+      data: { rows: { rows: [{ a: 1 }, { a: 2 }, { a: 3 }] } },
+      components: [],
+      fonts: [],
+      styles: defaultSiteStyles(look),
+    },
+  ).tree
+  const { css, classOf } = compileStyles(out, ctx())
+  const rowIds = [...classOf.keys()].filter(
+    i => /^b/.test(i) && !i.includes(':') && i !== 'bc',
+  )
+  assert.ok(rowIds.length >= 3, `repeated rows: ${[...classOf.keys()].join()}`)
+  for (const i of rowIds)
+    assert.ok(css.includes(`.${classOf.get(i)!}{${MOVE(150)}}`), i)
 })

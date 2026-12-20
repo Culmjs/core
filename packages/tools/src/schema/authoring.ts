@@ -1,4 +1,7 @@
 import {
+  BAND_REFUSED,
+  DARK_STATE_STYLES,
+  DISABLED_STYLES,
   DECL_SCHEMAS,
   declSchemas,
   HOST_LIMITS,
@@ -7,7 +10,7 @@ import {
   SCHEMA_VERSION,
   TOOL_NAME,
 } from '@culmjs/core'
-import type { BlockDef, KindSpec, Registry } from '@culmjs/core'
+import type { BlockDef, Decl, KindSpec, Registry } from '@culmjs/core'
 import { descriptorPattern } from '../shared.ts'
 import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
@@ -29,7 +32,16 @@ const declaration = (properties: Schema): Schema => ({
   required: Object.keys(properties),
   additionalProperties: false,
 })
-const STYLE_LAYERS = ['base', 'tablet', 'phone', 'hover', 'dark']
+const STYLE_LAYERS = [
+  'base',
+  'tablet',
+  'md',
+  'sm',
+  'phone',
+  'hover',
+  'dark',
+  'darkHover',
+]
 const ID = '^[a-z0-9]{1,20}$'
 
 export const shaderSchema = (folder: boolean): Schema => {
@@ -446,11 +458,11 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                   type: 'array',
                   items: {
                     type: 'object',
-                    properties: { value: str, label: str },
+                    properties: { value: str, label: str, group: str },
                     required: ['value', 'label'],
                   },
                 }
-              : f.type === 'bound'
+              : f.type === 'bound' || f.type === 'scalar'
                 ? { anyOf: [num, str] }
                 : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
                       f.type,
@@ -459,19 +471,46 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                   : {}
 
 // one definition for each kind, which every layer of it names
-const declDef = (spec: KindSpec): Schema => ({
+const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
   type: 'object',
   properties: Object.fromEntries(
     spec.styles.map(k => [
       k,
-      Object.hasOwn(DECL_SCHEMAS, k) ? ref(`style.${k}`) : {},
+      // a mark's size resizes the control: the layers that paint only take its colour
+      paintOnly && k === 'mark'
+        ? ref('style.mark.color')
+        : Object.hasOwn(DECL_SCHEMAS, k)
+          ? ref(`style.${k}`)
+          : {},
     ]),
   ),
 })
 
+// the layers that take a short list (the dark state layers paint only, and `darkFocus` an outline; `disabled` paint and opacity), so their definition names those keys and no other
+const listedDeclDef = (
+  spec: KindSpec,
+  allowed: (k: keyof Decl) => boolean,
+  paintOnly = true,
+): Schema => ({
+  ...declDef({ ...spec, styles: spec.styles.filter(allowed) }, paintOnly),
+  additionalProperties: false,
+})
+const darkDeclDef = (spec: KindSpec, outline: boolean): Schema =>
+  listedDeclDef(
+    spec,
+    k => DARK_STATE_STYLES.includes(k) || (outline && k === 'outline'),
+  )
+
 function kindDef(kind: string, spec: KindSpec): Schema {
   const decl = ref(`decl.${kind}`)
-  const layers = [...new Set([...STYLE_LAYERS, ...spec.states])]
+  const layers = [
+    ...new Set([
+      ...STYLE_LAYERS,
+      ...spec.states,
+      ...(spec.states.includes('focus') ? ['darkFocus'] : []),
+      ...(spec.role === 'container' ? ['focusWithin'] : []),
+    ]),
+  ]
   return {
     description: spec.label,
     type: 'object',
@@ -486,12 +525,55 @@ function kindDef(kind: string, spec: KindSpec): Schema {
       style: {
         type: 'object',
         properties: {
-          ...Object.fromEntries(layers.map(l => [l, decl])),
+          ...Object.fromEntries(
+            layers.map(l => [
+              l,
+              l === 'darkHover' ||
+              l === 'darkFocus' ||
+              l === 'focusWithin' ||
+              l === 'disabled' ||
+              l === 'md' ||
+              l === 'sm'
+                ? ref(`decl.${kind}.${l}`)
+                : decl,
+            ]),
+          ),
           when: {
             type: 'array',
             items: {
               type: 'object',
-              properties: { decl },
+              // an entry's own layers take what the layers of their names take
+              properties: {
+                decl,
+                hover: decl,
+                dark: decl,
+                darkHover: ref(`decl.${kind}.darkHover`),
+              },
+            },
+          },
+          // width layers that follow the nearest block above with `queryWidth`, and layers that follow the siblings and children of the block
+          atWidth: {
+            type: 'array',
+            maxItems: 4,
+            items: {
+              type: 'object',
+              properties: {
+                min: { type: 'integer', minimum: 120, maximum: 2000 },
+                decl: ref(`decl.${kind}.atWidth`),
+              },
+            },
+          },
+          has: {
+            type: 'array',
+            maxItems: 8,
+            items: {
+              type: 'object',
+              properties: {
+                child: str,
+                before: str,
+                after: str,
+                decl,
+              },
             },
           },
         },
@@ -561,6 +643,12 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
     ...registry.kinds(),
   ])
   const blocks = registry.blocks()
+  const cache: Schema = {
+    anyOf: [
+      { type: 'boolean' },
+      { type: 'integer', minimum: 1, maximum: 31536000 },
+    ],
+  }
   const defs: Record<string, Schema> = {
     site: {
       type: 'object',
@@ -588,6 +676,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   languages: label,
                   breadcrumb: label,
                   skip: label,
+                  trap: label,
                   consent: label,
                   consentText: { ...label, maxLength: 200 },
                   accept: label,
@@ -662,6 +751,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           },
         },
         navigation: { const: 'swap' },
+        cache,
+        dnsPrefetch: { type: 'boolean' },
         agents: {
           type: 'object',
           properties: { tools: { const: true } },
@@ -890,6 +981,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         inFooter: { type: 'boolean' },
         icon: str,
         navLabel: { type: 'string', minLength: 1, maxLength: 60 },
+        cache,
+        dnsPrefetch: { type: 'boolean' },
         root: ref('node'),
       },
       required: ['root'],
@@ -1023,9 +1116,34 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
   }
   for (const [k, schema] of Object.entries(declSchemas()))
     defs[`style.${k}`] = schema
+  // the colour of a mark alone: what a dark layer of a state and the disabled layer take of it
+  defs['style.mark.color'] = {
+    ...(DECL_SCHEMAS.mark as Schema),
+    properties: {
+      color: (DECL_SCHEMAS.mark as { properties: Schema }).properties.color,
+    },
+  }
   for (const [k, spec] of kinds) {
     defs[`kind.${k}`] = kindDef(k, spec)
     defs[`decl.${k}`] = declDef(spec)
+    for (const band of ['md', 'sm'])
+      // a band sizes as tablet and phone do, so its mark takes a size
+      defs[`decl.${k}.${band}`] = listedDeclDef(
+        spec,
+        d => !BAND_REFUSED.includes(d),
+        false,
+      )
+    // an entry stacks nothing, and lays out as a band does
+    defs[`decl.${k}.atWidth`] = listedDeclDef(spec, d => d !== 'z', false)
+    defs[`decl.${k}.darkHover`] = darkDeclDef(spec, false)
+    if (spec.role === 'container')
+      defs[`decl.${k}.focusWithin`] = darkDeclDef(spec, false)
+    if (spec.states.includes('focus'))
+      defs[`decl.${k}.darkFocus`] = darkDeclDef(spec, true)
+    if (spec.states.includes('disabled'))
+      defs[`decl.${k}.disabled`] = listedDeclDef(spec, k =>
+        DISABLED_STYLES.includes(k),
+      )
   }
   for (const b of blocks) defs[`short.${b.id}`] = shortDef(b)
   return {

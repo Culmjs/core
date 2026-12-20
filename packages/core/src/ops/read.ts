@@ -1,4 +1,5 @@
 import type {
+  Component,
   Layout,
   Node,
   Problem,
@@ -6,6 +7,7 @@ import type {
   SiteDocument,
 } from '../document/index.ts'
 import { KINDS } from '../document/index.ts'
+import { topHide } from '../document/components.ts'
 import { STATES } from '../document/layers.ts'
 import { isRequired, requiredRefs } from '../document/required.ts'
 import { readSettings } from '../registry/block.ts'
@@ -27,6 +29,8 @@ export type SiteOutline = {
   name: string
   languages: { code: string; dir?: 'rtl' }[]
   textRange?: { min: number; max: number; displayMax?: number }
+  cache?: boolean | number
+  dnsPrefetch?: boolean
   required: number
   header: number
   footer: number
@@ -41,7 +45,15 @@ export type SiteOutline = {
   fontsMore?: number
   languagesMore?: number
   rows: (
-    | { page: string; title: string; slug: string; on: boolean; nodes: number }
+    | {
+        page: string
+        title: string
+        slug: string
+        on: boolean
+        cache?: boolean | number
+        dnsPrefetch?: boolean
+        nodes: number
+      }
     | { component: string; name: string; uses: number }
   )[]
 }
@@ -263,6 +275,12 @@ function safe<A extends unknown[], R>(f: (...a: A) => R) {
 
 // ---- siteOutline
 
+/** The delivery settings a site or a page holds; one that is not set is left out. */
+const delivery = ({ cache, dnsPrefetch }: Record<string, unknown>) => ({
+  ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
+  ...(typeof dnsPrefetch === 'boolean' ? { dnsPrefetch } : {}),
+})
+
 const names = (list: unknown) =>
   arr(list).flatMap(x =>
     isObj(x) && typeof x.name === 'string' ? [cut(x.name, NAME)] : [],
@@ -338,6 +356,7 @@ export const siteOutline = safe(function siteOutline(
           },
         }
       : {}),
+    ...delivery(doc),
     required: requiredRefs(site.doc).length,
     header: count(doc.header),
     footer: count(doc.footer),
@@ -380,6 +399,7 @@ export const siteOutline = safe(function siteOutline(
               title: cut(str(p.title), LABEL),
               slug: cut(str(p.slug), LABEL),
               on: p.on === true,
+              ...delivery(p),
               nodes: count(p.root),
             },
           ]
@@ -419,7 +439,8 @@ export const siteOutline = safe(function siteOutline(
 
 /**
  * One row per node in depth-first document order. `depth` counts from the outlined root (0 is the root alone), `from` outlines the
- * subtree of that node. `hidden` lists the layouts where the node's own `hide` is set.
+ * subtree of that node. `hidden` lists the layouts where the node's own `hide` is set, or, for a
+ * component use, where its override or its look hides the component's top part.
  */
 export const pageOutline = safe(function pageOutline(
   site: Head,
@@ -449,6 +470,19 @@ export const pageOutline = safe(function pageOutline(
   const found = start as { node: Node; ctx: Ctx }
   const rows: OutlineRow[] = []
   const base = found.ctx.depth
+  const components = new Map(
+    arr(site.doc.components)
+      .filter(isObj)
+      .map(c => [c.id as string, c as unknown as Component]),
+  )
+  // a document that is not valid still has an outline, so a component it cannot read hides nothing
+  const usedHide = (n: Node) => {
+    try {
+      return n.kind === 'instance' ? topHide(components, n) : undefined
+    } catch {
+      return undefined
+    }
+  }
   walk(found.node, { ...found.ctx, block: undefined }, (n, c) => {
     const own =
       isObj(n.origin) && typeof n.origin.block === 'string'
@@ -459,7 +493,10 @@ export const pageOutline = safe(function pageOutline(
     const label = (KINDS as Record<string, { label?: string } | undefined>)[
       str(n.kind)
     ]?.label
-    const hidden = LAYOUTS.filter(l => isObj(n.hide) && n.hide[l] === true)
+    const used = usedHide(n)
+    const hidden = LAYOUTS.filter(
+      l => (isObj(n.hide) && n.hide[l] === true) || used?.[l] === true,
+    )
     const kids = arr(n.children).filter(isNode).length
     rows.push({
       id: cut(n.id, ID),
@@ -591,7 +628,8 @@ function layersOf(style: unknown): Record<string, unknown> | undefined {
     const d = style[k]
     if (isObj(d) && Object.keys(d).length) out[k] = d
   }
-  if (Array.isArray(style.when) && style.when.length) out.when = style.when
+  for (const k of ['when', 'atWidth', 'has'])
+    if (Array.isArray(style[k]) && style[k].length) out[k] = style[k]
   return Object.keys(out).length ? out : undefined
 }
 

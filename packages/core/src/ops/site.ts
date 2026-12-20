@@ -22,6 +22,7 @@ type Fields = Record<string, unknown>
 
 const isStr = (v: unknown) => typeof v === 'string'
 const isBool = (v: unknown) => typeof v === 'boolean'
+const isCache = (v: unknown) => isBool(v) || typeof v === 'number'
 const done = (doc: SiteDocument): OpResult => ({
   ok: true,
   doc,
@@ -75,7 +76,11 @@ const PAGE_FIELDS = {
   inFooter: isBool,
   icon: isStr,
   navLabel: isStr,
+  cache: isCache,
+  dnsPrefetch: isBool,
 }
+/** The page settings `null` takes away. */
+const CLEARED = ['navLabel', 'cache', 'dnsPrefetch'] as const
 
 export const addPage: OpFn<'addPage'> = (doc, _registry, op) => {
   const o = op as unknown as Fields
@@ -114,6 +119,10 @@ export const addPage: OpFn<'addPage'> = (doc, _registry, op) => {
     inMenu: (o.inMenu as boolean | undefined) ?? false,
     inFooter: (o.inFooter as boolean | undefined) ?? false,
     ...(o.navLabel === undefined ? {} : { navLabel: o.navLabel as string }),
+    ...(o.cache === undefined ? {} : { cache: o.cache as Page['cache'] }),
+    ...(o.dnsPrefetch === undefined
+      ? {}
+      : { dnsPrefetch: o.dnsPrefetch as boolean }),
     root: { id: rootId, kind: 'column', name: 'Page', slot: {} },
   }
   const pages = doc.pages.slice()
@@ -145,11 +154,13 @@ export const setPage: OpFn<'setPage'> = (doc, _registry, op) => {
   const wrong = checkTypes(o, {
     ...PAGE_FIELDS,
     navLabel: v => v === null || isStr(v),
+    cache: v => v === null || isCache(v),
+    dnsPrefetch: v => v === null || isBool(v),
   })
   if (wrong) return wrong
   const next = { ...page }
   for (const k of given) (next as Fields)[k] = o[k]
-  if (o.navLabel === null) delete next.navLabel
+  for (const k of CLEARED) if (o[k] === null) delete next[k]
   return done({ ...doc, pages: doc.pages.map(p => (p === page ? next : p)) })
 }
 
@@ -174,16 +185,20 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     o.name === undefined &&
     o.languages === undefined &&
     o.centreMaxWidth === undefined &&
-    o.navigation === undefined
+    o.navigation === undefined &&
+    o.cache === undefined &&
+    o.dnsPrefetch === undefined
   )
     return bad(
-      'Give a name, languages, centreMaxWidth, navigation, or any of them.',
+      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, or any of them.',
     )
   const wrong = checkTypes(o, {
     name: isStr,
     languages: Array.isArray,
     centreMaxWidth: isBool,
     navigation: v => v === null || v === 'swap',
+    cache: v => v === null || isCache(v),
+    dnsPrefetch: v => v === null || isBool(v),
   })
   if (wrong) return wrong
   const unsafe = checkSafe(o, undefined, ['languages'])
@@ -196,6 +211,9 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   else if (o.centreMaxWidth !== undefined) next.centreMaxWidth = true
   if (o.navigation === null) delete next.navigation
   else if (o.navigation !== undefined) next.navigation = o.navigation
+  for (const k of ['cache', 'dnsPrefetch'])
+    if (o[k] === null) delete next[k]
+    else if (o[k] !== undefined) next[k] = o[k]
   return done(next as SiteDocument)
 }
 

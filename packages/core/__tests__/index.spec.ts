@@ -6,10 +6,13 @@ import * as core from '../src/index.ts'
 const PUBLIC_NAMES = [
   'ACT_EVENT',
   'API_VERSION',
+  'BAND_REFUSED',
   'BASE_SCRIPT',
   'BUDGETS',
   'CODES',
+  'DARK_STATE_STYLES',
   'DECL_SCHEMAS',
+  'DISABLED_STYLES',
   'EMAIL_SCRIPT',
   'EMBEDS',
   'EMBED_ORIGINS',
@@ -25,11 +28,14 @@ const PUBLIC_NAMES = [
   'ICON_NAME_RE',
   'INPUT_TABLE',
   'ISLAND_NAME',
+  'KEYS_SCRIPT',
   'KINDS',
   'LAYER_NAMES',
   'LOOK_FAMILIES',
   'MAX_DEPTH',
   'MAX_NODES',
+  'MEASURE_HITS_MAX',
+  'MEASURE_PROBE_MAX',
   'MEASURE_PROFILE',
   'MigrationError',
   'OPEN_SCRIPT',
@@ -211,4 +217,12 @@ test('the stage 1 names remove, move, insert and insertBlock are still the stage
 test('LAYER_NAMES is frozen, so a caller cannot change the layers core reads', () => {
   assert.ok(Object.isFrozen(core.LAYER_NAMES))
   assert.equal(core.LAYER_NAMES[0], 'base')
+  assert.ok(Object.isFrozen(core.DARK_STATE_STYLES))
+  assert.ok(core.DARK_STATE_STYLES.includes('bg'))
+  assert.ok(!core.DARK_STATE_STYLES.includes('scale'))
+  assert.ok(Object.isFrozen(core.BAND_REFUSED))
+  assert.deepEqual([...core.BAND_REFUSED], ['z', 'clampLines'])
+  assert.ok(Object.isFrozen(core.DISABLED_STYLES))
+  assert.ok(core.DISABLED_STYLES.includes('opacity'))
+  assert.ok(!core.DISABLED_STYLES.includes('scale'))
 })

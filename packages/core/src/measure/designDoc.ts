@@ -1,10 +1,13 @@
 import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
+import { WIDTH_LAYERS } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { isAsInserted } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
+import { darkOf, siteColors } from '../style/colors.ts'
 import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { THRESHOLDS } from './checks.ts'
+import { shellOf } from './unrolled.ts'
 
 export type DocCheck =
   | 'no-accent'
@@ -48,24 +51,36 @@ const apart = (a: number, b: number) => {
   return Math.min(d, 360 - d)
 }
 
-/** A colour as hex: as written, from the look, or from the site's colours. Neutral colours (muted, line, deep, on-deep, on-accent) and unknown styles are null. */
+/**
+ * A colour as hex: as written, from the look, or from the site's colours. Neutral colours (muted, line, deep, on-deep, on-accent) and unknown
+ * styles are null. In `dark` the look's colours and the site styles are the ones the compiler writes for the dark scheme (a written hex stays).
+ */
 export function resolveColour(
   c: Color,
   doc: SiteDocument,
+  theme: 'light' | 'dark' = 'light',
 ): `#${string}` | null {
   const { look } = doc
-  if (typeof c === 'object' && c !== null)
-    return doc.styles?.colors.find(x => x.id === c.style)?.value ?? null
+  const dark = theme === 'dark' ? siteColors(look).dark : look
+  if (typeof c === 'object' && c !== null) {
+    // a colour computed from others has no one hex: the checks take it as unknown
+    if (!('style' in c) || 'alpha' in c) return null
+    const s = doc.styles?.colors.find(x => x.id === c.style)
+    if (!s) return null
+    return dark === look
+      ? s.value
+      : ((s.darkValue ?? darkOf(look, s.value)) as `#${string}`)
+  }
   switch (c) {
     case 'brand':
-      return look.brand as `#${string}`
+      return dark.brand as `#${string}`
     case 'ink':
-      return look.ink as `#${string}`
+      return dark.ink as `#${string}`
     case 'bg':
-      return look.bg as `#${string}`
+      return dark.bg as `#${string}`
     case 'accent':
     case 'accentSoft':
-      return (look.accent ?? look.brand) as `#${string}`
+      return (look.accent ?? dark.brand) as `#${string}`
     case 'muted':
     case 'line':
     case 'deep':
@@ -99,7 +114,9 @@ export function isAccent(c: Color, doc: SiteDocument): boolean {
 }
 
 const layers = (n: Node): Decl[] =>
-  [n.style?.base, n.style?.tablet, n.style?.phone].filter((d): d is Decl => !!d)
+  (['base', ...WIDTH_LAYERS] as const)
+    .map(k => n.style?.[k])
+    .filter((d): d is Decl => !!d)
 const kindName = (n: Node) => `${n.kind[0]!.toUpperCase()}${n.kind.slice(1)}`
 const label = (n: Node) => `${kindName(n)} "${n.name}"`
 const wordsOf = (n: Node): string => {
@@ -362,6 +379,33 @@ function tells(
   return out
 }
 
+/** The document with the plug-in colours and shadows counted as the site's own, in the compiler's precedence; a site with none reads as written. */
+export function withPluginStyles(
+  site: SiteDocument,
+  registry: Registry,
+): SiteDocument {
+  const plugin = registry.styles()
+  const extra = plugin.colors.length
+    ? new Set(plugin.colors.map(c => c.id))
+    : undefined
+  const clean =
+    site.styles === undefined
+      ? undefined
+      : checkSiteStyles(site.styles, extra).styles
+  return plugin.colors.length || plugin.shadows.length
+    ? {
+        ...site,
+        styles: resolveStyles(
+          stylesOf({ styles: clean, look: site.look }),
+          site.look,
+          plugin,
+        ),
+      }
+    : site.styles === undefined
+      ? site
+      : { ...site, styles: clean }
+}
+
 /**
  * The document-only design findings of one page: the page root, then the header and footer, each with its component instances unrolled
  * (`trees` as `unrolledTrees` returns them; a tree is told apart by its id). Nothing here reads a layout.
@@ -372,28 +416,7 @@ export function docDesign(
   trees: Node[],
   registry: Registry,
 ): DocHit[] {
-  // A plug-in's colours and shadows count as the site's own, with the compiler's precedence; a site with none reads its document as written.
-  const plugin = registry.styles()
-  const extra = plugin.colors.length
-    ? new Set(plugin.colors.map(c => c.id))
-    : undefined
-  const clean =
-    site.styles === undefined
-      ? undefined
-      : checkSiteStyles(site.styles, extra).styles
-  const doc =
-    plugin.colors.length || plugin.shadows.length
-      ? {
-          ...site,
-          styles: resolveStyles(
-            stylesOf({ styles: clean, look: site.look }),
-            site.look,
-            plugin,
-          ),
-        }
-      : site.styles === undefined
-        ? site
-        : { ...site, styles: clean }
+  const doc = withPluginStyles(site, registry)
   const pageRoot = doc.pages.find(p => p.id === page)?.root.id
   const root = trees.find(t => t.id === pageRoot)
   const footer = trees.find(t => t.id === doc.footer?.id && t !== root)
@@ -413,12 +436,13 @@ export function docDesign(
     go(p.root, true)
     return ok
   })
+  const shell = shellOf(trees)
   if (!pristine)
     for (const t of trees)
       if (
         [doc.header?.id, doc.footer?.id].includes(t.id) &&
         t.origin &&
-        isAsInserted(registry, t)
+        isAsInserted(registry, t, shell)
       )
         out.push({
           check: 'chrome-as-inserted',

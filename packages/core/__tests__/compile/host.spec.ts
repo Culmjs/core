@@ -65,6 +65,61 @@ test('head tags are written once in <head>, after the title and before the style
   }
 })
 
+test('a host title is the page title in every mode, escaped; without one it is "<page title> · <site name>"', () => {
+  for (const mode of ['live', 'edit', 'measure'] as const) {
+    const t = (title?: string) =>
+      /<title>(.*?)<\/title>/.exec(html({ title, mode }))![1]
+    assert.equal(t('Yuki Tanaka'), 'Yuki Tanaka', mode)
+    assert.equal(t(undefined), 'Home · Ada', mode)
+    assert.equal(t('A <b> & c'), 'A &lt;b&gt; &amp; c', mode)
+    assert.equal(t('x'.repeat(200)), 'x'.repeat(200), mode)
+    assert.equal(t('a\u00a0b'), 'a\u00a0b', mode)
+  }
+})
+
+test('compileSite gives every page the given title', () => {
+  const site = compileSite(twoPages([text('a', 'A')], [text('b', 'B')]), {
+    registry,
+    title: 'Yuki Tanaka',
+  })
+  assert.deepEqual(site.problems, [])
+  const pages = site.files.filter(f => f.path.endsWith('index.html'))
+  assert.equal(pages.length, 2)
+  for (const p of pages)
+    assert.ok(p.content.includes('<title>Yuki Tanaka</title>'), p.path)
+})
+
+test('a host title that is not plain text of 1 to 200 characters is refused', () => {
+  for (const title of [
+    '',
+    'x'.repeat(201),
+    'a\nb',
+    'a\0b',
+    'a\x7fb',
+    'a\u0080b',
+    'a\u0085b',
+    'a\u009bb',
+    'a\u009fb',
+    'a\u2028b',
+    'a\u2029b',
+    7,
+    null,
+  ])
+    for (const mode of ['live', 'edit', 'measure'] as const) {
+      const r = page({ title: title as string, mode })
+      assert.equal(r.ok, false, `${JSON.stringify(title)} ${mode}`)
+      assert.ok(
+        r.problems.some(
+          p =>
+            p.code === 'INVALID_DOCUMENT' &&
+            p.path === 'title' &&
+            p.message === 'title must be plain text of 1 to 200 characters.',
+        ),
+        JSON.stringify(r.problems),
+      )
+    }
+})
+
 test('a head tag that is not a link, a meta or a JSON-LD script is refused', () => {
   const bad: unknown[] = [
     { tag: 'script' },
@@ -245,7 +300,12 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.9 audit hardening: statesHost hardened (prototype form calls, file: goTo guard, visible/enabled tab stops, Shift modifier, Escape stopPropagation and invoking-toggle focus, focusout containment; 2,348 to 3,011 bytes); markup and CSS outside scripts/CSP hashes unchanged; was 1b380cd7b10c789c925ec72012afbb79349c3374d8d2f57425eb72f35d80ff30
     // beta.9 audit hardening round 2: statesHost keeps hover active while pointer or focus remains inside the trigger and compacts track/stop/hover (3,011 to 2,991 bytes); markup and CSS outside scripts/CSP hashes unchanged; was a0c93da269eae98a23ed75cb83565de0fa80ecc700656d0908233b0595c23b14
     // beta.9 hidden-tab-list stop fix (owner ruling 2026-12-14): a selected tab in a hidden tab list keeps the stop (2,991 to 3,104 bytes); was 22bd9012c0e859e90e70cef6549795f78cdae5cd30887ab720b5fcf63c2c8274
-    '6f44aa3e7fc96738f626164e8b50e32532b3d141f51d8d3cf958011558eec9a3',
+    // beta.10: a submit trigger that changes a state lets a form with an address post (3,104 to 3,122 bytes); was 6f44aa3e7fc96738f626164e8b50e32532b3d141f51d8d3cf958011558eec9a3
+    // beta.10: a close verb lets a link or a submit button shut its dialog (3,122 to 3,205 bytes); was 05796f55b8233d91b1307c6d0caeaff9378dc0cab0ec8d8453c1d64da2efec78
+    // beta.10 Task 1.33: rules of one body in one layer share a selector list, so the CSS of the pages shrinks; scripts unchanged; was 8f61f6910e98e0a6d1ce3d2d2ee60b55939c56e4e2d383fdaffb37aea016974c
+    // beta.10 Task 2.7: the states script closes one thing for one Escape and ranks a tab list's tabs for its stop (3,205 to 3,453 bytes); markup and CSS unchanged; was e784564ea2ea565de6579ff9738d1a2c03fdc0714c42714564fa99eeefd2ed9a
+    // beta.10: a form's trap label is inert, so a dialog never gives it the focus; nothing else changed; was eb2dfdac4989aa5bac4a49a0c4ec21bec76f8c0f88dc267be5add969d7cc527d
+    'e4837714a3f2792a4ea549d436b6a52e21a3c5f6ecf51079313f571470ffbdc5',
   )
 })
 

@@ -7,12 +7,38 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
-import { STYLE_GROUPS } from '../document/kinds.ts'
-import { PROPS } from '../style/decl.ts'
+import { LIGHT_STATES, WIDTH_LAYERS, whenDecls } from '../document/layers.ts'
+import { ICONS } from '../document/icons.ts'
+import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
+import { EASES, PROPS, colorCss } from '../style/decl.ts'
+import { slideRules, type Late, type Opening } from './opening.ts'
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
 export type CompileKind =
-  Kind | 'field-control' | 'field-check' | 'pattern' | 'run' | 'code'
+  | Kind
+  | 'field-control'
+  | 'field-check'
+  | 'field-tick'
+  | 'field-switch'
+  | 'field-mark'
+  | 'field-dot'
+  | 'field-thumb'
+  | 'field-range'
+  | 'field-slider'
+  | 'field-rthumb'
+  | 'field-gthumb'
+  | 'field-ph'
+  | 'field-pick'
+  | 'pattern'
+  | 'run'
+  | 'code'
+/** lucide `check` as a mask: the shape of a drawn checkbox's mark, painted in the mark's colour. */
+const CHECK_MASK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E${ICONS.check.replace(/"/g, "'").replace(/</g, '%3C').replace(/>/g, '%3E')}%3C/svg%3E") center/contain no-repeat`
+/** The thumb of a drawn range: a ring in the brand colour round the page's own, `mark.color` painting the fill and `mark.size` the width and height. */
+const THUMB =
+  '-webkit-appearance:none;appearance:none;box-sizing:border-box;width:var(--s-mk,1em);height:var(--s-mk,1em);border-radius:50%;background-color:var(--s-bg);border:2px solid var(--s-brand)'
+/** The mark's size is `--s-mk` (the `mark` decl) or the kind's own; the thumb also follows the track's height (`--s-mh`, written by the control's `input.height`). */
+const MARK_SIZE = 'width:var(--s-mk,.75em);height:var(--s-mk,.75em)'
 export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   free: 'display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate',
   row: 'display:flex',
@@ -33,6 +59,31 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   // the tick box of a checkbox or radio: its own size, tinted by the brand (or by `input.color`)
   'field-check':
     'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)',
+  // a drawn checkbox or radio (`appearance: none`): the same box, with nothing of the browser's but a quiet edge (the control's own, see `KIND_AFTER` for its ticked look), laid out so its mark sits in the middle
+  'field-tick':
+    'flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;appearance:none;-webkit-appearance:none;display:grid;place-content:center;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))',
+  // a switch: a track the thumb slides along; the paint is the author's, with a quiet one while they set none
+  'field-switch':
+    'flex:none;box-sizing:border-box;display:flex;align-items:center;width:2em;height:1.15em;margin:0;padding:1px;appearance:none;-webkit-appearance:none;border:1px solid color-mix(in srgb,var(--s-ink) 50%,var(--s-bg));border-radius:999px;background-color:color-mix(in srgb,var(--s-ink) 20%,var(--s-bg))',
+  // the `::before` of a drawn control: a check, a dot or a thumb (see `PSEUDO`, and `KIND_AFTER` for the rule that shows it)
+  'field-mark': `content:"";${MARK_SIZE};background-color:var(--s-bg);-webkit-mask:${CHECK_MASK};mask:${CHECK_MASK};visibility:hidden`,
+  'field-dot': `content:"";${MARK_SIZE};border-radius:50%;background-color:var(--s-brand);visibility:hidden`,
+  'field-thumb':
+    'content:"";--s-mz:var(--s-mk,var(--s-mh,calc(1.15em - 4px)));width:var(--s-mz);height:var(--s-mz);flex:none;border-radius:50%;background-color:var(--s-bg);margin-inline-start:0',
+  // a range: the browser's own slider, tinted by the brand (or by `input.color`), in the width of its row
+  'field-range':
+    'box-sizing:border-box;width:100%;min-width:0;margin:0;accent-color:var(--s-brand)',
+  // a drawn range (`appearance: none`): the control is the track, a quiet one unless the author paints it; its thumb is `field-rthumb` and `field-gthumb`
+  'field-slider':
+    'box-sizing:border-box;width:100%;min-width:0;height:.375em;margin:0;padding:0;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;background-color:color-mix(in srgb,var(--s-ink) 20%,var(--s-bg))',
+  // the thumb of a drawn range, once for each vendor: a selector list with a pseudo-element a browser does not know is dropped whole, so the two cannot share a rule
+  'field-rthumb': THUMB,
+  'field-gthumb': THUMB,
+  // the placeholder of a text control, a class of its own on the control: Firefox draws a placeholder at half strength unless told otherwise
+  'field-ph': 'opacity:1',
+  // the holder of a select and its icon: the icon is placed against it, and takes its text colour (a quiet half ink unless a `mark` says)
+  'field-pick':
+    'position:relative;display:flex;align-items:center;color:color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))',
   menu: 'display:flex;flex-wrap:wrap;gap:16px',
   table: 'border-collapse:collapse',
   image: 'display:block',
@@ -47,35 +98,91 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   shape: 'display:block;width:100%;height:auto;aspect-ratio:var(--s-ar,auto)',
   divider: 'border:0;border-top:1px solid var(--s-line);margin:0',
 }
+/** The kinds whose rules are written on the control's `::before`. */
+export const PSEUDO: Partial<Record<CompileKind, string>> = {
+  'field-mark': '::before',
+  'field-dot': '::before',
+  'field-thumb': '::before',
+  'field-rthumb': '::-webkit-slider-thumb',
+  'field-gthumb': '::-moz-range-thumb',
+  'field-ph': '::placeholder',
+}
+/** The kinds of a field's control element (a rule of a state it is in, not its row's): the native box, a drawn one, a switch, and their marks. */
+export const ON_CONTROL = new Set<CompileKind>([
+  'field-control',
+  'field-check',
+  'field-tick',
+  'field-switch',
+  'field-mark',
+  'field-dot',
+  'field-thumb',
+  'field-range',
+  'field-slider',
+  'field-rthumb',
+  'field-gthumb',
+  'field-ph',
+])
+/** What follows a kind's rule once per page, for the classes that use it: a control shows its mark and a switch moves its thumb while it is `:checked`. */
+export const KIND_AFTER: Partial<
+  Record<CompileKind, (classes: string[]) => string>
+> = {
+  // a checkbox fills with the brand when ticked, a radio draws its brand dot and only its edge changes
+  'field-tick': cs =>
+    `${cs.map(c => `.${c}:where([type=checkbox]:checked)`).join(',')}{background-color:var(--s-brand);border-color:var(--s-brand)}${cs.map(c => `.${c}:where([type=radio]:checked)`).join(',')}{border-color:var(--s-brand)}`,
+  'field-switch': cs =>
+    `${cs.map(c => `.${c}:where(:checked)`).join(',')}{background-color:var(--s-brand);border-color:var(--s-brand)}`,
+  'field-mark': cs =>
+    `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{visibility:visible}`,
+  'field-dot': cs =>
+    `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{visibility:visible}`,
+  'field-thumb': cs =>
+    `${cs.map(c => `.${c}:where(:checked)::before`).join(',')}{margin-inline-start:calc(100% - var(--s-mz))}`,
+  // the icon sits at the inline end of its select, 16 px unless `mark.size` says, and lets the click through to the select
+  'field-pick': cs =>
+    `${cs.map(c => `.${c}>svg`).join(',')}{position:absolute;inset-inline-end:14px;width:var(--s-mk,16px);height:var(--s-mk,16px);pointer-events:none}`,
+}
 export const CODE_HEX = /^#[0-9a-f]{6}$/i
 export const FLEX = new Set<Kind>(['row', 'column', 'list', 'form'])
 export const VARIANTS = [
   'base',
   'tablet',
+  'md',
+  'sm',
   'hover',
   'pressed',
   'focus',
   'current',
   'open',
+  'expanded',
   'checked',
   'invalid',
   'dark',
+  'darkHover',
+  'darkFocus',
+  'focusWithin',
+  'disabled',
   'phone',
 ] as const
 export type Variant = (typeof VARIANTS)[number]
 export type Rules = Record<Variant, string[]>
 export const noRules = (): Rules =>
   Object.fromEntries(VARIANTS.map(v => [v, []])) as unknown as Rules
-/** Selector tails for the state layers, in output order. All weigh 0,1,0 like the base. */
-export const STATE_SEL: readonly [Variant, string][] = [
-  ['hover', ':where(:hover)'],
-  ['pressed', ':where(:active)'],
-  ['focus', ':where(:focus-visible)'],
-  ['current', ':where([aria-current="page"])'],
-  ['open', ':where([open], :popover-open)'],
-  ['checked', ':where(:checked)'],
-  ['invalid', ':where(:user-invalid)'],
-]
+const STATE_TAIL: Record<(typeof LIGHT_STATES)[number], string> = {
+  hover: ':where(:hover)',
+  pressed: ':where(:active)',
+  focus: ':where(:focus-visible)',
+  current: ':where([aria-current="page"])',
+  open: ':where([open], :popover-open)',
+  // another element's state, which no tail of the button's can say: compile/styles.ts writes the whole selector
+  expanded: '',
+  checked: ':where(:checked)',
+  invalid: ':where(:user-invalid)',
+}
+/** Selector tails for the state layers, in output order (`LIGHT_STATES`, the order validation reads the cascade in). All weigh 0,1,0 like the base. */
+export const STATE_SEL: readonly [Variant, string][] = LIGHT_STATES.map(v => [
+  v,
+  STATE_TAIL[v],
+])
 /** The current layer of a filter or scheme button: it also shows while the button is pressed (the tools script sets `aria-pressed`). */
 export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
 /** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
@@ -87,10 +194,13 @@ export const TOOLS_CSS =
 export const OWN = (spec: KindSpec, v: Variant) =>
   v === 'base' ||
   v === 'tablet' ||
+  v === 'md' ||
+  v === 'sm' ||
   v === 'phone' ||
   v === 'hover' ||
   v === 'dark' ||
-  spec.states.includes(v)
+  v === 'darkHover' ||
+  takesLayer(spec, v)
 
 /** More rules for a class, besides its own; `key` puts what they depend on in the dedup key. `base` follows the class's base rule, `when` sits after the state layers. */
 export type Extra = {
@@ -98,8 +208,19 @@ export type Extra = {
   restoresInline?: boolean
   /** The dark layer hides the block: its `display:none` is written after the tablet and phone blocks. */
   dark?: boolean
+  /** The `atWidth` entries that outlast what a width layer lays out by itself (a row's fold on a phone, an aligned list), written after it in the layer's block. */
+  refold?: { v: Variant; min: number; css: string; turn?: 'x' | 'y' }[]
+  /** What a width layer that sets part of a transform writes for the open look, and what that look starts from there, right after the layer's own rule. */
+  openAt?: Partial<Record<Variant, { css: string; from: string }>>
   base?: (cls: string) => string
+  /** Written after `base`, once for the classes that write the same (`lateRules`). */
+  late?: Late
   when?: (cls: string) => string
+  /** Written in the width layers' media blocks, right after the class's own rule of that layer. */
+  tablet?: (cls: string) => string
+  md?: (cls: string) => string
+  sm?: (cls: string) => string
+  phone?: (cls: string) => string
   show?: (cls: string, motionInline?: boolean) => string
 }
 /** A text style sits under the block's own base: its declarations apply, and the block's own values win. A missing style is ignored. */
@@ -241,11 +362,36 @@ export const rowRules = (cls: string) =>
 
 /** Fine film grain: grey noise from the browser's own turbulence filter, no file. Blended with `overlay` over the box's fill, so it takes the colour of the box. */
 export const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`
+/** What an `edgeFade` (style/decl.ts) animates: the two fade lengths as registered properties and their keyframes, once for a page. Under `@supports`, so a browser with no scroll timelines shows no fade (its mask is then invalid and drops). */
+export const EDGE_FADE =
+  '@supports (animation-timeline:scroll()){@property --s-efs{syntax:"<length-percentage>";inherits:false;initial-value:0px}@property --s-efe{syntax:"<length-percentage>";inherits:false;initial-value:0px}@keyframes s-ef-s{from{--s-efs:0px}to{--s-efs:min(12%,40px)}}@keyframes s-ef-e{from{--s-efe:min(12%,40px)}to{--s-efe:0px}}}'
 /** The two pulses (`pulse` in style/decl.ts names them; the animation shorthand lives in --s-pu). A halo takes the block's text colour. */
 export const PULSES = {
   ping: '@keyframes s-ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,currentColor 55%,transparent)}75%,100%{box-shadow:0 0 0 10px transparent}}',
   beat: '@keyframes s-beat{0%,100%{scale:1;opacity:1}50%{scale:1.2;opacity:.65}}',
 }
+/** The three `animate` loops: their keyframes and what a block writes to play one (the `sine` ease of a transition is the curve of the pulse). */
+export const LOOPS = {
+  spin: {
+    frames: '@keyframes s-lp-spin{to{rotate:360deg}}',
+    anim: 'animation:s-lp-spin 1s linear infinite',
+  },
+  pulse: {
+    frames: '@keyframes s-lp-pulse{50%{opacity:.5}}',
+    anim: 'animation:s-lp-pulse 2s cubic-bezier(0.4,0,0.6,1) infinite',
+  },
+  shimmer: {
+    frames:
+      '@keyframes s-lp-shimmer{from{background-position:100% 0}to{background-position:0 0}}',
+    // a highlight band (the light one; SHIMMER_DARK is its dark twin), its ends the block's own colour, that crosses the letters from left to right
+    anim: 'background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),color-mix(in oklab,currentColor 60%,transparent) calc(50% - 1.5ch - 20px),color-mix(in oklab,currentColor 20%,transparent) 50%,color-mix(in oklab,currentColor 60%,transparent) calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px));background-size:calc(200% + 6ch + 80px) 100%;background-repeat:no-repeat;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:s-lp-shimmer 2s linear infinite',
+  },
+}
+/** A shimmer's band in the dark scheme: shadcn's brighter centre (the letters' colour lifted to at least .8 lightness and 0.4 more opaque) in the same stops as the light band. */
+const DARK_HI =
+  'oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))'
+const DARK_MID = `color-mix(in oklch,${DARK_HI},currentColor 50%)`
+export const SHIMMER_DARK = `background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),${DARK_MID} calc(50% - 1.5ch - 20px),${DARK_HI} 50%,${DARK_MID} calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px))`
 /** The words a text or button shows, after bound data was filled in (expand), for sizing a line to its parent. */
 export const wordsOf = (w: Node) =>
   w.kind === 'button'
@@ -265,31 +411,74 @@ export const fitSize = (chars: number, caps: boolean) => {
   return `font-size:clamp(8px,calc(100vw / ${k}),1000px);font-size:clamp(8px,calc(100cqw / ${k}),1000px)`
 }
 
-/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: from the tablet width up for "phone", everywhere for "never". */
+/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: from the tablet width up for "phone", everywhere for "never". */
 export const detailsRules =
   (
     marker: 'plus' | 'chevron' | undefined,
     ms: number,
     fold: 'phone' | 'never' | undefined,
+    slide?: Opening,
+    more: SummaryMore = {},
   ) =>
   (cls: string) => {
     const t = ms
       ? `;transition-property:transform;transition-duration:${ms}ms`
       : ''
     const bare = `.${cls}>summary{list-style:none}.${cls}>summary::-webkit-details-marker{display:none}`
+    // a layer's `summary.gap` (same weight, written earlier) must win, so the default drops to zero weight where one is set
+    const flex = more.gap
+      ? `.${cls}>summary{display:flex;justify-content:space-between;align-items:center}:where(.${cls})>summary{gap:.5em}`
+      : `.${cls}>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}`
+    // `--s-mc` is the marker's colour where a layer sets `markerColor`; without it each marker keeps its own
+    const mc = more.markerColor
     let css = ''
     if (marker)
       css +=
-        `${bare}.${cls}>summary{display:flex;justify-content:space-between;align-items:center;gap:.5em}` +
+        `${bare}${flex}` +
         (marker === 'plus'
-          ? `.${cls}>summary::after{content:"+";flex:none;font-weight:300;font-size:1.4em;line-height:1${t}}.${cls}[open]>summary::after{transform:rotate(45deg)}`
-          : `.${cls}>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)${t}}.${cls}[open]>summary::after{transform:rotate(225deg)}`)
+          ? `.${cls}>summary::after{content:"+";flex:none;${mc ? 'color:var(--s-mc,currentColor);' : ''}font-weight:300;font-size:1.4em;line-height:1${t}}.${cls}[open]>summary::after{transform:rotate(45deg)}`
+          : `.${cls}>summary::after{content:"";flex:none;width:.5em;height:.5em;margin-inline-end:.2em;border:solid ${mc ? 'var(--s-mc,currentColor)' : 'currentColor'};border-width:0 2px 2px 0;transform:rotate(45deg)${t}}.${cls}[open]>summary::after{transform:rotate(225deg)}`)
+    // the native marker, and the end marker the base sheet draws
+    if (mc && !marker && more.marker === 'chevron-end')
+      css += `.${cls}.s-mk-end>summary::after{color:var(--s-mc,var(--s-brand))}`
+    else if (
+      mc &&
+      !marker &&
+      (more.marker === undefined || more.marker === 'default')
+    )
+      css += `.${cls}>summary::marker{color:var(--s-mc,currentColor)}`
+    const icon = more.icon
+    if (icon) {
+      // an icon after the words: the summary is a flex row, so the native marker is gone with its display
+      if (!marker) css += `${bare}${flex}`
+      css += `.${cls}>summary>.s-si{flex:none${icon.color ? `;color:${colorCss(icon.color)}` : ''}${icon.turn && ms ? `;transition-property:transform;transition-duration:${ms}ms;transition-timing-function:${EASES.smooth}` : ''}}`
+      // On the first line of a wrapped question: the icon's top is where a centred one would sit on one line. A browser with no `lh` keeps it centred.
+      // a drawn marker beside the icon (the end chevron too) keeps the row centred
+      if (!marker && more.marker !== 'chevron-end')
+        css += `@supports (height:1lh){.${cls}>summary>.s-si{align-self:flex-start;margin-top:max(0px,calc((1lh - ${icon.size ?? '1em'}${icon.size ? 'px' : ''}) / 2))}}`
+      if (icon.turn)
+        css += `.${cls}[open]>summary>.s-si{transform:rotate(180deg)}`
+    }
+    // before the fold, so a fold wins
+    if (slide) css += slideRules([cls], slide, fold)
     if (fold) {
       const inert = `.${cls}::details-content{content-visibility:visible;height:auto;overflow:visible}${bare}.${cls}>summary{pointer-events:none;cursor:default}.${cls}>summary::after{display:none}`
       css += `@supports selector(::details-content){${fold === 'phone' ? `@media (min-width:601px){${inert}}` : inert}}`
     }
     return css
   }
+/** What a details writes beyond its marker, its fold and its slide: a `markerColor` anywhere in its style, the `marker` it has, and its `summaryIcon`. */
+export type SummaryMore = {
+  markerColor?: boolean
+  marker?: unknown
+  icon?: {
+    turn: boolean
+    color?: Parameters<typeof colorCss>[0]
+    size?: number
+  }
+  /** Some layer sets `summary.gap`. */
+  gap?: boolean
+}
 /** A menu folded into a native disclosure: the panel hangs under the summary, or above it with data-up. */
 export const dropdownRules =
   (fold?: 'phone', fix = false, toggle?: string) =>
@@ -307,21 +496,29 @@ export const dropdownRules =
     (toggle
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`
       : '')
-/** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns); a layer is written only where it differs from the one before. */
+/** Where each width layer ends, as its media block says. */
+export const ENDS = { tablet: 1024, md: 767, sm: 639, phone: 600 } as const
+/** An item of a divided block that is no motion mark. */
+const ITEM = ':not([data-cm-m])'
+/** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). */
+const lines = (sel: string, g: string) =>
+  g === 'x'
+    ? `${sel}>${ITEM}+${ITEM}{border-inline-start-width:1px}`
+    : g === 'y'
+      ? `${sel}>${ITEM}+${ITEM}{border-top-width:1px}`
+      : `${sel}>:nth-child(n+${+g.slice(1) + 1} of ${ITEM}){border-top-width:1px}${g === 'g1' ? '' : `${sel}>:not(:nth-child(${g.slice(1)}n+1 of ${ITEM})){border-inline-start-width:1px}`}`
+/** The lines of a layer that lays a divided block out another way: the ones written before go first, at the weight they were written with (the first item has none). */
+export const turnedLines = (sel: string, g: string) =>
+  `${sel}>${ITEM}+${ITEM}{border-width:0}${lines(sel, g)}`
+/** The same, in the media block of a width layer. */
+export const turnedAt = (v: keyof typeof ENDS, sel: string, g: string) =>
+  `@media (max-width:${ENDS[v]}px){${turnedLines(sel, g)}}`
+/** `divide`: a thin line where the items of a row, a column, a list or a grid touch. `sigs` is the layout of each layer, widest first (base, tablet, md, sm, phone), as `lines` takes it; a layer is written only where it differs from the one before. */
 export const divideRules =
-  (sigs: [string, string, string]) => (cls: string) => {
-    const item = ':not([data-cm-m])'
-    const line = (g: string) =>
-      g === 'x'
-        ? `.${cls}>${item}+${item}{border-inline-start-width:1px}`
-        : g === 'y'
-          ? `.${cls}>${item}+${item}{border-top-width:1px}`
-          : `.${cls}>:nth-child(n+${+g.slice(1) + 1} of ${item}){border-top-width:1px}${g === 'g1' ? '' : `.${cls}>:not(:nth-child(${g.slice(1)}n+1 of ${item})){border-inline-start-width:1px}`}`
-    let css = `.${cls}>${item}{border:0 solid var(--s-line)}${line(sigs[0])}`
-    if (sigs[1] !== sigs[0])
-      css += `@media (max-width:1024px){.${cls}>${item}{border-width:0}${line(sigs[1])}}`
-    if (sigs[2] !== sigs[1])
-      css += `@media (max-width:600px){.${cls}>${item}{border-width:0}${line(sigs[2])}}`
+  (sigs: [string, string, string, string, string]) => (cls: string) => {
+    let css = `.${cls}>${ITEM}{border:0 solid var(--s-line)}${lines(`.${cls}`, sigs[0])}`
+    for (const [i, v] of WIDTH_LAYERS.entries())
+      if (sigs[i + 1] !== sigs[i]) css += turnedAt(v, `.${cls}`, sigs[i + 1]!)
     return css
   }
 /** The links of a menu answering a pointer or focus (style `linkHover`; the layers write the --s-lh-* values this reads). Radius and room are on every link, so nothing shifts on hover. */
@@ -391,6 +588,7 @@ export function mirror<D extends Decl | undefined>(d: D): D {
     'x' in l ? { ...l, x: neg(l.x as number) } : l
   if (Array.isArray(o.shadow)) o.shadow = o.shadow.map(flip)
   else if (typeof o.shadow === 'object') o.shadow = flip(o.shadow)
+  if (o.summary) o.summary = mirror(o.summary as Decl) as Decl['summary']
   if (o.textShadow) o.textShadow = { ...o.textShadow, x: neg(o.textShadow.x) }
   if (o.gradient?.at)
     o.gradient = {
@@ -417,8 +615,16 @@ export const mirrorStyle = (s: Node['style']): Node['style'] =>
   Object.fromEntries(
     Object.entries(s).map(([k, v]) => [
       k,
-      k === 'when' && Array.isArray(v)
-        ? v.map(x => ({ ...x, decl: mirror(x.decl) }))
+      (k === 'when' || k === 'atWidth' || k === 'has') && Array.isArray(v)
+        ? v.map(x => ({
+            ...x,
+            decl: mirror(x.decl),
+            ...Object.fromEntries(
+              k === 'when'
+                ? whenDecls(x).map(([part, d]) => [part, mirror(d)])
+                : [],
+            ),
+          }))
         : typeof v === 'object'
           ? mirror(v as Decl)
           : v,

@@ -94,6 +94,23 @@ test('yields size from a node layer, a run style, a named text style, and both e
     ],
   )
 })
+test('yields the size of an atWidth entry and of a has entry, each with its path', () => {
+  const doc = siteWith([
+    text('a', 'x', {
+      style: {
+        atWidth: [{ min: 300, decl: { size: 12 } }],
+        has: [{ before: 'row', decl: { size: 22 } }],
+      } as never,
+    }),
+  ])
+  assert.deepEqual(
+    [...textSizes(doc)].sort((x, y) => x.size - y.size),
+    [
+      { size: 12, nodeId: 'a', path: 'style.atWidth.0.decl.size' },
+      { size: 22, nodeId: 'a', path: 'style.has.0.decl.size' },
+    ],
+  )
+})
 test('reads both ends of a fluidSize in a named text style and in a run style, and only the runs prop', () => {
   const doc = siteWith([
     {

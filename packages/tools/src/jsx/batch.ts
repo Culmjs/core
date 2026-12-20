@@ -14,7 +14,7 @@ import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, type FontNeed } from './normalise.ts'
-import type { Want } from './tree.ts'
+import { FIXED_LISTS, listSaid, type Want } from './tree.ts'
 import {
   buildWrite,
   italicFonts,
@@ -462,7 +462,16 @@ export function buildRequest(
           continue
         }
         if (k === 'props') w.props = { ...p[k] }
-        else w.layers[k === 'style' ? 'base' : k] = { ...p[k] }
+        else {
+          const { ...layer } = p[k]
+          // the two lists have no operation on a block that exists: say so, and leave them out of the layer
+          for (const list of FIXED_LISTS)
+            if (list in layer) {
+              error(`${path}.${k}.${list}`, listSaid(list))
+              delete layer[list]
+            }
+          w.layers[k === 'style' ? 'base' : k] = layer
+        }
       }
     const needs = new Map<string, FontNeed | 'cat'>()
     const inheritedLevel =
@@ -804,6 +813,18 @@ export function buildRequest(
         break
       }
       case 'site':
+        if (opts.convert) {
+          const asked = { ...(isObj(edit.value) ? edit.value : {}), ...edit }
+          const elsewhere = ['cache', 'dnsPrefetch'].filter(k =>
+            Object.hasOwn(asked, k),
+          )
+          for (const k of elsewhere)
+            error(
+              `${path}.${k}`,
+              `This op sets the site's name alone. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+            )
+          if (elsewhere.length) return
+        }
         if (!opts.convert || typeof edit.name !== 'string')
           return void error(`${path}.op`, OPS_MESSAGE)
         {
@@ -882,6 +903,8 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'cache',
+            'dnsPrefetch',
           ],
           path,
         )
@@ -907,6 +930,8 @@ export function buildRequest(
             'inFooter',
             'icon',
             'navLabel',
+            'cache',
+            'dnsPrefetch',
           ],
           path,
         )

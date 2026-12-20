@@ -572,6 +572,40 @@ test('a current text is aria-current="page"', () => {
   )
 })
 
+test('a text writes its direction: auto, ltr or rtl, and no other value', () => {
+  for (const dir of ['auto', 'ltr', 'rtl'])
+    assert.equal(
+      html(n('t', 'text', { level: 'p', runs: [{ text: 'x' }], dir })),
+      `<p class="c0" dir="${dir}">x</p>`,
+    )
+  assert.equal(
+    html(n('t', 'text', { level: 'p', runs: [{ text: 'x' }], dir: 'up' })),
+    '<p class="c0">x</p>',
+  )
+})
+
+test("a form's hidden trap is labelled in the page's language", () => {
+  const form = n('fm', 'form', undefined, { children: [] })
+  assert.match(
+    html(form),
+    /<label class="s-trap" aria-hidden="true" inert>Leave this empty</,
+  )
+  const fa = {
+    doc: {
+      pages: [],
+      languages: [
+        { code: 'en' },
+        { code: 'fa', dir: 'rtl', labels: { trap: 'این را خالی بگذارید' } },
+      ],
+    },
+    lang: 'fa',
+  } as Partial<ElementCtx>
+  assert.match(
+    html(form, 'live', fa),
+    /<label class="s-trap" aria-hidden="true" inert>این را خالی بگذارید</,
+  )
+})
+
 test('text, alt, link text and a field label from hostile input come out escaped', () => {
   const evil = '</p><script>x()</script>"><img src=x onerror=y>'
   const tree = n('r', 'column', undefined, {
@@ -857,6 +891,23 @@ test('a button that sets a gap writes its icon without a margin of its own; one 
   assert.match(other, /<svg[^>]*style="margin-inline-start:0\.5em;flex:none"/)
 })
 
+test('a button with an iconSize marks its icon with s-bi and keeps its margin or its gap as before; one without writes no class', () => {
+  const props = { label: 'Go', icon: 'home', link: { url: '/a' } }
+  assert.match(
+    html(btn(props, { style: { base: { iconSize: 16 } } } as Partial<Node>)),
+    /<svg[^>]*class="s-bi"[^>]*style="margin-inline-end:0\.5em;flex:none"/,
+  )
+  assert.match(
+    html(
+      btn(props, {
+        style: { base: { gap: 8 }, hover: { iconSize: 20 } },
+      } as Partial<Node>),
+    ),
+    /<svg[^>]*class="s-bi"[^>]*style="flex:none"/,
+  )
+  assert.ok(!html(btn(props)).includes('s-bi'))
+})
+
 test('a goTo-only button is a button type="button", alone and inside a form, and one with a link stays an <a>', () => {
   const go = (more: Partial<Node> = {}, props: Node['props'] = {}) =>
     btn(
@@ -1085,7 +1136,7 @@ test('a form posts to the site, with a hidden form name and a trap field', () =>
   )
   assert.equal(
     html(f),
-    '<form action="/_forms" method="post"><input type="hidden" name="form" value="Newsletter"><label class="s-trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label><p>Hi</p></form>',
+    '<form action="/_forms" method="post"><input type="hidden" name="form" value="Newsletter"><label class="s-trap" aria-hidden="true" inert>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label><p>Hi</p></form>',
   )
   assert.match(
     html(n('fm', 'form'), 'live', {
@@ -1189,6 +1240,33 @@ test('a select is a select with a blank first choice that holds the placeholder,
   assert.match(
     html(n('f', 'field', { input: 'select', options: opts }), 'edit'),
     /<select[^>]* disabled=""/,
+  )
+})
+
+test('a select option with a group is written inside an optgroup of that label, one for each run of the same group, and an option with none stays outside', () => {
+  const o = (value: string, group?: string) => ({
+    value,
+    label: value.toUpperCase(),
+    ...(group ? { group } : {}),
+  })
+  assert.equal(
+    html(
+      n('f', 'field', {
+        input: 'select',
+        options: [
+          o('a'),
+          o('b', 'Fruit & <veg>'),
+          o('c', 'Fruit & <veg>'),
+          o('d', 'Meat'),
+          o('e'),
+        ],
+        value: 'c',
+      }),
+      'live',
+      {},
+      [['f:control', 'k']],
+    ),
+    '<label>Name<select name="name" class="k"><option value=""></option><option value="a">A</option><optgroup label="Fruit &amp; &lt;veg&gt;"><option value="b">B</option><option value="c" selected="">C</option></optgroup><optgroup label="Meat"><option value="d">D</option></optgroup><option value="e">E</option></select></label>',
   )
 })
 

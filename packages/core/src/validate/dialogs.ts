@@ -10,8 +10,19 @@ import {
   droppedSampleText,
   hiddenEverywhere,
 } from '../document/names.ts'
+import { isOff } from '../document/kinds.ts'
+import { declsOf } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
-import { add, addComposed, type Ctx, type TCtx, type Tree } from './common.ts'
+import {
+  add,
+  addComposed,
+  innerFirst,
+  placeOf,
+  toldBefore,
+  type Ctx,
+  type TCtx,
+  type Tree,
+} from './common.ts'
 import { unrollInstances } from './unroll.ts'
 
 /**
@@ -33,6 +44,52 @@ export function checkDialogName(
       : 'A dialog needs a name: give it a heading, or set labelledBy to the text that names it.',
     'props.labelledBy',
   )
+}
+
+/** What a dialog with `closedBy: 'none'` is refused with when nothing in it closes it: Escape does nothing, so a keyboard visitor has no way out. */
+export const CLOSEDBY_TRAP =
+  'A dialog with closedBy none cannot be closed by a visitor, since Escape does nothing: give the dialog a button that closes it and is never hidden or disabled (a button whose command is close, pointing at the dialog), or use closerequest.'
+
+/** Whether a button that is not disabled closes the dialog `id`, the two ways the compiler writes the native command (`commandOf`, `nativeCommand`): its own command, or a click trigger that closes it. */
+const closes = (k: Node, id: string) =>
+  k.kind === 'button' &&
+  !isOff(k) &&
+  // a close button with a link closes only while a script runs, and one with `type: "submit"` only when its form is valid: neither is a sure way out
+  ((isObj(k.props) &&
+    k.props.command === 'close' &&
+    k.props.opens === id &&
+    k.props.link === undefined &&
+    k.props.type !== 'submit') ||
+    (Array.isArray(k.on) &&
+      k.on.some(
+        t =>
+          t.on === 'click' &&
+          isObj(t.do) &&
+          'close' in t.do &&
+          t.do.close === id,
+      )))
+
+/** Whether a block can be left out of the page by its `hide` map, a `showIf` or `showIfAny` (an empty field draws nothing), a `repeat` or live list (no rows, no block), a `hidden: true` in any layer or in a `when`, `atWidth` or `has` entry, or by being a layer itself: any one is enough, with no cascade arithmetic. */
+const mayVanish = (k: Node): boolean =>
+  Object.values(k.hide ?? {}).some(Boolean) ||
+  k.showIf !== undefined ||
+  k.showIfAny !== undefined ||
+  k.repeat !== undefined ||
+  k.props?.layer !== undefined ||
+  declsOf(k.style).some(d => d.hidden === true)
+
+/** A button of the dialog's own that closes it and a visitor can always reach: it, and every block down to it, is never hidden and no layer. A close button outside a modal is no way out: the page behind it is inert. */
+const holdsCloser = (w: Node, id: string): boolean =>
+  (w.children ?? []).some(
+    k => !mayVanish(k) && (closes(k, id) || holdsCloser(k, id)),
+  )
+
+/** A dialog that Escape cannot close, with no control of its own that does: site-only (`SITE`), asked of the composed dialog, whose ids and targets an instance has already pointed at the new ids. */
+export function checkClosedby(
+  w: Node,
+  say: (message: string, path: string) => void,
+) {
+  if (!holdsCloser(w, w.id)) say(CLOSEDBY_TRAP, 'props.closedBy')
 }
 
 const hasInstanceDescendant = (w: Node): boolean =>
@@ -155,7 +212,7 @@ export function checkComposedDialogs(
         ({ w }) => w.props?.layer === 'dialog',
       ),
   )
-  for (const t of trees) {
+  for (const t of innerFirst(c, trees)) {
     const hasInst = t.entries.some(e => e.w.kind === 'instance')
     const hasDialog = t.entries.some(({ w }) => w.props?.layer === 'dialog')
     if (!hasInst && !hasDialog) continue
@@ -175,30 +232,13 @@ export function checkComposedDialogs(
       drawn ??= drawnTargets(
         ...(t.which === 'component' ? [tree] : [tree, hdr, ftr]),
       )
-      const localId =
-        t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-      if (t.comp && badVariantDialogs.has(`${t.comp.id}|${localId}`)) return
-      const from = authored.get(w.id)
-      if (!from || from.kind === 'instance') {
-        let ownerId = localId
-        while (!authored.has(ownerId) && ownerId.includes('.'))
-          ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-        const owner = authored.get(ownerId)
-        if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-          const comp = c.comps.get(owner.component)
-          const partId = comp
-            ? localId === ownerId
-              ? comp.root.id
-              : localId.slice(ownerId.length + 1)
-            : undefined
-          if (comp && partId && badVariantDialogs.has(`${comp.id}|${partId}`))
-            return
-        }
-      }
       checkDialogName(
         w,
         id => drawn!.has(id),
-        (msg, path) => addComposed(c, t, authored, tree, w, msg, path),
+        (msg, path) => {
+          if (!toldBefore(badVariantDialogs, placeOf(c, t, authored, tree, w)))
+            addComposed(c, t, authored, tree, w, msg, path)
+        },
       )
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)

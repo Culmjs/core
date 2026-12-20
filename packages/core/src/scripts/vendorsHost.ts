@@ -14,7 +14,7 @@ type J = any
  * re-runs nothing here but shows the new body's prompt again while there is no choice: GA4, the Pixel, Fathom and Cloudflare count history page views
  * themselves (GTM counts one only if the container has a History Change trigger). On an empty hostname (`file://`), `localhost`, `*.localhost`,
  * `0.0.0.0`, `127.x` and `::1` / `[::1]` `go` starts nothing (the prompt still works there, so the owner can see it), unless a test has set
- * `window.__culmBeaconLocal`, the one seam the page-view beacon has too. Keep it plain: the minified text must stay at its `vendorsScript` ceiling.
+ * `window.__culmBeaconLocal`, the one seam the page-view beacon has too. Keep it plain: the script is loaded on every page of a site that names a vendor.
  */
 export function hostVendors(d: Document, w: Window & typeof globalThis): void {
   const W = w as J,

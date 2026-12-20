@@ -4,6 +4,10 @@ import { nameOk } from './app.ts'
 export const fieldRole = ({ name }: Record<string, unknown>) =>
   name === 'email' || name === 'message' || name === 'subject' ? name : 'name'
 
+/** Whether a field is drawn as a textarea: a message that names no input, or text. */
+export const isTextarea = (p: Record<string, unknown>) =>
+  fieldRole(p) === 'message' && (p.input === undefined || p.input === 'text')
+
 /** The name a field posts under: its `post` name when it has a valid one, else its role. Its `key` does not count (it names the field for a live form's `send`). */
 export const postedName = (p: Record<string, unknown>): string =>
   nameOk(p.post) ? p.post : fieldRole(p)
@@ -20,6 +24,7 @@ export type InputRow = {
 export const INPUT_TABLE: readonly InputRow[] = [
   { input: 'password', type: 'refused' },
   { input: 'number', type: 'number' },
+  { input: 'range', type: 'number' },
   { name: 'message', type: 'string' },
   { type: 'string' },
   { setting: 'number', type: 'number' },

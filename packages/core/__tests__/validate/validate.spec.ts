@@ -138,6 +138,40 @@ test('INVALID_DOCUMENT: a page navLabel is 1 to 60 trimmed characters', () => {
     assert.equal(at(bad)[0]?.path, 'pages.0.navLabel', JSON.stringify(bad))
 })
 
+test('INVALID_DOCUMENT: cache is true, false or 1 to 31536000 whole seconds, on the site and on a page, and 0 points to true', () => {
+  const p = base().pages[0]
+  const page = (cache: unknown) =>
+    validateSite({ ...base(), pages: [{ ...p, cache } as never] }, reg)
+  const site = (cache: unknown) =>
+    validateSite({ ...base(), cache } as never, reg)
+  for (const ok of [true, false, 1, 31536000]) {
+    assert.deepEqual(page(ok), [], String(ok))
+    assert.deepEqual(site(ok), [], String(ok))
+  }
+  for (const bad of [0, -1, 1.5, 31536001, NaN, '60', null, {}]) {
+    assert.equal(page(bad)[0]?.path, 'pages.0.cache', JSON.stringify(bad))
+    assert.equal(site(bad)[0]?.path, 'cache', JSON.stringify(bad))
+  }
+  assert.match(site(0)[0]!.message, /Instead of 0 write true/)
+  assert.doesNotMatch(site('x')[0]!.message, /Instead of 0/)
+})
+
+test('INVALID_DOCUMENT: dnsPrefetch is true or false, on the site and on a page', () => {
+  const p = base().pages[0]
+  for (const v of [true, false]) {
+    const doc = { ...base(), dnsPrefetch: v, pages: [{ ...p, dnsPrefetch: v }] }
+    assert.deepEqual(validateSite(doc as never, reg), [])
+  }
+  for (const v of ['on', 1, null])
+    assert.deepEqual(
+      validateSite(
+        { ...base(), dnsPrefetch: v, pages: [{ ...p, dnsPrefetch: v }] },
+        reg,
+      ).map(x => x.path),
+      ['dnsPrefetch', 'pages.0.dnsPrefetch'],
+    )
+})
+
 test('INVALID_DOCUMENT: name, header, footer, components, fonts, look, styles and languages', () => {
   const bad = (more: object) => codes({ ...base(), ...more })
   assert.ok(bad({ name: 3 }).includes('INVALID_DOCUMENT'))
@@ -179,7 +213,7 @@ test('INVALID_DOCUMENT: name, header, footer, components, fonts, look, styles an
 
 test("a language's labels are checked", () => {
   const msg =
-    "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, consent, consentText, accept and decline are known."
+    "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, trap, consent, consentText, accept and decline are known."
   const run = (labels: unknown) =>
     validateSite(
       { ...base(), languages: [{ code: 'ar', dir: 'rtl', labels }] },
@@ -216,6 +250,7 @@ test("a language's labels are checked", () => {
       languages: 'اللغات',
       breadcrumb: 'مسار التنقل',
       skip: 'انتقل إلى المحتوى',
+      trap: 'اترك هذا الحقل فارغًا',
       consent: 'ملفات تعريف الارتباط',
       consentText: 'يستخدم هذا الموقع ملفات من:',
       accept: 'أقبل',

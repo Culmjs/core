@@ -1,5 +1,5 @@
-import { postedName, type Link } from '../document/index.ts'
-import { fieldRole } from '../document/tools.ts'
+import { postedName, walk, type Link } from '../document/index.ts'
+import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
@@ -13,7 +13,8 @@ import {
   type Build,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { href } from './links.ts'
+import { href, passwordBar } from './links.ts'
+import { selectIcon } from '../style/openingPlan.ts'
 
 /** The kinds that gather others: embed, menu, form, field and details. */
 export function formElement(b: Build): HtmlNode | null {
@@ -75,6 +76,7 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   search: { type: 'search' },
   number: { type: 'number' },
   date: { type: 'date' },
+  range: { type: 'range' },
 }
 
 const TOGGLES = ['icon', 'box', 'outline']
@@ -213,8 +215,32 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
   const to = ctx.links.form?.()
   const live = isObj(w.live)
   // A live form is sent by the live script. Without the script its native submit must do nothing: no address, `method="dialog"` (a no-op outside a dialog), no static form id, and no `name` on its fields (the script reads `data-key`). The honeypot stays: the script reads it.
-  const action = to !== undefined && urlOk(to) && !live ? to : undefined
+  let action = to !== undefined && urlOk(to) && !live ? to : undefined
   const inner = kids()
+  // judged by what was drawn, so a field of a component, an override or a look counts
+  // an address that cannot be used counts where the host says it takes a password: dropped, the password would go to the page itself
+  const bar =
+    to !== undefined &&
+    !live &&
+    (action !== undefined || ctx.links.passwords) &&
+    inner.some(holdsPassword)
+      ? passwordBar(to, ctx.links)
+      : undefined
+  if (bar) {
+    action = undefined
+    walk(w, n => {
+      if (n.kind !== 'field' || n.props?.input !== 'password') return
+      // a field in a list is told once, at its id in the document (a row adds `~n`)
+      const nodeId = n.id.replace(/~[^.~]+/g, '')
+      if (!ctx.barred?.some(b => b.nodeId === nodeId))
+        ctx.barred?.push({
+          code: 'POLICY_VIOLATION',
+          message: bar,
+          nodeId,
+          path: 'props.input',
+        })
+    })
+  }
   if (live) unname(inner)
   return el('form', { ...attrs, action, method: live ? 'dialog' : 'post' }, [
     live
@@ -227,8 +253,9 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
             value: str(p.formId, 'Contact'),
           },
         },
-    el('label', { class: 's-trap', 'aria-hidden': 'true' }, [
-      UI.trap,
+    // `inert`: tabindex -1 alone still takes the focus a dialog gives its first control
+    el('label', { class: 's-trap', 'aria-hidden': 'true', inert: true }, [
+      labelOf(ctx, 'trap'),
       {
         tag: 'input',
         attrs: { name: 'website', tabindex: -1, autocomplete: 'off' },
@@ -237,6 +264,11 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
     ...inner,
   ])
 }
+
+const holdsPassword = (e: HtmlNode | string): boolean =>
+  typeof e !== 'string' &&
+  ((e.tag === 'input' && e.attrs?.type === 'password') ||
+    (e.children ?? []).some(holdsPassword))
 
 /** Takes the `name` off every control below, so a native submit would carry nothing. An element with the tag `keep` is no control and keeps its own. */
 function unname(
@@ -269,36 +301,90 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =
-    p.input === 'select' || p.input === 'checkbox' || p.input === 'radio'
+    p.input === 'select' ||
+    p.input === 'checkbox' ||
+    p.input === 'radio' ||
+    p.input === 'switch'
       ? p.input
       : undefined
   const input: Attrs = {
     name,
-    class: ctx.classOf.get(`${w.id}:control`),
-    placeholder: choice ? undefined : str(p.placeholder) || undefined,
+    // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`; a drawn range the classes of its thumb, one for each vendor's pseudo-element; a text control with a placeholder colour the class of its `::placeholder`
+    class:
+      [
+        ctx.classOf.get(`${w.id}:control`),
+        ctx.classOf.get(`${w.id}:mark`),
+        ctx.classOf.get(`${w.id}:mark2`),
+        ctx.classOf.get(`${w.id}:ph`),
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined,
+    // a range takes no placeholder
+    placeholder:
+      choice || p.input === 'range'
+        ? undefined
+        : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
     required: p.required ? '' : undefined,
-    disabled: ctx.mode === 'edit' ? '' : undefined,
+    // the editor disables every control; `data-off` marks the one whose prop is on, which the `disabled` layer follows there
+    disabled: ctx.mode === 'edit' || p.disabled === true ? '' : undefined,
+    'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
   const label = bare ? '' : str(p.label, UI[role])
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
+  // `value` names the option a radio or a select starts on
+  const start = (v: unknown) => typeof p.value === 'string' && p.value === v
+  const picked = selectIcon(p)
+  const withIcon = (select: HtmlNode): HtmlNode | string =>
+    picked
+      ? el('span', { class: ctx.classOf.get(`${w.id}:icon`) }, [
+          select,
+          glyph(picked, {}, ctx.icons),
+        ])
+      : select
   if (choice === 'select')
     return el('label', attrs, [
       label,
-      // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
-      el('select', input, [
-        el('option', { value: '' }, [str(p.placeholder)]),
-        ...options.map(o =>
-          el('option', { value: str(o.value) }, [str(o.label)]),
-        ),
-      ]),
+      // the icon (if any) is drawn beside the select, in a holder that places it
+      withIcon(
+        // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
+        el('select', input, [
+          el('option', { value: '' }, [str(p.placeholder)]),
+          ...options.reduce<HtmlNode[]>((out, o) => {
+            const opt = el(
+              'option',
+              {
+                value: str(o.value),
+                selected: start(o.value) ? '' : undefined,
+              },
+              [str(o.label)],
+            )
+            const group = str(o.group)
+            const last = out[out.length - 1]
+            // one <optgroup> for each run of the same group (validation keeps a group's options together)
+            if (!group) out.push(opt)
+            else if (last?.tag === 'optgroup' && last.attrs?.label === group)
+              last.children!.push(opt)
+            else out.push(el('optgroup', { label: group }, [opt]))
+            return out
+          }, []),
+        ]),
+      ),
     ])
-  if (choice === 'checkbox')
+  if (choice === 'checkbox' || choice === 'switch')
     return el('label', attrs, [
-      { tag: 'input', attrs: { ...input, type: 'checkbox' } },
+      {
+        tag: 'input',
+        attrs: {
+          ...input,
+          type: 'checkbox',
+          role: choice === 'switch' ? 'switch' : undefined,
+          checked: p.checked === true ? '' : undefined,
+        },
+      },
       label,
     ])
   if (choice === 'radio')
@@ -313,6 +399,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
               'aria-label': undefined,
               type: 'radio',
               value: str(o.value),
+              checked: start(o.value) ? '' : undefined,
             },
           },
           str(o.label),
@@ -324,14 +411,23 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
       ? INPUT[p.input]
       : undefined
   const bound = (k: string) =>
-    kind && (p.input === 'number' || p.input === 'date') && p[k] !== undefined
+    kind &&
+    (p.input === 'number' || p.input === 'date' || p.input === 'range') &&
+    p[k] !== undefined
       ? str(p[k])
       : undefined
   return el('label', attrs, [
     label,
     // a `message` is a textarea unless it names another input, which a textarea cannot be (a password stays masked)
-    role === 'message' && (p.input === undefined || p.input === 'text')
-      ? el('textarea', { ...input, rows: 3 })
+    isTextarea(p)
+      ? el(
+          'textarea',
+          { ...input, rows: typeof p.rows === 'number' ? p.rows : 3 },
+          // an HTML parser drops one newline straight after the tag, so a page writes a text that starts with one with another; a surface builds its elements with no parser
+          typeof p.value === 'string' && p.value
+            ? [(p.value[0] === '\n' && !ctx.surface ? '\n' : '') + p.value]
+            : [],
+        )
       : {
           tag: 'input',
           attrs: {
@@ -340,6 +436,13 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
             min: bound('min'),
             max: bound('max'),
             step: bound('step'),
+            // where a range starts: a number; what another input starts with: its text (validate/tree.ts)
+            value:
+              p.input === 'range'
+                ? bound('value')
+                : typeof p.value === 'string' && p.input !== 'password'
+                  ? p.value
+                  : undefined,
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined
@@ -354,7 +457,21 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
   ])
 }
 
-function details({ p, attrs, cls, kids }: Build): HtmlNode {
+function details({ w, p, attrs, cls, kids, ctx }: Build): HtmlNode {
+  // the icon after the words (an unknown name draws nothing); `s-si` is what the details' rules turn and colour
+  const si = isObj(p.summaryIcon) ? p.summaryIcon : undefined
+  const icon = si
+    ? glyph(
+        si.name,
+        {
+          ...(typeof si.size === 'number'
+            ? { width: String(si.size), height: String(si.size) }
+            : {}),
+          class: 's-si',
+        },
+        ctx.icons,
+      )
+    : null
   return el(
     'details',
     {
@@ -372,6 +489,12 @@ function details({ p, attrs, cls, kids }: Build): HtmlNode {
           ? p.name
           : undefined,
     },
-    [el('summary', {}, [str(p.summary)]), ...kids()],
+    [
+      el('summary', {}, [str(p.summary), icon]),
+      // the one grid row that slides where `interpolate-size` is unknown (`rowRules` in opening.ts); the editor plays no slide
+      ...(ctx.mode === 'live' && w.style?.base?.transition?.opening
+        ? [el('div', {}, kids())]
+        : kids()),
+    ],
   )
 }

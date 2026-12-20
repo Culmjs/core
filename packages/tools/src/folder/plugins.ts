@@ -51,6 +51,8 @@ export const RESERVED = new RegExp(
   'i',
 )
 const NAME_RE = /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/
+/** One part of a plug-in's subpath: the characters of a package name, and no leading `.` (so no `.` or `..`). */
+const SUB_PART_RE = /^[a-z0-9_~-][a-z0-9._~-]*$/
 const SCALARS = ['text', 'number', 'boolean', 'list']
 const validType = (t: unknown): boolean =>
   SCALARS.includes(t as string) ||
@@ -118,10 +120,12 @@ function actionProblem(a: unknown): string | undefined {
             (o.write === undefined ||
               (isObj(o.write) && Object.keys(o.write).every(safePath))) &&
             (o.remove === undefined ||
-              (Array.isArray(o.remove) && o.remove.every(safePath))),
+              (Array.isArray(o.remove) && o.remove.every(safePath))) &&
+            (o.parts === undefined ||
+              (Array.isArray(o.parts) && o.parts.every(safeNode))),
         )
         ? undefined
-        : 'is a "choose" with "options" (each with "write" an object, "remove" a list of text) and a "default"'
+        : 'is a "choose" with "options" (each with "write" an object, "remove" a list of text and "parts" a list of text) and a "default"'
     case 'show':
       return Array.isArray(a.nodes) &&
         a.nodes.every(safeNode) &&
@@ -226,23 +230,39 @@ function entryOf(
   dir: string,
   name: string,
 ): { entry: string; root: string; version: unknown } | { error: string } {
+  // `<pkg>` or `<pkg>/<sub>`: a scoped package takes two parts of the name, any other one
+  const parts = name.split('/')
+  const pkgName = parts.slice(0, name.startsWith('@') ? 2 : 1).join('/')
+  const sub = parts.slice(pkgName.split('/').length)
   if (
-    !NAME_RE.test(name) ||
-    name.startsWith('.') ||
-    name.split('/').some(part => /^@?\.{1,2}$/.test(part))
+    !NAME_RE.test(pkgName) ||
+    pkgName.startsWith('.') ||
+    pkgName.split('/').some(part => /^@?\.{1,2}$/.test(part))
   )
     return { error: `"${name}" is not a package name.` }
-  const root = join(dir, 'node_modules', name)
+  if (sub.some(part => !SUB_PART_RE.test(part)))
+    return {
+      error: `"${name}" is not a package subpath. Write the package name, a "/" and a subpath its "exports" lists; each part is made of lower-case letters, digits, "-", "_", "~" and ".", and does not start with ".".`,
+    }
+  const root = join(dir, 'node_modules', pkgName)
   let pkg: unknown
   try {
     pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   } catch {
-    return { error: `package ${name} is not installed in node_modules` }
+    return { error: `package ${pkgName} is not installed in node_modules` }
   }
   const p = isObj(pkg) ? pkg : {}
   const ex = p.exports
-  const fromExports =
-    isObj(ex) && '.' in ex
+  // a subpath is only what exports names for it: no main, no guessing at a file of the package
+  // shortcut: an exact key only, so "./features/*" patterns are not followed; add them when a kit needs one
+  const key = `./${sub.join('/')}`
+  if (sub.length && !(isObj(ex) && Object.hasOwn(ex, key)))
+    return {
+      error: `package ${pkgName} does not export "${key}". Name a subpath that its package.json "exports" lists, or the package alone.`,
+    }
+  const fromExports = sub.length
+    ? (ex as Record<string, unknown>)[key]
+    : isObj(ex) && '.' in ex
       ? ex['.']
       : isObj(ex) && !Object.keys(ex).some(k => k.startsWith('.'))
         ? ex

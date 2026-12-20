@@ -54,8 +54,9 @@ class El {
     const [k, v] = sel.slice(1, -1).split('=')
     return v === undefined ? this.attrs.has(k) : this.attrs.get(k) === v
   }
-  fire(t: string, e?: unknown) {
-    ;(this.ls.get(t) ?? []).forEach(f => f(e))
+  fire(t: string, e?: object) {
+    const x = e && { preventDefault() {}, stopPropagation() {}, ...e }
+    ;(this.ls.get(t) ?? []).forEach(f => f(x))
   }
   focus() {
     this.calls.push('focus')
@@ -76,6 +77,9 @@ class El {
   }
   remove() {
     this.calls.push('remove')
+  }
+  close() {
+    this.calls.push('close')
   }
 }
 
@@ -190,6 +194,39 @@ test('a verb outside the list does nothing', () => {
   r.byId.set('w-t', t)
   a.fire('click')
   assert.deepEqual(t.calls, [])
+})
+
+test('close shuts a dialog on a click; a submit button shuts it only while its form is valid', () => {
+  class Form extends El {
+    valid = true
+    checkValidity() {
+      this.calls.push('check')
+      return this.valid
+    }
+  }
+  const dlg = new El(),
+    link = new El(undefined, { 'data-s-on': 'click:close:w-d' }),
+    form = new Form(),
+    save = new El(form, { type: 'submit', 'data-s-on': 'click:close:w-d' })
+  ;(save as unknown as { form: Form }).form = form
+  const r = run([link, save], { HTMLFormElement: Form })
+  r.byId.set('w-d', dlg)
+  link.fire('click')
+  assert.deepEqual(dlg.calls, ['close'])
+  form.valid = false
+  save.fire('click')
+  assert.deepEqual(
+    dlg.calls,
+    ['close'],
+    'an invalid form leaves the dialog open',
+  )
+  form.valid = true
+  save.fire('click')
+  assert.deepEqual(dlg.calls, ['close', 'close'])
+  // a target that is no dialog, or is not there, does nothing and never throws
+  r.byId.set('w-d', new El())
+  Object.defineProperty(r.byId.get('w-d'), 'close', { value: undefined })
+  link.fire('click')
 })
 
 test('reduced motion keeps state changes', () => {
@@ -352,6 +389,44 @@ test('submit runs its trigger', () => {
   const form = new El(holder, { 'data-s-on': 'submit:set:tab:b' })
   run([form])
   form.fire('submit')
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
+})
+
+test('a submit trigger that changes a state lets a form with an address post; any other submit is stopped', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'a' })
+  const cases: [Record<string, string>, boolean][] = [
+    [{ 'data-s-on': 'submit:set:tab:b', action: '/f' }, false],
+    [{ 'data-s-on': 'submit:toggle:menu', action: '/f' }, true],
+    [{ 'data-s-on': 'submit:set:tab:c' }, true],
+    [{ 'data-s-on': 'submit:goTo:%2Fnext', action: '/f' }, true],
+    [{ 'data-s-on': 'submit:scrollTo:x', action: '/f' }, true],
+    [
+      { 'data-s-on': 'submit:set:tab:b submit:goTo:%2Fnext', action: '/f' },
+      true,
+    ],
+  ]
+  const forms = cases.map(([a]) => new El(holder, a))
+  run(forms)
+  const stopped = forms.map(f => {
+    let n = 0
+    f.fire('submit', { preventDefault: () => n++ })
+    return n > 0
+  })
+  // the toggle has no holder for `menu`, so it changes nothing and its submit is stopped
+  assert.deepEqual(
+    stopped,
+    cases.map(c => c[1]),
+  )
+  assert.equal(holder.getAttribute('data-s-tab'), 'b')
+})
+
+test('a submit trigger that sets a state already held still lets a form with an address post', () => {
+  const holder = new El(undefined, { 'data-s-tab': 'b' })
+  const form = new El(holder, { 'data-s-on': 'submit:set:tab:b', action: '/f' })
+  run([form])
+  let n = 0
+  form.fire('submit', { preventDefault: () => n++ })
+  assert.equal(n, 0)
   assert.equal(holder.getAttribute('data-s-tab'), 'b')
 })
 
@@ -790,6 +865,54 @@ test('Escape honors defaultPrevented, stops propagation for nested disclosures, 
   holder.fire('keydown', { key: 'Escape', stopPropagation() {} })
   assert.equal(holder.getAttribute('data-s-menu'), 'off')
   assert.deepEqual(a.calls, ['focus'])
+})
+
+test('one Escape closes one of two states on a holder, the one written last, and is taken from the browser', () => {
+  const holder = new El(undefined, { 'data-s-a': 'off', 'data-s-b': 'off' })
+  const a = new El(holder, { 'data-s-on': 'click:toggle:a' })
+  const b = new El(holder, { 'data-s-on': 'click:toggle:b' })
+  run([a, b])
+  const open = () => [
+    holder.getAttribute('data-s-a'),
+    holder.getAttribute('data-s-b'),
+  ]
+  let taken = 0
+  const escape = () =>
+    holder.fire('keydown', { key: 'Escape', preventDefault: () => taken++ })
+  b.fire('click')
+  a.fire('click')
+  escape()
+  assert.deepEqual(open(), ['off', 'on'])
+  assert.deepEqual([a.calls, b.calls], [['focus'], []])
+  escape()
+  assert.deepEqual(open(), ['off', 'off'])
+  assert.equal(taken, 2)
+  // with nothing open the key is the browser's
+  escape()
+  assert.equal(taken, 2)
+})
+
+test('a list hidden as a whole keeps one tab stop, on an enabled tab, when its selected tab is gone or disabled', () => {
+  for (const at of ['none', 'a']) {
+    const holder = new El(undefined, { 'data-s-tab': at })
+    const list = new El(holder, { role: 'tablist' })
+    const ts = ['a', 'b', 'c'].map(
+      v =>
+        new El(list, {
+          role: 'tab',
+          'aria-selected': String(v == at),
+          tabindex: v == at ? '0' : '-1',
+          'data-s-on': `click:set:tab:${v}`,
+        }),
+    )
+    for (const t of ts) t.visible = false
+    ts[0].disabled = true
+    const r = run(ts)
+    const stops = () => ts.map(t => t.getAttribute('tabindex'))
+    assert.deepEqual(stops(), ['-1', '0', '-1'], at)
+    r.d._P!(holder, 'data-s-tab', at)
+    assert.deepEqual(stops(), ['-1', '0', '-1'], at)
+  }
 })
 
 test('hover focusout ignores focus moving to a descendant inside the trigger element', () => {

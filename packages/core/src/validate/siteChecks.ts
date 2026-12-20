@@ -1,11 +1,14 @@
+import { checkAnchor } from './anchors.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
+import { checkBarOff } from './disabled.ts'
 import {
+  checkClosedby,
   checkComposedDialogs,
   checkDialogName,
   checkRawDialog,
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
-import { checkComposedMotions, checkMotion } from './motion.ts'
+import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
 import { postNameProblems, toolProblems } from './tools.ts'
 
@@ -20,7 +23,11 @@ export const SITE: SiteChecks = {
   postNameProblems,
   checkApp,
   imageOriginProblems,
+  checkAnchor,
+  checkClosedby,
   checkDialogName,
   checkRawDialog,
   checkComposedDialogs,
+  linkedHover,
+  checkBarOff,
 }

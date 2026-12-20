@@ -13,7 +13,7 @@ import {
   type SiteDocument,
 } from '@culmjs/core'
 import { isObj } from '../shared.ts'
-import type { Want } from './tree.ts'
+import { WHEN_PARTS, type Want } from './tree.ts'
 import { linkOf } from './parse.ts'
 import { OFFSET, transformDecl } from './css-layout.ts'
 
@@ -92,7 +92,10 @@ const clampN = (x: number, lo: number, hi: number) =>
 
 /** A CSS colour as a token, `#rrggbb` or `#rrggbbaa`; undefined when it is not one. */
 export function colour(v: unknown): string | undefined {
-  if (isObj(v)) return typeof v.style === 'string' ? (v as never) : undefined
+  if (isObj(v))
+    return typeof v.style === 'string' || Array.isArray(v.mix)
+      ? (v as never)
+      : undefined
   if (typeof v !== 'string') return undefined
   const t = v.trim()
   if (TOKENS.has(t)) return t
@@ -160,6 +163,7 @@ const SIZE_KEYS = new Set([
   'minWidth',
   'maxWidth',
   'minHeight',
+  'maxHeight',
 ])
 
 /** The aliases of CSS and React-style names. */
@@ -192,6 +196,7 @@ const ALIAS: Record<string, string> = {
   'max-width': 'maxWidth',
   'min-width': 'minWidth',
   'min-height': 'minHeight',
+  'max-height': 'maxHeight',
   'justify-content': 'justify',
   'align-items': 'align',
   'flex-direction': 'direction',
@@ -294,9 +299,20 @@ const sizeValue = (x: Ctx, k: string, v: unknown): Out => {
     }
   } else if (typeof v === 'string') {
     const t = v.trim().toLowerCase()
-    if (t === 'auto' || /^(fit|min|max)-content$/.test(t))
+    const max = k.startsWith('max')
+    if (!max && (t === 'auto' || /^(fit|min|max)-content$/.test(t)))
       return k === 'width' || k === 'height' ? 'fit' : DROP
-    if (t === 'none' || t === 'initial' || t === 'inherit' || t === 'unset')
+    // a maximum takes `none` and `calc(100% - npx)` as forms of its own; `initial` and `unset` compute to `none`
+    if (max) {
+      if (t === 'none' || t === 'initial' || t === 'unset') return 'none'
+      const m = /^calc\(\s*100%\s+-\s+(\d+)px\s*\)$/.exec(t)
+      if (m && +m[1]! <= 2000) return { fillLess: +m[1]! }
+    } else if (
+      t === 'none' ||
+      t === 'initial' ||
+      t === 'inherit' ||
+      t === 'unset'
+    )
       return DROP
     l = len(t)
   } else return undefined
@@ -944,6 +960,13 @@ function layer(
   }
   let dividerColor: unknown
   const here = kindDef(w.kind, c.registry)
+  const takes = (k: string) =>
+    !!here &&
+    ((here.styles as string[]).includes(k) ||
+      // with a link the block takes focus; whether it has one is validation's to say (an update does not name it)
+      (k === 'outline' &&
+        (name === 'focus' || name === 'darkFocus') &&
+        ['row', 'column', 'box'].includes(w.kind)))
   // A CSS `transform` string is Culm's `rotate` and `move`.
   const entries = Object.entries(decl).flatMap(
     ([k, v]): [string, unknown][] => {
@@ -956,7 +979,7 @@ function layer(
     const k = own(ALIAS, k0) ?? own(ALIAS, camel) ?? camel
     let v = v0
     if (v === null) {
-      if (here && (here.styles as string[]).includes(k)) out[k] = null
+      if (takes(k)) out[k] = null
       continue
     }
     if (
@@ -996,7 +1019,7 @@ function layer(
         })
       else x.note(`${k0} is written ${k}`)
     }
-    if (!here || !(here.styles as string[]).includes(k)) {
+    if (!takes(k)) {
       if (k === 'bg' && w.kind === 'shape' && name === 'base') {
         const r = fix(x, 'bg', v)
         if (r !== DROP && w.props.fill === undefined) {
@@ -1140,10 +1163,19 @@ export function normalise(wants: Want[], c: Cx): void {
       const d = w.layers[L]
       if (isObj(d)) w.layers[L] = layer(w, c, L, d, say)
     }
-    if (Array.isArray(w.layers.when))
-      w.layers.when = (w.layers.when as Obj[]).map(e =>
-        isObj(e.decl) ? { ...e, decl: layer(w, c, 'when', e.decl, say) } : e,
-      )
+    for (const k of ['when', 'atWidth', 'has'])
+      if (Array.isArray(w.layers[k]))
+        w.layers[k] = (w.layers[k] as Obj[]).map(e => ({
+          ...e,
+          ...Object.fromEntries(
+            (k === 'when' ? WHEN_PARTS : (['decl'] as const)).flatMap(p => {
+              const d = isObj(e) ? e[p] : undefined
+              return isObj(d)
+                ? [[p, layer(w, c, p === 'decl' ? k : p, d, say)]]
+                : []
+            }),
+          ),
+        }))
     // marks inside a Text
     const spec = kindDef(w.kind, c.registry)
     if (spec)

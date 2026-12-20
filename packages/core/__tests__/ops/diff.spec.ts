@@ -756,6 +756,30 @@ test('a changed navLabel lists every live page, since their menus show it', () =
   assert.deepEqual(diffAll(b, a).pages, ['home', 'about'])
 })
 
+test('a changed page cache lists that page alone, and a changed site cache every page', () => {
+  const a = twoPages([text('h', 'Home')], [text('t', 'About')])
+  const b = clone(a)
+  b.pages[1]!.cache = false
+  assert.deepEqual(diffAll(a, b).pages, ['about'])
+  assert.deepEqual(diffAll(b, a).site, ['pages.about.cache'])
+  const c = clone(a)
+  c.cache = false
+  assert.deepEqual(diffAll(a, c).pages, ['home', 'about'])
+  assert.deepEqual(diffAll(a, c).site, ['cache'])
+})
+
+test('a changed page dnsPrefetch lists that page alone, and a changed site dnsPrefetch every page', () => {
+  const a = twoPages([text('h', 'Home')], [text('t', 'About')])
+  const b = clone(a)
+  b.pages[1]!.dnsPrefetch = false
+  assert.deepEqual(diffAll(a, b).pages, ['about'])
+  assert.deepEqual(diffAll(b, a).site, ['pages.about.dnsPrefetch'])
+  const c = clone(a)
+  c.dnsPrefetch = false
+  assert.deepEqual(diffAll(a, c).pages, ['home', 'about'])
+  assert.deepEqual(diffAll(a, c).site, ['dnsPrefetch'])
+})
+
 test('an added, removed or reordered page lists every live page, since their menus show it', () => {
   const a = twoPages([text('h', 'Home')], [text('t', 'About')])
   const b = clone(a)

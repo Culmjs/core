@@ -94,11 +94,20 @@ export type Report = {
   findings: Finding[]
   measured: Cell[]
   /** each problem has the code MEASUREMENT_INCOMPLETE */
-  incomplete: (Partial<Cell> & { page: string; problem: Problem })[]
+  incomplete: (Partial<Cell> & {
+    page: string
+    problem: Problem
+    /** set when a plug-in's probe or checks failed: only that plug-in's findings are affected */
+    plugin?: string
+    /** the plug-in's `styles.namespace` when it failed; the findings it covers are `<namespace>.…` */
+    namespace?: string
+  })[]
   /** requests the bundle could not answer */
   blocked: string[]
   /** what the profile does not cover, e.g. 'state:tab=second' */
   skipped: string[]
+  /** the measure plug-ins the run used, by name and version, whether or not a probe ran; absent when there are none */
+  plugins?: { name: string; version: number }[]
 }
 
 export type FindingStatus = 'fixed' | 'present' | 'unobservable' | 'unchecked'

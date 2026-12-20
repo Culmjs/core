@@ -1,10 +1,28 @@
-import type { Component, Node, Problem } from '../document/index.ts'
+import type {
+  Component,
+  FontRef,
+  Node,
+  Override,
+  Problem,
+} from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
+import { applyOverride } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
+import { openingPlan } from '../style/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
 import { partsOf } from './components.ts'
 import { TOGGLE } from './surface.ts'
-import { add, addComposed, type Ctx, type Tree, type Which } from './common.ts'
+import { unrollInstances } from './unroll.ts'
+import {
+  add,
+  addComposed,
+  innerFirst,
+  placeOf,
+  specOf,
+  type Ctx,
+  type Tree,
+  type Which,
+} from './common.ts'
 
 /**
  * What a published page cannot honour, refused at the edit rather than dropped when it is written. Site-only (`SITE`), so these sentences
@@ -87,6 +105,169 @@ const WIRED_ONCE = [
   'play',
   'pause',
 ]
+const ROW_OPENING =
+  'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
+/** Whether a block of a row would play its opening again with each load. */
+const replays = (c: Ctx, w: Node): boolean => {
+  const spec = specOf(c, w.kind)
+  const play = spec && openingPlan(w.kind, w.props, w.style, spec.styles)
+  return !!play?.plays && !play.layer && w.kind !== 'details'
+}
+type Wrong = { tag: string; message: string; path: string }
+/** What a page cannot honour of a composed block's own props and style: what an override or a look can write. `row` is whether it sits in a live list's row. */
+const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
+  const p = isObj(w.props) ? w.props : {}
+  const out: Wrong[] = []
+  const say = (tag: string, message: string, path: string) =>
+    void out.push({ tag, message, path })
+  // the compiler draws the toggle glyph only on a menu that folds on phone
+  if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+    say('toggle', TOGGLE, 'props.toggle')
+  if (Array.isArray(p.runs))
+    (p.runs as unknown[]).forEach((x, ri) => {
+      if (!isObj(x)) return
+      if (fromValue(x.bindHref))
+        say(`val-href.${ri}`, valueBind('link'), 'props.runs')
+      else if (p.level === 'code' && fromValue(x.bind))
+        say('val-code', valueBind('text'), 'props.runs')
+    })
+  if (!row) return out
+  if (
+    p.level === 'code' &&
+    runsHave(p.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
+  )
+    say('row-code', ROW_CODE, 'props.runs')
+  // a block a state shows is drawn anew with each load, and a block that is new starts from its starting rule; a details has none, and a layer opens only when told to
+  if (replays(c, w)) say('row-opening', ROW_OPENING, 'style.base.transition')
+  return out
+}
+/** Whether anything a part, its looks or its properties write could be wrong (`wrongs`), so a component with nothing to judge composes no look. */
+const mayBeWrong = (
+  parts: (Node | Override)[],
+  defaults: unknown[],
+  row: boolean,
+) => {
+  const props = parts.map(o => (isObj(o.props) ? o.props : {}))
+  const runs = [...props.map(p => p.runs), ...defaults]
+  return (
+    props.some(p => p.toggle !== undefined) ||
+    runs.some(r => runsHave(r, x => fromValue(x.bindHref))) ||
+    (props.some(p => p.level === 'code') &&
+      runs.some(r => runsHave(r, x => !!x.bind || !!x.bindHref))) ||
+    (row && parts.some(o => o.style?.base?.transition?.opening === true))
+  )
+}
+/** The looks that apply by default (`byDefault`), and those that apply when a use makes the pick of look `i` (`picked[i]`), by index and in order. */
+const looksBeside = (comp: Component) => {
+  const vals = defaultValues(comp)
+  const under = (values: Record<string, unknown>) =>
+    comp.variants.flatMap((v, i) =>
+      Object.entries(v.when).every(([k, x]) => values[k] === x) ? [i] : [],
+    )
+  return {
+    byDefault: under(vals),
+    picked: comp.variants.map(v => under({ ...vals, ...v.when })),
+  }
+}
+/** The field of look `o` that a problem at `path` is told at: the one it names, or, when the look brings the other half of the pair, what the look does set. */
+const toldAt = (o: Override, path: string): string => {
+  const has = path
+    .split('.')
+    .reduce<unknown>((x, k) => (isObj(x) ? x[k] : undefined), o)
+  if (has !== undefined) return path
+  if (path === 'props.runs' && o.props?.level !== undefined)
+    return 'props.level'
+  return o.style ? 'style' : o.props ? 'props' : 'hide'
+}
+/** How many times a site's parts are composed again to find which of several looks is at fault; past it, the last look that writes the field is named, since it wins. */
+const MAX_NAMING = 1000
+/**
+ * What the looks of a component make wrong in its part `partId`, by the look's index. The part is composed alone, as a page would compose it (its defaults, then
+ * each look that applies, in order): a look is judged with every look beside it, and the one it is not wrong without is named. Looks that apply together are told
+ * once for the same problem. What is wrong in the component's default form is left to its own tree.
+ */
+const lookWrongs = (
+  c: Ctx,
+  comp: Component,
+  partId: string,
+  part: Node,
+  row: boolean,
+  { byDefault, picked }: ReturnType<typeof looksBeside>,
+  naming: { left: number },
+): (Wrong & { vi: number })[] => {
+  const own = comp.variants.map(v =>
+    Object.hasOwn(v.patch, partId) ? v.patch[partId] : undefined,
+  )
+  const props = comp.props.filter(p => p.type !== 'choice' && p.part === partId)
+  if (
+    !mayBeWrong(
+      [part, ...own.filter(o => o !== undefined)],
+      props.map(p => p.default),
+      row,
+    )
+  )
+    return []
+  const master = unrollInstances(
+    { id: 'u', kind: 'instance', name: '', slot: {}, component: comp.id },
+    [{ ...comp, root: { ...part, children: [] }, props, variants: [] }],
+    { fonts: [...c.fonts] as FontRef[], styles: c.styles, kinds: c.kinds },
+  )
+  // the part under some looks, built from the one under all but the last of them, so picks that share looks share the work
+  const composed = new Map([['', master]])
+  const compose = (on: number[]): Node => {
+    const key = on.join()
+    let w = composed.get(key)
+    if (!w) {
+      const under = compose(on.slice(0, -1))
+      w = { ...under, style: { ...under.style } }
+      // it was held to the save check already, so a page would not drop it
+      applyOverride(w, own[on.at(-1)!]!)
+      composed.set(key, w)
+    }
+    return w
+  }
+  const memo = new Map<string, Wrong[]>()
+  const judge = (looks: number[]): Wrong[] => {
+    const on = looks.filter(i => own[i])
+    const key = on.join()
+    let hit = memo.get(key)
+    if (!hit) memo.set(key, (hit = wrongs(c, compose(on), row)))
+    return hit
+  }
+  const known = new Set(judge(byDefault).map(x => x.tag))
+  const out = new Map<string, Wrong & { vi: number }>()
+  own.forEach((o, self) => {
+    if (!o) return
+    const looks = picked[self]!
+    for (const x of judge(looks)) {
+      if (known.has(x.tag)) continue
+      const beside = looks.filter(i => own[i] && !byDefault.includes(i))
+      if (beside.some(i => out.has(`${i}|${x.tag}`))) continue
+      const cures = (i: number) =>
+        naming.left-- > 0 &&
+        !judge(looks.filter(k => k !== i)).some(y => y.tag === x.tag)
+      const sets = (i: number) => toldAt(own[i]!, x.path) === x.path
+      const vi = [self, ...beside].find(cures) ?? beside.findLast(sets) ?? self
+      out.set(`${vi}|${x.tag}`, { ...x, vi, path: toldAt(own[vi]!, x.path) })
+    }
+  })
+  return [...out.values()].sort((a, b) => a.vi - b.vi)
+}
+/** Whether a use binds the show-or-hide property of its component's top part. */
+const bindsTop = (c: Ctx, w: Node): boolean => {
+  const comp =
+    w.kind === 'instance' ? c.comps.get(w.component as string) : undefined
+  return (
+    !!comp &&
+    comp.props.some(
+      p =>
+        p.field === 'hidden' &&
+        p.part === comp.root.id &&
+        isObj(w.bind) &&
+        w.bind[p.key] !== undefined,
+    )
+  )
+}
 const rowTrigger = (verb: string) =>
   `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
 const rowBind = (k: string) =>
@@ -105,22 +286,6 @@ export function checkComposedRows(
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
 ): void {
-  // Check components bottom-up before pages so a defect owned by a component master or variant is reported once on the component.
-  const compOrder: Tree[] = []
-  const seenComp = new Set<Tree>()
-  const visitComp = (t: Tree) => {
-    if (seenComp.has(t)) return
-    seenComp.add(t)
-    for (const { w } of t.entries)
-      if (w.kind === 'instance' && typeof w.component === 'string') {
-        const used = c.compTrees.get(w.component)
-        if (used) visitComp(used)
-      }
-    compOrder.push(t)
-  }
-  for (const t of trees) if (t.comp) visitComp(t)
-  const ordered = [...compOrder, ...trees.filter(t => !t.comp)]
-
   // Recursive gate: compose a tree only when it, or a component it uses, holds a live list, menu toggle, or value binding.
   const memo = new Map<Tree, boolean>()
   const needs = (t: Tree): boolean => {
@@ -147,26 +312,20 @@ export function checkComposedRows(
 
   // Issues already reported on a component's own tree or variant (`<compId>|<localPartId>|<tag>`), so plain uses don't repeat them.
   const compIssues = new Set<string>()
+  const naming = { left: MAX_NAMING }
 
-  for (const t of ordered) {
+  for (const t of innerFirst(c, trees)) {
     const before = c.out.length
     try {
       const r = t.root
-      const top =
-        r.showIf !== undefined || r.showIfAny !== undefined
-          ? r
-          : r.kind === 'instance'
-            ? (() => {
-                const x = composed(t)
-                return x.over ? r : x.tree
-              })()
-            : r
-      if (top.showIf !== undefined || top.showIfAny !== undefined)
+      // a use on top hides through a property of its component's top part; unrolling drops that condition, so it is read off the use
+      const shown = r.showIf !== undefined || bindsTop(c, r)
+      if (shown || r.showIfAny !== undefined)
         add(
           c,
           r,
           `${WHO[t.which]} has a show condition, but a top block cannot hide itself, so the condition would be ignored and the content would still be published. Remove the condition from this block, put the content inside one new block, and put the condition on that new block.`,
-          top.showIf !== undefined ? 'showIf' : 'showIfAny',
+          shown ? 'showIf' : 'showIfAny',
           UC,
         )
 
@@ -194,13 +353,10 @@ export function checkComposedRows(
           ) {
             add(c, w, valueBind(k), `bind.${k}`, UC)
             if (comp && p && typeof p.part === 'string') {
-              const instId =
-                t.comp && w !== t.root ? `${t.root.id}.${w.id}` : w.id
-              const cid =
-                p.part === comp.root.id ? instId : `${instId}.${p.part}`
-              if (p.field === 'text') reportedValue.add(`code:${cid}`)
+              const at = p.part === comp.root.id ? w.id : `${w.id}.${p.part}`
+              if (p.field === 'text') reportedValue.add(`${at}|val-code`)
               else if (p.field === 'link' && typeof p.run === 'number')
-                reportedValue.add(`link:${cid}:${p.run}`)
+                reportedValue.add(`${at}|val-href.${p.run}`)
             }
           }
         }
@@ -208,81 +364,30 @@ export function checkComposedRows(
       // Non-default variants of a component are not active in its default composed tree, so inspect their patches directly.
       if (t.comp && Array.isArray(t.comp.variants) && t.comp.variants.length) {
         const comp = t.comp
-        const vals = defaultValues(comp)
         const parts = partsOf(c, comp)
         const inRow = liveRowParts(t.root)
-        const defRuns = new Map<string, unknown>()
-        for (const p of Array.isArray(comp.props) ? comp.props : [])
-          if (
-            isObj(p) &&
-            typeof p.part === 'string' &&
-            p.field === 'text' &&
-            p.run === undefined &&
-            (Array.isArray(p.default) || typeof p.default === 'string')
-          )
-            defRuns.set(
-              p.part,
-              Array.isArray(p.default) ? p.default : [{ text: p.default }],
-            )
-        comp.variants.forEach((v, vi) => {
-          if (!isObj(v) || !isObj(v.patch)) return
-          const active =
-            isObj(v.when) &&
-            Object.entries(v.when).every(([k, val]) => vals[k] === val)
-          if (active) return
-          for (const [partId, o] of Object.entries(v.patch)) {
-            const part = parts.get(partId)
-            if (!part || !isObj(o) || !isObj(o.props)) continue
-            const rawProps = isObj(part.props) ? part.props : {}
-            const bp: Record<string, unknown> = defRuns.has(partId)
-              ? { ...rawProps, runs: defRuns.get(partId) }
-              : rawProps
-            const op = o.props
-            const mp: Record<string, unknown> = { ...bp, ...op }
-            const at = `variants.${vi}.patch.${partId.slice(0, 40)}`
-            if (
-              part.kind === 'menu' &&
-              mp.toggle !== undefined &&
-              mp.foldOn !== 'phone' &&
-              !(bp.toggle !== undefined && bp.foldOn !== 'phone')
-            ) {
-              add(c, t.root, TOGGLE, `${at}.props.toggle`, UC)
-              compIssues.add(`${comp.id}|${partId}|toggle`)
-            }
-            if (
-              op.runs !== undefined &&
-              runsHave(op.runs, x => fromValue(x.bindHref))
-            ) {
-              add(c, t.root, valueBind('link'), `${at}.props.runs`, UC)
-              compIssues.add(`${comp.id}|${partId}|val-href`)
-            }
-            if (
-              mp.level === 'code' &&
-              runsHave(mp.runs, x => fromValue(x.bind)) &&
-              !(
-                bp.level === 'code' && runsHave(bp.runs, x => fromValue(x.bind))
-              )
-            ) {
-              add(c, t.root, valueBind('text'), `${at}.props.runs`, UC)
-              compIssues.add(`${comp.id}|${partId}|val-code`)
-            }
-            if (
-              inRow.has(part) &&
-              mp.level === 'code' &&
-              runsHave(
-                mp.runs,
-                x => fromItem(x.bind) || fromItem(x.bindHref),
-              ) &&
-              !(
-                bp.level === 'code' &&
-                runsHave(bp.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
-              )
-            ) {
-              add(c, t.root, ROW_CODE, `${at}.props.runs`, UC)
-              compIssues.add(`${comp.id}|${partId}|row-code`)
-            }
+        const beside = looksBeside(comp)
+        for (const partId of new Set(
+          comp.variants.flatMap(v => Object.keys(v.patch)),
+        )) {
+          const part = parts.get(partId)
+          if (!part || part.kind === 'instance') continue
+          const said = new Set<string>()
+          for (const x of lookWrongs(
+            c,
+            comp,
+            partId,
+            part,
+            inRow.has(part),
+            beside,
+            naming,
+          )) {
+            compIssues.add(`${comp.id}|${partId}|${x.tag}`)
+            const path = `variants.${x.vi}.patch.${partId.slice(0, 40)}.${x.path}`
+            if (!said.has(path + x.message)) add(c, t.root, x.message, path, UC)
+            said.add(path + x.message)
           }
-        })
+        }
       }
 
       if (!needs(t)) continue
@@ -294,47 +399,15 @@ export function checkComposedRows(
       }
       const authored = new Map(t.entries.map(e => [e.w.id, e.w]))
       const say = (w: Node, message: string, path: string, tag: string) => {
-        const localId =
-          t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
-        let ownerId = localId
-        while (!authored.has(ownerId) && ownerId.includes('.'))
-          ownerId = ownerId.slice(0, ownerId.lastIndexOf('.'))
-        const owner = authored.get(ownerId)
-        if (owner?.kind === 'instance' && typeof owner.component === 'string') {
-          const comp = c.comps.get(owner.component)
-          if (comp) {
-            const partId =
-              localId === ownerId
-                ? comp.root.id
-                : localId.slice(ownerId.length + 1)
-            if (compIssues.has(`${comp.id}|${partId}|${tag}`)) {
-              if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
-              return
-            }
-          }
-        }
-        if (t.comp) compIssues.add(`${t.comp.id}|${localId}|${tag}`)
+        const at = placeOf(c, t, authored, tree, w)
+        const onUsed = compIssues.has(`${at.used}|${tag}`)
+        if (at.own) compIssues.add(`${at.own}|${tag}`)
+        if (onUsed || reportedValue.has(`${at.local}|${tag}`)) return
         if (tree === t.root) add(c, w, message, path, UC)
         else addComposed(c, t, authored, tree, w, message, path, UC)
       }
       const go = (w: Node, row: boolean) => {
-        const p = isObj(w.props) ? w.props : {}
-        // the compiler draws the toggle glyph only on a menu that folds on phone
-        if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
-          say(w, TOGGLE, 'props.toggle', 'toggle')
-        if (Array.isArray(p.runs))
-          (p.runs as unknown[]).forEach((x, ri) => {
-            if (!isObj(x)) return
-            if (fromValue(x.bindHref)) {
-              if (!reportedValue.has(`link:${w.id}:${ri}`))
-                say(w, valueBind('link'), 'props.runs', 'val-href')
-            } else if (
-              p.level === 'code' &&
-              fromValue(x.bind) &&
-              !reportedValue.has(`code:${w.id}`)
-            )
-              say(w, valueBind('text'), 'props.runs', 'val-code')
-          })
+        for (const x of wrongs(c, w, row)) say(w, x.message, x.path, x.tag)
         if (row) {
           if (fromItem(w.showIf)) say(w, ROW_CONDITION, 'showIf', 'row-showIf')
           if (Array.isArray(w.showIfAny))
@@ -351,11 +424,6 @@ export function checkComposedRows(
               )
             )
               say(w, rowBind(k), `bind.${k}`, `row-bind.${k}`)
-          if (
-            p.level === 'code' &&
-            runsHave(p.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
-          )
-            say(w, ROW_CODE, 'props.runs', 'row-code')
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
           if (Array.isArray(w.on))

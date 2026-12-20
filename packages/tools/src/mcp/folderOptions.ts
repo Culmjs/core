@@ -299,12 +299,17 @@ export async function folderMcpOptionsWith(
         ops,
         offline
           ? {
+              registry: project.registry,
               ...fetchOptions,
               images: project.config.images,
               offline: true,
               get: () => Promise.reject(new Error('no network for a replay')),
             }
-          : { images: project.config.images, ...fetchOptions },
+          : {
+              registry: project.registry,
+              images: project.config.images,
+              ...fetchOptions,
+            },
         defer,
       ),
     held: () => readHeld(cwd),

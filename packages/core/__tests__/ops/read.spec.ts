@@ -84,6 +84,27 @@ test('siteOutline lists pages with node counts, components with uses, style and 
   ])
 })
 
+test('siteOutline lists cache and dnsPrefetch of the site and of a page only where one is set', () => {
+  const doc = siteWith([text('a', 'A')])
+  const bare = ok(siteOutline(head(doc)))
+  for (const k of ['cache', 'dnsPrefetch'])
+    assert.ok(!(k in bare) && !(k in bare.rows[0]!), k)
+  const r = ok(
+    siteOutline(
+      head({
+        ...doc,
+        cache: 600,
+        dnsPrefetch: false,
+        pages: [{ ...doc.pages[0]!, cache: false, dnsPrefetch: true }],
+      }),
+    ),
+  )
+  assert.equal(r.cache, 600)
+  assert.equal(r.dnsPrefetch, false)
+  const row = r.rows[0] as { cache?: unknown; dnsPrefetch?: unknown }
+  assert.deepEqual([row.cache, row.dnsPrefetch], [false, true])
+})
+
 test('siteOutline bounds its header: long names are cut and long lists counted', () => {
   const doc = siteWith([], {
     name: 'N'.repeat(5000),

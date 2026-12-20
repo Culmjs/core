@@ -6,6 +6,7 @@ import {
   type FontRef,
   type KindSpec,
   type Node,
+  type Override,
   type PropValue,
   type Ref,
   type Run,
@@ -19,6 +20,7 @@ import {
   CONTROL_FIELDS,
   changeFor,
   applyOverride,
+  looksOn,
   runChange,
 } from '../document/components.ts'
 import { blockIds, resolvePart } from '../document/tree.ts'
@@ -142,6 +144,8 @@ export function unrollInstances(
   const byId = new Map(components.map(c => [c.id, c]))
   // An instance that holds nothing but instances adds no parts, so uses are counted as well: no document makes more than MAX_NODES.
   let uses = 0
+  // what looks and overrides hide of a use's top part, for a component whose own top block is that use
+  const hidden = new Map<Node, Override['hide']>()
 
   const go = (w: Node, stack: string[], depth: number): Node | null => {
     if (depth > DEPTH_GUARD) return ((state.over = true), null)
@@ -176,16 +180,6 @@ export function unrollInstances(
     const props = Array.isArray(c.props) ? c.props : []
     const set = isObj(inst.set) || Array.isArray(inst.set) ? inst.set : {}
 
-    const values: Record<string, PropValue | undefined> = {}
-    for (const p of props) {
-      const given = Object.hasOwn(set, p.key) ? set[p.key] : undefined
-      values[p.key] =
-        p.type === 'choice'
-          ? typeof given === 'string' && p.options?.includes(given)
-            ? given
-            : (p.default ?? p.options?.[0])
-          : ((given as PropValue | undefined) ?? p.default)
-    }
     const apply = (
       p: ComponentProp,
       v: PropValue | undefined,
@@ -201,14 +195,17 @@ export function unrollInstances(
         write(part, p, v, env, given)
     }
     const plain = props.filter(p => p.type !== 'choice' && p.type !== 'slot')
+    // what looks and overrides hide of the top part; the master's own `hide` there is not a use's, so it is not kept
+    let topHide: Override['hide']
     for (const p of plain) if (p.default !== undefined) apply(p, p.default)
-    for (const v of Array.isArray(c.variants) ? c.variants : [])
-      if (Object.entries(v.when).every(([k, val]) => values[k] === val))
-        for (const [id, o] of Object.entries(v.patch)) {
-          const part = parts.get(id)
-          if (part && !overrideProblem(o, part.kind, env))
-            applyOverride(part, o)
+    for (const v of looksOn(c, inst.set))
+      for (const [id, o] of Object.entries(v.patch)) {
+        const part = parts.get(id)
+        if (part && !overrideProblem(o, part.kind, env, part)) {
+          applyOverride(part, o)
+          if (part === tree) topHide = { ...topHide, ...o.hide }
         }
+      }
     for (const p of plain)
       if (Object.hasOwn(set, p.key)) apply(p, set[p.key] as PropValue, true)
     let rootBound = false
@@ -248,11 +245,18 @@ export function unrollInstances(
       isObj(inst.overrides) || Array.isArray(inst.overrides)
         ? inst.overrides
         : {}
+    topHide = { ...topHide, ...hidden.get(nested) }
     for (const [id, o] of Object.entries(overrides)) {
       const master = resolvePart(byId, c, id)
-      const target = all.get(id)
-      if (master && target && !overrideProblem(o, master.kind, env))
+      // a nested component's top part has its use's id, so `i.t` is found at `i` when `t` is on top, however deep
+      let at = id
+      while (!all.has(at) && at.includes('.'))
+        at = at.slice(0, at.lastIndexOf('.'))
+      const target = all.get(at)
+      if (master && target && !overrideProblem(o, master.kind, env, target)) {
         applyOverride(target, o)
+        if (target === nested) topHide = { ...topHide, ...o.hide }
+      }
     }
     const out = blockIds(inst.id, nested)
     out.name = inst.name
@@ -278,6 +282,10 @@ export function unrollInstances(
         // a show condition bound onto the top part stays
         if (!(k === 'showIf' && rootBound)) delete out[k]
       } else (out as Record<string, unknown>)[k] = inst[k]
+    }
+    if (Object.keys(topHide).length) {
+      out.hide = { ...topHide, ...out.hide }
+      hidden.set(out, topHide)
     }
     // Slot children belong to the page, so they keep their own ids and go in after the parts are named.
     const kids = (inst.children ?? []).flatMap(

@@ -1,4 +1,4 @@
-import { STATES } from './layers.ts'
+import { STATES, declPaths, whenDecls } from './layers.ts'
 import type {
   Component,
   Layout,
@@ -7,7 +7,6 @@ import type {
   SiteDocument,
   SiteStyles,
   Style,
-  StyleLayer,
 } from './types.ts'
 
 /** Whether the node must stay in the site: marked `true`, or a form or field not marked `false` (a field also needs its form not marked `false`). With `explicitOnly`, only marked `true`. */
@@ -35,18 +34,22 @@ const hiddenIn = (
   s: Style | undefined,
   motion: boolean,
 ):
-  | { where: StyleLayer | 'when'; field: (typeof FIELDS)[number]; i: number }
+  | { where: string; field: (typeof FIELDS)[number]; i: number; part: string }
   | undefined => {
-  if (!s || typeof s !== 'object') return undefined
   // opacity 0 is the start of an entrance, so a node with motion is exempt from it
   for (const field of FIELDS) {
     if (field === 'opacity' && motion) continue
-    const where = STATES.find(k => off(s[k], field))
-    if (where) return { where, field, i: -1 }
-    const i = Array.isArray(s.when)
-      ? s.when.findIndex(w => off(w?.decl, field))
-      : -1
-    if (i >= 0) return { where: 'when', field, i }
+    // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
+    for (const [path, d] of declPaths(s)) {
+      if (!off(d, field)) continue
+      const m = /^style\.(\w+)(?:\[(\d+)\]\.(\w+))?$/.exec(path)!
+      return {
+        where: m[1]!,
+        field,
+        i: m[2] === undefined ? -1 : +m[2],
+        part: m[3] ?? '',
+      }
+    }
   }
   return undefined
 }
@@ -186,17 +189,25 @@ function* sizesOf(
   if (num(max)) yield { size: max, path: `${at}.fluidSize.max` }
 }
 
-/** The `size` and `fluidSize.min` of a node's style layers (including `when`) and of the styles of its runs; `path` is relative to the node. */
+/** The `size` and `fluidSize.min` of a node's style layers (including `when`, `atWidth` and `has`) and of the styles of its runs; `path` is relative to the node. */
 export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
   const style: Record<string, unknown> = isObj(n.style) ? n.style : {}
   const decls: [string, unknown][] = [
     ...STATES.map(k => [`style.${k}`, style[k]] as [string, unknown]),
-    ...arr(style.when).map(
-      (w, i) =>
-        [`style.when.${i}.decl`, isObj(w) ? w.decl : undefined] as [
-          string,
-          unknown,
-        ],
+    ...arr(style.when).flatMap((w, i) =>
+      whenDecls(w).map(([k, d]): [string, unknown] => [
+        `style.when.${i}.${k}`,
+        d,
+      ]),
+    ),
+    ...(['atWidth', 'has'] as const).flatMap(k =>
+      arr(style[k]).map(
+        (w, i) =>
+          [`style.${k}.${i}.decl`, isObj(w) ? w.decl : undefined] as [
+            string,
+            unknown,
+          ],
+      ),
     ),
     ...arr(isObj(n.props) ? n.props.runs : undefined).map(
       (r, i) =>
@@ -210,7 +221,7 @@ export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
 }
 
 /**
- * Every text size of the document: `size` and the `min` of a `fluidSize` in a node's style layers (including `when`), in the
+ * Every text size of the document: `size` and the `min` of a `fluidSize` in a node's style layers (including `when`, `atWidth` and `has`), in the
  * styles of the runs in its `runs` prop, and in a named text style. A node's `path` is relative to the node.
  */
 export function* textSizes(

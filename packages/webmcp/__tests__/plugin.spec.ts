@@ -1,11 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  ACT_EVENT,
-  BUDGETS,
-  checkDeclaration,
-  createRegistry,
-} from '@culmjs/core'
+import { ACT_EVENT, checkDeclaration, createRegistry } from '@culmjs/core'
 import plugin from '../src/index.ts'
 import { AGENT_SOURCE } from '../src/agentSource.ts'
 
@@ -17,10 +12,9 @@ test('the declaration is accepted', () => {
   )
 })
 
-test('the shipped script parses, names the act event and is within the limit', () => {
+test('the shipped script parses, names the act event', () => {
   new Function(AGENT_SOURCE)
   assert.ok(AGENT_SOURCE.includes(ACT_EVENT))
-  assert.ok(Buffer.byteLength(AGENT_SOURCE) <= BUDGETS.toolScript)
 })
 
 test("the registry holds the script as the site's tool script", () => {

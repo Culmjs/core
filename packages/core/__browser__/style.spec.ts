@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { compilePage, type Node, type SiteDocument } from '../src/index.ts'
+import {
+  compilePage,
+  type Color,
+  type Style,
+  type Node,
+  type SiteDocument,
+} from '../src/index.ts'
 import { node, sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -578,4 +584,360 @@ test('a dropdown that opens upward stays on the screen, just above its summary',
         `${width} ${dir}: panel ${m.q.map(Math.round)} above summary ${m.s.map(Math.round)}`,
       )
     }
+})
+
+test("a field's transition runs on its control, and a table row takes one", async () => {
+  const t = (ms: number) => ({ what: 'colour', ms, ease: 'linear' }) as const
+  const field = {
+    ...node('f', 'field'),
+    props: { name: 'email' },
+    style: { base: { bg: 'brand', transition: t(150) } },
+  } as Node
+  const cell = node('c', 'table-cell')
+  const row = {
+    ...node('r', 'table-row', [cell]),
+    style: { base: { transition: t(300) }, hover: { bg: 'brand' } },
+  } as Node
+  await open(
+    [node('fm', 'form', [field]), node('tb', 'table', [row])],
+    async p => {
+      const read = (sel: string) =>
+        p.evaluate<string>(`(() => {
+          const e = document.querySelector(${JSON.stringify(sel)}), c = getComputedStyle(e)
+          return [c.transitionProperty, c.transitionDuration].join('|')
+        })()`)
+      assert.equal(
+        await read('input[name=email]'),
+        'color, background-color, border-color|0.15s',
+      )
+      assert.equal(
+        await read(':has(> input[name=email])'),
+        'color, background-color, border-color|0.15s',
+      )
+      assert.equal(
+        await read('tr'),
+        'color, background-color, border-color|0.3s',
+      )
+    },
+  )
+})
+
+test("a field's control takes time to change its fill on focus", async () => {
+  const field = {
+    ...node('f', 'field'),
+    props: { name: 'email' },
+    style: {
+      base: {
+        bg: 'bg',
+        transition: { what: 'colour', ms: 1500, ease: 'linear' },
+      },
+      focus: { bg: 'ink' },
+    },
+  } as Node
+  await open([node('fm', 'form', [field])], async p => {
+    const [start, mid, end] = JSON.parse(
+      await p.evaluate<string>(`(async () => {
+        const e = document.querySelector('input[name=email]')
+        const fill = () => getComputedStyle(e).backgroundColor
+        const out = [fill()]
+        e.focus()
+        fill()
+        // the transition is held and set to a time, so a slow machine cannot move it between two reads
+        const tr = e.getAnimations().find(a => a.transitionProperty === 'background-color')
+        if (!tr) throw new Error('the fill does not transition')
+        tr.pause()
+        tr.currentTime = 400
+        out.push(fill())
+        tr.finish()
+        out.push(fill())
+        return JSON.stringify(out)
+      })()`),
+    ) as string[]
+    assert.notEqual(start, end, 'the focus layer changes the fill')
+    assert.ok(mid !== start && mid !== end, `${start} ${mid} ${end}`)
+  })
+})
+
+test('a focus outline is replaced, removed beside a ring, or left as it was, on a button, a link and a field', async () => {
+  const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
+  const shown: { color: Color; width: number; offset: number } = {
+    color: '#ff0000',
+    width: 3,
+    offset: 4,
+  }
+  const go = { url: 'https://x.invalid/' }
+  const btn = (id: string, style: object, link?: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: id, ...(link ? { link } : {}) },
+    style,
+  })
+  const none = { focus: { outline: 'none', shadow: ring } }
+  const drawn: Style = { focus: { outline: shown } }
+  const tint = { focus: { outline: { color: '#ff0000' } } }
+  const field = {
+    ...node('fld', 'field'),
+    props: { name: 'email', label: 'fld' },
+    style: none,
+  } as Node
+  const fielddrawn = {
+    ...node('fielddrawn', 'field'),
+    props: { name: 'subject', label: 'fielddrawn' },
+    style: drawn,
+  } as Node
+  const icondrawn: Node = {
+    ...node('icondrawn', 'icon'),
+    props: { name: 'star', label: 'icondrawn', link: go },
+    style: drawn,
+  }
+  await open(
+    [
+      btn('linknone', none, go),
+      btn('buttonnone', none),
+      btn('linkdrawn', drawn, go),
+      btn('buttondrawn', drawn),
+      btn('linktint', tint, go),
+      btn('buttontint', tint),
+      btn('linkplain', {}, go),
+      btn('buttonplain', {}),
+      icondrawn,
+      node('fm', 'form', [field, fielddrawn]),
+    ],
+    async p => {
+      const seen = new Map<string, Record<string, string>>()
+      for (let i = 0; i < 20 && seen.size < 11; i++) {
+        await p.tab()
+        const r = JSON.parse(
+          await p.evaluate<string>(`(() => {
+            const e = document.activeElement
+            const c = getComputedStyle(e)
+            const name = e.matches('input') ? e.closest('label').childNodes[0].textContent.trim() : (e.getAttribute('aria-label') || e.textContent.trim())
+            return JSON.stringify({ name, tag: e.tagName, focusVisible: e.matches(':focus-visible'),
+              style: c.outlineStyle, width: c.outlineWidth, color: c.outlineColor, offset: c.outlineOffset, shadow: c.boxShadow })
+          })()`),
+        ) as Record<string, string>
+        if (r.focusVisible) seen.set(r.name!, r)
+      }
+      const at = (n: string) => seen.get(n)!
+      const RING = 'rgba(59, 130, 246, 0.5) 0px 0px 0px 3px'
+      for (const n of ['linknone', 'buttonnone', 'fld']) {
+        assert.equal(at(n).style, 'none', n)
+        // an outline of style none paints nothing whatever width it reports (the browser keeps `medium`, 3px)
+        assert.equal(at(n).shadow, RING, `${n} keeps one mark: the ring`)
+      }
+      assert.equal(at('linknone').tag, 'A')
+      assert.equal(at('buttonnone').tag, 'BUTTON')
+      // an outline object on an icon link and on a field control, as on a button
+      for (const n of ['linkdrawn', 'buttondrawn', 'icondrawn', 'fielddrawn']) {
+        assert.deepEqual(
+          [at(n).style, at(n).width, at(n).color, at(n).offset, at(n).shadow],
+          ['solid', '3px', 'rgb(255, 0, 0)', '4px', 'none'],
+          n,
+        )
+      }
+      // a colour alone recolours the outline the element already has: the browser's ring on a link, core's on a button
+      assert.deepEqual(
+        [at('linktint').style, at('linktint').color],
+        ['auto', 'rgb(255, 0, 0)'],
+      )
+      assert.deepEqual(
+        [
+          at('buttontint').style,
+          at('buttontint').width,
+          at('buttontint').color,
+          at('buttontint').offset,
+        ],
+        ['solid', '2px', 'rgb(255, 0, 0)', '2px'],
+      )
+      // a node that sets no outline keeps what it had: the browser's ring on a link, core's on a button
+      assert.equal(at('linkplain').style, 'auto')
+      assert.deepEqual(
+        [
+          at('buttonplain').style,
+          at('buttonplain').width,
+          at('buttonplain').offset,
+        ],
+        ['solid', '2px', '2px'],
+      )
+    },
+  )
+})
+
+test('in the dark scheme the darkFocus ring is the mark when dark replaces the shadow, and a darkFocus outline recolours the outline', async () => {
+  const ring = (color: Color) => ({ x: 0, y: 0, blur: 0, spread: 3, color })
+  const marked: Node = {
+    ...node('marked', 'button'),
+    props: { label: 'marked' },
+    style: {
+      focus: { outline: 'none', shadow: ring('#ff000080') },
+      dark: { shadow: { x: 0, y: 1, blur: 2, spread: 0, color: '#00000040' } },
+      darkFocus: { shadow: ring('#00ff0080') },
+    },
+  }
+  const tinted: Node = {
+    ...node('tinted', 'button'),
+    props: { label: 'tinted' },
+    style: { darkFocus: { outline: { color: '#00ff00' } } },
+  }
+  const link = { url: 'https://x.invalid/' }
+  const linked: Node = {
+    ...node('linked', 'button'),
+    props: { label: 'linked', link },
+    style: marked.style,
+  }
+  const fielded = {
+    ...node('fielded', 'field'),
+    props: { name: 'email', label: 'fielded' },
+    style: marked.style,
+  } as Node
+  await open(
+    [marked, linked, tinted, node('fm', 'form', [fielded])],
+    async p => {
+      await p.setScheme('dark')
+      await p.goto(url, 15000)
+      const seen = new Map<string, Record<string, string>>()
+      for (let i = 0; i < 10 && seen.size < 4; i++) {
+        await p.tab()
+        const r = JSON.parse(
+          await p.evaluate<string>(`(() => {
+          const e = document.activeElement
+          const c = getComputedStyle(e)
+          return JSON.stringify({ name: e.matches('input') ? e.closest('label').childNodes[0].textContent.trim() : e.textContent.trim(), visible: e.matches(':focus-visible'), style: c.outlineStyle, color: c.outlineColor, shadow: c.boxShadow })
+        })()`),
+        ) as Record<string, string>
+        if (r.visible) seen.set(r.name!, r)
+      }
+      // a button, a link button and a field control: the outline is gone and the darkFocus ring is the mark
+      for (const n of ['marked', 'linked', 'fielded']) {
+        assert.equal(seen.get(n)!.style, 'none', n)
+        assert.equal(
+          seen.get(n)!.shadow,
+          'rgba(0, 255, 0, 0.5) 0px 0px 0px 3px',
+          n,
+        )
+      }
+      assert.deepEqual(
+        [seen.get('tinted')!.style, seen.get('tinted')!.color],
+        ['solid', 'rgb(0, 255, 0)'],
+      )
+    },
+  )
+})
+
+test('each whole mark the focus-mark guard accepts is drawn on every kind of control, in light and in dark', async () => {
+  const ring = (color: Color) => ({ x: 0, y: 0, blur: 0, spread: 3, color })
+  // light draws the mark in focus; dark replaces it in `dark` and draws it again whole in darkFocus
+  const marks: Record<string, Style> = {
+    ring: {
+      focus: { outline: 'none', shadow: ring('#ff000080') },
+      dark: { shadow: { x: 0, y: 1, blur: 2, spread: 0, color: '#00000040' } },
+      darkFocus: { shadow: ring('#00ff0080') },
+    },
+    edge: {
+      focus: { outline: 'none', border: { width: 3, color: '#ff0000' } },
+      dark: { border: { width: 1, color: '#00000040' } },
+      darkFocus: { border: { width: 4, color: '#00ff00' } },
+    },
+  }
+  const opts = [
+    { value: 'a', label: 'A' },
+    { value: 'b', label: 'B' },
+  ]
+  const KINDS = [
+    'button',
+    'linkbutton',
+    'iconlink',
+    'text',
+    'select',
+    'textarea',
+    'checkbox',
+    'radio',
+  ]
+  const link = { url: 'https://x.invalid/' }
+  const nodes = Object.entries(marks).flatMap(([m, style]) => {
+    const id = (k: string) => `${k}${m}`
+    const field = (k: string, props: object) =>
+      ({
+        ...node(id(k), 'field'),
+        props: { label: id(k), ...props },
+        style,
+      }) as Node
+    return [
+      {
+        ...node(id('button'), 'button'),
+        props: { label: id('button') },
+        style,
+      },
+      {
+        ...node(id('linkbutton'), 'button'),
+        props: { label: id('linkbutton'), link },
+        style,
+      },
+      {
+        ...node(id('iconlink'), 'icon'),
+        props: { name: 'star', label: id('iconlink'), link },
+        style,
+      },
+      node(`fa${m}`, 'form', [
+        field('text', { name: 'email' }),
+        field('select', { name: 'subject', input: 'select', options: opts }),
+        field('textarea', { name: 'message' }),
+        field('checkbox', { name: 'name', input: 'checkbox' }),
+      ]),
+      node(`fb${m}`, 'form', [
+        field('radio', { name: 'email', input: 'radio', options: opts }),
+      ]),
+    ] as Node[]
+  })
+  // the element the compiler writes the mark on: a tick field's row or a radio group's fieldset, else the focused control
+  const read = async (p: Page) => {
+    const seen = new Map<string, Record<string, string>>()
+    for (let i = 0; i < 40 && seen.size < 16; i++) {
+      await p.tab()
+      const r = JSON.parse(
+        await p.evaluate<string>(`(() => {
+          const e = document.activeElement
+          const host = e.type === 'checkbox' ? e.closest('label') : e.type === 'radio' ? e.closest('fieldset') : e
+          const name = e.type === 'radio' ? host.querySelector('legend').textContent
+            : e.matches('input, select, textarea') ? [...e.closest('label').childNodes].find(n => n.nodeType === 3).textContent.trim()
+            : e.getAttribute('aria-label') || e.textContent.trim()
+          const c = getComputedStyle(host)
+          return JSON.stringify({ name, visible: e.matches(':focus-visible'), outline: getComputedStyle(e).outlineStyle,
+            shadow: c.boxShadow, border: [c.borderTopWidth, c.borderTopStyle, c.borderTopColor].join(' ') })
+        })()`),
+      ) as Record<string, string>
+      if (r.visible) seen.set(r.name!, r)
+    }
+    return seen
+  }
+  const check = (
+    seen: Map<string, Record<string, string>>,
+    shadow: string,
+    border: string,
+  ) => {
+    for (const m of Object.keys(marks))
+      for (const k of KINDS) {
+        const n = `${k}${m}`
+        const r = seen.get(n)
+        assert.ok(r, `${n} was focused: ${[...seen.keys()]}`)
+        assert.equal(r.outline, 'none', n)
+        if (m === 'ring') assert.equal(r.shadow, shadow, n)
+        else assert.equal(r.border, border, n)
+      }
+  }
+  await open(nodes, async p => {
+    await p.setScheme('light')
+    await p.goto(url, 15000)
+    check(
+      await read(p),
+      'rgba(255, 0, 0, 0.5) 0px 0px 0px 3px',
+      '3px solid rgb(255, 0, 0)',
+    )
+    await p.setScheme('dark')
+    await p.goto(url, 15000)
+    check(
+      await read(p),
+      'rgba(0, 255, 0, 0.5) 0px 0px 0px 3px',
+      '4px solid rgb(0, 255, 0)',
+    )
+  })
 })

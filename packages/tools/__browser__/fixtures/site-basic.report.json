@@ -1,0 +1,339 @@
+{
+  "revision": 0,
+  "profile": 1,
+  "findings": [
+    {
+      "page": "home",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "no-accent",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "homeroot"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": "none",
+      "expected": "the brand colour once below the hero",
+      "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
+      "key": "no-accent|home|homeroot|1280|light|ltr"
+    },
+    {
+      "page": "home",
+      "width": 390,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "overflow",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "hero1.title"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": 16,
+      "expected": "a block reaches at most 1 px past its parent",
+      "fix": "Let its row wrap, or shrink it to fit its parent.",
+      "message": "Text \"Title\" reaches 16 px past Row \"Hero row\" on phone.",
+      "key": "overflow|home|hero1.title|390|light|ltr"
+    },
+    {
+      "page": "home",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "bleed-gutter",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "hero1"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": 16,
+      "expected": "text at least 56 px from the window edge",
+      "fix": "Hold the content in an inner column of max width 1120, centred, or give the section at least 56 px of side padding.",
+      "message": "Column \"Hero\" paints to the window edge and its text is 16 px from it on desktop.",
+      "key": "bleed-gutter|home|hero1|1280|light|ltr"
+    },
+    {
+      "page": "home",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "all-stacked",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "homeroot"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": 3,
+      "expected": "one section with two blocks side by side",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "message": "All 3 sections of the page are one column on desktop; no two blocks sit side by side.",
+      "key": "all-stacked|home|homeroot|1280|light|ltr"
+    },
+    {
+      "page": "home",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "chrome-as-inserted",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "xtu7usu1iiwt7"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": "top",
+      "expected": "a header and footer made the site’s own",
+      "fix": "Edit the block, or remove it.",
+      "message": "A header or footer block is still as inserted, on a site with its own content.",
+      "key": "chrome-as-inserted|home|xtu7usu1iiwt7|1280|light|ltr"
+    },
+    {
+      "page": "menu",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "no-accent",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "menuroot"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": "none",
+      "expected": "the brand colour once below the hero",
+      "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
+      "key": "no-accent|menu|menuroot|1280|light|ltr"
+    },
+    {
+      "page": "menu",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "all-stacked",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "menuroot"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": 4,
+      "expected": "one section with two blocks side by side",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "message": "All 4 sections of the page are one column on desktop; no two blocks sit side by side.",
+      "key": "all-stacked|menu|menuroot|1280|light|ltr"
+    },
+    {
+      "page": "menu",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "chrome-as-inserted",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "xtu7usu1iiwt7"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": "top",
+      "expected": "a header and footer made the site’s own",
+      "fix": "Edit the block, or remove it.",
+      "message": "A header or footer block is still as inserted, on a site with its own content.",
+      "key": "chrome-as-inserted|menu|xtu7usu1iiwt7|1280|light|ltr"
+    },
+    {
+      "page": "about",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "no-accent",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "aboutroot"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": "none",
+      "expected": "the brand colour once below the hero",
+      "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
+      "key": "no-accent|about|aboutroot|1280|light|ltr"
+    },
+    {
+      "page": "about",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "all-stacked",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "aboutroot"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": 3,
+      "expected": "one section with two blocks side by side",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "message": "All 3 sections of the page are one column on desktop; no two blocks sit side by side.",
+      "key": "all-stacked|about|aboutroot|1280|light|ltr"
+    },
+    {
+      "page": "about",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr",
+      "check": "chrome-as-inserted",
+      "class": 2,
+      "revision": 0,
+      "nodes": [
+        "xtu7usu1iiwt7"
+      ],
+      "state": "default",
+      "fonts": true,
+      "assets": true,
+      "observed": "top",
+      "expected": "a header and footer made the site’s own",
+      "fix": "Edit the block, or remove it.",
+      "message": "A header or footer block is still as inserted, on a site with its own content.",
+      "key": "chrome-as-inserted|about|xtu7usu1iiwt7|1280|light|ltr"
+    }
+  ],
+  "measured": [
+    {
+      "page": "home",
+      "width": 390,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "home",
+      "width": 390,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "home",
+      "width": 834,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "home",
+      "width": 834,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "home",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "home",
+      "width": 1280,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "menu",
+      "width": 390,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "menu",
+      "width": 390,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "menu",
+      "width": 834,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "menu",
+      "width": 834,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "menu",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "menu",
+      "width": 1280,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "about",
+      "width": 390,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "about",
+      "width": 390,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "about",
+      "width": 834,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "about",
+      "width": 834,
+      "theme": "dark",
+      "dir": "ltr"
+    },
+    {
+      "page": "about",
+      "width": 1280,
+      "theme": "light",
+      "dir": "ltr"
+    },
+    {
+      "page": "about",
+      "width": 1280,
+      "theme": "dark",
+      "dir": "ltr"
+    }
+  ],
+  "incomplete": [],
+  "blocked": [],
+  "skipped": []
+}

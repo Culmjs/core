@@ -50,8 +50,17 @@ export type CompiledSite = {
   manifest: Manifest
   /** The pages that carry a tool table, with its bytes. Not written to the manifest. */
   toolPages: { id: string; tableBytes: number }[]
+  /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
+  cache?: { path: string; value: string }[]
   problems: Problem[]
 }
+
+const cacheControl = (c: boolean | number) =>
+  c === false
+    ? 'no-store'
+    : c === true
+      ? 'public, max-age=0, must-revalidate'
+      : `public, max-age=${c}`
 
 /**
  * Every page that is on, as a file: `index.html` for the slug `/`, `<slug>/index.html` for the rest. A page that fails is left out and its problems come back
@@ -104,6 +113,7 @@ export function compileSite(
   >()
   const assets = new Map<string, string>()
   const toolPages: CompiledSite['toolPages'] = []
+  const cache: NonNullable<CompiledSite['cache']> = []
   function price(name: string, bytes: number, page: string) {
     const known = manifest.scripts.find(s => s.name === name)
     if (known) {
@@ -153,6 +163,13 @@ export function compileSite(
     if (twin !== undefined) twins.push({ path: twinPath(path), content: twin })
     titled.push({ title: page.title, path })
     manifest.pages.push({ id: page.id, path })
+    const kept = page.cache ?? doc.cache
+    // a folder's index.html is served at the address with the slash; a slug holds only a-z, 0-9 and dashes, so no host reads a character of it as a pattern
+    if (kept !== undefined)
+      cache.push({
+        path: page.slug === '/' ? '/' : `${page.slug}/`,
+        value: cacheControl(kept),
+      })
     if (r.stats.toolTableBytes !== undefined)
       toolPages.push({ id: page.id, tableBytes: r.stats.toolTableBytes })
     if (r.stats.gpuData)
@@ -209,7 +226,7 @@ export function compileSite(
     for (const [path, content] of assets) files.push({ path, content })
     files.push({
       path: '_headers',
-      content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n`,
+      content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n${cache.map(c => `${c.path}\n  Cache-Control: ${c.value}\n`).join('')}`,
     })
     if (more?.llms) {
       files.push(...twins)
@@ -231,6 +248,7 @@ export function compileSite(
     ...(reportUri && { reportUri }),
     manifest,
     toolPages,
+    ...(cache.length && { cache }),
     problems,
   }
 }

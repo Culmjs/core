@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import test from 'node:test'
 import { parse } from 'jsonc-parser'
-import { BUDGETS, type GpuEffectDef } from '@culmjs/core'
+import { type GpuEffectDef } from '@culmjs/core'
 import { main, folderMcpOptions } from '../src/cli/main.ts'
 import { openProject } from '../src/folder/project.ts'
 import { openBrowser, type Page } from '../src/measure/browser.ts'
@@ -231,10 +231,6 @@ test('CUJ 5: GPU and WASM authoring via MCP, CLI check/build, CSP enforcement, a
       pages: ['home'],
     },
   ])
-  const homeScriptsTotal = manifest.scripts
-    .filter((s: { pages: string[] }) => s.pages.includes('home'))
-    .reduce((sum: number, s: { bytes: number }) => sum + s.bytes, 0)
-  assert.ok(homeScriptsTotal <= BUDGETS.sharedScripts)
 
   const [indexHtml, gpuJs, headers] = await Promise.all([
     readFile(join(dist, 'index.html'), 'utf8'),

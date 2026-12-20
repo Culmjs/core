@@ -211,6 +211,11 @@ const rows: Row[] = [
       { input: 'radio', options: [{ value: 'a', label: 'A' }] },
       { input: 'number', min: 1 },
       { input: 'date', max: '2026-01-01' },
+      // a select with grouped options is a select: refused whole, so a surface never writes an optgroup
+      {
+        input: 'select',
+        options: [{ value: 'a', label: 'A', group: 'G' }],
+      },
     ] as object[]
   ).map((more, i): [string, ReturnType<typeof one>, string, string] => [
     `control ${i}`,
@@ -222,6 +227,12 @@ const rows: Row[] = [
     'post',
     one('field', { props: { name: 'name', label: 'P', post: 'phone' } }),
     'surface.post',
+    'x',
+  ],
+  [
+    'dir',
+    one('text', { props: { runs: [{ text: 'a' }], dir: 'rtl' } }),
+    'surface.dir',
     'x',
   ],
   [
@@ -280,6 +291,25 @@ const rows: Row[] = [
   [
     'navigation',
     withDoc({ navigation: 'swap' }),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'dnsPrefetch',
+    withDoc({ dnsPrefetch: false }),
+    'surface.document',
+    undefined,
+  ],
+  [
+    'page dnsPrefetch',
+    edited(d => void (d.pages[0]!.dnsPrefetch = true)),
+    'surface.document',
+    undefined,
+  ],
+  ['cache', withDoc({ cache: false }), 'surface.document', undefined],
+  [
+    'page cache',
+    edited(d => void (d.pages[0]!.cache = 60)),
     'surface.document',
     undefined,
   ],
@@ -387,6 +417,26 @@ test('a surface refuses what a generated panel must not hold', () => {
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('a text with a direction on a surface gives one problem that says to remove it', () => {
+  const doc = one('text', { props: { runs: [{ text: 'a' }], dir: 'rtl' } })
+  assert.deepEqual(
+    validateSite(doc, surfaceRegistry(), PROFILE).map(p => [
+      p.code,
+      p.rule,
+      p.nodeId,
+      p.message,
+    ]),
+    [
+      [
+        'POLICY_VIOLATION',
+        'surface.dir',
+        'x',
+        "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
+      ],
+    ],
+  )
 })
 
 test('a date field with no bound is allowed on a surface', () => {
@@ -791,7 +841,7 @@ test('a submit button under a show condition does not count', () => {
   )
   assert.equal(
     p[0].message,
-    'A form with an action needs a button with no action, trigger or link, outside repeated rows and show conditions.',
+    'A form with an action needs a button with no action, trigger or link, and not of type "button", outside repeated rows and show conditions.',
   )
 })
 
@@ -1096,5 +1146,68 @@ test('a site keeps its action problems after the tree problems', () => {
       ['INVALID_NODE', 'z'],
       ['POLICY_VIOLATION', 'b'],
     ],
+  )
+})
+
+test('a table row with a transition is accepted on a surface', () => {
+  const row = n('tr', 'table-row', {
+    style: {
+      base: { transition: { what: 'colour', ms: 150, ease: 'smooth' } },
+      hover: { bg: 'brand' },
+    },
+    children: [n('td', 'table-cell')],
+  })
+  assert.deepEqual(found(surfaceDoc(n('tb', 'table', { children: [row] }))), [])
+})
+
+test('a button outline is accepted on a surface and compiles the rule a site writes; none is held to the same guard', () => {
+  const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
+  const doc = (style: object) =>
+    surfaceDoc(n('b', 'button', { props: { label: 'Go' }, style }))
+  const out = { color: 'brand', width: 2, offset: 2 }
+  const surface = (d: SiteDocument) => {
+    const c = compileSurface(d, {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+    })
+    assert.ok(c.ok, JSON.stringify(!c.ok && c.problems))
+    return c.css
+  }
+  assert.deepEqual(found(doc({ focus: { outline: out } })), [])
+  assert.ok(
+    surface(doc({ focus: { outline: out } })).includes(
+      ':where(:focus-visible){outline:2px solid var(--s-brand);outline-offset:2px}',
+    ),
+  )
+  const hushed = doc({ focus: { outline: 'none', shadow: ring } })
+  assert.deepEqual(found(hushed), [])
+  assert.ok(/:where\(:focus-visible\)\{[^}]*outline:none/.test(surface(hushed)))
+  // none with no replacement, and a later layer that takes the ring: the site's problem, at the same path and in the same words
+  const same = (style: object, path: string, say: RegExp) => {
+    const mine = validateSite(doc(style), surfaceRegistry(), PROFILE)
+    const site = validateSite(doc(style), surfaceRegistry())
+    const pick = (ps: typeof mine) =>
+      ps.map(p => [p.code, p.nodeId, p.path, p.message])
+    assert.deepEqual(pick(mine), pick(site))
+    assert.deepEqual(
+      mine.map(p => [p.nodeId, p.path]),
+      [['b', path]],
+    )
+    assert.match(mine[0]!.message, say)
+  }
+  same(
+    { focus: { outline: 'none' } },
+    'style.focus.outline',
+    /removes the focus outline and leaves keyboard focus with no mark; give style\.focus a shadow that draws or a whole border, border: \{ width, color \}, or keep the outline\.$/,
+  )
+  same(
+    { focus: { outline: 'none', shadow: ring }, dark: { shadow: 'soft' } },
+    'style.dark.shadow',
+    /replaces the focus ring in the dark scheme, and the focus outline is removed/,
+  )
+  same(
+    { base: { outline: 'none' } },
+    'style.base.outline',
+    /does not belong in this layer/,
   )
 })

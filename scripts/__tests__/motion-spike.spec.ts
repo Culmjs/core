@@ -6,8 +6,8 @@ import { measureScripts, renderPrototype } from '../motion-spike.ts'
 test('accounts for both joins and UTF-8', () => {
   const r = measureScripts('A', 'é', 'BC')
   assert.deepEqual(
-    [r.baseMax, r.states, r.joins, r.timelinePrototype, r.total, r.headroom],
-    [1, 2, 2, 2, 7, 21_846],
+    [r.baseMax, r.states, r.joins, r.timelinePrototype, r.total],
+    [1, 2, 2, 2, 7],
   )
 })
 

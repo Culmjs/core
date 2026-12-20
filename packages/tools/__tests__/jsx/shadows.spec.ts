@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { createRegistry, emptySite } from '@culmjs/core'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { buildWrite, diagnose } from '../../src/jsx/write.ts'
+import { colour } from '../../src/jsx/normalise.ts'
 
 const doc = {
   ...emptySite('S', LOOK),
@@ -86,4 +87,24 @@ test('normalise: shadow array elements normalize colours while keeping style ref
     { x: 0, y: 1, blur: 0, spread: 1, color: '#ffffff' },
   ])
   assert.deepEqual(r.warnings, [])
+})
+
+test('normalise: a colour that is a site colour at an alpha or a mix of two passes through, and a shadow layer in it is kept', () => {
+  const tint = { style: 'brand', alpha: 0.5 }
+  const mix = { mix: [{ style: 'brand' }, { style: 'ink' }, 5] }
+  assert.deepEqual(colour(tint), tint)
+  assert.deepEqual(colour(mix), mix)
+  assert.equal(colour({ alpha: 0.5 }), undefined)
+  const r = writeOne(
+    `<Column style={{ shadow: { x: 0, y: 1, blur: 2, spread: 0, color: ${JSON.stringify(mix)} }, bg: ${JSON.stringify(tint)} }} />`,
+  )
+  const base = (r.node.style as Obj).base as Obj
+  assert.deepEqual(base.shadow, {
+    x: 0,
+    y: 1,
+    blur: 2,
+    spread: 0,
+    color: mix,
+  })
+  assert.deepEqual(base.bg, tint)
 })

@@ -7,7 +7,7 @@ import {
   type Node,
   type Pattern,
 } from '../document/index.ts'
-import { LAYERS } from '../document/kinds.ts'
+import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
 import {
@@ -47,9 +47,9 @@ import {
 import { formElement } from './elementsForm.ts'
 import { islandElement } from './islands.ts'
 import { shapeElement } from './elementsShape.ts'
-import { textElement } from './elementsText.ts'
+import { closesAlso, textElement } from './elementsText.ts'
 import { type HtmlNode } from './html.ts'
-import { href, knownMedia } from './links.ts'
+import { href, knownMedia, linkProps } from './links.ts'
 
 export { stateAttrs, type ElementCtx } from './elementsBase.ts'
 
@@ -81,6 +81,9 @@ export function triggerTargets(...trees: Node[]): Map<string, Node> {
         if (typeof load === 'string') ids.add(load)
       }
       if (typeof w.props?.labelledBy === 'string') ids.add(w.props.labelledBy)
+      // the layer a button opens on hover, which may describe the button
+      if (w.props?.openOn === 'hover' && typeof w.props.opens === 'string')
+        ids.add(w.props.opens)
       anchor(w.props?.link)
       anchor(w.props?.viewAll)
       if (Array.isArray(w.props?.runs))
@@ -195,6 +198,9 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
         ? (t.do as Record<string, unknown>)
         : undefined
     if (!d) continue
+    // the browser holds back a disabled button's click and nothing else: its other triggers are not written, nor the pointer's on a disabled text or block
+    if (isOff(w) && (w.kind === 'button' ? t.on !== 'click' : t.on === 'hover'))
+      continue
     if (
       t.on === 'click' &&
       w.kind === 'button' &&
@@ -247,6 +253,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     if (t.on === 'scroll' && !rest?.startsWith('progress:')) rest = undefined
     if (rest) entries.push(`${t.on}:${rest}`)
   }
+  if (closesAlso(w, ctx))
+    entries.push(`click:close:${domId(w.props!.opens as string)}`)
   if (entries.length) out['data-s-on'] = entries.join(' ')
   if (own.length) out['data-l-on'] = own.join(' ')
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
@@ -367,6 +375,9 @@ function draw(
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
     // editor only: a sample line is marked on the canvas, since the published page leaves it out until the owner writes over it
     'data-sample': mode === 'edit' && isSample(w) ? '' : undefined,
+    // what the `disabled` layer and the contrast check read; a live button has the attribute itself, which the editor writes on every button
+    'data-off':
+      isOff(w) && (w.kind !== 'button' || mode === 'edit') ? '' : undefined,
     id:
       (ctx.targets?.has(w.id) || ctx.stableIds) && SAFE_ID.test(w.id)
         ? domId(w.id)
@@ -380,8 +391,15 @@ function draw(
         ? true
         : undefined,
     ...ctx.tabs?.get(w.id),
-    // a surface host reads which action was pressed here; only validated surfaces have one
-    'data-a': ctx.surface ? w.action?.name : undefined,
+    // the base script's keys part moves focus between the buttons and links inside (no role, no tabindex); a surface runs no page script
+    'data-keys':
+      ctx.surface ||
+      p.keys !== 'arrows' ||
+      !['box', 'row', 'column', 'list'].includes(w.kind)
+        ? undefined
+        : true,
+    // a surface host reads which action was pressed here; only validated surfaces have one, and a disabled button none
+    'data-a': ctx.surface && !isOff(w) ? w.action?.name : undefined,
     'data-t': ctx.tools?.get(w.id),
     'data-tf': ctx.fires?.get(w.id),
     // a tooltip (CSS only) and the words a screen reader reads as the node's description
@@ -593,14 +611,34 @@ function container(b: Build, spec: KindSpec): HtmlNode {
   let tag =
     w.kind === 'table-cell' && head ? 'th' : spec.tag(b.parent, w, b.grand)
   if (!TAGS.has(tag) || (tag === 'dialog' && layer !== 'dialog')) tag = 'div'
+  // A linked block is one `a`; a link that points nowhere leaves a plain block, as an icon's does.
+  const to =
+    isLinked(w) && isObj(p.link)
+      ? href(p.link as Link, ctx.doc, ctx.links)
+      : undefined
+  if (to !== undefined) tag = 'a'
+  // The editor draws a layer in place, where `[open]` is what its open look is written for: one whose transition opens is drawn at that look.
+  const drawnOpen =
+    !layer &&
+    typeof p.layer === 'string' &&
+    LAYERS.includes(p.layer) &&
+    w.style?.base?.transition?.opening === true
   const lp: Attrs = layer
     ? {
         id: domId(w.id),
         popover: layer === 'dialog' ? undefined : layer.slice(8),
         'data-s-open':
           layer === 'popover-manual' && p.open === true ? '' : undefined,
+        closedby:
+          layer === 'dialog' &&
+          typeof p.closedBy === 'string' &&
+          CLOSEDBY.includes(p.closedBy)
+            ? p.closedBy
+            : undefined,
       }
-    : {}
+    : drawnOpen
+      ? { open: '' }
+      : {}
   // A container named by a text on the page: a div becomes a group.
   const by =
     layer === 'dialog'
@@ -614,6 +652,15 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           role: attrs.role ?? (tag === 'div' ? 'group' : undefined),
         }
       : {}
+  // A disabled block is a group a screen reader hears as disabled. One with a tag or role of its own keeps it, and ARIA takes `aria-disabled` on a group or a tab list only.
+  const role = named.role ?? attrs.role ?? (tag === 'div' ? 'group' : undefined)
+  const off: Attrs = isOff(w)
+    ? {
+        role,
+        'aria-disabled':
+          role === 'group' || role === 'tablist' ? 'true' : undefined,
+      }
+    : {}
   return el(
     tag,
     {
@@ -628,6 +675,8 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           ? labelOf(ctx, 'breadcrumb')
           : undefined,
       ...named,
+      ...off,
+      ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
       'data-track': ctx.surface
         ? undefined

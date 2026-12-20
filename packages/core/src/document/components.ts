@@ -1,6 +1,6 @@
 import { isObj, UNSAFE_FIELDS } from './rules.ts'
 import { touched } from './samples.ts'
-import type { ControlField, Node, Override } from './types.ts'
+import type { Component, ControlField, Node, Override } from './types.ts'
 
 export type ControlType =
   'text' | 'link' | 'asset' | 'color' | 'number' | 'switch'
@@ -75,7 +75,7 @@ export function runChange(
   return { props: { runs: copy } }
 }
 
-/** Lays an override (an instance's, or a look's patch) onto a part: props merge, `hide` merges, style layers merge by layer and `when` layers are appended. Words set by it are the owner's. */
+/** Lays an override (an instance's, or a look's patch) onto a part: props merge, `hide` merges, style layers merge by layer and the `when`, `atWidth` and `has` lists are appended. Words set by it are the owner's. */
 export function applyOverride(w: Node, o: Override) {
   if (o.props) w.props = { ...w.props, ...structuredClone(o.props) }
   // Words the owner set on a use are the owner's, whatever the master's text was.
@@ -90,7 +90,7 @@ export function applyOverride(w: Node, o: Override) {
     const style = (w.style ??= {}) as Record<string, object>
     for (const [layer, decl] of Object.entries(structuredClone(o.style))) {
       if (UNSAFE_FIELDS.includes(layer)) continue
-      if (layer === 'when') {
+      if (layer === 'when' || layer === 'atWidth' || layer === 'has') {
         const prev = Array.isArray(style[layer])
           ? (style[layer] as unknown[])
           : []
@@ -101,5 +101,61 @@ export function applyOverride(w: Node, o: Override) {
         style[layer] = { ...prev, ...decl }
       }
     }
+  }
+}
+
+/** The looks of a component that apply under a use's `set`, in order: a choice with no value, or one the component lacks, is at its default. */
+export function looksOn(c: Component, set: unknown): Component['variants'] {
+  const given = isObj(set) ? set : {}
+  const picked = new Map(
+    (Array.isArray(c.props) ? c.props : []).map(p => {
+      const v = Object.hasOwn(given, p.key) ? given[p.key] : undefined
+      return [
+        p.key,
+        p.type !== 'choice'
+          ? (v ?? p.default)
+          : typeof v === 'string' && p.options?.includes(v)
+            ? v
+            : (p.default ?? p.options?.[0]),
+      ]
+    }),
+  )
+  return (Array.isArray(c.variants) ? c.variants : []).filter(v =>
+    Object.entries(v.when).every(([k, x]) => picked.get(k) === x),
+  )
+}
+
+/**
+ * What the looks and overrides of a use hide of its component's top part, through a use that is itself on top. The `hide` written on a component's
+ * own top block is not a use's and is left out, as the unroll leaves it out.
+ */
+export function topHide(
+  components: ReadonlyMap<string, Component>,
+  use: Node,
+  seen: readonly string[] = [],
+): Node['hide'] {
+  const c = components.get(use.component as string)
+  if (!c || seen.includes(c.id)) return undefined
+  // the keys that name the top part: its id, then through each use on top the id below it
+  const keys: string[] = []
+  const been = new Set<string>()
+  let at = ''
+  for (let k: Component | undefined = c; k && !been.has(k.id);) {
+    been.add(k.id)
+    keys.push((at += (at && '.') + k.root.id))
+    k =
+      k.root.kind === 'instance'
+        ? components.get(k.root.component as string)
+        : undefined
+  }
+  const patches = [
+    ...looksOn(c, use.set).map(v => v.patch[c.root.id]),
+    ...keys.map(k => use.overrides?.[k]),
+  ]
+  return {
+    ...(c.root.kind === 'instance'
+      ? topHide(components, c.root, [...seen, c.id])
+      : undefined),
+    ...Object.assign({}, ...patches.map(o => o?.hide)),
   }
 }

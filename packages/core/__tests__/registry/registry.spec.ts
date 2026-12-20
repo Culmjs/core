@@ -495,6 +495,35 @@ test('a look outside the plug-in namespace, a bad look, a repeated id or looks w
   refused([slate()], /looks need styles with a namespace/, null)
 })
 
+test('B12: a look that is not plain data (a function, a symbol, a proxy or a throwing getter) is refused in a plug-in sentence, not a DOMException, and nothing registers', () => {
+  const thrower = slate()
+  Object.defineProperty(thrower, 'name', {
+    enumerable: true,
+    get() {
+      throw new Error('boom')
+    },
+  })
+  for (const looks of [
+    [slate({ fn() {} })],
+    [slate({ tag: Symbol('x') })],
+    new Proxy([slate()], {}),
+    [thrower],
+  ]) {
+    const r = createRegistry()
+    assert.throws(
+      () => r.use(withLooks(looks as never)),
+      (e: unknown) =>
+        e instanceof Error &&
+        e.constructor === Error &&
+        /^Plug-in "k": its looks must be plain data: no functions, symbols, proxies or getters that throw\.$/.test(
+          e.message,
+        ),
+    )
+    assert.deepEqual(r.plugins(), [])
+    assert.deepEqual(r.looks(), [])
+  }
+})
+
 const allowing = (allow: unknown, blocks = ['kit.btn', 'kit.card']) =>
   plug({ name: 'k', blocks: blocks.map(blk), allow: allow as never })
 
@@ -571,7 +600,7 @@ test('an unknown rule, a block the plug-in does not have, a contrast allow witho
   refused([null], /Plug-in "k": an allow entry must be an object\./)
   refused(
     [{ rule: 'tap-target', why: 'x' }],
-    /an allow entry may hold only rule, block and part/,
+    /an allow entry may hold only rule, block, part and floor/,
   )
   refused([{ rule: 'tap-target', block: 3 }], /block and part must be text/)
   refused(
@@ -590,6 +619,43 @@ test('an unknown rule, a block the plug-in does not have, a contrast allow witho
   sparse[1] = { rule: 'tap-target' }
   refused(sparse, /Plug-in "k": an allow entry must be an object\./)
   refused(new Array(1), /Plug-in "k": an allow entry must be an object\./)
+})
+
+test('a tap-target allow takes a floor of 16 to 24 px, kept as written; any other floor is refused and nothing registers', () => {
+  for (const floor of [16, 20, 24, 16.5, 23.9]) {
+    const r = createRegistry()
+    r.use(
+      allowing([{ rule: 'tap-target', block: 'kit.btn', part: 'a', floor }]),
+    )
+    assert.deepEqual(r.allowed('kit.btn'), [
+      { rule: 'tap-target', block: 'kit.btn', part: 'a', floor },
+    ])
+  }
+  const r = createRegistry()
+  r.use(allowing([{ rule: 'tap-target', floor: 20 }, { rule: 'tap-target' }]))
+  assert.deepEqual(r.allowed('kit.card'), [
+    { rule: 'tap-target', floor: 20 },
+    { rule: 'tap-target' },
+  ])
+  const refused = (allow: unknown, re: RegExp) => {
+    const q = createRegistry()
+    assert.throws(() => q.use(allowing(allow)), re)
+    assert.deepEqual(q.plugins(), [])
+    assert.deepEqual(q.allowed('kit.btn'), [])
+  }
+  for (const floor of [15.9, 24.1, 0, -20, 44, '20', null, NaN, Infinity, [20]])
+    refused(
+      [{ rule: 'tap-target', floor }],
+      /Plug-in "k": allow "tap-target" floor must be a number from 16 to 24 \(px\)\./,
+    )
+  refused(
+    [{ rule: 'overflow', floor: 20 }],
+    /Plug-in "k": allow "overflow" takes no floor; only "tap-target" does\./,
+  )
+  refused(
+    [{ rule: 'contrast', block: 'kit.btn', part: 'x', floor: 20 }],
+    /Plug-in "k": allow "contrast" takes no floor; only "tap-target" does\./,
+  )
 })
 
 test('allow accepts $root as the part for contrast on a block root', () => {

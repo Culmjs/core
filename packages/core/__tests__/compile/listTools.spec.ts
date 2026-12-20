@@ -13,7 +13,7 @@ import {
 } from '../../src/index.ts'
 import { itemsRegistry, node, siteWith, text } from '../kit.ts'
 import {
-  INLINE_HASHES,
+  BASE_SCRIPT,
   SCHEME_INTEGRITY,
   SCHEME_SCRIPT,
   TOOLS_SCRIPT,
@@ -60,7 +60,7 @@ const bar: Node = {
   on: [{ on: 'scroll', do: { progress: 'page' } }],
 }
 
-test('a page with no new action loads no tools script, and its HTML equals beta.2', () => {
+test('a page with no new action loads no tools script, and its HTML equals beta.2, but for the rules of one body Task 1.33 shares', () => {
   // captured from v0.0.1-beta.2 with the same document, rows and registry
   const before = readFileSync(
     new URL('./listTools-plain.html.txt', import.meta.url),
@@ -263,8 +263,7 @@ test('a site lists the tools file once, priced, with its hash in the one policy'
   )
 })
 
-test('toolsScript is its own row and counts in appScripts', () => {
-  assert.equal(BUDGETS.toolsScript, 4500)
+test('the tools script counts in appScripts', () => {
   const base: PageStats = {
     bytes: 1,
     styleBytes: 1,
@@ -272,11 +271,6 @@ test('toolsScript is its own row and counts in appScripts', () => {
     elements: 1,
     depth: 1,
   }
-  const over = checkBudgets({
-    ...base,
-    scriptBytes: { ...base.scriptBytes, tools: 4501 },
-  })
-  assert.ok(over.some(p => p.path === 'toolsScript'))
   const app = checkBudgets({
     ...base,
     scriptBytes: {
@@ -340,7 +334,7 @@ test('a scheme action puts its restore script right after .s-site, listed in the
   assert.ok(r.html.lastIndexOf('s-site', at) > 0)
   // the policy lists its hash together with the base script's, unchanged
   assert.ok(r.html.includes(`&#39;${SCHEME_INTEGRITY}&#39;`))
-  assert.ok(r.html.includes(`&#39;${INLINE_HASHES[0]}&#39;`))
+  assert.ok(r.html.includes(`&#39;${sha(BASE_SCRIPT)}&#39;`))
   assert.equal(r.stats.scriptBytes.base, 304)
   assert.equal(
     r.stats.scriptBytes.tools,

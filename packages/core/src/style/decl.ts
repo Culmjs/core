@@ -1,4 +1,7 @@
 import {
+  BAND_REFUSED,
+  DARK_STATE_STYLES,
+  DISABLED_STYLES,
   kindSpec,
   type AssetId,
   type Decl,
@@ -9,18 +12,30 @@ import {
   type KindSpec,
   type SiteShadowValue,
   type SiteStyles,
+  type AtWidth,
+  type Has,
   type Style,
+  type StyleLayer,
   type When,
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { isObj } from '../document/rules.ts'
-import { STATES, declsOf } from '../document/layers.ts'
+import {
+  STATES,
+  WHEN_PARTS,
+  declsOf,
+  whenDecls,
+  type WhenPart,
+} from '../document/layers.ts'
+import { LINKABLE, specFor, takesLayer } from '../document/kinds.ts'
 
 export { STATES, declsOf }
 
 export type StyleCtx = {
   fileUrl(id: AssetId): string | undefined
   fontFamily(ref: FontRef): string | undefined
+  /** A right-to-left page: an `edgeFade` runs its gradient from the right, where the row starts. */
+  rtl?: boolean
 }
 
 type Prop = {
@@ -77,7 +92,7 @@ export const COLOR_NAMES = [
   'line',
   ...Object.keys(LOOK_COLORS),
 ]
-const COLOR_FORMS = `one of ${COLOR_NAMES.join(', ')}, a "#rrggbb" or "#rrggbbaa", or {"style":"<site colour id>"}`
+const COLOR_FORMS = `one of ${COLOR_NAMES.join(', ')}, a "#rrggbb" or "#rrggbbaa", {"style":"<site colour id>"}, {"style":"<site colour id>","alpha":0 to 1} or {"mix":[{"style":"<id>"},{"style":"<id>"},0 to 100]}`
 /** Site style ids: nothing but these characters can reach a CSS identifier. */
 export const STYLE_ID_RE = /^[a-z0-9-]{1,32}$/
 const ref = (v: unknown): { style: string } | undefined =>
@@ -87,23 +102,72 @@ const ref = (v: unknown): { style: string } | undefined =>
   STYLE_ID_RE.test(v.style)
     ? { style: v.style }
     : undefined
-type C = string | { style: string }
+type Ref = { style: string }
+/** A colour: a token, a #rrggbb, a site colour, a site colour at an alpha, or a mix of two site colours (the second at a percentage). */
+type C =
+  string | Ref | { style: string; alpha: number } | { mix: [Ref, Ref, number] }
+/** A site colour at an alpha from 0 to 1. */
+const tint = (v: unknown): C | undefined => {
+  const alpha = isObj(v) ? num(v.alpha, 0, 1) : undefined
+  return isObj(v) &&
+    Object.keys(v).length === 2 &&
+    alpha !== undefined &&
+    typeof v.style === 'string' &&
+    STYLE_ID_RE.test(v.style)
+    ? { style: v.style, alpha }
+    : undefined
+}
+/** Two site colours and the percentage of the second in the result. */
+const blend = (v: unknown): C | undefined => {
+  if (!isObj(v) || Object.keys(v).length !== 1) return undefined
+  const m = v.mix
+  if (!Array.isArray(m) || m.length !== 3) return undefined
+  const [a, b, pct] = [ref(m[0]), ref(m[1]), num(m[2], 0, 100)]
+  return a && b && pct !== undefined ? { mix: [a, b, pct] } : undefined
+}
 const color = (v: unknown): C | undefined =>
   typeof v === 'string'
     ? COLOR_NAMES.includes(v) || /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(v)
       ? v
       : undefined
-    : ref(v)
+    : (ref(v) ?? tint(v) ?? blend(v))
+/** A `#rrggbbaa` colour with no alpha: nothing is drawn. */
+export const CLEAR_RE = /^#[0-9a-fA-F]{6}00$/
+/** Whether a colour draws nothing: `#rrggbb00`, or a site colour at alpha 0. */
+export const isClear = (c: unknown): boolean =>
+  typeof c === 'string'
+    ? CLEAR_RE.test(c)
+    : isObj(c) && c.alpha === 0 && typeof c.style === 'string'
 /** A colour as a style holds it: a token, a #rrggbb, or a site colour style (fx.ts checks the colour of a letter hover with it). */
 export const checkColor = color
-export const colorCss = (c: C) =>
-  typeof c === 'object'
-    ? `var(--s-c-${c.style})`
-    : c.startsWith('#')
+/** The site colour ids a colour names: none for a token or a hex, one for a site colour and an alpha, two for a mix. */
+export const colorStyles = (c: C): string[] =>
+  typeof c === 'string'
+    ? []
+    : 'mix' in c
+      ? [c.mix[0].style, c.mix[1].style]
+      : [c.style]
+/** `light` gives a site colour's light value, the fallback of its variable where a pseudo-element does not inherit it. */
+export const colorCss = (
+  c: C,
+  light?: (id: string) => string | undefined,
+): string => {
+  const site = (id: string) => {
+    const fallback = light?.(id)
+    return `var(--s-c-${id}${fallback ? `,${fallback}` : ''})`
+  }
+  if (typeof c === 'string')
+    return c.startsWith('#')
       ? c
       : Object.hasOwn(LOOK_COLORS, c)
         ? LOOK_COLORS[c]!
         : `var(--s-${c})`
+  if ('mix' in c)
+    return `color-mix(in oklab,${site(c.mix[0].style)},${site(c.mix[1].style)} ${Math.round(c.mix[2] * 100) / 100}%)`
+  return 'alpha' in c && c.alpha !== 1
+    ? `color-mix(in oklab,${site(c.style)} ${Math.round(c.alpha * 1e4) / 100}%,transparent)`
+    : site(c.style)
+}
 /** A colour at a share of its strength (0 to 1), the rest transparent; absent or 1 is the colour itself, so nothing written before changes. */
 const alphaCss = (c: C, a?: number) =>
   a === undefined || a === 1
@@ -207,6 +271,25 @@ const sz = (name: string) => ({
   check: size,
   css: (v: SizeV) => `${name}:${sizeCss(v)}`,
 })
+/** A maximum: a size, `none` (no maximum), or `{ fillLess: n }` (the parent's width less `n` px). */
+type MaxV = SizeV | 'none' | { fillLess: number }
+const maxSize = (v: unknown): MaxV | undefined => {
+  if (v === 'none') return v
+  if (isObj(v) && 'fillLess' in v) {
+    const n = int(v.fillLess, 0, 2000)
+    return only(v, ['fillLess']) && n !== undefined
+      ? { fillLess: n }
+      : undefined
+  }
+  return size(v)
+}
+const maxSz = (name: string) => ({
+  forms: `${sz(name).forms.replace('"fit", "fill" or', '"fit", "fill", "none", {"fillLess":whole px 0 to 2000} or')}`,
+  example: { n: 320, unit: 'px' },
+  check: maxSize,
+  css: (v: MaxV) =>
+    `${name}:${v === 'none' ? 'none' : typeof v === 'object' && 'fillLess' in v ? `calc(100% - ${v.fillLess}px)` : sizeCss(v)}`,
+})
 const flag = (css: string) => ({
   forms: 'true or false',
   example: true,
@@ -220,7 +303,25 @@ const map = <T extends string>(name: string, values: Record<T, string>) => ({
   css: (v: T) => `${name}:${values[v]}`,
 })
 
-const INPUT_KEYS = ['bg', 'color', 'border', 'radius']
+const INPUT_KEYS = [
+  'bg',
+  'color',
+  'border',
+  'radius',
+  'width',
+  'height',
+  'size',
+]
+const SUMMARY_KEYS = [
+  'padding',
+  'radius',
+  'bg',
+  'color',
+  'underline',
+  'shadow',
+  'gap',
+  'transition',
+] as const
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
@@ -269,6 +370,10 @@ export const EASES: Record<Ease, string> = {
   'in-out': 'cubic-bezier(0.65,0,0.35,1)',
   spring: 'cubic-bezier(0.34,1.56,0.64,1)',
   linear: 'linear',
+  // the curve of the `animate` pulse, for a transition that should match it
+  sine: 'cubic-bezier(0.4,0,0.6,1)',
+  // the CSS `ease` keyword, for a transition that should match a browser default
+  ease: 'cubic-bezier(0.25,0.1,0.25,1)',
 }
 export const TRANSITIONS = {
   colour: 'color,background-color,border-color',
@@ -420,12 +525,26 @@ const sideBorder = (side: string): Prop => ({
     `border-${side}:${v.width}px ${v.style ?? 'solid'} ${colorCss(v.color)}`,
 })
 
+/** The words of an `anchor` (compile/anchor.ts writes each): the side of the opener, where along it, and what the layer's width follows. */
+export const ANCHOR_SIDES = ['bottom', 'top', 'start', 'end'] as const
+export const ANCHOR_ALIGNS = ['start', 'center', 'end'] as const
+export const ANCHOR_WIDTHS = ['button', 'min-button'] as const
+/** The layers an `anchor` sits in. */
+export const ANCHOR_LAYERS = [
+  'style.base',
+  'style.tablet',
+  'style.md',
+  'style.sm',
+  'style.phone',
+]
+
 export const PROPS = {
   width: sz('width'),
   minWidth: sz('min-width'),
-  maxWidth: sz('max-width'),
+  maxWidth: maxSz('max-width'),
   height: sz('height'),
   minHeight: sz('min-height'),
+  maxHeight: maxSz('max-height'),
   aspect: {
     forms: 'a number from 0.25 to 4',
     example: 1.5,
@@ -487,6 +606,42 @@ export const PROPS = {
     check: color,
     css: (v: C) => `background-color:${colorCss(v)}`,
   },
+  // Written on the dialog's `::backdrop` by compile/styles.ts, never in the block's own rule.
+  backdrop: {
+    forms: `${COLOR_FORMS}, or "none" for no dim`,
+    example: '#00000080',
+    check: (v: unknown) => (v === 'none' ? v : color(v)),
+    css: () => '',
+  },
+  // Written by compile/styles.ts as rules after the layer's own, never in the block's own rule.
+  anchor: {
+    forms: `{"side":${ANCHOR_SIDES.map(w => `"${w}"`).join(' | ')},"align"?:${ANCHOR_ALIGNS.map(w => `"${w}"`).join(' | ')},"gap"?:0 to 64 whole px,"width"?:${ANCHOR_WIDTHS.map(w => `"${w}"`).join(' | ')}}`,
+    example: { side: 'bottom', align: 'start', gap: 4 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !only(v, ['side', 'align', 'gap', 'width']))
+        return undefined
+      const side = oneOf(...ANCHOR_SIDES)(v.side)
+      if (side === undefined) return undefined
+      const out: NonNullable<Decl['anchor']> = { side }
+      if (v.align !== undefined) {
+        const align = oneOf(...ANCHOR_ALIGNS)(v.align)
+        if (align === undefined) return undefined
+        out.align = align
+      }
+      if (v.gap !== undefined) {
+        const gap = int(v.gap, 0, 64)
+        if (gap === undefined) return undefined
+        out.gap = gap
+      }
+      if (v.width !== undefined) {
+        const width = oneOf(...ANCHOR_WIDTHS)(v.width)
+        if (width === undefined) return undefined
+        out.width = width
+      }
+      return out
+    },
+    css: () => '',
+  },
   bgImage: {
     forms: 'an asset id',
     example: 'hero',
@@ -498,6 +653,13 @@ export const PROPS = {
       const safe = typeof u.toWellFormed === 'function' ? u.toWellFormed() : u
       return `background-image:url("${encodeURI(safe).replace(/"/g, '%22')}");background-size:cover`
     },
+  },
+  // After bg and bgImage: it clips what they paint. A later layer cannot undo it, since the one value is the only one.
+  bgClip: {
+    forms: 'one of padding',
+    example: 'padding',
+    check: oneOf('padding'),
+    css: () => 'background-clip:padding-box',
   },
   color: {
     forms: COLOR_FORMS,
@@ -589,10 +751,9 @@ export const PROPS = {
     css: (v: number | number[] | { n: number | number[]; unit: '%' }) =>
       `border-radius:${typeof v === 'object' && !Array.isArray(v) ? (Array.isArray(v.n) ? v.n : [v.n]).map(n => `${n}%`).join(' ') : box4Css(v as number | number[])}`,
   },
-  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox or radio.
+  // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox, radio or range. A tick control or a range also takes its size (a switch's height is 8 to 96); any other control its text `size`, a variable the control's font-size reads (compile/styles.ts keeps it at 16px on a phone).
   input: {
-    forms:
-      '{"bg"?,"color"?,"border"?,"radius"?:0 to 999}, at least one; a field only',
+    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240}, at least one; a field only`,
     example: { bg: 'bg', border: 'brand', radius: 8 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
@@ -600,19 +761,100 @@ export const PROPS = {
       const out: Record<string, unknown> = {}
       for (const k of INPUT_KEYS) {
         if (v[k] === undefined) continue
-        const x = k === 'radius' ? num(v[k], 0, 999) : color(v[k])
+        const x =
+          k === 'radius'
+            ? num(v[k], 0, 999)
+            : k === 'size'
+              ? num(v[k], 8, 240)
+              : k === 'width' || k === 'height'
+                ? int(v[k], 4, 96)
+                : color(v[k])
         if (x === undefined) return undefined
         out[k] = x
       }
       return out
     },
-    css: (v: { bg?: C; color?: C; border?: C; radius?: number }) =>
+    css: (v: {
+      bg?: C
+      color?: C
+      border?: C
+      radius?: number
+      width?: number
+      height?: number
+      size?: number
+    }) =>
       [
         v.bg && `background-color:${colorCss(v.bg)}`,
         v.color &&
           `color:${colorCss(v.color)};accent-color:${colorCss(v.color)}`,
         v.border && `border-color:${colorCss(v.border)}`,
         v.radius !== undefined && `border-radius:${v.radius}px`,
+        v.width !== undefined && `width:${v.width}px`,
+        v.height !== undefined && `height:${v.height}px`,
+        v.size !== undefined && `--s-fs:${v.size}px`,
+      ]
+        .filter(Boolean)
+        .join(';'),
+  },
+  // Written on the `::placeholder` of the control, a class of its own (compile/styles.ts), so each layer of it is written by the one machinery.
+  placeholder: {
+    forms: COLOR_FORMS,
+    example: 'muted',
+    check: color,
+    css: (v: C) => `color:${colorCss(v)}`,
+  },
+  // Written on the control of a field and on a button: the scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring).
+  colorScheme: {
+    forms: '"light", "dark" or "normal"',
+    example: 'light',
+    check: oneOf('light', 'dark', 'normal'),
+    css: (v: string) => `color-scheme:${v}`,
+  },
+  // Written on the control of a field (compile/styles.ts): it sizes to its own text.
+  fieldSizing: {
+    forms: '"content"',
+    example: 'content',
+    check: oneOf('content'),
+    css: (v: string) => `field-sizing:${v}`,
+  },
+  // Written on the control of a message field, a textarea (compile/styles.ts): its corner grip.
+  resize: {
+    forms: '"none" or "vertical"',
+    example: 'none',
+    check: oneOf('none', 'vertical'),
+    css: (v: string) => `resize:${v}`,
+  },
+  // Written on the control by compile/styles.ts: the browser's own box (on a select, its arrow) is dropped, and the control's paint draws it.
+  appearance: {
+    forms: '"none"',
+    example: 'none',
+    check: oneOf('none'),
+    css: () => 'appearance:none;-webkit-appearance:none',
+  },
+  // Written on the control's `::before` (its own class, `field-mark` and the others): the colour of the check, dot or thumb, and its size as a variable the kind rule reads; on a range it is written on the thumb of each vendor (`::-webkit-slider-thumb`, `::-moz-range-thumb`). A select's icon takes the colour as `color` and the size as `--s-mk` on its holder (compile/styles.ts).
+  mark: {
+    forms: `{"color"?:${COLOR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio, switch or range field, or a select with an icon`,
+    example: { color: 'bg', size: 14 },
+    check: (v: unknown) => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, ['color', 'size']))
+        return undefined
+      const out: Record<string, unknown> = {}
+      if (v.color !== undefined) {
+        const c = color(v.color)
+        if (c === undefined) return undefined
+        out.color = c
+      }
+      if (v.size !== undefined) {
+        const z = num(v.size, 4, 64)
+        if (z === undefined) return undefined
+        out.size = z
+      }
+      return out
+    },
+    css: (v: { color?: C; size?: number }) =>
+      [
+        v.color && `background-color:${colorCss(v.color)}`,
+        v.size !== undefined && `--s-mk:${v.size}px`,
       ]
         .filter(Boolean)
         .join(';'),
@@ -708,6 +950,77 @@ export const PROPS = {
     },
     css: (v: NonNullable<Decl['shadow']>) => `box-shadow:${shadowText(v)}`,
   },
+  // The focus mark, kept to the focus layers (checkStyle). A colour alone recolours the outline the element already has (core's on a button, the browser's ring on a link or a field). Width starts at 1 so a 0 can't be a hidden none; offset may be negative like a shadow's spread. Whether a node that removes it keeps a mark is judged on the applied style (validate/focusMark.ts).
+  outline: {
+    forms: `"none", or {"color":${COLOR_FORMS},"width"?:1 to 64,"offset"?:-100 to 100} (a colour whose alpha is not 00), in the focus or darkFocus layer of a button, icon, field or details, or a row, column or box with a link (a details writes it on its summary); "none" needs one focus layer to write a shadow that draws or a whole border, border: { width, color }, that no later layer replaces (on a details, the shadow of its summary)`,
+    example: { color: 'brand' },
+    check: (v: unknown) => {
+      if (v === 'none') return v
+      if (!isObj(v) || !only(v, ['color', 'width', 'offset'])) return undefined
+      const c = color(v.color)
+      // a fully transparent colour hides the mark as surely as none does
+      if (c === undefined || isClear(c)) return undefined
+      const [width, offset] = [
+        v.width === undefined ? undefined : num(v.width, 1, 64),
+        v.offset === undefined ? undefined : num(v.offset, -100, 100),
+      ]
+      if (
+        (v.width !== undefined && width === undefined) ||
+        (v.offset !== undefined && offset === undefined)
+      )
+        return undefined
+      return {
+        color: c,
+        ...(width === undefined ? {} : { width }),
+        ...(offset === undefined ? {} : { offset }),
+      }
+    },
+    css: (v: 'none' | { color: C; width?: number; offset?: number }) =>
+      v === 'none'
+        ? 'outline:none'
+        : [
+            v.width === undefined
+              ? `outline-color:${colorCss(v.color)}`
+              : `outline:${v.width}px solid ${colorCss(v.color)}`,
+            v.offset !== undefined && `outline-offset:${v.offset}px`,
+          ]
+            .filter(Boolean)
+            .join(';'),
+  },
+  // Written on the summary by compile/styles.ts, never in the details' own rule: each key goes through its own decl's check and CSS (`declCss` below), so the summary's `shadow` is a ring the focus guard reads (validate/focusMark.ts).
+  summary: {
+    forms:
+      '{"padding"?,"radius"?,"bg"?,"color"?,"underline"?,"shadow"?,"gap"?,"transition"?}, each in the form of its own decl, but a transition is {"what":"colour"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine","delay"?:0 to 2000} (it plays nothing else on a summary, and takes no opening); at least one; a details only',
+    example: { padding: 16, shadow: 'soft' },
+    check: (v: unknown): Record<string, unknown> | undefined => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, [...SUMMARY_KEYS]))
+        return undefined
+      const out: Record<string, unknown> = {}
+      for (const k of SUMMARY_KEYS) {
+        if (v[k] === undefined) continue
+        const x = PROPS[k].check(v[k])
+        // a summary never opens or closes: its transition has no `opening`
+        if (
+          x === undefined ||
+          (k === 'transition' && 'opening' in (x as object))
+        )
+          return undefined
+        out[k] = x
+      }
+      return out
+    },
+    css: (v: NonNullable<Decl['summary']>, c: StyleCtx) =>
+      declCss(v as Decl, c),
+  },
+  // The drawn marker and the native one read it (`--s-mc`); compile/stylesRules.ts writes their rules.
+  markerColor: {
+    forms: COLOR_FORMS,
+    example: 'brand',
+    check: color,
+    css: (v: C) => `--s-mc:${colorCss(v)}`,
+  },
+  // The button's icon reads it (`--s-bi`); compile/styles.ts writes the rule that sizes the icon.
+  iconSize: px('--s-bi', 4, 128, 16),
   opacity: {
     forms: '0 to 1 in steps of 0.05',
     example: 0.5,
@@ -821,6 +1134,7 @@ export const PROPS = {
   },
   // Only the gradient is written here (as --s-tf, so a hover or phone layer can change it). compile.ts paints it into the letters in one shared rule
   // that holds only where the browser can clip a background to text and forced colours are off, so everywhere else the plain `color` shows.
+  // Beside a fill of the block (any layer) a second shared rule keeps that fill under the letters; Firefox shows the fill with plain letters.
   textFill: {
     forms:
       '{"from":<colour>,"to":<colour>,"angle":0 to 360,"fromAlpha"?:0 to 1,"toAlpha"?:0 to 1}',
@@ -866,6 +1180,13 @@ export const PROPS = {
   },
   // The size itself (a share of the parent's width, from the number of characters) is written by compile.ts, which knows the words.
   fitWidth: flag('white-space:nowrap'),
+  // The named container the `atWidth` rules of the blocks inside ask about; it is the same name for every block, so the nearest one above is the one asked.
+  queryWidth: {
+    forms: 'true',
+    example: true,
+    check: (v: unknown) => (v === true ? true : undefined),
+    css: () => 'container:s-q/inline-size',
+  },
   upper: flag('text-transform:uppercase'),
   textAlign: map('text-align', {
     start: 'start',
@@ -912,6 +1233,20 @@ export const PROPS = {
           : `overflow:${v}`,
   },
   snap: flag('scroll-snap-type:x mandatory'),
+  scrollbar: map('scrollbar-width', { none: 'none', thin: 'thin' }),
+  scrollPadding: px('scroll-padding', 0, 200, 4),
+  overscroll: map('overscroll-behavior-x', { contain: 'contain' }),
+  // Both ends fade by a length that a scroll timeline animates from 0 to `min(12%,40px)` over the first and last 96px of the scroll; `compileStyles` writes the registered properties and the keyframes once, under `@supports`, so a browser without scroll timelines shows no fade.
+  edgeFade: {
+    forms: 'true or false',
+    example: true,
+    check: bool,
+    css: (v: boolean, ctx: StyleCtx) => {
+      if (!v) return ''
+      const g = `linear-gradient(to ${ctx.rtl ? 'left' : 'right'},transparent 0,#000 var(--s-efs),#000 calc(100% - var(--s-efe)),transparent 100%)`
+      return `-webkit-mask-image:${g};mask-image:${g};animation:s-ef-s 1ms ease-in-out both,s-ef-e 1ms ease-in-out both;animation-timeline:scroll(self inline),scroll(self inline);animation-range:0 96px,calc(100% - 96px) 100%`
+    },
+  },
   hidden: flag('display:none'),
   position: map('position', {
     relative: 'relative',
@@ -1341,10 +1676,14 @@ export const PROPS = {
   },
   transition: {
     forms:
-      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear","delay"?:0 to 2000}',
+      '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}',
     example: { what: 'all', ms: 200, ease: 'smooth' },
     check: (v: unknown) => {
-      if (!isObj(v) || !only(v, ['what', 'ms', 'ease', 'delay']))
+      if (
+        !isObj(v) ||
+        !only(v, ['what', 'ms', 'ease', 'delay', 'opening']) ||
+        (v.opening !== undefined && v.opening !== true)
+      )
         return undefined
       const [ms, delay] = [
         int(v.ms, 0, 2000),
@@ -1364,6 +1703,7 @@ export const PROPS = {
         ms,
         ease: v.ease as string,
         ...(v.delay === undefined ? {} : { delay }),
+        ...(v.opening === true ? { opening: true } : {}),
       }
     },
     css: (v: {
@@ -1373,6 +1713,13 @@ export const PROPS = {
       delay?: number
     }) =>
       `transition-property:${TRANSITIONS[v.what]};transition-duration:${v.ms}ms;transition-timing-function:${EASES[v.ease]};transition-delay:${v.delay ?? 0}ms`,
+  },
+  // Only a marker is written here (so the block has a class); compile/styles.ts writes the animation in one shared rule per loop, for visitors who have not asked for less motion.
+  animate: {
+    forms: '"pulse"|"spin"|"shimmer"',
+    example: 'spin',
+    check: oneOf('pulse', 'spin', 'shimmer'),
+    css: (v: 'pulse' | 'spin' | 'shimmer') => `--s-an:${v}`,
   },
   fit: map('object-fit', { cover: 'cover', contain: 'contain' }),
   focus: {
@@ -1502,7 +1849,35 @@ const FLAG_OFF: Partial<Record<keyof Decl, string>> = {
   smallCaps: 'font-variant-caps:normal',
   upper: 'text-transform:none',
   snap: 'scroll-snap-type:none',
+  edgeFade: '-webkit-mask-image:none;mask-image:none;animation:none',
   balance: 'text-wrap-style:auto',
+}
+
+/** A context in which every file and font resolves, so `writes` asks only whether the key has CSS of its own. */
+const FOUND: StyleCtx = { fileUrl: () => '/f', fontFamily: () => 'x' }
+
+/** Whether a key set to `v` writes any CSS where a later layer writes it: a flag set to `false` has none without an off value, and `appearAfter`, `reveal`, `side`, `unitHover` and the like are written elsewhere. */
+export const writes = (k: keyof Decl, v: unknown): boolean => {
+  try {
+    return v !== undefined && declCss({ [k]: v } as Decl, FOUND, true) !== ''
+  } catch {
+    return false
+  }
+}
+
+/** The CSS properties a key set to `v` writes where a later layer writes it: the name before each colon of what `declCss` answers. A key that sets only a marker (`--s-an`, `--s-pu`) names the marker. */
+export const propsOf = (k: keyof Decl, v: unknown): string[] => {
+  try {
+    return v === undefined
+      ? []
+      : declCss({ [k]: v } as Decl, FOUND, true)
+          .split(';')
+          .flatMap(d =>
+            d.includes(':') ? [d.slice(0, d.indexOf(':')).trim()] : [],
+          )
+  } catch {
+    return []
+  }
 }
 
 /** `later`: the declaration is on a layer after base, where `false` on a flag is written as its off value. */
@@ -1541,13 +1916,29 @@ export function escapeCss(s: string): string {
   return s.replace(/</g, '\\3c ')
 }
 
-const UNIVERSAL: readonly Exclude<keyof Style, 'when'>[] = [
+/** The layers an `outline` may sit in: at rest it would imitate focus, and in a later layer it can only hide it. */
+const FOCUS_LAYERS = ['style.focus', 'style.darkFocus']
+const UNIVERSAL: readonly StyleLayer[] = [
   'base',
   'tablet',
+  'md',
+  'sm',
   'phone',
   'hover',
   'dark',
+  'darkHover',
 ]
+
+/** What each decl `md` and `sm` refuse would do (`BAND_REFUSED`). */
+const BAND_WHAT: Partial<Record<keyof Decl, string>> = {
+  z: 'stack a block',
+  clampLines: 'clamp lines',
+}
+/** The most entries of `atWidth` and of `has`. */
+export const MAX_AT_WIDTH = 4
+export const MAX_HAS = 8
+/** The widest and narrowest container width an `atWidth` entry asks about, in whole px. */
+export const AT_WIDTH_RANGE = [120, 2000] as const
 
 /** Names every site style a clean declaration points at that `styles` does not have. */
 export function missingRefs(
@@ -1558,7 +1949,11 @@ export function missingRefs(
   const walk = (v: unknown, top?: string) => {
     if (Array.isArray(v)) return v.forEach(x => walk(x, top))
     if (!isObj(v)) return
-    if (typeof v.style === 'string' && Object.keys(v).length === 1) {
+    if (
+      typeof v.style === 'string' &&
+      (Object.keys(v).length === 1 ||
+        (Object.keys(v).length === 2 && typeof v.alpha === 'number'))
+    ) {
       const list = top === 'shadow' ? styles.shadows : styles.colors
       if (!list.some(x => x.id === v.style))
         out.push(`${top === 'shadow' ? 'shadow' : 'colour'} style "${v.style}"`)
@@ -1566,9 +1961,14 @@ export function missingRefs(
     }
     for (const x of Object.values(v)) walk(x)
   }
-  for (const [k, v] of Object.entries(d)) walk(v, k)
+  for (const [k, v] of Object.entries(d))
+    if (k === 'summary' && isObj(v))
+      for (const [k2, v2] of Object.entries(v)) walk(v2, k2)
+    else walk(v, k)
   return out
 }
+
+const HAS_KEYS = ['child', 'before', 'after'] as const
 
 /** A state's name or value: lower case, digits and dashes, so nothing typed can reach an attribute or selector. */
 export const STATE_NAME = /^[a-z0-9-]{1,32}$/
@@ -1592,26 +1992,42 @@ export function checkStyle(
   s: unknown,
   styles?: Pick<SiteStyles, 'colors' | 'shadows'>,
   extraKinds?: ReadonlyMap<string, KindSpec>,
+  /** The node carries a `link` (a row, column or box then takes the `focus` layer and the `outline` decl, see `specFor`). */
+  linked = false,
 ): { style?: Style; problems: string[] } {
   const problems: string[] = []
   const style: Style = {}
   if (!isObj(s)) return { problems: ['style must be an object'] }
-  const spec = kindSpec(kind, extraKinds)
+  const spec = specFor(kind, linked, extraKinds)
   if (!spec) return { problems: [`${kind} is not a known kind`] }
   const allowed = new Set<string>(spec.styles)
   for (const key of Object.keys(s))
-    if (key !== 'when' && !(STATES as readonly string[]).includes(key))
+    if (
+      key !== 'when' &&
+      key !== 'atWidth' &&
+      key !== 'has' &&
+      !(STATES as readonly string[]).includes(key)
+    )
       problems.push(`style.${key} is not a style state`)
   const BASE_ONLY = new Set([
+    'appearance',
+    'backdrop',
+    'animate',
     'appearAfter',
     'reveal',
     'side',
     'fitWidth',
     'unitHover',
+    'queryWidth',
   ])
   /** One layer's declarations: only properties the kind has, each held to its own check. */
   const layer = (label: string, d: Record<string, unknown>): Decl => {
     const clean: Record<string, unknown> = {}
+    // the layer, or the `darkHover` of a `when` entry, and the light one beside it
+    const darkHover = label.endsWith('.darkHover')
+    const light = darkHover
+      ? `${label.slice(0, -'darkHover'.length)}hover`
+      : 'style.focus'
     for (const [k, v] of Object.entries(d)) {
       // An undefined value is no value (JSON drops it), as a tree built in memory may hold one.
       if (v === undefined) continue
@@ -1619,6 +2035,10 @@ export function checkStyle(
         problems.push(`${label}.${k} is not a style property`)
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
+      else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
+        problems.push(
+          `${label}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`,
+        )
       else if (!allowed.has(k))
         problems.push(
           `${label}.${k} does not apply to ${kind}` +
@@ -1629,11 +2049,62 @@ export function checkStyle(
               ? '; a rect shape takes props.geometry.radius'
               : ''),
         )
+      else if (k === 'outline' && !FOCUS_LAYERS.includes(label))
+        problems.push(
+          `${label}.outline does not belong in this layer: an outline is the focus mark, so set it in style.focus (or style.darkFocus for the dark scheme)`,
+        )
+      else if (
+        label === 'style.focusWithin' &&
+        !DARK_STATE_STYLES.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: a focusWithin layer changes paint only; set ${k} in style.base`,
+        )
+      else if (
+        (darkHover || label === 'style.darkFocus') &&
+        k !== 'outline' &&
+        !DARK_STATE_STYLES.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: a dark layer of a state changes paint only; set it in ${light}, which applies in dark too`,
+        )
+      else if (
+        (label === 'style.md' || label === 'style.sm') &&
+        BAND_REFUSED.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: the ${label.slice(6)} layer cannot ${BAND_WHAT[k as keyof Decl]} in a band of widths; set ${k} in style.base, style.tablet or style.phone`,
+        )
+      // the z-index is worked out with the block's slot and placement, by layout, so an entry has none to write
+      else if (k === 'z' && label.startsWith('style.atWidth['))
+        problems.push(
+          `${label}.z is not allowed: an atWidth entry cannot stack a block at a width of its container; set z in style.base, style.tablet or style.phone`,
+        )
+      else if (
+        label === 'style.disabled' &&
+        !DISABLED_STYLES.includes(k as keyof Decl)
+      )
+        problems.push(
+          `${label}.${k} is not allowed: the disabled layer changes paint and opacity only; set ${k} in style.base`,
+        )
       else {
         const ok = PROPS[k as keyof Decl].check(v)
         if (ok === undefined)
           problems.push(
             `${label}.${k} has a value that is not allowed; it takes ${hint(k as keyof Decl)}`,
+          )
+        // a mark's size resizes the control's own box: the layers that change paint only take its colour
+        else if (
+          k === 'mark' &&
+          (ok as { size?: number }).size !== undefined &&
+          (darkHover ||
+            label === 'style.darkFocus' ||
+            label === 'style.disabled')
+        )
+          problems.push(
+            label === 'style.disabled'
+              ? `${label}.mark.size is not allowed: the disabled layer changes paint and opacity only; set mark.size in style.base`
+              : `${label}.mark.size is not allowed: a dark layer of a state changes paint only; set it in ${light}, which applies in dark too`,
           )
         else clean[k] = ok
       }
@@ -1646,8 +2117,14 @@ export function checkStyle(
   for (const st of STATES) {
     const d = s[st]
     if (d === undefined) continue
-    if (!UNIVERSAL.includes(st) && !spec.states.includes(st)) {
-      problems.push(`style.${st} does not apply to ${kind}`)
+    // darkFocus goes with the focus layer: a kind that cannot take focus has nothing for it to restyle
+    if (!UNIVERSAL.includes(st) && !takesLayer(spec, st)) {
+      problems.push(
+        `style.${st} does not apply to ${kind}` +
+          (LINKABLE.includes(kind) && (st === 'focus' || st === 'darkFocus')
+            ? ' unless it has a link'
+            : ''),
+      )
       continue
     }
     if (!isObj(d)) {
@@ -1663,16 +2140,26 @@ export function checkStyle(
       const when: When[] = []
       s.when.forEach((w, i) => {
         const label = `style.when[${i}]`
+        if (isObj(w) && w.decl === undefined && whenDecls(w).length)
+          return void problems.push(
+            `${label} has no decl: give it one, which may be empty, as "decl": {}`,
+          )
         if (
           !isObj(w) ||
           Object.keys(w).some(
-            k => k !== 'state' && k !== 'is' && k !== 'decl',
+            k =>
+              k !== 'state' &&
+              k !== 'is' &&
+              !WHEN_PARTS.includes(k as WhenPart),
           ) ||
           !isObj(w.decl)
         )
           return void problems.push(
             `${label} is not a state, a value and a style`,
           )
+        for (const k of WHEN_PARTS)
+          if (w[k] !== undefined && !isObj(w[k]))
+            return void problems.push(`${label}.${k} must be an object`)
         if (
           !(stateNameOk(w.state) || siteStateOk(w.state)) ||
           typeof w.is !== 'string' ||
@@ -1684,10 +2171,81 @@ export function checkStyle(
         when.push({
           state: w.state,
           is: w.is,
-          decl: layer(`${label}.decl`, w.decl),
+          decl: {},
+          ...Object.fromEntries(
+            whenDecls(w).map(([k, d]) => [
+              k,
+              layer(`${label}.${k}`, d as Record<string, unknown>),
+            ]),
+          ),
         })
       })
       style.when = when
+    }
+  }
+  if (s.atWidth !== undefined) {
+    if (!Array.isArray(s.atWidth) || s.atWidth.length > MAX_AT_WIDTH)
+      problems.push(
+        `style.atWidth must be a list of at most ${MAX_AT_WIDTH} layers`,
+      )
+    else {
+      const list: AtWidth[] = []
+      s.atWidth.forEach((w, i) => {
+        const label = `style.atWidth[${i}]`
+        if (
+          !isObj(w) ||
+          Object.keys(w).some(k => k !== 'min' && k !== 'decl') ||
+          !Number.isInteger(w.min) ||
+          (w.min as number) < AT_WIDTH_RANGE[0] ||
+          (w.min as number) > AT_WIDTH_RANGE[1] ||
+          !isObj(w.decl)
+        )
+          return void problems.push(
+            `${label} is not a width from ${AT_WIDTH_RANGE[0]} to ${AT_WIDTH_RANGE[1]} px and a style`,
+          )
+        list.push({
+          min: w.min as number,
+          decl: layer(`${label}.decl`, w.decl),
+        })
+      })
+      style.atWidth = list
+    }
+  }
+  if (s.has !== undefined) {
+    if (!Array.isArray(s.has) || s.has.length > MAX_HAS)
+      problems.push(`style.has must be a list of at most ${MAX_HAS} layers`)
+    else {
+      const list: Has[] = []
+      s.has.forEach((w, i) => {
+        const label = `style.has[${i}]`
+        const on = isObj(w) ? HAS_KEYS.filter(k => Object.hasOwn(w, k)) : []
+        if (
+          !isObj(w) ||
+          on.length !== 1 ||
+          Object.keys(w).some(k => k !== 'decl' && k !== on[0]) ||
+          typeof w[on[0]!] !== 'string' ||
+          w[on[0]!] === '' ||
+          !isObj(w.decl)
+        )
+          return void problems.push(
+            `${label} is not one of child, before or after naming a kind, and a style`,
+          )
+        const name = w[on[0]!] as string
+        // every use is replaced by its component's tree before an entry is matched
+        if (name === 'instance')
+          return void problems.push(
+            `${label} names an instance, which is drawn as its component's top block: name the kind of that block`,
+          )
+        if (!kindSpec(name as Kind, extraKinds))
+          return void problems.push(
+            `${label} names a kind this site does not have`,
+          )
+        list.push({
+          [on[0]!]: name,
+          decl: layer(`${label}.decl`, w.decl),
+        } as unknown as Has)
+      })
+      style.has = list
     }
   }
   return problems.length ? { problems } : { style, problems }

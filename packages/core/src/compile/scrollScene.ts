@@ -1,8 +1,8 @@
-import type { Decl, Layout, Look, Node } from '../document/index.ts'
+import type { Decl, Look, Node } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
-import { declsOf } from '../document/layers.ts'
+import { declsOf, whenDecls } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
-import { interactiveLayers, layoutDisplays } from '../layout/display.ts'
+import { interactiveLayers, layoutDisplays, WIDTHS } from '../layout/display.ts'
 import type { HtmlNode } from './html.ts'
 import { NO, YES, type StateConditions } from './stateConditions.ts'
 
@@ -17,13 +17,8 @@ const scrollingLayer = (el: HtmlNode | undefined) =>
   el?.tag === 'dialog' || el?.attrs?.popover !== undefined
 
 type Facts = { visible: number; scroller: number }
-const layouts = [
-  'desktop',
-  'tablet',
-  'phone',
-] as const satisfies readonly Layout[]
 
-/** Check the actual layout/theme AND declared-state conditions on the same path.
+/** Check the actual width/theme AND declared-state conditions on the same path.
  * Only nodes on paths to queried targets need predicates; other page state is never enumerated. */
 export function renderedFacts(
   roots: readonly Node[],
@@ -88,6 +83,13 @@ export function renderedFacts(
         ? [{ decl, scroll, guard: guard(w, state, is) }]
         : []
     })
+    // whether the pointer or the scheme an entry's own layers wait for holds is not known here either
+    const entries = [
+      ...(s?.atWidth ?? []).map(x => x.decl),
+      ...(s?.when ?? []).flatMap(x =>
+        whenDecls(x).flatMap(([k, d]) => (k === 'decl' ? [] : [d])),
+      ),
+    ]
     const clamp = rules.reduce(
       (c, r) => (r.decl.clampLines ? conditions.or(c, r.guard) : c),
       NO,
@@ -113,7 +115,9 @@ export function renderedFacts(
         for (const r of rules)
           if (r.scroll !== undefined)
             scroll = conditions.override(scroll, r.guard, r.scroll)
-        return layouts.map((layout, i) => {
+        // A container's width is not known here: an entry that can scroll may, and one that shows may.
+        if (entries.some(d => overflow(d))) scroll = YES
+        return WIDTHS.map((layout, i) => {
           if (layout !== 'desktop') {
             const override = overflow(s?.[layout])
             if (override !== undefined) scroll = override ? YES : NO
@@ -124,9 +128,10 @@ export function renderedFacts(
           for (const r of rules)
             if (r.decl.hidden !== undefined)
               show = conditions.override(show, r.guard, !r.decl.hidden)
+          if (entries.some(d => d.hidden === false)) show = YES
           return {
             visible: conditions.and(
-              up?.[layouts.length * t + i].visible ?? YES,
+              up?.[WIDTHS.length * t + i].visible ?? YES,
               el ? show : NO,
             ),
             scroller: scroll,
@@ -191,7 +196,8 @@ export function scrollScene(
       side &&
       targetViews().some(v =>
         v.some(
-          (f, i) => layouts[i % layouts.length] !== 'phone' && f.visible !== NO,
+          // the side header's scrollport starts at 901 px
+          (f, i) => i % WIDTHS.length < 2 && f.visible !== NO,
         ),
       )
     )

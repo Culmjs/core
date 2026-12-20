@@ -3132,6 +3132,43 @@ test('a block whose version is not the registered one is not as inserted, so not
   assert.equal(one(f, 'tap-target').allowedBy, undefined)
 })
 
+test('a header block with a has layer, as inserted on a site with its own content, is chrome-as-inserted; a changed has is not', () => {
+  const r = createRegistry()
+  const bar = {
+    ...kitCard,
+    id: 'kit.bar',
+    looks: [
+      {
+        id: 'default',
+        name: 'Default',
+        tree: w('row', 'bar', [text('bt', 'Logo')], {
+          style: { base: {}, has: [{ child: 'text', decl: { gap: 8 } }] },
+        } as Partial<Node>),
+      },
+    ],
+  }
+  r.use({
+    name: 'k',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build' as const],
+    trust: 'declarative' as const,
+    blocks: [bar],
+  })
+  const header = inserted(r, 'kit.bar', 'hd')
+  const fired = (h: Node) =>
+    run([], page(sect('s1')), {
+      registry: r,
+      doc: docOf(page(sect('s1')), { header: h }),
+    }).some(f => f.check === 'chrome-as-inserted')
+  assert.equal(fired(header), true)
+  const changed = {
+    ...header,
+    style: { ...header.style, has: [{ child: 'text', decl: { gap: 20 } }] },
+  } as Node
+  assert.equal(fired(changed), false)
+})
+
 test('class 1 findings are never marked allowed', () => {
   const r = pluginsWith([{ rule: 'tap-target' }])
   const f = runWith(r, page(inserted(r, 'kit.btn', 'b1')), [], {
@@ -3305,6 +3342,73 @@ test('an observed value that does not read as a number never meets a floor', () 
     true,
   )
   assert.equal(meetsFloor({ check: 'overlap', observed: 'x' } as never), true)
+})
+
+test("a tap-target allow's floor lowers the side it covers, for that entry only", () => {
+  const sizeAt = (allow: PluginAllow[], w: number, h: number) => {
+    const r = pluginsWith(allow)
+    return one(
+      runWith(r, page(inserted(r, 'kit.btn', 'b1')), [
+        layout('phone', 390, [
+          nr('b1', b(0, 0, w, h), { tag: 'a', tap: { w, h } }),
+        ]),
+      ]),
+      'tap-target',
+    ).allowedBy
+  }
+  const at20 = [{ rule: 'tap-target', floor: 20 } as const]
+  assert.equal(sizeAt(at20, 38, 22), 'k')
+  assert.equal(sizeAt(at20, 358, 20), 'k')
+  assert.equal(sizeAt(at20, 38, 19), undefined)
+  assert.equal(sizeAt(at20, 16, 16), undefined)
+  assert.equal(sizeAt([{ rule: 'tap-target', floor: 16 }], 16, 16), 'k')
+  assert.equal(sizeAt([{ rule: 'tap-target', floor: 16 }], 15, 40), undefined)
+  // no floor is the 24 px of before; a floor of 24 says the same
+  assert.equal(sizeAt([{ rule: 'tap-target' }], 38, 22), undefined)
+  assert.equal(sizeAt([{ rule: 'tap-target', floor: 24 }], 38, 22), undefined)
+  assert.equal(sizeAt([{ rule: 'tap-target', floor: 24 }], 38, 24), 'k')
+  // the entry that names the block and part carries its own floor; another entry's floor does not leak
+  assert.equal(
+    sizeAt(
+      [
+        { rule: 'tap-target', block: 'kit.card', floor: 16 },
+        { rule: 'tap-target', block: 'kit.btn' },
+      ],
+      38,
+      22,
+    ),
+    undefined,
+  )
+  assert.equal(
+    sizeAt(
+      [
+        { rule: 'tap-target', block: 'kit.btn' },
+        { rule: 'tap-target', floor: 20 },
+      ],
+      38,
+      22,
+    ),
+    'k',
+  )
+})
+
+test("a floor on one part covers that part and not the block's others", () => {
+  const r = pluginsWith([
+    { rule: 'tap-target', block: 'kit.card', part: 'title', floor: 20 },
+  ])
+  const root = page(inserted(r, 'kit.card', 'c1'))
+  const small = (id: string) =>
+    nr(id, b(0, 0, 38, 22), { tag: 'a', tap: { w: 38, h: 22 } })
+  const f = runWith(r, root, [
+    layout('phone', 390, [small('c1.title'), small('c1.desc')]),
+  ])
+  assert.deepEqual(
+    f.filter(x => x.check === 'tap-target').map(x => [x.nodes[0], x.allowedBy]),
+    [
+      ['c1.title', 'k'],
+      ['c1.desc', undefined],
+    ],
+  )
 })
 
 test('contrast exception with part "$root" covers the block root itself (and not its children)', () => {

@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3771
+const DESCRIBE_REPLY = 3531
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '16d181c2e8ed91f69a531d643dd7b678928368cabab1486bf4a460b51d3b54ac',
-  sections: 'ecc6804dbef377adc896814b84940c0b182dabcd7abde890c701d0d20eb2087f',
+  full: '8bf459c1a8737d3d0fb94c9674515c19d15eac1d3093b5e2f605dabae138aa24',
+  sections: '6b980c69df9650705bd44fd8d1803009adc743216ad1743366a7409f9a4bb240',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -303,19 +303,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268; the `expanded` layer: 7353, write schema 3297), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
       describe: { description: 185, schema: 181 },
-      write: { description: 978, schema: 2851 },
+      write: { description: 999, schema: 3297 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 6886,
+    codexListing: 7353,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -370,8 +370,6 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     // default and full: the write schema, insert.node then update
     '"motion":{"type":"object"},',
     '"motion":{"anyOf":[{"type":"object"},{"type":"null"}]},',
-    // full and sections: a ceiling in the describe reply
-    '"timelineScript":8192,',
   ],
   gpu: [
     // default: the write description
@@ -382,7 +380,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     // full: the catalogue guide's GPU row
     'When GPU support is enabled, addCustomEffect {effect:{name,settings,source}} creates a checked site definition. Attach with setMotion {tree,id,motion:{trigger:"enter-view",gpu:"mist"}} in the same batch on a layout with visible static content. motion:null clears it. A definition changes the customEffects site field; affected pages depend on where it is used.',
     // every profile: ceilings in the describe reply
-    '"gpuHostScript":9513,"gpuShaderData":16384,',
+    '"gpuShaderData":16384,',
   ],
 }
 
@@ -397,8 +395,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [185, 185, 177, 185],
     'describe.schema': [181, 181, 172, 181],
-    'write.description': [978, 972, 881, 978],
-    'write.schema': [2851, 2773, 2769, 2851],
+    'write.description': [999, 993, 902, 999],
+    'write.schema': [3297, 3219, 3215, 3297],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
@@ -409,16 +407,16 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3771, 3431, 3145, 3728],
+    'describe reply': [3531, 3191, 2927, 3509],
   },
   full: {
-    instructions: [7544, 7463, 7544, 7544],
+    instructions: [7842, 7761, 7842, 7842],
     'describe.description': [133, 133, 133, 133],
     'describe.schema': [181, 181, 172, 181],
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
-    'write.schema': [3499, 3421, 3417, 3499],
+    'write.schema': [3945, 3867, 3863, 3945],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
     'catalogue.description': [281, 281, 281, 281],
@@ -439,11 +437,11 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [733, 715, 711, 690],
-    'guide reply': [4737, 4737, 4737, 4737],
+    'describe reply': [494, 476, 494, 472],
+    'guide reply': [4708, 4708, 4708, 4708],
   },
   sections: {
-    instructions: [6473, 6473, 6473, 6473],
+    instructions: [6771, 6771, 6771, 6771],
     'describe.description': [133, 133, 133, 133],
     'describe.schema': [181, 181, 172, 181],
     'write.description': [655, 655, 655, 655],
@@ -454,34 +452,33 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'measure.schema': [269, 269, 269, 269],
     'build.description': [63, 63, 63, 63],
     'build.schema': [61, 61, 61, 61],
-    'describe reply': [733, 715, 711, 690],
+    'describe reply': [494, 476, 494, 472],
   },
 }
 // the same with the GPU capability: only these differ
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1086, 1080, 989, 978],
-    'write.schema': [3635, 3557, 3553, 2851],
-    'describe reply': [3795, 3455, 3169, 3752],
+    'write.description': [1107, 1101, 1010, 999],
+    'write.schema': [4081, 4003, 3999, 3297],
+    'describe reply': [3555, 3215, 2951, 3533],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
-    'write.schema': [4283, 4205, 4201, 3499],
-    'guide reply': [5104, 5104, 5104, 4740],
+    'write.schema': [4729, 4651, 4647, 3945],
+    'guide reply': [5075, 5075, 5075, 4711],
   },
   'sections gpu': FEATURE_SIZES.sections,
 })
-// 0.0.1-beta.9 Task 9.16: the describe reply lists every ceiling of BUDGETS, so the new beaconScript row adds 19 characters to it in every profile, and (Task 9.17) the vendorsScript row 21 more
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
-  // without GPU, what is left of its cost is the two ceilings of the describe reply (every profile reports them)
-  default: { tools: 424, motion: 822, gpu: 43 },
-  full: { tools: 177, motion: 113, gpu: 43 },
-  sections: { tools: 18, motion: 31, gpu: 43 },
-  'default gpu': { tools: 424, motion: 822, gpu: 935 },
-  'full gpu': { tools: 177, motion: 113, gpu: 1191 },
-  'sections gpu': { tools: 18, motion: 31, gpu: 43 },
+  // without GPU, what is left of its cost is the shader data ceiling of the describe reply (every profile reports it)
+  default: { tools: 424, motion: 800, gpu: 22 },
+  full: { tools: 177, motion: 91, gpu: 22 },
+  sections: { tools: 18, motion: 9, gpu: 22 },
+  'default gpu': { tools: 424, motion: 800, gpu: 914 },
+  'full gpu': { tools: 177, motion: 91, gpu: 1170 },
+  'sections gpu': { tools: 18, motion: 9, gpu: 22 },
 }
 
 test('feature_split: the served characters of each profile, with and without each feature’s text', async () => {

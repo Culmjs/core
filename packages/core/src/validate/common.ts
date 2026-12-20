@@ -16,12 +16,19 @@ import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
+import type { checkAnchor } from './anchors.ts'
+import type { checkBarOff } from './disabled.ts'
 import type {
   checkComposedDialogs,
+  checkClosedby,
   checkDialogName,
   checkRawDialog,
 } from './dialogs.ts'
-import type { checkComposedMotions, checkMotion } from './motion.ts'
+import type {
+  checkComposedMotions,
+  checkMotion,
+  linkedHover,
+} from './motion.ts'
 import type { checkComposedRows, own, ownerOf } from './rows.ts'
 import type { postNameProblems, toolProblems } from './tools.ts'
 
@@ -76,13 +83,19 @@ export type SiteChecks = {
   postNameProblems?: typeof postNameProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
+  checkAnchor?: typeof checkAnchor
+  checkClosedby?: typeof checkClosedby
   checkDialogName?: typeof checkDialogName
   checkRawDialog?: typeof checkRawDialog
   checkComposedDialogs?: typeof checkComposedDialogs
+  linkedHover?: typeof linkedHover
+  checkBarOff?: typeof checkBarOff
 }
 export type Ctx = {
   reg: Registry
   site?: SiteChecks
+  /** The site's `centreMaxWidth`, which a surface does not honour. */
+  centre: boolean
   effects: Map<Node, Motion>
   gpuSettings: ReadonlyMap<string, ShaderSettings>
   kinds: ReadonlyMap<string, KindSpec>
@@ -175,4 +188,63 @@ export function addComposed(
         ? path
         : `parts.${localId.slice(id.length + 1)}.${path}`
   add(c, authored.get(id) ?? w, message, resolvedPath, code)
+}
+
+/** The trees with every component after the ones it uses and before the pages, so a component's own problem is told on it before any use is judged. */
+export function innerFirst(c: Ctx, trees: Tree[]): Tree[] {
+  const out = new Set<Tree>()
+  const seen = new Set<Tree>()
+  const visit = (t: Tree) => {
+    if (seen.has(t)) return
+    seen.add(t)
+    for (const { w } of t.entries) {
+      const used =
+        w.kind === 'instance'
+          ? c.compTrees.get(w.component as string)
+          : undefined
+      if (used) visit(used)
+    }
+    out.add(t)
+  }
+  for (const t of trees) if (t.comp) visit(t)
+  return [...out, ...trees.filter(t => !t.comp)]
+}
+
+/**
+ * Where a composed node sits: `local`, its id in the tree judged, and its names (`<component id>|<part id>`) in a list of problems already told,
+ * as the part of the component a use brought it from (`used`) and as a part of the component judged (`own`).
+ */
+export function placeOf(
+  c: Ctx,
+  t: Tree,
+  authored: ReadonlyMap<string, Node>,
+  tree: Node,
+  w: Node,
+): { local: string; used?: string; own?: string } {
+  const local = t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
+  let id = local
+  while (!authored.has(id) && id.includes('.'))
+    id = id.slice(0, id.lastIndexOf('.'))
+  const owner = authored.get(id)
+  const comp =
+    owner?.kind === 'instance'
+      ? c.comps.get(owner.component as string)
+      : undefined
+  return {
+    local,
+    used:
+      comp &&
+      `${comp.id}|${local === id ? comp.root.id : local.slice(id.length + 1)}`,
+    own: t.comp && `${t.comp.id}|${local}`,
+  }
+}
+
+/** Whether a problem of a composed node was told on the component it came from. Either way it is marked on the component judged, so a use of that one does not tell it again. */
+export function toldBefore(
+  told: Set<string>,
+  at: { used?: string; own?: string },
+): boolean {
+  const hit = [at.used, at.own].some(k => k !== undefined && told.has(k))
+  if (at.own) told.add(at.own)
+  return hit
 }

@@ -12,6 +12,8 @@ import {
 } from '../../src/index.ts'
 import { prepare, siteElement } from '../../src/compile/page.ts'
 import { motionCss } from '../../src/compile/motion.ts'
+import { sharing } from '../../src/compile/shareRules.ts'
+import { split } from '../../src/compile/subtree.ts'
 import type { Scene } from '../../src/scripts/motionHost.ts'
 import {
   PLAYBACK_TIMELINE_SCRIPT,
@@ -81,7 +83,7 @@ const cssOnly = (trigger: Motion['trigger'], ...steps: Step[]) => {
   return p
 }
 
-test('the published plain page matches the captured c11f84f fixture byte for byte', () => {
+test('the published plain page matches the captured c11f84f fixture byte for byte, but for the rules of one body Task 1.33 shares', () => {
   const plainBaselineHtml = readFileSync(
     new URL('./motion-plain.html.txt', import.meta.url),
     'utf8',
@@ -204,6 +206,93 @@ test('a nested scrollport only blocks views in which a complete owner-to-target 
     )
   }
 })
+const scrollIn = (style: Node['style'], over: Partial<Node> = {}) => {
+  const hero = text('hero', 'Reed', {
+    motion: { trigger: 'scroll', steps: [rise()] },
+    ...over,
+  })
+  const scroller = node('scroller', 'column', [hero])
+  scroller.style = style
+  const wrap = node('wrap', 'column', [scroller])
+  wrap.style = { base: { queryWidth: true } }
+  return compilePage(siteWith([wrap]), 'home', { registry })
+}
+test('a scrollport that only md, sm or atWidth makes refuses a native viewport track too', () => {
+  const at = (overflow: 'scroll-x' | 'scroll-y' | 'clip') => [
+    { md: { overflow } },
+    { sm: { overflow } },
+    { atWidth: [{ min: 200, decl: { overflow } }] },
+    // 640 to 767 px scrolls, though a phone does not
+    { md: { overflow }, sm: { overflow: 'visible' as const } },
+    // 601 to 639 px scrolls, though a phone does not
+    { sm: { overflow }, phone: { overflow: 'visible' as const } },
+    // the container is wide enough on a desktop, though the narrower layers stop the scrolling
+    {
+      atWidth: [{ min: 200, decl: { overflow } }],
+      tablet: { overflow: 'visible' as const },
+    },
+  ]
+  for (const overflow of ['scroll-x', 'scroll-y'] as const)
+    for (const style of at(overflow)) {
+      const r = scrollIn(style)
+      assert.ok(
+        !r.ok &&
+          r.problems.some(
+            p =>
+              p.nodeId === 'hero' &&
+              p.path === 'motion.trigger' &&
+              /scroller/.test(p.message),
+          ),
+        JSON.stringify([style, r.problems]),
+      )
+    }
+  for (const style of at('clip')) {
+    const r = scrollIn(style)
+    assert.ok(r.ok, JSON.stringify([style, r.problems]))
+  }
+})
+test('a scrollport in a width layer refuses nothing where the target is not shown or a narrower layer stops it', () => {
+  const hidden = (style: Node['style']) => ({ style })
+  for (const [style, over] of [
+    [{ md: { overflow: 'scroll-x' } }, hidden({ md: { hidden: true } })],
+    [{ sm: { overflow: 'scroll-x' } }, hidden({ sm: { hidden: true } })],
+    // hidden from 640 to 767 px only, where it scrolls
+    [
+      { md: { overflow: 'scroll-x' }, sm: { overflow: 'visible' } },
+      hidden({ md: { hidden: true }, sm: { hidden: false } }),
+    ],
+    [
+      { tablet: { overflow: 'scroll-x' }, md: { overflow: 'visible' } },
+      hidden({ tablet: { hidden: true }, md: { hidden: false } }),
+    ],
+    [
+      {
+        atWidth: [{ min: 200, decl: { overflow: 'scroll-x' } }],
+        tablet: { overflow: 'visible' },
+      },
+      { hide: { desktop: true } },
+    ],
+  ] as [Node['style'], Partial<Node>][]) {
+    const r = scrollIn(style, over)
+    assert.ok(r.ok, JSON.stringify([style, over, r.problems]))
+  }
+  // shown only in the band that scrolls, or only in a wide container that scrolls
+  for (const [style, over] of [
+    [
+      { md: { overflow: 'scroll-x' }, sm: { overflow: 'visible' } },
+      hidden({ base: { hidden: true }, md: { hidden: false } }),
+    ],
+    [
+      { base: { overflow: 'scroll-x' } },
+      hidden({
+        base: { hidden: true },
+        atWidth: [{ min: 200, decl: { hidden: false } }],
+      }),
+    ],
+  ] as [Node['style'], Partial<Node>][])
+    assert.equal(scrollIn(style, over).ok, false, JSON.stringify(style))
+})
+
 test('a phone-hidden child cannot exempt its visible sibling from the scrollport refusal', () => {
   const first = text('first', 'Hidden', { hide: { phone: true } })
   const second = text('second', 'Visible')
@@ -1036,4 +1125,162 @@ test('a pulse stays listed where a browser has no view timeline and one timed mo
     without,
     /^@supports not[^{]*\{[^{]*\{animation:var\(--s-pu,none\),/,
   )
+})
+
+// ---- equal motions write their keyframes and rules once
+
+const unshared = <T>(run: () => T): T => {
+  sharing.on = false
+  try {
+    return run()
+  } finally {
+    sharing.on = true
+  }
+}
+const fades = (durationMs = 400): Step => ({
+  target: 'self',
+  from: { opacity: 0 },
+  to: { opacity: 1 },
+  durationMs,
+})
+const line = (id: string, trigger: Motion['trigger'], ...steps: Step[]) =>
+  text(id, id, { motion: { trigger, steps } })
+const motionOf = (...nodes: Node[]) => {
+  const { css } = page(siteWith(nodes))
+  return css.slice(
+    css.indexOf('@media (prefers-reduced-motion:no-preference){'),
+  )
+}
+const FADE = '{0%{opacity:0}100%{opacity:1}}'
+
+test('two equal motions write one @keyframes and one rule, in either clock', () => {
+  assert.equal(
+    motionOf(line('a', 'load', fades()), line('b', 'load', fades())),
+    `@media (prefers-reduced-motion:no-preference){@keyframes cm-k1-0${FADE}.cm-t1,.cm-t2{animation:cm-k1-0 400ms linear 0ms both}}`,
+  )
+  assert.equal(
+    motionOf(line('a', 'scroll', fades()), line('b', 'scroll', fades())),
+    `@media (prefers-reduced-motion:no-preference){@supports (animation-timeline:view()){@keyframes cm-k1-0${FADE}.cm-t1,.cm-t2{animation:cm-k1-0 auto linear 0ms both;animation-timeline:view();animation-range:0% 100%}}}`,
+  )
+  // a block's own hover is one form too
+  assert.match(
+    motionOf(line('a', 'hover', fades()), line('b', 'hover', fades())),
+    /\.cm-t1:is\(:hover,:focus-visible\),\.cm-t2:is\(:hover,:focus-visible\)\{animation:cm-k1-0 /,
+  )
+})
+
+test('the atomic box of an inline block that moves is written once too', () => {
+  const span = (id: string) => ({
+    ...line(id, 'load', rise()),
+    props: { level: 'span', runs: [{ text: id }] },
+  })
+  assert.ok(
+    motionOf(span('a'), span('b')).includes(
+      ':where(.cm-t1.cm-inline:is(span,a)),:where(.cm-t2.cm-inline:is(span,a)){display:inline-block}',
+    ),
+  )
+})
+
+test('equal frames with another duration or trigger share the frames only', () => {
+  const css = motionOf(
+    line('a', 'load', fades()),
+    line('b', 'load', fades(700)),
+    line('c', 'hover', fades()),
+  )
+  assert.equal(css.split('@keyframes').length - 1, 1)
+  assert.match(css, /\.cm-t1\{animation:cm-k1-0 400ms/)
+  assert.match(css, /\.cm-t2\{animation:cm-k1-0 700ms/)
+  assert.match(css, /\.cm-t3:is\([^)]*\)\{animation:cm-k1-0 400ms/)
+})
+
+test('a timed motion never names keyframes that only a browser with view timelines has', () => {
+  const css = motionOf(
+    line('a', 'scroll', fades()),
+    line('b', 'load', fades()),
+    line('c', 'scroll', fades(700)),
+  )
+  assert.equal(css.split('@keyframes').length - 1, 1)
+  // the one copy is the timed motion's, outside every @supports
+  assert.match(css, /\}@keyframes cm-k2-0\{[^@]*\.cm-t2\{animation:cm-k2-0 /)
+  assert.match(css, /\.cm-t1,\.cm-t3\{animation:cm-k2-0 auto/)
+})
+
+test('frames that are written differently stay apart: an appearAfter block, and two axes on one element', () => {
+  const late = line('late', 'load', fades())
+  late.style = { base: { appearAfter: 100 } }
+  const css = motionOf(line('a', 'load', fades()), late)
+  assert.match(css, /@keyframes cm-k1-0\{0%\{opacity:0\}100%/)
+  assert.match(css, /@keyframes cm-k2-0\{0%\{opacity:0;--cm-alpha:0\}100%/)
+
+  const x = { ...fades(), from: { xPx: 9 }, to: { xPx: 0 } }
+  const y = { ...fades(), from: { yPx: 9 }, to: { yPx: 0 } }
+  const both = {
+    ...node('both', 'column', [line('child', 'load', x)]),
+    motion: {
+      trigger: 'load',
+      steps: [{ ...y, target: 'children' }],
+    } satisfies Motion,
+  }
+  const axes = motionOf(line('alone', 'load', x), both)
+  assert.match(axes, /@keyframes cm-k\d-0\{0%\{translate:9px 0px\}/)
+  assert.match(axes, /@keyframes cm-k\d-0\{0%\{--cm-x:9px\}/)
+})
+
+test('one element never carries one keyframes name twice: not for two programs, nor for two steps', () => {
+  const owner = {
+    ...node('owner', 'column', [line('child', 'hover', fades())]),
+    state: [{ name: 'mode', values: 'on-off' as const, initial: 'off' }],
+    motion: {
+      trigger: { state: 'mode', is: 'on' },
+      steps: [{ ...fades(), target: 'children' }],
+    } satisfies Motion,
+  }
+  const css = motionOf(owner, line('other', 'load', fades()))
+  // the third motion stands alone on its element, so it may take the first one's name
+  assert.deepEqual(css.match(/@keyframes cm-k[\d-]+/g), [
+    '@keyframes cm-k1-0',
+    '@keyframes cm-k2-0',
+  ])
+  assert.match(css, /\.cm-t3\{animation:cm-k1-0 /)
+  const twice = motionOf(line('a', 'load', fades(), fades()))
+  assert.match(twice, /animation:cm-k1-0 [^,]*,cm-k1-1 /)
+})
+
+test('a page without equal motions is written as it was, and sharing off writes each alone', () => {
+  const doc = siteWith([
+    line('a', 'load', fades()),
+    line('b', 'scroll', rise()),
+    line('c', 'hover', rise(9)),
+  ])
+  assert.equal(page(doc).html, unshared(() => page(doc)).html)
+  const same = siteWith([
+    line('a', 'load', fades()),
+    line('b', 'load', fades()),
+  ])
+  const alone = unshared(() => page(same))
+  assert.match(alone.css, /\.cm-t2\{animation:cm-k2-0 /)
+  // the elements keep their own classes, so only the css differs
+  const body = (html: string) => html.slice(html.indexOf('<body'))
+  assert.equal(body(page(same).html), body(alone.html))
+  assert.ok(page(same).css.length < alone.css.length)
+})
+
+test('a subtree for the editor holds no motion, equal or not', () => {
+  const pair = [line('a', 'load', fades()), line('b', 'load', fades())]
+  const bare = pair.map(n => ({ ...n, motion: undefined }))
+  const sub = (kids: Node[]) =>
+    compileSubtree(siteWith([node('hero', 'column', kids)]), 'home', 'hero', {
+      registry,
+    })
+  assert.deepEqual(sub(pair), sub(bare))
+})
+
+test('a subtree split out of a sheet with shared keyframes keeps them', () => {
+  const { css } = page(
+    siteWith([line('a', 'load', fades()), line('b', 'load', fades(700))]),
+  )
+  const kept = split(css, new Set(['cm-t2']), true)
+  assert.match(kept, /@keyframes cm-k1-0\{/)
+  assert.match(kept, /\.cm-t2\{animation:cm-k1-0 700ms/)
+  assert.doesNotMatch(kept, /\.cm-t1/)
 })

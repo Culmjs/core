@@ -32,6 +32,7 @@ import {
   type Tree,
 } from './common.ts'
 import { hideOk, linkBad, propBad, styleBad } from './tree.ts'
+import { iconBadInUse } from './summary.ts'
 import { lookup, refsFor } from './data.ts'
 
 /** The ids of components that use themselves, or use one that does. One search over the list, so a check never repeats work per use. */
@@ -118,6 +119,8 @@ export function overrideBad(
   o: unknown,
   kind: Kind,
   refs: Refs,
+  /** The part the change is for: it is linked when it, or the change, carries a `link`, and then takes a focus style. */
+  part?: Node,
 ): string | null {
   const spec = specOf(c, kind)
   if (!spec) return 'is for a part this site does not know.'
@@ -127,14 +130,31 @@ export function overrideBad(
     if (!isObj(o.props)) return 'has settings that are not an object.'
     for (const [k, v] of Object.entries(o.props)) {
       const f = Object.hasOwn(spec.props, k) ? spec.props[k] : undefined
+      // a details' summaryIcon has its own sentences, as it has on a node of its own
+      if (f && kind === 'details' && k === 'summaryIcon') {
+        const icon = iconBadInUse(c, v)
+        if (icon) return `has a summaryIcon that ${icon}`
+        continue
+      }
+      const near =
+        !f &&
+        Object.keys(spec.props).find(x => x.toLowerCase() === k.toLowerCase())
       const p = f
         ? propBad(c, f, v, k, refs)
-        : bad('is not a setting this part has.')
+        : bad(
+            `is not a setting this part has.${near ? ` Write "${near}".` : ''}`,
+          )
       if (p) return `has a ${k} that ${p.message}`
     }
   }
   if (o.style !== undefined) {
-    const p = styleBad(c, kind, o.style)
+    const p = styleBad(
+      c,
+      kind,
+      o.style,
+      (isObj(o.props) && o.props.link !== undefined) ||
+        part?.props?.link !== undefined,
+    )
     if (p.length) return `has a style that is not allowed: ${p[0].message}`
   }
   if (o.hide !== undefined && !hideOk(o.hide))
@@ -151,6 +171,8 @@ export function overrideProblem(
     styles: Checks['styles']
     kinds?: ReadonlyMap<string, KindSpec>
   },
+  /** The part the change is for, as `overrideBad` takes it: without it, a change for a linked part that has a focus style is refused. */
+  part?: Node,
 ): string | null {
   return overrideBad(
     {
@@ -161,6 +183,7 @@ export function overrideProblem(
     o,
     kind,
     r => (lookup(r, []) === 'shape' ? 'shape' : 'ok'),
+    part,
   )
 }
 
@@ -191,7 +214,8 @@ export function valueBad(
       return typeof v === 'boolean' ? null : 'must be on or off.'
     // A colour or a number is held to the part's own limits next.
     case 'color':
-      return typeof v === 'string' || (isObj(v) && typeof v.style === 'string')
+      return typeof v === 'string' ||
+        (isObj(v) && (typeof v.style === 'string' || Array.isArray(v.mix)))
         ? null
         : 'is not a colour.'
     case 'number':
@@ -219,7 +243,7 @@ export function onPart(
     p.run !== undefined
       ? runChange(part.props?.runs, p.run, p.field!, v)
       : changeFor(p.field!, v, true)
-  return change ? overrideBad(c, change, part.kind, refs) : null
+  return change ? overrideBad(c, change, part.kind, refs, part) : null
 }
 
 /** A layer in a component used inside a repeat: the hazards the direct rules guard against, found through the master and any nested ones. */
@@ -310,7 +334,7 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
       // A part the master has lost is dropped when the page renders, so only the shape is checked.
       const part = resolvePart(c.comps, comp, id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs)
+        ? overrideBad(c, o, part.kind, refs, part)
         : 'names a part the component does not have.'
       if (m)
         return bad(
@@ -512,7 +536,7 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
     for (const [id, o] of Object.entries(v.patch)) {
       const part = parts.get(id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs)
+        ? overrideBad(c, o, part.kind, refs, part)
         : 'is not a part of the component.'
       if (m) push(`A look's change to "${id.slice(0, 40)}" ${m}`, 'variants')
     }

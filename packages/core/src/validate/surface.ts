@@ -1,4 +1,5 @@
 /** What differs between a site and a runtime surface: `checkDocument` runs one of these two. */
+import { whenDecls } from '../document/layers.ts'
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
   Code,
@@ -23,6 +24,8 @@ type Around = {
   forms: number
   repeat: boolean
   conditional: boolean
+  /** In a component's own tree, or in a use of one: the form around it may be on the other side. */
+  piece: boolean
 }
 
 /** Drawn only when a show condition holds. */
@@ -37,12 +40,13 @@ function visit(
   root: unknown,
   depthLimit: number,
   fn: (w: Obj, around: Around) => void,
+  piece = false,
 ) {
   const stack: [unknown, number, Around][] = [
     [
       root,
       1,
-      { actionForm: false, forms: 0, repeat: false, conditional: false },
+      { actionForm: false, forms: 0, repeat: false, conditional: false, piece },
     ],
   ]
   for (let seen = 0; stack.length && seen < MAX_NODES; seen++) {
@@ -57,6 +61,7 @@ function visit(
       forms: around.forms + (w.kind === 'form' ? 1 : 0),
       repeat: around.repeat || w.repeat !== undefined,
       conditional: around.conditional || conditional(w),
+      piece: around.piece || w.kind === 'instance',
     }
     for (let i = children.length - 1; i >= 0; i--)
       stack.push([children[i], depth + 1, inner])
@@ -69,13 +74,9 @@ function eachNode(
   depthLimit: number,
   fn: (w: Obj, around: Around) => void,
 ) {
-  for (const root of [
-    doc.header,
-    doc.footer,
-    ...doc.pages.map(p => p.root),
-    ...doc.components.map(c => c.root),
-  ])
+  for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
     visit(root, depthLimit, fn)
+  for (const { root } of doc.components) visit(root, depthLimit, fn, true)
 }
 
 /** Whether the node or anything below it passes. */
@@ -125,7 +126,11 @@ const actionOk = (a: unknown) =>
 const isField = (w: Obj) => w.kind === 'field'
 /** Presses the form: nothing else happens on it. The compiler writes `type="submit"` by this too. */
 export const submits = (w: Obj) =>
-  w.kind === 'button' && w.action === undefined && !present(w.on) && !linked(w)
+  w.kind === 'button' &&
+  w.action === undefined &&
+  !present(w.on) &&
+  !linked(w) &&
+  !(isObj(w.props) && w.props.type === 'button')
 /** Holds something typed, opened, played or pressed, which a redraw must give back to the same row. */
 const interactive = (w: Obj) =>
   isField(w) ||
@@ -226,6 +231,9 @@ export function surfaceProblems(
     refuse('document', shape, idOf(page!.root))
   if (doc.navigation !== undefined)
     refuse('document', 'A surface cannot set navigation.')
+  for (const k of ['cache', 'dnsPrefetch'] as const)
+    if ((page?.[k] ?? doc[k]) !== undefined)
+      refuse('document', `A surface cannot set ${k}.`)
   // a piece is a component the host names; a surface never adds or removes one
   for (const c of doc.components)
     if (!own(c.id))
@@ -307,7 +315,7 @@ export function surfaceProblems(
     if (kind === 'form' && w.action !== undefined && !hasSubmit(w, depth))
       refuse(
         'submit',
-        'A form with an action needs a button with no action, trigger or link, outside repeated rows and show conditions.',
+        'A form with an action needs a button with no action, trigger or link, and not of type "button", outside repeated rows and show conditions.',
         id,
       )
     if (
@@ -341,13 +349,27 @@ export function surfaceProblems(
           id,
         )
     }
+    // the compiler writes a submit button only in a form with an action, so anywhere else the setting does nothing
+    if (
+      kind === 'button' &&
+      p.type === 'submit' &&
+      !around.actionForm &&
+      !around.piece
+    )
+      refuse(
+        'submit',
+        'A surface submits only a form with an action, so type "submit" does nothing here. Give the form an action, or remove type.',
+        id,
+      )
     const runs = objects(p.runs)
     if (kind === 'field' && p.input === 'password')
       no('password', 'a password field')
-    // the surface host draws no select, fieldset or option, and takes no value, min, max or step
+    // a switch is a checkbox with a track: `surface.control` keeps its frozen message, which does not name one
+    if (kind === 'field' && p.input === 'switch') no('switch', 'a switch field')
+    // the surface host draws no select, fieldset, option or slider, and takes no min, max or step
     if (
       kind === 'field' &&
-      (['select', 'checkbox', 'radio'].includes(p.input as string) ||
+      (['select', 'checkbox', 'radio', 'range'].includes(p.input as string) ||
         ['min', 'max', 'step'].some(k => p[k] !== undefined))
     )
       no(
@@ -359,6 +381,13 @@ export function surfaceProblems(
       refuse(
         'post',
         "A surface does not post its fields, so a field's post name does nothing here. Remove post.",
+        id,
+      )
+    // a surface's mount takes no `dir` (surface/describe.ts leaves it out), so a text's direction would do nothing
+    if (kind === 'text' && p.dir !== undefined)
+      refuse(
+        'dir',
+        "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
         id,
       )
     // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
@@ -376,11 +405,18 @@ export function surfaceProblems(
     if (
       p.layer !== undefined ||
       p.opens !== undefined ||
-      p.command !== undefined
+      p.command !== undefined ||
+      (kind === 'button' && p.openOn !== undefined)
     )
       no('overlay', 'a layer or a command that opens one')
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
       no('cursor', 'a pattern that follows the pointer')
+    // the arrow keys are the base script's, which a surface does not run; a plug-in kind keeps its own `keys`
+    if (
+      ['box', 'row', 'column', 'list'].includes(kind as string) &&
+      p.keys !== undefined
+    )
+      no('trigger', 'a setting that moves focus with the arrow keys')
     // a surface runs no pointer or list-tools script, so these would do nothing
     if (
       [p.tag, p.chunk, p.showFirst, p.done, p.busy].some(
@@ -407,8 +443,10 @@ export function surfaceProblems(
     if (isObj(w.style))
       for (const [layer, v] of Object.entries(w.style))
         for (const decl of layer === 'when'
-          ? objects(v).map(x => x.decl)
-          : [v]) {
+          ? objects(v).flatMap(x => whenDecls(x).map(([, d]) => d))
+          : layer === 'atWidth' || layer === 'has'
+            ? objects(v).map(x => x.decl)
+            : [v]) {
           if (followsPointer(decl)) cursor = true
           if (pinned(decl)) no('overlay', 'a pinned or fixed block')
           if (scrolls(decl)) no('trigger', 'a style that reacts to scrolling')

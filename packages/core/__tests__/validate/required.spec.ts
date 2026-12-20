@@ -794,12 +794,12 @@ test('H2: a required instance hidden through its component root is refused, with
     ),
     [['required', 'i1', 'style.base.hidden']],
   )
-  // a hide an override gives the component root is dropped by the unroll (m1): the instance is shown
+  // a hide an override gives the component root hides the instance (m1)
   assert.deepEqual(
     probs(
       hosted({ overrides: { croot: { hide: { phone: true } } } }, [], false),
     ),
-    [],
+    [['required', 'i1', 'hide.phone']],
   )
   assert.deepEqual(
     probs(
@@ -871,10 +871,13 @@ test('H2: content in an instance slot is refused when the slot host, or a part a
       ['required', 'rt', undefined],
     ],
   )
-  // a hide an override gives the root is dropped by the unroll (m1)
+  // and so does a hide an override gives the root (m1)
   assert.deepEqual(
     probs(hosted({ overrides: { croot: { hide: { desktop: true } } } })),
-    [],
+    [
+      ['required', 'i1', 'hide.desktop'],
+      ['required', 'rt', undefined],
+    ],
   )
   // the visible twins
   assert.deepEqual(probs(hosted()), [])
@@ -1296,10 +1299,13 @@ const findIn = (root: Node, id: string) => {
   return hit
 }
 
-test('m1: a hide an override puts on the component root is dropped by the unroll, and the guard agrees', () => {
+test("m1: a hide an override puts on the component root is kept by the unroll, and refused as the instance's own is", () => {
   const d = levels(1, { required: true, overrides: { kroot: hidePhone } })
-  assert.equal(findIn(unrolledPage(d), 'u0')?.hide, undefined)
-  okSite(d)
+  assert.deepEqual(findIn(unrolledPage(d), 'u0')?.hide, { phone: true })
+  assert.deepEqual(req3(d), [
+    ['required', 'u0', 'hide.phone'],
+    ['required', 'u0', 'parts.title'],
+  ])
   // the instance's own hide is kept, and refused
   const own = levels(1, { required: true, hide: { phone: true } })
   assert.deepEqual(findIn(unrolledPage(own), 'u0')?.hide, { phone: true })
@@ -1915,6 +1921,83 @@ test('a required node with opacity 0 in any layer is refused; motion exempts it'
     ),
     [],
   )
+})
+
+test('a required node hidden by an atWidth or a has entry is refused at the entry, for opacity 0 and for hidden', () => {
+  const entry = {
+    atWidth: { min: 200 },
+    has: { before: 'row' },
+  } as const
+  for (const list of ['atWidth', 'has'] as const)
+    for (const [field, value] of [
+      ['opacity', 0],
+      ['hidden', true],
+    ] as const) {
+      const d = put(
+        n({
+          id: 'b',
+          kind: 'box',
+          name: 'b',
+          slot: fs(),
+          style: { base: { queryWidth: true } },
+          children: [
+            text('t', {
+              slot: {},
+              required: true,
+              style: { [list]: [{ ...entry[list], decl: { [field]: value } }] },
+            }),
+          ],
+        }),
+      )
+      assert.deepEqual(
+        validateSite(d, reg).map(x => [x.code, x.rule, x.nodeId, x.path]),
+        [
+          [
+            'POLICY_VIOLATION',
+            'required',
+            't',
+            `style.${list}.0.decl.${field}`,
+          ],
+        ],
+        `${list} ${field}`,
+      )
+    }
+})
+
+test('a required node hidden in md, sm or focusWithin is refused at that layer, as in tablet and phone', () => {
+  const refusedAt = (style: object) =>
+    validateSite(put(text('t', { required: true, style })), reg)
+      .filter(x => x.rule === 'required')
+      .map(x => [x.code, x.nodeId, x.path])
+  for (const layer of ['tablet', 'md', 'sm', 'phone'])
+    for (const [field, value] of [
+      ['opacity', 0],
+      ['hidden', true],
+    ] as const)
+      assert.deepEqual(
+        refusedAt({ [layer]: { [field]: value } }),
+        [['POLICY_VIOLATION', 't', `style.${layer}.${field}`]],
+        `${layer} ${field}`,
+      )
+  // focusWithin takes paint only: opacity and hidden are refused there as keys, before any policy is judged, so nothing hides a required block in it
+  for (const field of ['opacity', 'hidden'])
+    assert.deepEqual(
+      validateSite(
+        put(
+          n({
+            id: 't',
+            kind: 'box',
+            name: 't',
+            slot: fs(),
+            required: true,
+            style: { focusWithin: { [field]: field === 'hidden' || 0 } },
+          }),
+        ),
+        reg,
+      ).map(x => [x.code, x.nodeId, x.path]),
+      [['INVALID_NODE', 't', `style.focusWithin.${field}`]],
+      field,
+    )
 })
 
 test('fluidSize.max is held to the text range', () => {

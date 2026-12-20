@@ -1020,6 +1020,12 @@ async function build(
     ...(site.navigation !== undefined
       ? { navigation: site.navigation as SiteDocument['navigation'] }
       : {}),
+    ...(site.cache !== undefined
+      ? { cache: site.cache as SiteDocument['cache'] }
+      : {}),
+    ...(site.dnsPrefetch !== undefined
+      ? { dnsPrefetch: site.dnsPrefetch as SiteDocument['dnsPrefetch'] }
+      : {}),
   }
   for (const p of validateSite(doc, registry))
     problems.push(map.locateProblem(p))

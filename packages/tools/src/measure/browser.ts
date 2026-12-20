@@ -23,6 +23,18 @@ export type Answer = {
   type: string
   body: Uint8Array | string
 }
+/** The keys `Page.key` sends, with their virtual key codes. */
+const KEY_CODES = {
+  Enter: 13,
+  ' ': 32,
+  Escape: 27,
+  End: 35,
+  Home: 36,
+  ArrowLeft: 37,
+  ArrowUp: 38,
+  ArrowRight: 39,
+  ArrowDown: 40,
+} as const
 export type Page = {
   /** Requests the page's answer refused, in order. */
   blocked: string[]
@@ -33,14 +45,16 @@ export type Page = {
   ): Promise<void>
   setScheme(scheme: 'light' | 'dark'): Promise<void>
   setReducedMotion(reduce: boolean): Promise<void>
+  /** Emulate a system high-contrast theme (`forced-colors: active`). */
+  setForcedColors(forced: boolean): Promise<void>
   /** Emulate a touch device's primary (coarse) pointer. */
   setTouch(enabled: boolean): Promise<void>
   /** Move focus with the browser's normal sequential keyboard navigation. */
   tab(): Promise<void>
-  /** Send one trusted activation-key transition, allowing observation while held. */
-  key(key: 'Enter' | ' ', down: boolean): Promise<void>
-  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it. */
-  pointer(x: number, y: number): Promise<void>
+  /** Send one trusted key transition (an activation key, Escape, an arrow key, Home or End), allowing observation while held. */
+  key(key: keyof typeof KEY_CODES, down: boolean): Promise<void>
+  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too. */
+  pointer(x: number, y: number, click?: boolean): Promise<void>
   /** Actual browser accessibility names, in tree order. */
   names(role: string): Promise<string[]>
   /** Every console error, uncaught exception and failed request the page logged, in order. */
@@ -55,9 +69,10 @@ export type Page = {
     url: string,
     timeoutMs: number,
   ): Promise<{ ok: boolean; problem?: string }>
+  /** `timeout` (ms) makes Chrome terminate a script still running then (a synchronous loop included), and the reply is waited for no longer. */
   evaluate<T>(
     expression: string,
-    options?: { userGesture?: boolean },
+    options?: { userGesture?: boolean; timeout?: number },
   ): Promise<T>
   /** A PNG of the page rectangle (page coordinates, beyond the window); the window when no clip is given. */
   screenshot(clip?: {
@@ -620,9 +635,10 @@ async function hook(cdp: Cdp, owner: Owner, session: string) {
 }
 
 async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
-  const { targetId } = await cdp.send('Target.createTarget', {
-    url: 'about:blank',
-  })
+  const make = (at?: object) =>
+    cdp.send('Target.createTarget', { url: 'about:blank', ...at })
+  // the headless shell on Linux has the mouse at 0,0, so a window there has the page's first block hovered; other Chromes have no mouse and refuse a place
+  const { targetId } = await make({ left: 50, top: 50 }).catch(() => make())
   let timer: NodeJS.Timeout | undefined
   const sessionId = await Promise.race([
     hub.slot(targetId).p,
@@ -643,7 +659,8 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   hub.last = owner
   const errors: string[] = []
   let scheme: 'light' | 'dark' | undefined,
-    reduce = true
+    reduce = true,
+    forced = false
   const media = () =>
     s('Emulation.setEmulatedMedia', {
       features: [
@@ -652,6 +669,7 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
           name: 'prefers-reduced-motion',
           value: reduce ? 'reduce' : 'no-preference',
         },
+        ...(forced ? [{ name: 'forced-colors', value: 'active' }] : []),
       ],
     })
   let guard: { identifier: string }
@@ -733,6 +751,10 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       reduce = value
       return media()
     },
+    setForcedColors: value => {
+      forced = value
+      return media()
+    },
     setTouch: enabled => s('Emulation.setTouchEmulationEnabled', { enabled }),
     async names(role) {
       const { nodes } = await s('Accessibility.getFullAXTree')
@@ -749,18 +771,23 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       await s('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
     },
     key(key, down) {
+      // Escape and the movement keys make no text, so they go as a raw key down
+      const text = key === 'Enter' ? '\r' : key === ' ' ? ' ' : undefined
       return s('Input.dispatchKeyEvent', {
-        type: down ? 'keyDown' : 'keyUp',
-        ...(down && { text: key === 'Enter' ? '\r' : ' ' }),
+        type: down ? (text === undefined ? 'rawKeyDown' : 'keyDown') : 'keyUp',
+        ...(down && text !== undefined && { text }),
         key,
         code: key === ' ' ? 'Space' : key,
-        windowsVirtualKeyCode: key === ' ' ? 32 : 13,
+        windowsVirtualKeyCode: KEY_CODES[key],
       })
     },
-    pointer: (x, y) =>
-      s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }).then(
-        () => {},
-      ),
+    async pointer(x, y, click) {
+      await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      if (!click) return
+      const at = { x, y, button: 'left', clickCount: 1 }
+      await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
+      await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
+    },
     async answer(fn) {
       owner.fn = fn
       hub.last = owner
@@ -811,13 +838,23 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
         cancel?.()
       }
     },
-    async evaluate<T>(expression: string, options?: { userGesture?: boolean }) {
-      const r = await s('Runtime.evaluate', {
-        expression,
-        returnByValue: true,
-        awaitPromise: true,
-        userGesture: options?.userGesture ?? false,
-      })
+    async evaluate<T>(
+      expression: string,
+      options?: { userGesture?: boolean; timeout?: number },
+    ) {
+      const ms = options?.timeout
+      const r = await s(
+        'Runtime.evaluate',
+        {
+          expression,
+          returnByValue: true,
+          awaitPromise: true,
+          userGesture: options?.userGesture ?? false,
+          ...(ms !== undefined ? { timeout: ms } : {}),
+        },
+        // a second more, so Chrome's own answer (the script terminated, or the page's rejection) comes first
+        ms === undefined ? undefined : ms + 1000,
+      )
       if (r.exceptionDetails)
         throw new Error(
           String(

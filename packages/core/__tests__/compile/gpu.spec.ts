@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto'
 import test from 'node:test'
 import {
   BUDGETS,
-  checkBudgets,
   compilePage,
   compileSite,
   compileSubtree,
@@ -302,26 +301,15 @@ test('a rendered owner can lose its last visible descendant during data/sample a
   assert.equal(p.assets, undefined)
 })
 
-test('host and joined shared limits are inclusive; shader and module bytes are not JS', () => {
+test('shader and module bytes are not JS', () => {
   assert.deepEqual(
     [
-      BUDGETS.gpuHostScript,
       WASM_LIMITS.wasmBytes,
       WASM_LIMITS.wasmTransportBytes,
       BUDGETS.gpuShaderData,
     ],
-    [9513, 512, 684, 16_384],
+    [512, 684, 16_384],
   )
-  const p = page(siteWith())
-  const findings = (gpuHost: number, gpuLoader: number) =>
-    checkBudgets({
-      ...p.stats,
-      scriptBytes: { base: 10000, states: 577, gpuLoader, gpuHost },
-    }).map(p => p.path)
-  // 0.0.1-beta.9: the shared ceiling is 21,853 (was 21,097, originally 20,427), so the loader's room is 1,763 bytes
-  assert.deepEqual(findings(9513, 1763), [])
-  assert.deepEqual(findings(9514, 5), ['gpuHostScript'])
-  assert.deepEqual(findings(9513, 1764), ['sharedScripts'])
 })
 
 test('an explicit local poster belongs to the emitted owner even without a runnable leaf', () => {
@@ -706,4 +694,29 @@ test('the policy closes base-uri and object-src', () => {
   const site = compileSite(siteWith([node('box1', 'box')]), { registry })
   const headers = site.files.find(f => f.path === '_headers')!.content
   assert.match(headers, /base-uri 'none'; object-src 'none'/)
+})
+
+test('the static content of a GPU region is read in every width layer: a band that hides it is refused, and no region is delivered there', () => {
+  const doc = (caption: Node['style'], wrap?: Node['style']) => {
+    const hero = owner()
+    hero.children![0].style = caption
+    const section = { ...node('section', 'box', [hero]), style: wrap }
+    return siteWith([section], { customEffects: [def] })
+  }
+  const bands: Node['style'][] = [
+    { md: { hidden: true } },
+    { sm: { hidden: true } },
+    // a phone shows it; 640 to 767 px, then 601 to 639 px, does not
+    { md: { hidden: true }, sm: { hidden: false } },
+    { sm: { hidden: true }, phone: { hidden: false } },
+  ]
+  for (const style of bands) {
+    const bad = compilePage(doc(style), 'home', { registry, data })
+    assert.ok(
+      !bad.ok && bad.problems.some(p => /on every layout/.test(p.message)),
+      JSON.stringify([style, bad.problems]),
+    )
+    // the whole region is hidden there, so nothing is missing
+    assert.ok(page(doc(style, style)).gpu, JSON.stringify(style))
+  }
 })

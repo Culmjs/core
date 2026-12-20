@@ -63,6 +63,8 @@ const links = {
   page: (slug: string) => slug,
   file: (id: string) => `/f/${id}`,
   form: () => '/_forms',
+  // the plain forms below hold a password field
+  passwords: true,
 }
 const liveList = (more: Partial<Live> = {}): Node => ({
   ...projectsList(),
@@ -368,6 +370,32 @@ test('row_budget: the page passes the whole document, so a full page leaves exac
   assert.ok(outside + (max + 1) * inside > BUDGETS.elements)
 })
 
+test('row_budget: the skip link and the cookie prompt stay inside the document the cap keeps at the ceiling', () => {
+  const doc = withApp([liveList()])
+  doc.header = { ...doc.header, children: [node('mn', 'menu')] }
+  const r = compilePage(doc, 'home', {
+    registry,
+    links,
+    mode: 'live',
+    analytics: { vendors: { ga4: 'G-ABCD123456' }, widenPolicy: true },
+    data: { rows: { projects: [] as never } },
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.ok(r.html.includes('s-skip') && r.html.includes('s-consent'))
+  const max = Number(attr(r.html, 'data-l-max')[0])
+  const dom = (html: string) =>
+    (html.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
+  const tplOnly = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  const inside = (tplOnly.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
+  const outside = dom(r.html) - inside
+  assert.ok(max >= 1)
+  assert.ok(
+    outside + max * inside <= BUDGETS.elements,
+    `${outside}+${max}*${inside}`,
+  )
+  assert.ok(outside + (max + 1) * inside > BUDGETS.elements)
+})
+
 test('secret_never_in_html', () => {
   const gate: Node = {
     ...text('gate', 'Members'),
@@ -469,33 +497,17 @@ test('over_ceiling', () => {
   }
   const at = (scriptBytes: Partial<PageStats['scriptBytes']>) =>
     checkBudgets({ ...ok, scriptBytes: { ...ok.scriptBytes, ...scriptBytes } })
-  assert.deepEqual(at({ live: 6000, nav: 2500, islands: 3500 }), [])
-  assert.deepEqual(
-    at({ live: 6001 }).map(p => [p.code, p.path]),
-    [['RESOURCE_LIMIT_EXCEEDED', 'liveScript']],
-  )
-  assert.deepEqual(
-    at({ nav: 2501 }).map(p => p.path),
-    ['navScript'],
-  )
-  assert.deepEqual(
-    at({ islands: 3501 }).map(p => p.path),
-    ['islandsScript'],
-  )
   assert.deepEqual(BUDGETS.appScripts, 12_073)
-  // the three together are held to appScripts on their own: the sum of the ceilings is 12,000, under the 12,073 of appScripts, so only a lower ceiling could bind
+  // live, nav and islands are held to appScripts together; the shared scripts never count in it
+  assert.deepEqual(at({ live: 6000, nav: 2500, islands: 3500 }), [])
+  assert.deepEqual(at({ live: 12_073 }), [])
   assert.deepEqual(
-    at({ live: 6000, nav: 2500, islands: 3500 }).map(p => p.path),
-    [],
-  )
-  // live, nav and islands never count in the shared total, and the shared scripts never count in appScripts
-  assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 5_660, live: 6000 }),
-    [],
+    at({ live: 12_073, nav: 1 }).map(p => [p.code, p.path]),
+    [['RESOURCE_LIMIT_EXCEEDED', 'appScripts']],
   )
   assert.deepEqual(
-    at({ base: 10_000, states: 6_193, timeline: 5_661 }).map(p => p.path),
-    ['sharedScripts'],
+    at({ base: 10_000, states: 6_193, timeline: 8_192, live: 6000 }),
+    [],
   )
 })
 
@@ -815,6 +827,25 @@ test('a favicon link in head counts toward the static elements in lowerLive', ()
     favicon: 'favicon.ico',
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const [max] = attr(r.html, 'data-l-max').map(Number)
+  const dom = (h: string) => (h.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
+  const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  assert.ok(dom(r.html) - dom(tpl) + max! * dom(tpl) <= BUDGETS.elements)
+  assert.ok(dom(r.html) - dom(tpl) + (max! + 1) * dom(tpl) > BUDGETS.elements)
+})
+
+test('the dnsPrefetch tags count toward the static elements in lowerLive', () => {
+  const doc = withApp([
+    liveList(),
+    ...[1, 2, 3].map(i => ({
+      ...node(`out${i}`, 'button'),
+      props: { label: 'Go', link: { url: `https://h${i}.example.com/` } },
+    })),
+  ])
+  doc.dnsPrefetch = true
+  const r = compilePage(doc, 'home', { registry: sampleRegistry() })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.equal(r.html.match(/rel="dns-prefetch"/g)!.length, 3)
   const [max] = attr(r.html, 'data-l-max').map(Number)
   const dom = (h: string) => (h.match(/<[a-z][a-z0-9-]*[ >]/g) ?? []).length
   const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!

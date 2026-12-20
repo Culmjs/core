@@ -379,3 +379,92 @@ test('a free dialog without a heading gives a heading-only refusal message (sinc
   assert.equal(ps[0]!.path, 'props.layer')
   assert.equal(ps[0]!.message, 'A dialog needs a name: give it a heading.')
 })
+
+test('a dialog a component leaves unnamed is told once, on the component nearest to it, and not again at its uses', () => {
+  const txt = (id: string, level = 'h2'): Node =>
+    n({
+      id,
+      kind: 'text',
+      name: id,
+      slot: {},
+      props: { level, runs: [{ text: id }] },
+    })
+  const use = (id: string, component: string, more: object = {}): Node =>
+    n({ id, kind: 'instance', name: id, slot: {}, component, ...more })
+  const comp = (id: string, children: Node[], more: object = {}) => ({
+    id,
+    name: id,
+    props: [],
+    variants: [],
+    root: n({ id: `${id}root`, kind: 'column', name: id, slot: {}, children }),
+    ...more,
+  })
+  const dialog = (...children: Node[]): Node =>
+    n({
+      id: 'd',
+      kind: 'box',
+      name: 'd',
+      slot: {},
+      props: { layer: 'dialog' },
+      children,
+    })
+  const at = (uses: Node[], components: object[]) =>
+    validateSite(
+      {
+        ...put(...uses.map(u => ({ ...u, slot: fs() }))),
+        components,
+      },
+      reg,
+    ).map(p => [p.nodeId, p.path])
+  const demoted = { overrides: { h: { props: { level: 'p' } } } }
+
+  // the master's dialog holds a use that brings no heading
+  const plain = comp('b', [txt('p', 'p')])
+  const holder = comp('a', [dialog(use('i', 'b'))])
+  assert.deepEqual(at([use('u1', 'a'), use('u2', 'a')], [holder, plain]), [
+    ['d', 'props.labelledBy'],
+  ])
+  // a use that would complete it does not excuse the component
+  const completed = use('u1', 'a', {
+    overrides: { 'i.p': { props: { level: 'h2' } } },
+  })
+  assert.deepEqual(at([completed], [holder, plain]), [
+    ['d', 'props.labelledBy'],
+  ])
+
+  // an override three components down, whatever order the components are in
+  const named = comp('b', [dialog(txt('h'))])
+  const chain = [
+    comp('z', [use('y', 'a')]),
+    comp('a', [use('i', 'b', demoted)]),
+    named,
+  ]
+  for (const components of [chain, chain.toReversed()])
+    assert.deepEqual(at([use('u1', 'z')], components), [
+      ['i', 'parts.d.props.labelledBy'],
+    ])
+
+  // two looks, each of which leaves a heading, chosen together
+  const look = (key: string) => ({
+    key,
+    label: key,
+    type: 'choice',
+    options: ['a', 'b'],
+  })
+  const looks = comp('b', [dialog(txt('h1'), txt('h2'))], {
+    props: [look('x'), look('y')],
+    variants: [
+      { when: { x: 'b' }, patch: { h1: { props: { level: 'p' } } } },
+      { when: { y: 'b' }, patch: { h2: { props: { level: 'p' } } } },
+    ],
+  })
+  assert.deepEqual(at([use('u1', 'b', { set: { x: 'b' } })], [looks]), [])
+  const both = { set: { x: 'b', y: 'b' } }
+  assert.deepEqual(at([use('u1', 'b', both)], [looks]), [
+    ['u1', 'parts.d.props.labelledBy'],
+  ])
+  assert.deepEqual(
+    at([use('u1', 'a')], [comp('a', [use('i', 'b', both)]), looks]),
+    [['i', 'parts.d.props.labelledBy']],
+  )
+})

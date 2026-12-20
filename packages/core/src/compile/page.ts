@@ -6,6 +6,7 @@ import {
   type SurfaceProfile,
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
+import { resolveHas } from '../document/has.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
@@ -26,6 +27,7 @@ import type { FontRef } from '../document/index.ts'
 import {
   BASE_SCRIPT,
   EMAIL_SCRIPT,
+  KEYS_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
@@ -67,6 +69,7 @@ import {
   VENDORS_PATH,
   VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  HOVER_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
@@ -88,6 +91,7 @@ import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
 import {
   executableHashes,
+  joinScripts,
   inlineScripts,
   withPolicy,
   type PageScript,
@@ -134,6 +138,9 @@ export type CompileOptions = {
    * starts with `on`. No tag can run a script or change the policy, but some change page-wide behaviour: a `rel="icon"`
    * link can override Culm's favicon link, and a `meta` named `referrer` or `color-scheme` applies to the whole page. */
   head?: HtmlNode[]
+  /** The page's `<title>`, as the host words it. Absent: `<page title> · <site name>`. Plain text of 1 to 200 characters
+   * with no control characters (none of U+0000 to U+001F, U+007F to U+009F, U+2028 or U+2029), written escaped, in every mode. */
+  title?: string
   /** Scripts a host runs, each written as its own inline <script> at the end of <body>, after Culm's own, and listed in
    * `script-src` by hash. Written in live and measure modes only; the editing canvas runs none. A text containing `</script`
    * (in any case), `<!--`, a carriage return or a NUL is refused. Under `navigation: "swap"`, a page with host scripts is
@@ -311,6 +318,12 @@ export function optionProblems(o: CompileOptions): Problem[] {
             'favicon',
           ),
         ]),
+    ...(o.title === undefined ||
+    (typeof o.title === 'string' &&
+      [...o.title].length <= 200 &&
+      /^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/.test(o.title))
+      ? []
+      : [bad('title must be plain text of 1 to 200 characters.', 'title')]),
     ...listProblems(
       o.head,
       'head',
@@ -478,6 +491,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
       // wrapped, not spread: a class instance keeps its prototype methods and their `this`
       page: (slug: string) => (L ? L.page(slug) : slug),
       ...(L?.form ? { form: () => (L.form as () => string)() } : {}),
+      ...(L?.passwords === true ? { passwords: true } : {}),
       // checked once here, so image, video and background image all get undefined for an unsafe address
       file: (id: string) => {
         const f = L?.file(id)
@@ -524,13 +538,14 @@ export function prepare(
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
   if (r.mode === 'live') for (const d of done) d.tree = dropSamples(d.tree)
-  const shell: Node = {
+  // a `has` entry is resolved once here, over the whole page, so every reader of the tree sees one base layer
+  const shell = resolveHas({
     id: SHELL,
     kind: 'box',
     name: 'Shell',
     slot: {},
     children: done.map(d => d.tree),
-  }
+  })
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -551,7 +566,7 @@ export function prepare(
     ...r,
     surface: !!surface,
     shell,
-    trees: done.map(d => d.tree),
+    trees: shell.children!,
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
     over: done.some(d => d.over),
@@ -587,6 +602,29 @@ const anyElement = (
   typeof e !== 'string' &&
   (f(e) || (e.children ?? []).some(c => anyElement(c, f)))
 
+/** An IP address (the parser writes v4 as four numbers and v6 in brackets) or this machine: no DNS server is asked for it. */
+const NO_LOOKUP = /^\[|^[\d.]+$|(?:^|\.)localhost$/
+const hostOf = (url: unknown) => {
+  try {
+    const { protocol, hostname } = new URL(String(url))
+    return /^https?:$/.test(protocol) ? hostname : ''
+  } catch {
+    return '' // a path, or nothing: no host
+  }
+}
+const MAX_DNS = 8
+/** The outside hosts the written page links to, each once, in document order. `own`: addresses of the site itself. */
+function linkedHosts(site: HtmlNode, own: unknown[]): string[] {
+  const not = new Set(['', ...own.map(hostOf)])
+  const hosts = new Set<string>()
+  anyElement(site, e => {
+    const host = e.tag === 'a' ? hostOf(e.attrs?.href) : ''
+    if (!not.has(host) && !NO_LOOKUP.test(host)) hosts.add(host)
+    return hosts.size === MAX_DNS
+  })
+  return [...hosts]
+}
+
 /** A published header or footer with nothing in it, or hidden, draws no strip. The editor always keeps both, so there is somewhere to drop blocks. */
 const shows = (w: Node, mode: 'edit' | 'live') =>
   mode === 'edit' || (!!w.children?.length && nodeCanShow(w))
@@ -602,6 +640,7 @@ export function siteElement(
   rendered?: Map<Node, HtmlNode>,
   marks?: ReturnType<typeof toolMarks>,
   missingMedia?: Map<string, Problem>,
+  barred?: Problem[],
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
@@ -615,6 +654,7 @@ export function siteElement(
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(missingMedia ? { missingMedia } : {}),
+    ...(barred ? { barred } : {}),
     ...(p.icons ? { icons: p.icons } : {}),
     mode,
     ...(p.ids ? { ids: true } : {}),
@@ -728,6 +768,7 @@ export function build(
   const agent = p.ids ? undefined : asked
   const plans = agent && toolPlans(doc, options.registry, page.id)
   const missingMedia = new Map<string, Problem>()
+  const barred: Problem[] = []
   const site = siteElement(
     doc,
     page,
@@ -736,26 +777,32 @@ export function build(
     rendered,
     plans && toolMarks(plans),
     missingMedia,
+    barred,
   )
+  // the editor still opens the page: it is told, and the form has no address
+  if (barred.length && mode === 'live') return { ok: false, problems: barred }
   // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of
   // those pages holds Culm's cookie prompt, just after the skip link (hidden until the loader finds no choice), so a swap never meets a page without one.
   const vended = vendorsOf(options.analytics)
   const vendors = mode === 'live' && !p.ids && vended.names.length > 0
   const asks = vendors && options.analytics?.consent !== 'none'
+  const kids = site.children ?? []
+  const skipAt = kids.findIndex(
+    c => typeof c !== 'string' && c.attrs?.class === 's-skip',
+  )
+  // what Culm adds for the visitor (the skip link, the cookie prompt) the page's element ceiling does not count, as its css ceiling does not
+  let exemptElements = skipAt < 0 ? 0 : 1
   if (asks) {
     // the skip link stays the first thing a keyboard visitor reaches (WCAG 2.4.1); the bar is fixed at the foot, so its place in the tree is not its place on the screen
-    const kids = site.children ?? []
-    const at =
-      kids.findIndex(
-        c => typeof c !== 'string' && c.attrs?.class === 's-skip',
-      ) + 1
+    const prompt = consentPrompt(
+      vended.names,
+      doc.languages?.find(l => l.code === p.lang)?.labels,
+    )
+    exemptElements += countElements(prompt)
     site.children = [
-      ...kids.slice(0, at),
-      consentPrompt(
-        vended.names,
-        doc.languages?.find(l => l.code === p.lang)?.labels,
-      ),
-      ...kids.slice(at),
+      ...kids.slice(0, skipAt + 1),
+      prompt,
+      ...kids.slice(skipAt + 1),
     ]
   }
   const motion =
@@ -765,7 +812,7 @@ export function build(
   if (motion?.problems.length) return { ok: false, problems: motion.problems }
   // Pin meters, their table/list wrappers and compound path geometry are now
   // in the emitted tree. GPU lowering only adds attributes to this subtree.
-  const siteCount = countElements(site)
+  const siteCount = countElements(site) - exemptElements
   const gpu =
     hasGpu && rendered && effects
       ? lowerGpu(
@@ -786,6 +833,10 @@ export function build(
     : TIMELINE_SCRIPT
   if (mode === 'live') {
     const open = anyElement(site, e => e.attrs?.['data-s-open'] !== undefined)
+    // a container with `keys` (not `data-s-`: that prefix is a state's and loads the states script)
+    const keys = anyElement(site, e => e.attrs?.['data-keys'] !== undefined)
+    // a button that opens its layer on hover
+    const hover = anyElement(site, e => e.attrs?.['data-hover'] !== undefined)
     // Decided from what was written, not from the source trees: a node that is not drawn writes nothing for the script to read.
     // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script), `open`, and what
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
@@ -818,7 +869,9 @@ export function build(
       code:
         BASE_SCRIPT +
         (open ? OPEN_SCRIPT : '') +
-        (mail.used ? EMAIL_SCRIPT : ''),
+        (mail.used ? EMAIL_SCRIPT : '') +
+        (keys ? KEYS_SCRIPT : '') +
+        (hover ? HOVER_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })
@@ -892,15 +945,41 @@ export function build(
     ...[...grants.values()].flat(),
   ]
   const favicon = faviconHref(options)
+  const prefetch =
+    mode === 'live' && !p.ids
+      ? (page.dnsPrefetch ?? doc.dnsPrefetch)
+      : undefined
+  const dns: HtmlNode[] =
+    prefetch === undefined
+      ? []
+      : prefetch
+        ? linkedHosts(site, [
+            p.links.page(page.slug),
+            options.alternates?.find(a => a.code === p.lang)?.href,
+            ...(options.head ?? [])
+              .filter(t => t.attrs?.rel === 'canonical')
+              .map(t => t.attrs!.href),
+          ]).map(host => ({
+            tag: 'link',
+            attrs: { rel: 'dns-prefetch', href: `https://${host}` },
+          }))
+        : [
+            {
+              tag: 'meta',
+              attrs: { 'http-equiv': 'x-dns-prefetch-control', content: 'off' },
+            },
+          ]
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
           site,
           doc,
-          // the document as sent: html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
+          // the document as sent (the skip link and the prompt included, they are real elements at run time): html, head, two metas, the title, the style, the body and the policy meta, then the page and what the page adds
           8 +
             Number(!!favicon) +
+            dns.length +
             siteCount +
+            exemptElements +
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
@@ -998,7 +1077,7 @@ export function build(
       raw: { kind: 'script', content: SCHEME_SCRIPT },
     })
   if (gpu) body.push(gpu.element)
-  const written = inline.map(s => s.code).join(';')
+  const written = joinScripts(inline)
   if (inline.length)
     body.push({ tag: 'script', raw: { kind: 'script', content: written } })
   if (live?.used)
@@ -1102,10 +1181,14 @@ export function build(
               content: 'width=device-width, initial-scale=1',
             },
           },
-          { tag: 'title', children: [`${page.title} · ${doc.name}`] },
+          {
+            tag: 'title',
+            children: [options.title ?? `${page.title} · ${doc.name}`],
+          },
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
+          ...dns,
           ...(options.head ?? []),
           // Culm's own, after the host's tags, in every mode
           ...(options.alternates ?? []).map(a => ({
@@ -1253,6 +1336,7 @@ export function build(
     problems: [
       ...cutProblems(p.over, options.registry.limits.depth),
       ...missingMedia.values(),
+      ...barred,
       ...lostTagProblems(p.lostTags),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause

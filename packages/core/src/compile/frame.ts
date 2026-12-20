@@ -1,3 +1,4 @@
+import { whenDecls } from '../document/layers.ts'
 import {
   emptySite,
   walk,
@@ -246,11 +247,16 @@ export function compileFrame(
   let follows = false
   walk(input.node, n => {
     if (typeof n.id === 'string') usedIds.add(n.id)
-    const { when, ...layers } = n.style ?? {}
+    const { when, atWidth, has, ...layers } = n.style ?? {}
     // not validated yet: a malformed style is left to `compilePage` below
     follows ||= [
       ...Object.values(layers),
-      ...(Array.isArray(when) ? when : []).map(w => w?.decl),
+      ...(Array.isArray(when) ? when : []).flatMap(w =>
+        whenDecls(w).map(([, d]) => d),
+      ),
+      ...[atWidth, has].flatMap(l =>
+        (Array.isArray(l) ? l : []).map(w => w?.decl),
+      ),
     ].some(d => d?.follow)
   })
   let rootId = 'homeroot'

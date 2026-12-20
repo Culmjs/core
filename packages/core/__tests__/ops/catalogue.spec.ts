@@ -717,7 +717,11 @@ test('the setStyle layer text lists every layer name and the when form', () => {
   const op = OPERATIONS.find(o => o.op === 'setStyle')!
   const t = op.fields.find(f => f.name === 'layer')!.type
   for (const name of STATES) assert.ok(t.includes(`'${name}'`), name)
-  assert.ok(t.includes('{ when: { state: string, is: string } }'))
+  assert.ok(
+    t.includes(
+      "{ when: { state: string, is: string, layer?: 'hover' | 'dark' | 'darkHover' } }",
+    ),
+  )
 })
 
 test('a site without pages refuses nothing: blocks fall back to home and homeroot', () => {
@@ -861,13 +865,14 @@ test('catalogue never throws, whatever it is given', () => {
 const whole = (what: 'operations' | 'blocks', registry = kitRegistry()) =>
   ok(catalogue(registry, { what, site: liveSite() }))
 
-test('operations list: 37 strings and a legend, at most 2,500 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
+test('operations list: 37 strings and a legend, at most 2,700 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
   const r = whole('operations', kitRegistry({ gpu: { enabled: true } }))
   assert.equal(r.rows.length, 37)
   for (const row of r.rows) assert.equal(typeof row, 'string')
   assert.equal(r.rows[0], 'add(tree:T, parent:string, index:number, node:N)')
   assert.deepEqual(Object.keys(r.legend), ['T', 'N', 'L', 'U', 'V'])
-  assert.ok(size(r) <= 2500, `${size(r)}`)
+  // 2,700, was 2,500: addPage, setPage and setSite each name `cache` and `dnsPrefetch`, and a field left out would be hidden from agents
+  assert.ok(size(r) <= 2700, `${size(r)}`)
   assert.equal(JSON.stringify(r.rows).includes('example'), false)
 })
 
@@ -1017,6 +1022,14 @@ test('catalogue kinds id=icon gives the name hint with both forms', () => {
   assert.match(JSON.stringify(d), /set:name/)
 })
 
+test('catalogue kinds id=button says when type button and type submit do something', () => {
+  const d = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'button' }))
+  assert.match(
+    JSON.stringify(d),
+    /in a form: button does not submit it; submit does, also on a button that closes a dialog/,
+  )
+})
+
 test("an island's detail view lists its acts with class and description; the list row does not", () => {
   const acts = [
     { name: 'total', description: 'Read the total.', class: 'read' as const },
@@ -1071,4 +1084,20 @@ test('catalogue looks lists a plug-in look by id and name, and id gives the whol
   }
   assert.equal(r.ok, false)
   assert.match(r.problems[0]!.message, /No look "nope"/)
+})
+
+test('a kind detail lists focusWithin among the states of every container and of no leaf', () => {
+  for (const [k, spec] of Object.entries(KINDS)) {
+    const d = ok(catalogue(kitRegistry(), { what: 'kinds', id: k }))
+    const states = (d.states ?? []) as string[]
+    assert.equal(
+      states.includes('focusWithin'),
+      spec.role === 'container',
+      `${k}: ${JSON.stringify(states)}`,
+    )
+  }
+  const box = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'box' }))
+  assert.deepEqual(box.states, ['open', 'disabled', 'focusWithin'])
+  const details = ok(catalogue(kitRegistry(), { what: 'kinds', id: 'details' }))
+  assert.deepEqual(details.states, ['open', 'focus', 'focusWithin'])
 })

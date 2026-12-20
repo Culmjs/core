@@ -113,6 +113,8 @@ export type CoreKind =
 export type Kind = CoreKind | (string & {})
 export type Size =
   'fit' | 'fill' | { n: number; unit: 'px' | '%' | 'ch' | 'vh' | 'vw' }
+/** A maximum: a size, `none` (no maximum), or the parent's width less a whole number of px (0 to 2000), which is `calc(100% - npx)`. */
+export type MaxSize = Size | 'none' | { fillLess: number }
 /** top, right, bottom, left */
 export type SideBorder = {
   width: number
@@ -150,6 +152,9 @@ export type Color =
   // A soft tint for callouts: 12% of the accent over the background, so it follows every Look and stays readable behind ink.
   | 'accentSoft'
   | { style: string }
+  // A site colour at an alpha from 0 to 1, and a mix of two site colours, the second at a percentage from 0 to 100: both are written as color-mix in oklab.
+  | { style: string; alpha: number }
+  | { mix: [{ style: string }, { style: string }, number] }
 /** A length in px, or a named step of the site's spacing scale. */
 export type Space =
   number | { step: keyof SiteStyles['space'] } | { n: number; unit: '%' }
@@ -207,9 +212,16 @@ export type PluginStyles = {
 }
 /**
  * A check rule a plug-in's own blocks may break. `block` names one block of the plug-in (absent: every block of it); `part` names one node
- * below the block's root, the id after `<root id>.` (absent: every node of the block). `contrast` names both.
+ * below the block's root, the id after `<root id>.` (absent: every node of the block). `contrast` names both. `floor` (`tap-target` only,
+ * 16 to 24, default 24) is the least smaller side in px the entry covers; the 16 px lower bound is the one no entry goes under.
  */
-export type PluginAllow = { rule: CheckId; block?: string; part?: string }
+/** A core check id, or a plug-in's `<namespace>.<rule>`. */
+export type PluginAllow = {
+  rule: CheckId | `${string}.${string}`
+  block?: string
+  part?: string
+  floor?: number
+}
 /** a FileRef id */
 export type AssetId = string
 export type FontRef =
@@ -240,15 +252,17 @@ export type Blend =
   | 'color-dodge'
   | 'color-burn'
   | 'difference'
-export type Ease = 'smooth' | 'out' | 'in-out' | 'spring' | 'linear'
+export type Ease =
+  'smooth' | 'out' | 'in-out' | 'spring' | 'linear' | 'sine' | 'ease'
 export type Edge = 'top' | 'right' | 'bottom' | 'left'
 
 export type Decl = Partial<{
   width: Size
   minWidth: Size
-  maxWidth: Size
+  maxWidth: MaxSize
   height: Size
   minHeight: Size
+  maxHeight: MaxSize
   aspect: number
   padding: SpaceBox
   margin: SpaceBox
@@ -259,7 +273,18 @@ export type Decl = Partial<{
   justify: 'start' | 'center' | 'end' | 'between' | 'around'
   align: 'start' | 'center' | 'end' | 'stretch' | 'baseline'
   bg: Color
+  /** The dim behind a dialog layer (its `::backdrop`): a colour, or `none` for no dim. Base layer only; the dialog's own rule is untouched. */
+  backdrop: Color | 'none'
+  /** A popover layer opens against the button that opens it: the side of the button, where along it, the gap and, if wanted, the layer's width from the button's. The base layer and the width layers (tablet, md, sm, phone) only; the layer's own rules are written by compile/styles.ts. */
+  anchor: {
+    side: 'bottom' | 'top' | 'start' | 'end'
+    align?: 'start' | 'center' | 'end'
+    gap?: number
+    width?: 'button' | 'min-button'
+  }
   bgImage: AssetId
+  /** A fill painted only inside the border, so a border with an alpha shows the page through it and not the fill. */
+  bgClip: 'padding'
   color: Color
   border: {
     width: number
@@ -276,6 +301,31 @@ export type Decl = Partial<{
   radius: Box4 | { n: Box4; unit: '%' }
   shadow:
     'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
+  // Button, icon, field and details only, in the `focus` and `darkFocus` layers only (a details writes it on its summary). The focus mark: `none` removes the outline, but in forced colours (and validation then wants a ring that draws on the applied style); a colour alone recolours the outline the element has; `width` (1 to 64) draws it `solid`; `offset` is px.
+  outline: 'none' | { color: Color; width?: number; offset?: number }
+  // Details only. The summary's own look: padding, corners, a background, a text colour, an underline, a shadow (the ring), a gap (only where the summary is a row: an icon or a drawn marker) and a transition (no `opening`). Written on the `<summary>`; in `hover` and `focus` it follows the summary's own state (the other keys of `hover` keep the whole item). Not in `darkHover` or `darkFocus`.
+  summary: {
+    padding?: SpaceBox
+    radius?: Box4 | { n: Box4; unit: '%' }
+    bg?: Color
+    color?: Color
+    underline?: boolean
+    shadow?:
+      'soft' | 'strong' | ShadowLayerValue | { style: string } | ShadowLayer[]
+    /** The room between the words and the marker or icon, as a container's `gap`; only where the summary is a row (an icon or a drawn marker). */
+    gap?: Space
+    /** As a node's `transition`, without `opening`: the summary's colours and ring fade (`colour` or `all`; the other `what` values play nothing on a summary and are refused). An underline appears at once. */
+    transition?: {
+      what: 'colour' | 'all'
+      ms: number
+      ease: Ease
+      delay?: number
+    }
+  }
+  // Details only. The colour of the marker: the drawn plus, chevron or end chevron, or the browser's own marker. Not with `marker: "none"`.
+  markerColor: Color
+  // Button only. The width and height of its icon, in px (4 to 128); absent, the icon is 1em.
+  iconSize: number
   // `shape` absent: linear. A radial gradient ignores `angle` and sits at `at` (absent: centre). A stop's `alpha` (0 to 1, absent: 1) fades its colour to transparent, so a token colour can melt away.
   gradient: {
     angle: number
@@ -313,6 +363,8 @@ export type Decl = Partial<{
   }
   // Text and button only. One line that scales to the width of its parent (CSS only, a close estimate from the number of characters).
   fitWidth: boolean
+  // Box, row, column, grid, free and form, base layer only. The block becomes a width container that the blocks inside it ask about with `atWidth` (a named inline-size container, `s-q`). With no `width` in base it fills its parent; `fit` is refused.
+  queryWidth: true
   // Containers only (box, row, column, grid, free). `grain`: a fine noise over the fill (0 to 1).
   grain: number
   // Containers only. A looping pulse of `ms` (600 to 4000): `ping`, a halo in the block's text colour that grows and fades; `beat`, a swell. CSS only; still for reduced motion.
@@ -327,6 +379,14 @@ export type Decl = Partial<{
   pin: 'top' | 'bottom'
   overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y'
   snap: boolean
+  // A scrolling block (any kind that takes `overflow`). The scrollbar is hidden (`none`) or thin.
+  scrollbar: 'none' | 'thin'
+  // px kept clear at each edge of the scrollport when the block scrolls to a snap point or a link.
+  scrollPadding: number
+  // A horizontal scroll that reaches the block's end does not carry on to the page (a back swipe); `overflow: scroll-y` already does this for vertical.
+  overscroll: 'contain'
+  // A row that scrolls along its inline axis fades each end only while there is more to scroll to (scroll-driven, so no script). Not with `mask`, `fade`, `pulse`, `appearAfter`, `animate` or a `motion` that moves the block.
+  edgeFade: boolean
   hidden: boolean
   position: 'relative' | 'absolute' | 'fixed' | 'sticky'
   inset: Edges<Size>
@@ -371,7 +431,11 @@ export type Decl = Partial<{
     ms: number
     ease: Ease
     delay?: number
+    /** Plays the transition as the block opens, shows, closes or hides (base layer only; a layer, a details or a block a state shows and hides). */
+    opening?: true
   }
+  // Base layer only. A loop that plays for as long as the page is open: `spin` (1 s, a full turn), `pulse` (2 s, to half opacity and back), `shimmer` (2 s, a highlight sweeps the letters; a text or a button only). CSS only; still for reduced motion, the editor and a measured page. Not with `pulse`, `appearAfter` or `textFill` on the same block.
+  animate: 'pulse' | 'spin' | 'shimmer'
   fit: 'cover' | 'contain'
   focus: { x: number; y: number }
   cursor:
@@ -397,8 +461,28 @@ export type Decl = Partial<{
     lift?: number
     ms?: number
   }
-  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px). The field's other styles stay on its label.
-  input: { bg?: Color; color?: Color; border?: Color; radius?: number }
+  // Field only. The control's own paint: a background, a text colour (also the tick colour of a checkbox or radio), an edge colour and corners (0 to 999 px); a checkbox, radio, switch or range also takes its size (a range's track), in whole px from 4 to 96 (a switch's height, 8 to 96); any other field takes `size`, the control's own text size in px (8 to 240), kept at 16 px or more on a phone. The field's other styles stay on its label.
+  input: {
+    bg?: Color
+    color?: Color
+    border?: Color
+    radius?: number
+    width?: number
+    height?: number
+    size?: number
+  }
+  // Text, email, password, search and number fields and a message (not a date, checkbox, radio, switch, range or select). The colour of the placeholder, in every layer a field takes: the pseudo-element is its own class on the control. The text is the field's `props.placeholder`.
+  placeholder: Color
+  // A field's control and a button. The colour scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring): `light` or `dark` whatever the page's, or `normal`, the browser's default (light unless the page has a `color-scheme` meta); leave it unset to follow the page.
+  colorScheme: 'light' | 'dark' | 'normal'
+  // A field's control: a text, email, password, search, number, date, message or select field (not a checkbox, radio, switch or range). `content` sizes the control to its text, so a message field grows with its words and a text field with the field's `width: "fit"` widens with them; the control's own `minHeight` and `maxHeight` bound it.
+  fieldSizing: 'content'
+  // A message field drawn as a textarea: whether its corner grip shows. `none` hides it, `vertical` lets a person drag its height only.
+  resize: 'none' | 'vertical'
+  // Checkbox, radio, switch, range and select fields, base layer only. `none` draws a tick control or a range from its own style: its `bg`, `border`, `radius`, `shadow` and focus ring paint on the control, not on the row (a switch is always drawn); on a range the control is the track and `mark` is the thumb; on a select it drops the browser's arrow.
+  appearance: 'none'
+  // Checkbox, radio, switch and range fields, and a select with an icon. What a drawn control shows when it is on: the check (checkbox), the dot (radio) or the thumb (switch), in a colour and a size in px (4 to 64); the thumb of a drawn range, always; on a select, the colour and size (default 16) of its icon.
+  mark: { color?: Color; size?: number }
   // Text only, base layer only, on a text whose motion splits it into letters or words. Each unit (the letters, or the words when there are no letters) is lifted by `yPx` (-40 to 40, up is negative) and takes `color` while the pointer is over it (CSS only, on devices that hover).
   unitHover: { yPx: number; color?: Color }
   // `spotlight`, on a container: a soft radial glow of `color` at `strength` (0.05 to 1) and `size` px, centred on the pointer (on the middle without it).
@@ -449,26 +533,63 @@ export type TriggerDo =
   | { scheme: 'light' | 'dark' | 'auto' | 'toggle' }
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
-/** A layer that applies while a state held by this block or an ancestor has the value `is`. */
-export type When = { state: string; is: string; decl: Decl }
+/**
+ * A layer that applies while a state held by this block or an ancestor has the value `is`. `hover`, `dark` and `darkHover` hold on top of `decl` (which may
+ * be empty) while the block is hovered, in the dark scheme, or both: each takes what the layer of its name takes.
+ */
+export type When = {
+  state: string
+  is: string
+  decl: Decl
+  hover?: Decl
+  dark?: Decl
+  darkHover?: Decl
+}
+
+/** A layer that applies while the nearest block above with `queryWidth` is at least `min` px wide (120 to 2000, a whole number). Later entries win. */
+export type AtWidth = { min: number; decl: Decl }
+/** A layer that applies while this block has, in the tree, a direct child (`child`), an earlier sibling (`before`) or a later sibling (`after`) of that kind; a node hidden on its base layer does not count. Merged over the base layer when compiled. */
+export type Has = (
+  | { child: string; before?: never; after?: never }
+  | { before: string; child?: never; after?: never }
+  | { after: string; child?: never; before?: never }
+) & { decl: Decl }
 
 export type Style = {
   when?: When[]
+  /** 1 to 4 width layers that follow the nearest block above with `queryWidth`, after the state layers and before `tablet`. */
+  atWidth?: AtWidth[]
+  /** 1 to 8 layers that follow this block's siblings and children, merged over `base`. */
+  has?: Has[]
   base?: Decl
   tablet?: Decl
+  /** Up to 767 px (Tailwind's `md:` starts at 768), after `tablet`. Every decl but `z` and `clampLines`. */
+  md?: Decl
+  /** Up to 639 px (Tailwind's `sm:` starts at 640), after `md`. Every decl but `z` and `clampLines`. */
+  sm?: Decl
   phone?: Decl
   hover?: Decl
   pressed?: Decl
   focus?: Decl
   current?: Decl
   open?: Decl
+  /** While the popover or dialog a button opens (by `props.opens` and its command, or a click trigger) is open: a button's layer, after `hover` and before `dark`. */
+  expanded?: Decl
   checked?: Decl
   invalid?: Decl
   dark?: Decl
+  /** The hover layer in the dark scheme, written after `dark` so a paint `dark` sets can still change on hover. Paint only (`DARK_STATE_STYLES`); anything else goes in `hover`, which applies in dark too. */
+  darkHover?: Decl
+  /** The focus layer in the dark scheme, after `darkHover`: paint only, and `outline`. */
+  darkFocus?: Decl
+  /** While the block or anything inside it has focus (`:focus-within`): a container's layer, paint only (`DARK_STATE_STYLES`), written after the dark layers so it applies in both schemes. */
+  focusWithin?: Decl
+  /** While `disabled` is on (a field's control, a button, a text, a row, column, box or grid): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
+  disabled?: Decl
 }
 
-/** The named layers of a style: everything but `when`. */
-export type StyleLayer = Exclude<keyof Style, 'when'>
+/** The named layers of a style: everything but the lists (`when`, `atWidth` and `has`). */
+export type StyleLayer = Exclude<keyof Style, 'when' | 'atWidth' | 'has'>
 
 export type Box = { x: number; y: number; w: number; h: number; z: number }
 export type FreeSlot = Box & { tablet?: Box; phone?: Box }
@@ -766,8 +887,14 @@ export type Props = Record<string, PropValue>
 
 export type PlacementMode =
   'normal' | 'front' | 'behind' | 'wrap-start' | 'wrap-end'
-export type PlacementValue = { mode: PlacementMode; x?: number; y?: number }
-/** Pixel offsets apply only to front/behind. Phone overrides inherit omitted values. */
+export type PlacementValue = {
+  mode: PlacementMode
+  x?: number
+  y?: number
+  /** The edge `x` counts from, in the reading direction: `start` (the default) or `end`. Front and behind only. */
+  from?: 'start' | 'end'
+}
+/** Pixel offsets and `from` apply only to front/behind. Phone overrides inherit omitted values. */
 export type Placement = PlacementValue & {
   tablet?: Partial<PlacementValue>
   phone?: Partial<PlacementValue>
@@ -891,6 +1018,10 @@ export type Page = {
   icon: string
   /** The words of its menu entries, 1 to 60 characters; `title` when unset. The `<title>`, breadcrumbs and llms.txt keep `title`. */
   navLabel?: string
+  /** How long a visitor's browser keeps this page: `false` never, `true` checked with the host before each use, a number of seconds without asking. The site's `cache` when unset. */
+  cache?: boolean | number
+  /** `true` names the outside hosts the page links to, so a browser looks them up before a click; `false` tells it to look none up. The site's `dnsPrefetch` when unset. */
+  dnsPrefetch?: boolean
   on: boolean
   inMenu: boolean
   inFooter: boolean
@@ -908,6 +1039,8 @@ export type Language = {
     languages?: string
     breadcrumb?: string
     skip?: string
+    /** The hidden label of a form's trap field, which only a screen reader that ignores `aria-hidden` or a robot reads. */
+    trap?: string
     /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
     consent?: string
     consentText?: string
@@ -949,5 +1082,9 @@ export type SiteDocument = {
   grants?: Grant[]
   /** `swap`: a link to another page of the site replaces the page body without a reload. */
   navigation?: 'swap'
+  /** How long a visitor's browser keeps a page that sets no `cache` of its own. Unset: the host decides. */
+  cache?: boolean | number
+  /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */
+  dnsPrefetch?: boolean
   agents?: Agents
 }

@@ -8,7 +8,6 @@ import { renderGpuWorker, RELEASE_CHECKED } from './gen-scripts.ts'
 import { DEMO_PLUGIN, node, text } from '../packages/core/__tests__/kit.ts'
 import { mist } from '../packages/tools/__tests__/fixtures/shader.ts'
 import { scenes } from '../packages/tools/__tests__/fixtures/motion-scenes.ts'
-import { BUDGETS } from '../packages/core/src/compile/budgets.ts'
 
 const strict = process.argv.includes('--require-fit')
 const unreviewed = process.argv.includes('--unreviewed')
@@ -137,17 +136,6 @@ for (const [profile, core, checked] of [
     host + inline,
     Object.values(c.stats.scriptBytes).reduce((a, b) => a + b, 0),
   )
-  const hostHeadroom = BUDGETS.gpuHostScript - host
-  const mixedHeadroom = BUDGETS.sharedScripts - host - inline
-  for (const [path, remaining] of [
-    ['gpuHostScript', hostHeadroom],
-    ['sharedScripts', mixedHeadroom],
-  ] as const)
-    assert.equal(
-      c.problems.some(p => p.path === path),
-      remaining < 0,
-      path,
-    )
   const hash = createHash('sha256').update(code)
   console.log(
     JSON.stringify({
@@ -161,8 +149,6 @@ for (const [profile, core, checked] of [
       host,
       inline,
       shared: host + inline,
-      hostHeadroom,
-      mixedHeadroom,
       sha256: hash.copy().digest('hex'),
       sri: 'sha256-' + hash.digest('base64'),
       stats: c.stats,

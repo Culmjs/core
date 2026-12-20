@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
-import type { Data, Node, SiteDocument } from '@culmjs/core'
+import type { Color, Data, Node, SiteDocument } from '@culmjs/core'
 import { apply, memoryStore } from '@culmjs/core/ops'
 import { walk } from '@culmjs/core/document'
 import { copyFixture } from '../__tests__/fixtures.ts'
@@ -98,6 +98,63 @@ test('a text of #777 on #888 raises contrast, with the ratio as observed', async
     r.findings.some(x => x.check === 'contrast' && x.nodes[0] === 'hero1.lead'),
     false,
   )
+})
+
+test('contrast leaves out a component whose top block an override or a look hides on the phone, and reports it where it shows', async () => {
+  const dim = { base: { size: 18, color: '#777777', bg: '#888888' } } as const
+  const hide = { phone: true } as const
+  for (const [use, variants] of [
+    [{ overrides: { t: { hide } } }, []],
+    [{ set: { look: 'b' } }, [{ when: { look: 'b' }, patch: { t: { hide } } }]],
+    [{}, []],
+  ] as [Partial<Node>, SiteDocument['components'][number]['variants']][]) {
+    const d = clone()
+    const top: Node = {
+      id: 't',
+      kind: 'text',
+      name: 't',
+      slot: {},
+      props: { level: 'p', runs: [{ text: 'Dim words' }] },
+      style: dim,
+    }
+    d.components = [
+      ...d.components,
+      {
+        id: 'dim',
+        name: 'Dim',
+        root: top,
+        props: [
+          { key: 'look', label: 'L', type: 'choice', options: ['a', 'b'] },
+        ],
+        variants,
+      },
+    ]
+    const root = d.pages[0]!.root
+    root.children = [
+      ...(root.children ?? []),
+      {
+        id: 'dimuse',
+        kind: 'instance',
+        name: 'dimuse',
+        slot: {},
+        component: 'dim',
+        ...use,
+      },
+    ]
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [390, 1280] }),
+    )
+    const at = new Set(
+      r.findings
+        .filter(x => x.check === 'contrast' && x.nodes[0] === 'dimuse')
+        .map(x => x.width),
+    )
+    assert.deepEqual(
+      [...at].sort(),
+      Object.keys(use).length ? [1280] : [1280, 390],
+      JSON.stringify(use),
+    )
+  }
 })
 
 test('a fixed-dark site with a scheme toggle is measured light too, and one without is not', async () => {
@@ -797,4 +854,313 @@ test('contrast leaves out the text of a block marked data-culm-skip (another row
   assert.deepEqual(Object.keys(await rows('')), ['t'])
   assert.ok((await rows('')).t! < 2)
   assert.ok((await rows(' data-culm-skip')).t! > 15)
+})
+
+test('contrast leaves out the label of a field whose control is disabled, as it leaves out the control, and keeps the label of an enabled one', async () => {
+  const faint = 'style="color:#eee;display:block"'
+  const r = await contrastIn(
+    `<label data-id=on ${faint}>Enabled <input></label>` +
+      `<label data-id=off ${faint}>Disabled <input disabled></label>` +
+      `<label data-id=tick ${faint}><input type=checkbox disabled>Ticked</label>` +
+      `<fieldset><legend data-id=group ${faint}>Group</legend><label data-id=opt ${faint}><input type=radio disabled>One</label></fieldset>` +
+      `<fieldset><legend data-id=live ${faint}>Live</legend><label data-id=liveopt ${faint}><input type=radio>Two</label></fieldset>` +
+      `<label for=far data-id=far ${faint}>Far</label><input id=far disabled>`,
+  )
+  // the enabled field's label is measured: pale on white; nothing else is
+  assert.deepEqual(
+    Object.keys(r).sort(),
+    ['live', 'liveopt', 'on'],
+    JSON.stringify(r),
+  )
+  assert.ok(r.on! < 2 && r.live! < 2 && r.liveopt! < 2, JSON.stringify(r))
+})
+
+test('contrast leaves out a disabled text, a disabled block with everything in it and a disabled button, and keeps the same ones enabled', async () => {
+  const faint = { base: { color: '#eeeeee' } }
+  const pale = (id: string, props: object = {}) => ({
+    id,
+    kind: 'text',
+    name: id,
+    slot: {},
+    props: { runs: [{ text: 'Faint words' }], ...props },
+    style: faint,
+  })
+  const run = async (props: object) => {
+    const d = clone()
+    d.pages[0]!.root.children!.push(
+      pale('xt', props) as never,
+      {
+        id: 'xg',
+        kind: 'row',
+        name: 'g',
+        slot: {},
+        props,
+        children: [
+          {
+            id: 'xi',
+            kind: 'box',
+            name: 'i',
+            slot: {},
+            children: [pale('xw')],
+          },
+        ],
+      } as never,
+      {
+        id: 'xb',
+        kind: 'button',
+        name: 'b',
+        slot: {},
+        props: { label: 'Faint', ...props },
+        style: { base: { color: '#eeeeee', bg: '#ffffff' } },
+      } as never,
+    )
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280], themes: ['light'] }),
+    )
+    return r.findings
+      .filter(x => x.check === 'contrast' && /^x/.test(x.nodes[0]!))
+      .map(x => x.nodes[0])
+      .sort()
+  }
+  assert.deepEqual(await run({}), ['xb', 'xt', 'xw'])
+  assert.deepEqual(await run({ disabled: true }), [])
+})
+
+test('contrast reads a colour written as color-mix in oklab, as an alpha or a mix of site colours computes, in the text and in the background', async () => {
+  // Chrome computes these as oklab(); read as nothing, the first was judged on the white page under it (1.2:1) and the second not judged at all
+  const r = await contrastIn(
+    '<p data-id=bg style="color:#eee;background:color-mix(in oklab,#000 100%,transparent)">on black</p>' +
+      '<p data-id=fg style="color:color-mix(in oklab,#000 100%,transparent)">black</p>' +
+      '<p data-id=half style="color:color-mix(in oklab,#000 50%,transparent)">half</p>',
+  )
+  assert.ok(r.bg! >= 17.5 && r.bg! <= 18.5, JSON.stringify(r)) // #eee on black
+  assert.ok(r.fg! >= 20.5, JSON.stringify(r))
+  // black at half strength over white is #808080: 3.9:1
+  assert.ok(r.half! >= 3.8 && r.half! <= 4.1, JSON.stringify(r))
+})
+
+/** A text whose letters are a gradient clipped to them, as a textFill paints it: `fill` is the gradient, `around` the style of a box that holds it. */
+const clipped = (id: string, fill: string, around = '') =>
+  `<div style="${around}"><p data-id=${id} style="margin:0;font-size:24px;color:transparent;-webkit-text-fill-color:transparent;background-image:${fill};-webkit-background-clip:text;background-clip:text">gradient</p></div>`
+
+test('contrast reads a gradient text fill by its stops, the lowest of them, over a flat backdrop', async () => {
+  const r = await contrastIn(
+    clipped('dark', 'linear-gradient(90deg,#111,#222)') +
+      // #ddd on white is 1.4:1: the pale end is what is read, not the dark one
+      clipped('pale', 'linear-gradient(90deg,#000,#ddd)') +
+      // black at half strength over white is #808080: 3.9:1 (with the other stop black)
+      clipped('half', 'linear-gradient(90deg,#000,rgba(0,0,0,.5))') +
+      // three stops: the middle one, #777, is the lowest on white (4.5:1)
+      clipped('three', 'linear-gradient(90deg,#111,#777,#111)') +
+      // on black, the dimmer stop #888 is 5.9:1
+      clipped('onblack', 'linear-gradient(90deg,#fff,#888)', 'background:#000'),
+  )
+  assert.ok(r.dark! >= 15 && r.dark! <= 17, JSON.stringify(r)) // read as 1:1 before
+  assert.ok(r.pale! >= 1.3 && r.pale! <= 1.5, JSON.stringify(r))
+  assert.ok(r.half! >= 3.8 && r.half! <= 4.1, JSON.stringify(r))
+  assert.ok(r.three! >= 4.4 && r.three! <= 4.6, JSON.stringify(r))
+  assert.ok(r.onblack! >= 5.7 && r.onblack! <= 6.1, JSON.stringify(r))
+})
+
+test('contrast reads the stops of a gradient text fill over a picture or gradient too, with its own gradient left out of the backdrop', async () => {
+  // the box behind is a gradient (sampled from pixels): white letters on black are 21:1, not the 1:1 of the letters' own gradient sampled as the backdrop
+  const r = await contrastIn(
+    clipped(
+      'over',
+      'linear-gradient(90deg,#fff,#fff)',
+      'background-image:linear-gradient(#000,#000)',
+    ),
+  )
+  assert.ok(r.over! >= 20, JSON.stringify(r))
+})
+
+test('contrast hides the gradient of the element that paints it when the letters sit in a run inside it, over a gradient', async () => {
+  const r = await contrastIn(
+    clipped(
+      'run',
+      'linear-gradient(90deg,#fff,#fff)',
+      'background-image:linear-gradient(#000,#000)',
+    ).replace('>gradient<', '><span>gradient</span><'),
+  )
+  assert.ok(r.run! >= 20, JSON.stringify(r))
+})
+
+test('contrast reads 1:1 where a gradient text fill passes through the colour behind it, over a flat backdrop and a sampled one', async () => {
+  const ends = 'linear-gradient(90deg,#000,#fff)'
+  const r = await contrastIn(
+    clipped('flat', ends, 'background:#808080') +
+      clipped(
+        'picture',
+        ends,
+        'background-image:linear-gradient(#808080,#808080)',
+      ) +
+      // both ends on one side of the backdrop: the nearer one is what is read
+      clipped('above', 'linear-gradient(90deg,#fff,#ccc)', 'background:#333') +
+      // a translucent end is judged as it looks over the backdrop: black at a fifth over #808080 is darker still than it
+      clipped(
+        'alpha',
+        'linear-gradient(90deg,rgba(0,0,0,.2),#fff)',
+        'background:#808080',
+      ),
+  )
+  assert.equal(r.flat, 1, JSON.stringify(r)) // the ends alone read 3.95
+  assert.equal(r.picture, 1, JSON.stringify(r))
+  assert.equal(r.alpha, 1, JSON.stringify(r))
+  assert.ok(r.above! > 7.5, JSON.stringify(r))
+})
+
+test('contrast lays translucent stops over the colour the same element paints in the letters, which is no backdrop', async () => {
+  const faint = (around: string) =>
+    clipped(
+      'x',
+      'linear-gradient(90deg,rgba(255,255,255,.1),rgba(255,255,255,.1))',
+      around,
+    ).replace('margin:0;', 'margin:0;background-color:#fff;')
+  // white letters on black
+  for (const around of [
+    'background:#000',
+    'background-image:linear-gradient(#000,#000)',
+  ]) {
+    const r = await contrastIn(faint(around))
+    assert.ok(r.x! >= 20, `${around} ${JSON.stringify(r)}`)
+  }
+})
+
+test("contrast takes no stops from another block's gradient letters under a transparent text", async () => {
+  const r = await contrastIn(
+    '<div style="position:relative;height:40px">' +
+      clipped('under', 'linear-gradient(90deg,#000,#000)') +
+      '<p data-id=over style="position:absolute;inset:0;margin:0;font-size:24px;color:transparent">gradient</p></div>',
+  )
+  assert.ok(r.over! < 1.5, JSON.stringify(r))
+  assert.ok(r.under! >= 20, JSON.stringify(r))
+})
+
+test('contrast keeps sampling a clipped gradient whose stops it cannot read, as before', async () => {
+  const r = await contrastIn(
+    clipped('radial', 'radial-gradient(#111,#222)') +
+      clipped('mixed', 'linear-gradient(90deg,#111,lch(40% 50 30))'),
+  )
+  assert.ok(r.radial! < 1.5 && r.mixed! < 1.5, JSON.stringify(r))
+})
+
+test('a looping shimmer is judged by its plain letters in light and in dark: a measured page draws no band', async () => {
+  const run = async (bg: string, style: object) => {
+    const d = clone()
+    d.look.dark = 'auto'
+    d.pages[0]!.root.children!.push({
+      id: 'xb',
+      kind: 'box',
+      name: 'b',
+      slot: {},
+      style: { base: { bg } },
+      children: [
+        {
+          id: 'xt',
+          kind: 'text',
+          name: 't',
+          slot: {},
+          props: { runs: [{ text: 'Uploading report.pdf' }] },
+          style: { base: style },
+        },
+      ],
+    } as never)
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280] }),
+    )
+    return r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === 'xt')
+      .map(x => [x.theme, x.observed])
+      .sort()
+  }
+  const animate = 'shimmer'
+  // the centre of a light band is the letters at a fifth, under 2:1: a check that saw it would report every shimmer
+  assert.deepEqual(await run('bg', { animate, color: 'ink' }), [])
+  // a faint one is reported with the ratio of its own colour
+  assert.deepEqual(await run('#888888', { animate, color: '#777777' }), [
+    ['dark', 1.2],
+    ['light', 1.2],
+  ])
+})
+
+test('a textFill on a block with a fill of its own is judged against that fill, a colour or a gradient, in the scheme that shows it', async () => {
+  const stops = (c: string) => [
+    { color: c, at: 0 },
+    { color: c, at: 100 },
+  ]
+  const run = async (
+    style: object,
+    themes: ('light' | 'dark')[] = ['light'],
+  ) => {
+    const d = clone()
+    find(d, 'intro').style = style as never
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280], themes }),
+    )
+    return r.findings
+      .filter(x => x.check === 'contrast' && x.nodes[0] === 'intro')
+      .map(x => [x.theme, x.observed])
+  }
+  const pale = {
+    size: 18,
+    color: '#111111',
+    textFill: { from: '#dddddd', to: '#eeeeee', angle: 90 },
+  }
+  // pale letters: unreadable on the white page, readable on the block's own dark fill
+  assert.deepEqual(await run({ base: pale }), [['light', 1.1]])
+  assert.deepEqual(await run({ base: { ...pale, bg: '#111111' } }), [])
+  assert.deepEqual(
+    await run({
+      base: { ...pale, gradient: { angle: 0, stops: stops('#111111') } },
+    }),
+    [],
+  )
+  // and on a pale fill of its own the ratio is the letters' against that fill
+  assert.deepEqual(
+    await run({
+      base: {
+        ...pale,
+        textFill: { from: '#ffffff', to: '#ffffff', angle: 90 },
+        bg: '#7ac0e8',
+      },
+    }),
+    [['light', 1.9]],
+  )
+  assert.deepEqual(
+    await run({
+      base: {
+        ...pale,
+        textFill: { from: '#ffffff', to: '#ffffff', angle: 90 },
+        gradient: { angle: 0, stops: stops('#7ac0e8') },
+      },
+    }),
+    [['light', 1.9]],
+  )
+  assert.deepEqual(
+    await run({ base: { ...pale, bg: '#111111' }, dark: { bg: '#ffffff' } }, [
+      'light',
+      'dark',
+    ]),
+    [['dark', 1.1]],
+  )
+})
+
+test('a textFill is judged by its stops: a dark one passes, a pale one raises contrast with the lowest stop as observed', async () => {
+  const run = async (from: Color, to: Color) => {
+    const d = clone()
+    find(d, 'intro').style = {
+      base: { size: 18, textFill: { from, to, angle: 90 } },
+    }
+    const r = await runMeasure(
+      input({ doc: d, pages: ['home'], widths: [1280], themes: ['light'] }),
+    )
+    return r.findings.filter(
+      x => x.check === 'contrast' && x.nodes[0] === 'intro',
+    )
+  }
+  assert.deepEqual(await run('#111111' as Color, '#222222' as Color), [])
+  const pale = await run('#000000' as Color, '#dddddd' as Color)
+  assert.equal(pale.length, 1, JSON.stringify(pale))
+  assert.equal(pale[0]!.observed, 1.3) // #ddd on white is 1.36:1, cut to one decimal
+  assert.doesNotMatch(pale[0]!.message, /sampled/)
 })

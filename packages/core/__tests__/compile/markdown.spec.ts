@@ -473,6 +473,18 @@ test('a node hidden by style.base.hidden is not in the twin, a state that would 
       ]),
       state: [{ name: 'v', values: ['on', 'off'], initial: 'off' }],
     },
+    // an atWidth entry that would show it is read as a state is
+    {
+      ...node('w', 'column', [
+        gone('d', {
+          style: {
+            base: { hidden: true },
+            atWidth: [{ min: 300, decl: { hidden: false } }],
+          },
+        }),
+      ]),
+      style: { base: { queryWidth: true } },
+    },
   ])
   assert.match(md, /Shown words/)
   assert.doesNotMatch(md, /Gone/)

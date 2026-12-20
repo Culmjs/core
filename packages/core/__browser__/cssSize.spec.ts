@@ -76,7 +76,12 @@ test('every page draws as in beta.3', async () => {
     const open = 'open' in page ? page.open : undefined
     for (const width of [1280, 390]) {
       for (const scheme of ['light', 'dark'] as const) {
-        const was = await computedAll(BETA5(beta3(name)), width, scheme, open)
+        // beta.10: a form's trap is inert
+        const old = BETA5(beta3(name)).replaceAll(
+          'class="s-trap" aria-hidden="true"',
+          '$& inert',
+        )
+        const was = await computedAll(old, width, scheme, open)
         const now = await computedAll(
           pageOf(page.doc(), page.mode),
           width,

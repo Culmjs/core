@@ -361,3 +361,46 @@ test('the manifest counts the inline scheme script, on the page that has one', (
     [[byteLength(SCHEME_SCRIPT), [doc.pages[0].id]]],
   )
 })
+
+const headersOf = (doc: Parameters<typeof compileSite>[0]) =>
+  compileSite(doc, { registry }).files.find(f => f.path === '_headers')!.content
+
+test('cache writes one _headers rule for each page at the address it is served at, after the policy rule, and nothing when unset', () => {
+  const doc = twoPages([text('a', 'A')], [text('b', 'B')])
+  const policy = headersOf(doc)
+  assert.match(policy, /^\/\*\n {2}Content-Security-Policy: [^\n]+\n$/)
+  for (const [cache, value] of [
+    [false, 'no-store'],
+    [true, 'public, max-age=0, must-revalidate'],
+    [600, 'public, max-age=600'],
+  ] as const) {
+    assert.equal(
+      headersOf({ ...doc, cache }),
+      `${policy}/\n  Cache-Control: ${value}\n/about/\n  Cache-Control: ${value}\n`,
+    )
+    const one = structuredClone(doc)
+    one.pages[1]!.cache = cache
+    assert.equal(
+      headersOf(one),
+      `${policy}/about/\n  Cache-Control: ${value}\n`,
+    )
+  }
+})
+
+test('a page cache wins over the site cache, false included, and a page that is off has no rule', () => {
+  const doc = twoPages([text('a', 'A')], [text('b', 'B')], { cache: 60 })
+  doc.pages[1]!.cache = false
+  doc.pages[1]!.slug = '/de/a-b/c'
+  doc.pages.push({
+    ...structuredClone(doc.pages[1]!),
+    id: 'off',
+    slug: '/off',
+    on: false,
+    root: node('offroot', 'column', []),
+  })
+  const rules = headersOf(doc).split('\n').slice(2).join('\n')
+  assert.equal(
+    rules,
+    '/\n  Cache-Control: public, max-age=60\n/de/a-b/c/\n  Cache-Control: no-store\n',
+  )
+})

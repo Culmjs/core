@@ -333,7 +333,8 @@ test('settled entrance survives a reduced-motion remount that initially refuses 
     ],
     async p => {
       await p.evaluate(`window.original=h().firstChild;
-        window.sample=()=>{const a=tracks()[0];return a?[a.playState,a.currentTime,+getComputedStyle(a.effect.target).opacity]:null};
+        window.sample=()=>{const a=tracks()[0];// a float is read to a thousandth, so 99.99999999999997 is 100
+        return a?[a.playState,+a.currentTime.toFixed(3),+(+getComputedStyle(a.effect.target).opacity).toFixed(3)]:null};
         scrollTo(0,1200);tick()`)
       await p.evaluate(`tracks()[0].finished.then(()=>true)`)
       const settled = ['finished', 100, 1]

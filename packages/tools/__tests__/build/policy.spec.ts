@@ -3,17 +3,22 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { policyHeader, sitePolicy } from '@culmjs/core'
+import { compileSite, policyHeader, sitePolicy } from '@culmjs/core'
 import { copyFixture, toolButton, toolSite } from '../fixtures.ts'
 import { chromeFolder, edit } from '../cuj/kit.ts'
 import { openProject } from '../../src/folder/project.ts'
-import { buildSite, slugProblems } from '../../src/build/bundle.ts'
+import {
+  buildPreflight,
+  buildSite,
+  slugProblems,
+} from '../../src/build/bundle.ts'
+import { NO_SCRIPTS, deploymentPolicy } from '../../src/shared.ts'
 import { main } from '../../src/cli/main.ts'
 
 const META = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/
-/** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; measured again when the base CSS gained its dynamic-height lines, again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), and again when a page began to write only the base groups its markup uses (beta.4 B2), and again when an equal-sided box began to be written in its short form (beta.4 B4), and again when the dark scheme began to declare `color-scheme` (beta.5 E2), and again when the automatic scheme on a dark system did too (beta.5 M2), and again when a page with a header began to write `scroll-padding-top` (beta.6 E4). */
+/** SHA-256 of the home page HTML of `chromeFolder()` with the policy `<meta>` taken out, measured with the code at f9090f2 (before the policy work changed any compile code) in a temporary worktree; measured again when the base CSS gained its dynamic-height lines, again when a flow child stopped writing `flex:0 1 auto` (beta.4 B1), and again when a page began to write only the base groups its markup uses (beta.4 B2), and again when an equal-sided box began to be written in its short form (beta.4 B4), and again when the dark scheme began to declare `color-scheme` (beta.5 E2), and again when the automatic scheme on a dark system did too (beta.5 M2), and again when a page with a header began to write `scroll-padding-top` (beta.6 E4), and again when rules of one body in one layer began to share a selector list (beta.10 Task 1.33; was 5502e333f294f9d9d7c3bcc3169fb40254ee4cb61c565fb129b1f7dad886c3ee). */
 const HOME_DIGEST =
-  '5502e333f294f9d9d7c3bcc3169fb40254ee4cb61c565fb129b1f7dad886c3ee'
+  '210d126d01e075f1fb2f60c61292eb0dff75797c4896c5182f57b78e8779ca5e'
 
 test('the fixture site with chrome blocks has the same HTML as at f9090f2 except the policy <meta>, and carries no stage 5 key', async () => {
   const p = await openProject(await chromeFolder())
@@ -248,4 +253,160 @@ test('culm build says which way the host gets the policy', async () => {
     await run('github-pages'),
     /cannot send headers.*only in the <meta>/,
   )
+})
+
+const setHost = (dir: string, host?: string) =>
+  writeFile(
+    join(dir, 'culm.json'),
+    JSON.stringify({ plugins: [], out: 'dist', ...(host && { host }) }),
+  )
+/** `site-basic` with the page settings of each host's test. */
+async function cached(host?: string) {
+  const dir = await copyFixture('site-basic')
+  await setHost(dir, host)
+  await edit(dir, 'site.json', ['cache'], 600)
+  await edit(dir, 'pages/menu.json', ['cache'], false)
+  await edit(dir, 'pages/menu.json', ['slug'], '/de/our-menu')
+  return dir
+}
+
+test('cache is one rule a page in the file each host reads, after the policy rule', async () => {
+  for (const host of [undefined, 'netlify', 'cloudflare', 'other']) {
+    const r = await buildSite(await openProject(await cached(host)))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    const [first, policy, ...rest] = (
+      await readFile(join(r.out, '_headers'), 'utf8')
+    ).split('\n')
+    assert.equal(first, '/*')
+    assert.match(policy!, /^ {2}Content-Security-Policy: /)
+    assert.equal(
+      rest.join('\n'),
+      '/\n  Cache-Control: public, max-age=600\n/de/our-menu/\n  Cache-Control: no-store\n/about/\n  Cache-Control: public, max-age=600\n',
+    )
+  }
+  const rule = (source: string, value: string) => ({
+    source,
+    headers: [{ key: 'Cache-Control', value }],
+  })
+  for (const [host, all, end] of [
+    // Vercel serves a page with and without the slash, and a source matches one exact path
+    ['vercel', '/(.*)', '{/}?'],
+    ['firebase', '**', '/'],
+  ] as const) {
+    const r = await buildSite(await openProject(await cached(host)))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    const text = await readFile(join(r.out, `${host}.json`), 'utf8')
+    const policy = /Content-Security-Policy: (.+)\n/.exec(
+      await readFile(join(r.out, '_headers'), 'utf8'),
+    )![1]
+    const headers = [
+      {
+        source: all,
+        headers: [{ key: 'Content-Security-Policy', value: policy }],
+      },
+      rule('/', 'public, max-age=600'),
+      rule(`/de/our-menu${end}`, 'no-store'),
+      rule(`/about${end}`, 'public, max-age=600'),
+    ]
+    assert.equal(
+      text,
+      JSON.stringify(
+        host === 'vercel'
+          ? { headers }
+          : {
+              hosting: {
+                public: '.',
+                ignore: ['firebase.json', '**/.*', '**/node_modules/**'],
+                headers,
+              },
+            },
+        null,
+        2,
+      ) + '\n',
+    )
+  }
+})
+
+test('deploymentPolicy reads the policy of a site whose pages have cache rules', async () => {
+  const p = await openProject(await cached())
+  const site = compileSite(p.loaded.doc!, {
+    registry: p.registry,
+    links: p.links,
+  })
+  assert.notEqual(deploymentPolicy(site), NO_SCRIPTS)
+  assert.equal(deploymentPolicy(site), policyHeader(site))
+})
+
+test('GitHub Pages refuses cache where it is written, on the site and on a page', async () => {
+  const { problems } = await buildPreflight(
+    await openProject(await cached('github-pages')),
+  )
+  assert.deepEqual(
+    problems.map(p => [p.file, p.path]),
+    [
+      ['site.json', 'cache'],
+      ['pages/menu.json', 'pages.1.cache'],
+    ],
+  )
+  assert.ok(problems.every(p => p.line! > 1))
+  assert.match(problems[0]!.message, /GitHub Pages.*Remove it, or/)
+})
+
+test('more than 99 pages with a cache rule are refused for Cloudflare, and a notice only where the host is not named', async () => {
+  const many = async (host: string | undefined, n: number) => {
+    const p = await openProject(await cached(host))
+    const doc = p.loaded.doc!
+    const about = doc.pages[1]!
+    while (doc.pages.length < n)
+      doc.pages.push({
+        ...structuredClone(about),
+        id: `x${doc.pages.length}`,
+        slug: `/x${doc.pages.length}`,
+        root: {
+          id: `r${doc.pages.length}`,
+          kind: 'column',
+          name: 'Page',
+          slot: {},
+        },
+      })
+    return p
+  }
+  const over = await buildSite(await many('cloudflare', 100))
+  assert.ok(!over.ok)
+  assert.equal(over.problems.length, 1)
+  assert.equal(over.problems[0]!.path, 'cache')
+  assert.match(over.problems[0]!.message, /100 pages.*Cloudflare.*at most 99/)
+  for (const [host, n, said] of [
+    ['cloudflare', 99, 0],
+    [undefined, 99, 0],
+    [undefined, 100, 1],
+    ['other', 100, 1],
+    ['netlify', 100, 0],
+    ['vercel', 100, 0],
+    ['firebase', 100, 0],
+  ] as const) {
+    const r = await buildSite(await many(host, n))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    assert.equal(r.notices.length, said, `${host} ${n}`)
+  }
+})
+
+test('the build identity changes with cache and with dnsPrefetch', async () => {
+  const dir = await copyFixture('site-basic')
+  await setHost(dir)
+  const id = async () => {
+    const r = await buildSite(await openProject(dir))
+    assert.ok(r.ok)
+    return r.manifest.build
+  }
+  const ids = [await id()]
+  await edit(dir, 'site.json', ['cache'], false)
+  ids.push(await id())
+  await edit(dir, 'pages/menu.json', ['cache'], true)
+  ids.push(await id())
+  await edit(dir, 'site.json', ['dnsPrefetch'], false)
+  ids.push(await id())
+  await edit(dir, 'pages/menu.json', ['dnsPrefetch'], true)
+  ids.push(await id())
+  assert.equal(new Set(ids).size, 5)
 })

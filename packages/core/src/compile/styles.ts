@@ -1,6 +1,5 @@
 import {
   KINDS,
-  kindSpec,
   walk,
   type KindSpec,
   type Box,
@@ -16,7 +15,27 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
-import { STYLE_GROUPS } from '../document/kinds.ts'
+import { checkIconSize } from '../document/icons.ts'
+import {
+  STYLE_GROUPS,
+  isLinked,
+  isOff,
+  openedBy,
+  specFor,
+} from '../document/kinds.ts'
+import {
+  whenDecls,
+  WIDTH_LAYERS,
+  type WhenPart,
+  type WidthLayer,
+} from '../document/layers.ts'
+import {
+  FIELD_INPUT,
+  labelKeys,
+  selectIcon,
+  tickOf,
+} from '../style/openingPlan.ts'
+import { openingPlan } from '../style/openingPlan.ts'
 import {
   effectivePlacement,
   floating,
@@ -32,18 +51,36 @@ import {
 import { checkSiteStyles } from '../style/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import {
+  checkColor,
   checkStyle,
+  colorCss,
   declCss,
   declsOf,
   escapeCss,
+  isClear,
   STATE_NAME,
   stateNameOk,
   type StyleCtx,
 } from '../style/decl.ts'
 import { stylesOf } from '../style/siteStyles.ts'
-import { lookCss } from '../style/look.ts'
+import { SITE_HEX, lookCss } from '../style/look.ts'
 
+import { SAFE_ID, domId } from './elementsBase.ts'
+import { markColours } from './tickMark.ts'
+import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
+import { ANCHORED, anchorRules, type Fit } from './anchor.ts'
+import {
+  OPEN,
+  backdropFade,
+  backdropFill,
+  held,
+  holdRules,
+  lateRules,
+  slideRules,
+  starting,
+  type Late,
+} from './opening.ts'
 import {
   DENSITY,
   drifting,
@@ -54,12 +91,18 @@ import {
 import {
   CODE_HEX,
   FLEX,
+  EDGE_FADE,
   GRAIN,
+  KIND_AFTER,
   KIND_CSS,
   MARKERS,
+  ON_CONTROL,
   PRESSED_SEL,
+  PSEUDO,
   STATE_SEL,
   TF,
+  LOOPS,
+  SHIMMER_DARK,
   PULSES,
   TIP_CSS,
   VARIANTS,
@@ -68,6 +111,9 @@ import {
   detailsRules,
   dropdownRules,
   divideRules,
+  turnedAt,
+  turnedLines,
+  ENDS,
   fitSize,
   linkHoverRules,
   unitHoverRules,
@@ -103,6 +149,39 @@ import {
 
 const DISPLAY = /^[a-z]+(-[a-z]+)*( [a-z]+(-[a-z]+)*)?$/
 /** A plug-in kind's display value, written only if it is a display keyword (or two); anything else is `block`. The plug-in is outside code. */
+/** The widths a style layer sets of its own, for the anchor to leave alone. */
+const ownWidths = (d: Decl | undefined) =>
+  [
+    d?.width !== undefined && 'width',
+    d?.minWidth !== undefined && 'min-width',
+  ].filter(x => x !== false)
+
+/**
+ * What an anchor may hold to the content's width: nothing where the width comes from elsewhere (`other`: a ratio and a height, a width container) or
+ * a layer outside the base and the width layers (a state, an `atWidth`) sets one, which the anchor would not follow.
+ */
+const contentWide = (
+  st: NonNullable<Node['style']>,
+  other: boolean,
+  ctx: StyleCtx,
+): Fit | undefined => {
+  const set = ANCHORED.map(l => st[l])
+  const elsewhere = declsOf(st).filter(d => !set.includes(d))
+  if (other || elsewhere.some(d => d.width !== undefined)) return undefined
+  const said: Fit = {
+    width: {},
+    max: {},
+    maxElsewhere: elsewhere.some(d => d.maxWidth !== undefined),
+  }
+  for (const l of ANCHORED) {
+    const { width, maxWidth } = st[l] ?? {}
+    if (width !== undefined) said.width[l] = width === 'fit'
+    if (maxWidth !== undefined)
+      said.max[l] = declCss({ maxWidth }, ctx).slice('max-width:'.length)
+  }
+  return said
+}
+
 const displayOf = (spec: KindSpec, w: Node) => {
   const d = spec.display(w)
   return typeof d === 'string' && DISPLAY.test(d) ? d : 'block'
@@ -121,14 +200,29 @@ const classStart = (p: string) => {
   return `p${p.replace(/\./g, '_').replace(/~/g, '-')}-`
 }
 
-/** The styles of a field that sit on its input, not the label round it (under `centreMaxWidth`). */
+/** Where a rule of an `on` list sits relative to the class: after a details' summary, on the control's `::before`, on the thumb of a range in either vendor's pseudo-element, or on its placeholder. */
+const ON = {
+  summary: '>summary',
+  mark: '::before',
+  thumbWk: '::-webkit-slider-thumb',
+  thumbMz: '::-moz-range-thumb',
+  ph: '::placeholder',
+} as const
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
-const FIELD_WRAPS = new Set<CompileKind>(['field', 'field-row', 'field-group'])
-const FIELD_INPUT = ['height', 'minHeight', 'padding'] as const
+const FIELD_WRAPS = new Set<CompileKind>([
+  'field',
+  'field-row',
+  'field-group',
+  'field-pick',
+])
 const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
 /** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
 function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
-  if (!on || !CENTRED.has(w.kind) || w.style?.base?.maxWidth === undefined)
+  if (
+    !on ||
+    !CENTRED.has(w.kind) ||
+    (w.style?.base?.maxWidth ?? 'none') === 'none'
+  )
     return false
   // `stretch` is what every added block carries (the default of a flow slot), so it is no choice; start, center and end are
   const own = (w.slot as { align?: unknown }).align
@@ -145,7 +239,7 @@ function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
 /** `centreMaxWidth`: the only child of a row that has a max width and no slot align or grow of its own sits in the middle of the row. */
 function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
   if (!on || p?.kind !== 'row' || p.children?.length !== 1) return false
-  if (!CENTRED.has(w.kind) || w.style?.base?.maxWidth === undefined)
+  if (!CENTRED.has(w.kind) || (w.style?.base?.maxWidth ?? 'none') === 'none')
     return false
   const s = w.slot as { align?: unknown; grow?: unknown }
   return (
@@ -182,6 +276,7 @@ export function prepareStyles(
   const { headingFont, bodyFont, labelFont } = ctx.look
   const declStyle: StyleCtx = {
     ...ctx.style,
+    rtl: ctx.dir === 'rtl',
     fontFamily: ref => {
       const stack = ctx.style.fontFamily(ref)
       return stack === undefined
@@ -218,6 +313,10 @@ export function prepareStyles(
       inline?: Partial<Record<Variant, string>>
       extra?: Extra
       pressed?: boolean
+      /** The id of the layer a button opens, for its `expanded` layer. */
+      opens?: string
+      /** A details' summary rule of each layer, written right after the layer's own rule. */
+      sum?: Record<Variant, string>
     }
   >()
   const byKind = new Map<CompileKind, string[]>()
@@ -229,18 +328,48 @@ export function prepareStyles(
   // blocks that use grain, textFill and fitWidth: each is one shared rule at the end, so a page pays for it once
   const grainy: string[] = [],
     filled: string[] = [],
+    // the textFill blocks that have a fill of their own on any layer, or clip it (bgClip)
+    boxed: string[] = [],
     fitted: string[] = []
+  let edgeFaded = false
   // blocks that appear after scrolling, a pinned footer, any tooltip, and any link back to the top of the page: also shared rules
   const appearing = new Map<number, string[]>(),
     revealed: string[] = [],
     sided: { id: string; w: number }[] = []
+  // the kinds of the page's disabled nodes
+  const offKinds = new Set<string>()
+  const tails = new Map(STATE_SEL)
+  const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
+  const offSel = (k: CompileKind) =>
+    k === 'button' || ON_CONTROL.has(k)
+      ? off
+      : FIELD_WRAPS.has(k)
+        ? `:has(${off})`
+        : '[data-off]'
+  // a hover or press look, on a page that holds a disabled node of the kind, leaves that node out: the class may be an enabled one's too
+  const answers = (v: Variant, k: CompileKind) => {
+    const own = tails.get(v)!
+    return offKinds.has(FIELD_WRAPS.has(k) || ON_CONTROL.has(k) ? 'field' : k)
+      ? `${own.slice(0, -1)}:not(${offSel(k)}))`
+      : own
+  }
   let tips = false,
     toTop = false
   // the spotlight blocks
   const spotty: string[] = []
+  // the drawn tick controls (a switch is a drawn one), which forced colours give back to the browser
+  const drawnTicks: { id: string; sw: boolean }[] = []
+  // the drawn ranges, which forced colours give back to the browser as well
+  const drawnRanges: string[] = []
+  // the classes' owners that remove their focus outline, which forced colours put back: a shadow ring is not drawn there
+  const unringed: { id: string; tail: string }[] = []
   // the pulsing blocks, and the pulses they use (one set of keyframes per kind)
   const pulsing: string[] = [],
     pulseKinds = new Set<'ping' | 'beat'>()
+  // the blocks that loop (`animate`), by loop: written once per page like the pulses
+  const looping = new Map<keyof typeof LOOPS, string[]>()
+  // a scheme action on any node: the visitor can switch a light-look page to dark
+  let schemed = false
   const boxes = new Map<string, Map<string, Box>>()
   const desktopBoxes = new Map<string, Map<string, Box>>()
   const tabletBoxes = new Map<string, Map<string, Box>>()
@@ -251,12 +380,14 @@ export function prepareStyles(
     rules: Rules,
     extra?: Extra,
     pressed = false,
+    sum?: Record<Variant, string>,
+    opens?: string,
   ) => {
     const r = Object.fromEntries(
       VARIANTS.map(v => [v, rules[v].join(';')]),
     ) as Record<Variant, string>
     const defaults = Object.hasOwn(KIND_CSS, kind)
-    if (!defaults && !extra && VARIANTS.every(v => !r[v])) return
+    if (!defaults && !extra && !sum && VARIANTS.every(v => !r[v])) return
     // Kind is part of the key so each class gets one kind's defaults.
     const key = JSON.stringify([
       kind,
@@ -264,6 +395,9 @@ export function prepareStyles(
       extra?.key ?? '',
       // only a class that has a current layer differs by it
       pressed && !!r.current,
+      ...(sum ? [sum] : []),
+      // and only one that has an expanded layer by what it opens
+      ...(r.expanded ? [opens] : []),
     ])
     let e = classes.get(key)
     if (!e) {
@@ -273,6 +407,8 @@ export function prepareStyles(
         r,
         extra,
         pressed: pressed && !!r.current,
+        sum,
+        opens,
       }
       // Keep explicit show/restore declarations in their original cascade positions.
       // An actual inline motion target can opt into an atomic box at these points.
@@ -288,15 +424,32 @@ export function prepareStyles(
   }
 
   walk(t, (w, p) => {
-    const spec = kindSpec(w.kind, ctx.kinds)
+    const link = isLinked(w)
+    const spec = specFor(w.kind, link, ctx.kinds)
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
     if (!spec) return
     const r = noRules()
     const props = w.props ?? {}
     const checked =
-      checkStyle(w.kind, withTextStyle(w, textStyles), siteStyles, ctx.kinds)
-        .style ?? {}
+      checkStyle(
+        w.kind,
+        withTextStyle(w, textStyles),
+        siteStyles,
+        ctx.kinds,
+        link,
+      ).style ?? {}
     const st = (rtl ? mirrorStyle(checked) : checked) ?? {}
+    // a disabled block, field or button answers no pointer: no hover or press look (`answers`), no lifting letters and no hand
+    if (isOff(w) || (w.kind === 'field' && props.disabled === true)) {
+      offKinds.add(
+        w.kind === 'text' && props.level === 'code' ? 'code' : w.kind,
+      )
+      delete st.base?.unitHover
+      for (const d of declsOf(st)) if (d.cursor === 'pointer') delete d.cursor
+    }
+    // the layer a button opens; its `expanded` layer has nothing to follow without one
+    const opens = openedBy(w).find(id => SAFE_ID.test(id))
+    if (opens === undefined) delete st.expanded
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
       boxes.set(w.id, phoneBoxes(w))
@@ -351,13 +504,39 @@ export function prepareStyles(
       KINDS.image.props.fit.options?.includes(props.fit)
     )
       r.base.push(`object-fit:${props.fit}`)
-    if (w.kind === 'row') {
-      if (props.as === 'nav' || props.as === 'breadcrumb')
-        r.phone.push('flex-wrap:wrap')
-      // CSS keeps a flex row a row; under `centreMaxWidth` only a phone layer that asks folds it
-      else if (!st.phone?.direction && !ctx.centre)
-        r.phone.push('flex-direction:column')
-    }
+    // a linked block is an `a`: it keeps the text colour, takes no underline, and a box is block as a div is (a row and a column are flex already)
+    if (link)
+      r.base.push(
+        `${w.kind === 'box' ? 'display:block;' : ''}color:inherit;text-decoration:none`,
+      )
+    // a width container is as wide as its content, which is nothing, where its parent does not stretch it: with no width it fills what its margins leave (two older names of `stretch`, then its own); a width of another layer or of a placement is written after
+    const h = st.base?.height
+    // an `aspect` beside a height of its own is a width too
+    const ratio =
+      st.base?.aspect !== undefined && typeof h === 'object' && h.unit !== '%'
+    if (st.base?.queryWidth && st.base.width === undefined && !ratio)
+      r.base.push(
+        'width:-moz-available;width:-webkit-fill-available;width:stretch',
+      )
+    // what a row does on a phone by itself: a nav or breadcrumb wraps, any other stacks (CSS keeps a flex row a row; under `centreMaxWidth` only a layer that asks folds it). A layer that ends below 768 px and names the key means a phone too; `tablet` does not count
+    const navRow = props.as === 'nav' || props.as === 'breadcrumb'
+    const phoneKey =
+      w.kind !== 'row'
+        ? undefined
+        : navRow
+          ? ('wrap' as const)
+          : ctx.centre
+            ? undefined
+            : ('direction' as const)
+    const ownPhone =
+      !!phoneKey &&
+      // a nav's own `phone` value is written after the built-in one
+      (st.md?.[phoneKey] !== undefined ||
+        st.sm?.[phoneKey] !== undefined ||
+        (!navRow && !!st.phone?.direction))
+    const folds = phoneKey === 'direction' && !ownPhone
+    if (phoneKey && !ownPhone)
+      r.phone.push(navRow ? 'flex-wrap:wrap' : 'flex-direction:column')
     // where the centred button's reset goes, before the author's declarations; -1 for none
     let resetAt = -1
     if (ctx.centre && w.kind === 'button') {
@@ -368,7 +547,13 @@ export function prepareStyles(
     }
     const isCode = w.kind === 'text' && props.level === 'code'
     // a code line scrolls inside its own box: without this its width reaches the page, from a grid track or a flex item alike
-    const widths = [st.base, st.tablet, st.phone]
+    const entries = [
+      ...(Array.isArray(st.when) ? st.when : []).flatMap(x =>
+        whenDecls(x).map(([, d]) => d),
+      ),
+      ...(Array.isArray(st.atWidth) ? st.atWidth : []).map(x => x.decl),
+    ]
+    const widths = [st.base, st.tablet, st.md, st.sm, st.phone, ...entries]
       .map(x => x?.width)
       .filter(v => v !== undefined)
     if (ctx.centre && isCode)
@@ -417,13 +602,9 @@ export function prepareStyles(
           `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : '0%'}`,
         )
       // a row that folds to a column on a phone has no width left to share: a grow child sizes by its content or its height, not from 0
-      if (
-        ctx.centre &&
-        grow &&
-        !basis &&
-        p.style?.phone?.direction === 'column'
-      )
-        r.phone.push('flex-basis:auto')
+      if (ctx.centre && grow && !basis)
+        for (const v of ['md', 'sm', 'phone'] as const)
+          if (p.style?.[v]?.direction === 'column') r[v].push('flex-basis:auto')
       const wd = w.style?.base?.width
       if (typeof wd === 'object' && wd.unit === 'px')
         r.base.push('flex-shrink:0')
@@ -459,51 +640,231 @@ export function prepareStyles(
       // A tablet cap would otherwise carry down to a phone with more columns than the tablet.
       else if (gc && pc && tc && gc > tc) r.phone.push(`grid-column:span ${gc}`)
     }
-    for (const v of ['base', 'tablet', 'hover', 'dark', 'phone'] as const)
+    for (const v of [
+      'base',
+      'tablet',
+      'md',
+      'sm',
+      'hover',
+      'dark',
+      'phone',
+    ] as const)
       if (p?.style?.[v]?.snap) r[v].push('scroll-snap-align:start')
+    // a stop does nothing until its scroller snaps, so a parent that snaps in an entry needs no rule of that entry here; one that scrolls in base is the scroller, or an outer one would stop at them
+    if (
+      !p?.style?.base?.snap &&
+      ['scroll-x', 'scroll-y'].includes(p?.style?.base?.overflow ?? '') &&
+      [p?.style?.when, p?.style?.atWidth].some(
+        l =>
+          Array.isArray(l) && l.some(x => whenDecls(x).some(([, d]) => d.snap)),
+      )
+    )
+      r.base.push('scroll-snap-align:start')
 
     if (w.hide?.desktop || w.hide?.tablet)
       r.phone.push(`display:${displayOf(spec, w)}`)
-    // A field's paint and (under `centre`) its sizing belong to its control; a tick box is 1.25em, so its row or group takes them all.
-    const ticked =
-      w.kind === 'field' &&
-      (props.input === 'checkbox' || props.input === 'radio')
-    const labelKeys = KINDS.field.styles.filter(
-      k =>
-        k !== 'input' &&
-        (ticked ||
-          (!STYLE_GROUPS.PAINT.includes(k) &&
-            !(ctx.centre && FIELD_INPUT.some(f => f === k)))),
-    )
+    // A field's paint and sizing belong to its control; a native tick box is 1.25em, so its row or group takes them all. A drawn one (a switch, or `appearance: none`) takes its own paint, like any control.
+    const { tick, drawn: drawnTick } =
+      w.kind === 'field' ? tickOf(props, st) : { tick: false, drawn: false }
+    const ticked = tick
+    const drawn = drawnTick
+    // a range is drawn from its own style by `appearance: none`, its thumb by `mark`
+    const range = w.kind === 'field' && props.input === 'range'
+    const rdrawn = range && st.base?.appearance === 'none'
+    // a details' summary and outline are written on the summary, not on the item
+    const keysOf =
+      w.kind === 'field'
+        ? labelKeys(props, st)
+        : w.kind === 'details'
+          ? spec.styles.filter(k => k !== 'summary' && k !== 'outline')
+          : spec.styles
+    const sumCss = Object.fromEntries(VARIANTS.map(v => [v, ''])) as Record<
+      Variant,
+      string
+    >
+    // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
+    const whenAt = (x: NonNullable<typeof st.when>[number]) => {
+      const site = siteStateOk(x?.state)
+      return !x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is)
+        ? undefined
+        : {
+            site,
+            at: site
+              ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
+              : `[data-s-${x.state}="${x.is}"]`,
+          }
+    }
+    // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself; a site value is the root's, so only the descendant form exists.
+    const whenSels = (
+      at: string,
+      site: boolean,
+      cls: string,
+      // an entry's own hover, dark and darkHover say the two forms in one selector, which is shorter with a tail after it
+      part: WhenPart = 'decl',
+    ) =>
+      site
+        ? [`${at} .${cls}`]
+        : part === 'decl'
+          ? [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
+          : [`.${cls}:where(${at},${at} *)`]
+    // each declaration of each entry, with what it is written over: the base, and the parts of its own entry before it
+    const whenParts = (Array.isArray(st.when) ? st.when : []).flatMap(x => {
+      const where = whenAt(x)
+      return where
+        ? whenDecls(x).map(([part, d], i, all) => ({
+            ...where,
+            part,
+            d,
+            under: Object.assign(
+              {},
+              st.base,
+              ...all.slice(0, i).map(([, u]) => u),
+            ) as Decl,
+          }))
+        : []
+    })
+    // a rule of one part, written from the selector of its block: `hover` leaves a disabled node out as the hover layer does, and the scheme is tested on the block itself, so a holder that is the page root still matches
+    const partRule = (
+      part: WhenPart,
+      k: CompileKind,
+      sels: string[],
+      tail: string,
+      write: (sels: string[]) => string,
+    ) => {
+      const over = part === 'hover' || part === 'darkHover'
+      const at = (scheme?: string) =>
+        sels.map(
+          s =>
+            `${s}${scheme ? `:where(.s-site.s-scheme-${scheme} *)` : ''}${
+              // a summary's hover is its own
+              !over
+                ? tail
+                : tail === ON.summary
+                  ? `${tail}${answers('hover', k)}`
+                  : `${answers('hover', k)}${tail}`
+            }`,
+        )
+      return part === 'dark' || part === 'darkHover'
+        ? `${write(at('dark'))}@media (prefers-color-scheme: dark){${write(at('auto'))}}`
+        : write(at())
+    }
+    // `transition.opening` (docs/overview.md), as `openingPlan` decides it: the one answer validation refuses by.
+    // Only on a live page: the editor draws the open look at once (a layer is drawn open in place), with nothing playing.
+    const plan =
+      ctx.mode === 'live' && st.base?.transition?.opening
+        ? openingPlan(w.kind, props, st, spec.styles)
+        : undefined
+    const opening = plan?.plays ? st.base!.transition : undefined
+    const isLayer = !!plan?.plays && plan.layer
+    // the looks a block opens to (each with where it applies) and what each starts from
+    const looks = plan?.plays
+      ? plan.looks.flatMap(l => {
+          const where =
+            l.when === undefined ? undefined : whenAt(st.when![l.when]!)
+          // the dark part of an entry is of its open look too, so what it alone changes fades as well
+          const dark = l.when === undefined ? undefined : st.when![l.when]!.dark
+          return l.when === undefined || where
+            ? [{ decl: dark ? { ...l.decl, ...dark } : l.decl, sel: where }]
+            : []
+        })
+      : []
+    const plays = !!opening && looks.length > 0
+    // a layer that sets its own `transition` holds `display` (and `overlay`) in its own property list
+    const holds =
+      plays && !isLayer
+        ? (css: string) => held(css, false)
+        : plays
+          ? (css: string) => held(css, true)
+          : undefined
+    // a layer writes a `transition-property` of its own with a `transition` or a `follow` that has a `lag`
+    const ownList = (d: Decl) => !!(d.transition || d.follow?.lag)
+    const ownTransition =
+      plays && declsOf(st).some(d => d !== st.base && ownList(d))
+    const hasBox =
+      !!st.base?.textFill &&
+      declsOf(st).some(d =>
+        (['bg', 'gradient', 'bgImage', 'bgClip'] as const).some(
+          k => d[k] !== undefined,
+        ),
+      )
+    // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
+    const layerCss = (d: Decl, over: boolean) => {
+      // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient
+      if (hasBox) {
+        // what the letters are where they cannot be the gradient: the author's colour, else the gradient's first one, chosen for this fill
+        const { from, to } = d.textFill ?? {}
+        const plain =
+          // the block's own colour: one that its site text style brings was not chosen for this fill
+          w.style?.base?.color !== undefined
+            ? undefined
+            : over && d.color !== undefined
+              ? 'currentcolor'
+              : from && colorCss(isClear(from) ? to! : from)
+        return [
+          declCss(d, declStyle, over)
+            .replace(/(^|;)background-image:/, '$1--s-fi:')
+            .replace(/(^|;)background-clip:/, '$1--s-bc:'),
+          plain && `--s-tc:${plain}`,
+        ]
+          .filter(Boolean)
+          .join(';')
+      }
+      if (w.kind !== 'divider') return declCss(d, declStyle, over)
+      const border = d.border && { ...d.border, sides: undefined }
+      return declCss(border ? { ...d, border } : d, declStyle, over).replace(
+        /(^|;)border:/,
+        '$1border:0;border-top:',
+      )
+    }
+    // what a layer or an entry of the block writes beside its declarations
+    const beside = (d: Decl | undefined): string[] => {
+      const ta = w.kind === 'button' ? d?.textAlign : undefined
+      return [
+        // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
+        w.kind === 'menu' && d?.overflow === 'scroll-x' && 'flex-wrap:nowrap',
+        // a field in a row has its words centred on its control; back to a column, the label stretches again
+        w.kind === 'field' &&
+          d?.direction &&
+          `align-items:${d.direction === 'row' ? 'center' : 'normal'}`,
+        // A button lays its label out as a flex item, so its text alignment moves the label unless `justify` places it.
+        ta &&
+          d?.justify === undefined &&
+          `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
+      ].filter(x => typeof x === 'string')
+    }
+    const aligns = (d: Decl | undefined) =>
+      d?.align !== undefined || d?.direction !== undefined
+    const listCss = (list: NonNullable<ReturnType<typeof listDisplay>>) =>
+      list.display === 'grid'
+        ? `display:grid;grid-template-columns:minmax(0,max-content);justify-content:${list.align};align-items:start`
+        : 'display:flex;align-items:' + list.align
     for (const v of VARIANTS) {
       if (!OWN(spec, v)) continue
-      const d = pick(st[v], w.kind === 'field' ? labelKeys : spec.styles)
+      const d = pick(st[v], keysOf)
       // The three layouts write z-index themselves, below.
-      if (v === 'base' || v === 'tablet' || v === 'phone') delete d.z
+      if (v === 'base' || (WIDTH_LAYERS as readonly string[]).includes(v))
+        delete d.z
       // Dark's hiding is written late (see `Extra.dark`), after the tablet and phone display restores that would otherwise show it again.
       if (v === 'dark') delete d.hidden
-      // A transform is one declaration, so a layer that sets any part restates the parts it inherits (state layers and dark take base; phone takes base then tablet).
+      // A transform is one declaration, so a layer that sets any part restates the parts it inherits (state layers and dark take base; a width layer takes base then each wider width layer).
       if (v !== 'base' && TF.some(k => d[k] !== undefined)) {
-        const from = v === 'phone' ? [st.base, st.tablet] : [st.base]
+        const wide = (WIDTH_LAYERS as readonly string[]).indexOf(v)
+        const from = [
+          st.base,
+          ...(wide < 0 ? [] : WIDTH_LAYERS.slice(0, wide).map(l => st[l])),
+        ]
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
-      // The divider's border is its top edge, so a `sides` list has no meaning there.
-      if (w.kind === 'divider' && d.border)
-        d.border = { ...d.border, sides: undefined }
-      let s = declCss(d, declStyle, v !== 'base')
-      // A divider is one rule: its border is the top edge only, or an hr draws it twice as thick.
-      if (w.kind === 'divider')
-        s = s.replace(/(^|;)border:/, '$1border:0;border-top:')
+      let s = layerCss(d, v !== 'base')
+      if (v !== 'base' && ownList(d) && holds) s = holds(s)
       if (s) r[v].push(s)
-      // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
-      if (w.kind === 'menu' && st[v]?.overflow === 'scroll-x')
-        r[v].push('flex-wrap:nowrap')
-      // A button lays its label out as a flex item, so its text alignment moves the label unless `justify` places it.
-      const ta = w.kind === 'button' ? st[v]?.textAlign : undefined
-      if (ta && st[v]?.justify === undefined)
-        r[v].push(
-          `justify-content:${ta === 'center' ? 'center' : ta === 'end' ? 'flex-end' : 'flex-start'}`,
+      if (w.kind === 'details')
+        sumCss[v] = declCss(
+          pick(st[v], ['outline', 'summary']),
+          declStyle,
+          v !== 'base',
         )
+      r[v].push(...beside(st[v]))
     }
     if (resetAt >= 0) {
       // only what the author leaves unset: a full `border:` shorthand or a `font-weight:` of the author's own would be doubled
@@ -528,14 +889,11 @@ export function prepareStyles(
     // A list (or a repeating column) laid out as a column and aligned centre or end moves its rows as one block: they share the widest row's width and
     // left edge, instead of each row shrinking to its own text and sitting at its own place (a ragged left edge). One grid column sized to the widest
     // row, never wider than the list, does that; a layout that drops the alignment goes back to the flex column.
-    for (const v of ['base', 'tablet', 'phone'] as const) {
+    for (const v of ['base', 'tablet', 'md', 'sm', 'phone'] as const) {
+      // a band written only where it aligns or lays out the list itself
+      if ((v === 'md' || v === 'sm') && !aligns(st[v])) continue
       const list = listDisplay(w, v, st)
-      if (list)
-        r[v].push(
-          list.display === 'grid'
-            ? `display:grid;grid-template-columns:minmax(0,max-content);justify-content:${list.align};align-items:start`
-            : 'display:flex;align-items:' + list.align,
-        )
+      if (list) r[v].push(listCss(list))
     }
     // Explicit wrapping establishes a block formatting context, even inside an authored flex/grid group.
     for (const layout of [false, 'tablet', true] as const) {
@@ -547,7 +905,7 @@ export function prepareStyles(
       const geo = phone ? boxes : tablet ? tabletBoxes : desktopBoxes
       const size = (k: 'width' | 'height') =>
         (phone
-          ? (st.phone?.[k] ?? st.tablet?.[k])
+          ? (st.phone?.[k] ?? st.sm?.[k] ?? st.md?.[k] ?? st.tablet?.[k])
           : tablet
             ? st.tablet?.[k]
             : undefined) ?? st.base?.[k]
@@ -563,11 +921,18 @@ export function prepareStyles(
       if (!p || (tablet && !w.placement?.tablet)) continue
       const placement = effectivePlacement(w, layout),
         mode = placement.mode
+      // the edge `x` counts from, written logically so a right-to-left page mirrors it
+      const edge = (l: LayoutFlag) =>
+        effectivePlacement(w, l).from === 'end' ? 'end' : 'start'
+      const other = (e: 'start' | 'end') => (e === 'end' ? 'start' : 'end')
       if (mode === 'front' || mode === 'behind') {
         const z = p.kind === 'free' ? fin(geo.get(p.id)?.get(w.id)?.z) : 0
         target.push(
-          `position:absolute;z-index:${(mode === 'front' ? 20000 : -20000) + z};inset-inline-start:${fin(placement.x)}px;top:${fin(placement.y)}px`,
+          `position:absolute;z-index:${(mode === 'front' ? 20000 : -20000) + z};inset-inline-${edge(layout)}:${fin(placement.x)}px;top:${fin(placement.y)}px`,
         )
+        // a layer that moves the edge clears the one the layer above wrote
+        if (layout && floating(w, prev) && edge(layout) !== edge(prev))
+          target.push(`inset-inline-${other(edge(layout))}:auto`)
         if (
           (p.kind === 'free' && !['image', 'video'].includes(w.kind)) ||
           w.kind === 'shape'
@@ -584,7 +949,7 @@ export function prepareStyles(
       if (layout && mode !== effectivePlacement(w, prev).mode) {
         if (!floating(w, layout))
           target.push(
-            `position:relative;inset-inline-start:auto;top:auto;z-index:${p.kind === 'free' ? fin(geo.get(p.id)?.get(w.id)?.z) : 'auto'}`,
+            `position:relative;inset-inline-start:auto;${floating(w, prev) && edge(prev) === 'end' ? 'inset-inline-end:auto;' : ''}top:auto;z-index:${p.kind === 'free' ? fin(geo.get(p.id)?.get(w.id)?.z) : 'auto'}`,
           )
         if (
           floating(w, prev) &&
@@ -601,8 +966,18 @@ export function prepareStyles(
         }
       }
     }
+    // A box orders its children by CSS only as a flex column: in a band where one of them has its own order, it is one.
+    for (const v of ['md', 'sm'] as const)
+      if (
+        w.kind === 'box' &&
+        w.children?.some(c => c.style?.[v]?.order !== undefined)
+      )
+        r[v].push('display:flex;flex-direction:column')
     // `z` adds to the z-index written above for Free slots and front/behind blocks; with none, it is the z-index and needs a position.
-    if (VARIANTS.some(v => st[v]?.z !== undefined)) {
+    if (
+      VARIANTS.some(v => st[v]?.z !== undefined) ||
+      whenParts.some(x => x.part !== 'decl' && x.d.z !== undefined)
+    ) {
       const zOf = (l: LayoutFlag) =>
         l === true
           ? (st.phone?.z ?? st.tablet?.z ?? st.base?.z)
@@ -652,32 +1027,51 @@ export function prepareStyles(
     // Hidden in the base and shown in dark (the dark half of a light/dark pair): the dark layer restates the display.
     if (st.base?.hidden && st.dark?.hidden === false)
       r.dark.push(`display:${displayOf(spec, w)}`)
-    // Hidden in the base and shown on tablet: the tablet layer restates the display, and phone (inside tablet's range) inherits it.
-    // It goes first, so the layout's own tablet display (an ordered box, a wrapping child) wins; else it restates the base layout's display.
-    if (st.base?.hidden && st.tablet?.hidden === false) {
-      const own = r.base.findLast(
-        x => x.startsWith('display:') && x !== 'display:none',
+    // What hides the block at a width layer: the nearest layer at or above it that says (tablet, md, sm, phone: widest first).
+    const hiddenAt = (v: (typeof WIDTH_LAYERS)[number]) =>
+      WIDTH_LAYERS.slice(0, WIDTH_LAYERS.indexOf(v) + 1)
+        .reverse()
+        .map(l => st[l]?.hidden)
+        .find(h => h !== undefined)
+    // Hidden in the base and shown on tablet (or in md, or in sm, after a layer above that hides): the layer restates the display, and the layers inside its range inherit it.
+    // It goes first, so the layout's own display (an ordered box, a wrapping child) wins; else it restates the base layout's display.
+    for (const [v, above] of [
+      ['tablet', undefined],
+      ['md', 'tablet'],
+      ['sm', 'md'],
+    ] as const)
+      if (
+        st[v]?.hidden === false &&
+        (above ? (hiddenAt(above) ?? st.base?.hidden) : st.base?.hidden)
+      ) {
+        const own = r.base.findLast(
+          x => x.startsWith('display:') && x !== 'display:none',
+        )
+        r[v].unshift(
+          w.children?.some(c => wrapping(c, 'tablet'))
+            ? 'display:flow-root'
+            : (own ?? `display:${displayOf(spec, w)}`),
+        )
+      }
+    // A band's own display (an ordered box, an aligned list) would show a block that its layers hide: the hiding is written after it.
+    for (const v of ['md', 'sm'] as const)
+      if (
+        (hiddenAt(v) ??
+          (st.dark?.hidden === false ? undefined : st.base?.hidden)) &&
+        r[v].some(x => /(^|;)display:(?!none)/.test(x))
       )
-      r.tablet.unshift(
-        w.children?.some(c => wrapping(c, 'tablet'))
-          ? 'display:flow-root'
-          : (own ?? `display:${displayOf(spec, w)}`),
-      )
-    }
+        r[v].push('display:none')
     // (the base rule already hides it at every width, so no phone copy that would beat the dark show rule)
     if (
       st.phone?.hidden ??
-      (st.tablet?.hidden !== undefined
-        ? st.tablet.hidden
+      (hiddenAt('sm') !== undefined
+        ? hiddenAt('sm')
         : st.dark?.hidden === false
           ? undefined
           : st.base?.hidden)
     )
       r.phone.push('display:none')
-    else if (
-      st.phone?.hidden === false &&
-      (st.tablet?.hidden ?? st.base?.hidden)
-    )
+    else if (st.phone?.hidden === false && (hiddenAt('sm') ?? st.base?.hidden))
       r.phone.push(
         `display:${w.children?.some(c => wrapping(c, true)) ? 'flow-root' : orderedBox(w, true) ? 'flex' : displayOf(spec, w)}`,
       )
@@ -688,30 +1082,77 @@ export function prepareStyles(
     if (w.hide?.desktop) r.base.push('display:none')
     if (w.hide?.tablet) r.tablet.push('display:none')
     if (w.hide?.phone) r.phone.push('display:none')
-    // Layers that react to a state. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
+    // whether a state, dark or another entry places a button's label: the alignment an entry brings is then written before every layer (`aligned`), so the author's `justify` wins from each of them
+    const placed =
+      w.kind === 'button' &&
+      (entries.some(d => d.justify !== undefined) ||
+        VARIANTS.some(
+          v =>
+            v !== 'base' &&
+            !(WIDTH_LAYERS as readonly string[]).includes(v) &&
+            st[v]?.justify !== undefined,
+        ))
+    const withBeside = (css: string, d: Decl, under: Decl | undefined) =>
+      [
+        css,
+        // the base's `justify` places the label, as a width layer's own would
+        ...(placed
+          ? []
+          : beside({ ...d, justify: d.justify ?? under?.justify })),
+      ]
+        .filter(Boolean)
+        .join(';')
+    // the side a divided block's lines take where an entry turns it
+    const turnOf = (d: Decl) =>
+      props.divide === true && w.kind !== 'grid' && d.direction
+        ? d.direction === 'row'
+          ? ('x' as const)
+          : ('y' as const)
+        : undefined
+    // Layers that react to a state.
     const whenRules = (
       keys: readonly (keyof Decl)[],
       shows: boolean,
-    ): { at: string; css: string; late?: true; site?: true }[] =>
-      (Array.isArray(st.when) ? st.when : []).flatMap(x => {
-        // a site value reads from the page root, where the live script mirrors it as `data-v-<name>`
-        const site = siteStateOk(x?.state)
-        if (!x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is))
-          return []
-        const d = pick(x.decl, keys)
-        delete d.z
+      // what the keys are written on, for the selector of a disabled one
+      k: CompileKind = 'field-control',
+    ): {
+      at: string
+      css: string
+      late?: true
+      turn?: 'x' | 'y'
+      site?: true
+      on?: keyof typeof ON
+      part?: WhenPart
+      k?: CompileKind
+    }[] =>
+      whenParts.flatMap(x => {
+        const { at, part, under } = x
+        const own = {
+          ...(x.site && { site: true as const }),
+          ...(part !== 'decl' && { part, k }),
+        }
+        const d = pick(x.d, keys)
+        if (part === 'decl') delete d.z
         const vis = shows ? d.hidden : undefined
         delete d.hidden
         // Like a state layer, a layer that sets part of a transform restates the parts it inherits from base.
         if (TF.some(k => d[k] !== undefined))
-          Object.assign(d, pick(st.base, TF), pick(x.decl, TF))
-        const css = declCss(d, declStyle, true),
-          at = site
-            ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
-            : `[data-s-${x.state}="${x.is}"]`
+          Object.assign(d, pick(under, TF), pick(x.d, TF))
+        let css = layerCss(d, true)
+        if (ownList(d) && holds) css = holds(css)
+        // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
+        if (props.input === 'switch' && d.input?.height !== undefined)
+          css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
+        if (shows) css = withBeside(css, x.d, under)
+        const turn = shows && turnOf(x.d)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
+        const sum =
+          w.kind === 'details'
+            ? declCss(pick(x.d, ['summary']), declStyle, true)
+            : ''
         return [
-          ...(css ? [{ at, css, ...(site && { site: true as const }) }] : []),
+          ...(css ? [{ at, css, ...own, ...(turn && { turn }) }] : []),
+          ...(sum ? [{ at, css: sum, on: 'summary' as const, ...own }] : []),
           ...(vis === undefined
             ? []
             : [
@@ -719,13 +1160,196 @@ export function prepareStyles(
                   at,
                   css: vis ? 'display:none' : `display:${displayOf(spec, w)}`,
                   late: true as const,
-                  ...(site && { site: true as const }),
+                  ...own,
                 },
               ]),
         ]
       })
-    const whens = whenRules(w.kind === 'field' ? labelKeys : spec.styles, true)
-    // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself.
+    const whens = whenRules(keysOf, true, isCode ? 'code' : w.kind)
+    // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport.
+    const ats0 = Array.isArray(st.atWidth) ? st.atWidth : []
+    // what an entry inherits: the base, and each earlier entry that holds wherever it does
+    const underAt = (i: number): Decl =>
+      Object.assign(
+        {},
+        st.base,
+        ...ats0
+          .slice(0, i)
+          .filter(x => x.min <= ats0[i]!.min)
+          .map(x => x.decl),
+      )
+    // whether an entry, or an earlier one that holds wherever it does, shows the block
+    const shows = (i: number) =>
+      ats0
+        .slice(0, i + 1)
+        .filter(x => x.min <= ats0[i]!.min && x.decl.hidden !== undefined)
+        .at(-1)?.decl.hidden === false
+    // the layout of a list at one width where an entry holds: what its values would come to on the base, with the width layers after them as they are
+    const listAt = (i: number, v: 'base' | WidthLayer) => {
+      const at = { ...st, base: { ...underAt(i), ...ats0[i]!.decl } }
+      const down = ['base', ...WIDTH_LAYERS] as const
+      const chain = down.slice(0, down.indexOf(v) + 1).reverse()
+      const near = <T>(of: (l: (typeof down)[number]) => T | undefined) =>
+        chain.map(of).find(x => x !== undefined)
+      const grid = (l: (typeof down)[number]) => {
+        const list = listDisplay(w, l, at)
+        return list?.display === 'grid' ? list : undefined
+      }
+      const list = grid(v)
+      const align = near(l => at[l]?.align) ?? 'stretch'
+      // a list hidden there stays so: its rows are placed for whichever display shows it later, and no display is written
+      const hidden =
+        (!shows(i) && near(l => at[l]?.hidden)) ||
+        (v === 'phone'
+          ? w.hide?.phone
+          : w.hide?.desktop || (v !== 'base' && w.hide?.tablet))
+      const placed = list
+        ? hidden
+          ? `grid-template-columns:minmax(0,max-content);justify-content:${align};align-items:${align}`
+          : listCss(list)
+        : `${hidden ? '' : 'display:flex;'}align-items:${align};${
+            // as on the base, a list that stops being a grid keeps the grid's side
+            near(l =>
+              grid(l)
+                ? `justify-content:${grid(l)!.align}`
+                : declCss(pick(at[l], ['justify']), declStyle) || undefined,
+            ) ?? 'justify-content:normal'
+          }`
+      // nothing to write where no layer, nor an earlier entry, made the list a grid
+      const turned =
+        list ||
+        listDisplay(w, v, at) ||
+        [v, 'base' as const].some(
+          l => listDisplay(w, l, st)?.display === 'grid',
+        ) ||
+        ats0.slice(0, i).some(x => aligns(x.decl))
+      return { css: turned ? placed : '', display: list ? 'grid' : 'flex' }
+    }
+    const isList = w.kind === 'list' || (w.kind === 'column' && !!w.repeat)
+    const atRules = (
+      keys: readonly (keyof Decl)[],
+      on?: 'mark' | 'thumbWk' | 'thumbMz' | 'ph',
+      own = false,
+    ): {
+      min: number
+      css: string
+      on?: keyof typeof ON
+      turn?: 'x' | 'y'
+    }[] =>
+      ats0.flatMap((x, i) => {
+        const d = pick(x.decl, keys)
+        delete d.hidden
+        // an entry that sets part of a transform restates the parts it inherits
+        if (TF.some(k => d[k] !== undefined))
+          Object.assign(d, pick(underAt(i), TF), pick(x.decl, TF))
+        let css = layerCss(d, true)
+        if (ownList(d) && holds) css = holds(css)
+        // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
+        if (props.input === 'switch' && d.input?.height !== undefined)
+          css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
+        if (own) css = withBeside(css, x.decl, underAt(i))
+        if (own && isList && (aligns(x.decl) || x.decl.justify !== undefined))
+          css = [css, listAt(i, 'base').css].filter(Boolean).join(';')
+        const turn = own && turnOf(x.decl)
+        const sum =
+          w.kind === 'details' && !on
+            ? declCss(pick(x.decl, ['summary']), declStyle, true)
+            : ''
+        return [
+          ...(css
+            ? [{ min: x.min, css, ...(on && { on }), ...(turn && { turn }) }]
+            : []),
+          ...(sum ? [{ min: x.min, css: sum, on: 'summary' as const }] : []),
+        ]
+      })
+    const atFn = (list: ReturnType<typeof atRules>) =>
+      list.length
+        ? (cls: string) =>
+            list
+              .map(
+                x =>
+                  `@container s-q (min-width:${x.min}px){.${cls}${x.on ? ON[x.on] : ''}{${x.css}}${x.turn ? turnedLines(`.${cls}`, x.turn) : ''}}`,
+              )
+              .join('')
+        : undefined
+    const ats = atRules(keysOf, undefined, true)
+    // the phone's own fold or wrap follows the entries, so an entry that names the key says it again after it
+    const refold: NonNullable<Extra['refold']> =
+      phoneKey && !ownPhone && st.phone?.[phoneKey] === undefined
+        ? ats0.flatMap(x => {
+            const css = declCss(pick(x.decl, [phoneKey]), declStyle, true)
+            return css
+              ? [{ v: 'phone', min: x.min, css, turn: turnOf(x.decl) }]
+              : []
+          })
+        : []
+    // a width layer lays a list out again after the entries, so each says there what its own values come to
+    if (isList)
+      for (const v of WIDTH_LAYERS)
+        if (
+          aligns(st[v]) ||
+          st[v]?.hidden === false ||
+          v === 'tablet' ||
+          v === 'phone'
+        )
+          ats0.forEach((x, i) => {
+            const css = aligns(x.decl) && listAt(i, v).css
+            if (css) refold.push({ v, min: x.min, css })
+          })
+    const aligned = (cls: string) =>
+      [
+        ...whenParts.map(x => ({
+          d: { ...x.d, justify: x.d.justify ?? x.under.justify },
+          write: (css: string) =>
+            partRule(
+              x.part,
+              'button',
+              // a site value's selector weighs more than a layer's, so it gives its weight up here
+              x.site
+                ? [`:where(${x.at}) .${cls}`]
+                : whenSels(x.at, false, cls, x.part),
+              '',
+              sels => `${sels.join(',')}{${css}}`,
+            ),
+        })),
+        ...ats0.map((x, i) => ({
+          d: { ...underAt(i), ...x.decl, textAlign: x.decl.textAlign },
+          write: (css: string) =>
+            `@container s-q (min-width:${x.min}px){.${cls}{${css}}}`,
+        })),
+      ]
+        .map(x => {
+          const css = beside(x.d).join(';')
+          return css && x.write(css)
+        })
+        .join('')
+    // Like a `when` layer, an entry that shows or hides the block goes after the phone block, so it wins on every layout.
+    const atVis: { min: number; css: string; max?: number }[] = ats0.flatMap(
+      (x, i) => {
+        const v = pick(x.decl, keysOf).hidden
+        // a list that an earlier entry shows takes its layout from this one
+        if (v === undefined && !(isList && aligns(x.decl) && shows(i)))
+          return []
+        const { min } = x
+        if (v) return [{ min, css: 'display:none' }]
+        if (!isList) return [{ min, css: `display:${displayOf(spec, w)}` }]
+        // a list is shown in the layout it has at each width
+        const shown = (['base', ...WIDTH_LAYERS] as const).map(
+          v => [v, listAt(i, v).display] as const,
+        )
+        return shown.flatMap(([v, display], k) =>
+          k && display === shown[k - 1]![1]
+            ? []
+            : [
+                {
+                  min,
+                  css: `display:${display}`,
+                  ...(v !== 'base' && { max: ENDS[v] }),
+                },
+              ],
+        )
+      },
+    )
     const whenFn = (list: typeof whens, late: boolean) => {
       const own = list.filter(x => !!x.late === late)
       return own.length
@@ -736,10 +1360,14 @@ export function prepareStyles(
                   motionInline && x.css === 'display:inline'
                     ? INLINE_DISPLAY
                     : x.css
-                // a site value is the root's, so only the descendant form exists
-                return x.site
-                  ? `${x.at} .${cls}{${css}}`
-                  : `:where(${x.at}) .${cls},.${cls}:where(${x.at}){${css}}`
+                return partRule(
+                  x.part ?? 'decl',
+                  x.k ?? w.kind,
+                  whenSels(x.at, !!x.site, cls, x.part),
+                  x.on ? ON[x.on] : '',
+                  at =>
+                    `${at.join(',')}{${css}}${x.turn ? at.map(a => turnedLines(a, x.turn!)).join('') : ''}`,
+                )
               })
               .join('')
         : undefined
@@ -813,10 +1441,15 @@ export function prepareStyles(
     const own = own4
     // More rules written for the class: a details marker or fold, a menu's dropdown and its links' hover, each keyed by what it depends on.
     const more: { key: string; rules: (cls: string) => string }[] = []
+    let relined: ((cls: string) => string) | undefined
+    let late: Late | undefined
+    if (placed && aligned(''))
+      more.push({ key: `aligned|${aligned('')}`, rules: aligned })
     // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words
     if (
       w.kind === 'field' &&
       props.input === 'radio' &&
+      !drawn &&
       declsOf(st).some(
         d =>
           d.surface ||
@@ -830,6 +1463,13 @@ export function prepareStyles(
       more.push({
         key: 'legend',
         rules: cls => `.${cls}>legend{padding-inline:.25em}`,
+      })
+    // the icon of a button reads `--s-bi` where any layer sets `iconSize`, and is 1em where none has
+    if (w.kind === 'button' && declsOf(st).some(d => d.iconSize !== undefined))
+      more.push({
+        key: 'button|icon',
+        rules: cls =>
+          `.${cls}>.s-bi{width:var(--s-bi,1em);height:var(--s-bi,1em)}`,
       })
     if (w.kind === 'details') {
       const mk =
@@ -847,10 +1487,31 @@ export function prepareStyles(
         props.foldOn === 'phone' || props.foldOn === 'never'
           ? props.foldOn
           : undefined
-      if (mk || fold)
+      const slide = opening
+      // a fold is written after the slide and wins over it, so a details with one keeps its slide beside it
+      if (slide && !fold)
+        late = classes => slideRules(classes, slide, undefined, plays)
+      // a `markerColor` in any layer, and an icon after the summary's words
+      const mc = declsOf(st).some(d => d.markerColor !== undefined)
+      const si = props.summaryIcon
+      const icon =
+        si && typeof si === 'object'
+          ? {
+              turn: (si as { turn?: unknown }).turn === true,
+              color: checkColor((si as { color?: unknown }).color),
+              size: checkIconSize((si as { size?: unknown }).size),
+            }
+          : undefined
+      const sg = declsOf(st).some(d => d.summary?.gap !== undefined)
+      if (mk || fold || slide || mc || icon)
         more.push({
-          key: `details|${mk}|${ms}|${fold}`,
-          rules: detailsRules(mk, ms, fold),
+          key: `details|${mk}|${ms}|${fold}${slide ? `|${JSON.stringify(slide)}` : ''}${mc ? `|mc|${props.marker}` : ''}${icon ? `|icon|${JSON.stringify(icon)}|${props.marker}` : ''}${sg ? '|sg' : ''}`,
+          rules: detailsRules(mk, ms, fold, fold && slide, {
+            markerColor: mc,
+            marker: props.marker,
+            icon,
+            gap: sg,
+          }),
         })
     }
     if (
@@ -872,41 +1533,59 @@ export function prepareStyles(
       props.divide === true &&
       ['row', 'column', 'grid', 'list'].includes(w.kind)
     ) {
-      const dir = (v: 'base' | 'tablet' | 'phone') =>
-        (v === 'phone'
-          ? (st.phone?.direction ?? st.tablet?.direction)
-          : v === 'tablet'
-            ? st.tablet?.direction
-            : undefined) ??
+      type Down = 'base' | (typeof WIDTH_LAYERS)[number]
+      const dir = (v: Down) =>
+        (v === 'base'
+          ? undefined
+          : WIDTH_LAYERS.slice(0, WIDTH_LAYERS.indexOf(v) + 1)
+              .reverse()
+              .map(l => st[l]?.direction)
+              .find(x => x !== undefined)) ??
         st.base?.direction ??
         (w.kind === 'row' ? 'row' : 'column')
-      const colsAt = (v: 'base' | 'tablet' | 'phone') =>
+      // the column counts are those of the layouts (`tabletCols`, `phoneCols`): md and sm keep the tablet's until the phone's
+      const colsAt = (v: Down) =>
         (v === 'phone'
           ? (posInt(props.phoneCols) ?? posInt(props.tabletCols))
-          : v === 'tablet'
-            ? posInt(props.tabletCols)
-            : undefined) ?? n(props.cols, 1)
-      const sig = (v: 'base' | 'tablet' | 'phone') =>
+          : v === 'base'
+            ? undefined
+            : posInt(props.tabletCols)) ?? n(props.cols, 1)
+      const sig = (v: Down) =>
         w.kind === 'grid'
           ? `g${colsAt(v)}`
           : // a Row folds on a phone unless the site keeps CSS semantics
-            w.kind === 'row' &&
-              v === 'phone' &&
-              !ctx.centre &&
-              !st.phone?.direction
+            v === 'phone' && folds
             ? 'y'
             : dir(v) === 'row'
               ? 'x'
               : 'y'
-      const sigs: [string, string, string] = [
+      const sigs: [string, string, string, string, string] = [
         sig('base'),
         sig('tablet'),
+        sig('md'),
+        sig('sm'),
         sig('phone'),
       ]
       more.push({
         key: `divide|${sigs.join(',')}`,
         rules: divideRules(sigs),
       })
+      // the lines of an entry that turns the block come later, so a width layer that lays it out writes its own again after them
+      if (entries.some(turnOf))
+        relined = cls =>
+          WIDTH_LAYERS.map((v, i) =>
+            st[v]?.direction ||
+            (v === 'phone' && (folds || sigs[i + 1] !== sigs[i]))
+              ? turnedAt(v, `.${cls}`, sigs[i + 1]!)
+              : '',
+          ).join('') +
+          refold
+            .map(x =>
+              x.turn
+                ? `@media (max-width:600px){@container s-q (min-width:${x.min}px){${turnedLines(`.${cls}`, x.turn)}}}`
+                : '',
+            )
+            .join('')
     }
     // an icon's width and height size the glyph, not just the box round it
     if (
@@ -944,17 +1623,159 @@ export function prepareStyles(
       }),
       own,
     )
+    // the transition's hold goes right after the base rule, so a layer that sets its own `transition` wins over it; the starting rules go with the `when` layers
+    const hold =
+      plays && opening
+        ? (cls: string) => holdRules(cls, opening, isLayer, ownTransition)
+        : undefined
+    // a dialog's `::backdrop`: its `backdrop` fill, and a fade that follows the plan above (the one judge of whether `opening` plays); the editor draws a layer in place, which has none
+    const dialog = ctx.mode === 'live' && props.layer === 'dialog'
+    const dim = dialog ? st.base?.backdrop : undefined
+    const fade = dialog && plays
+    const light = (id: string) => {
+      const v = siteStyles.colors.find(c => c.id === id)?.value
+      return v && SITE_HEX.test(v) ? v : undefined
+    }
+    const backdrop =
+      dim !== undefined
+        ? (cls: string) => backdropFill(cls, dim, light)
+        : undefined
+    if (fade) late = backdropFade
+    // a popover's `anchor`: its opener's name and its place against it. The editor draws a layer in place, so it writes none
+    const popover =
+      ctx.mode === 'live' &&
+      (props.layer === 'popover-auto' || props.layer === 'popover-manual') &&
+      SAFE_ID.test(w.id)
+    const anchored =
+      popover && ANCHORED.some(l => st[l]?.anchor)
+        ? anchorRules(
+            domId(w.id),
+            w.id,
+            Object.fromEntries(ANCHORED.map(l => [l, st[l]?.anchor])),
+            {
+              tablet: ownWidths(st.tablet),
+              md: ownWidths(st.md),
+              sm: ownWidths(st.sm),
+              phone: ownWidths(st.phone),
+            },
+            contentWide(st, !!ratio || !!st.base?.queryWidth, declStyle),
+          )
+        : undefined
+    // the starting rules of the looks, for the keys a block restates, written for the selectors `at` gives each look
+    const startRules =
+      (
+        keys: readonly (keyof Decl)[],
+        at: (l: (typeof looks)[number], cls: string) => string[],
+      ) =>
+      (cls: string) =>
+        looks
+          .map(l => {
+            const sels = at(l, cls)
+            const light = starting(st.base, l.decl, keys, declStyle)
+            // in the dark scheme the block starts from the dark layer's value where it sets one
+            const dark = starting(st.base, l.decl, keys, declStyle, st.dark)
+            // the scheme is tested on the block's own compound, so a holder that is the page root or the `.s-site` wrapper itself still matches
+            const scheme = (name: string) =>
+              `@starting-style{${sels.map(x => `${x}:where(.s-site.s-scheme-${name} *)`).join(',')}{${dark}}}`
+            return (
+              (light && sels.length
+                ? `@starting-style{${sels.join(',')}{${light}}}`
+                : '') +
+              (dark && dark !== light && sels.length
+                ? `${scheme('dark')}@media (prefers-color-scheme: dark){${scheme('auto')}}`
+                : '')
+            )
+          })
+          .join('')
+    const openCss = plays
+      ? startRules(keysOf, (l, cls) =>
+          l.sel ? whenSels(l.sel.at, l.sel.site, cls) : [`.${cls}${OPEN}`],
+        )
+      : undefined
+    // a field's control starts from its size keys where a state shows the field (a field is no layer); the holder is the field or one above it, so the control is its descendant
+    const ctlOpenCss =
+      plays && w.kind === 'field' && !ticked
+        ? startRules(FIELD_INPUT, (l, cls) =>
+            l.sel ? whenSels(l.sel.at, l.sel.site, cls).slice(0, 1) : [],
+          )
+        : undefined
+    // a transform is one declaration, so a width layer that sets part of one would take the `open` layer's part too: the open look is written again in that layer's block, the parts the layer sets last, as the write order has it
+    const openAt: NonNullable<Extra['openAt']> = {}
+    const turns = (d: Decl | undefined) => TF.some(k => d?.[k] !== undefined)
+    if (turns(st.open))
+      for (const [i, v] of WIDTH_LAYERS.entries()) {
+        if (!turns(st[v])) continue
+        const wide = WIDTH_LAYERS.slice(0, i + 1).map(l => pick(st[l], TF))
+        const from = declCss(
+          Object.assign(pick(st.base, TF), ...wide),
+          declStyle,
+          true,
+        )
+        const css = declCss(
+          Object.assign(pick(st.base, TF), pick(st.open, TF), ...wide),
+          declStyle,
+          true,
+        )
+        // only where the layer's own rule replaces a part of the open look: one that writes no part `open` has (an `origin` alone) leaves it
+        const own = new Map(from.split(';').map(x => [x.split(':')[0], x]))
+        const lost = css.split(';').some(x => {
+          const was = own.get(x.split(':')[0])
+          return was !== undefined && was !== x
+        })
+        if (lost) openAt[v] = { css, from: isLayer ? from : '' }
+      }
+    const reopened = Object.keys(openAt).length > 0
     const extra: Extra | undefined =
-      ownAll || whens.length || st.dark?.hidden
+      reopened ||
+      ownAll ||
+      whens.length ||
+      ats.length ||
+      atVis.length ||
+      st.dark?.hidden ||
+      hold ||
+      backdrop ||
+      late ||
+      anchored
         ? {
-            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}`,
+            key: `${ownAll?.key ?? ''}|${JSON.stringify(whens)}|${!!st.dark?.hidden}${hold ? `|${hold('')}${openCss?.('')}` : ''}${backdrop ? `|${backdrop('')}` : ''}${late ? `|${late([''])}` : ''}${anchored ? `|${anchored.key}` : ''}${ats.length ? `|${JSON.stringify(ats)}` : ''}${atVis.length ? `|${JSON.stringify(atVis)}` : ''}${reopened ? `|${JSON.stringify(openAt)}` : ''}${refold.length ? `|${JSON.stringify(refold)}` : ''}`,
+            ...(reopened && { openAt }),
+            ...(refold.length && { refold }),
+            ...(late && { late }),
             dark: !!st.dark?.hidden,
-            restoresInline: whens.some(
-              x => x.late && x.css === 'display:inline',
-            ),
-            base: ownAll?.rules,
-            when: whenFn(whens, false),
-            show: whenFn(whens, true),
+            restoresInline:
+              whens.some(x => x.late && x.css === 'display:inline') ||
+              atVis.some(x => x.css === 'display:inline'),
+            base:
+              ownAll || hold || backdrop || anchored
+                ? (cls: string) =>
+                    (ownAll?.rules(cls) ?? '') +
+                    (hold?.(cls) ?? '') +
+                    (backdrop?.(cls) ?? '') +
+                    (anchored?.base(cls) ?? '')
+                : undefined,
+            when:
+              openCss || whenFn(whens, false) || ats.length
+                ? (cls: string) =>
+                    (whenFn(whens, false)?.(cls) ?? '') +
+                    (openCss?.(cls) ?? '') +
+                    (atFn(ats)?.(cls) ?? '') +
+                    (relined?.(cls) ?? '')
+                : undefined,
+            tablet: anchored?.tablet,
+            md: anchored?.md,
+            sm: anchored?.sm,
+            phone: anchored?.phone,
+            show:
+              whenFn(whens, true) || atVis.length
+                ? (cls: string, motionInline = false) =>
+                    (whenFn(whens, true)?.(cls, motionInline) ?? '') +
+                    atVis
+                      .map(
+                        x =>
+                          `${x.max ? `@media (max-width:${x.max}px){` : ''}@container s-q (min-width:${x.min}px){.${cls}{${motionInline && x.css === 'display:inline' ? INLINE_DISPLAY : x.css}}}${x.max ? '}' : ''}`,
+                      )
+                      .join('')
+                : undefined,
           }
         : undefined
     if (isCode)
@@ -983,11 +1804,14 @@ export function prepareStyles(
     )
     if (w.kind === 'image' && pw > 0 && ph > 0)
       r.base.unshift(`height:auto;aspect-ratio:${pw}/${ph}`)
+    const schemes = !!w.on?.some(t => 'scheme' in t.do)
+    if (schemes) schemed = true
     add(
       w.id,
       isCode
         ? 'code'
-        : w.kind === 'field' && props.input === 'checkbox'
+        : w.kind === 'field' &&
+            (props.input === 'checkbox' || props.input === 'switch')
           ? 'field-row'
           : w.kind === 'field' && props.input === 'radio'
             ? 'field-group'
@@ -995,12 +1819,19 @@ export function prepareStyles(
       r,
       extra,
       // a filter or scheme button the tools script marks aria-pressed
-      w.kind === 'button' &&
-        !!w.on?.some(t => 'filter' in t.do || 'scheme' in t.do),
+      w.kind === 'button' && (schemes || !!w.on?.some(t => 'filter' in t.do)),
+      VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
+      opens,
     )
+    if ([st.focus, st.darkFocus].some(d => d?.outline === 'none'))
+      unringed.push({
+        id: w.kind === 'field' ? `${w.id}:control` : w.id,
+        tail: w.kind === 'details' ? '>summary' : '',
+      })
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
-    if (st.base?.textFill) filled.push(w.id)
+    if (decls.some(d => d.edgeFade)) edgeFaded = true
+    if (st.base?.textFill) (hasBox ? boxed : filled).push(w.id)
     if (ctx.mode === 'live') {
       if (st.base?.appearAfter !== undefined)
         appearing.set(st.base.appearAfter, [
@@ -1022,6 +1853,9 @@ export function prepareStyles(
       pulsing.push(w.id)
       for (const x of pulses) pulseKinds.add(x.kind)
     }
+    const loop = st.base?.animate
+    if (loop && moves && Object.hasOwn(LOOPS, loop))
+      looping.set(loop, [...(looping.get(loop) ?? []), w.id])
     const goesTop = (l: unknown) =>
       !!l && typeof l === 'object' && (l as { url?: unknown }).url === '#top'
     if (
@@ -1034,22 +1868,77 @@ export function prepareStyles(
 
     if (w.kind === 'field') {
       const control = noRules()
-      if (props.input === 'radio') add(`${w.id}:opt`, 'field-opt', noRules())
+      if (props.input === 'radio') {
+        // a radio's own gap, between its dot and its words, follows the field's `gap` on base and the width layers
+        const opt = noRules()
+        for (const v of ['base', ...WIDTH_LAYERS] as const) {
+          const s = declCss(pick(st[v], ['gap']), declStyle, v !== 'base')
+          if (s) opt[v].push(s)
+        }
+        add(`${w.id}:opt`, 'field-opt', opt)
+      }
+      // A transition is written on the label and on the control: each has its own properties that change (the label's box, the control's paint). A loop is the label's only: the control sits inside it, and a pulse on both would multiply.
+      const motion = STYLE_GROUPS.MOTION.filter(k => k !== 'animate')
       const ctlKeys = (
-        ticked
-          ? ['input']
-          : [
+        drawn
+          ? [
               ...STYLE_GROUPS.PAINT,
-              'nowrap',
-              ...(ctx.centre ? FIELD_INPUT : []),
               'input',
+              'outline',
+              'colorScheme',
+              ...motion,
             ]
+          : ticked
+            ? ['input', 'outline', 'colorScheme', ...motion]
+            : [
+                ...STYLE_GROUPS.PAINT,
+                'nowrap',
+                ...FIELD_INPUT,
+                'input',
+                'outline',
+                'colorScheme',
+                'fieldSizing',
+                'resize',
+                ...motion,
+                // a select drops the browser's arrow with it, a range its native track
+                ...(props.input === 'select' || range ? ['appearance'] : []),
+              ]
       ) as (keyof Decl)[]
+      const icon = selectIcon(props)
+      const isSwitch = props.input === 'switch'
+      // in a row the control takes the width the words leave (its own `width:100%` would shorten them); back to a column it is the size it was. A select's icon holder is the label's item, not the select.
+      // a row whose control has its own `input.width` (a range) keeps it: `flex:1 1 0%` would override it. The width and the direction cascade base, tablet, md, sm, phone, so each layer takes only what reaches it; a state layer's width never does.
+      const flexAt: Partial<Record<Variant, string>> = {}
+      let dir: string | undefined
+      let own = false
+      for (const v of ['base', ...WIDTH_LAYERS] as const) {
+        const d = st[v]?.direction
+        const sets = st[v]?.input?.width !== undefined
+        const was = own
+        own = own || sets
+        flexAt[v] =
+          d === 'row'
+            ? own
+              ? 'flex:0 0 auto'
+              : 'flex:1 1 0%'
+            : d === 'column'
+              ? 'flex:0 1 auto'
+              : dir === 'row' && sets && !was
+                ? 'flex:0 0 auto'
+                : ''
+        dir = d ?? dir
+      }
+      const flexOf = (v: Variant) => flexAt[v] ?? ''
       for (const v of VARIANTS) {
         if (!OWN(spec, v)) continue
+        if (!icon && !ticked && flexOf(v)) control[v].push(flexOf(v))
+        // a drawn radio is a circle until the author's own corners say otherwise
+        if (drawn && v === 'base' && props.input === 'radio')
+          control.base.push('border-radius:50%')
         // an author's background and no line of its own: no border, as in a reset stylesheet
         if (
           !ticked &&
+          !range &&
           ctx.centre &&
           v === 'base' &&
           st.base?.bg !== undefined &&
@@ -1059,26 +1948,261 @@ export function prepareStyles(
           )
         )
           control[v].push('border:0')
-        if (
-          !ticked &&
-          ctx.centre &&
-          v === 'base' &&
-          st.base?.height !== undefined
-        )
+        if (!ticked && !range && v === 'base' && st.base?.height !== undefined)
           control[v].push('min-height:0')
-        const s = declCss(pick(st[v], ctlKeys), declStyle, v !== 'base')
+        const d = pick(st[v], ctlKeys)
+        const s = declCss(d, declStyle, v !== 'base')
+        // room for the icon at the end of the text, ahead of the author's own padding
+        if (icon && v === 'base')
+          control.base.push(
+            'padding-inline-end:calc(.8em + 14px + var(--s-mk,16px))',
+          )
         if (s) control[v].push(s)
+        // the thumb is the track's height less its edge and padding unless `mark.size` says (`--s-mh`, read by the thumb's rule)
+        if (isSwitch && d.input?.height !== undefined)
+          control[v].push(`--s-mh:${d.input.height - 4}px`)
+      }
+      // a control size is a variable each layer sets (`input.size`), so the control's font-size reads whichever layer applies; the phone keeps the floor of 16px whatever a layer says, and what no layer sets is the control as it was
+      if (
+        !ticked &&
+        !range &&
+        declsOf(st).some(d => d.input?.size !== undefined)
+      ) {
+        control.base.push('font-size:var(--s-fs,max(16px,1em))')
+        control.phone.push('font-size:max(16px,var(--s-fs,1em))')
       }
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
+      const ca = atRules(ctlKeys)
+      const cs = ctlOpenCss?.('')
       add(
         `${w.id}:control`,
-        ticked ? 'field-check' : 'field-control',
+        drawn
+          ? isSwitch
+            ? 'field-switch'
+            : 'field-tick'
+          : ticked
+            ? 'field-check'
+            : range
+              ? rdrawn
+                ? 'field-slider'
+                : 'field-range'
+              : 'field-control',
         control,
-        cw.length
-          ? { key: JSON.stringify(cw), when: whenFn(cw, false) }
+        cw.length || ca.length || cs
+          ? {
+              key: JSON.stringify([cw, ca, cs ?? '']),
+              when: (cls: string) =>
+                (whenFn(cw, false)?.(cls) ?? '') +
+                (atFn(ca)?.(cls) ?? '') +
+                (ctlOpenCss?.(cls) ?? ''),
+            }
           : undefined,
       )
+      // the placeholder is the control's `::placeholder`, a class of its own so each layer, state and `when` is written by the one machinery
+      if (
+        !ticked &&
+        !range &&
+        props.input !== 'select' &&
+        declsOf(st).some(d => d.placeholder !== undefined)
+      ) {
+        const ph = noRules()
+        for (const v of VARIANTS) {
+          if (!OWN(spec, v)) continue
+          const s = declCss(
+            pick(st[v], ['placeholder']),
+            declStyle,
+            v !== 'base',
+          )
+          if (s) ph[v].push(s)
+        }
+        const pw = whenRules(['placeholder'], false).map(x => ({
+          ...x,
+          on: 'ph' as const,
+        }))
+        const pa = atRules(['placeholder'], 'ph')
+        add(
+          `${w.id}:ph`,
+          'field-ph',
+          ph,
+          pw.length || pa.length
+            ? {
+                key: pa.length ? JSON.stringify([pw, pa]) : JSON.stringify(pw),
+                when: (cls: string) =>
+                  (whenFn(pw, false)?.(cls) ?? '') + (atFn(pa)?.(cls) ?? ''),
+              }
+            : undefined,
+        )
+      }
+      if (icon) {
+        // the icon is an svg beside the select (a select has no `::before`), in a holder of its own: the `mark` colour is the holder's text colour, which the icon draws in, and its size is `--s-mk`
+        const holder = noRules()
+        const asColour = (css: string) =>
+          css.replace('background-color:', 'color:')
+        for (const v of VARIANTS) {
+          if (!OWN(spec, v)) continue
+          const s = asColour(
+            declCss(pick(st[v], ['mark']), declStyle, v !== 'base'),
+          )
+          if (s) holder[v].push(s)
+          if (flexOf(v)) holder[v].push(flexOf(v))
+        }
+        const hw = whenRules(['mark'], false, 'field-pick').map(x => ({
+          ...x,
+          css: asColour(x.css),
+        }))
+        const ha = atRules(['mark']).map(x => ({ ...x, css: asColour(x.css) }))
+        add(
+          `${w.id}:icon`,
+          'field-pick',
+          holder,
+          hw.length || ha.length
+            ? {
+                key: ha.length ? JSON.stringify([hw, ha]) : JSON.stringify(hw),
+                when: (cls: string) =>
+                  (whenFn(hw, false)?.(cls) ?? '') + (atFn(ha)?.(cls) ?? ''),
+              }
+            : undefined,
+        )
+      }
+      if (drawn) {
+        // the check, dot or thumb is the control's `::before`, with a class of its own so each layer of `mark` is written by the one machinery
+        const mark = noRules()
+        const own = props.input === 'radio' ? 'brand' : 'bg'
+        const seen = markColours(st, own, ctx.look, siteStyles.colors)
+        // written before every layer of the author's, so a `mark.color` in any of them wins; a fill of the base goes with its mark, one of `checked` only while ticked
+        const onTick =
+          st.checked?.bg || st.checked?.input?.bg ? ':where(:checked)' : ''
+        const colour = (c: 'bg' | 'brand' | 'ink' | undefined) =>
+          c ? declCss({ mark: { color: c } }, declStyle) : ''
+        const [light, dark] = [colour(seen.light), colour(seen.dark)]
+        if (light && !onTick) mark.base.push(light)
+        // the same for the fill of a `when` entry: it is the checked one while the entry holds, in dark too unless its own `dark` says
+        const fillOf = (d: Decl | undefined) => d?.input?.bg ?? d?.bg
+        let moved = !!(light || dark)
+        const onEntries = (Array.isArray(st.when) ? st.when : []).flatMap(x => {
+          const where = whenAt(x)
+          const [fill, inDark] = [fillOf(x.decl), fillOf(x.dark)]
+          if (!where || (!fill && !inDark)) return []
+          const at = markColours(
+            {
+              ...st,
+              ...(fill && { checked: { mark: st.checked?.mark, bg: fill } }),
+              dark: {
+                mark: st.dark?.mark,
+                bg: inDark ?? fill ?? fillOf(st.dark),
+              } as Decl,
+            },
+            own,
+            ctx.look,
+            siteStyles.colors,
+          )
+          const rest = at.light ?? own
+          // a mark that a rule before this one moved is said again, also where it is the kind's own
+          const says: { part: WhenPart; c: typeof rest }[] = []
+          if (fill && (moved || at.light)) says.push({ part: 'decl', c: rest })
+          if (at.dark || (moved && !fill))
+            says.push({ part: 'dark', c: at.dark ?? rest })
+          moved ||= says.length > 0
+          return says.map(
+            ({ part, c }) =>
+              (cls: string) =>
+                partRule(
+                  part,
+                  'field-control',
+                  where.site
+                    ? [`:where(${where.at}) .${cls}`]
+                    : whenSels(where.at, false, cls, 'hover'),
+                  ON.mark,
+                  sels => `${sels.join(',')}{${colour(c)}}`,
+                ),
+          )
+        })
+        const chosen = (cls: string) => {
+          const inDark = (scheme: string) =>
+            `:where(.s-site.s-scheme-${scheme}) .${cls}::before{${dark}}`
+          return (
+            (light && onTick ? `.${cls}${onTick}::before{${light}}` : '') +
+            (dark
+              ? `${inDark('dark')}@media (prefers-color-scheme: dark){${inDark('auto')}}`
+              : '') +
+            onEntries.map(x => x(cls)).join('')
+          )
+        }
+        for (const v of VARIANTS) {
+          if (!OWN(spec, v)) continue
+          const s = declCss(pick(st[v], ['mark']), declStyle, v !== 'base')
+          if (s) mark[v].push(s)
+        }
+        const mw = whenRules(['mark'], false).map(x => ({
+          ...x,
+          on: 'mark' as const,
+        }))
+        const ma = atRules(['mark'], 'mark')
+        // the thumb slides with the node's transition, only where the visitor has not asked for less motion: the page's own reduced-motion rule matches `*`, which is never a pseudo-element
+        const slide = isSwitch ? st.base?.transition : undefined
+        add(
+          `${w.id}:mark`,
+          isSwitch
+            ? 'field-thumb'
+            : props.input === 'radio'
+              ? 'field-dot'
+              : 'field-mark',
+          mark,
+          mw.length || ma.length || slide || chosen('')
+            ? {
+                key: `${
+                  ma.length
+                    ? JSON.stringify([mw, slide, ma])
+                    : JSON.stringify([mw, slide])
+                }${chosen('')}`,
+                when:
+                  mw.length || ma.length
+                    ? (cls: string) =>
+                        (whenFn(mw, false)?.(cls) ?? '') +
+                        (atFn(ma)?.(cls) ?? '')
+                    : undefined,
+                base: slide
+                  ? (cls: string) =>
+                      `${chosen(cls)}@media (prefers-reduced-motion: no-preference){.${cls}::before{${declCss({ transition: slide }, declStyle).replace(/transition-property:[^;]*/, `transition-property:${slide.what === 'all' ? 'all' : 'margin-inline-start,background-color'}`)}}}`
+                  : chosen,
+              }
+            : undefined,
+        )
+        drawnTicks.push({ id: w.id, sw: isSwitch })
+      }
+      if (rdrawn) {
+        // the thumb has no element, only a pseudo-element for each vendor, so it is two classes (the input carries both) written by the one machinery
+        const mw = whenRules(['mark'], false)
+        for (const [id, kind, on] of [
+          [`${w.id}:mark`, 'field-rthumb', 'thumbWk'],
+          [`${w.id}:mark2`, 'field-gthumb', 'thumbMz'],
+        ] as const) {
+          const mark = noRules()
+          for (const v of VARIANTS) {
+            if (!OWN(spec, v)) continue
+            const s = declCss(pick(st[v], ['mark']), declStyle, v !== 'base')
+            if (s) mark[v].push(s)
+          }
+          const own = mw.map(x => ({ ...x, on }))
+          const ma = atRules(['mark'], on)
+          add(
+            id,
+            kind,
+            mark,
+            own.length || ma.length
+              ? {
+                  key: ma.length
+                    ? JSON.stringify([own, ma])
+                    : JSON.stringify(own),
+                  when: (cls: string) =>
+                    (whenFn(own, false)?.(cls) ?? '') + (atFn(ma)?.(cls) ?? ''),
+                }
+              : undefined,
+          )
+        }
+        drawnRanges.push(w.id)
+      }
     }
 
     if (pattern) {
@@ -1161,59 +2285,191 @@ export function prepareStyles(
   ]
   // Classes are needed to render the elements. Finish the sheet once the page
   // knows which of those elements actually received transform motion.
+  // The write order below is `WRITE_ORDER` (document/layers.ts), which validate/focusMark.ts reads the cascade from.
+  // the nodes whose elements carry each class: an element carries the classes of one node only (`id` or `id:<part>`), so two classes with no node in common share no element. A code colour is alone on its run's element and is no rule of `all`
+  const nodesOf = new Map<string, Set<string>>()
+  for (const [id, cls] of classOf) {
+    if (codeColors.has(id)) continue
+    const s = nodesOf.get(cls)
+    if (s) s.add(id.split(':')[0]!)
+    else nodesOf.set(cls, new Set([id.split(':')[0]!]))
+  }
+  const nodes = (cls: string) => nodesOf.get(cls) ?? [cls]
+  const openItems = (
+    cls: string,
+    sel: string,
+    open: { css: string; from: string } | undefined,
+  ): RuleItem[] =>
+    open
+      ? [
+          { cls, tmpl: `${sel}${OPEN}`, body: open.css },
+          ...(open.from
+            ? [
+                {
+                  cls,
+                  tmpl: `${sel}${OPEN}`,
+                  body: open.from,
+                  at: ['@starting-style'],
+                },
+              ]
+            : []),
+        ]
+      : []
+  const lates = lateRules(all)
+  const textOf = (
+    cls: string,
+    write: ((cls: string) => string) | undefined,
+  ): RuleItem =>
+    write ? { classes: [cls], write: list => list.map(write).join('') } : ''
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
+    // `summary` is the selector of a details' summary rule for the layer, written right after the layer's own rule
     const rules = (
       v: Variant,
-      sel: (c: string, kind: CompileKind, pressed?: boolean) => string,
-    ) =>
-      all
-        .map(
-          e =>
-            (e.r[v]
-              ? `${sel(e.cls, e.kind, e.pressed)}{${(inline?.has(e.cls) && e.inline?.[v]) || e.r[v]}}`
-              : '') + (v === 'base' ? (e.extra?.base?.(e.cls) ?? '') : ''),
-        )
-        .join('')
+      sel: (
+        c: string,
+        kind: CompileKind,
+        pressed?: boolean,
+        opens?: string,
+      ) => string,
+      summary?: (c: string) => string,
+    ) => {
+      const items = all.flatMap((e): RuleItem[] => [
+        ...(e.r[v]
+          ? [
+              {
+                cls: e.cls,
+                tmpl: `${sel('\0', e.kind, e.pressed, e.opens)}${PSEUDO[e.kind] ?? ''}`,
+                body: (inline?.has(e.cls) && e.inline?.[v]) || e.r[v],
+              },
+            ]
+          : []),
+        ...(summary && e.sum?.[v]
+          ? [{ cls: e.cls, tmpl: summary('\0'), body: e.sum[v] }]
+          : []),
+        ...(e.extra?.refold ?? [])
+          .filter(x => x.v === v)
+          .map(x => ({
+            cls: e.cls,
+            tmpl: sel('\0', e.kind),
+            body: x.css,
+            at: [`@container s-q (min-width:${x.min}px)`],
+          })),
+        ...openItems(e.cls, sel('\0', e.kind, e.pressed), e.extra?.openAt?.[v]),
+        v === 'base' ||
+        v === 'tablet' ||
+        v === 'md' ||
+        v === 'sm' ||
+        v === 'phone'
+          ? textOf(e.cls, e.extra?.[v])
+          : '',
+        (v === 'base' && lates.get(e.cls)) || '',
+      ])
+      return shareRules(items, nodes)
+    }
     // Every variant selector weighs 0,1,0 like the base, so source order decides: base, the states, dark, tablet, phone.
     let css = ''
     for (const [k, cs] of byKind)
-      css += `${cs.map(c => `.${c}`).join(',')}{${KIND_CSS[k]}}`
+      css += `${cs.map(c => `.${c}${PSEUDO[k] ?? ''}`).join(',')}{${KIND_CSS[k]}}${KIND_AFTER[k]?.(cs) ?? ''}`
     // grain sits in a ::before under the content (the block becomes its own stacking context, positioned unless something else positions it: `:where` has no weight)
     if (grainy.length) {
       const g = clsOf(grainy)
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::before`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:${GRAIN};mix-blend-mode:overlay;opacity:var(--s-grain,0)}`
     }
+    if (edgeFaded) css += EDGE_FADE
+    // the base sheet gives every button the hand; no weight, so a cursor the author chooses wins (the editor disables every button)
+    if (offKinds.has('button') && ctx.mode !== 'edit')
+      css += ':where(.s-site button:disabled){cursor:default}'
     // the parent of a line that fits its width measures it
     if (fitted.length)
       css += `:has(${clsOf(fitted)
         .map(c => `>.${c}`)
         .join(',')}){container-type:inline-size}`
-    css += rules('base', c => `.${c}`)
+    // a details' summary: the state is the summary's own, except `open`, which is the item's
+    const summaryOf = (v: Variant, c: string) =>
+      v === 'open'
+        ? `.${c}${tails.get(v)}>summary`
+        : `.${c}>summary${v === 'hover' || v === 'focus' ? tails.get(v) : ''}`
+    css += rules(
+      'base',
+      c => `.${c}`,
+      c => summaryOf('base', c),
+    )
     // A menu's current layer styles its current link, the one place a menu renders aria-current.
     // A Form field's wrapper is never focused itself: its focus layer applies while the control inside has focus.
-    for (const [v, tail] of STATE_SEL)
-      css += rules(v, (c, k, pressed) =>
-        v === 'current' && k === 'menu'
-          ? // the link rule `.c a{color:inherit}` weighs (0,1,1): the current layer must weigh more, not follow it
-            `.${c} a[aria-current="page"]`
-          : v === 'current' && pressed
-            ? `.${c}${PRESSED_SEL}`
-            : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
-              (v === 'checked' || v === 'invalid') &&
-                (k === 'field-row' || k === 'field-group')
-              ? `.${c}:where(:has(input${tail.slice(7, -1)}))`
-              : // a text field's label is never invalid itself: its control inside is
-                v === 'invalid' && k === 'field'
-                ? `.${c}:where(:has(:user-invalid))`
-                : v === 'focus' && FIELD_WRAPS.has(k)
-                  ? `.${c}:where(:focus-within)`
-                  : `.${c}${tail}`,
+    // A details' focus layer applies while its summary has focus; the summary's own rule is written on the summary.
+    const stateSel = (
+      v: Variant,
+      c: string,
+      k: CompileKind,
+      pressed?: boolean,
+    ) =>
+      v === 'current' && k === 'menu'
+        ? // the link rule `.c a{color:inherit}` weighs (0,1,1): the current layer must weigh more, not follow it
+          `.${c} a[aria-current="page"]`
+        : v === 'current' && pressed
+          ? `.${c}${PRESSED_SEL}`
+          : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
+            (v === 'checked' || v === 'invalid') &&
+              (k === 'field-row' || k === 'field-group')
+            ? `.${c}:where(:has(input${tails.get(v)!.slice(7, -1)}))`
+            : // a text field's label is never invalid itself: its control inside is
+              v === 'invalid' && (k === 'field' || k === 'field-pick')
+              ? `.${c}:where(:has(:user-invalid))`
+              : (v === 'focus' && FIELD_WRAPS.has(k)) || v === 'focusWithin'
+                ? `.${c}:where(:focus-within)`
+                : v === 'focus' && k === 'details'
+                  ? `.${c}:where(:has(>summary:focus-visible))`
+                  : v === 'hover' || v === 'pressed'
+                    ? `.${c}${answers(v, k)}`
+                    : `.${c}${tails.get(v)}`
+    for (const [v] of STATE_SEL)
+      css += rules(
+        v,
+        // `expanded` reads the layer the button opens, wherever it sits in the page, with no weight beside the class
+        v === 'expanded'
+          ? (c, _k, _p, opens) =>
+              `:where(:root:has(#${domId(opens!).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}`
+          : (c, k, p) => stateSel(v, c, k, p),
+        c => summaryOf(v, c),
       )
-    const dark = rules('dark', c => `:where(.s-site.s-scheme-dark) .${c}`)
-    if (dark)
-      css +=
-        dark +
-        `@media (prefers-color-scheme: dark){${rules('dark', c => `:where(.s-site.s-scheme-auto) .${c}`)}}`
+    // A layer for the dark scheme: the saved scheme's selector, then the system's under its media query.
+    const darkRules = (
+      v: Variant,
+      tail: (c: string, k: CompileKind) => string,
+      summary?: (c: string) => string,
+    ) => {
+      const under = (scheme: string) => (c: string, k: CompileKind) =>
+        `:where(.s-site.s-scheme-${scheme}) ${tail(c, k)}`
+      const saved = rules(
+        v,
+        under('dark'),
+        summary && (c => `:where(.s-site.s-scheme-dark) ${summary(c)}`),
+      )
+      return saved
+        ? saved +
+            `@media (prefers-color-scheme: dark){${rules(
+              v,
+              under('auto'),
+              summary && (c => `:where(.s-site.s-scheme-auto) ${summary(c)}`),
+            )}}`
+        : ''
+    }
+    css += darkRules(
+      'dark',
+      c => `.${c}`,
+      c => summaryOf('dark', c),
+    )
+    // After `dark`, hover then focus, with the state selectors of the light layers: a property `dark` sets can still change on hover or focus.
+    css += darkRules('darkHover', (c, k) => stateSel('hover', c, k))
+    css += darkRules(
+      'darkFocus',
+      (c, k) => stateSel('focus', c, k),
+      c => summaryOf('focus', c),
+    )
+    // A container's own state: the block or anything inside it has focus. After both dark layers, so it holds in either scheme; only the disabled layer follows.
+    css += rules('focusWithin', (c, k) => stateSel('focusWithin', c, k))
+    // After every state layer and both dark ones, so a disabled look wins in either scheme. A control and a button are `:disabled`, a field's label and a tick field's row or group hold one, and a text or a block carries the marker; the editor writes `disabled` on every control and button, so there the layer follows the marker alone.
+    css += rules('disabled', (c, k) => `.${c}:where(${offSel(k)})`)
     if (codeColors.size) {
       const all = [...codeColors.values()]
       css += all
@@ -1231,34 +2487,83 @@ export function prepareStyles(
       css += `${sel('dark')}@media (prefers-color-scheme: dark){${sel('auto')}}`
     }
     // Layers that react to a state come after every state layer and before the tablet and phone blocks.
-    css += all.map(e => e.extra?.when?.(e.cls) ?? '').join('')
-    const tablet = rules('tablet', c => `:where(.s-site--live) .${c}`)
+    css += shareRules(
+      all.map(e => textOf(e.cls, e.extra?.when)),
+      nodes,
+    )
+    const tablet = rules(
+      'tablet',
+      c => `:where(.s-site--live) .${c}`,
+      c => `:where(.s-site--live) .${c}>summary`,
+    )
     // A word is never split across lines: `anywhere` and `break-word` break "Permissions" in a narrow track, so the word stays whole and a word too wide for its box overflows (the overflow and off-screen checks report it).
     if (ctx.centre)
       css +=
         ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:normal;word-break:normal;hyphens:manual}'
     if (tablet) css += `@media (max-width: 1024px){${tablet}}`
-    const phone = rules('phone', c => `:where(.s-site--live) .${c}`)
+    // md and sm end below Tailwind's `md:` and `sm:` (768 and 640 px): 767 and 639, a whole number as the surface's width answer reads (`forLayout`).
+    for (const [v, width] of [
+      ['md', 767],
+      ['sm', 639],
+    ] as const) {
+      const band = rules(
+        v,
+        c => `:where(.s-site--live) .${c}`,
+        c => `:where(.s-site--live) .${c}>summary`,
+      )
+      if (band) css += `@media (max-width: ${width}px){${band}}`
+    }
+    const phone = rules(
+      'phone',
+      c => `:where(.s-site--live) .${c}`,
+      c => `:where(.s-site--live) .${c}>summary`,
+    )
     if (phone) css += `@media (max-width: 600px){${phone}}`
     if (ctx.mode === 'edit')
       css +=
-        rules('tablet', c => `:where(.s-site--tablet, .s-site--phone) .${c}`) +
-        rules('phone', c => `:where(.s-site--phone) .${c}`)
+        rules(
+          'tablet',
+          c => `:where(.s-site--tablet, .s-site--phone) .${c}`,
+          c => `:where(.s-site--tablet, .s-site--phone) .${c}>summary`,
+        ) +
+        // the tablet view is 834 px wide, wider than md and sm
+        rules(
+          'md',
+          c => `:where(.s-site--phone) .${c}`,
+          c => `:where(.s-site--phone) .${c}>summary`,
+        ) +
+        rules(
+          'sm',
+          c => `:where(.s-site--phone) .${c}`,
+          c => `:where(.s-site--phone) .${c}>summary`,
+        ) +
+        rules(
+          'phone',
+          c => `:where(.s-site--phone) .${c}`,
+          c => `:where(.s-site--phone) .${c}>summary`,
+        )
     // A dark layer that hides follows the tablet and phone blocks too: they restore display at the same weight.
     const darkHid = all.filter(e => e.extra?.dark)
     if (darkHid.length) {
       const hide = (scheme: string) =>
-        darkHid
-          .map(
-            e => `:where(.s-site.s-scheme-${scheme}) .${e.cls}{display:none}`,
-          )
-          .join('')
+        shareRules(
+          darkHid.map(e => ({
+            cls: e.cls,
+            tmpl: `:where(.s-site.s-scheme-${scheme}) .\0`,
+            body: 'display:none',
+          })),
+          nodes,
+        )
       css += `${hide('dark')}@media (prefers-color-scheme: dark){${hide('auto')}}`
     }
     // A state that shows or hides a block wins on every layout, so it follows the phone blocks.
-    css += all
-      .map(e => e.extra?.show?.(e.cls, inline?.has(e.cls)) ?? '')
-      .join('')
+    css += shareRules(
+      all.map(e => {
+        const show = e.extra?.show
+        return textOf(e.cls, show && (cls => show(cls, inline?.has(e.cls))))
+      }),
+      nodes,
+    )
     // textFill: the gradient (--s-tf, set by the block's layers) is painted into the letters only where the browser can clip a background to text and forced colours are off; elsewhere the plain colour shows. Last, so a colour set by any layer, state or width does not undo the transparent fill. Only a fill set on the base layer paints (a layer alone would leave the letters with nothing to show).
     if (filled.length)
       css += `@supports ((-webkit-background-clip:text) or (background-clip:text)){@media (forced-colors:none){${clsOf(
@@ -1268,6 +2573,13 @@ export function prepareStyles(
         .join(
           ',',
         )}{background-image:var(--s-tf);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}}}`
+    // With a fill of its own, the block clips only the gradient to its letters and keeps the fill as the layer under it. Firefox clips every layer as the last one, so it would draw the gradient as a box over the words: it keeps the fill and plain letters (--s-tc). The colour stays set, so an icon and a line in `currentColor` still show.
+    if (boxed.length) {
+      const sel = clsOf(boxed)
+        .map(c => `.${c}`)
+        .join(',')
+      css += `${sel}{background-image:var(--s-fi,none);background-clip:var(--s-bc,border-box)}@media (forced-colors:none){${sel}{-webkit-text-fill-color:var(--s-tc,currentcolor)}}@supports ((-webkit-background-clip:text) or (background-clip:text)) and (not (-moz-appearance:none)){@media (forced-colors:none){${sel}{background-image:var(--s-tf),var(--s-fi,none);-webkit-background-clip:text,var(--s-bc,border-box);background-clip:text,var(--s-bc,border-box);-webkit-text-fill-color:transparent}}}`
+    }
     // appearAfter: hidden until the page has scrolled that far, only where the browser can tie an animation to the page's scroll and the visitor has not asked for less motion; everywhere else the block simply shows.
     if (appearing.size)
       css += `@media (prefers-reduced-motion: no-preference){@supports ${APPEAR_SUPPORT}{${appearFrames('s-appear', hostAlpha ? 'var(--cm-alpha)' : '1')}${[
@@ -1322,6 +2634,51 @@ export function prepareStyles(
             `${cls.map(c => `.${c}`).join(',')}{animation:var(--s-pu,none),${appearTrack()};animation-timeline:auto,scroll(root);animation-range:normal,${appearRange(vh)}}`,
         )
         .join('')}}}`
+    // animate: each loop's keyframes and rule are written once, for the blocks that use it, only for visitors who have not asked for less motion. A shimmer paints the letters, so its rule holds only where the browser can clip a background to text and mix colours, and forced colours are off; elsewhere the plain colour shows.
+    const used = (Object.keys(LOOPS) as (keyof typeof LOOPS)[]).filter(k =>
+      looping.has(k),
+    )
+    const rule = (k: keyof typeof LOOPS) =>
+      `${clsOf(looping.get(k)!)
+        .map(c => `.${c}`)
+        .join(',')}{${LOOPS[k].anim}}`
+    if (used.length)
+      css += `@media (prefers-reduced-motion: no-preference){${used.map(k => LOOPS[k].frames).join('')}${used
+        .filter(k => k !== 'shimmer')
+        .map(rule)
+        .join('')}}`
+    // in dark the band is shadcn's brighter one, inside the light rule's guards, only on a page that has a dark scheme or a scheme button; a browser without relative colour keeps the light band
+    if (looping.has('shimmer')) {
+      const dark = (scheme: string) =>
+        `${clsOf(looping.get('shimmer')!)
+          .map(c => `:where(.s-site.s-scheme-${scheme}) .${c}`)
+          .join(',')}{${SHIMMER_DARK}}`
+      css += `@supports ((-webkit-background-clip:text) or (background-clip:text)) and (color:color-mix(in oklab,red,red)){@media (forced-colors:none){@media (prefers-reduced-motion: no-preference){${rule('shimmer')}${
+        ctx.look.dark !== 'light' || schemed
+          ? `@supports (color:oklch(from red l c h)){${dark('dark')}@media (prefers-color-scheme: dark){${dark('auto')}}}`
+          : ''
+      }}}}`
+    }
+    // forced colours: a drawn control gives the browser's own, system-coloured one back (its paint is overridden there, and a mark painted as a background can vanish); a switch is a plain box again
+    if (drawnTicks.length) {
+      const all = clsOf(drawnTicks.map(t => `${t.id}:control`))
+      const marks = clsOf(drawnTicks.map(t => `${t.id}:mark`))
+      const sw = clsOf(drawnTicks.filter(t => t.sw).map(t => `${t.id}:control`))
+      css += `@media (forced-colors:active){${all.map(c => `.${c}`).join(',')}{appearance:auto;-webkit-appearance:auto}${sw.length ? `${sw.map(c => `.${c}`).join(',')}{width:1.25em;height:1.25em;padding:0}` : ''}${marks.map(c => `.${c}::before`).join(',')}{display:none}}`
+    }
+    if (drawnRanges.length)
+      css += `@media (forced-colors:active){${clsOf(
+        drawnRanges.map(id => `${id}:control`),
+      )
+        .map(c => `.${c}`)
+        .join(',')}{appearance:auto;-webkit-appearance:auto}}`
+    // not `outline:2px solid transparent` in the node's own rule: a transition of everything would draw it on its way to transparent
+    if (unringed.length)
+      css += `@media (forced-colors:active){${[
+        ...new Set(
+          unringed.map(u => `.${classOf.get(u.id)}${u.tail}:focus-visible`),
+        ),
+      ].join(',')}{outline:2px solid}}`
     // tooltips: the words are in data-tip; the bubble shows on hover and keyboard focus, and eases in only for visitors who have not asked for less motion
     if (tips) css += TIP_CSS
     if (toTop && ctx.mode === 'live')

@@ -1,31 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  BASE_SCRIPT,
-  OPEN_SCRIPT,
-  EMAIL_SCRIPT,
-  STATES_SCRIPT,
-  TIMELINE_SCRIPT,
-  hostMotion,
-} from '../../src/scripts/index.ts'
-import { BUDGETS } from '../../src/compile/budgets.ts'
+import { TIMELINE_SCRIPT, hostMotion } from '../../src/scripts/index.ts'
 import { Script } from 'node:vm'
 
 const rect = () => ({ top: 0, bottom: 10, width: 10, height: 10 })
 
-test('the complete invoked timeline is standalone, local, and within its raw ceiling', () => {
+test('the complete invoked timeline is standalone and local', () => {
   assert.ok(TIMELINE_SCRIPT.length)
   assert.doesNotThrow(() => new Script(TIMELINE_SCRIPT))
   assert.doesNotMatch(
     TIMELINE_SCRIPT,
     /\b(?:import|export|fetch|XMLHttpRequest|WebSocket|eval|Function|localStorage|sessionStorage)\b/,
-  )
-  assert.ok(Buffer.byteLength(TIMELINE_SCRIPT) <= BUDGETS.timelineScript)
-  assert.deepEqual(
-    [BASE_SCRIPT, OPEN_SCRIPT, EMAIL_SCRIPT, STATES_SCRIPT].map(s =>
-      Buffer.byteLength(s),
-    ),
-    [304, 105, 277, 3104],
   )
 })
 

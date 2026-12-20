@@ -26,76 +26,48 @@ const ok: PageStats = {
   depth: 12,
 }
 
-test('the base, state, style and document ceilings are inclusive', () =>
+test('the style and document ceilings are inclusive', () =>
   assert.deepEqual(checkBudgets(ok), []))
 
-test('one over each ceiling is one problem naming that ceiling', () => {
-  const over: [Partial<PageStats>, string][] = [
+test("Culm's own scripts are reported and not capped: 30,000 B of shared scripts raise no finding", () => {
+  const scriptBytes = {
+    base: 12_000,
+    states: 9_000,
+    timeline: 9_000,
+    gpuLoader: 1_000,
+    gpuHost: 12_000,
+    beacon: 5_000,
+    vendors: 5_000,
+  }
+  const stats: PageStats = { ...ok, scriptBytes }
+  assert.deepEqual(checkBudgets(stats), [])
+  assert.deepEqual(stats.scriptBytes, scriptBytes)
+  // one script alone at 30,000 B
+  assert.deepEqual(
+    checkBudgets({ ...ok, scriptBytes: { ...scriptBytes, base: 30_000 } }),
+    [],
+  )
+})
+
+test('the page content ceilings still refuse: css 16,000, elements 2,000, depth', () => {
+  for (const [more, key] of [
     [{ styleBytes: 16_001 }, 'css'],
-    [{ scriptBytes: { base: 10_001, states: 0 } }, 'baseScript'],
-    [{ scriptBytes: { base: 0, states: 6_194 } }, 'statesScript'],
-    [
-      { scriptBytes: { base: 0, states: 0, timeline: 8_193 } },
-      'timelineScript',
-    ],
     [{ elements: 2_001 }, 'elements'],
     [{ depth: 13 }, 'depth'],
-  ]
-  for (const [more, key] of over) {
+  ] as [Partial<PageStats>, string][]) {
     const ps = checkBudgets({ ...ok, ...more })
-    assert.equal(ps.length, 1)
-    assert.equal(ps[0].code, 'RESOURCE_LIMIT_EXCEEDED')
-    assert.equal(ps[0].path, key)
-  }
-})
-
-test('the shared total is checked on its own', () => {
-  const ps = checkBudgets({
-    ...ok,
-    scriptBytes: { base: 10_000, states: 11_854 },
-  })
-  assert.deepEqual(
-    ps.map(p => p.path),
-    ['statesScript', 'sharedScripts'],
-  )
-  assert.match(ps[1].message, /21854/)
-  assert.match(ps[1].message, /21853/)
-  assert.equal(BUDGETS.sharedScripts, 21_853)
-})
-
-test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5))
-
-test('the shared finding counts all three scripts independently of individual findings', () => {
-  assert.equal(BUDGETS.timelineScript, 8192)
-  for (const [base, paths] of [
-    [7468, []], // exactly 8192 timeline and 21853 combined
-    [7469, ['sharedScripts']],
-    [10000, ['sharedScripts']], // individual maxima cannot all coexist
-    [10001, ['baseScript', 'sharedScripts']],
-  ] as const) {
-    const findings = checkBudgets({
-      ...ok,
-      scriptBytes: { base, states: 6193, timeline: 8192 },
-    })
     assert.deepEqual(
-      findings.map(p => [p.code, p.path]),
-      paths.map(k => ['RESOURCE_LIMIT_EXCEEDED', k]),
+      ps.map(p => [p.code, p.path]),
+      [['RESOURCE_LIMIT_EXCEEDED', key]],
     )
   }
 })
 
-test('the live script is a shipped file within its own ceiling, and with nav and islands within appScripts', () => {
-  assert.ok(byteLength(LIVE_SCRIPT) > 0)
-  assert.ok(byteLength(LIVE_SCRIPT) <= BUDGETS.liveScript)
-  assert.ok(
-    byteLength(LIVE_SCRIPT) + BUDGETS.navScript + BUDGETS.islandsScript <=
-      BUDGETS.appScripts,
-  )
-})
+test('byteLength counts UTF-8 bytes', () => assert.equal(byteLength('é€'), 5))
 
-test('ISLANDS_SCRIPT is within its ceiling, and the shipped three leave the rest of appScripts for the modules', () => {
+test('the shipped live, nav and islands scripts leave the rest of appScripts for the modules', () => {
+  assert.ok(byteLength(LIVE_SCRIPT) > 0)
   assert.ok(byteLength(ISLANDS_SCRIPT) > 0)
-  assert.ok(byteLength(ISLANDS_SCRIPT) <= BUDGETS.islandsScript)
   const room =
     BUDGETS.appScripts -
     byteLength(LIVE_SCRIPT) -

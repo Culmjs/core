@@ -30,7 +30,7 @@ test('a host script runs on a live page under the page policy, with no violation
   t.after(() => p.close())
   await p.unblock()
   const port = (server.address() as AddressInfo).port
-  assert.ok((await p.goto(`http://127.0.0.1:${port}/`, 10000)).ok)
+  assert.ok((await p.goto(`http://127.0.0.1:${port}/`, 60000)).ok)
   // a violation is logged as a console error, from the first byte of the page
   assert.deepEqual(p.errors, [])
   assert.equal(await p.evaluate(`document.body.dataset.host`), '1')

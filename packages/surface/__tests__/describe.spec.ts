@@ -375,6 +375,14 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
       /[ ,]open(,|$)/,
     )
     assert.ok(!/^- [a-z]+\.(layer|tabs):/m.test(r.text))
+    // the field line teaches none of the props that only a field's own control takes (a text field takes `value` all the same: the text is full)
+    const fieldLine = kindLines.find(l => l.startsWith('- field('))!
+    assert.match(fieldLine, /name/)
+    for (const w of ['disabled', 'checked', 'value'])
+      assert.ok(
+        !new RegExp(`[ ,(]${w}(,|\\)|$)`).test(fieldLine),
+        `${w}: ${fieldLine}`,
+      )
     const input = r.text.split('\n').find(l => l.startsWith('- field.input:'))!
     assert.ok(input && !input.includes('password'), input)
     assert.ok(
@@ -421,6 +429,45 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     )
 })
 
+test('the kind lines leave out the link of a row, column and box, which a surface takes, and keep the link of a button', async () => {
+  for (const spelling of ['core', 'outline'] as const) {
+    const r = describeSurface(registry(), P, { spelling })
+    assert.ok(r.ok)
+    const lines = r.text.split('\n').filter(l => /^- [a-z.-]+\(/.test(l))
+    for (const k of ['box', 'row', 'column'])
+      assert.ok(
+        !/[ ,]link(,|$)/.test(lines.find(l => l.startsWith(`- ${k}(`))!),
+        `${spelling} ${k}`,
+      )
+    assert.match(
+      lines.find(l => l.startsWith('- button('))!,
+      /[ ,]link(,|$)/,
+    )
+  }
+  assert.ok(
+    !(await refused({
+      id: 'c',
+      kind: 'box',
+      props: { link: { url: 'https://x.org/' } },
+      children: [
+        {
+          id: 't',
+          kind: 'text',
+          props: { level: 'p', runs: [{ text: 'Hi' }] },
+        },
+      ],
+    })),
+  )
+  assert.ok(
+    await refused({
+      id: 'c',
+      kind: 'box',
+      props: { link: { url: 'https://x.org/' } },
+      children: [{ id: 'b', kind: 'button', props: { label: 'Go' } }],
+    }),
+  )
+})
+
 test('a kind no surface takes is left out; a plug-in kind keeps its bounds', () => {
   const r = markerRegistry()
   r.use({
@@ -438,17 +485,23 @@ test('a kind no surface takes is left out; a plug-in kind keeps its bounds', () 
           max: { type: 'number', min: 1, max: 100 },
         },
       },
+      keypad: {
+        ...KINDS.divider,
+        label: 'Keypad',
+        props: { keys: { type: 'text' } },
+      },
     },
   })
   const profile = {
     ...PROFILE,
-    kinds: [...PROFILE.kinds, 'embed', 'meter'],
+    kinds: [...PROFILE.kinds, 'embed', 'meter', 'keypad'],
   }
   for (const spelling of ['core', 'outline'] as const) {
     const d = describeSurface(r, profile, { spelling })
     assert.ok(d.ok, JSON.stringify(!d.ok && d.problems))
     assert.ok(!/^- embed\(/m.test(d.text), spelling)
     assert.match(d.text, /^- meter\(leaf\): label, max$/m, spelling)
+    assert.match(d.text, /^- keypad\(leaf\): keys$/m, spelling)
     assert.match(d.text, /^- plainform /m, spelling)
   }
 })

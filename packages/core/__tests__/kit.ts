@@ -460,3 +460,34 @@ export const pressTool = (id: string, more: Partial<Node> = {}): Node => ({
   on: [{ on: 'click', do: { scrollTo: id } }],
   ...more,
 })
+
+/** A selector list cut at its commas outside brackets. */
+export const selectorsOf = (list: string): string[] => {
+  const out = ['']
+  let depth = 0
+  for (const ch of list) {
+    if (ch === '(' || ch === '[') depth++
+    if (ch === ')' || ch === ']') depth--
+    if (ch === ',' && depth === 0) out.push('')
+    else out[out.length - 1] += ch
+  }
+  return out
+}
+
+/** The bodies of every rule that names `sel` alone or in its selector list (rules with the same body share one), in the order they are written. */
+export const ruleBodies = (css: string, sel: string): string[] =>
+  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(m => selectorsOf(m[1]!).includes(sel))
+    .map(m => m[2]!)
+
+/** Some rule names `sel` alone or in its selector list, with exactly `body`. */
+export const hasRule = (css: string, sel: string, body: string): boolean =>
+  ruleBodies(css, sel).includes(body)
+
+/** The css with each rule of a `@starting-style` or `@container` block in a block of its own: neighbours under one such at-rule are written in one block. */
+export const ownBlocks = (css: string): string =>
+  css.replace(
+    /(@starting-style|@container [^{}]*)\{((?:[^{}]*\{[^{}]*\})+)\}/g,
+    (_, at: string, inner: string) =>
+      inner.replace(/[^{}]*\{[^{}]*\}/g, rule => `${at}{${rule}}`),
+  )

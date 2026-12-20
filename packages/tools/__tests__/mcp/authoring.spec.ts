@@ -359,6 +359,28 @@ test('HTML/CSS, literal JSX and JSONC author the same responsive section without
   }
 })
 
+test('a patch keeps maxWidth none and a fills-less maximum in a layer', async () => {
+  const { call, store } = await connect()
+  const r = await call('write', {
+    baseRevision: 0,
+    insert: [{ html: '<section id=intro><h1 id=head>First</h1></section>' }],
+    patch: [
+      {
+        id: 'intro.root',
+        style: { maxWidth: 600 },
+        phone: { maxWidth: 'none', maxHeight: 'calc(100% - 16px)' },
+      },
+    ],
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  const saved = await store.get('s', 1)
+  const node = saved!.pages[0]!.root.children![0]!
+  assert.deepEqual(node.style?.phone, {
+    maxWidth: 'none',
+    maxHeight: { fillLess: 16 },
+  })
+})
+
 test('mixed-format batches, structured patches, target writes and retries stay atomic', async () => {
   const { call, store, rev } = await connect()
   const args = {
@@ -552,7 +574,13 @@ test('jsonOps supports page ops, chrome edits, hide/slot/state/null-reset, dotte
         hide: { phone: true },
         slot: { align: 'center' },
       },
-      { op: 'setPage', page: 'about', inFooter: true },
+      {
+        op: 'setPage',
+        page: 'about',
+        inFooter: true,
+        cache: false,
+        dnsPrefetch: false,
+      },
       { op: 'addPage', page: 'faq', title: 'FAQ', slug: '/faq' },
       { op: 'removePage', page: 'faq' },
     ],
@@ -578,6 +606,8 @@ test('jsonOps supports page ops, chrome edits, hide/slot/state/null-reset, dotte
   assert.equal(heading.hide?.phone, true)
   assert.deepEqual(heading.slot, { grow: 0, align: 'center' })
   assert.equal(about.inFooter, true)
+  assert.equal(about.cache, false)
+  assert.equal(about.dnsPrefetch, false)
 
   const jsx = await connect()
   const cw = await jsx.call('write', {
@@ -842,13 +872,23 @@ test('a JSX rewrite emits setTool for a changed tool only', () => {
   )
 })
 
-test('compact insert and update keep current, invalid, focus, checked, pressed and open', async () => {
+test('compact insert and update keep current, invalid, focus, checked, pressed, open, darkHover, darkFocus and focusWithin', async () => {
   const { call, store } = await connect([], true)
   // Each interactive layer on a kind that lists it in `states`.
   const nodes = [
-    ['go', { kind: 'button', label: 'Go' }, ['pressed', 'focus', 'current']],
-    ['mail', { kind: 'field', name: 'email' }, ['focus', 'checked', 'invalid']],
-    ['more', { kind: 'details', summary: 'More' }, ['open']],
+    [
+      'go',
+      { kind: 'button', label: 'Go' },
+      ['pressed', 'focus', 'current', 'darkHover', 'darkFocus'],
+    ],
+    [
+      'mail',
+      { kind: 'field', name: 'email' },
+      ['focus', 'checked', 'invalid', 'darkHover', 'darkFocus'],
+    ],
+    ['more', { kind: 'details', summary: 'More' }, ['open', 'focusWithin']],
+    // a container's own layer
+    ['card', { kind: 'box' }, ['focusWithin']],
   ] as const
   const layerOf = (id: string, doc: Awaited<ReturnType<typeof store.get>>) => {
     const find = (n: Node): Node | undefined =>
@@ -1039,4 +1079,475 @@ test('a compact layered style and explicit states merge, in either order; one la
   })
   assert.equal(twice.error, true)
   assert.match(JSON.stringify(twice.json), /focus/)
+})
+
+const QW = { base: { queryWidth: true } }
+const QW_INNER = {
+  atWidth: [{ min: 448, decl: { direction: 'row', align: 'center' } }],
+  has: [{ child: 'text', decl: { padding: 2 } }],
+}
+const innerOf = async (store: Awaited<ReturnType<typeof connect>>['store']) => {
+  const head = (await store.head('s')) as unknown as { doc: SiteDocument }
+  const q = head.doc.pages[0]!.root.children?.[0]
+  return [q?.style, q?.children?.[0]?.style]
+}
+
+test('a compact insert keeps queryWidth, atWidth and has, and refuses an atWidth with no container above it', async () => {
+  const { call, store } = await connect([], true)
+  const written = await call('write', {
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'column',
+          id: 'q',
+          style: QW,
+          children: [
+            {
+              kind: 'column',
+              id: 'w',
+              style: QW_INNER,
+              children: [{ kind: 'text', id: 'tt', text: 'x' }],
+            },
+          ],
+        },
+      },
+    ],
+  })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  assert.equal(written.json.warning, undefined, written.json.warning)
+  assert.deepEqual(await innerOf(store), [QW, QW_INNER])
+  const orphan = await call('write', {
+    baseRevision: 1,
+    ops: [
+      { op: 'insert', node: { kind: 'column', id: 'lone', style: QW_INNER } },
+    ],
+  })
+  assert.equal(orphan.error, true)
+  assert.equal(
+    orphan.json.problems[0].message,
+    'Its atWidth has no block above it with queryWidth, so it never applies: set queryWidth on the block it should follow.',
+  )
+})
+
+test('JSX carries atWidth and has in states, reads them back, and a rewrite of the page keeps them', async () => {
+  const { call, store } = await connect()
+  const jsx =
+    '<Page path="/"><Column id="q" style={{ queryWidth: true }}><Column id="w" states={{ atWidth: [{ min: 448, decl: { direction: "row", align: "center" } }], has: [{ child: "text", decl: { padding: 2 } }] }}><Text id="tt" level="p">x</Text></Column></Column></Page>'
+  const written = await call('write', { baseRevision: 0, jsx })
+  assert.equal(written.error, false, JSON.stringify(written.json))
+  assert.deepEqual(await innerOf(store), [QW, QW_INNER])
+  const read = await call('read', { what: 'page', page: 'home', format: 'jsx' })
+  const text = String(read.json.jsx)
+  assert.match(text, /atWidth: \[/)
+  assert.match(text, /has: \[/)
+  const again = await call('write', {
+    baseRevision: 1,
+    jsx: `<Page path="/">${text}</Page>`,
+  })
+  assert.equal(again.error, false, JSON.stringify(again.json))
+  assert.deepEqual(await innerOf(store), [QW, QW_INNER])
+  // a list that is no list of objects is refused where states is
+  const bad = await call('write', {
+    baseRevision: (await call('describe')).json.revision,
+    jsx: '<Page path="/"><Column id="q" states={{ atWidth: 5 }} /></Page>',
+  })
+  assert.equal(bad.error, true)
+  assert.match(JSON.stringify(bad.json), /states\.atWidth/)
+})
+
+const SAID =
+  'atWidth cannot be changed on a block that is on the page: remove the block and add it again with the atWidth you want.'
+const SAID_HAS = SAID.replaceAll('atWidth', 'has')
+const qwPage = (inner: string) =>
+  `<Page path="/"><Column id="q" style={{ queryWidth: true }}><Column id="w"${inner}><Text id="tt" level="p">x</Text></Column></Column></Page>`
+const withStates = (at: string, has = '') =>
+  ` states={{ atWidth: [{ min: ${at}, decl: { gap: 4 } }]${has} }}`
+
+test('a rewrite that changes, adds or drops the atWidth or has list of a block on the page is refused where the block is, and nothing is written', async () => {
+  const { call, store } = await connect()
+  const first = await call('write', {
+    baseRevision: 0,
+    jsx: qwPage(
+      withStates('448', ', has: [{ child: "text", decl: { padding: 2 } }]'),
+    ),
+  })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const stored = await innerOf(store)
+  const refuse = async (jsx: string, said: string) => {
+    const r = await call('write', { baseRevision: 1, jsx })
+    assert.equal(r.error, true, jsx)
+    assert.ok(
+      JSON.stringify(r.json).includes(said),
+      JSON.stringify(r.json).slice(0, 400),
+    )
+    assert.equal(r.json.warning, undefined)
+    assert.deepEqual(await innerOf(store), stored, jsx)
+    assert.equal((await call('describe')).json.revision, 1, jsx)
+  }
+  const has = ', has: [{ child: "text", decl: { padding: 2 } }]'
+  // a new width, a new entry, and the whole list dropped
+  await refuse(qwPage(withStates('600', has)), SAID)
+  await refuse(
+    qwPage(
+      ' states={{ atWidth: [{ min: 448, decl: { gap: 4 } }, { min: 600, decl: { gap: 8 } }]' +
+        has +
+        ' }}',
+    ),
+    SAID,
+  )
+  await refuse(qwPage(` states={{${has.slice(1)} }}`), SAID)
+  // the same for has, which merges into the base layer
+  await refuse(
+    qwPage(
+      ' states={{ atWidth: [{ min: 448, decl: { gap: 4 } }], has: [{ child: "text", decl: { padding: 6 } }] }}',
+    ),
+    SAID_HAS,
+  )
+  await refuse(qwPage(withStates('448')), SAID_HAS)
+  // a list on a block that had none cannot be stored either
+  const bare = await call('write', {
+    baseRevision: 1,
+    jsx: qwPage(''),
+  })
+  assert.equal(bare.error, true, JSON.stringify(bare.json))
+})
+
+test('a compact update that sets atWidth or has on a block is refused with what to do, and is no longer answered as dropped', async () => {
+  const { call, store } = await connect([], true)
+  const made = await call('write', {
+    baseRevision: 0,
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'column',
+          id: 'q',
+          style: QW,
+          children: [
+            { kind: 'column', id: 'w', style: QW_INNER, children: [] },
+          ],
+        },
+      },
+    ],
+  })
+  assert.equal(made.error, false, JSON.stringify(made.json))
+  const stored = await innerOf(store)
+  for (const [key, said] of [
+    ['atWidth', SAID],
+    ['has', SAID_HAS],
+  ] as const)
+    for (const layer of ['style', 'tablet']) {
+      const r = await call('write', {
+        baseRevision: 1,
+        ops: [
+          {
+            op: 'update',
+            id: 'w',
+            [layer]: { [key]: [{ min: 700, child: 'text', decl: { gap: 4 } }] },
+          },
+        ],
+      })
+      assert.equal(r.error, true, `${key} ${layer} ${JSON.stringify(r.json)}`)
+      assert.equal(r.json.problems[0].message, said)
+      assert.equal(r.json.problems[0].path, `ops[0].${layer}.${key}`)
+      assert.ok(!JSON.stringify(r.json).includes('dropped'))
+      assert.deepEqual(await innerOf(store), stored)
+    }
+})
+
+/** A plug-in block `badge` whose optional text part `note` (with atWidth and has) is put in by its select setting `note`, and two MCP servers on one store: compact ops and JSX. */
+async function badgeServers() {
+  const { API_VERSION } = await import('@culmjs/core')
+  const reg = createRegistry()
+  const text = (id: string, word: string, style?: object) => ({
+    id,
+    kind: 'text',
+    name: id,
+    slot: {},
+    props: { runs: [{ text: word }] },
+    ...(style ? { style } : {}),
+  })
+  reg.use({
+    name: 'parts',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    blocks: [
+      {
+        id: 'badge',
+        version: 1,
+        name: 'Badge',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            optional: ['note'],
+            tree: {
+              id: 'root',
+              kind: 'row',
+              name: 'Badge',
+              slot: {},
+              style: { base: { queryWidth: true } },
+              children: [
+                text('label', 'New'),
+                text('note', 'Fresh', {
+                  atWidth: [{ min: 300, decl: { color: 'brand' } }],
+                  has: [{ before: 'text', decl: { padding: 2 } }],
+                }),
+              ],
+            } as never,
+          },
+        ],
+        settings: [
+          {
+            key: 'note',
+            label: 'Note',
+            type: 'select',
+            options: [
+              { label: 'None', value: '' },
+              { label: 'Fresh', value: 'fresh' },
+            ],
+            actions: [
+              {
+                do: 'choose',
+                options: { '': { parts: [] }, any: { parts: ['note'] } },
+                default: 'any',
+              },
+            ],
+          } as never,
+        ],
+      },
+    ],
+  })
+  const store = memoryStore({
+    s: { ...emptySite('Ada', LOOK), styles: STYLES },
+  })
+  const open = async (jsonOps: boolean) => {
+    const server = createMcpServer({
+      store,
+      registry: reg,
+      site: 's',
+      data,
+      browser: fakeBrowser() as never,
+      fetch: fakeFetch([]) as never,
+      jsonOps,
+    })
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '0' })
+    await Promise.all([server.connect(b), client.connect(a)])
+    closers.push(() => client.close())
+    return async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await client.callTool({ name, arguments: args })
+      const t = (r.content as { text: string }[])[0]!.text
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return { error: r.isError === true, json: JSON.parse(t) as any }
+    }
+  }
+  const ops = await open(true)
+  const jsx = await open(false)
+  const rev = async () => (await ops('describe')).json.revision as number
+  const block = async () => {
+    const head = (await store.head('s')) as unknown as { doc: SiteDocument }
+    return head.doc.pages[0]!.root.children![0]!
+  }
+  return { ops, jsx, rev, block }
+}
+
+test('a setting that puts in or takes out an optional part with atWidth and has is answered ok, and a rewrite of the page after it is not refused as a changed list', async () => {
+  const { ops, jsx, rev, block } = await badgeServers()
+  const put = await ops('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'badge', id: 'b1' }],
+  })
+  assert.equal(put.error, false, JSON.stringify(put.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+  const on = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  assert.equal(on.error, false, JSON.stringify(on.json))
+  assert.equal(on.json.warning, undefined, on.json.warning)
+  const note = (await block()).children![1]!
+  assert.equal(note.id, 'b1.note')
+  assert.deepEqual(note.style, {
+    atWidth: [{ min: 300, decl: { color: 'brand' } }],
+    has: [{ before: 'text', decl: { padding: 2 } }],
+  })
+  // the page read back and written again holds the part's lists as they are: no refusal, nothing changes
+  const read = await jsx('read', { what: 'page', page: 'home', format: 'jsx' })
+  const page = String(read.json.jsx)
+  assert.match(page, /atWidth: \[/)
+  const again = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(again.error, false, JSON.stringify(again.json))
+  assert.deepEqual((await block()).children![1]!.style, note.style)
+  // a rewrite that leaves the part out removes it; the setting then puts it back, lists and all, and the same rewrite holds again
+  const [head, rest] = page.split(/(?=<Text\s+id="b1\.note")/)
+  assert.ok(rest, page)
+  const without =
+    head + rest!.slice(rest!.indexOf('</Text>') + '</Text>'.length)
+  const gone = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${without}</Page>`,
+  })
+  assert.equal(gone.error, false, JSON.stringify(gone.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+  const reput = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  assert.equal(reput.error, false, JSON.stringify(reput.json))
+  assert.deepEqual((await block()).children![1], note)
+  const twice = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(twice.error, false, JSON.stringify(twice.json))
+  assert.deepEqual((await block()).children![1], note)
+  // and the setting takes the part out again
+  const off = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: '' } }],
+  })
+  assert.equal(off.error, false, JSON.stringify(off.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+})
+
+test('an optional part written back by hand in JSX after a rewrite took it out is refused at its element, naming the setting, and the setting still puts it in and takes it out once', async () => {
+  const { ops, jsx, rev, block } = await badgeServers()
+  await ops('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', use: 'badge', id: 'b1' }],
+  })
+  await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  const page = String(
+    (await jsx('read', { what: 'page', page: 'home', format: 'jsx' })).json.jsx,
+  )
+  const [head, rest] = page.split(/(?=<Text\s+id="b1\.note")/)
+  assert.ok(rest, page)
+  const without =
+    head + rest!.slice(rest!.indexOf('</Text>') + '</Text>'.length)
+  const gone = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${without}</Page>`,
+  })
+  assert.equal(gone.error, false, JSON.stringify(gone.json))
+  const before = await rev()
+  // the part comes back only through its setting: a hand-written copy would get a new id the setting no longer knows
+  const byHand = await jsx('write', {
+    baseRevision: before,
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(byHand.error, true, JSON.stringify(byHand.json))
+  const [p] = byHand.json.problems
+  assert.equal(
+    p.message,
+    '"b1.note" is an optional part of the block b1 and a write cannot put it back: turn it on with the block\'s setting "note".',
+  )
+  const line = `<Page path="/">${page}`
+    .slice(0, `<Page path="/">${page}`.search(/<Text\s+id="b1\.note"/))
+    .split('\n').length
+  assert.equal(p.jsx.line, line, JSON.stringify(p))
+  assert.equal(await rev(), before)
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+  const on = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: 'fresh' } }],
+  })
+  assert.equal(on.error, false, JSON.stringify(on.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label', 'b1.note'],
+  )
+  const off = await ops('write', {
+    baseRevision: await rev(),
+    ops: [{ op: 'update', id: 'b1', set: { note: '' } }],
+  })
+  assert.equal(off.error, false, JSON.stringify(off.json))
+  assert.deepEqual(
+    (await block()).children!.map(c => c.id),
+    ['b1.label'],
+  )
+})
+
+// wave 4 seam 3: the agent's write paths carry 1.29's option group
+test('an agent writes a select whose options carry a group, by compact ops and by JSX, and a split group is refused with its sentence', async () => {
+  const { ops, jsx, rev, block } = await badgeServers()
+  const options = [
+    { value: 'a', label: 'Apple', group: 'Fruit' },
+    { value: 'b', label: 'Banana', group: 'Fruit' },
+    { value: 'w', label: 'Water' },
+  ]
+  const form = (opts: unknown) => ({
+    kind: 'form',
+    id: 'fm',
+    children: [
+      {
+        kind: 'field',
+        id: 'food',
+        props: {
+          name: 'subject',
+          label: 'Food',
+          input: 'select',
+          options: opts,
+        },
+      },
+    ],
+  })
+  const put = await ops('write', {
+    baseRevision: 0,
+    ops: [{ op: 'insert', node: form(options) }],
+  })
+  assert.equal(put.error, false, JSON.stringify(put.json))
+  const stored = () => (block() as Promise<Node>).then(b => b.children![0]!)
+  assert.deepEqual((await stored()).props!.options, options)
+  // read back as JSX and written again, the groups stay
+  const read = await jsx('read', { what: 'page', page: 'home', format: 'jsx' })
+  const page = String(read.json.jsx)
+  assert.match(page, /group: "Fruit"|"group":"Fruit"|group: 'Fruit'/)
+  const again = await jsx('write', {
+    baseRevision: await rev(),
+    jsx: `<Page path="/">${page}</Page>`,
+  })
+  assert.equal(again.error, false, JSON.stringify(again.json))
+  assert.deepEqual((await stored()).props!.options, options)
+  // a group named in two places is refused with core's sentence
+  const split = await ops('write', {
+    baseRevision: await rev(),
+    ops: [
+      {
+        op: 'set',
+        id: 'food',
+        props: {
+          options: [options[0], options[2], { ...options[1] }],
+        },
+      },
+    ],
+  })
+  assert.equal(split.error, true, JSON.stringify(split.json))
+  assert.match(
+    JSON.stringify(split.json),
+    /Its options has the group \\"Fruit\\" in two places: write the options of one group next to each other\./,
+  )
 })

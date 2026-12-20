@@ -12,6 +12,7 @@ import {
   siteElement,
   type CompileOptions,
 } from './page.ts'
+import { ruleList } from './shareRules.ts'
 
 const refused = (problems: Problem[]) => ({ ok: false as const, problems })
 
@@ -33,29 +34,6 @@ function classesOf(e: HtmlNode | string, into = new Set<string>()) {
   return into
 }
 
-/** Splits the top-level rules of a stylesheet, reading through quoted strings; an at-rule with a block keeps its inner rules apart. */
-export function ruleList(css: string): { head: string; body: string }[] {
-  const out: { head: string; body: string }[] = []
-  let depth = 0
-  let start = 0
-  let open = 0
-  let quote = ''
-  for (let i = 0; i < css.length; i++) {
-    const ch = css[i]
-    if (quote) {
-      if (ch === '\\') i++
-      else if (ch === quote) quote = ''
-    } else if (ch === '"' || ch === "'") quote = ch
-    else if (ch === '{') {
-      if (depth++ === 0) open = i
-    } else if (ch === '}' && --depth === 0) {
-      out.push({ head: css.slice(start, open), body: css.slice(open + 1, i) })
-      start = i + 1
-    }
-  }
-  return out
-}
-
 /** True when `text` names `name` as a whole word, so `s-a-c1` does not find `s-a-c10`. */
 const mentions = (text: string, name: string) =>
   new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(text)
@@ -64,8 +42,9 @@ const mentions = (text: string, name: string) =>
  * The rules of a sheet that name one of `used` (`named`) or that name none of them, in the order given, with the at-rules around them kept.
  * Named: an `@keyframes` is kept, in the block it was written in, when the rules kept name it, so an appearAfter block still plays.
  * Not named: the rules for the page as a whole, and every `@keyframes`. A block with nothing left is dropped.
+ * @internal Exported for a test.
  */
-function split(css: string, used: Set<string>, named: boolean): string {
+export function split(css: string, used: Set<string>, named: boolean): string {
   const classes = [...used].map(c => `.${c}`)
   const hits = (sel: string) =>
     classes.some(n => {
@@ -77,7 +56,11 @@ function split(css: string, used: Set<string>, named: boolean): string {
   const pass = (sheet: string, frames?: string): string =>
     ruleList(sheet)
       .map(({ head, body }) => {
-        if (head.startsWith('@media') || head.startsWith('@supports'))
+        if (
+          head.startsWith('@media') ||
+          head.startsWith('@supports') ||
+          head.startsWith('@container')
+        )
           return pass(body) && `${head}{${pass(body, frames)}}`
         const frame = /^@(?:-webkit-)?keyframes\s+([\w-]+)/.exec(head)
         if (frame)
@@ -121,7 +104,7 @@ export type CompiledSubtree =
       html: string
       css: string
       pageCss: string
-      /** Holds the element-limit problem when the page was cut, as `compilePage` reports it. */
+      /** The page's element-limit problem when it was cut, and each password its forms may not post (`Links.passwords`), as `compilePage` reports them. */
       problems: Problem[]
     }
   | { ok: false; problems: Problem[] }
@@ -171,7 +154,17 @@ export function compileSubtree(
       { ...options, mode: 'edit' },
       nodeId,
     )
-    const site = siteElement(doc, page, p, { used: false })
+    const barred: Problem[] = []
+    const site = siteElement(
+      doc,
+      page,
+      p,
+      { used: false },
+      undefined,
+      undefined,
+      undefined,
+      barred,
+    )
     const found = elementsFor(site, nodeId)
     const used = new Set<string>()
     for (const e of found) classesOf(e, used)
@@ -181,7 +174,10 @@ export function compileSubtree(
       html: found.map(writeHtml).join(''),
       css: split(sheet.rules, used, true),
       pageCss: pageWideCss(doc, p, sheet, site),
-      problems: cutProblems(p.over, options.registry.limits.depth),
+      problems: [
+        ...cutProblems(p.over, options.registry.limits.depth),
+        ...barred,
+      ],
     }
   } catch (e) {
     return refused(failed(pageId, e))

@@ -8,8 +8,9 @@ import {
   type SiteDocument,
   type Tool,
 } from '../document/index.ts'
-import { LAYERS } from '../document/kinds.ts'
+import { LAYERS, isOff } from '../document/kinds.ts'
 import { nameOk } from '../document/app.ts'
+import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { fieldType, postedName, settingType } from '../document/tools.ts'
 import { shownAtLayout } from '../document/visibility.ts'
@@ -40,6 +41,11 @@ export type Reason =
   | 'fireSecondTrigger'
   | 'fireInRepeat'
   | 'fireHidden'
+  /** It is a disabled button, or the button that loads it is. */
+  | 'off'
+  | 'fireOff'
+  /** Every submit button of the form it sends is disabled. */
+  | 'submitOff'
   /** Two fields of a static form post under one name; `field` is the second. */
   | 'sharedName'
   /** Two parameters fill one field (the tool table gives them one key); `field` is the second's. */
@@ -155,7 +161,12 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
   const budget: Budget = { n: 0, over: false }
   for (const root of [doc.header, page.root, doc.footer]) {
     visit(root, null, dropped, true)
-    visit(unrollInstances(root, doc.components, env, budget), null, spots)
+    // a `has` entry that hides a block counts as its base layer does
+    visit(
+      resolveHas(unrollInstances(root, doc.components, env, budget)),
+      null,
+      spots,
+    )
   }
   const uses = (n: Node) =>
     calls.get((n as Node & { [FROM]?: string })[FROM]!) ?? 1
@@ -171,7 +182,9 @@ export function sharedPostNames(
   const page = compose(doc, registry, pageId)
   if (!page) return []
   const tick = (n: Node) =>
-    n.props?.input === 'checkbox' || n.props?.input === 'radio'
+    n.props?.input === 'checkbox' ||
+    n.props?.input === 'radio' ||
+    n.props?.input === 'switch'
   const out: Node[] = []
   for (const form of page.spots) {
     if (form.node.kind !== 'form' || isObj(form.node.live)) continue
@@ -280,7 +293,7 @@ const passwordBy = (spot: Spot, spots: Spot[]) =>
 // a checkbox or radio is ticked by a visitor: a tool's `fill` would only write its value
 const choiceBy = (spot: Spot, spots: Spot[]) =>
   fieldsBy(spot, spots, chain(spot).findLast(isFormSpot)).find(s =>
-    ['checkbox', 'radio'].includes(s.node.props?.input as string),
+    ['checkbox', 'radio', 'switch'].includes(s.node.props?.input as string),
   )?.node
 /** A password first, then a checkbox or radio, in the form around a node. */
 const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {
@@ -288,6 +301,28 @@ const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {
   if (password) return { reason: 'password', field: password }
   const choice = choiceBy(spot, spots)
   return choice ? { reason: 'choice', field: choice } : undefined
+}
+
+/** Whether a button submits the form it is in, by the rule the compiler writes `type="submit"` by (`button` in compile/elementsText.ts). */
+const submitsForm = (n: Node) => {
+  const p = n.props ?? {}
+  return (
+    n.kind === 'button' &&
+    p.link === undefined &&
+    n.bind?.link === undefined &&
+    p.tabs !== 'tab' &&
+    p.type !== 'button' &&
+    (p.command === undefined ||
+      (p.command === 'close' && p.type === 'submit')) &&
+    !triggers(n).some(t => t.on === 'click')
+  )
+}
+/** Whether a form has submit buttons and all are disabled: a visitor cannot send it, while a tool's `requestSubmit` would. */
+const submitOff = (form: Spot, spots: Spot[]) => {
+  const all = spots.filter(
+    s => submitsForm(s.node) && chain(s).find(isFormSpot) === form,
+  )
+  return all.length > 0 && all.every(s => isOff(s.node))
 }
 
 /** Whether a click on the node does more than its one trigger `d`: it follows a link, or runs a command of its own. */
@@ -332,7 +367,7 @@ function originOf(
   const isForm = node.kind === 'form'
   const kinds = [
     isForm && node.live?.load === 'submit' && 'liveForm',
-    // the page's scripts stop a native submit on a form with a submit trigger, or with a live node at or inside it
+    // a submit trigger runs beside the post (or stops it), and the page's scripts stop a native submit on a form with a live node at or inside it
     isForm &&
       !on.some(t => t.on === 'submit') &&
       !spots.some(s => s.node.live !== undefined && chain(s).includes(spot)) &&
@@ -344,6 +379,7 @@ function originOf(
   const kind = kinds[0]
   if (!kind) return { reason: on.length ? 'notOffered' : 'noOrigin' }
 
+  if (kind === 'clickTrigger' && isOff(node)) return { reason: 'off' }
   if (kind === 'clickTrigger')
     return clicks.length > 1 || alsoActs(node, clicks[0]!.do)
       ? { reason: 'secondTrigger' }
@@ -352,7 +388,13 @@ function originOf(
   if (kind === 'liveForm' && on.some(t => t.on === 'submit'))
     return { reason: 'secondTrigger' }
 
-  const shown = inForm.filter(s => !hidden(s)).map(s => s.node)
+  if (isForm && kind !== 'triggerLoaded' && submitOff(spot, spots))
+    return { reason: 'submitOff' }
+
+  // a disabled field is not read: the browser leaves it out of a post and the live script out of a send
+  const shown = inForm
+    .filter(s => !hidden(s) && s.node.props?.disabled !== true)
+    .map(s => s.node)
   const sent = Object.values(node.live?.send ?? {})
   const read = shown.filter(
     f =>
@@ -388,6 +430,9 @@ function originOf(
     if (repeated(fires[0]!) && !repeated(spot))
       return { reason: 'fireInRepeat' }
     if (hidden(fires[0]!) && !hidden(spot)) return { reason: 'fireHidden' }
+    if (isOff(fire)) return { reason: 'fireOff' }
+    if (load.on === 'submit' && submitOff(fires[0]!, spots))
+      return { reason: 'submitOff' }
     const source = doc.liveSources?.find(s => s.name === node.live!.source)
     const quiet = ![
       ...(node.live!.then ?? []),
@@ -541,14 +586,28 @@ function entries(f: Found): ToolEntry[] {
       node: node.id,
       input: schema(
         paramsOf(o).map(({ name, field }) => {
-          const { input, options, min, max, step } = field.props!
-          const num = input === 'number'
+          const {
+            input,
+            options,
+            min: low,
+            max: high,
+            step,
+            value,
+          } = field.props!
+          // a slider with no bound of its own still has one: the browser's
+          const slider = input === 'range'
+          const min = low ?? (slider ? 0 : undefined)
+          const max = high ?? (slider ? 100 : undefined)
+          const num = fieldType({ ...field.props }) === 'number'
           const date = input === 'date'
-          const stepped = num && typeof step === 'number' ? step : 0
-          // HTML counts steps from `min`; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+          const stepped =
+            num && typeof step === 'number' ? step : slider ? 1 : 0
+          // HTML counts steps from the `min` the field writes, else from its `value`, else from 0; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+          const from = num ? Number(low ?? value ?? 0) : 0
           const multiple =
             stepped &&
-            typeof min !== 'number' &&
+            (typeof low !== 'number' || step === undefined) &&
+            from % stepped === 0 &&
             Number.isInteger(stepped * 1024)
               ? stepped
               : 0
@@ -556,13 +615,12 @@ function entries(f: Found): ToolEntry[] {
           // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
           const days = date && typeof step === 'number' && step > 1 ? step : 0
           const note = [
-            days &&
-              `every ${days} days from ${typeof min === 'string' ? min : '1970-01-01'}`,
+            days && `every ${days} days from ${min || value || '1970-01-01'}`,
             date && !days && typeof min === 'string' && `from ${min}`,
             date && typeof max === 'string' && `to ${max}`,
             stepped &&
               !multiple &&
-              `steps of ${stepped}${typeof min === 'number' ? ` from ${min}` : ''}`,
+              `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
           ].filter(Boolean)
           return {
             name,

@@ -29,7 +29,7 @@ test('the tuned shape and composition sentences are the stage 3 wording', () => 
     'Put a plain bg under it for text contrast.',
     'rotate 45 for diamond frames',
     'balance true so a heading never ends on one word',
-    'a small upper eyebrow above, a muted lead below',
+    'so a heading never ends on one word), a muted lead below',
   ])
     assert.ok(all.includes(s), s)
 })

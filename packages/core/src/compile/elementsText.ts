@@ -1,5 +1,6 @@
 import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
 import { COMMANDS } from '../document/kinds.ts'
+import { declsOf } from '../document/layers.ts'
 import { isObj, urlOk } from '../document/rules.ts'
 import { submits } from '../validate/surface.ts'
 import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
@@ -173,7 +174,16 @@ export function textElement(b: Build): HtmlNode | null {
       const safe = TAGS.has(tag) ? tag : 'div'
       return el(
         safe,
-        { ...attrs, 'aria-current': p.current === true ? 'page' : undefined },
+        {
+          ...attrs,
+          'aria-current': p.current === true ? 'page' : undefined,
+          // a site's own: a surface refuses a text's `dir` (`surface.dir`), so the guard only keeps a client from writing it
+          dir:
+            !ctx.surface &&
+            (p.dir === 'auto' || p.dir === 'ltr' || p.dir === 'rtl')
+              ? p.dir
+              : undefined,
+        },
         p.level === 'code' ? [el('code', {}, body)] : body,
       )
     }
@@ -268,13 +278,37 @@ export function textElement(b: Build): HtmlNode | null {
   }
 }
 
-const commandOf = (w: Node, ctx: Pick<Inner, 'targets'>) => {
+/**
+ * A close button that also follows a link or submits its form. A browser runs a command on neither an `a` nor a submit button, so the states
+ * script shuts the dialog (a submit only when its form is valid). A close button in a form submits it only with `type: "submit"`; with none it keeps the command and presses nothing, as before.
+ */
+export const closesAlso = (
+  w: Node,
+  ctx: Pick<Inner, 'inForm' | 'surface'>,
+): boolean => {
+  const p = w.props ?? {}
+  return (
+    w.kind === 'button' &&
+    !ctx.surface &&
+    p.command === 'close' &&
+    typeof p.opens === 'string' &&
+    SAFE_ID.test(p.opens) &&
+    (isObj(p.link) || (!!ctx.inForm && p.type === 'submit' && !changesState(w)))
+  )
+}
+
+const commandOf = (
+  w: Node,
+  ctx: Pick<Inner, 'targets' | 'inForm' | 'surface'>,
+) => {
   const p = w.props ?? {}
   return typeof p.command === 'string' &&
     COMMANDS.includes(p.command) &&
     typeof p.opens === 'string' &&
     SAFE_ID.test(p.opens)
-    ? invoker(domId(p.opens), p.command)
+    ? closesAlso(w, ctx)
+      ? undefined
+      : invoker(domId(p.opens), p.command)
     : nativeCommand(w, ctx)
 }
 
@@ -293,31 +327,79 @@ const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
  */
 export function rendersButton(
   w: Node,
-  ctx: Pick<Inner, 'tabs' | 'targets'>,
+  ctx: Pick<Inner, 'tabs' | 'targets' | 'inForm' | 'surface'>,
 ): boolean {
   return (
     ctx.tabs?.get(w.id)?.role === 'tab' || !!commandOf(w, ctx) || !linked(w)
   )
 }
 
+/** Kinds that only show something: a layer of these alone, with no link, can be read out as one description. */
+const SHOWN_ONLY = new Set([
+  'text',
+  'icon',
+  'image',
+  'shape',
+  'divider',
+  'box',
+  'row',
+  'column',
+  'grid',
+])
+const readsOut = (w: Node): boolean =>
+  SHOWN_ONLY.has(w.kind) &&
+  !linked(w) &&
+  !(Array.isArray(w.props?.runs) ? w.props.runs : []).some(
+    r => isObj(r) && 'link' in r && r.link !== undefined,
+  ) &&
+  (w.children ?? []).every(readsOut)
+
+/**
+ * What a button that opens its layer on hover carries on a published page: the mark the hover script reads and, when the layer holds words and
+ * pictures only (a tooltip), `aria-describedby`, so a screen reader says them with the button. A layer with a link or a control is not flattened
+ * into a description: the button says whether it is open, as any popover's does.
+ */
+const onHover = ({ p, ctx, attrs }: Build, cmd: Attrs): Attrs => {
+  if (
+    ctx.mode !== 'live' ||
+    ctx.surface ||
+    p.openOn !== 'hover' ||
+    !['toggle', 'show'].includes(String(cmd.popovertargetaction))
+  )
+    return {}
+  const layer = ctx.targets?.get(p.opens as string)
+  return {
+    'data-hover': true,
+    'aria-describedby':
+      layer && readsOut(layer) && !attrs['aria-description']
+        ? domId(layer.id)
+        : undefined,
+  }
+}
+
 function button(b: Build): HtmlNode {
   const { w, p, ctx, attrs, parent } = b
   const { mode } = ctx
   const name = str(p.label)
-  const disabled = mode === 'edit' ? '' : undefined
+  const disabled = mode === 'edit' || p.disabled === true ? '' : undefined
   const only = p.iconOnly === true
   // A button whose base layer sets a `gap` spaces its icon with that gap alone, so the icon carries no margin of its own;
   // a gap set only in another layer (phone, tablet, a state) leaves the margin, so the icon and label never touch.
   const gapped = w.style?.base?.gap !== undefined
+  // an `iconSize` in any layer: the button's rules size the icon by this class
+  const sized = declsOf(w.style).some(d => d.iconSize !== undefined)
   const svg = glyph(
     p.icon,
-    only
-      ? {}
-      : gapped
-        ? { style: 'flex:none' }
-        : {
-            style: `${p.iconAfter === true ? 'margin-inline-start' : 'margin-inline-end'}:0.5em;flex:none`,
-          },
+    {
+      ...(sized ? { class: 's-bi' } : {}),
+      ...(only
+        ? {}
+        : gapped
+          ? { style: 'flex:none' }
+          : {
+              style: `${p.iconAfter === true ? 'margin-inline-start' : 'margin-inline-end'}:0.5em;flex:none`,
+            }),
+    },
     ctx.icons,
   )
   // A button with words to show once it has done its job, or while it works (scripts/toolsHost.ts), holds its label in a span the
@@ -334,8 +416,14 @@ function button(b: Build): HtmlNode {
     (svg || shapes.length > 0 || only || said)
       ? attrs['data-l-text']
       : undefined
-  const outerAttrs =
-    innerText !== undefined ? { ...attrs, 'data-l-text': undefined } : attrs
+  // `current` marks the button as the open page, so its `current` layer dresses it
+  const current = p.current === true ? 'page' : undefined
+  const outerAttrs = {
+    ...attrs,
+    ...(innerText !== undefined ? { 'data-l-text': undefined } : {}),
+    // the key is added only when set, so a link to the open page keeps its attribute order
+    ...(current ? { 'aria-current': current } : {}),
+  }
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
   const words: HtmlNode | string =
     only && svg
@@ -356,14 +444,16 @@ function button(b: Build): HtmlNode {
   if (ctx.tabs?.get(w.id)?.role === 'tab') return real()
   // A command button needs a target in the same document: the browser does the rest.
   const cmd = commandOf(w, ctx)
-  if (cmd) return real(cmd)
+  if (cmd) return real({ ...cmd, ...onHover(b, cmd) })
   // With no link a button is a real button, so the keyboard reaches it and a screen reader announces it. Only the button validation counts
   // as a submit on a surface; one that changes a state or scrolls does not submit; a form's other button submits it, which an `a` can't
   // (including inside row/column/grid/box nested under a form).
   if (!linked(w)) {
     const submit = ctx.surface
       ? ctx.inActionForm && submits(w)
-      : !changesState(w) && (parent === 'form' || ctx.inForm)
+      : p.type !== 'button' &&
+        !changesState(w) &&
+        (parent === 'form' || ctx.inForm)
     return el(
       'button',
       { ...outerAttrs, type: submit ? 'submit' : 'button', disabled },
@@ -389,7 +479,7 @@ function button(b: Build): HtmlNode {
       ...mail.props,
       download: p.download ? '' : undefined,
       'aria-current':
-        here && to === ctx.links.page(here.slug) ? 'page' : undefined,
+        here && to === ctx.links.page(here.slug) ? 'page' : current,
     },
     mail.text !== undefined && mail.text !== name
       ? [

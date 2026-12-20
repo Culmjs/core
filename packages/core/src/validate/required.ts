@@ -56,8 +56,9 @@ function hiddenPath(n: Node): string | undefined {
   const r = reasonOf(n)
   if (!r) return undefined
   if (r.how === 'hide') return `hide.${r.where}`
-  if (r.where !== 'when') return `style.${r.where}.${r.field}`
-  return `style.when.${r.i}.decl.${r.field}`
+  return r.i < 0
+    ? `style.${r.where}.${r.field}`
+    : `style.${r.where}.${r.i}.${r.part}.${r.field}`
 }
 
 /** A `details` that stays closed when the page loads: `open` is a plain switch (no state, `when` or property writes it), and `foldOn: never` keeps it open. */
@@ -191,7 +192,7 @@ export function checkShown(
       const l = locate(h.id)
       const inst = own.get(l.top)
       const rest = l.rest ? l.rest.split('.') : []
-      // an instance's own `hide` is the use's, never the master's (the unroll keeps only the use's)
+      // a `hide` at a use's id comes from the use, an override or a look, never the master's own top block (the unroll leaves that one out)
       if (!rest.length && rel.startsWith('hide.')) return undefined
       let c =
         inst?.kind === 'instance'

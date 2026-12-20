@@ -13,6 +13,7 @@ import {
   surfaceRegistry,
 } from '../../core/__tests__/surfaceKit.ts'
 import { changed, entries } from '../src/patch.ts'
+import { make } from './kit.ts'
 
 const home = { page: 'home' }
 const tree = (doc = surfaceDoc()) => {
@@ -102,6 +103,43 @@ test('a text change sends one entry', () => {
   )
 })
 
+test("a patch of a field's value sends the field alone, in its own attribute or, for a textarea, in its text", () => {
+  const doc = () =>
+    surfaceDoc(
+      n('fm', 'form', {
+        children: [
+          n('t', 'field', {
+            props: { name: 'name', label: 'T', value: 'Pedro' },
+          }),
+          n('m', 'field', { props: { name: 'message', label: 'M' } }),
+        ],
+      }),
+    )
+  const send = (...ops: unknown[]) =>
+    changed(entries(tree(doc())), entries(after(doc(), ...ops)))
+  const one = send({
+    op: 'setProps',
+    tree: home,
+    id: 't',
+    props: { value: 'Ada' },
+  })
+  assert.deepEqual(Object.keys(one), ['t'])
+  assert.equal(
+    (one.t!.content![1] as { attrs: Record<string, string> }).attrs.value,
+    'Ada',
+  )
+  const two = send({
+    op: 'setProps',
+    tree: home,
+    id: 'm',
+    props: { value: 'Hi' },
+  })
+  assert.deepEqual(Object.keys(two), ['m'])
+  assert.deepEqual((two.m!.content![1] as { content: string[] }).content, [
+    'Hi',
+  ])
+})
+
 test('a move sends both parents', () => {
   const ids = Object.keys(
     sent({ op: 'move', tree: home, id: 'a', parent: 'box', index: 0 }),
@@ -171,4 +209,55 @@ test('own __proto__ attribute name is preserved in entries JSON rather than sile
     attrs: JSON.parse('{"__proto__":"x"}') as Record<string, string>,
   })
   assert.match(e.get('')!, /"__proto__":"x"/)
+})
+
+test('on a surface an op sets none only beside a ring that draws, and takes the ring away only with none gone', () => {
+  const ring = { x: 0, y: 0, blur: 0, spread: 3, color: '#3b82f680' }
+  const run = (steps: object[]) => {
+    const s = make()
+    assert.ok(
+      s.apply([
+        {
+          op: 'add',
+          tree: home,
+          parent: 'homeroot',
+          index: 0,
+          node: n('x', 'button', { props: { label: 'Go' } }),
+        },
+      ]).ok,
+    )
+    return steps.map(op => {
+      const r = s.apply([
+        { tree: home, id: 'x', op: 'setStyle', ...op } as never,
+      ])
+      return r.ok ? 'ok' : r.problems.map(p => `${p.path}`).join()
+    })
+  }
+  const set = (layer: string, decl: object) => ({ layer, decl })
+  const none = { outline: 'none' }
+  assert.deepEqual(run([set('focus', none)]), ['style.focus.outline'])
+  assert.deepEqual(run([set('base', none)]), ['style.base.outline'])
+  assert.deepEqual(run([set('focus', { ...none, shadow: ring })]), ['ok'])
+  assert.deepEqual(
+    run([
+      set('focus', { ...none, shadow: ring }),
+      set('dark', { shadow: 'soft' }),
+    ]),
+    ['ok', 'style.dark.shadow'],
+  )
+  assert.deepEqual(
+    run([
+      set('focus', { ...none, shadow: ring }),
+      set('focus', { shadow: null }),
+    ]),
+    ['ok', 'style.focus.outline'],
+  )
+  assert.deepEqual(
+    run([
+      set('focus', { ...none, shadow: ring }),
+      set('focus', { outline: null }),
+      set('focus', { shadow: null }),
+    ]),
+    ['ok', 'ok', 'ok'],
+  )
 })

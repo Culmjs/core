@@ -88,3 +88,25 @@ test('each recipe as the catalogue serves it is accepted by plan on a site whose
     assert.ok(p.ok, `${r.id}: ${p.ok ? '' : JSON.stringify(p.problems)}`)
   }
 })
+
+test('the hero recipe has no uppercase eyebrow: its heading is the first thing in the copy column', () => {
+  const r = RECIPES.find(x => x.id === 'hero')!
+  const json = JSON.stringify(r.ops)
+  assert.doesNotMatch(json, /eyebrow/i)
+  assert.doesNotMatch(json, /"upper":true/)
+  const find = (v: unknown): Record<string, unknown> | undefined => {
+    if (Array.isArray(v)) return v.map(find).find(Boolean)
+    if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>
+      if (o.name === 'Hero copy') return o
+      return Object.values(o).map(find).find(Boolean)
+    }
+  }
+  const copy = find(r.ops)!
+  const kids = copy.children as { props?: { level?: string } }[]
+  assert.equal(kids[0]!.props?.level, 'h1')
+  assert.deepEqual(
+    kids.map(k => (k.props?.level ? k.props.level : 'row')),
+    ['h1', 'p', 'row'],
+  )
+})

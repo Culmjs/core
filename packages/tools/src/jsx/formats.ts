@@ -11,7 +11,7 @@ import {
   type El,
 } from './parse.ts'
 import { htmlElements } from './html.ts'
-import { nameOf, STATE_LAYERS } from './tree.ts'
+import { nameOf, STATE_LAYERS, STYLE_LISTS } from './tree.ts'
 import type { Warning } from './normalise.ts'
 
 export type Source = {
@@ -42,7 +42,7 @@ const isLayered = (style: Record<string, unknown>) => {
     keys.length > 0 &&
     keys.every(
       k =>
-        k === 'when' ||
+        STYLE_LISTS.includes(k) ||
         (k === 'focus'
           ? !focal(style.focus)
           : (LAYER_NAMES as readonly string[]).includes(k)),
@@ -155,7 +155,7 @@ export function sourceElements(
         // The state layers go through `states`: a kind can have a setting of the same name (a details' `open`).
         const states: Record<string, unknown> = {}
         for (const [layer, d] of Object.entries(val))
-          if (layer === 'when' || STATE_LAYERS.includes(layer))
+          if (STYLE_LISTS.includes(layer) || STATE_LAYERS.includes(layer))
             states[layer] = d
           else attr(layer === 'base' ? 'style' : layer, d)
         if (Object.keys(states).length) addStates(states)

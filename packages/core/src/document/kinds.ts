@@ -1,4 +1,5 @@
 import { EMBED_PROVIDERS } from './embed.ts'
+import { isObj } from './rules.ts'
 import type { CoreKind, Decl, Kind, Node, StyleLayer } from './types.ts'
 
 export const MAX_NODES = 2000
@@ -33,6 +34,7 @@ export const STYLE_GROUPS: Record<
     'maxWidth',
     'height',
     'minHeight',
+    'maxHeight',
     'aspect',
     'padding',
     'margin',
@@ -44,11 +46,16 @@ export const STYLE_GROUPS: Record<
     'pin',
     'overflow',
     'snap',
+    'scrollbar',
+    'scrollPadding',
+    'overscroll',
+    'edgeFade',
     'opacity',
   ],
   PAINT: [
     'bg',
     'bgImage',
+    'bgClip',
     'border',
     'borderTop',
     'borderRight',
@@ -86,8 +93,8 @@ export const STYLE_GROUPS: Record<
   TYPE_MORE: ['fluidSize', 'textColumns', 'clampLines', 'balance'],
   // Lettering effects, for a text and a button only (not for the containers that hold TYPE_MORE).
   TEXT_FX: ['textStroke', 'textFill', 'fitWidth'],
-  // Surface effects, for the layout containers only.
-  BOX_FX: ['grain', 'pulse', 'reveal', 'side', 'spotlight'],
+  // Surface effects, for the layout containers only; `queryWidth` makes the container the blocks inside ask about with `atWidth`.
+  BOX_FX: ['grain', 'pulse', 'reveal', 'side', 'spotlight', 'queryWidth'],
   POSITION: ['position', 'inset', 'z'],
   TRANSFORM: ['move', 'rotate', 'scale', 'skew', 'flip', 'origin'],
   EFFECTS: [
@@ -100,7 +107,7 @@ export const STYLE_GROUPS: Record<
     'mask',
     'appearAfter',
   ],
-  MOTION: ['transition'],
+  MOTION: ['transition', 'animate'],
 }
 
 export type PropField = {
@@ -125,6 +132,7 @@ export type PropField = {
     | 'track'
     | 'options'
     | 'bound'
+    | 'scalar'
   min?: number
   max?: number
   int?: boolean
@@ -148,7 +156,7 @@ export type KindSpec = {
   inner?: string[]
   props: Record<string, PropField>
   styles: (keyof Decl)[]
-  /** Interaction layers beyond base, tablet, phone, hover and dark that this kind may style. */
+  /** Interaction layers beyond base, tablet, md, sm, phone, hover, dark and darkHover that this kind may style (`darkFocus` goes with `focus`; `focusWithin` is every container's and is not in this array, see `takesLayer`; the catalogue lists it). A row, column or box with a `link` also takes `focus` (and the `outline` decl): see `specFor`. */
   states: StyleLayer[]
   bindable: string[]
   repeatable: boolean
@@ -169,6 +177,31 @@ const {
   EFFECTS,
   MOTION,
 } = STYLE_GROUPS
+/** The decls `darkHover` and `darkFocus` take (each only where the kind's light state layer takes it): paint, so a dark state restyles colour and nothing that moves or resizes a box. `darkFocus` also takes `outline`. */
+export const DARK_STATE_STYLES: readonly (keyof Decl)[] = Object.freeze([
+  ...PAINT,
+  'color',
+  'underlineColor',
+  'textShadow',
+  'markerColor',
+  'mark',
+  'placeholder',
+] as (keyof Decl)[])
+/** The decls the `disabled` layer takes (each only where the kind's base layer takes it): paint and `opacity`, a look that moves or resizes nothing. */
+export const DISABLED_STYLES: readonly (keyof Decl)[] = Object.freeze([
+  ...DARK_STATE_STYLES,
+  'opacity',
+] as (keyof Decl)[])
+/** The decls the `md` and `sm` layers refuse (every other decl is written in their media block): a z-index is summed with a slot's or a placement's per layout, and clamped lines supply a display of their own, and neither is read for a band between two layouts. */
+export const BAND_REFUSED: readonly (keyof Decl)[] = Object.freeze([
+  'z',
+  'clampLines',
+] as (keyof Decl)[])
+/** Marks a text, a block or a button as not available (a field has its own): `isOff` reads it. A button is switched off by the browser; a block's mark switches off nothing inside it. */
+const disabled: PropField = {
+  type: 'switch',
+  hint: 'shown as not available; a block may hold no control that still works, and a link cannot be disabled',
+}
 /** What opens first, by kind: Position, Transform, Effects and Motion; `cursor` goes with every kind. */
 const FX = [
   ...POSITION,
@@ -181,6 +214,8 @@ const FX = [
 const prop = (w: Node, k: string) => w.props?.[k]
 const sel = (options: string[]): PropField => ({ type: 'select', options })
 const pattern: PropField = { type: 'pattern' }
+/** The arrow keys, Home and End move focus between the buttons and links inside the container (the base script's keys part). A tab list already does, and refuses it. */
+const keys: PropField = sel(['arrows'])
 /** The pointer's place, written on the container for the `follow` and `spotlight` styles of the blocks in it (scripts/pointerHost.ts). Unlisted: the one-line kind listings and the surface description it would grow are pinned. */
 const track: PropField = {
   type: 'track',
@@ -198,8 +233,15 @@ const said: PropField = {
 }
 const ANY = { min: 0, max: Infinity }
 const AS = ['div', 'section', 'article', 'aside']
+/** A link on a container: the block is drawn as one `a`, takes the `focus` layer and the `outline` decl, and holds no control or link of its own (validate/linked.ts). */
+const linkOn: PropField = {
+  type: 'link',
+  hint: 'a page, url, email or file; the block becomes one link, takes style.focus and style.outline, and may hold no button, field, link or other control',
+}
 
 export const LAYERS = ['popover-auto', 'popover-manual', 'dialog']
+/** How a visitor may close a dialog: by a click outside or Escape, by Escape only, or by nothing but a control of its own. */
+export const CLOSEDBY = ['any', 'closerequest', 'none']
 export const COMMANDS = [
   'toggle-popover',
   'show-popover',
@@ -207,11 +249,32 @@ export const COMMANDS = [
   'show-modal',
   'close',
 ]
+/** The layers a click on `b` opens: the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
+export const openedBy = (b: Pick<Node, 'kind' | 'props' | 'on'>): string[] => {
+  if (b.kind !== 'button') return []
+  const p: Record<string, unknown> = isObj(b.props) ? b.props : {}
+  const ids: unknown[] =
+    p.command !== undefined && p.opens !== undefined
+      ? ['toggle-popover', 'show-popover', 'show-modal'].includes(
+          `${p.command as string}`,
+        )
+        ? [p.opens]
+        : []
+      : (Array.isArray(b.on) ? b.on : []).map(t =>
+          isObj(t) && t.on === 'click' && isObj(t.do) && 'open' in t.do
+            ? t.do.open
+            : undefined,
+        )
+  return ids.filter(id => typeof id === 'string')
+}
 /** Native layers: `layer` makes a container a popover or a `dialog`; `open` shows a popover when the page loads (a cookie bar). */
 const LAYER_PROPS: Record<string, PropField> = {
   layer: sel(LAYERS),
   open: { type: 'switch' },
+  closedBy: sel(CLOSEDBY),
 }
+/** The style of a layer: the dim behind a dialog, and where a popover opens. Only the kinds that can be a layer take them. */
+const LAYER_STYLES: (keyof Decl)[] = ['backdrop', 'anchor']
 const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 
 /** A flow container: its tag comes from `as`, or `layer: dialog`, and a List's item is an `li`. */
@@ -272,7 +335,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       track,
       ...LAYER_PROPS,
     },
-    styles: [...BOX, ...PAINT, ...EFFECTS, ...MOTION, 'cursor', ...BOX_FX],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...EFFECTS,
+      ...MOTION,
+      'cursor',
+      ...BOX_FX,
+      ...LAYER_STYLES,
+    ],
     states: ['open'],
     bindable: [],
     label: 'Free',
@@ -288,12 +359,23 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       track,
       tag,
       content: sel(['item']),
+      link: linkOn,
       tabs: sel(['list', 'panel']),
+      keys,
       labelledBy: { type: 'id' },
+      disabled,
       ...LAYER_PROPS,
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, ...BOX_FX],
-    states: ['open'],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      ...BOX_FX,
+      ...LAYER_STYLES,
+    ],
+    states: ['open', 'disabled'],
     bindable: ['tag'],
     label: 'Box',
     icon: 'square',
@@ -312,11 +394,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       as: sel(['div', 'nav', 'breadcrumb']),
       divide: { type: 'switch' },
+      link: linkOn,
       pattern,
       track,
       tag,
       tabs: sel(['list', 'panel']),
+      keys,
       labelledBy: { type: 'id' },
+      disabled,
       ...LAYER_PROPS,
     },
     styles: [
@@ -327,8 +412,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...FX,
       ...TYPE_MORE,
       ...BOX_FX,
+      ...LAYER_STYLES,
     ],
-    states: ['open'],
+    states: ['open', 'disabled'],
     bindable: ['tag'],
     label: 'Side by side',
     icon: 'columns',
@@ -340,11 +426,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       as: sel(AS),
       side: sel(['left']),
       divide: { type: 'switch' },
+      link: linkOn,
       pattern,
       track,
       tag,
       tabs: sel(['list', 'panel']),
+      keys,
       labelledBy: { type: 'id' },
+      disabled,
       ...LAYER_PROPS,
     },
     styles: [
@@ -355,8 +444,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...FX,
       ...TYPE_MORE,
       ...BOX_FX,
+      ...LAYER_STYLES,
     ],
-    states: ['open'],
+    states: ['open', 'disabled'],
     bindable: ['tag'],
     label: 'Stack',
     icon: 'rows',
@@ -372,6 +462,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       divide: { type: 'switch' },
       track,
       tag,
+      disabled,
     },
     styles: [
       'gap',
@@ -386,6 +477,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'areas',
       ...BOX_FX,
     ],
+    states: ['disabled'],
     bindable: ['tag'],
     label: 'Grid',
     icon: 'grid',
@@ -419,6 +511,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       reversed: { type: 'switch' },
       start: { type: 'number', min: 1, max: 9999, int: true },
       divide: { type: 'switch' },
+      keys,
       // How many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn.
       chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
       showFirst: { type: 'switch', unlisted: true },
@@ -445,7 +538,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     tag: () => 'tr',
     display: () => 'table-row',
     props: {},
-    styles: [...PAINT, 'cursor'],
+    styles: [...PAINT, ...MOTION, 'cursor'],
     bindable: [],
     label: 'Table row',
     icon: 'rows',
@@ -471,6 +564,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       runs: { type: 'list', max: 50, maxLength: 5000 },
       textStyle: { type: 'text', maxLength: 32 },
       current: { type: 'switch' },
+      disabled,
+      // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
+      dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },
@@ -484,6 +580,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TEXT_FX,
       'unitHover',
     ],
+    states: ['disabled'],
     bindable: ['text', 'link'],
     label: 'Text',
     icon: 'type',
@@ -524,7 +621,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       link: { type: 'link' },
       label: { type: 'text', maxLength: 120 },
     },
-    styles: [...BOX, ...PAINT, 'color', 'size', ...FX],
+    styles: [...BOX, ...PAINT, 'color', 'size', ...FX, 'outline'],
     states: ['focus', 'pressed'],
     bindable: ['link'],
     label: 'Icon',
@@ -539,10 +636,22 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       download: { type: 'switch' },
       opens: { type: 'id' },
       command: sel(COMMANDS),
+      openOn: {
+        ...sel(['hover']),
+        hint: 'with a command that opens a popover: also opens it when the mouse rests on the button or the keyboard focus comes to it',
+      },
       tabs: sel(['tab']),
       icon: { type: 'text', maxLength: 80 },
       iconOnly: { type: 'switch' },
       iconAfter: { type: 'switch' },
+      // marks the button as the open page (aria-current="page"), which its `current` layer dresses
+      current: { type: 'switch' },
+      disabled,
+      // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
+      type: {
+        ...sel(['button', 'submit']),
+        hint: 'in a form: button does not submit it; submit does, also on a button that closes a dialog',
+      },
       // Provenance (a default label the owner has not written over yet).
       sample: { type: 'switch' },
       tag,
@@ -556,13 +665,16 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'justify',
       'align',
       'gap',
+      'iconSize',
       ...PAINT,
       ...TYPE,
       ...FX,
       ...TYPE_MORE,
       ...TEXT_FX,
+      'outline',
+      'colorScheme',
     ],
-    states: ['pressed', 'focus', 'current'],
+    states: ['pressed', 'focus', 'current', 'expanded', 'disabled'],
     bindable: ['label', 'link', 'tag'],
     label: 'Button',
     icon: 'mouse-pointer',
@@ -673,7 +785,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       formId: { type: 'text', maxLength: 60 },
     },
-    styles: [...LAYOUT, ...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
+    styles: [
+      ...LAYOUT,
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      'queryWidth',
+    ],
     bindable: [],
     label: 'Form',
     icon: 'mail',
@@ -705,15 +825,62 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'select',
         'checkbox',
         'radio',
+        'switch',
+        'range',
       ]),
-      // the choices of a `select` or `radio` (1 to 50, each { value, label }), and the bounds of a `number` or `date`: checked with `input` in validate/tree.ts
-      options: { type: 'options', hint: 'a list of {"value","label"}' },
+      // the choices of a `select` or `radio` (1 to 50, each { value, label }; a select option may add `group`, the label of the `<optgroup>` it is written in), and the bounds of a `number`, `date` or `range`: checked with `input` in validate/tree.ts
+      options: {
+        type: 'options',
+        hint: 'a list of {"value","label"}; a select option may add "group"',
+      },
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
+      disabled: { type: 'switch', hint: 'left out of what the form sends' },
+      checked: {
+        type: 'switch',
+        hint: 'a checkbox or a switch only: starts ticked',
+      },
+      // 500: a starting text is a few lines at most (a message's textarea holds the longest); an option's own value is 1 to 64 characters (`options`), so a radio or a select never reaches it
+      value: {
+        type: 'scalar',
+        maxLength: 500,
+        hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
+      },
+      // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
+      rows: {
+        type: 'number',
+        min: 1,
+        max: 20,
+        int: true,
+        hint: 'a message field only: how many lines its box shows (default 3)',
+      },
+      // a name from core's icon table, drawn at the end of a select that sets `style.base.appearance` to none: checked with `input` in validate/tree.ts
+      icon: {
+        type: 'text',
+        maxLength: 40,
+        hint: 'a select only: an icon of core, drawn at its end (needs style.base.appearance none)',
+      },
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE, 'input'],
-    states: ['focus', 'checked', 'invalid'],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      'input',
+      'outline',
+      'appearance',
+      'mark',
+      'gap',
+      'direction',
+      'placeholder',
+      'colorScheme',
+      'fieldSizing',
+      'resize',
+    ],
+    states: ['focus', 'checked', 'invalid', 'disabled'],
     bindable: [],
     label: 'Field',
     icon: 'text-cursor',
@@ -728,11 +895,25 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       summary: { type: 'text', maxLength: 200 },
       marker: sel(['default', 'none', 'chevron-end', 'chevron', 'plus']),
       markerMs: { type: 'number', min: 0, max: 1000, int: true },
+      // an icon after the summary's words, turned over while open when `turn` is set: checked with the summary in validate/tree.ts
+      summaryIcon: {
+        type: 'record',
+        hint: '{"name","size"?:8-64,"color"?,"turn"?:true}',
+      },
       foldOn: sel(['phone', 'always', 'never']),
       sample: { type: 'switch' },
     },
-    styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
-    states: ['open'],
+    styles: [
+      ...BOX,
+      ...PAINT,
+      ...TYPE,
+      ...FX,
+      ...TYPE_MORE,
+      'summary',
+      'markerColor',
+      'outline',
+    ],
+    states: ['open', 'focus'],
     bindable: ['summary'],
     label: 'Details',
     icon: 'chevron-down',
@@ -750,11 +931,11 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       },
       fill: {
         type: 'paint',
-        hint: 'Site colour, #rrggbb, {from,to,angle?,radial?:[cx,cy,r]}, {stops:[{color,at,alpha?}],angle?,radial?}, or "none".',
+        hint: 'Site colour, #rrggbb, "currentColor" (the text colour around the shape), {from,to,angle?,radial?:[cx,cy,r]}, {stops:[{color,at,alpha?}],angle?,radial?}, or "none".',
       },
       stroke: {
         type: 'stroke',
-        hint: '{color, width 0-200, dash?:[on,off]}',
+        hint: '{color (or "currentColor"), width 0-200, dash?:[on,off]}',
       },
       marks: {
         type: 'marks',
@@ -825,3 +1006,58 @@ export function kindSpec(
 ): KindSpec | undefined {
   return Object.hasOwn(KINDS, kind) ? KINDS[kind as CoreKind] : extra?.get(kind)
 }
+
+/** The containers whose `link` makes them an `a`. */
+export const LINKABLE: readonly Kind[] = ['row', 'column', 'box']
+
+/** Whether a node of a linkable kind carries a `link`: it is a link, so it takes keyboard focus. */
+export const isLinked = (w: Pick<Node, 'kind' | 'props'>): boolean =>
+  LINKABLE.includes(w.kind) && w.props?.link !== undefined
+
+const OFF_KINDS: readonly Kind[] = [
+  'text',
+  'row',
+  'column',
+  'box',
+  'grid',
+  'button',
+]
+/** Whether a text, a row, column, box or grid, or a button has `disabled` on (a field's is its control's own). */
+export const isOff = (w: Pick<Node, 'kind' | 'props'>): boolean =>
+  OFF_KINDS.includes(w.kind) && w.props?.disabled === true
+
+const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
+/**
+ * The spec a node is judged and compiled by. A row, column or box with a `link` (`linked`) is an `a` that takes focus, so it also takes the `focus` layer
+ * (and `darkFocus` with it) and the `outline` decl; without one it keeps refusing both. Every other kind, and a plug-in's, is its own spec.
+ */
+export function specFor(
+  kind: Kind,
+  linked: boolean,
+  extra?: ReadonlyMap<string, KindSpec>,
+): KindSpec | undefined {
+  const spec = kindSpec(kind, extra)
+  if (
+    !spec ||
+    !linked ||
+    !LINKABLE.includes(kind) ||
+    spec !== KINDS[kind as CoreKind]
+  )
+    return spec
+  let out = linkedSpecs.get(spec)
+  if (!out) {
+    out = Object.freeze({
+      ...spec,
+      styles: [...spec.styles, 'outline'] as (keyof Decl)[],
+      states: [...spec.states, 'focus'] as StyleLayer[],
+    }) as KindSpec
+    linkedSpecs.set(spec, out)
+  }
+  return out
+}
+
+/** Whether a kind takes a layer beyond the ones every kind has: it lists the layer in `states` (`darkFocus` goes with `focus`), or the layer is `focusWithin` and the kind is a container. */
+export const takesLayer = (spec: KindSpec, layer: StyleLayer): boolean =>
+  layer === 'focusWithin'
+    ? spec.role === 'container'
+    : spec.states.includes(layer === 'darkFocus' ? 'focus' : layer)

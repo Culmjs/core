@@ -28,7 +28,9 @@ These are fixed. Each one is a limit on what a site can say.
 
 - **Where `send` goes.** In the query string for `GET`, in a JSON body for `POST`. A request is never sent as a form encoding.
 - **`field` only on a form.** A `{ field }` entry is allowed only on a `form` node (the live setting sits on the form itself), and is read from the field whose `key` it names when the request is sent.
+- **A disabled field is left out.** A `{ field }` entry that names a disabled field puts nothing in the request (the key is absent, not empty), and the action that sets a site value from a field, `{ value, from }`, does nothing for one: the value stays as it was.
 - **No password in a `GET`.** A `{ field }` that names a password field on a `GET` source is refused at validation (`POLICY_VIOLATION`), so a password cannot land in a URL, a log or a history. Use a `POST` source.
+- **A static form posts a password only where the host says so.** A form with no `live` posts to the address of the host's `links.form`, and one that holds a password field is refused unless the host sets `links.passwords: true` and the address is safe to send it to ([overview](../overview.md#compiling)). A live form with a `POST` source needs neither.
 - **A live list supports `repeat.max` only.** `filter`, `exclude`, `sort`, `group`, `skip` and a nested repeat on a live list are refused (`UNSUPPORTED_CAPABILITY`): the backend does these through `send`. `repeat.source` still names a data source, which gives the field names the bindings are checked against and the sample rows an editor shows. A list also stops at the smaller of `repeat.max` and an equal share of the 2,000-element page ceiling.
 - **A live list's row fills text, an image source and a button.** The page script copies the row once and writes a row's field into the words and address of a paragraph, an image's `src` and a button's `label` and `link`, and nothing else. Binding any other prop to a field of the row (`alt`, `fallback`, `summary`, `tag`, an icon's `link`), a code block's words, or a show condition on a field of the row is refused (`UNSUPPORTED_CAPABILITY`): let the source return only the rows to show, and write the other props on the block. A row cannot hold its own state or a trigger that sets a state either, because the copies arrive after the page scripts have wired the page: put the state on a block outside the list.
 - **Replies run in the order listed, and `goTo` runs last.** A reply is one of `{ store, field }` (keep a field of the answer in a value), `{ clear }` (clear a value), `{ show, is }` (set a state) and `{ goTo }` (go to a named page of the site). There is at most one `goTo` per list, and it is not an address: it names a page, and a page that is off or has no safe address has no entry, so the script does nothing for it. The script goes there as a click on a link does: with `navigation: "swap"` the page changes in place and a `view` value stored by the same list is still set on arrival; any full load drops it, and a `goTo` to the page the visitor is already on is a full load, as is one to or from a page that cannot change in place ([below](#changing-pages-in-place)). So a list that stores into a `view` value and has a `goTo` is refused on a site without `navigation: "swap"`: keep that value for the `tab`.
@@ -93,23 +95,23 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 
 The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,497 bytes, held to 2,500.
+Cost: the navigation script is 2,489 bytes.
 
 ## Bytes
 
 A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, measured from the build:
 
-| Script             | Bytes | Ceiling |
-| ------------------ | ----: | ------: |
-| live               | 5,057 |   6,000 |
-| navigation         | 2,497 |   2,500 |
-| islands (+broker)  | 2,853 |   3,500 |
-| pointer (`track`)  | 1,036 |   1,500 |
-| tools (list tools) | 3,717 |   4,500 |
-| a frame's runtime  |   714 |       - |
+| Script             | Bytes |
+| ------------------ | ----: |
+| live               | 5,082 |
+| navigation         | 2,489 |
+| islands (+broker)  | 2,853 |
+| pointer (`track`)  | 1,036 |
+| tools (list tools) | 3,717 |
+| a frame's runtime  |   714 |
 
-The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,121 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,705 by the build's own page figures (5,057 + 2,497 + 2,853 + 584 for the two modules, counted after they are minified, + 714), 368 under the ceiling; the items and account pages are 10,816.
+The five scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,138 before any module; each further frame adds 714 and its module. In the sample application the sign-in page, which has one frame and one in-page chart, is 11,722 by the build's own page figures (5,082 + 2,489 + 2,853 + 584 for the two modules, counted after they are minified, + 714), 351 under the ceiling; the items and account pages are 10,833. With its tools on and a `more` list button, the items page loads the list tools script in place of navigation and is 12,061 (5,082 + 2,853 + 3,717 + 409 for its chart module), 12 under the ceiling.
 
-The five scripts together are 15,160 bytes, over the 12,073 default before any island module or frame, but no page loads all five: a page with a tool table, a `track` or a list tool is loaded in full and loads no navigation script. Live, navigation and islands are 10,407. Live, islands, pointer and tools are 12,663 (12,938 with a scheme button, whose 275-byte restore the tools figure carries), already over the 12,073 default before any module or frame: such a page is refused until the ceiling is raised. On the default registry a page with swap navigation, a live list and an island is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when its frames and modules add 1,667 bytes or more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+The five scripts together are 15,177 bytes, over the 12,073 default before any island module or frame, but no page loads all five: a page with a tool table, a `track` or a list tool is loaded in full and loads no navigation script. Live, navigation and islands are 10,424. Live, islands, pointer and tools are 12,688 (12,963 with a scheme button, whose 275-byte restore the tools figure carries), already over the 12,073 default before any module or frame: such a page is refused until the ceiling is raised. On the default registry a page with swap navigation, a live list and an island is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when its frames and modules add 1,650 bytes or more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.

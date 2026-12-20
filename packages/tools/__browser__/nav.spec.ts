@@ -148,6 +148,14 @@ async function open(
     res
       .setHeader('content-type', MIME[extname(path)] ?? 'text/html')
       .setHeader('content-security-policy', header)
+      // each page with the rule its host would read
+      .setHeaders(
+        new Map(
+          built.cache
+            ?.filter(c => c.path === req.url)
+            .map(c => ['cache-control', c.value]),
+        ),
+      )
       .end(rewrite(path, body))
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
@@ -357,6 +365,118 @@ test('email_listener_once: after three swaps one click reaches one email handler
   }
 })
 
+/** A column of three buttons named `<id>1` to `<id>3` with `keys`, for the pages of a swapping site. */
+const keysMenu = (id: string): Node => ({
+  ...node(
+    id,
+    'column',
+    [1, 2, 3].map(n => ({
+      ...node(`${id}${n}`, 'button'),
+      props: { label: `${id}${n}` },
+    })),
+  ),
+  props: { keys: 'arrows' },
+})
+/** Focuses the button named `who`, presses a trusted ArrowDown and says which button has the focus. */
+async function arrowFrom(p: Page, who: string) {
+  await p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(who)}).focus()`,
+  )
+  await p.key('ArrowDown', true)
+  await p.key('ArrowDown', false)
+  return p.evaluate<string>(`document.activeElement.textContent.trim()`)
+}
+
+test('keys_listener_once: a menu with `keys` on two pages that swap: after three swaps no keydown listener was added, and one arrow key moves focus one item', async t => {
+  const doc = site()
+  doc.pages[0]!.root.children!.push(keysMenu('hm'))
+  doc.pages[1]!.root.children!.push(keysMenu('am'))
+  const { p } = await open(t, doc)
+  await mark(p)
+  // every keydown listener put on the document from here on (the email script's go through its own property, which a swap may hide)
+  await p.evaluate(`(() => {
+    const add = EventTarget.prototype.addEventListener
+    window.__keydown = 0
+    EventTarget.prototype.addEventListener = function (type, ...rest) {
+      if (this === document && type === 'keydown') window.__keydown++
+      return add.call(this, type, ...rest)
+    }
+  })()`)
+  for (const [href, copy] of [
+    ['/about/', 'About page'],
+    ['/', 'Home page'],
+    ['/about/', 'About page'],
+  ] as const)
+    await visit(p, href, copy)
+  assert.ok(await same(p), 'swapped, not reloaded')
+  assert.equal(await p.evaluate(`window.__keydown`), 0)
+  assert.equal(await arrowFrom(p, 'am1'), 'am2')
+  assert.deepEqual(p.errors, [])
+})
+
+test('keys_after_mail: a swap from a page with a hidden address, or through one, to a page with `keys` still moves focus with the arrow keys', async t => {
+  for (const route of [
+    ['/mail/', '/about/'],
+    ['/', '/mail/', '/about/'],
+    ['/', '/contact/', '/mail/', '/about/'],
+  ]) {
+    const doc = site()
+    doc.pages[1]!.root.children!.push(keysMenu('am'))
+    const { p } = await open(t, doc, route[0])
+    await mark(p)
+    for (const href of route.slice(1))
+      await visit(
+        p,
+        href,
+        {
+          '/mail/': 'Mail page',
+          '/contact/': 'Contact page',
+          '/about/': 'About page',
+        }[href]!,
+      )
+    assert.ok(await same(p), route.join(' '))
+    assert.equal(await arrowFrom(p, 'am1'), 'am2', route.join(' '))
+    assert.deepEqual(p.errors, [], route.join(' '))
+  }
+})
+
+test('hover_after_swap: a page swapped in with a button that opens its layer on hover opens it once, also after a page that has one', async t => {
+  const doc = site()
+  const tip = (id: string): Node[] => [
+    {
+      ...go(`${id}b`, 'Tip', '/'),
+      props: {
+        label: 'Tip',
+        opens: `${id}l`,
+        command: 'toggle-popover',
+        openOn: 'hover',
+      },
+    },
+    {
+      ...node(`${id}l`, 'column', [text(`${id}t`, 'Words')]),
+      props: { layer: 'popover-auto' },
+    },
+  ]
+  doc.pages[0]!.root.children!.unshift(...tip('h'))
+  doc.pages[1]!.root.children!.unshift(...tip('a'))
+  const { p } = await open(t, doc)
+  await mark(p)
+  const shown = `document.querySelector('main :popover-open')?.textContent==='Words'`
+  for (const to of ['', '/about/', '/']) {
+    if (to) await visit(p, to, to === '/' ? 'Home page' : 'About page')
+    const [x, y] = await p.evaluate<[number, number]>(
+      `(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('main [data-hover]').getBoundingClientRect())`,
+    )
+    await p.pointer(1270, 890)
+    await p.pointer(x, y)
+    await until(p, shown)
+    await p.pointer(1270, 890)
+    await until(p, `!document.querySelector(':popover-open')`)
+  }
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
 test('gpu_page_full_load: a link to a page with a GPU effect loads in full, the canvas draws, and going back is clean', async t => {
   const { p, built } = await open(t, site())
   const gpuHtml = built.files.find(f => f.path === 'gpu/index.html')!.content
@@ -480,6 +600,61 @@ test('relative_addresses: a swap to a page two levels deeper loads what the page
   assert.equal(await p.evaluate(`location.pathname`), '/a/b/')
 })
 
+test('swap_page_settings: pages that differ in dnsPrefetch and cache swap in place; the first page keeps its tags, and each page its own cache rule', async t => {
+  const doc = site({ dnsPrefetch: true, cache: 600 })
+  const outside = (id: string, host: string): Node => ({
+    ...go(id, host, '/'),
+    props: { label: host, link: { url: `https://${host}/` } },
+  })
+  doc.pages[0]!.root.children!.push(outside('o1', 'one.example'))
+  const about = doc.pages.find(x => x.slug === '/about')!
+  about.root.children!.push(outside('o2', 'two.example'))
+  about.dnsPrefetch = false
+  about.cache = false
+  const { p, hits } = await open(t, doc)
+  const tags = () =>
+    p.evaluate<string[]>(
+      `[...document.querySelectorAll('link[rel=dns-prefetch],meta[http-equiv=x-dns-prefetch-control]')].map(e=>e.href||e.content)`,
+    )
+  const asked = (path: string) => hits.filter(h => h === path).length
+  for (const [first, want] of [
+    ['/', ['https://one.example/']],
+    ['/about/', ['off']],
+  ] as const) {
+    if (first !== '/') {
+      await leave(p, `location.reload()`)
+      await until(
+        p,
+        `window.__same===undefined && document.readyState==='complete'`,
+      )
+    }
+    assert.deepEqual(await tags(), want, first)
+    await mark(p)
+    const before = [asked('/index.html'), asked('/about/index.html')]
+    for (let i = 0; i < 2; i++)
+      for (const [href, copy] of first === '/'
+        ? [
+            ['/about/', 'About page'],
+            ['/', 'Home page'],
+          ]
+        : [
+            ['/', 'Home page'],
+            ['/about/', 'About page'],
+          ]) {
+        await visit(p, href!, copy!)
+        assert.ok(await same(p), `${href} is swapped in`)
+        assert.deepEqual(await tags(), want, href)
+      }
+    // home may be kept for 600 s, and about is asked for at every visit
+    assert.deepEqual(
+      [asked('/index.html'), asked('/about/index.html')],
+      [before[0], before[1]! + 2],
+    )
+    if (first === '/') await visit(p, '/about/', 'About page')
+  }
+  assert.deepEqual(p.errors, [])
+})
+
 test('swap_during_transition: a swap that starts while the last one is still animating skips it without a page error', async t => {
   const { p } = await open(t, site())
   // the first transition's ready promise stays pending until released, as it does on a slow machine before its first frame
@@ -496,6 +671,76 @@ test('swap_during_transition: a swap that starts while the last one is still ani
   await p.evaluate(`__hold.forEach(r=>r())`)
   assert.ok(await same(p))
   assert.deepEqual(p.errors, [])
+})
+
+test('swap_throws_no_rejection: a swap whose update throws leaves no unhandled rejection and loads the page in full', async t => {
+  const { p } = await open(t, site())
+  await mark(p)
+  // `pushState` throws inside the transition's callback, so `ready`, `finished` and `updateCallbackDone` all reject
+  await p.evaluate(`sessionStorage.setItem('bad','');sessionStorage.setItem('vt','')
+    addEventListener('unhandledrejection',e=>sessionStorage.setItem('bad',sessionStorage.getItem('bad')+e.reason))
+    const real=document.startViewTransition.bind(document)
+    // only the callback is wrapped: a handler on \`finished\` here would take the rejection nav.js must take
+    document.startViewTransition=cb=>real(()=>{try{return cb()}catch(e){sessionStorage.setItem('vt','threw');throw e}})
+    history.pushState=()=>{throw new Error('refused')}`)
+  await leave(p, `document.querySelector('a[href="/about/"]').click()`)
+  await until(
+    p,
+    `!window.__same&&document.querySelector('main')?.textContent.includes('About page')`,
+  )
+  assert.equal(await p.evaluate(`sessionStorage.getItem('vt')`), 'threw')
+  assert.equal(await p.evaluate(`sessionStorage.getItem('bad')`), '')
+})
+
+test('swap_without_site: a page with no site element, or no style, is loaded in full with one step in the history', async t => {
+  for (const cut of [
+    (b: string) => b.replace('class="s-site ', 'class="'),
+    (b: string) => b.replace(/<style>.*?<\/style>/s, ''),
+  ]) {
+    const { p } = await open(t, site(), '/', registry, (path, b) =>
+      path.startsWith('/about') ? cut(b) : b,
+    )
+    await mark(p)
+    await p.evaluate(`sessionStorage.setItem('pushed','0')
+      const real=history.pushState.bind(history)
+      history.pushState=(...a)=>{sessionStorage.setItem('pushed','1');real(...a)}`)
+    const before = await p.evaluate<number>(`history.length`)
+    await leave(p, `document.querySelector('a[href="/about/"]').click()`)
+    await until(
+      p,
+      `!window.__same&&document.querySelector('main')?.textContent.includes('About page')`,
+    )
+    assert.equal(await p.evaluate(`sessionStorage.getItem('pushed')`), '0')
+    assert.equal(await p.evaluate(`history.length`), before + 1)
+  }
+})
+
+test("swap_own_style: a swap puts the new page's own style in place of this page's own, when a host writes a style of its own first", async t => {
+  // it reads a colour of Culm's, as a host that follows the theme does
+  const first = '.host{color:var(--s-brand-l)}'
+  const { p, built } = await open(t, site(), '/', registry, (_path, b) =>
+    b.replace(/<style>/, `<style>${first}</style><style>`),
+  )
+  const own = (path: string) =>
+    /<style>(.*?)<\/style>/s.exec(
+      String(built.files.find(f => f.path === path)!.content),
+    )![1]
+  const styles = () =>
+    p.evaluate<string[]>(
+      `[...document.querySelectorAll('style')].map(s=>s.textContent)`,
+    )
+  assert.deepEqual(await styles(), [first, own('index.html')])
+  await mark(p)
+  await visit(p, '/about/', 'About page')
+  assert.ok(await same(p))
+  assert.deepEqual(await styles(), [first, own('about/index.html')])
+  await p.evaluate(`history.back()`)
+  await until(
+    p,
+    `document.querySelector('main')?.textContent.includes('Home page')`,
+  )
+  assert.ok(await same(p))
+  assert.deepEqual(await styles(), [first, own('index.html')])
 })
 
 test('scripts_off: with JavaScript off every link still reaches its page', async t => {

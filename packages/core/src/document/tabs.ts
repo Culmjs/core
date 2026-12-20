@@ -1,4 +1,5 @@
 import type { Node } from './types.ts'
+import { isOff } from './kinds.ts'
 import { isObj } from './rules.ts'
 import { walk } from './tree.ts'
 
@@ -71,7 +72,7 @@ export function tabInfo(
       if (tabsOf(a) === 'list') return a
   }
   const validLists = new Set<string>()
-  // the lists with a selected tab, and each list's first tab: a list whose state starts on no tab still has one tab stop
+  // the lists with a selected tab, and each list's first tab that is not disabled: a list whose state starts on no tab still has one tab stop
   const selected = new Set<string>()
   const first = new Map<string, string>()
   const key = (h: { id: string }, state: string, v: string) =>
@@ -93,7 +94,7 @@ export function tabInfo(
       tabIds.set(key(x.h, x.s.state, x.s.to), x.id)
       const list = listOf(w)!.id
       validLists.add(list)
-      if (!first.has(list)) first.set(list, x.id)
+      if (!first.has(list) && !isOff(w)) first.set(list, x.id)
       if (x.h.initial === x.s.to) selected.add(list)
     } else if (x?.p) panelIds.set(key(x.h, x.p.state, x.p.is), x.id)
   }

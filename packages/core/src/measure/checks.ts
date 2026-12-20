@@ -1,5 +1,6 @@
 import type {
   CheckId,
+  Color,
   FontRef,
   Layout,
   Node,
@@ -8,13 +9,15 @@ import type {
 } from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
 import { droppedSampleText } from '../document/names.ts'
+import { CHAIN } from '../document/layers.ts'
 import { isRequired } from '../document/required.ts'
 import { orderedChildren, walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
 import { effectivePlacement, flagOf, floating } from '../layout/placement.ts'
 import { isAsInserted } from '../registry/block.ts'
-import type { Registry } from '../registry/index.ts'
-import { docDesign } from './designDoc.ts'
+import { MEASURE_HITS_MAX } from '../registry/limits.ts'
+import type { PluginCheckInput, Registry } from '../registry/index.ts'
+import { docDesign, resolveColour, withPluginStyles } from './designDoc.ts'
 import { SAFE_ID, domId } from '../compile/elementsBase.ts'
 import { triggerTargets } from '../compile/elements.ts'
 import { rendersButton } from '../compile/elementsText.ts'
@@ -24,7 +27,7 @@ import { withTextStyle } from '../compile/stylesRules.ts'
 import { checkSiteStyles, stylesOf } from '../style/siteStyles.ts'
 import { refsCover, scriptsIn, textOf } from '../style/scripts.ts'
 import { outlineOf } from './outline.ts'
-import { unrolledTrees } from './unrolled.ts'
+import { shellOf, unrolledTrees } from './unrolled.ts'
 import type {
   ContrastRaw,
   Finding,
@@ -75,11 +78,14 @@ export const THRESHOLDS = {
   longForm: 0.7,
 } as const
 const T = THRESHOLDS
-/** What no plug-in exception lowers: contrast ratio, and the smaller side of a tap target in px (WCAG 2.2 AA). */
+/** The contrast ratio no plug-in exception lowers, and the smaller side of a tap target in px (WCAG 2.2 AA) an entry without a `floor` keeps; a `floor` goes down to 16. */
 const FLOOR = { contrast: 3, tapSide: 24 } as const
 
 /** Whether a finding clears the floor an exception can't go below; an observed value that doesn't read as a number never does. */
-export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
+export function meetsFloor(
+  f: Pick<Finding, 'check' | 'observed'>,
+  tapSide: number = FLOOR.tapSide,
+): boolean {
   // only the forms the checks write: a finite ratio, and "<w> x <h>" in whole or decimal px
   if (f.check === 'contrast')
     return (
@@ -94,9 +100,7 @@ export function meetsFloor(f: Pick<Finding, 'check' | 'observed'>): boolean {
   if (!m) return false
   const w = Number(m[1]),
     h = Number(m[2])
-  return (
-    Number.isFinite(w) && Number.isFinite(h) && Math.min(w, h) >= FLOOR.tapSide
-  )
+  return Number.isFinite(w) && Number.isFinite(h) && Math.min(w, h) >= tapSide
 }
 
 /** The window width each layout is measured at. */
@@ -237,7 +241,39 @@ type Input = {
   fonts?: SiteFonts
   /** the page's compile problems: each becomes one class 1 finding, check 'invalid' */
   problems?: Problem[]
+  /** each plug-in's probe output for this page, per measured width, by plug-in name */
+  pluginProbe?: Record<
+    string,
+    { layout: Layout; width: number; data: unknown }[]
+  >
+  /** called when a plug-in's `checks` throws or returns something that is not a list; its hits are lost, the rest of the findings stand. `namespace` is the one the plug-in had when its checks ran. */
+  onPluginError?: (plugin: string, message: string, namespace: string) => void
 }
+
+/** How a finding is pushed: the check id, class, cell, nodes, observed, expected, message, then the cause and fix. */
+type Push = (
+  check: string,
+  cls: 1 | 2 | 3,
+  cell: { width: number; theme: 'light' | 'dark' },
+  nodes: string[],
+  observed: number | string,
+  expected: string,
+  message: string,
+  cause?: string,
+  fix?: string,
+) => unknown
+
+// What `found` hands a plug-in is a projection of Finding: this fails to compile when the two drift apart.
+/** @internal */
+export type FoundMatchesFinding = Assert<
+  Pick<
+    Finding,
+    'check' | 'nodes' | 'width' | 'theme' | 'class'
+  > extends PluginCheckInput['found'][number]
+    ? true
+    : false
+>
+type Assert<T extends true> = T
 
 /**
  * The design checks over one page in one direction (one call, its three layouts). The outline gives the structure; `root` is read only for
@@ -266,16 +302,16 @@ export function runChecks(input: Input): Finding[] {
   for (const t of trees) walk(t, w => widgets.set(w.id, w))
   const sections = kids.get(root.id) ?? []
 
-  const push = (
-    check: CheckId,
-    cls: 1 | 2 | 3,
-    cell: { width: number; theme: 'light' | 'dark' },
-    nodes: string[],
-    observed: number | string,
-    expected: string,
-    message: string,
-    cause?: string,
-    fix = FIX[check],
+  const push: Push = (
+    check,
+    cls,
+    cell,
+    nodes,
+    observed,
+    expected,
+    message,
+    cause,
+    fix = FIX[check as CheckId],
   ) =>
     out.push({
       page,
@@ -299,21 +335,17 @@ export function runChecks(input: Input): Finding[] {
   // Centred on purpose: the block's style places or aligns it in the centre, or its parent centres its children.
   const declOn = (id: string, l: Layout) => {
     const st = widgets.get(id)?.style
-    return {
-      ...st?.base,
-      ...(l !== 'desktop' ? st?.tablet : {}),
-      ...(l === 'phone' ? st?.phone : {}),
-    }
+    return Object.assign({}, ...CHAIN[l].toReversed().map(x => st?.[x]))
   }
   // A row's children sit along it, so its `justify` centres them across and its `align` only up and down. A row stacks on phone unless it is a nav
-  // or breadcrumb or says its phone direction.
+  // or breadcrumb or says its direction in `phone`, `sm` or `md`.
   const rowOn = (id: string, l: Layout) => {
     const w = widgets.get(id)
     if (
       w?.kind === 'row' &&
       l === 'phone' &&
       !['nav', 'breadcrumb'].includes(String(w.props?.as)) &&
-      !w.style?.phone?.direction &&
+      !(['phone', 'sm', 'md'] as const).some(v => w.style?.[v]?.direction) &&
       !doc.centreMaxWidth
     )
       return false
@@ -1378,26 +1410,142 @@ export function runChecks(input: Input): Finding[] {
       !out.some(f => f.check === 'header-edge' && f.nodes[0] === h.nodes[0])
     )
       pushDoc(h)
+  pluginChecks(input, trees, out, push)
   allowByPlugin(out, trees, input.registry)
   return out
+}
+
+const shortText = (v: unknown, max: number): v is string =>
+  typeof v === 'string' && v.length <= max
+
+/**
+ * Runs each plug-in's `checks` and pushes the hits that survive: its rule is declared, its nodes are ids of the trees (at most 50), its width is one
+ * the profile measures, its theme is light or dark, `observed` is a finite number or short text. `message` and `expected` are cut, not refused.
+ * A plug-in that throws (in `checks` or in a hit's getter) or returns no list loses its hits, and `onPluginError` hears of it; the others still run.
+ * Only the first MEASURE_HITS_MAX hits that survive are kept, and a longer list is reported too.
+ */
+function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
+  const { registry, doc, page, dir } = input
+  const measures = registry.measures()
+  if (!measures.length) return
+  const ids = new Set<string>()
+  for (const t of trees) walk(t, n => ids.add(n.id))
+  const widths = Object.values(WIDTH_OF)
+  // the styled document, so a plug-in's own colour ids resolve as they do for core's design checks
+  const styled = withPluginStyles(doc, registry)
+  // core's findings only: one plug-in does not see another's
+  const found = out.map(({ check, nodes, width, theme, class: cls }) => ({
+    check,
+    nodes: [...nodes],
+    width,
+    theme,
+    class: cls,
+  }))
+  for (const { plugin, namespace, measure } of measures) {
+    // kept apart and pushed only when every hit was read: a getter that throws loses the plug-in's hits, as a throwing checks does
+    const kept: Parameters<Push>[] = []
+    let valid = 0
+    try {
+      const hits: unknown = measure.checks({
+        page,
+        dir,
+        doc: structuredClone(doc),
+        trees: structuredClone(trees),
+        look: structuredClone(doc.look),
+        colour: (c: Color, theme) =>
+          theme === 'light' || theme === 'dark'
+            ? resolveColour(c, styled, theme)
+            : null,
+        probe: input.pluginProbe?.[plugin] ?? [],
+        found: structuredClone(found),
+      })
+      if (!Array.isArray(hits)) {
+        input.onPluginError?.(
+          plugin,
+          'its checks did not return a list.',
+          namespace,
+        )
+        continue
+      }
+      for (const h of hits as unknown[]) {
+        if (typeof h !== 'object' || h === null) continue
+        const { rule, nodes, width, theme, observed, expected, message } =
+          h as Record<string, unknown>
+        const declared =
+          typeof rule === 'string' && Object.hasOwn(measure.rules, rule)
+            ? measure.rules[rule]
+            : undefined
+        if (!declared) continue
+        if (
+          !Array.isArray(nodes) ||
+          nodes.length > 50 ||
+          !nodes.every(n => typeof n === 'string' && ids.has(n))
+        )
+          continue
+        const w = width === undefined ? WIDTH_OF.desktop : width
+        if (typeof w !== 'number' || !widths.includes(w)) continue
+        const t = theme === undefined ? 'light' : theme
+        if (t !== 'light' && t !== 'dark') continue
+        if (
+          !(typeof observed === 'number'
+            ? Number.isFinite(observed)
+            : shortText(observed, 200)) ||
+          typeof expected !== 'string' ||
+          typeof message !== 'string'
+        )
+          continue
+        if (valid++ < MEASURE_HITS_MAX)
+          kept.push([
+            `${namespace}.${rule as string}`,
+            declared.class,
+            { width: w, theme: t },
+            [...(nodes as string[])],
+            observed as number | string,
+            expected.slice(0, 200),
+            message.slice(0, 500),
+            undefined,
+            declared.fix,
+          ])
+      }
+    } catch (e) {
+      input.onPluginError?.(
+        plugin,
+        (e instanceof Error ? e.message : String(e)).slice(0, 500),
+        namespace,
+      )
+      continue
+    }
+    // the count is of hits that passed, so entries core drops do not use up the cap
+    if (valid > MEASURE_HITS_MAX)
+      input.onPluginError?.(
+        plugin,
+        `its checks returned ${valid} hits; only the first ${MEASURE_HITS_MAX} were kept.`,
+        namespace,
+      )
+    for (const k of kept) push(...k)
+  }
 }
 
 /**
  * Marks the findings a plug-in allows: every node the finding names lies in a block of the same plug-in (below the nearest node with an
  * origin), its `rule` and `part` match an entry of `registry.allowed` for that node's block, and each block's root is still as inserted.
- * Class 1 never. Two floors no exception lowers: a `contrast` finding is allowed only at 3:1 or more, a `tap-target` one only when its
- * smaller side is 24 px or more (WCAG 2.2 AA), so a site edit that makes the text or the target worse than the plug-in drew it is a finding.
+ * Class 1 never. Two floors: a `contrast` finding is allowed only at 3:1 or more, a `tap-target` one only when its
+ * smaller side is 24 px or more (WCAG 2.2 AA) unless the entry that covers it sets a lower `floor` (16 to 24), so a site edit that makes the text or the target worse than the plug-in drew it is a finding.
  */
 function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
   const rootOf = new Map<string, Node>()
-  const mark = (n: Node, r?: Node) => {
+  const parentOf = new Map<Node, Node>()
+  const mark = (n: Node, r?: Node, p?: Node) => {
     const root = n.origin ? n : r
     if (root) rootOf.set(n.id, root)
-    for (const c of n.children ?? []) mark(c, root)
+    if (n.origin && p) parentOf.set(n, p)
+    for (const c of n.children ?? []) mark(c, root, n)
   }
-  for (const t of trees) mark(t)
+  // the roots are siblings, as `unrolledTrees` makes them
+  const shell = shellOf(trees)
+  for (const t of trees) mark(t, undefined, shell)
   const asIs = new Map<Node, boolean>()
-  const covered = (id: string, check: string) => {
+  const covered = (id: string, f: Finding) => {
     const root = rootOf.get(id)
     const block = root?.origin?.block
     const by = block && registry.pluginOf(block)
@@ -1406,20 +1554,21 @@ function allowByPlugin(out: Finding[], trees: Node[], registry: Registry) {
       .allowed(block)
       .some(
         a =>
-          a.rule === check &&
+          a.rule === f.check &&
           (a.part === undefined ||
             (a.part === '$root'
               ? id === root.id
-              : id === `${root.id}.${a.part}`)),
+              : id === `${root.id}.${a.part}`)) &&
+          meetsFloor(f, a.floor),
       )
     if (!hit) return undefined
-    if (!asIs.has(root)) asIs.set(root, isAsInserted(registry, root))
+    if (!asIs.has(root))
+      asIs.set(root, isAsInserted(registry, root, parentOf.get(root)))
     return asIs.get(root) ? by : undefined
   }
   for (const f of out) {
     if (f.class === 1 || !f.nodes.length) continue
-    if (!meetsFloor(f)) continue
-    const by = f.nodes.map(id => covered(id, f.check))
+    const by = f.nodes.map(id => covered(id, f))
     if (by[0] && by.every(x => x === by[0])) f.allowedBy = by[0]
   }
 }

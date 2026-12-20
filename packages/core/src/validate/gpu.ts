@@ -21,7 +21,7 @@ import {
 } from '../registry/gpu.ts'
 import type { GpuEffectDef, Registry } from '../registry/index.ts'
 import { contours, CONTOURS_ID } from '../registry/gpuBuiltins.ts'
-import { layoutDisplays } from '../layout/display.ts'
+import { layoutDisplays, WIDTHS } from '../layout/display.ts'
 import { add, type Ctx } from './common.ts'
 import { visibleText } from './required.ts'
 
@@ -246,8 +246,7 @@ export function gpuOwnerProblems(tree: Node, scheme: Look['dark']) {
   const visible = (w: Node, dark: boolean, parent: number): number => {
     const at = layoutDisplays(w, dark)
     const mask =
-      parent &
-      (Number(at.desktop) | (Number(at.tablet) << 1) | (Number(at.phone) << 2))
+      parent & WIDTHS.reduce((m, l, i) => m | (Number(at[l]) << i), 0)
     let found = content(w) ? mask : 0
     const template = w.repeat ? templateIndex(w) : Infinity
     for (const [i, k] of (w.children ?? []).entries()) {
@@ -257,10 +256,11 @@ export function gpuOwnerProblems(tree: Node, scheme: Look['dark']) {
     }
     if (mask && w.motion && 'gpu' in w.motion)
       covered.set(w.id, covered.get(w.id) !== false && found === mask)
-    return found
+    // an `atWidth` entry may take it away at a width nobody knows here
+    return w.style?.atWidth?.some(x => x.decl.hidden) ? 0 : found
   }
   for (const dark of scheme === 'auto' ? [false, true] : [scheme === 'dark'])
-    visible(live, dark, 7)
+    visible(live, dark, -1)
   const scan = (w: Node, inForm: boolean): boolean => {
     const form = w.kind === 'form' || w.kind === 'field'
     let containsForm = form

@@ -105,6 +105,8 @@ const view = mountSurface(el, {
 })
 ```
 
+**Serve the mount of the same release as the server, and deploy the mount first.** A newer mount draws what an older server sends. An older mount (0.0.1-beta.9 or before) throws on a patch that holds an attribute it does not know: `disabled`, `value`, `data-off` or `aria-disabled`, which a disabled field, button, text or block and a field's starting text write. While the document holds one, it throws on every snapshot too; once the prop is cleared, a snapshot draws again. A page that is open during the deploy keeps its old mount until it is reloaded. The frame of `@culmjs/surface/mcp-apps` carries its own mount, so the same holds for a frame a host has cached.
+
 How a patch gets from the server to `view.patch` is the product's own transport. Send each `patch` from `apply` or `setData` to `view.patch`.
 
 - If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
@@ -132,7 +134,7 @@ Then make the surface with the same calls as in server mode, and send each patch
 
 ## Package pieces
 
-`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is 133,712 B Brotli (ceiling 133,759).
+`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is reported, not capped: 163,968 B Brotli at 0.0.1-beta.10.
 
 ## Streaming
 

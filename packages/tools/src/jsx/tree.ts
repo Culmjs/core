@@ -28,6 +28,14 @@ const LAYERS: Record<string, string> = {
 export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
   k => !Object.values(LAYERS).includes(k),
 )
+/** The style keys that hold a list of entries, which `states` carries beside the layers: a state's `when`, a container's `atWidth` and a block's `has`. */
+export const STYLE_LISTS = ['when', 'atWidth', 'has']
+/** The declarations of a `when` entry. */
+export const WHEN_PARTS = ['decl', 'hover', 'dark', 'darkHover'] as const
+/** The lists no operation can change on a block that is on the page, and what a write that would change one is told. */
+export const FIXED_LISTS = ['atWidth', 'has'] as const
+export const listSaid = (k: string) =>
+  `${k} cannot be changed on a block that is on the page: remove the block and add it again with the ${k} you want.`
 const EXTRAS = [
   'slot',
   'placement',
@@ -229,10 +237,10 @@ function attribute(
   } else if (name === 'states') {
     need(a, name, isObj(v), 'an object: {{ pressed: {...} }}')
     for (const [k, x] of Object.entries(v as Obj)) {
-      if (k === 'when')
+      if (STYLE_LISTS.includes(k))
         need(
           a,
-          'states.when',
+          `states.${k}`,
           Array.isArray(x) && x.every(isObj),
           'a list of objects',
         )
@@ -240,7 +248,7 @@ function attribute(
         need(a, `states.${k}`, isObj(x), 'an object')
       else
         throw new JsxError(
-          `states has no "${k}". It has: ${STATE_LAYERS.join(', ')}, when.`,
+          `states has no "${k}". It has: ${STATE_LAYERS.join(', ')}, ${STYLE_LISTS.join(', ')}.`,
           a.at,
         )
       w.layers[k] = x
@@ -470,7 +478,7 @@ export function emit(n: Node, ind = '', registry?: Registry): string {
   for (const [a, layer] of Object.entries(LAYERS))
     if (s[layer as 'base']) attrs.push(attr(a, s[layer as 'base']))
   const states: Obj = {}
-  for (const k of [...STATE_LAYERS, 'when'])
+  for (const k of [...STATE_LAYERS, ...STYLE_LISTS])
     if (s[k as 'open']) states[k] = s[k as 'open']
   if (Object.keys(states).length) attrs.push(attr('states', states))
   for (const k of EXTRAS) {
@@ -522,7 +530,77 @@ function delta(from: Obj, to: Obj): Obj {
 }
 const some = (o: Obj) => Object.keys(o).length > 0
 
-function update(tree: unknown, o: Node, w: Want, out: Entry[]) {
+/**
+ * The `setStyle` operations that make the `when` list of a block into `to`, in its order, since a later entry wins. An operation finds an entry by its state
+ * and value, changes it where it is, adds one that is not there last, and removes one with nothing left. So a list whose order they cannot give is cleared
+ * from the first entry that differs and added again, and one that names a state and value twice can only be kept as it is.
+ */
+function updateWhen(
+  from: Obj[],
+  to: Obj[],
+  set: (when: Obj, decl: Obj) => void,
+  say: (message: string) => void,
+) {
+  if (canon(from) === canon(to)) return
+  const key = (e: Obj) => canon([e.state, e.is])
+  const twice = to.find((e, i) => to.findIndex(x => key(x) === key(e)) < i)
+  if (twice)
+    return say(
+      `when names the state "${twice.state as string}" being "${twice.is as string}" twice: write one entry for each state and value.`,
+    )
+  const parts = (e: Obj) => WHEN_PARTS.filter(p => some((e[p] as Obj) ?? {}))
+  // an entry that sets nothing draws nothing, and no operation can store one
+  const kept = to.filter(e => parts(e).length)
+  const among = (list: Obj[], e: Obj) => list.find(x => key(x) === key(e))
+  const left = [
+    ...from.filter(e => among(kept, e)),
+    ...kept.filter(e => !among(from, e)),
+  ]
+  const inPlace = canon(left.map(key)) === canon(kept.map(key))
+  const pairs = new Set(from.map(key)).size < from.length
+  const first = pairs
+    ? 0
+    : from.findIndex((e, i) => !kept[i] || key(e) !== key(kept[i]))
+  const gone = inPlace ? from.filter(e => !among(kept, e)) : from.slice(first)
+  const at = (e: Obj, part: string) => ({
+    state: e.state,
+    is: e.is,
+    ...(part !== 'decl' && { layer: part }),
+  })
+  for (const e of gone) {
+    const held = parts(e)
+    for (const part of held.length ? held : ['decl'])
+      set(
+        at(e, part),
+        Object.fromEntries(
+          Object.keys((e[part] as Obj) ?? {}).map(k => [k, null]),
+        ),
+      )
+  }
+  for (const e of kept) {
+    const was = gone.includes(among(from, e)!) ? undefined : among(from, e)
+    const changes = WHEN_PARTS.map(part => ({
+      part,
+      decl: delta((was?.[part] as Obj) ?? {}, (e[part] as Obj) ?? {}),
+    })).filter(x => some(x.decl))
+    // what sets something goes before what only clears, so the entry never passes through empty and keeps its place
+    const sets = (x: { decl: Obj }) =>
+      Object.values(x.decl).some(v => v !== null)
+    for (const { part, decl } of [
+      ...changes.filter(sets),
+      ...changes.filter(x => !sets(x)),
+    ])
+      set(at(e, part), decl)
+  }
+}
+
+function update(
+  tree: unknown,
+  o: Node,
+  w: Want,
+  out: Entry[],
+  errs: JsxError[],
+) {
   const at = { tree, id: o.id }
   const push = (op: Obj) => out.push({ op: { ...op, ...at }, want: w })
   const oldProps = Object.fromEntries(
@@ -537,30 +615,16 @@ function update(tree: unknown, o: Node, w: Want, out: Entry[]) {
     const decl = delta((s[L] as Obj) ?? {}, (w.layers[L] as Obj) ?? {})
     if (some(decl)) push({ op: 'setStyle', layer: L, decl })
   }
-  const oldWhen = (s.when as Obj[] | undefined) ?? []
-  const newWhen = (w.layers.when as Obj[] | undefined) ?? []
-  const same = (a: Obj, b: Obj) => a.state === b.state && a.is === b.is
-  for (const nw of newWhen) {
-    const decl = delta(
-      (oldWhen.find(x => same(x, nw))?.decl as Obj) ?? {},
-      (nw.decl as Obj) ?? {},
-    )
-    if (some(decl))
-      push({
-        op: 'setStyle',
-        layer: { when: { state: nw.state, is: nw.is } },
-        decl,
-      })
-  }
-  for (const ow of oldWhen)
-    if (!newWhen.some(x => same(x, ow)))
-      push({
-        op: 'setStyle',
-        layer: { when: { state: ow.state, is: ow.is } },
-        decl: Object.fromEntries(
-          Object.keys((ow.decl as Obj) ?? {}).map(k => [k, null]),
-        ),
-      })
+  // `setStyle` has no layer form for these two lists, so a different list would be answered and stored nowhere
+  for (const k of FIXED_LISTS)
+    if (canon(s[k] ?? []) !== canon(w.layers[k] ?? []))
+      errs.push(new JsxError(listSaid(k), w.at, w.path))
+  updateWhen(
+    (s.when as Obj[] | undefined) ?? [],
+    (w.layers.when as Obj[] | undefined) ?? [],
+    (when, decl) => push({ op: 'setStyle', layer: { when }, decl }),
+    said => errs.push(new JsxError(said, w.at, w.path)),
+  )
   const x = o as unknown as Obj
   const slot =
     canon(o.slot ?? {}) !== canon(w.extras.slot ?? {})
@@ -631,13 +695,16 @@ export type Plan = {
  * The operations that make the children of `root` into `wants`.
  * A want that names an existing node of the tree by `id` (same kind) keeps that node, wherever it was: it is moved under its new
  * parent when that differs, and only what differs in it is changed. Every other want is added, with a fresh id when it names none
- * or one it cannot have. Nodes nothing names are removed, last; so a required node can be re-parented into a new layout.
+ * or one it cannot have, except a dotted id `partSaid` refuses (an optional part of a block), which is an error at the want. Nodes nothing names are removed, last; so a required node can be re-parented into a new layout.
  */
 export function reconcile(
   tree: unknown,
   root: Node,
   wants: Want[],
   used: Set<string>,
+  errs: JsxError[] = [],
+  /** The refusal for a given dotted id that would be stored under a new id, or undefined when it may be. */
+  partSaid?: (id: string) => string | undefined,
 ): Plan {
   const old = new Map<string, Node>()
   const oldParent = new Map<string, string>()
@@ -686,7 +753,7 @@ export function reconcile(
     }
   }
   sweep(root)
-  // ids: a want that is added keeps its own id only if it is a valid id nothing in the tree has; else one read from its kind and words.
+  // ids: a want that is added keeps its own id only if it is a valid id nothing in the tree has; else one read from its kind and words (a refused part's too, so the rest is still checked).
   // The ids of nodes this write removes are free again, so writing the same page twice gives the same ids.
   const reusable = new Set<string>()
   const freed = (n: Node) => {
@@ -722,8 +789,12 @@ export function reconcile(
         !ID_RE.test(w.id) ||
         old.has(w.id) ||
         seen.has(w.id)
-      )
+      ) {
+        // a block's part is known to its setting by its dotted id only: a copy under a new id would be a stranger to it
+        const said = w.id?.includes('.') ? partSaid?.(w.id) : undefined
+        if (said) errs.push(new JsxError(said, w.at, w.path))
         w.id = readable(w)
+      }
       seen.add(w.id!)
       used.add(w.id!)
       byId.set(w.id!, w)
@@ -778,7 +849,7 @@ export function reconcile(
             want: w,
           })
         }
-        update(tree, m, w, entries)
+        update(tree, m, w, entries, errs)
         place(m.id, w.children)
       }
       prev = w.id

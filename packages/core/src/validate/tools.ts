@@ -43,6 +43,11 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'The node that loads it does more than that: a second trigger on the event, a link, a command or a live load of its own.',
   fireInRepeat: 'Its firing node is inside a repeating node.',
   fireHidden: 'Its firing node is hidden on every layout.',
+  off: 'It is a disabled button, so a tool has nothing to press.',
+  fireOff:
+    'The button that loads it is disabled, so a tool has nothing to press.',
+  submitOff:
+    'Every submit button of the form it would send is disabled, so no visitor can send it: enable one, or remove the tool.',
   sharedName: 'Two of its visible fields post under one name',
   sharedControl: 'Two of its parameters fill one field',
   undescribed: 'A field of it has no description, label or placeholder',
@@ -222,6 +227,7 @@ export function postNameProblems(
       any ||=
         w.props?.input === 'checkbox' ||
         w.props?.input === 'radio' ||
+        w.props?.input === 'switch' ||
         w.props?.post !== undefined ||
         (w.kind === 'instance' && tick([w.overrides, w.set]))
     })

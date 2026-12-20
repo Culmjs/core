@@ -358,3 +358,38 @@ test('a subtree of a page that was cut says so, as compilePage does', () => {
   assert.ok(small.ok)
   assert.deepEqual(small.problems, [])
 })
+
+test('a subtree keeps the @container rules of its nodes in its css, and a node with has takes the siblings it has in the page', () => {
+  const doc = siteWith([
+    {
+      ...node('q', 'column', [
+        {
+          ...node('w', 'column'),
+          style: {
+            atWidth: [{ min: 448, decl: { direction: 'row', gap: 4 } }],
+          },
+        },
+      ]),
+      style: { base: { queryWidth: true } },
+    } as Node,
+    node('lead', 'row'),
+    {
+      ...node('f', 'box'),
+      style: {
+        base: { padding: 9 },
+        has: [{ before: 'row', decl: { padding: 1 } }],
+      },
+    } as Node,
+  ])
+  const w = sameAsPage(doc, 'w')
+  assert.match(
+    w.css,
+    /@container s-q \(min-width:448px\)\{\.pw-c\d+\{gap:4px;flex-direction:row\}\}/,
+  )
+  const f = sameAsPage(doc, 'f')
+  assert.match(f.css, /padding:1px/)
+  assert.ok(!f.css.includes('padding:9px'), f.css)
+  // the page-wide rules hold none of them
+  const wide = compileSubtree(doc, 'home', 'w', { registry })
+  assert.ok(wide.ok && !wide.pageCss.includes('@container'), 'pageCss')
+})

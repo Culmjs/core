@@ -7,7 +7,6 @@ import {
   BEACON_INTEGRITY,
   BEACON_PATH,
   BEACON_SCRIPT,
-  INLINE_HASHES,
 } from '../../src/scripts/scriptsMin.ts'
 
 type Sent = { url: string; init: Record<string, unknown> }
@@ -16,14 +15,19 @@ type Fn = () => void
 /** A page of one host, with the settings on the beacon's own script tag, and what a page views counts: every request the script makes. */
 function rig(
   settings: Record<string, string>,
-  o: { host?: string; seam?: boolean; reject?: boolean } = {},
+  o: {
+    host?: string
+    seam?: boolean
+    reject?: boolean
+    referrer?: string
+  } = {},
 ) {
   const sent: Sent[] = []
   const ls = new Map<string, Fn[]>()
   const place = { path: '/', search: '', hash: '' }
   const d = {
     title: 'Home',
-    referrer: 'https://ref.example/',
+    referrer: o.referrer ?? 'https://ref.example/',
     currentScript: {
       getAttribute: (k: string) => settings[k] ?? null,
     },
@@ -98,6 +102,15 @@ test('Plausible: one page view on load, as text/plain JSON to its endpoint, kept
     domain: 'example.com',
     referrer: 'https://ref.example/',
   })
+})
+
+test('S17: the first view sends the referrer without a #fragment, whatever the browser hands over', () => {
+  const r = rig(
+    { ...PLAUSIBLE, ...UMAMI },
+    { referrer: 'https://ref.example/p?x=1#secret-fragment' },
+  )
+  assert.equal(body(r.sent[0]!).referrer, 'https://ref.example/p?x=1')
+  assert.equal(body(r.sent[1]!).payload.referrer, 'https://ref.example/p?x=1')
 })
 
 test('Umami: one page view on load, as JSON, with the fields its API reads', () => {
@@ -202,7 +215,6 @@ test('the shipped file: ES2017, no markup writes, its hash is no inline hash, an
     BEACON_INTEGRITY,
     `sha256-${createHash('sha256').update(BEACON_SCRIPT).digest('base64')}`,
   )
-  assert.ok(!INLINE_HASHES.includes(BEACON_INTEGRITY))
   // the visitor's cookies and storage are never read or written
   assert.doesNotMatch(BEACON_SCRIPT, /cookie|localStorage|sessionStorage/)
 })

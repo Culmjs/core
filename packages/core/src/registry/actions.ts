@@ -13,7 +13,12 @@ export type ChooseAction = {
   do: 'choose'
   options: Record<
     string,
-    { write?: Record<string, unknown>; remove?: string[] }
+    {
+      write?: Record<string, unknown>
+      remove?: string[]
+      /** Optional parts (local ids a look lists in `optional`) that are in the tree while this option is chosen; every other part any option of the action names is taken out. */
+      parts?: string[]
+    }
   >
   default: string
 }
@@ -165,6 +170,21 @@ export function applyAction(
   return out
 }
 
+/** The parts a choose action names, and those the option chosen for `value` keeps; undefined when no option names a part. */
+export function partsOf(
+  action: ChooseAction,
+  value: PropValue,
+): { named: Set<string>; present: Set<string> } | undefined {
+  const named = new Set(
+    Object.values(action.options).flatMap(o => o.parts ?? []),
+  )
+  if (!named.size) return undefined
+  const pick = (k: string) =>
+    Object.hasOwn(action.options, k) ? action.options[k] : undefined
+  const chosen = pick(String(value)) ?? pick(action.default)
+  return { named, present: new Set(chosen?.parts ?? []) }
+}
+
 /** The value an action holds in the tree now, or undefined when it holds none (or cannot be read back). */
 export function readAction(root: Node, action: Action): PropValue | undefined {
   switch (action.do) {
@@ -182,14 +202,20 @@ export function readAction(root: Node, action: Action): PropValue | undefined {
       return undefined
     }
     case 'choose':
-      // Like the write, read only the targets this look has; an option with none of them cannot match.
+      // Like the write, read only the targets this look has; an option with none of them cannot match, unless it names parts: those are read as present or absent.
       return (
         Object.entries(action.options).find(([, o]) => {
           const here = Object.entries(o.write ?? {}).filter(([t]) =>
             localTarget(root, t),
           )
+          const named = Object.values(action.options).flatMap(
+            x => x.parts ?? [],
+          )
           return (
-            here.length > 0 &&
+            (here.length > 0 || named.length > 0) &&
+            named.every(
+              p => !!localTarget(root, p) === !!o.parts?.includes(p),
+            ) &&
             here.every(([t, x]) => equal(dig(localTarget(root, t)), x)) &&
             (o.remove ?? []).every(t => dig(localTarget(root, t)) === undefined)
           )

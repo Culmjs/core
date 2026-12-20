@@ -8,8 +8,16 @@ import type {
   Node,
   Step,
 } from '../document/index.ts'
-import { checkKeys, checkSteps, type Say } from '../document/motionSteps.ts'
+import {
+  checkKeys,
+  checkSteps,
+  hoverOnScript,
+  motionTier,
+  split,
+  type Say,
+} from '../document/motionSteps.ts'
 import { resolveEffect } from '../registry/effect.ts'
+import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
 import { find, templateIndex, walk } from '../document/tree.ts'
@@ -136,6 +144,7 @@ export function checkMotion(c: Ctx, e: Entry): void {
       checkTargets(e.w, steps, say)
       checkBlur(e.w, steps, say)
       checkFollowMotion(e.w, steps, say)
+      checkLoopMotion(e.w, steps, say)
       // Internal composition copy: retain the preset name (its declared tier is a floor)
       // alongside the exact checked steps, so the ordinary ID maps retarget them.
       c.effects.set(e.w, { ...e.w.motion!, steps })
@@ -150,6 +159,7 @@ export function checkMotion(c: Ctx, e: Entry): void {
     checkTargets(e.w, m.steps as Step[], say)
     checkBlur(e.w, m.steps as Step[], say)
     checkFollowMotion(e.w, m.steps as Step[], say)
+    checkLoopMotion(e.w, m.steps as Step[], say)
   }
 }
 
@@ -243,6 +253,52 @@ function checkFollowMotion(owner: Node, steps: Step[], say: Say) {
   })
 }
 
+/** What a motion step is refused with where its target (`target`) has its own loop. */
+const moves = (target: string, loop: string) =>
+  `This step moves ${target}, which has animate ${loop}, and a motion would replace or hold what the loop draws: put the ${loop} on a block inside it, or the motion on a block around it.`
+
+/** What a split-unit step is refused with on a text with a shimmer (`unit`: letters, words or lines). */
+const splits = (unit: string) =>
+  `This step moves the ${unit} of a text with animate shimmer, which paints the letters from the block's background; ${unit} that move by themselves leave it: drop the step or the shimmer, or use a pulse.`
+
+/** What a motion step is refused with where its target (`target`) sets an `edgeFade`, which draws with an `animation` of its own. */
+const fades = (target: string) =>
+  `This step moves ${target}, which has an edgeFade, and a motion would replace the animation that draws the fade: put the edgeFade on a block inside it, or the motion on a block around it.`
+
+/** Whether a block sets an `edgeFade` on any layer. */
+const fading = (n: Node | undefined) =>
+  declsOf(n?.style).some(d => d.edgeFade !== undefined)
+
+/** Whether `n` or a block below it sets an `animate` or an `edgeFade`. */
+const loops = (n: Node): boolean =>
+  isObj(n) &&
+  (!!n.style?.base?.animate ||
+    fading(n) ||
+    (Array.isArray(n.children) && n.children.some(loops)))
+
+/** A motion's `animation` replaces a loop's, and a script's step runs above it, so a step whose target has an `animate` or an `edgeFade` of its own is refused.
+ * So is a split-unit step on a text with a shimmer, which paints its letters from the block's background: a unit that moves by itself leaves it and vanishes.
+ * A `path` target is another element than the block, and a spin or a pulse on a text shows beside moving units. */
+function checkLoopMotion(owner: Node, steps: Step[], say: Say) {
+  if (!loops(owner)) return
+  steps.forEach((s, i) => {
+    const t = s.target
+    if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
+    if (
+      oneOf(t, split) &&
+      owner.kind === 'text' &&
+      owner.style?.base?.animate === 'shimmer'
+    )
+      say(splits(t), `motion.steps.${i}`)
+    for (const n of stepTargets(owner, s)) {
+      const loop = n?.style?.base?.animate
+      const name = n === owner ? 'the block itself' : `"${n?.id}"`
+      if (n && loop) say(moves(name, loop), `motion.steps.${i}`)
+      if (fading(n)) say(fades(name), `motion.steps.${i}`)
+    }
+  })
+}
+
 /** Recheck slot ancestry, visual children and effective path geometry on the bounded composition
  * after the authored trees (including component cycles) have passed. */
 export function checkComposedMotions(
@@ -293,7 +349,9 @@ export function checkComposedMotions(
   for (const t of trees) {
     if (!hasMotion(t)) continue
     const before = c.out.length
-    const { tree, over } = composed(t)
+    const { tree: whole, over } = composed(t)
+    // the compiler reads each `has` entry merged into the base layer, so what is visible here is read so too
+    const tree = resolveHas(whole)
     if (over) {
       add(
         c,
@@ -382,8 +440,38 @@ export function checkComposedMotions(
         }
         checkBlur(w, m.steps, once)
         checkFollowMotion(w, m.steps, once)
+        checkLoopMotion(w, m.steps, once)
       }
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)
   }
+}
+
+/** A block under the linked block `w` whose hover motion runs on the motion script (tier 2) cannot play from the link's keyboard focus (compile/motion.ts): said at the link. Asked of the composed tree, whose effects carry their checked steps. */
+export function linkedHover(c: Ctx, w: Node, say: Say): void {
+  const first = (n: Node): Node | undefined => {
+    for (const k of n.children ?? []) {
+      const m = k.motion
+      if (
+        m &&
+        !('gpu' in m) &&
+        m.trigger === 'hover' &&
+        'steps' in m &&
+        Array.isArray(m.steps) &&
+        m.steps.length &&
+        motionTier(
+          m,
+          'effect' in m && typeof m.effect === 'string'
+            ? c.reg.effect(m.effect)?.tier
+            : undefined,
+          m.steps,
+        ) === 2
+      )
+        return k
+      const deeper = first(k)
+      if (deeper) return deeper
+    }
+  }
+  const hit = first(w)
+  if (hit) say(hoverOnScript(hit.id), 'props.link')
 }

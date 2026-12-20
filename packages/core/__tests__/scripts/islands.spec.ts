@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { hostIslands } from '../../src/scripts/islandsHost.ts'
 import { FRAME_SCRIPT, ISLANDS_SCRIPT } from '../../src/scripts/scriptsMin.ts'
-import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
+import { byteLength } from '../../src/compile/budgets.ts'
 
 type Fn = (e: unknown) => void
 
@@ -264,9 +264,8 @@ test('framed island grant table and throttle reject ungranted sources, prototype
   assert.deepEqual(protoPosted.at(-1), { culm: 1, t: 'err', id: 1 })
 })
 
-test('ISLANDS_SCRIPT and FRAME_SCRIPT stay within budget and use plain ES2017 without markup injection', () => {
+test('ISLANDS_SCRIPT and FRAME_SCRIPT use plain ES2017 without markup injection', () => {
   assert.ok(byteLength(ISLANDS_SCRIPT) > 0)
-  assert.ok(byteLength(ISLANDS_SCRIPT) <= BUDGETS.islandsScript)
   assert.ok(byteLength(FRAME_SCRIPT) > 0)
   for (const s of [ISLANDS_SCRIPT, FRAME_SCRIPT])
     assert.doesNotMatch(s, /\?\.|\?\?|\|\|=|innerHTML|eval\(/)

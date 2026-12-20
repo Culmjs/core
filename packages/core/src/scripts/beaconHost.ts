@@ -6,11 +6,11 @@ type J = any
  * (`_culm/beacon.js`, with an integrity hash), on every page of a site whose `culm.json` names Plausible or Umami. Its settings are
  * `data-` attributes on its own `<script>` tag, so no inline script text is needed: `data-plausible` (the domain) and
  * `data-plausible-api` (the full address of Plausible's event endpoint), `data-umami` (the website ID) and `data-umami-api` (the
- * full address of Umami's collect endpoint). It sends one page view when it loads and one on each `culm:nav` that the navigation
+ * full address of Umami's collect endpoint). It sends one page view when it loads (its referrer without any `#fragment`) and one on each `culm:nav` that the navigation
  * script dispatches on `document` after a swap (a click, back or forward), when the new page's address and title are in place.
  * Each is one `fetch` with `keepalive` and `credentials: 'omit'`; no cookie, storage or identifier is read or written. On an empty hostname (`file://`),
  * `localhost`, `*.localhost`, `0.0.0.0`, `127.x` and `::1` / `[::1]` it does nothing, unless a test has set `window.__culmBeaconLocal`: that property is
- * the one seam, and no page sets it. A refused or failed request is dropped. Keep it plain: the minified text must stay at its `beaconScript` ceiling.
+ * the one seam, and no page sets it. A refused or failed request is dropped. Keep it plain: the script is sent on every page of a site that counts page views.
  */
 export function hostBeacon(d: Document, w: Window & typeof globalThis): void {
   const L = w.location,
@@ -33,7 +33,7 @@ export function hostBeacon(d: Document, w: Window & typeof globalThis): void {
     !(w as J).__culmBeaconLocal
   )
     return
-  let from = d.referrer
+  let from = d.referrer.split('#')[0]
   const view = () => {
     const path = L.pathname + L.search,
       url = L.origin + path

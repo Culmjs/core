@@ -30,7 +30,15 @@ export type {
   Sent,
   SiteValue,
 } from './app.ts'
-export { KINDS, MAX_DEPTH, MAX_NODES, kindSpec } from './kinds.ts'
+export {
+  BAND_REFUSED,
+  DARK_STATE_STYLES,
+  DISABLED_STYLES,
+  KINDS,
+  MAX_DEPTH,
+  MAX_NODES,
+  kindSpec,
+} from './kinds.ts'
 export { STATES as LAYER_NAMES } from './layers.ts'
 export type { KindSpec, PropField } from './kinds.ts'
 export {
@@ -122,6 +130,7 @@ export type {
   SiteShadowValue,
   SiteStyles,
   Size,
+  MaxSize,
   Slot,
   Space,
   SpaceBox,
@@ -136,4 +145,6 @@ export type {
   TriggerDo,
   TriggerEvent,
   When,
+  AtWidth,
+  Has,
 } from './types.ts'

@@ -13,6 +13,7 @@ import {
 } from '../../src/index.ts'
 import { VENDORS_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { byteLength } from '../../src/compile/budgets.ts'
+import { DomUtils, parseDocument } from 'htmlparser2'
 import { node, siteWith, text, twoPages, sampleRegistry } from '../kit.ts'
 
 const registry = sampleRegistry()
@@ -313,8 +314,7 @@ test('the editing canvas and the measured page carry no vendor tag', () => {
   }
 })
 
-test('vendors are a reported row of their own, at their measured size, outside appScripts and sharedScripts', () => {
-  assert.equal(BUDGETS.vendorsScript, byteLength(VENDORS_SCRIPT))
+test('vendors are a reported row of their own, at their measured size, outside appScripts and the shared total', () => {
   const live = compilePage(site(), 'home', {
     registry,
     mode: 'live',
@@ -334,10 +334,8 @@ test('vendors are a reported row of their own, at their measured size, outside a
       ...stats,
       scriptBytes: { ...stats.scriptBytes, vendors, ...more },
     }).map(p => p.path)
-  assert.deepEqual(at(BUDGETS.vendorsScript), [])
-  assert.deepEqual(at(BUDGETS.vendorsScript + 1), ['vendorsScript'])
   assert.deepEqual(
-    at(BUDGETS.vendorsScript, { modules: BUDGETS.appScripts }),
+    at(byteLength(VENDORS_SCRIPT), { modules: BUDGETS.appScripts }),
     [],
   )
 })
@@ -438,6 +436,49 @@ test('on a site with a header menu the skip link stays the first thing in the si
     /<div class="s-site[^"]*">\s*<a class="s-skip" href="#main">[^<]*<\/a>\s*<section class="s-consent"/,
   )
   assert.ok(html.includes('<main id="main">'))
+})
+
+test('the cookie prompt and the skip link do not count toward the 2,000-element ceiling: a page of 2,000 of its own passes, one more is refused', () => {
+  const doc = siteWith([text('t', 'Hi')])
+  doc.header = { ...doc.header, children: [node('mn', 'menu')] }
+  const kids = doc.pages[0].root.children!
+  const compileHome = (analytics: Analytics) => {
+    const r = compilePage(doc, 'home', { registry, links, analytics })
+    assert.ok(r.ok)
+    return r
+  }
+  const bodyElements = (html: string) =>
+    DomUtils.getElementsByTagName(
+      '*',
+      DomUtils.getElementsByTagName('body', parseDocument(html))[0].children,
+    ).length
+  const asking = vendors('ga4')
+  const first = compileHome(asking)
+  assert.ok(
+    first.ok &&
+      first.html.includes('s-consent') &&
+      first.html.includes('s-skip'),
+  )
+  // the skip link, the section, its paragraph and its two buttons
+  const added = bodyElements(first.html) - first.stats.elements
+  assert.equal(added, 5)
+  for (let i = first.stats.elements; i < 2000; i++)
+    kids.push(node(`f${i}`, 'box'))
+  const full = compileHome(asking)
+  assert.ok(full.ok)
+  assert.equal(full.stats.elements, 2000)
+  assert.ok(bodyElements(full.html) > 2000)
+  assert.deepEqual(full.problems, [])
+  kids.push(node('onemore', 'box'))
+  const over = compileHome(asking)
+  assert.ok(over.ok)
+  assert.equal(over.stats.elements, 2001)
+  assert.deepEqual(
+    over.problems.map(p => p.path),
+    ['elements'],
+  )
+  // with no prompt written the count is the same
+  assert.equal(compileHome({ ...asking, consent: 'none' }).stats.elements, 2001)
 })
 
 test('consent "none" writes no prompt, no rule and no mark: the loader starts the vendors at once', () => {

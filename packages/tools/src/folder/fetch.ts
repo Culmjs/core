@@ -23,10 +23,11 @@ import {
   walk,
   type Data,
   type Problem,
+  type Registry,
   type SiteDocument,
   type SiteFont,
 } from '@culmjs/core'
-import { isObj } from '../shared.ts'
+import { isObj, withPluginStyles } from '../shared.ts'
 import { resolveImagesFor } from '../image/generate.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { walkFiles } from './files.ts'
@@ -56,6 +57,8 @@ export type FetchOptions = {
   images?: ImageConfig
   imageProvider?: ImageProvider
   offline?: boolean
+  /** The site's registry: without it, a change of a component use that names a plug-in's colour, shadow or kind is not read, nor are its words. */
+  registry?: Registry
 }
 
 const MAX_FAMILIES = 4
@@ -865,6 +868,8 @@ export async function fetchFor(
   // latin always; the other subsets only where the text of the site or of this batch touches them (text written later is for `culm check`)
   const said: string[] = []
   const data = { rows: await readRows(dir) }
+  const base = doc.styles ?? defaultSiteStyles(doc.look)
+  const styles = o.registry ? withPluginStyles(base, o.registry.styles()) : base
   for (const r of [
     ...doc.pages.map(p => p.root),
     doc.header,
@@ -877,7 +882,8 @@ export async function fetchFor(
         data,
         components: doc.components ?? [],
         fonts: doc.fonts,
-        styles: doc.styles ?? defaultSiteStyles(doc.look),
+        styles,
+        kinds: o.registry?.kinds(),
         values: doc.values,
         lower,
       })

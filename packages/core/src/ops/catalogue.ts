@@ -8,7 +8,7 @@ import {
   targetProblem,
 } from '../validate/motionTargets.ts'
 import { STATES } from '../document/layers.ts'
-import { ID_RE, STYLE_GROUPS } from '../document/kinds.ts'
+import { ID_RE, STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import type { KindSpec, PropField, Problem } from '../document/index.ts'
 import type {
   BlockDef,
@@ -216,7 +216,14 @@ function kindView(kind: string, spec: KindSpec): Entryview {
   const shown = props.filter(([, f]) => f.unlisted !== true)
   const header = () => {
     const styles = listed(styleNames(spec.styles), LISTED, x => str(x))
-    const states = listed(spec.states, LISTED, x => trim(x))
+    const states = listed(
+      [
+        ...spec.states,
+        ...(takesLayer(spec, 'focusWithin') ? ['focusWithin'] : []),
+      ],
+      LISTED,
+      x => trim(x),
+    )
     const bindable = listed(spec.bindable, LISTED, x => str(x))
     const parents =
       spec.parents === 'any'
@@ -703,7 +710,7 @@ function entry<K extends Op['op']>(
   }
 }
 
-const LAYER = `${STATES.map(l => `'${l}'`).join(' | ')} | { when: { state: string, is: string } }`
+const LAYER = `${STATES.map(l => `'${l}'`).join(' | ')} | { when: { state: string, is: string, layer?: 'hover' | 'dark' | 'darkHover' } }`
 const TREE = "'header' | 'footer' | { page: id } | { component: id }"
 const NODE =
   'a node: { kind, id?, name?, slot?, props?, style?, children? ... }'
@@ -938,6 +945,8 @@ export const OPERATIONS: readonly Entry[] = [
       inFooter: ['boolean', true],
       icon: ['string', true],
       navLabel: ['string', true],
+      cache: ['boolean|number', true],
+      dnsPrefetch: ['boolean', true],
     },
     { op: 'addPage', title: 'About', slug: '/about', page: 'about' },
   ),
@@ -957,6 +966,8 @@ export const OPERATIONS: readonly Entry[] = [
       inFooter: ['boolean', true],
       icon: ['string', true],
       navLabel: ['string|null', true],
+      cache: ['boolean|number|null', true],
+      dnsPrefetch: ['boolean|null', true],
     },
     { op: 'setPage', page: 'home', title: 'Start' },
   ),
@@ -972,6 +983,8 @@ export const OPERATIONS: readonly Entry[] = [
       languages: ['list', true],
       centreMaxWidth: ['boolean', true],
       navigation: ['string', true],
+      cache: ['boolean|number|null', true],
+      dnsPrefetch: ['boolean|null', true],
     },
     { op: 'setSite', name: 'My site' },
   ),

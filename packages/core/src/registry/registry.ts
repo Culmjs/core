@@ -1,10 +1,14 @@
 import { CHECK_IDS, CLASS_1_CHECKS } from '../document/checkIds.ts'
-import { KINDS } from '../document/index.ts'
+import { KINDS, walk } from '../document/index.ts'
 import type {
+  Color,
   KindSpec,
+  Layout,
   Look,
+  Node,
   PluginAllow,
   PluginStyles,
+  SiteDocument,
   SiteStyles,
 } from '../document/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
@@ -26,7 +30,12 @@ import {
   type IslandDef,
   type RegisteredIsland,
 } from './island.ts'
-import { hostLimits, type EffectiveLimits, type HostLimits } from './limits.ts'
+import {
+  hostLimits,
+  MEASURE_PROBE_MAX,
+  type EffectiveLimits,
+  type HostLimits,
+} from './limits.ts'
 
 export type Plugin = Declaration & {
   blocks?: BlockDef[]
@@ -41,7 +50,7 @@ export type Plugin = Declaration & {
   /** Looks (themes) that set this plug-in's colours and shadows. Each id starts with the namespace and a hyphen, so a plug-in that ships looks declares `styles.namespace`. A site picks one with `setLook`. */
   looks?: Look[]
   /**
-   * Check rules this plug-in's own blocks may break while still as inserted, for example `{rule:'tap-target'}` for 36 px buttons. `culm check`
+   * Check rules this plug-in's own blocks may break while still as inserted, for example `{rule:'tap-target'}` for 36 px buttons, or `{rule:'tap-target', floor:20}` for links 20 px tall. `culm check`
    * still reports such a finding, marked as allowed by the plug-in, and does not fail on it. Never a class 1 rule; `contrast` names a block and a part.
    */
   allow?: PluginAllow[]
@@ -50,6 +59,53 @@ export type Plugin = Declaration & {
    * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
    */
   toolScript?: { code: string }
+  /** Experimental. Adds a probe and checks to `culm check`; needs `styles.namespace`. A probe runs in the page, so it needs `trust: 'in-page'`. */
+  measure?: PluginMeasure
+}
+
+export type PluginMeasure = {
+  /** Self-contained function text `(doc, win, cell) => json`, run once per measured width in the probe theme, after core has measured every width. At most MEASURE_PROBE_MAX bytes. */
+  probe?: { code: string }
+  /** The rules this plug-in reports: local id -> class (2 or 3) and the fix advice. Finding ids are `<namespace>.<id>`. */
+  rules: Record<string, { class: 2 | 3; fix?: string }>
+  /** Pure; runs in Node once per page and direction. */
+  checks(input: PluginCheckInput): PluginHit[]
+}
+
+export type PluginCheckInput = {
+  page: string
+  dir: 'ltr' | 'rtl'
+  doc: SiteDocument // a copy
+  trees: Node[] // the page, header and footer, component instances unrolled (what runChecks reads)
+  look: Look // a copy of the site's look
+  colour(c: Color, theme: 'light' | 'dark'): string | null // #rrggbb, the same resolver core's design checks use; in dark, the look's and site styles' dark values
+  probe: { layout: Layout; width: number; data: unknown }[] // this plug-in's probe output per width
+  // core's findings for this page and direction; structural, because the registry may not import the measure layer
+  found: {
+    check: string
+    nodes: string[]
+    width: number
+    theme: 'light' | 'dark'
+    class: 1 | 2 | 3
+  }[]
+}
+
+export type PluginHit = {
+  rule: string // a key of `rules`
+  nodes: string[]
+  width?: number // default: 1280
+  theme?: 'light' | 'dark' // default: light
+  observed: number | string
+  expected: string
+  message: string
+}
+
+/** A plug-in's measure hook as the registry holds it. */
+export type RegisteredMeasure = {
+  plugin: string
+  namespace: string
+  version: number
+  measure: PluginMeasure
 }
 
 /** The site's one tool script as the registry holds it, with the path it is served at. */
@@ -91,6 +147,10 @@ export type Registry = {
   styles(): Pick<SiteStyles, 'colors' | 'shadows'>
   /** The looks every registered plug-in ships, in registration order. */
   looks(): Look[]
+  /** The measure hook of every plug-in that has one, in registration order. */
+  measures(): RegisteredMeasure[]
+  /** Core's check ids plus `<namespace>.<rule>` for each rule a plug-in registers. */
+  checkIds(): string[]
   /** The name of the plug-in that registered a block. */
   pluginOf(blockId: string): string | undefined
   /** The exceptions that cover a block: its plug-in's entries for every block of it and for this one. */
@@ -100,6 +160,51 @@ export type Registry = {
 }
 
 const GUIDE_MAX = 500
+const FIX_MAX = 500
+
+/** An optional part is a node below its look's root; a choose option names only parts some look lists as optional. */
+function checkParts(plugin: string, b: BlockDef): void {
+  const refuse = (why: string): never => {
+    throw new Error(`Plug-in "${plugin}": its block "${b.id}" has ${why}`)
+  }
+  const listed = new Set<string>()
+  for (const l of Array.isArray(b.looks) ? b.looks : []) {
+    if (l?.optional === undefined) continue
+    if (
+      !Array.isArray(l.optional) ||
+      l.optional.some(x => typeof x !== 'string')
+    )
+      refuse(`a look "${l.id}" whose optional is not a list of text.`)
+    const below = new Set<string>()
+    if (isObj(l.tree))
+      walk(l.tree, (n, parent) => {
+        if (parent) below.add(n.id)
+      })
+    for (const part of l.optional) {
+      if (!below.has(part))
+        refuse(
+          `a look "${l.id}" that lists "${part}" as optional, which is not a node below its root.`,
+        )
+      listed.add(part)
+    }
+  }
+  for (const s of Array.isArray(b.settings) ? b.settings : [])
+    for (const a of Array.isArray(s?.actions) ? s.actions : [])
+      if (a?.do === 'choose' && isObj(a.options))
+        for (const o of Object.values(a.options)) {
+          if (o?.parts === undefined) continue
+          if (
+            !Array.isArray(o.parts) ||
+            o.parts.some(x => typeof x !== 'string')
+          )
+            refuse(`a setting "${s.key}" whose parts is not a list of text.`)
+          for (const part of o.parts)
+            if (!listed.has(part))
+              refuse(
+                `a setting "${s.key}" that names the part "${part}", which no look lists as optional.`,
+              )
+        }
+}
 
 export function createRegistry({
   gpu,
@@ -142,6 +247,7 @@ export function createRegistry({
   const looks = new Map<string, Look>()
   const owners = new Map<string, string>()
   const allows = new Map<string, PluginAllow[]>()
+  const measured: RegisteredMeasure[] = []
 
   // Collects a plug-in's entries, refusing a name taken in `into`, in the core kinds, or earlier in the same plug-in.
   function stage<T>(
@@ -272,7 +378,16 @@ export function createRegistry({
     const fontOk = (f: unknown) =>
       isFontRef(f) &&
       !(f.startsWith('cat:') && !Object.hasOwn(FONTS, f.slice(4)))
-    for (const x of structuredClone(field) as unknown[]) {
+    // one deep copy first, so what is checked is what is held; a function, a symbol or a getter that throws is refused here, not as a raw DOMException
+    let copy: unknown[]
+    try {
+      copy = structuredClone(field)
+    } catch {
+      return refuse(
+        'its looks must be plain data: no functions, symbols, proxies or getters that throw.',
+      )
+    }
+    for (const x of copy) {
       if (!isObj(x)) return refuse('a look must be an object.')
       const id = typeof x.id === 'string' ? x.id : ''
       if (!id.startsWith(prefix))
@@ -344,6 +459,70 @@ export function createRegistry({
     return add
   }
 
+  // A plug-in's measure hook: each property is read once, and the held copy is frozen, so what is checked is what runs.
+  function stageMeasure(
+    p: Plugin,
+    { name: plugin, version, trust }: Declaration,
+    namespace: string | undefined,
+  ): RegisteredMeasure | undefined {
+    const field: unknown = p.measure
+    if (field === undefined) return undefined
+    const refuse = (why: string): never => {
+      throw new Error(`Plug-in "${plugin}": ${why}`)
+    }
+    if (!isObj(field)) return refuse('its measure must be an object.')
+    const { probe, rules: given, checks } = field
+    if (namespace === undefined)
+      return refuse('measure needs styles with a namespace.')
+    if (!isObj(given)) return refuse('measure needs "rules", an object.')
+    const rules: PluginMeasure['rules'] = {}
+    for (const [id, x] of Object.entries(given)) {
+      if (!/^[a-z0-9-]+$/.test(id))
+        return refuse(`the rule id "${id}" must match [a-z0-9-]+.`)
+      if (!isObj(x)) return refuse(`rule "${id}" must be an object.`)
+      const { class: cls, fix } = x
+      if (cls !== 2 && cls !== 3)
+        return refuse(`rule "${id}" needs class 2 or 3.`)
+      if (
+        fix !== undefined &&
+        (typeof fix !== 'string' || fix.length > FIX_MAX)
+      )
+        return refuse(
+          `rule "${id}" fix must be text of at most ${FIX_MAX} characters.`,
+        )
+      rules[id] = Object.freeze({
+        class: cls,
+        ...(fix !== undefined && { fix }),
+      })
+    }
+    if (typeof checks !== 'function')
+      return refuse('measure needs "checks", a function.')
+    let held: { code: string } | undefined
+    if (probe !== undefined) {
+      const code = isObj(probe) ? probe.code : undefined
+      if (typeof code !== 'string' || !code)
+        return refuse('its measure probe needs "code", a non-empty string.')
+      if (trust !== 'in-page')
+        return refuse('a measure probe needs "trust" to be "in-page".')
+      const bytes = new TextEncoder().encode(code).length
+      if (bytes > MEASURE_PROBE_MAX)
+        return refuse(
+          `its measure probe is ${bytes} bytes; the most is ${MEASURE_PROBE_MAX}.`,
+        )
+      held = Object.freeze({ code })
+    }
+    return Object.freeze({
+      plugin,
+      namespace,
+      version,
+      measure: Object.freeze({
+        ...(held && { probe: held }),
+        rules: Object.freeze(rules),
+        checks: checks as PluginMeasure['checks'],
+      }),
+    })
+  }
+
   // A plug-in's check exceptions: known rules that are not class 1, on blocks the plug-in declares.
   function stageAllow(
     p: Plugin,
@@ -359,16 +538,26 @@ export function createRegistry({
     const out: PluginAllow[] = []
     for (const x of field as unknown[]) {
       if (!isObj(x)) return refuse('an allow entry must be an object.')
-      if (Object.keys(x).some(k => !['rule', 'block', 'part'].includes(k)))
-        return refuse('an allow entry may hold only rule, block and part.')
-      const { rule, block, part } = x
+      if (
+        Object.keys(x).some(
+          k => !['rule', 'block', 'part', 'floor'].includes(k),
+        )
+      )
+        return refuse(
+          'an allow entry may hold only rule, block, part and floor.',
+        )
+      const { rule, block, part, floor } = x
       if (
         typeof rule !== 'string' ||
         (block !== undefined && typeof block !== 'string') ||
         (part !== undefined && typeof part !== 'string')
       )
         return refuse("an allow entry's rule, block and part must be text.")
-      if (!(CHECK_IDS as readonly string[]).includes(rule))
+      // an unknown id of the form `<namespace>.<rule>` may be a plug-in's (`taste.x`), whichever registers first; it matches only if that plug-in does
+      if (
+        !(CHECK_IDS as readonly string[]).includes(rule) &&
+        !/^[a-z0-9-]+\.[a-z0-9-]+$/.test(rule)
+      )
         return refuse(`allow names the unknown rule "${rule}".`)
       if ((CLASS_1_CHECKS as readonly string[]).includes(rule))
         return refuse(
@@ -384,10 +573,20 @@ export function createRegistry({
         return refuse(`allow "${rule}" names a part, which needs a block.`)
       if (part !== undefined && !part.trim())
         return refuse(`allow "${rule}" part must not be empty.`)
+      if (floor !== undefined && rule !== 'tap-target')
+        return refuse(`allow "${rule}" takes no floor; only "tap-target" does.`)
+      if (
+        floor !== undefined &&
+        !(typeof floor === 'number' && floor >= 16 && floor <= 24)
+      )
+        return refuse(
+          'allow "tap-target" floor must be a number from 16 to 24 (px).',
+        )
       out.push({
         rule: rule as PluginAllow['rule'],
         ...(block !== undefined && { block }),
         ...(part !== undefined && { part }),
+        ...(floor !== undefined && { floor }),
       })
     }
     return out
@@ -428,6 +627,7 @@ export function createRegistry({
           throw new Error(
             `${what} "${name}" has a guide that is not a string of at most ${GUIDE_MAX} characters.`,
           )
+      for (const x of rawBlocks) checkParts(name, x)
       for (const { name, fields, key } of rawSources) {
         if (key === undefined) continue
         const type =
@@ -490,7 +690,9 @@ export function createRegistry({
       const look = stageStyles(p, name)
       const shipped = stageLooks(p, name, look)
       const allow = stageAllow(p, name, b)
+      const measure = stageMeasure(p, d, look?.namespace)
       plugins.set(name, version)
+      if (measure) measured.push(measure)
       allows.set(name, allow)
       for (const id of b.keys()) owners.set(id, name)
       if (look) {
@@ -527,6 +729,13 @@ export function createRegistry({
     styles: () =>
       structuredClone({ colors: styleColors, shadows: styleShadows }),
     looks: () => structuredClone([...looks.values()]),
+    measures: () => [...measured],
+    checkIds: () => [
+      ...CHECK_IDS,
+      ...measured.flatMap(m =>
+        Object.keys(m.measure.rules).map(id => `${m.namespace}.${id}`),
+      ),
+    ],
     pluginOf: id => owners.get(id),
     allowed: id =>
       structuredClone(

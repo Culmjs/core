@@ -70,17 +70,57 @@ function allRows(
 
 type Block = { name: string; looks: string[]; settings: string[] }
 
-/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`). */
-const REFUSED = new Set(['layer', 'opens', 'command', 'tabs', 'src'])
-/** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`); a plug-in kind keeps its own of these names. */
-const CONTROL = new Set(['options', 'min', 'max', 'step', 'post'])
-/** The `field.input` choices a surface refuses: a password (`surface.password`), and a select, checkbox or radio (`surface.control`). */
-const NO_INPUT = new Set(['password', 'select', 'checkbox', 'radio'])
+/** Settings a surface refuses (`surface.overlay`, `surface.src`), or that a working use of needs state the text does not teach (`tabs`), or a page script (a row, column, box or list's `keys`, see `left`). `closedBy` goes with `layer`. */
+const REFUSED = new Set([
+  'layer',
+  'closedBy',
+  'opens',
+  'command',
+  'tabs',
+  'src',
+])
+/** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`), and `checked` and `icon` belong to the checkbox and select it refuses; `value` is the choice of a radio or a select it refuses, the starting text of a text field it takes, and the text does not teach it (the text is full); a plug-in kind keeps its own of these names. */
+const CONTROL = new Set([
+  'options',
+  'min',
+  'max',
+  'step',
+  'post',
+  'checked',
+  'value',
+  'icon',
+])
+/** The `field.input` choices a surface refuses: a password (`surface.password`), a select, checkbox, radio or range (`surface.control`), and a switch (`surface.switch`). */
+const NO_INPUT = new Set([
+  'password',
+  'select',
+  'checkbox',
+  'radio',
+  'switch',
+  'range',
+])
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
-/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold. */
+/** The kinds whose `disabled` the text leaves out; a plug-in kind keeps its own. */
+const DISABLED_LEFT = new Set([
+  'field',
+  'button',
+  'text',
+  'row',
+  'column',
+  'box',
+  'grid',
+])
+/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`); a details' `summaryIcon`, a row, column or box's `link`, a button's `current` and `type` (and its `openOn`, which a surface refuses) and the `disabled` of a field, a button, a text or a block are not taught (a surface takes them, the text does not say so). */
 const left = (key: string, keys: string[], kind: string) =>
   REFUSED.has(key) ||
+  (kind === 'text' && key === 'dir') ||
+  (kind === 'details' && key === 'summaryIcon') ||
+  (['row', 'column', 'box'].includes(kind) && key === 'link') ||
+  (['row', 'column', 'box', 'list'].includes(kind) && key === 'keys') ||
+  (kind === 'button' && ['current', 'type', 'openOn'].includes(key)) ||
+  (key === 'disabled' && DISABLED_LEFT.has(kind)) ||
+  (kind === 'field' && key === 'rows') ||
   (kind === 'field' && CONTROL.has(key)) ||
   (key === 'open' && keys.includes('layer'))
 
