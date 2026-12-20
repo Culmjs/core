@@ -17,7 +17,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { node, ownBlocks, sampleRegistry, siteWith, text } from '../kit.ts'
 import {
   comp,
   fs,
@@ -49,7 +49,7 @@ const sheet = (...children: Node[]) =>
       style: { fileUrl: () => undefined, fontFamily: () => 'x' },
     },
   )
-const rules = (...children: Node[]) => sheet(...children).rules
+const rules = (...children: Node[]) => ownBlocks(sheet(...children).rules)
 const MS = (what: string, extra = {}) =>
   ({ what, ms: 200, ease: 'smooth', ...extra }) as never
 const SMOOTH = 'cubic-bezier(0.4,0,0.2,1)'
@@ -441,13 +441,14 @@ const ROW = `@media (prefers-reduced-motion:no-preference){@supports selector(::
 
 test('a details slides its content, before the fold rules, and only where the browser can and the visitor has not asked for less motion', () => {
   const both2 = `height 200ms ${SMOOTH} 0ms,content-visibility 200ms allow-discrete 0ms`
-  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}}}`
+  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}}`
   assert.equal(
     rules(details(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
       `.c1{transition-property:all;${TIMING}}` +
       slide +
-      ROW +
+      // in the one block of the query
+      ROW.replace(/^[^{]*\{/, '') +
       REDUCE,
   )
   // a delay and another ease are the transition's
@@ -778,7 +779,7 @@ test('a surface takes opening on a details and on a state-shown block as a site 
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const css = r.css
   assert.ok(
-    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\) and \(interpolate-size:allow-keywords\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:[^}]*\}\.\w+\[open\]::details-content\{height:auto;overflow:visible;transition:[^}]*overflow 0s allow-discrete 200ms\}\}\}/.test(
+    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\) and \(interpolate-size:allow-keywords\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:[^}]*\}\.\w+\[open\]::details-content\{height:auto;overflow:visible;transition:[^}]*overflow 0s allow-discrete 200ms\}\}/.test(
       css,
     ),
     css,
@@ -1514,11 +1515,12 @@ test('the dark starting rule carries the scheme test on the block, for a layer, 
   const cls = /@starting-style\{:where\(\[data-s-menu="on"\]\) \.(c\d+),/.exec(
     page.css,
   )![1]
+  const css = ownBlocks(page.css)
   assert.ok(
-    page.css.includes(
+    css.includes(
       `@starting-style{:where([data-s-menu="on"]) .${cls}:where(.s-site.s-scheme-dark *),.${cls}:where([data-s-menu="on"]):where(.s-site.s-scheme-dark *){opacity:0.2}}@media (prefers-color-scheme: dark){@starting-style{:where([data-s-menu="on"]) .${cls}:where(.s-site.s-scheme-auto *),.${cls}:where([data-s-menu="on"]):where(.s-site.s-scheme-auto *){opacity:0.2}}}`,
     ),
-    page.css,
+    css,
   )
   assert.match(
     page.html,
@@ -1554,12 +1556,11 @@ test('a surface root carries the scheme class of a page, so the same dark starti
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   assert.equal(r.tree.attrs?.class, 's-site s-scheme-auto s-site--live')
-  assert.ok(/@starting-style\{[^}]*\{opacity:0\}\}/.test(r.css), r.css)
+  const css = ownBlocks(r.css)
+  assert.ok(/@starting-style\{[^}]*\{opacity:0\}\}/.test(css), css)
   assert.ok(
-    /@starting-style\{[^}]*s-scheme-dark \*\)[^}]*\{opacity:0\.2\}\}/.test(
-      r.css,
-    ),
-    r.css,
+    /@starting-style\{[^}]*s-scheme-dark \*\)[^}]*\{opacity:0\.2\}\}/.test(css),
+    css,
   )
 })
 

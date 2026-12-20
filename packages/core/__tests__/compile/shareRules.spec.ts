@@ -2,13 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Look, Node } from '../../src/document/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
-import { compilePage } from '../../src/compile/index.ts'
+import { compilePage, compileSubtree } from '../../src/compile/index.ts'
 import {
   sharing,
   shareRules,
   type RuleItem,
 } from '../../src/compile/shareRules.ts'
-import { sampleRegistry, siteWith } from '../kit.ts'
+import { ruleBodies, sampleRegistry, siteWith } from '../kit.ts'
 
 const unshared = <T>(run: () => T): T => {
   sharing.on = false
@@ -50,7 +50,7 @@ test('the thumbs of a drawn range never share a rule across vendors: a list with
     own('c3', 'background-color:red', '::-webkit-slider-thumb'),
   ]
   assert.equal(
-    shareRules(items, (a, b) => a !== b),
+    shareRules(items, c => [c]),
     '.c1::-webkit-slider-thumb,.c3::-webkit-slider-thumb{background-color:red}.c2::-moz-range-thumb{background-color:red}',
   )
   // and on a page: two drawn ranges with another mark at rest and the same one on hover
@@ -144,8 +144,8 @@ test('a rule moves past a rule that sets the same property only if both match th
     own('c2', 'color:blue'),
     own('c3', 'color:red'),
   ]
-  const apart = (a: string, b: string) => a !== b
-  assert.equal(shareRules(items, apart), '.c1,.c3{color:red}.c2{color:blue}')
+  const mates = (c: string) => [c]
+  assert.equal(shareRules(items, mates), '.c1,.c3{color:red}.c2{color:blue}')
   // classes that may sit on one element: the order is kept
   assert.equal(shareRules(items), '.c1{color:red}.c2{color:blue}.c3{color:red}')
   // a rule that reaches another element (a summary, a link inside) keeps the order whatever the classes
@@ -157,7 +157,7 @@ test('a rule moves past a rule that sets the same property only if both match th
           own('c2', 'color:blue', tail),
           own('c3', 'color:red'),
         ],
-        apart,
+        mates,
       ),
       `.c1{color:red}.c2${tail}{color:blue}.c3{color:red}`,
       tail,
@@ -170,7 +170,7 @@ test('a rule moves past a rule that sets the same property only if both match th
         own('c2', 'color:blue', ':where(:has(> summary:focus-visible))'),
         own('c3', 'color:red'),
       ],
-      apart,
+      mates,
     ),
     '.c1,.c3{color:red}.c2:where(:has(> summary:focus-visible)){color:blue}',
   )
@@ -189,7 +189,7 @@ test('a rule kept in its place starts a list that later rules of the same body c
 })
 
 test('a rule joining an earlier list counts as written there: a later rule that would pass that list is judged against it', () => {
-  // c4 joins c2's list; c5 would pass that list on its way to c1's, and c5 and c4 may share an element
+  // c4 joins c2's list; c5 would pass that list on its way to c1's, and c1's would pass it on its way to c5: c4 may share an element with c5, and c2 with c1
   const items: RuleItem[] = [
     own('c1', 'color:red'),
     own('c2', 'color:blue'),
@@ -197,13 +197,16 @@ test('a rule joining an earlier list counts as written there: a later rule that 
     own('c4', 'color:blue'),
     own('c5', 'color:red'),
   ]
-  const pair = new Set(['c4', 'c5'])
+  const pairs = [
+    ['c4', 'c5'],
+    ['c1', 'c2'],
+  ]
   assert.equal(
-    shareRules(items, (a, b) => a !== b && !(pair.has(a) && pair.has(b))),
+    shareRules(items, c => pairs.find(p => p.includes(c)) ?? [c]),
     '.c1{color:red}.c2,.c4{color:blue}.c3{opacity:0}.c5{color:red}',
   )
   assert.equal(
-    shareRules(items, (a, b) => a !== b),
+    shareRules(items, c => [c]),
     '.c1,.c5{color:red}.c2,.c4{color:blue}.c3{opacity:0}',
   )
 })
@@ -335,7 +338,7 @@ test('details of two classes with one opening write its slide once, after the la
   const E = 'cubic-bezier(0,0,0.2,1)'
   const slide = `height 200ms ${E} 0ms,content-visibility 200ms allow-discrete 0ms`
   const row = `grid-template-rows 200ms ${E} 0ms`
-  const group = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${list('')}{interpolate-size:allow-keywords}${list('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${list('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete 200ms}}}@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${list('')}{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}${list(':where([open])')}{--s-do:1;transition-delay:0ms,0s}${list('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${row}}@container style(--s-do:1){${list('::details-content')}{content-visibility:visible}}${list('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${row},overflow 0s allow-discrete 200ms}${list('>div')}{min-height:0}}}`
+  const group = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${list('')}{interpolate-size:allow-keywords}${list('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${list('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete 200ms}}@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${list('')}{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}${list(':where([open])')}{--s-do:1;transition-delay:0ms,0s}${list('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${row}}@container style(--s-do:1){${list('::details-content')}{content-visibility:visible}}${list('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${row},overflow 0s allow-discrete 200ms}${list('>div')}{min-height:0}}}`
   assert.ok(css.includes(group), css)
   // after both base rules, which set a transition too
   assert.ok(css.indexOf(group) > css.indexOf(`.${b}{padding:8px`), css)
@@ -346,7 +349,7 @@ test('details of two classes with one opening write its slide once, after the la
   assert.equal(count(three, '{--s-do:0;'), 1)
 })
 
-test('details whose slides differ, or that fold, keep their own; one class alone is written as with sharing off', () => {
+test('details whose slides differ, or that fold, keep their own; one class alone shares nothing and is not longer', () => {
   for (const other of [
     slider('b', 8, { ms: 300 }),
     slider('b', 8, { ease: 'smooth' }),
@@ -358,10 +361,11 @@ test('details whose slides differ, or that fold, keep their own; one class alone
     assert.equal(count(css, '{--s-do:0;'), 2, css)
   }
   const one = page(slider('a', 4))
-  assert.equal(
-    compileStyles(one, ctx).css,
-    unshared(() => compileStyles(one, ctx)).css,
-  )
+  // its two blocks under one media query are one block
+  const twice = '}}}@media (prefers-reduced-motion:no-preference){'
+  const off = unshared(() => compileStyles(one, ctx)).css
+  assert.equal(count(off, twice), 1)
+  assert.equal(compileStyles(one, ctx).css, off.replace(twice, '}}'))
 })
 
 test('two dialogs of two classes write the fade of their backdrop once', () => {
@@ -399,5 +403,295 @@ test('two dialogs of two classes write the fade of their backdrop once', () => {
       `@starting-style{.${a}[open]::backdrop,.${b}[open]::backdrop{opacity:0}}`,
     ),
     css,
+  )
+})
+
+// ---- the text a class writes beside its own rule
+
+const alone = (c: string) => [c]
+const written = (cls: string, write: (cls: string) => string): RuleItem => ({
+  classes: [cls],
+  write: list => list.map(write).join(''),
+})
+const both = (write: (cls: string) => string) =>
+  shareRules([written('c1', write), written('c2', write)], alone)
+
+test('the rules of a class’s text share inside the same at-rules: @supports, @media, @container, @starting-style and a state’s selector', () => {
+  for (const at of [
+    '@supports (overlay:auto)',
+    '@media (max-width:600px)',
+    '@container s-q (min-width:300px)',
+    '@starting-style',
+  ])
+    assert.equal(
+      both(c => `${at}{.${c}{opacity:0}}`),
+      `${at}{.c1,.c2{opacity:0}}`,
+    )
+  assert.equal(
+    both(
+      c =>
+        `:where([data-s-a="on"]) .${c},.${c}:where([data-s-a="on"]){opacity:0}`,
+    ),
+    ':where([data-s-a="on"]) .c1,.c1:where([data-s-a="on"]),:where([data-s-a="on"]) .c2,.c2:where([data-s-a="on"]){opacity:0}',
+  )
+  // nested, and neighbours under one at-rule are in one block
+  assert.equal(
+    both(
+      c =>
+        `@media (x){@supports (y){.${c}{opacity:0}}}@media (x){.${c}{color:red}}`,
+    ),
+    '@media (x){@supports (y){.c1,.c2{opacity:0}}.c1,.c2{color:red}}',
+  )
+  // another at-rule round it is another rule
+  assert.equal(
+    shareRules(
+      [
+        written('c1', c => `@supports (x){.${c}{opacity:0}}`),
+        written('c2', c => `@supports (y){.${c}{opacity:0}}`),
+        written('c3', c => `.${c}{opacity:0}`),
+      ],
+      alone,
+    ),
+    '@supports (x){.c1{opacity:0}}@supports (y){.c2{opacity:0}}.c3{opacity:0}',
+  )
+})
+
+test('a class’s extra rule that cannot pass its own base rule takes the earlier class’s down to it', () => {
+  const items = (body: string): RuleItem[] =>
+    ['c1', 'c2', 'c3'].flatMap((c, i) => [
+      own(c, `padding:${i}px;transition:none`),
+      written(c, k => `@supports (x){.${k}{${body}}}`),
+    ])
+  assert.equal(
+    shareRules(items('transition:all'), alone),
+    '.c1{padding:0px;transition:none}.c2{padding:1px;transition:none}.c3{padding:2px;transition:none}@supports (x){.c1,.c2,.c3{transition:all}}',
+  )
+  // with no base rule in the way it moves up, as a class's own rule does
+  assert.equal(
+    shareRules(items('color:red'), alone),
+    '.c1{padding:0px;transition:none}@supports (x){.c1,.c2,.c3{color:red}}.c2{padding:1px;transition:none}.c3{padding:2px;transition:none}',
+  )
+})
+
+test('text that is not a rule on the class’s own element stays as it is', () => {
+  for (const write of [
+    (c: string) => `.${c} a{color:red}`,
+    (c: string) => `.${c}>summary{color:red}`,
+    (c: string) => `.${c}+p{color:red}`,
+    (c: string) => `.${c}:has(p){color:red}`,
+    (c: string) => `:where(.x:not(.${c})){color:red}`,
+    (c: string) => `.${c}.${c}{color:red}`,
+    (c: string) => `.${c},.${c} a{color:red}`,
+    (c: string) => `@layer x{.${c}{color:red}}`,
+    (c: string) => `@scope (.${c}){a{color:red}}`,
+    (c: string) => `.${c}{color:red;a{color:blue}}`,
+    // a name made from the class
+    (c: string) => `.${c}{animation:k-${c} 1s}`,
+    (c: string) => `@keyframes k-${c}{from{color:red}}`,
+    (c: string) => `@property --k-${c}{syntax:"*";inherits:false}`,
+  ])
+    assert.equal(both(write), write('c1') + write('c2'))
+  // text that is not all rules, and text of no class, blocks what it touches
+  const open = (c: string) => `.${c}{color:red}/* x */`
+  assert.equal(both(open), open('c1') + open('c2'))
+  assert.equal(
+    shareRules(
+      [
+        written('c1', c => `.${c}{color:red}`),
+        '.x{color:blue}',
+        written('c2', c => `.${c}{color:red}`),
+      ],
+      alone,
+    ),
+    '.c1{color:red}.x{color:blue}.c2{color:red}',
+  )
+  // a class whose name starts as another's is another class
+  assert.equal(
+    shareRules([written('c1', c => `.${c}{color:red}.${c}0{color:red}`)]),
+    '.c1{color:red}.c10{color:red}',
+  )
+})
+
+test('an extra rule does not move where the cascade would change: past a class on the same element, or a rule that reaches inside another', () => {
+  const red = (c: string) => written(c, k => `@supports (x){.${k}{color:red}}`)
+  const R = (c: string) => `@supports (x){.${c}{color:red}}`
+  // c2 and c3 sit on one element, and so do c1 and c2: neither rule may pass c2's
+  const pairs = (c: string) => (c === 'c2' ? ['c1', 'c2', 'c3'] : [c, 'c2'])
+  const items = [red('c1'), own('c2', 'color:blue'), red('c3')]
+  assert.equal(shareRules(items, pairs), `${R('c1')}.c2{color:blue}${R('c3')}`)
+  assert.equal(
+    shareRules(items, alone),
+    '@supports (x){.c1,.c3{color:red}}.c2{color:blue}',
+  )
+  assert.equal(
+    shareRules(
+      [red('c1'), written('c2', c => `.${c}>p{color:blue}`), red('c3')],
+      alone,
+    ),
+    `${R('c1')}.c2>p{color:blue}${R('c3')}`,
+  )
+})
+
+test('with sharing off the text of a class and its at-rules are written as they came', () => {
+  const items: RuleItem[] = [
+    written('c1', c => `@supports (x){.${c}{color:red}}`),
+    {
+      cls: 'c2',
+      tmpl: '.\0',
+      body: 'opacity:0',
+      at: ['@media (y)', '@starting-style'],
+    },
+    written('c3', c => `@supports (x){.${c}{color:red}}`),
+  ]
+  assert.equal(
+    unshared(() => shareRules(items, alone)),
+    '@supports (x){.c1{color:red}}@media (y){@starting-style{.c2{opacity:0}}}@supports (x){.c3{color:red}}',
+  )
+})
+
+test('two numbered lists keep a counter each', () => {
+  const list = (id: string, gap: number): Node =>
+    ({
+      id,
+      kind: 'list',
+      name: id,
+      slot: {},
+      props: { marker: 'decimal' },
+      style: { base: { gap } },
+      children: [
+        {
+          id: `${id}t`,
+          kind: 'text',
+          name: id,
+          slot: {},
+          props: { level: 'p', runs: [{ text: id }] },
+        },
+      ],
+    }) as Node
+  const doc = page(list('a', 4), list('b', 8))
+  const counters = (css: string) =>
+    [...css.matchAll(/counter-reset:(\w+)/g)].map(m => m[1])
+  const on = counters(compileStyles(doc, ctx).css)
+  assert.equal(new Set(on).size, 2)
+  assert.deepEqual(
+    on,
+    unshared(() => counters(compileStyles(doc, ctx).css)),
+  )
+})
+
+// ---- menus
+
+const menu = (id: string, pad: number, more: object = {}): Node[] => [
+  {
+    id: `${id}b`,
+    kind: 'button',
+    name: id,
+    slot: {},
+    props: { label: id, opens: id, command: 'toggle-popover' },
+  } as Node,
+  {
+    id,
+    kind: 'column',
+    name: id,
+    slot: {},
+    props: { layer: 'popover-auto' },
+    style: {
+      base: {
+        padding: pad,
+        opacity: 0,
+        anchor: { side: 'end', align: 'start', gap: 4 },
+        transition: { what: 'all', ms: 150, ease: 'out', opening: true },
+      },
+      open: { opacity: 1 },
+      md: { anchor: { side: 'bottom', align: 'end', gap: 4 } },
+      ...more,
+    },
+  } as Node,
+]
+
+test('menus with one look write their panel, its placement, its last position, its hold and its start once; each keeps its own anchor', () => {
+  const doc = page(...['m1', 'm2', 'm3'].flatMap(id => menu(id, 4)))
+  const { css, classOf } = compileStyles(doc, ctx)
+  const cls = ['m1', 'm2', 'm3'].map(id => classOf.get(id)!)
+  const list = cls.map(c => `.${c}`).join(',')
+  const PLACE =
+    'margin:0;margin-inline-start:4px;position-area:inline-end span-block-end;width:max-content'
+  assert.equal(count(css, `${list}{${PLACE}`), 1, css)
+  assert.equal(count(css, PLACE), 1)
+  assert.equal(count(css, '{transition-property:all,display,overlay'), 1)
+  assert.equal(count(css, '@starting-style'), 1)
+  // one last position, in the base and in the md block
+  assert.equal(count(css, '@position-try --s-b4{'), 2)
+  cls.forEach((c, i) =>
+    assert.deepEqual(
+      ruleBodies(css, `.${c}`).filter(b => b.includes('position-anchor')),
+      Array(2).fill(`position-anchor:--s-a-m${i + 1}`),
+    ),
+  )
+  const off = unshared(() => compileStyles(doc, ctx)).css
+  assert.ok(css.length < off.length * 0.65, `${off.length} to ${css.length}`)
+})
+
+test('one menu alone writes its placement as one rule, as with sharing off', () => {
+  const doc = page(...menu('m1', 4))
+  const { css, classOf } = compileStyles(doc, ctx)
+  assert.equal(css, unshared(() => compileStyles(doc, ctx)).css)
+  assert.ok(
+    css.includes(`.${classOf.get('m1')}{position-anchor:--s-a-m1;margin:0;`),
+    css,
+  )
+})
+
+test('a subtree in the editor has every rule it shares with a node outside it', () => {
+  const hidden = (id: string, pad: number): Node =>
+    ({
+      id,
+      kind: 'column',
+      name: id,
+      slot: {},
+      style: {
+        base: {
+          padding: pad,
+          opacity: 0,
+          hidden: true,
+          transition: { what: 'all', ms: 150, ease: 'out', opening: true },
+        },
+        when: [{ state: 's', is: 'on', decl: { hidden: false, opacity: 1 } }],
+      },
+      children: [...menu(`${id}m`, 4)],
+    }) as Node
+  const doc = siteWith([hidden('x', 4), hidden('y', 8)])
+  doc.pages[0]!.root.state = [{ name: 's', values: 'on-off', initial: 'off' }]
+  const opts = { registry: sampleRegistry() }
+  const read = () => {
+    const r = compileSubtree(doc, 'home', 'y', opts)
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r
+  }
+  const on = read()
+  const off = unshared(read)
+  assert.equal(on.html, off.html)
+  // each class of the subtree: every declaration it has with sharing off, in that order
+  const classes = [
+    ...new Set(
+      [...on.html.matchAll(/class="([^"]*)"/g)].flatMap(m => m[1]!.split(' ')),
+    ),
+  ]
+  assert.ok(classes.length >= 3)
+  let shared = 0
+  for (const c of classes)
+    for (const sel of [
+      `.${c}`,
+      `:where([data-s-s="on"]) .${c}`,
+      `.${c}:where([data-s-s="on"])`,
+    ]) {
+      assert.deepEqual(ruleBodies(on.css, sel), ruleBodies(off.css, sel), sel)
+      shared += ruleBodies(on.css, sel).length
+    }
+  assert.ok(shared > 5)
+  // the state's rules are shared with the node outside
+  assert.match(
+    on.css,
+    /:where\(\[data-s-s="on"\]\) \.[\w-]+,[^{}]*:where\(\[data-s-s="on"\]\) \.[\w-]+,[^{}]*\{display:flex\}/,
   )
 })

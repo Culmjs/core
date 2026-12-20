@@ -20,7 +20,7 @@ import {
   surfaceRegistry,
 } from '../surfaceKit.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
-import { LOOK, sampleRegistry, siteWith } from '../kit.ts'
+import { LOOK, ownBlocks, sampleRegistry, siteWith } from '../kit.ts'
 import { comp, inst, site as pageOf } from '../validate/helpers.ts'
 
 const reg = sampleRegistry()
@@ -1262,12 +1262,9 @@ test("has and atWidth on a field: the note's field after a row puts its padding 
     ]),
   ]
   const r = compiled(nodes, 'edit')
+  const css = ownBlocks(r.css)
   const at = (cls: string) =>
-    [
-      ...r.css.matchAll(
-        /@container s-q \(min-width:300px\)\{([^}]*)\{[^}]*\}\}/g,
-      ),
-    ]
+    [...css.matchAll(/@container s-q \(min-width:300px\)\{([^}]*)\{[^}]*\}\}/g)]
       .map(m => m[0])
       .filter(x => x.includes(cls))
   // the padding of the has entry sits in the one rule that holds the field's base padding, on the field's control (as on a site with centreMaxWidth)
@@ -1276,22 +1273,22 @@ test("has and atWidth on a field: the note's field after a row puts its padding 
       r.html,
     )![1]!
   assert.match(
-    r.css,
+    css,
     new RegExp(`\\.${ctl}\\{[^}]*padding:4px 12px 4px 8px[^}]*\\}`),
   )
   assert.ok(!r.css.includes('padding:4px 12px 4px 12px'), r.css)
   // the mark: the control takes the fill and the pseudo-element the colour
   assert.match(
-    r.css,
+    css,
     /@container s-q \(min-width:300px\)\{\.c\d+\{background-color:var\(--s-ink\)\}\}/,
   )
   assert.match(
-    r.css,
+    css,
     /@container s-q \(min-width:300px\)\{\.c\d+::before\{background-color:var\(--s-brand\)\}\}/,
   )
   // a switch: the track's height and the thumb's follow it, as a state layer writes them
   assert.match(
-    r.css,
+    css,
     /@container s-q \(min-width:300px\)\{\.c\d+\{height:30px;--s-mh:26px\}\}/,
   )
   assert.equal(at('::before').length, 1)
@@ -1338,29 +1335,30 @@ test("a site colour at an alpha and a mix of two compile in an atWidth and a has
   assert.deepEqual(said(doc), [])
   const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const css = ownBlocks(r.css)
   const pad = /<div class="(c\d+)"><\/div>/.exec(r.html)![1]!
   assert.equal(ruleOf(r.css, pad), `min-width:0;background-color:${MIX}`)
   assert.ok(
-    r.css.includes(
+    css.includes(
       `@container s-q (min-width:300px){.${pad}{background-color:${TINT}}}`,
     ),
-    r.css,
+    css,
   )
   // the drawn checkbox: the has entry is its base, the atWidth entry its own rule, on the control and on the mark
   assert.match(
-    r.css,
+    css,
     new RegExp(
       `\\.(c\\d+)::before\\{background-color:${MIX.replace(/[()]/g, '\\$&')}\\}`,
     ),
   )
   assert.match(
-    r.css,
+    css,
     new RegExp(
       `@container s-q \\(min-width:300px\\)\\{\\.c\\d+::before\\{background-color:${TINT.replace(/[()]/g, '\\$&')}\\}\\}`,
     ),
   )
   assert.match(
-    r.css,
+    css,
     new RegExp(
       `@container s-q \\(min-width:300px\\)\\{\\.c\\d+\\{background-color:${MIX.replace(/[()]/g, '\\$&')}\\}\\}`,
     ),
@@ -1383,7 +1381,7 @@ test('atWidth on a details writes the summary beside the block, and one on a dia
     ]),
   ])
   assert.match(
-    d.css,
+    ownBlocks(d.css),
     /@container s-q \(min-width:300px\)\{\.c\d+\{background-color:var\(--s-ink\)\}\}@container s-q \(min-width:300px\)\{\.c\d+>summary\{padding:3px\}\}/,
   )
   const dialog = (over: object) =>

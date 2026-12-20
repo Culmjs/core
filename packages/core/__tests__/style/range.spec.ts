@@ -12,7 +12,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { sampleRegistry, siteWith } from '../kit.ts'
+import { ownBlocks, sampleRegistry, siteWith } from '../kit.ts'
 
 const reg = sampleRegistry()
 const OPTS = [
@@ -579,7 +579,7 @@ test("md and sm reach a drawn range's thumb and track as tablet and phone do, an
       pseudo,
     )
     assert.ok(
-      r.css.includes(
+      ownBlocks(r.css).includes(
         `@container s-q (min-width:448px){.${cls}${pseudo}{background-color:#ff0000;--s-mk:20px}}`,
       ),
       `${pseudo}\n${r.css}`,
@@ -590,7 +590,9 @@ test("md and sm reach a drawn range's thumb and track as tablet and phone do, an
     'height:4px',
   ])
   assert.ok(
-    r.css.includes(`@container s-q (min-width:448px){.${ctl}{height:8px}}`),
+    ownBlocks(r.css).includes(
+      `@container s-q (min-width:448px){.${ctl}{height:8px}}`,
+    ),
     r.css,
   )
   // the thumb needs a drawn control in an entry as in a layer, at the entry's path

@@ -67,14 +67,15 @@ const NAME = (id = 'p1') =>
   `[commandfor="w-${id}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:--s-a-${id}}`
 /** The rule of one anchor layer: `props` is what follows the margin reset. */
 const rule = (margin: string, area: string, more = '', id = 'p1') =>
-  `.c2{margin:0${margin};position-anchor:--s-a-${id};position-area:${area};${FLIPS}${more}}`
+  `.c2{position-anchor:--s-a-${id};margin:0${margin};position-area:${area};${FLIPS}${more}}`
 /** The rule of an anchor whose layer keeps its content's width, and the last position it is given: under the button, or over it for `top`. */
 const wide = (margin: string, area: string, gap = 0, more = '') => {
   const top = area.startsWith('block-start')
   const face = top ? 'margin-block-end' : 'margin-block-start'
+  const last = `--s-${top ? 't' : 'b'}${gap || ''}`
   return (
-    `.c2{margin:0${margin};position-anchor:--s-a-p1;position-area:${area}${more};width:max-content;max-width:${gap ? `calc(100vw - ${gap}px)` : '100vw'};${FLIPS},--s-a-p1,--s-a-p1 flip-block}` +
-    `@position-try --s-a-p1{position-area:${top ? 'block-start' : 'block-end'};margin:0${gap ? `;${face}:${gap}px` : ''};width:fit-content}`
+    `.c2{position-anchor:--s-a-p1;margin:0${margin};position-area:${area}${more};width:max-content;max-width:${gap ? `calc(100vw - ${gap}px)` : '100vw'};${FLIPS},${last},${last} flip-block}` +
+    `@position-try ${last}{position-area:${top ? 'block-start' : 'block-end'};margin:0${gap ? `;${face}:${gap}px` : ''};width:fit-content}`
   )
 }
 const anchored = (a: object, extra: object = {}) =>
@@ -338,7 +339,7 @@ test('a width layer that leaves the width out resets what a wider layer set, and
   )
   assert.ok(
     min.includes(
-      `@media (max-width: 1024px){@supports ${SUPPORT} and (width:anchor-size(width)){.c2{margin:0;position-anchor:--s-a-p1;position-area:inline-end;min-width:auto;width:anchor-size(width);max-width:none;${FLIPS}}}}`,
+      `@media (max-width: 1024px){@supports ${SUPPORT} and (width:anchor-size(width)){.c2{position-anchor:--s-a-p1;margin:0;position-area:inline-end;min-width:auto;width:anchor-size(width);max-width:none;${FLIPS}}}}`,
     ),
     min,
   )
@@ -382,7 +383,7 @@ test("a layer as wide as its content keeps that width; one whose width comes fro
   )
   assert.equal(
     at({ base: { anchor: A, width: px(200) }, phone: { width: 'fit' } }),
-    `@media (max-width: 600px){:where(.s-site--live) .c2{width:fit-content}@supports ${SUPPORT}{.c2{width:max-content;max-width:100vw;${FLIPS},--s-a-p1,--s-a-p1 flip-block}@position-try --s-a-p1{position-area:block-end;margin:0;width:fit-content}}}`,
+    `@media (max-width: 600px){:where(.s-site--live) .c2{width:fit-content}@supports ${SUPPORT}{.c2{width:max-content;max-width:100vw;${FLIPS},--s-b,--s-b flip-block}@position-try --s-b{position-area:block-end;margin:0;width:fit-content}}}`,
   )
 })
 

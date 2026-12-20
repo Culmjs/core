@@ -17,7 +17,13 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../surfaceKit.ts'
-import { hasRule, ruleBodies, sampleRegistry, siteWith } from '../kit.ts'
+import {
+  hasRule,
+  ownBlocks,
+  ruleBodies,
+  sampleRegistry,
+  siteWith,
+} from '../kit.ts'
 
 const reg = sampleRegistry()
 const OPTS = [
@@ -706,7 +712,8 @@ test("a text control's size, placeholder and scheme, and a textarea's fieldSizin
     ),
   ]
   assert.deepEqual(validateSite(docOf(...nodes), reg), [])
-  const { html, css } = compiled(nodes)
+  const { html, css: whole } = compiled(nodes)
+  const css = ownBlocks(whole)
   const ctl = (label: string) => {
     const m = new RegExp(
       `>${label}<(?:input|textarea)[^>]* class="(c[0-9a-z]+)(?: (c[0-9a-z]+))?"`,

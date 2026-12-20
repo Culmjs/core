@@ -483,3 +483,11 @@ export const ruleBodies = (css: string, sel: string): string[] =>
 /** Some rule names `sel` alone or in its selector list, with exactly `body`. */
 export const hasRule = (css: string, sel: string, body: string): boolean =>
   ruleBodies(css, sel).includes(body)
+
+/** The css with each rule of a `@starting-style` or `@container` block in a block of its own: neighbours under one such at-rule are written in one block. */
+export const ownBlocks = (css: string): string =>
+  css.replace(
+    /(@starting-style|@container [^{}]*)\{((?:[^{}]*\{[^{}]*\})+)\}/g,
+    (_, at: string, inner: string) =>
+      inner.replace(/[^{}]*\{[^{}]*\}/g, rule => `${at}{${rule}}`),
+  )

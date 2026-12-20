@@ -62,7 +62,7 @@ const roomy = (a: Anchor) =>
  * wraps. Its maximum, its own or none, is held to the window less the gap, for a layer that does not fit even there; `min()` takes no `fit-content`,
  * which is left as it is. A width of its own, in the layers that set one, stands as without this.
  */
-const contentWidth = (id: string, a: Anchors, fit: Fit | undefined) => {
+const contentWidth = (a: Anchors, fit: Fit | undefined) => {
   const out = new Map<Layer, { hold: string; last: string }>()
   if (!fit || ANCHORED.every(l => !a[l] || roomy(a[l]))) return out
   let content = true,
@@ -90,7 +90,8 @@ const contentWidth = (id: string, a: Anchors, fit: Fit | undefined) => {
           : `;max-width:${v}`
     if (content) {
       const side = anchor.side === 'top' ? 'top' : 'bottom',
-        name = nameOf(id)
+        // named by what it says (`--s-b4`: the bottom, a gap of 4), so the layers that say the same share one; never longer than a name of the layer's own
+        name = `--s-${side[0]}${anchor.gap || ''}`
       out.set(l, {
         hold: `${CONTENT}${most(max === 'none' ? room : `min(${max},${room})`)};${FLIPS},${name},${name} flip-block`,
         last: `@position-try ${name}{position-area:${AREAS[side][0]};margin:0${gap && `;${FACING[side]}:${gap}`};width:fit-content}`,
@@ -124,7 +125,8 @@ const rule = (
   const [side, ...ends] = AREAS[a.side]
   const align = a.align === 'start' ? ends[0] : a.align === 'end' ? ends[1] : ''
   return (
-    `.${cls}{margin:0${a.gap ? `;${FACING[a.side]}:${a.gap}px` : ''};position-anchor:${nameOf(id)};` +
+    // first, where `shareRules` reads it: it is the one part that is the layer's own
+    `.${cls}{position-anchor:${nameOf(id)};margin:0${a.gap ? `;${FACING[a.side]}:${a.gap}px` : ''};` +
     `position-area:${side}${align && ` ${align}`}${hold ? '' : `;${FLIPS}`}` +
     `${[...back, ...(own ? [`${own}:anchor-size(width)`] : [])].map(d => `;${d}`).join('')}${hold}}`
   )
@@ -146,7 +148,7 @@ export function anchorRules(
   fit?: Fit,
 ) {
   const name = `[commandfor="${domId}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:${nameOf(id)}}`
-  const widths = contentWidth(id, a, fit)
+  const widths = contentWidth(a, fit)
   const at = (layer: Width) => (cls: string) => {
     const x = a[layer]
     const { hold = '', last = '' } = widths.get(layer) ?? {}

@@ -2286,14 +2286,20 @@ export function prepareStyles(
   // Classes are needed to render the elements. Finish the sheet once the page
   // knows which of those elements actually received transform motion.
   // The write order below is `WRITE_ORDER` (document/layers.ts), which validate/focusMark.ts reads the cascade from.
-  // the nodes whose elements carry each class: an element carries the classes of one node only (`id` or `id:<part>`), so two classes share no node, no element
-  const nodesOf = new Map<string, Set<string>>()
+  // the classes that can be on an element with each class: an element carries the classes of one node only (`id` or `id:<part>`), so two classes with no node in common share no element
+  const ofNode = new Map<string, Set<string>>()
   for (const [id, cls] of classOf) {
-    const s = nodesOf.get(cls) ?? new Set<string>()
-    nodesOf.set(cls, s.add(id.split(':')[0]!))
+    const node = id.split(':')[0]!
+    ofNode.set(node, (ofNode.get(node) ?? new Set<string>()).add(cls))
   }
-  const apart = (a: string, b: string) =>
-    a !== b && ![...(nodesOf.get(a) ?? [])].some(x => nodesOf.get(b)?.has(x))
+  const matesOf = new Map<string, Set<string>>()
+  for (const on of ofNode.values())
+    for (const cls of on) {
+      const s = matesOf.get(cls) ?? new Set<string>()
+      for (const c of on) s.add(c)
+      matesOf.set(cls, s)
+    }
+  const mates = (cls: string) => matesOf.get(cls) ?? [cls]
   const openItems = (
     cls: string,
     sel: string,
@@ -2304,12 +2310,22 @@ export function prepareStyles(
           { cls, tmpl: `${sel}${OPEN}`, body: open.css },
           ...(open.from
             ? [
-                `@starting-style{${sel.replace('\0', cls)}${OPEN}{${open.from}}}`,
+                {
+                  cls,
+                  tmpl: `${sel}${OPEN}`,
+                  body: open.from,
+                  at: ['@starting-style'],
+                },
               ]
             : []),
         ]
       : []
   const lates = lateRules(all)
+  const textOf = (
+    cls: string,
+    write: ((cls: string) => string) | undefined,
+  ): RuleItem =>
+    write ? { classes: [cls], write: list => list.map(write).join('') } : ''
   function emit(inline?: ReadonlySet<string>, hostAlpha = false) {
     // `summary` is the selector of a details' summary rule for the layer, written right after the layer's own rule
     const rules = (
@@ -2337,19 +2353,23 @@ export function prepareStyles(
           : []),
         ...(e.extra?.refold ?? [])
           .filter(x => x.v === v)
-          .map(
-            x =>
-              `@container s-q (min-width:${x.min}px){${sel(e.cls, e.kind)}{${x.css}}}`,
-          ),
+          .map(x => ({
+            cls: e.cls,
+            tmpl: sel('\0', e.kind),
+            body: x.css,
+            at: [`@container s-q (min-width:${x.min}px)`],
+          })),
         ...openItems(e.cls, sel('\0', e.kind, e.pressed), e.extra?.openAt?.[v]),
-        v === 'base'
-          ? (e.extra?.base?.(e.cls) ?? '') + (lates.get(e.cls) ?? '')
+        v === 'base' ||
+        v === 'tablet' ||
+        v === 'md' ||
+        v === 'sm' ||
+        v === 'phone'
+          ? textOf(e.cls, e.extra?.[v])
           : '',
-        v === 'tablet' || v === 'md' || v === 'sm' || v === 'phone'
-          ? (e.extra?.[v]?.(e.cls) ?? '')
-          : '',
+        (v === 'base' && lates.get(e.cls)) || '',
       ])
-      return shareRules(items, apart)
+      return shareRules(items, mates)
     }
     // Every variant selector weighs 0,1,0 like the base, so source order decides: base, the states, dark, tablet, phone.
     let css = ''
@@ -2472,7 +2492,10 @@ export function prepareStyles(
       css += `${sel('dark')}@media (prefers-color-scheme: dark){${sel('auto')}}`
     }
     // Layers that react to a state come after every state layer and before the tablet and phone blocks.
-    css += all.map(e => e.extra?.when?.(e.cls) ?? '').join('')
+    css += shareRules(
+      all.map(e => textOf(e.cls, e.extra?.when)),
+      mates,
+    )
     const tablet = rules(
       'tablet',
       c => `:where(.s-site--live) .${c}`,
@@ -2528,17 +2551,24 @@ export function prepareStyles(
     const darkHid = all.filter(e => e.extra?.dark)
     if (darkHid.length) {
       const hide = (scheme: string) =>
-        darkHid
-          .map(
-            e => `:where(.s-site.s-scheme-${scheme}) .${e.cls}{display:none}`,
-          )
-          .join('')
+        shareRules(
+          darkHid.map(e => ({
+            cls: e.cls,
+            tmpl: `:where(.s-site.s-scheme-${scheme}) .\0`,
+            body: 'display:none',
+          })),
+          mates,
+        )
       css += `${hide('dark')}@media (prefers-color-scheme: dark){${hide('auto')}}`
     }
     // A state that shows or hides a block wins on every layout, so it follows the phone blocks.
-    css += all
-      .map(e => e.extra?.show?.(e.cls, inline?.has(e.cls)) ?? '')
-      .join('')
+    css += shareRules(
+      all.map(e => {
+        const show = e.extra?.show
+        return textOf(e.cls, show && (cls => show(cls, inline?.has(e.cls))))
+      }),
+      mates,
+    )
     // textFill: the gradient (--s-tf, set by the block's layers) is painted into the letters only where the browser can clip a background to text and forced colours are off; elsewhere the plain colour shows. Last, so a colour set by any layer, state or width does not undo the transparent fill. Only a fill set on the base layer paints (a layer alone would leave the letters with nothing to show).
     if (filled.length)
       css += `@supports ((-webkit-background-clip:text) or (background-clip:text)){@media (forced-colors:none){${clsOf(

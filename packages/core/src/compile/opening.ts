@@ -73,19 +73,17 @@ export type Late = (classes: string[]) => string
  */
 export const lateRules = (
   all: readonly { cls: string; extra?: { late?: Late } }[],
-): Map<string, string> => {
-  const groups = new Map<string, { classes: string[]; late: Late }>()
+): Map<string, { classes: string[]; write: Late }> => {
+  const groups = new Map<string, { classes: string[]; write: Late }>()
   for (const { cls, extra } of all) {
     const late = extra?.late
     if (!late) continue
     const key = sharing.on ? late(['']) : cls
-    const g = groups.get(key) ?? { classes: [], late }
+    const g = groups.get(key) ?? { classes: [], write: late }
     groups.set(key, g)
     g.classes.push(cls)
   }
-  return new Map(
-    [...groups.values()].map(g => [g.classes.at(-1)!, g.late(g.classes)]),
-  )
+  return new Map([...groups.values()].map(g => [g.classes.at(-1)!, g]))
 }
 
 /**

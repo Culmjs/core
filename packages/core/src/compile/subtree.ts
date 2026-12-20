@@ -12,6 +12,7 @@ import {
   siteElement,
   type CompileOptions,
 } from './page.ts'
+import { ruleList } from './shareRules.ts'
 
 const refused = (problems: Problem[]) => ({ ok: false as const, problems })
 
@@ -31,29 +32,6 @@ function classesOf(e: HtmlNode | string, into = new Set<string>()) {
   if (typeof c === 'string') for (const x of c.split(' ')) if (x) into.add(x)
   for (const k of e.children ?? []) classesOf(k, into)
   return into
-}
-
-/** Splits the top-level rules of a stylesheet, reading through quoted strings; an at-rule with a block keeps its inner rules apart. */
-export function ruleList(css: string): { head: string; body: string }[] {
-  const out: { head: string; body: string }[] = []
-  let depth = 0
-  let start = 0
-  let open = 0
-  let quote = ''
-  for (let i = 0; i < css.length; i++) {
-    const ch = css[i]
-    if (quote) {
-      if (ch === '\\') i++
-      else if (ch === quote) quote = ''
-    } else if (ch === '"' || ch === "'") quote = ch
-    else if (ch === '{') {
-      if (depth++ === 0) open = i
-    } else if (ch === '}' && --depth === 0) {
-      out.push({ head: css.slice(start, open), body: css.slice(open + 1, i) })
-      start = i + 1
-    }
-  }
-  return out
 }
 
 /** True when `text` names `name` as a whole word, so `s-a-c1` does not find `s-a-c10`. */

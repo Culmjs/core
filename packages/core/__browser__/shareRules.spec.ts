@@ -470,3 +470,244 @@ test('two boxes with one rule, one of them inside a list that writes position on
   ])
   await same(doc, { registry }, false)
 })
+
+// ---- menus: a page shaped as a kit's sidebar
+
+const menuMs = { what: 'all', ms: 200, ease: 'out', opening: true } as const
+const opener = (id: string, label: string, opens: string, more: object = {}) =>
+  ({
+    ...node(id, 'button'),
+    props: { label, opens, command: 'toggle-popover' },
+    style: {
+      base: { padding: 6, color: 'ink' },
+      hover: { bg: 'line' },
+      expanded: { bg: 'line' },
+      ...more,
+    },
+  }) as Node
+const panel = (id: string, wide: object, side: 'end' | 'top'): Node =>
+  ({
+    ...node(
+      id,
+      'column',
+      ['Open', 'Share', 'Delete'].map((w, i) => ({
+        ...node(`${id}i${i}`, 'button'),
+        props: { label: `${w} project` },
+        style: { base: { padding: 6 }, hover: { bg: 'line' } },
+      })) as Node[],
+    ),
+    props: { layer: 'popover-auto' },
+    style: {
+      base: {
+        ...wide,
+        padding: 4,
+        bg: 'bg',
+        opacity: 0,
+        scale: 0.9,
+        border: { width: 1, color: 'line' },
+        anchor: { side, align: 'start', gap: 4 },
+        transition: menuMs,
+      },
+      open: { opacity: 1, scale: 1 },
+      dark: { bg: '#222222' },
+      md: { anchor: { side: 'bottom', align: 'end', gap: 4 } },
+      phone: { padding: 8, anchor: { side: 'bottom', gap: 8 } },
+    },
+  }) as Node
+const ROWS = ['r1', 'r2', 'r3', 'r4', 'r5', 'r6']
+const ACCOUNTS = ['u1', 'u2']
+const sidebar = (dark: 'auto' | 'dark' = 'auto'): SiteDocument => {
+  const side = {
+    ...node('side', 'column', [
+      {
+        ...node('fold', 'button'),
+        props: { label: 'Fold' },
+        on: [{ on: 'click', do: { toggle: 'shown' } }],
+      },
+      ...ROWS.map(id => ({
+        ...node(`${id}w`, 'row', [
+          text(`${id}t`, `Project ${id}`, {
+            style: {
+              when: [{ state: 'shown', is: 'off', decl: { hidden: true } }],
+            },
+          }),
+          opener(`${id}b`, 'More', id),
+          // the menus of the rows have one look, and no width: they keep their words' width and flip
+          panel(id, {}, 'end'),
+        ]),
+        style: {
+          base: { padding: 4 },
+          hover: { bg: 'muted' },
+          phone: { padding: 2 },
+        },
+      })),
+      ...ACCOUNTS.map(id => ({
+        ...node(`${id}w`, 'box', [
+          opener(`${id}b`, `Account ${id}`, id),
+          panel(id, { width: { n: 224, unit: 'px' } }, 'top'),
+        ]),
+        style: {
+          when: [{ state: 'shown', is: 'off', decl: { padding: 2 } }],
+        },
+      })),
+    ] as Node[]),
+    style: {
+      base: {
+        width: { n: 256, unit: 'px' },
+        transition: { what: 'size', ms: 200, ease: 'linear' },
+      },
+      when: [
+        { state: 'shown', is: 'off', decl: { width: { n: 120, unit: 'px' } } },
+      ],
+    },
+  } as Node
+  const doc = siteWith([
+    side,
+    {
+      ...node('help', 'column', [text('helpt', 'Folded')]),
+      style: {
+        base: { hidden: true, opacity: 0, transition: menuMs },
+        when: [
+          { state: 'shown', is: 'off', decl: { hidden: false, opacity: 1 } },
+        ],
+      },
+    } as Node,
+    ...fading('dlg', 12),
+  ])
+  doc.pages[0]!.root.state = [
+    { name: 'shown', values: 'on-off', initial: 'on' },
+  ]
+  doc.look = { ...doc.look, dark }
+  return doc
+}
+
+test('a sidebar with six row menus, two account menus, a dialog and blocks a state hides computes the same styles with rules shared, and its css is 3 KB smaller', async t => {
+  for (const dark of ['auto', 'dark'] as const)
+    await same(sidebar(dark), { registry }, true)
+  await same(sidebar(), { registry, mode: 'edit' }, true)
+  const { off, on } = twice(sidebar(), { registry })
+  t.diagnostic(`${off.css.length} B with sharing off, ${on.css.length} B on`)
+  assert.ok(off.css.length - on.css.length > 3000)
+  // the six rows' panels: one placement in each layer that has one, and a name for each
+  assert.equal(on.css.split('position-area:inline-end').length, 2)
+  assert.equal(on.css.match(/position-anchor:--s-a-r\d/g)?.length, 18)
+})
+
+type Opened = {
+  id: string
+  shut: string
+  open: string
+  closing: string
+  backdrop: string
+  opener: string
+  kids: string[]
+  rect: number[]
+  button: number[]
+}
+/** Opens every layer of the page in turn, at each size and scheme, with the sidebar open and folded, and reads it; `half` holds each transition at its middle. */
+async function opened(
+  page: { html: string; assets?: { path: string; content: string }[] },
+  half: boolean,
+  reduced: boolean,
+): Promise<Record<string, Opened[]>> {
+  const home = 'https://site.culm.invalid/'
+  const files = new Map(
+    (page.assets ?? []).map(a => [home + a.path, a.content]),
+  )
+  const p = await browser.newPage()
+  try {
+    await p.answer(async u =>
+      u === home
+        ? { type: 'text/html', body: half ? halfWay(page.html) : page.html }
+        : files.has(u)
+          ? { type: 'text/javascript', body: files.get(u)! }
+          : { status: 404, type: 'text/plain', body: '' },
+    )
+    await p.setReducedMotion(reduced)
+    await p.setViewport(1280, 700)
+    assert.ok((await p.goto(home, 15000)).ok)
+    const out: Record<string, Opened[]> = {}
+    for (const scheme of ['light', 'dark'] as const) {
+      await p.setScheme(scheme)
+      for (const width of [1280, 834, 390])
+        // at the second height the menus of the last rows do not fit under their button
+        for (const height of [700, 330]) {
+          await p.setViewport(width, height)
+          for (const shown of ['on', 'off'])
+            out[`${scheme} ${width}x${height} shown ${shown}`] =
+              await p.evaluate<Opened[]>(`(async () => {
+                const frame = () => new Promise(r => requestAnimationFrame(r))
+                // a transition at its end, or, where its delay is half its length ago, at its middle
+                const still = all => document.getAnimations().forEach(a => {
+                  if (${half} && !all) { a.pause(); a.currentTime = 0 } else try { a.finish() } catch {}
+                })
+                const style = (el, pe) => { const cs = getComputedStyle(el, pe); return [...cs].sort().map(k => k + ':' + cs.getPropertyValue(k)).join(';') }
+                const rect = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(n => Math.round(n * 10) / 10) }
+                document.querySelector('[data-s-shown]').setAttribute('data-s-shown', '${shown}')
+                still(true)
+                const out = []
+                for (const b of document.querySelectorAll('button[commandfor]')) {
+                  const l = document.getElementById(b.getAttribute('commandfor'))
+                  const dialog = l.tagName === 'DIALOG'
+                  const shut = style(l)
+                  b.scrollIntoView({ block: 'end' })
+                  dialog ? l.showModal() : l.showPopover()
+                  still()
+                  await frame()
+                  const at = { id: l.id, shut, open: style(l), backdrop: style(l, '::backdrop'), opener: style(b), kids: [...l.querySelectorAll('*')].map(k => style(k)), rect: rect(l), button: rect(b) }
+                  still(true)
+                  dialog ? l.close() : l.hidePopover()
+                  still()
+                  out.push({ ...at, closing: style(l) })
+                  still(true)
+                }
+                return out
+              })()`)
+        }
+    }
+    return out
+  } finally {
+    await p.close()
+  }
+}
+/** The declarations in which two reads of a layer differ. */
+const unlike = (a: Opened, b: Opened) =>
+  (Object.keys(a) as (keyof Opened)[]).flatMap(k => {
+    const [x, y] = [a[k], b[k]].map(v => String(v).split(/[;,](?! )/))
+    return x!.flatMap((d, i) => (d === y![i] ? [] : [`${k}: ${d} / ${y![i]}`]))
+  })
+
+for (const [name, half, reduced] of [
+  ['open', false, false],
+  ['half-way through opening and closing', true, false],
+  ['open with less motion asked for', false, true],
+] as const)
+  test(`each layer of the sidebar ${name} has the same place and look with rules shared, at 1280, 834 and 390 px, in light and dark, flipped too`, async () => {
+    const { off, on } = twice(sidebar(), { registry })
+    const a = await opened(off, half, reduced)
+    const b = await opened(on, half, reduced)
+    for (const key in a)
+      a[key]!.forEach((x, i) =>
+        assert.deepEqual(unlike(x, b[key]![i]!), [], `${key} ${x.id}`),
+      )
+    const rows = Object.entries(a).flatMap(([key, l]) =>
+      l.filter(x => /r\d$/.test(x.id)).map(x => ({ key, ...x })),
+    )
+    assert.equal(rows.length, 6 * 24)
+    const opacity = (css: string) =>
+      Number(/(?:^|;)opacity:([^;]*)/.exec(css)![1])
+    for (const x of rows) {
+      assert.equal(opacity(x.open), half ? 0.5 : 1, `${x.key} ${x.id}`)
+      if (half) assert.equal(opacity(x.closing), 0.5, `${x.key} ${x.id}`)
+    }
+    // the page did show each case: beside the button, under it, and flipped over it
+    const has = (key: string, f: (r: number[], b: number[]) => boolean) =>
+      assert.ok(
+        rows.some(x => x.key.startsWith(key) && f(x.rect, x.button)),
+        `${key}: ${JSON.stringify(rows.map(x => [x.key, x.rect, x.button]))}`,
+      )
+    if (half) return
+    has('light 1280x700', (r, b) => r[0]! >= b[0]! + b[2]!)
+    has('light 390x700', (r, b) => r[1]! >= b[1]! + b[3]!)
+    has('light 390x330', (r, b) => r[1]! + r[3]! <= b[1]!)
+  })

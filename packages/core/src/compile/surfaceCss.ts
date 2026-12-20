@@ -1,5 +1,5 @@
 import type { SurfaceProfile } from '../document/index.ts'
-import { ruleList } from './subtree.ts'
+import { ruleList } from './shareRules.ts'
 
 /** The width each layout of a runtime surface is drawn at. */
 export const LAYOUT_WIDTH = { desktop: 1200, tablet: 800, phone: 390 } as const
