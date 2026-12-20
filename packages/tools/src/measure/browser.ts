@@ -635,9 +635,10 @@ async function hook(cdp: Cdp, owner: Owner, session: string) {
 }
 
 async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
-  const { targetId } = await cdp.send('Target.createTarget', {
-    url: 'about:blank',
-  })
+  const make = (at?: object) =>
+    cdp.send('Target.createTarget', { url: 'about:blank', ...at })
+  // the headless shell on Linux has the mouse at 0,0, so a window there has the page's first block hovered; other Chromes have no mouse and refuse a place
+  const { targetId } = await make({ left: 50, top: 50 }).catch(() => make())
   let timer: NodeJS.Timeout | undefined
   const sessionId = await Promise.race([
     hub.slot(targetId).p,

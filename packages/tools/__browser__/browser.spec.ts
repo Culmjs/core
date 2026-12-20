@@ -514,3 +514,22 @@ test('closing leaves no Chrome and no profile folder', async () => {
   assert.ok(!left().dirs.includes(mine[0]!))
   assert.equal(left(mine[0]).procs, '')
 })
+
+test('a page is opened with no mouse over it, so its first block is not measured hovered', async () => {
+  const page = await browser.newPage()
+  try {
+    await page.answer(async () => ({
+      type: 'text/html',
+      body: '<!doctype html><body style="margin:0"><button style="width:300px;height:200px">x</button>',
+    }))
+    await page.setViewport(800, 600)
+    assert.ok((await page.goto('https://site.culm.invalid/', 15000)).ok)
+    await page.evaluate('new Promise(r => setTimeout(r, 300))')
+    assert.equal(
+      await page.evaluate(`document.querySelector('button').matches(':hover')`),
+      false,
+    )
+  } finally {
+    await page.close()
+  }
+})
