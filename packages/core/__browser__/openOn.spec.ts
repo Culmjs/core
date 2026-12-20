@@ -547,6 +547,8 @@ test('openOn: Escape from inside a manual layer closes the layer before a state 
     ]
     await click(p, 'add')
     await until(p, 'tip', 'open')
+    // the script follows the layer one timer after the click; driven input can overtake it, a person's cannot
+    await p.evaluate('new Promise(r => setTimeout(r, 1))')
     await click(p, 'in')
     assert.deepEqual(await states(), ['on', 'tip', 'on'])
     await press(p, 'Escape')
