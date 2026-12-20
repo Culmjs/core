@@ -219,6 +219,9 @@ function write(rules: (Rule | undefined)[]): string {
   return css.join('')
 }
 
+/** The rules and nodes one move may look at, or the time grows with the square of the page; a rule that would need more stays where it is, which is always right. */
+const MAX_STEPS = 2000
+
 /**
  * Writes the items, with a rule whose selector differs from an earlier one's only by its class, and whose body and at-rules are the
  * same, joined to that earlier rule as one selector list: at the earlier one's place, or else at its own. The rule that moves passes
@@ -247,11 +250,14 @@ export function shareRules(
     for (const c of classes) for (const n of nodes!(c)) set.add(n)
     return set
   }
+  let steps = 0
   const apart = (a: Rule, b: Rule) => {
     if (!nodes) return false
     const x = a.nodes ?? on(a, a.classes)
     const y = b.nodes ?? on(b, b.classes)
     const [few, many] = x.size < y.size ? [x, y] : [y, x]
+    steps += few.size
+    if (steps > MAX_STEPS) return false
     for (const n of few) if (many.has(n)) return false
     return true
   }
@@ -261,6 +267,8 @@ export function shareRules(
   }
   // `r` can pass everything written after `place`; from the end, where its own class's rules are
   const clear = (place: number, r: Rule) => {
+    steps = out.length - 1 - place
+    if (steps > MAX_STEPS) return false
     for (let i = out.length - 1; i > place; i--) {
       const o = out[i]
       if (o && meets(o.fam, r.fam) && !(r.own && o.own && apart(o, r)))

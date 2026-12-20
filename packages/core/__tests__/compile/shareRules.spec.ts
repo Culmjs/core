@@ -742,6 +742,55 @@ test('twice the colours of a code text, or twice the looks of a text’s runs, i
     assert.ok(work(doc(2000)) < 2.5 * work(doc(1000)), name)
 })
 
+/** Two blocks for each of `n` looks, every look used again only after all the others: a block's eight entries write some 48 rules. */
+const manyLooks = (n: number): Node[] =>
+  Array.from(
+    { length: 2 * n },
+    (_, i) =>
+      ({
+        id: `w${i}`,
+        kind: 'text',
+        name: 'w',
+        slot: {},
+        props: { level: 'p', runs: [{ text: 'a' }] },
+        style: {
+          base: { padding: i },
+          when: Array.from({ length: 8 }, (_, e) => {
+            const color = (k: number) =>
+              `#${((i % n) * 64 + e * 4 + k).toString(16).padStart(6, '0')}`
+            return {
+              state: 's',
+              is: e % 2 ? 'on' : 'off',
+              decl: { color: color(0) },
+              hover: { color: color(1) },
+              dark: { color: color(2) },
+              darkHover: { color: color(3) },
+            }
+          }),
+        },
+      }) as Node,
+  )
+
+test('twice the blocks with `when` looks is about twice the work: a rule looks only so far back for an equal one', () => {
+  const work = (n: number) => {
+    const doc = page(...manyLooks(n))
+    const has = Set.prototype.has
+    let count = 0
+    Set.prototype.has = function (v) {
+      count++
+      return has.call(this, v)
+    }
+    try {
+      compileStyles(doc, ctx)
+    } finally {
+      Set.prototype.has = has
+    }
+    return count
+  }
+  const [one, two] = [work(60), work(120)]
+  assert.ok(two < 2.5 * one, `${one} to ${two}`)
+})
+
 // ---- the cascade, read from the css
 
 test('with rules shared a page has the same declarations, and every set of classes on an element reads related ones in the same order', () => {
@@ -770,8 +819,29 @@ test('with rules shared a page has the same declarations, and every set of class
     button('b1', 4),
     button('b2', 8),
   ])
+  // a page on which rules stay where they are because the equal one is too far back, with two near ones that share
+  const far = siteWith([
+    ...manyLooks(60),
+    ...['n1', 'n2'].map(id => ({
+      ...slider(id, id === 'n1' ? 4 : 8),
+      style: {
+        base: { padding: id === 'n1' ? 4 : 8 },
+        when: [{ state: 's', is: 'on', decl: { color: '#abcdef' } }],
+      },
+    })),
+  ] as Node[])
+  far.pages[0]!.root.state = [{ name: 's', values: 'on-off', initial: 'off' }]
+  const { css } = compileStyles(far.pages[0]!.root, ctx)
+  // black is the first look's first colour: each of its two blocks writes it; the near pair writes its colour once
+  assert.equal(count(css, '{color:#000000}'), 2)
+  assert.equal(count(css, '{color:#abcdef}'), 1)
   for (const [name, doc, o] of [
     ...FIXTURES,
+    [
+      'rules too far apart',
+      far,
+      { registry: sampleRegistry(), limits: { css: false } },
+    ] as const,
     ['menus', menus, { registry: sampleRegistry() }] as const,
   ])
     for (const mode of ['live', 'edit'] as const) {
