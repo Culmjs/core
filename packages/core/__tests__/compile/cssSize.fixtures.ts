@@ -39,6 +39,8 @@ export function sameTree(a: string, b: string): void {
       // beta.9: a dialog has a name, so the features page's dialog points at the button that opens it, which gets an id
       .replace(' aria-labelledby="w-open1"', '')
       .replace(' id="w-open1"', '')
+      // beta.10: a form's trap takes no focus
+      .replaceAll('aria-hidden="true" inert>', 'aria-hidden="true">')
       .replace(/<style>[\s\S]*?<\/style>/, '')
       // A16 (R15 exception): the live script now reads a checkbox, radio and select, so its hash moved from beta.3's
       .replaceAll(BETA3_LIVE, LIVE_INTEGRITY)

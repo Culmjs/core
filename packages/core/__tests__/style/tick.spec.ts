@@ -1342,7 +1342,9 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   ) as { sections: Record<string, { length: number; sha256: string }> }
   const now = baselineSections()
   assert.deepEqual(Object.keys(now), Object.keys(was.sections))
-  for (const [name, text] of Object.entries(now))
+  for (const [name, written] of Object.entries(now)) {
+    // beta.10: a form's trap takes no focus
+    const text = written.replaceAll('true" inert>', 'true">')
     assert.deepEqual(
       {
         length: text.length,
@@ -1351,6 +1353,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
       was.sections[name],
       name,
     )
+  }
 })
 
 // ---- a surface

@@ -253,7 +253,8 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
             value: str(p.formId, 'Contact'),
           },
         },
-    el('label', { class: 's-trap', 'aria-hidden': 'true' }, [
+    // `inert`: tabindex -1 alone still takes the focus a dialog gives its first control
+    el('label', { class: 's-trap', 'aria-hidden': 'true', inert: true }, [
       labelOf(ctx, 'trap'),
       {
         tag: 'input',

@@ -588,7 +588,7 @@ test("a form's hidden trap is labelled in the page's language", () => {
   const form = n('fm', 'form', undefined, { children: [] })
   assert.match(
     html(form),
-    /<label class="s-trap" aria-hidden="true">Leave this empty</,
+    /<label class="s-trap" aria-hidden="true" inert>Leave this empty</,
   )
   const fa = {
     doc: {
@@ -602,7 +602,7 @@ test("a form's hidden trap is labelled in the page's language", () => {
   } as Partial<ElementCtx>
   assert.match(
     html(form, 'live', fa),
-    /<label class="s-trap" aria-hidden="true">این را خالی بگذارید</,
+    /<label class="s-trap" aria-hidden="true" inert>این را خالی بگذارید</,
   )
 })
 
@@ -1136,7 +1136,7 @@ test('a form posts to the site, with a hidden form name and a trap field', () =>
   )
   assert.equal(
     html(f),
-    '<form action="/_forms" method="post"><input type="hidden" name="form" value="Newsletter"><label class="s-trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label><p>Hi</p></form>',
+    '<form action="/_forms" method="post"><input type="hidden" name="form" value="Newsletter"><label class="s-trap" aria-hidden="true" inert>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label><p>Hi</p></form>',
   )
   assert.match(
     html(n('fm', 'form'), 'live', {
