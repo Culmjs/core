@@ -12,6 +12,8 @@ import {
 } from '../../src/index.ts'
 import { prepare, siteElement } from '../../src/compile/page.ts'
 import { motionCss } from '../../src/compile/motion.ts'
+import { sharing } from '../../src/compile/shareRules.ts'
+import { split } from '../../src/compile/subtree.ts'
 import type { Scene } from '../../src/scripts/motionHost.ts'
 import {
   PLAYBACK_TIMELINE_SCRIPT,
@@ -1123,4 +1125,162 @@ test('a pulse stays listed where a browser has no view timeline and one timed mo
     without,
     /^@supports not[^{]*\{[^{]*\{animation:var\(--s-pu,none\),/,
   )
+})
+
+// ---- equal motions write their keyframes and rules once
+
+const unshared = <T>(run: () => T): T => {
+  sharing.on = false
+  try {
+    return run()
+  } finally {
+    sharing.on = true
+  }
+}
+const fades = (durationMs = 400): Step => ({
+  target: 'self',
+  from: { opacity: 0 },
+  to: { opacity: 1 },
+  durationMs,
+})
+const line = (id: string, trigger: Motion['trigger'], ...steps: Step[]) =>
+  text(id, id, { motion: { trigger, steps } })
+const motionOf = (...nodes: Node[]) => {
+  const { css } = page(siteWith(nodes))
+  return css.slice(
+    css.indexOf('@media (prefers-reduced-motion:no-preference){'),
+  )
+}
+const FADE = '{0%{opacity:0}100%{opacity:1}}'
+
+test('two equal motions write one @keyframes and one rule, in either clock', () => {
+  assert.equal(
+    motionOf(line('a', 'load', fades()), line('b', 'load', fades())),
+    `@media (prefers-reduced-motion:no-preference){@keyframes cm-k1-0${FADE}.cm-t1,.cm-t2{animation:cm-k1-0 400ms linear 0ms both}}`,
+  )
+  assert.equal(
+    motionOf(line('a', 'scroll', fades()), line('b', 'scroll', fades())),
+    `@media (prefers-reduced-motion:no-preference){@supports (animation-timeline:view()){@keyframes cm-k1-0${FADE}.cm-t1,.cm-t2{animation:cm-k1-0 auto linear 0ms both;animation-timeline:view();animation-range:0% 100%}}}`,
+  )
+  // a block's own hover is one form too
+  assert.match(
+    motionOf(line('a', 'hover', fades()), line('b', 'hover', fades())),
+    /\.cm-t1:is\(:hover,:focus-visible\),\.cm-t2:is\(:hover,:focus-visible\)\{animation:cm-k1-0 /,
+  )
+})
+
+test('the atomic box of an inline block that moves is written once too', () => {
+  const span = (id: string) => ({
+    ...line(id, 'load', rise()),
+    props: { level: 'span', runs: [{ text: id }] },
+  })
+  assert.ok(
+    motionOf(span('a'), span('b')).includes(
+      ':where(.cm-t1.cm-inline:is(span,a)),:where(.cm-t2.cm-inline:is(span,a)){display:inline-block}',
+    ),
+  )
+})
+
+test('equal frames with another duration or trigger share the frames only', () => {
+  const css = motionOf(
+    line('a', 'load', fades()),
+    line('b', 'load', fades(700)),
+    line('c', 'hover', fades()),
+  )
+  assert.equal(css.split('@keyframes').length - 1, 1)
+  assert.match(css, /\.cm-t1\{animation:cm-k1-0 400ms/)
+  assert.match(css, /\.cm-t2\{animation:cm-k1-0 700ms/)
+  assert.match(css, /\.cm-t3:is\([^)]*\)\{animation:cm-k1-0 400ms/)
+})
+
+test('a timed motion never names keyframes that only a browser with view timelines has', () => {
+  const css = motionOf(
+    line('a', 'scroll', fades()),
+    line('b', 'load', fades()),
+    line('c', 'scroll', fades(700)),
+  )
+  assert.equal(css.split('@keyframes').length - 1, 1)
+  // the one copy is the timed motion's, outside every @supports
+  assert.match(css, /\}@keyframes cm-k2-0\{[^@]*\.cm-t2\{animation:cm-k2-0 /)
+  assert.match(css, /\.cm-t1,\.cm-t3\{animation:cm-k2-0 auto/)
+})
+
+test('frames that are written differently stay apart: an appearAfter block, and two axes on one element', () => {
+  const late = line('late', 'load', fades())
+  late.style = { base: { appearAfter: 100 } }
+  const css = motionOf(line('a', 'load', fades()), late)
+  assert.match(css, /@keyframes cm-k1-0\{0%\{opacity:0\}100%/)
+  assert.match(css, /@keyframes cm-k2-0\{0%\{opacity:0;--cm-alpha:0\}100%/)
+
+  const x = { ...fades(), from: { xPx: 9 }, to: { xPx: 0 } }
+  const y = { ...fades(), from: { yPx: 9 }, to: { yPx: 0 } }
+  const both = {
+    ...node('both', 'column', [line('child', 'load', x)]),
+    motion: {
+      trigger: 'load',
+      steps: [{ ...y, target: 'children' }],
+    } satisfies Motion,
+  }
+  const axes = motionOf(line('alone', 'load', x), both)
+  assert.match(axes, /@keyframes cm-k\d-0\{0%\{translate:9px 0px\}/)
+  assert.match(axes, /@keyframes cm-k\d-0\{0%\{--cm-x:9px\}/)
+})
+
+test('one element never carries one keyframes name twice: not for two programs, nor for two steps', () => {
+  const owner = {
+    ...node('owner', 'column', [line('child', 'hover', fades())]),
+    state: [{ name: 'mode', values: 'on-off' as const, initial: 'off' }],
+    motion: {
+      trigger: { state: 'mode', is: 'on' },
+      steps: [{ ...fades(), target: 'children' }],
+    } satisfies Motion,
+  }
+  const css = motionOf(owner, line('other', 'load', fades()))
+  // the third motion stands alone on its element, so it may take the first one's name
+  assert.deepEqual(css.match(/@keyframes cm-k[\d-]+/g), [
+    '@keyframes cm-k1-0',
+    '@keyframes cm-k2-0',
+  ])
+  assert.match(css, /\.cm-t3\{animation:cm-k1-0 /)
+  const twice = motionOf(line('a', 'load', fades(), fades()))
+  assert.match(twice, /animation:cm-k1-0 [^,]*,cm-k1-1 /)
+})
+
+test('a page without equal motions is written as it was, and sharing off writes each alone', () => {
+  const doc = siteWith([
+    line('a', 'load', fades()),
+    line('b', 'scroll', rise()),
+    line('c', 'hover', rise(9)),
+  ])
+  assert.equal(page(doc).html, unshared(() => page(doc)).html)
+  const same = siteWith([
+    line('a', 'load', fades()),
+    line('b', 'load', fades()),
+  ])
+  const alone = unshared(() => page(same))
+  assert.match(alone.css, /\.cm-t2\{animation:cm-k2-0 /)
+  // the elements keep their own classes, so only the css differs
+  const body = (html: string) => html.slice(html.indexOf('<body'))
+  assert.equal(body(page(same).html), body(alone.html))
+  assert.ok(page(same).css.length < alone.css.length)
+})
+
+test('a subtree for the editor holds no motion, equal or not', () => {
+  const pair = [line('a', 'load', fades()), line('b', 'load', fades())]
+  const bare = pair.map(n => ({ ...n, motion: undefined }))
+  const sub = (kids: Node[]) =>
+    compileSubtree(siteWith([node('hero', 'column', kids)]), 'home', 'hero', {
+      registry,
+    })
+  assert.deepEqual(sub(pair), sub(bare))
+})
+
+test('a subtree split out of a sheet with shared keyframes keeps them', () => {
+  const { css } = page(
+    siteWith([line('a', 'load', fades()), line('b', 'load', fades(700))]),
+  )
+  const kept = split(css, new Set(['cm-t2']), true)
+  assert.match(kept, /@keyframes cm-k1-0\{/)
+  assert.match(kept, /\.cm-t2\{animation:cm-k1-0 700ms/)
+  assert.doesNotMatch(kept, /\.cm-t1/)
 })

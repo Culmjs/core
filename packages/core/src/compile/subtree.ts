@@ -64,8 +64,9 @@ const mentions = (text: string, name: string) =>
  * The rules of a sheet that name one of `used` (`named`) or that name none of them, in the order given, with the at-rules around them kept.
  * Named: an `@keyframes` is kept, in the block it was written in, when the rules kept name it, so an appearAfter block still plays.
  * Not named: the rules for the page as a whole, and every `@keyframes`. A block with nothing left is dropped.
+ * @internal Exported for a test.
  */
-function split(css: string, used: Set<string>, named: boolean): string {
+export function split(css: string, used: Set<string>, named: boolean): string {
   const classes = [...used].map(c => `.${c}`)
   const hits = (sel: string) =>
     classes.some(n => {

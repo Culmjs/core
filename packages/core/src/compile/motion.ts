@@ -12,6 +12,7 @@ import { cssEase } from '../scripts/motionEase.ts'
 import { LINKABLE, isOff } from '../document/kinds.ts'
 import { hoverOnScript, motionTier } from '../document/motionSteps.ts'
 import { scrollScene } from './scrollScene.ts'
+import { sharing } from './shareRules.ts'
 import { StateConditions, StateAnalysisLimit } from './stateConditions.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import { presetTarget } from '../validate/motionTargets.ts'
@@ -391,7 +392,7 @@ const VIEW = '(animation-timeline:view())'
  * permit discontinuous endpoints; a delay holds the preceding endpoint. */
 function sequence(
   steps: Step[],
-  id: number,
+  nameOf: (step: number, body: string) => { key: string; first: boolean },
   scroll: boolean,
   axes: boolean,
   alpha: boolean,
@@ -403,10 +404,11 @@ function sequence(
   let end = 0,
     frames = ''
   for (const [j, s] of steps.entries()) {
-    const key = `cm-k${id}-${j}`,
+    const body = `{0%{${frame(s.from, last, axes, alpha)}}100%{${frame(s.to, last, axes, alpha)}}}`,
+      { key, first } = nameOf(j, body),
       start = end + (s.delayMs ?? 0)
     end = start + s.durationMs
-    frames += `@keyframes ${key}{0%{${frame(s.from, last, axes, alpha)}}100%{${frame(s.to, last, axes, alpha)}}}`
+    if (first) frames += `@keyframes ${key}${body}`
     animations.push(
       `${key} ${scroll ? 'auto' : `${s.durationMs}ms`} ${cssEase(s.ease)} ${scroll ? 0 : start}ms ${j ? 'forwards' : 'both'}`,
     )
@@ -464,10 +466,25 @@ function writeTracks(
       for (const t of ts)
         if (t.steps.some(s => s.from.opacity !== undefined)) alpha.add(t)
   }
+  // Equal keyframes share the first one's name, but never twice on one element: a browser that finds a name still in the
+  // element's list when a trigger changes carries that animation on instead of starting the other one.
+  const names = new Map<string, { key: string; on: Set<HtmlNode> }[]>()
+  const nameOf = (t: Track) => (step: number, body: string) => {
+    const same = names.get(body) ?? []
+    names.set(body, same)
+    let use = sharing.on
+      ? same.find(n => !t.targets.some(el => n.on.has(el)))
+      : undefined
+    const first = !use
+    if (!use) same.push((use = { key: `cm-k${t.id}-${step}`, on: new Set() }))
+    for (const el of t.targets) use.on.add(el)
+    return { key: use.key, first }
+  }
+  // Timed tracks name theirs first: a scroll track's keyframes sit inside its @supports, where a timed one could not rely on them.
   const seq = new Map(
-    tracks.map(t => [
+    [...tracks.filter(t => !t.clock), ...tracks.filter(t => t.clock)].map(t => [
       t,
-      sequence(t.steps, t.id, !!t.clock, axes.has(t), alpha.has(t)),
+      sequence(t.steps, nameOf(t), !!t.clock, axes.has(t), alpha.has(t)),
     ]),
   )
   for (const [el, ts] of byTarget) {
@@ -524,20 +541,44 @@ function writeTracks(
     }
     classOn(el, name)
   }
-  const rules = tracks.map(t => {
-    const s = seq.get(t)!
-    const slot = `--cm-a${t.id}`
-    let css = `${t.extra}${s.frames}${t.selector}{${shared.has(t) ? `${slot}:${s.animation};animation:var(${slot})` : `animation:${s.animation}`}`
-    if (t.clock)
-      css += `;animation-timeline:${t.clock};animation-range:${s.ranges}`
-    if (axes.has(t)) css += ';translate:var(--cm-x) var(--cm-y)'
-    css += '}'
-    if (t.inlineBox)
-      css += `:where(${t.selector}.cm-inline:is(span,a)){display:inline-block}`
-    if (t.inlineRestore)
-      css += `:where(${t.selector}.cm-inline){--cm-inline:inline-block}`
-    return t.clock ? `@supports ${VIEW}{${css}}` : css
-  })
+  // A rule equal to an earlier one but for the class joins its selector list. An element with several programs, or with
+  // appearAfter or a pulse, takes its animation from a slot of the track's own number, so such a rule is never equal.
+  const heads = new Map<string, string[]>()
+  const rules = tracks
+    .map(t => {
+      const s = seq.get(t)!
+      const slot = `--cm-a${t.id}`
+      let css = shared.has(t)
+        ? `${slot}:${s.animation};animation:var(${slot})`
+        : `animation:${s.animation}`
+      if (t.clock)
+        css += `;animation-timeline:${t.clock};animation-range:${s.ranges}`
+      if (axes.has(t)) css += ';translate:var(--cm-x) var(--cm-y)'
+      const own: [selectors: string[], css: string][] = []
+      const add = (selector: string, css: string) => {
+        const form = selector.split(`.cm-t${t.id}`).join('\0')
+        const key = `${t.clock ? VIEW : ''}${form}{${css}`
+        const head = sharing.on && heads.get(key)
+        if (head) return void head.push(selector)
+        const selectors = [selector]
+        heads.set(key, selectors)
+        own.push([selectors, css])
+      }
+      add(t.selector, css)
+      if (t.inlineBox)
+        add(
+          `:where(${t.selector}.cm-inline:is(span,a))`,
+          'display:inline-block',
+        )
+      if (t.inlineRestore)
+        add(`:where(${t.selector}.cm-inline)`, '--cm-inline:inline-block')
+      return { clock: t.clock, head: t.extra + s.frames, own }
+    })
+    // written only now, when every list is complete
+    .map(({ clock, head, own }) => {
+      const css = head + own.map(([sel, body]) => `${sel}{${body}}`).join('')
+      return clock && css ? `@supports ${VIEW}{${css}}` : css
+    })
   const property = (name: string, type: string, initial: string) =>
     `@property --cm-${name}{syntax:"<${type}>";inherits:false;initial-value:${initial}}`
   const channels =
