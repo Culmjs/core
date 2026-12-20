@@ -1111,14 +1111,16 @@ test('git_files_not_written: .gitattributes and .gitmodules, at any depth and in
 
 test('refuses_unsafe_archive: ../x, an absolute path, a link, a hard link, a device and a name outside package/ each leave packages/ unchanged, each for its own reason', async () => {
   const files = await fixtureFiles()
+  // the parent of a project is the machine's temp folder, where any program may keep an `x`
+  const up = `x-${process.pid}`
   const outside = join(await scratch('outside'), 'escaped.txt')
   const bad: Record<string, [Parameters<typeof tgz>[1], RegExp]> = {
     'a ../ entry': [
-      [{ name: '../x', data: 'x' }],
-      /"\.\.\/x" is outside package\//,
+      [{ name: `../${up}`, data: 'x' }],
+      /"\.\.\/x-\d+" is outside package\//,
     ],
     'a package/../ entry': [
-      [{ name: 'package/../../x', data: 'x' }],
+      [{ name: `package/../../${up}`, data: 'x' }],
       /not a file name a package may use/,
     ],
     'an absolute path': [
@@ -1186,7 +1188,7 @@ test('refuses_unsafe_archive: ../x, an absolute path, a link, a hard link, a dev
     assert.match(r[0]!.message, why, what)
     assert.deepEqual(await listing(dir), before, what)
     assert.equal(await exists(outside), false, what)
-    assert.equal(await exists(join(dir, '..', 'x')), false, what)
+    assert.equal(await exists(join(dir, '..', up)), false, what)
   }
   // an archive that is not gzip
   const dir = await project()
