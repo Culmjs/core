@@ -2286,20 +2286,15 @@ export function prepareStyles(
   // Classes are needed to render the elements. Finish the sheet once the page
   // knows which of those elements actually received transform motion.
   // The write order below is `WRITE_ORDER` (document/layers.ts), which validate/focusMark.ts reads the cascade from.
-  // the classes that can be on an element with each class: an element carries the classes of one node only (`id` or `id:<part>`), so two classes with no node in common share no element
-  const ofNode = new Map<string, Set<string>>()
+  // the nodes whose elements carry each class: an element carries the classes of one node only (`id` or `id:<part>`), so two classes with no node in common share no element. A code colour is alone on its run's element and is no rule of `all`
+  const nodesOf = new Map<string, Set<string>>()
   for (const [id, cls] of classOf) {
-    const node = id.split(':')[0]!
-    ofNode.set(node, (ofNode.get(node) ?? new Set<string>()).add(cls))
+    if (codeColors.has(id)) continue
+    const s = nodesOf.get(cls)
+    if (s) s.add(id.split(':')[0]!)
+    else nodesOf.set(cls, new Set([id.split(':')[0]!]))
   }
-  const matesOf = new Map<string, Set<string>>()
-  for (const on of ofNode.values())
-    for (const cls of on) {
-      const s = matesOf.get(cls) ?? new Set<string>()
-      for (const c of on) s.add(c)
-      matesOf.set(cls, s)
-    }
-  const mates = (cls: string) => matesOf.get(cls) ?? [cls]
+  const nodes = (cls: string) => nodesOf.get(cls) ?? [cls]
   const openItems = (
     cls: string,
     sel: string,
@@ -2369,7 +2364,7 @@ export function prepareStyles(
           : '',
         (v === 'base' && lates.get(e.cls)) || '',
       ])
-      return shareRules(items, mates)
+      return shareRules(items, nodes)
     }
     // Every variant selector weighs 0,1,0 like the base, so source order decides: base, the states, dark, tablet, phone.
     let css = ''
@@ -2494,7 +2489,7 @@ export function prepareStyles(
     // Layers that react to a state come after every state layer and before the tablet and phone blocks.
     css += shareRules(
       all.map(e => textOf(e.cls, e.extra?.when)),
-      mates,
+      nodes,
     )
     const tablet = rules(
       'tablet',
@@ -2557,7 +2552,7 @@ export function prepareStyles(
             tmpl: `:where(.s-site.s-scheme-${scheme}) .\0`,
             body: 'display:none',
           })),
-          mates,
+          nodes,
         )
       css += `${hide('dark')}@media (prefers-color-scheme: dark){${hide('auto')}}`
     }
@@ -2567,7 +2562,7 @@ export function prepareStyles(
         const show = e.extra?.show
         return textOf(e.cls, show && (cls => show(cls, inline?.has(e.cls))))
       }),
-      mates,
+      nodes,
     )
     // textFill: the gradient (--s-tf, set by the block's layers) is painted into the letters only where the browser can clip a background to text and forced colours are off; elsewhere the plain colour shows. Last, so a colour set by any layer, state or width does not undo the transparent fill. Only a fill set on the base layer paints (a layer alone would leave the letters with nothing to show).
     if (filled.length)

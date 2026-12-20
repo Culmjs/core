@@ -4,11 +4,14 @@ import type { Look, Node } from '../../src/document/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
 import { compilePage, compileSubtree } from '../../src/compile/index.ts'
 import {
+  ruleList,
   sharing,
   shareRules,
+  touched,
   type RuleItem,
 } from '../../src/compile/shareRules.ts'
-import { ruleBodies, sampleRegistry, siteWith } from '../kit.ts'
+import { ruleBodies, sampleRegistry, selectorsOf, siteWith } from '../kit.ts'
+import { FIXTURES } from './fixtures.ts'
 
 const unshared = <T>(run: () => T): T => {
   sharing.on = false
@@ -119,6 +122,7 @@ test('a rule moves up only past text that declares none of its properties, count
     ['.x{word-wrap:break-word}', 'overflow-wrap:anywhere'],
     ['.x{white-space:nowrap}', 'text-wrap:balance'],
     ['.x{-webkit-mask:none}', 'mask-image:none'],
+    ['.x{page-break-after:always}', 'break-after:auto'],
     ['.x{all:unset}', 'opacity:1'],
     ['@media (x){.x{--s-fs:2px}}', '--s-fs:1px'],
   ] as const)
@@ -144,8 +148,8 @@ test('a rule moves past a rule that sets the same property only if both match th
     own('c2', 'color:blue'),
     own('c3', 'color:red'),
   ]
-  const mates = (c: string) => [c]
-  assert.equal(shareRules(items, mates), '.c1,.c3{color:red}.c2{color:blue}')
+  const nodes = (c: string) => [c]
+  assert.equal(shareRules(items, nodes), '.c1,.c3{color:red}.c2{color:blue}')
   // classes that may sit on one element: the order is kept
   assert.equal(shareRules(items), '.c1{color:red}.c2{color:blue}.c3{color:red}')
   // a rule that reaches another element (a summary, a link inside) keeps the order whatever the classes
@@ -157,7 +161,7 @@ test('a rule moves past a rule that sets the same property only if both match th
           own('c2', 'color:blue', tail),
           own('c3', 'color:red'),
         ],
-        mates,
+        nodes,
       ),
       `.c1{color:red}.c2${tail}{color:blue}.c3{color:red}`,
       tail,
@@ -170,7 +174,7 @@ test('a rule moves past a rule that sets the same property only if both match th
         own('c2', 'color:blue', ':where(:has(> summary:focus-visible))'),
         own('c3', 'color:red'),
       ],
-      mates,
+      nodes,
     ),
     '.c1,.c3{color:red}.c2:where(:has(> summary:focus-visible)){color:blue}',
   )
@@ -484,6 +488,7 @@ test('text that is not a rule on the class’s own element stays as it is', () =
     (c: string) => `.${c},.${c} a{color:red}`,
     (c: string) => `@layer x{.${c}{color:red}}`,
     (c: string) => `@scope (.${c}){a{color:red}}`,
+    (c: string) => `@supports selector(.${c}){.${c}{color:red}}`,
     (c: string) => `.${c}{color:red;a{color:blue}}`,
     // a name made from the class
     (c: string) => `.${c}{animation:k-${c} 1s}`,
@@ -516,7 +521,8 @@ test('an extra rule does not move where the cascade would change: past a class o
   const red = (c: string) => written(c, k => `@supports (x){.${k}{color:red}}`)
   const R = (c: string) => `@supports (x){.${c}{color:red}}`
   // c2 and c3 sit on one element, and so do c1 and c2: neither rule may pass c2's
-  const pairs = (c: string) => (c === 'c2' ? ['c1', 'c2', 'c3'] : [c, 'c2'])
+  const pairs = (c: string) =>
+    c === 'c2' ? ['a', 'b'] : c === 'c1' ? ['a'] : ['b']
   const items = [red('c1'), own('c2', 'color:blue'), red('c3')]
   assert.equal(shareRules(items, pairs), `${R('c1')}.c2{color:blue}${R('c3')}`)
   assert.equal(
@@ -694,4 +700,102 @@ test('a subtree in the editor has every rule it shares with a node outside it', 
     on.css,
     /:where\(\[data-s-s="on"\]\) \.[\w-]+,[^{}]*:where\(\[data-s-s="on"\]\) \.[\w-]+,[^{}]*\{display:flex\}/,
   )
+})
+
+// ---- the size of the work
+
+test('twice the colours of a code text, or twice the looks of a text’s runs, is about twice the work, not four times', () => {
+  const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`
+  const words = (id: string, level: string, n: number, from = 0): Node =>
+    ({
+      id,
+      kind: 'text',
+      name: id,
+      slot: {},
+      props: {
+        level,
+        runs: Array.from({ length: n }, (_, i) => ({
+          text: 'a',
+          style: { color: hex(from + i) },
+        })),
+      },
+    }) as Node
+  // each entry put in a set, which is what a table of pairs of classes is made of
+  const work = (doc: Node) => {
+    const add = Set.prototype.add
+    let n = 0
+    Set.prototype.add = function (v) {
+      n++
+      return add.call(this, v)
+    }
+    try {
+      compileStyles(doc, ctx)
+    } finally {
+      Set.prototype.add = add
+    }
+    return n
+  }
+  for (const [name, doc] of [
+    ['code', (n: number) => page(words('a', 'code', n))],
+    ['runs', (n: number) => page(words('a', 'p', n))],
+  ] as const)
+    assert.ok(work(doc(2000)) < 2.5 * work(doc(1000)), name)
+})
+
+// ---- the cascade, read from the css
+
+test('with rules shared a page has the same declarations, and every set of classes on an element reads related ones in the same order', () => {
+  type Line = { text: string; fams: Set<string>; cls?: string }
+  const lines = (css: string, at = ''): Line[] =>
+    ruleList(css).flatMap(({ head, body }) => {
+      if (/^@(media|supports|container|starting-style)/.test(head))
+        return lines(body, `${at}${head} `)
+      if (head.startsWith('@'))
+        return [{ text: `${at}${head}{${body}}`, fams: new Set<string>() }]
+      return selectorsOf(head).flatMap(sel => {
+        // the class of the element the selector matches; none where it may match any
+        const cls = /\.(c\w+)[^\s>+~]*$/.exec(
+          sel.replace(/\((?:[^()]|\([^()]*\))*\)/g, ''),
+        )?.[1]
+        return body
+          .split(';')
+          .filter(Boolean)
+          .map(d => ({ text: `${at}${sel}{${d}}`, fams: touched(d), cls }))
+      })
+    })
+  const menus = siteWith([
+    ...['m1', 'm2'].flatMap(id => menu(id, 4)),
+    ...menu('m3', 8),
+    slider('d1', 4),
+    button('b1', 4),
+    button('b2', 8),
+  ])
+  for (const [name, doc, o] of [
+    ...FIXTURES,
+    ['menus', menus, { registry: sampleRegistry() }] as const,
+  ])
+    for (const mode of ['live', 'edit'] as const) {
+      const read = () => {
+        const r = compilePage(doc, doc.pages[0]!.id, { ...o, mode })
+        assert.ok(r.ok, name)
+        return { html: r.html, all: lines(r.css) }
+      }
+      const on = read()
+      const off = unshared(read)
+      // a last position is written once by its name
+      const texts = (l: Line[]) =>
+        [...new Set(l.map(x => x.text))].sort().join('\n')
+      assert.equal(texts(on.all), texts(off.all), name)
+      for (const [, list] of on.html.matchAll(/ class="([^"]*)"/g)) {
+        const here = new Set(list!.split(' '))
+        const order = (l: Line[]) => {
+          const by: Record<string, string[]> = {}
+          for (const x of l)
+            if (!x.cls || here.has(x.cls))
+              for (const f of x.fams) (by[f] ??= []).push(x.text)
+          return by
+        }
+        assert.deepEqual(order(on.all), order(off.all), `${name} ${list}`)
+      }
+    }
 })

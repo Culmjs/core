@@ -33,6 +33,7 @@ const FAMILY: Record<string, string> = {
   word: 'overflow',
   alignment: 'vertical',
   baseline: 'vertical',
+  page: 'break',
 }
 
 /** The families a declaration of `prop` can touch: `all` touches every one. */
@@ -116,6 +117,8 @@ type Rule = {
   tmpl: string
   body?: string
   classes: Set<string>
+  /** The nodes that carry the classes, once something asks. */
+  nodes?: Set<string>
   own: boolean
   /** A rule equal but for its class may join it. */
   share: boolean
@@ -135,9 +138,14 @@ const asIs = (at: string, text: string): Rule => ({
 
 /**
  * The rules of a class's text, its selector written `.\0`. Only a rule on the class's own element can be shared; a selector with `:has`,
- * a body that names the class and any at-rule but the conditions and `@starting-style` stay as they are.
+ * a body or an at-rule that names the class and any at-rule but the conditions and `@starting-style` stay as they are.
  */
-function read(css: string, at = ''): Rule[] {
+function read(
+  css: string,
+  owns: typeof own,
+  touches: typeof touched,
+  at = '',
+): Rule[] {
   const rules = ruleList(css)
   // not all rules (a statement, a comment): one piece
   if (
@@ -146,14 +154,17 @@ function read(css: string, at = ''): Rule[] {
   )
     return [asIs(at, css)]
   return rules.flatMap(({ head, body }) => {
-    if (/^@(media|supports|container|starting-style)\b/.test(head))
-      return read(body, at ? `${at}\n${head}` : head)
-    const text = asIs(at, `${head}{${body}}`)
+    if (
+      /^@(media|supports|container|starting-style)\b/.test(head) &&
+      !head.includes('\0')
+    )
+      return read(body, owns, touches, at ? `${at}\n${head}` : head)
+    const text = `${head}{${body}}`
     // it declares no element's property, and its name says its body, so it is written once
     if (head.startsWith('@position-try '))
-      return [{ ...text, share: true, fam: new Set<string>() }]
-    if (head.startsWith('@') || /[{}\0]/.test(body)) return [text]
-    const isOwn = !head.includes(':has(') && own(head)
+      return [{ ...asIs(at, ''), tmpl: text, share: true }]
+    if (head.startsWith('@') || /[{}\0]/.test(body)) return [asIs(at, text)]
+    const isOwn = !head.includes(':has(') && owns(head)
     const rule = (b: string): Rule => ({
       at,
       tmpl: head,
@@ -161,7 +172,7 @@ function read(css: string, at = ''): Rule[] {
       classes: new Set(),
       own: isOwn,
       share: isOwn,
-      fam: touched(b),
+      fam: touches(b),
     })
     // the name of a layer's anchor is the one part of its placement that is its own
     const anchor = isOwn && /^(position-anchor:[^;]+);(.+)$/.exec(body)
@@ -213,12 +224,12 @@ function write(rules: (Rule | undefined)[]): string {
  * same, joined to that earlier rule as one selector list: at the earlier one's place, or else at its own. The rule that moves passes
  * what is written between only where nothing there can change a value it sets: text that declares none of its properties, or a rule
  * of a class that never shares an element with it, both matching their own class's element. The selectors of one list differ only by a
- * class name, so a browser keeps or drops them together. `mates` gives the classes that may be on an element with a class, itself
- * included; without it any may.
+ * class name, so a browser keeps or drops them together. `nodes` gives the nodes a class is on: two classes
+ * with none in common are never on one element; without it any may be.
  */
 export function shareRules(
   items: RuleItem[],
-  mates?: (cls: string) => Iterable<string>,
+  nodes?: (cls: string) => Iterable<string>,
 ): string {
   if (!sharing.on)
     return items
@@ -231,21 +242,28 @@ export function shareRules(
       .join('')
   const out: (Rule | undefined)[] = []
   const places = new Map<string, number>()
-  const apart = (a: Set<string>, b: Set<string>) => {
-    if (!mates) return false
-    const [few, many] = a.size < b.size ? [a, b] : [b, a]
-    for (const c of few) for (const m of mates(c)) if (many.has(m)) return false
+  const on = (r: Rule, classes: Iterable<string>) => {
+    const set = (r.nodes ??= new Set())
+    for (const c of classes) for (const n of nodes!(c)) set.add(n)
+    return set
+  }
+  const apart = (a: Rule, b: Rule) => {
+    if (!nodes) return false
+    const x = a.nodes ?? on(a, a.classes)
+    const y = b.nodes ?? on(b, b.classes)
+    const [few, many] = x.size < y.size ? [x, y] : [y, x]
+    for (const n of few) if (many.has(n)) return false
     return true
+  }
+  const join = (was: Rule, r: Rule) => {
+    for (const c of r.classes) was.classes.add(c)
+    if (was.nodes) on(was, r.classes)
   }
   // `r` can pass everything written after `place`; from the end, where its own class's rules are
   const clear = (place: number, r: Rule) => {
     for (let i = out.length - 1; i > place; i--) {
       const o = out[i]
-      if (
-        o &&
-        meets(o.fam, r.fam) &&
-        !(r.own && o.own && apart(o.classes, r.classes))
-      )
+      if (o && meets(o.fam, r.fam) && !(r.own && o.own && apart(o, r)))
         return false
     }
     return true
@@ -257,19 +275,20 @@ export function shareRules(
     if (was) {
       if (r.body === undefined) return
       if (clear(place!, r)) {
-        for (const c of r.classes) was.classes.add(c)
+        join(was, r)
         return
       }
       if (clear(place!, was)) {
         out[place!] = undefined
-        for (const c of r.classes) was.classes.add(c)
-        r = { ...r, classes: was.classes }
+        join(was, r)
+        r = was
       }
     }
     if (key) places.set(key, out.length)
     out.push(r)
   }
-  const [reads, owns, touches] = [kept(read), kept(own), kept(touched)]
+  const [owns, touches] = [kept(own), kept(touched)]
+  const reads = kept(css => read(css, owns, touches))
   for (const it of items)
     if (typeof it === 'string') {
       if (it) put(asIs('', it))
