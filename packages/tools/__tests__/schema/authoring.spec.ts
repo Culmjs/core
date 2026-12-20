@@ -29,10 +29,14 @@ import { EVENTS } from '../../../core/src/validate/states.ts'
 import { sampleBlocks } from '../fixtures/sample-blocks.ts'
 import { LOOK } from '../../../core/__tests__/kit.ts'
 
+// compiling the schema takes seconds, and most tests ask for the same one
+const compiled = new Map<string, ReturnType<Ajv2020['compile']>>()
 const check = (registry: Registry) => {
-  const validate = new Ajv2020({ allErrors: true }).compile(
-    authoringSchema(registry),
-  )
+  const schema = authoringSchema(registry)
+  const key = JSON.stringify(schema)
+  const validate =
+    compiled.get(key) ?? new Ajv2020({ allErrors: true }).compile(schema)
+  compiled.set(key, validate)
   return (value: unknown): { ok: boolean; errors: ErrorObject[] } => ({
     ok: validate(value) as boolean,
     errors: [...(validate.errors ?? [])],

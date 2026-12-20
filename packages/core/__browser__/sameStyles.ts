@@ -53,7 +53,11 @@ async function settle(p: Page) {
   // finishing one can start another on a child that inherits, so repeat until none is left (bounded: a loop is paused)
   await p.evaluate(
     `(async () => {
-      const left = () => document.getAnimations().filter(a => a.playState === 'running')
+      // a closed details' content is styled only when it is read, and that read starts its transitions: read it first, so they are finished too
+      const left = () => {
+        document.querySelectorAll('*').forEach(e => getComputedStyle(e).color)
+        return document.getAnimations().filter(a => a.playState === 'running')
+      }
       for (let n = 0; n < 10 && left().length; n++) {
         left().forEach(a => { try { a.finish() } catch { a.pause(); a.currentTime = 0 } })
         await new Promise(r => requestAnimationFrame(r))
