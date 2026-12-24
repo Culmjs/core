@@ -144,8 +144,9 @@ export function want(
   const kind = kindOf(el.name, registry) ?? alias?.[0]
   const path =
     el.sourcePath ?? `${parent ? `${parent} > ` : ''}${el.name}[${index}]`
-  const say = (message: string, at: Loc = el.at) =>
+  const say = (message: string, at: Loc = el.at, lost?: true) =>
     warns.push({
+      ...(lost && { lost }),
       message: `${path}: ${message}`,
       jsx: { path, line: at.line, column: at.col },
     })
@@ -218,7 +219,7 @@ function attribute(
   spec: KindSpec,
   name: string,
   a: { value: unknown; at: Loc },
-  say: (message: string, at?: Loc) => void,
+  say: (message: string, at?: Loc, lost?: true) => void,
   convert = false,
 ) {
   const v = a.value
@@ -253,6 +254,12 @@ function attribute(
         )
       w.layers[k] = x
     }
+  } else if (STATE_LAYERS.includes(name) && isObj(v)) {
+    // written beside `style`, as `hover` and `dark` are; a name that is a setting too (`disabled`, `current`) is the layer only as an object
+    w.layers[name] = v
+  } else if (STYLE_LISTS.includes(name)) {
+    need(a, name, Array.isArray(v) && v.every(isObj), 'a list of objects')
+    w.layers[name] = v
   } else if (name === 'props') {
     need(a, name, isObj(v), 'an object')
     Object.assign(w.props, v)
@@ -303,8 +310,9 @@ function attribute(
     const n = Object.hasOwn(types, v) ? types[v] : undefined
     if (n && w.props.name === undefined) w.props.name = n
     say(
-      `type="${v}" is not a setting of <Field>; ${n ? `set name="${n}"` : 'dropped'}`,
+      `type="${v}" is not a setting of <Field>; ${n ? `set name="${n}"` : 'write input="..." or name="..."'}`,
       a.at,
+      n ? undefined : true,
     )
   } else if (/^on[A-Z]|^dangerouslySetInnerHTML$/.test(name))
     throw new JsxError(
@@ -321,8 +329,9 @@ function attribute(
     say(`${name} is a style; written in style={{...}}`, a.at)
   } else
     say(
-      `"${name}" is not a setting of <${el.name}> (its settings: ${Object.keys(spec.props).join(', ') || 'none'}); dropped`,
+      `"${name}" is not a setting of <${el.name}> (its settings: ${Object.keys(spec.props).join(', ') || 'none'})`,
       a.at,
+      true,
     )
 }
 

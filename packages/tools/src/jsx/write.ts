@@ -22,6 +22,7 @@ import {
   firstFamily,
   normalise,
   pxOf,
+  splitLost,
   type FontNeed,
   type Warning,
 } from './normalise.ts'
@@ -1003,6 +1004,9 @@ export function buildWrite(
   }
   const ops = entries.map(e => e.op)
   if (opts.fetchFonts) italicFonts(ops, doc)
+  // a page pasted as HTML was written for a browser, not for Culm: what it loses stays a warning
+  const lost =
+    'html' in a && a.html !== undefined ? undefined : splitLost(warns)
   return {
     ok: true,
     ops,
@@ -1011,8 +1015,8 @@ export function buildWrite(
     plan: { entries, byId, kinds },
     offset: 0,
     ...(siteAt ? { siteAt } : {}),
-    errors: errs.map(jsxProblem),
-    warnings: [...warns, ...fillWarnings(all)],
+    errors: [...errs.map(jsxProblem), ...(lost?.problems ?? [])],
+    warnings: [...(lost?.warnings ?? warns), ...fillWarnings(all)],
   }
 }
 

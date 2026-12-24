@@ -15,7 +15,7 @@ import {
 } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
-import { createMcpServer } from '../../src/mcp/server.ts'
+import { createMcpServer, warningText } from '../../src/mcp/server.ts'
 
 const data: Data = { rows: {} }
 // core refuses an `origin.block` that is not registered, and these documents say `hero`
@@ -748,7 +748,11 @@ test('a conversion that changed nothing says nothing, and two warnings show toge
     c.json.warning,
     /theme\.colors was applied.* theme\.fonts was applied/,
   )
-  assert.ok(c.json.warning.length <= 220)
+  // whole, not cut in the middle
+  assert.equal(
+    warningText([{ message: 'a'.repeat(1500) }, { message: 'b'.repeat(900) }]),
+    `${'a'.repeat(1500)} And 1 more.`,
+  )
 })
 
 // Replayed from out-g-head (google/gemini-4-hydrogen): build-01.culm.1[0], build-01.culm.2[0], build-01.culm.3[0], build-04.culm.3[0], build-02.culm.1[0]

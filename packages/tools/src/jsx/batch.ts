@@ -13,7 +13,7 @@ import { isObj } from '../shared.ts'
 import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
-import { linkValue, normalise, type FontNeed } from './normalise.ts'
+import { linkValue, normalise, splitLost, type FontNeed } from './normalise.ts'
 import { FIXED_LISTS, listSaid, type Want } from './tree.ts'
 import {
   buildWrite,
@@ -477,6 +477,12 @@ export function buildRequest(
     const inheritedLevel =
       w.props.level === undefined && n.props?.level !== undefined
     if (inheritedLevel) w.props.level = n.props!.level
+    // new marks are drawn in the scene that is there, not in a scene of the default view
+    const inheritedScene =
+      w.props.marks !== undefined &&
+      w.props.geometry === undefined &&
+      (n.props?.geometry as Obj | undefined)?.type === 'scene'
+    if (inheritedScene) w.props.geometry = n.props!.geometry
     normalise([w], {
       doc,
       registry,
@@ -488,6 +494,10 @@ export function buildRequest(
       fixedKind: true,
     })
     if (inheritedLevel) delete w.props.level
+    if (inheritedScene) delete w.props.geometry
+    const lost = splitLost(out.warnings)
+    out.warnings = lost.warnings
+    out.errors.push(...lost.problems.map(x => ({ ...x, path })))
     const ops: Obj[] = []
     if (needs.size)
       ops.push({

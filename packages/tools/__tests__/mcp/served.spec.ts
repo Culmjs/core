@@ -268,10 +268,10 @@ test('set_tool_pointer: only the full instructions point to the setTool entry', 
 })
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
-// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
+// Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`; both when the instructions said a write that would lose something is refused): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
-  full: '8bf459c1a8737d3d0fb94c9674515c19d15eac1d3093b5e2f605dabae138aa24',
-  sections: '6b980c69df9650705bd44fd8d1803009adc743216ad1743366a7409f9a4bb240',
+  full: 'bf8c6ed34e0678984d0ddd53d2558ceef8b8fd11c8b5a6bb2fc556bf37d6f067',
+  sections: '06c025cbe39e771ebc3c0181ef4f5dd7be2844e244578f51d0f9e6351ed4a66f',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -410,7 +410,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe reply': [3531, 3191, 2927, 3509],
   },
   full: {
-    instructions: [7842, 7761, 7842, 7842],
+    instructions: [7915, 7834, 7915, 7915],
     'describe.description': [133, 133, 133, 133],
     'describe.schema': [181, 181, 172, 181],
     'read.description': [336, 336, 336, 336],
@@ -441,7 +441,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'guide reply': [4708, 4708, 4708, 4708],
   },
   sections: {
-    instructions: [6771, 6771, 6771, 6771],
+    instructions: [6844, 6844, 6844, 6844],
     'describe.description': [133, 133, 133, 133],
     'describe.schema': [181, 181, 172, 181],
     'write.description': [655, 655, 655, 655],

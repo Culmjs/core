@@ -1,6 +1,6 @@
 // CSS-style values -> Culm's forms. A write is never refused for a value that can be mapped: width "100%", padding "1.5rem 2rem", a CSS
 // box-shadow, rgba(), a font-family stack, letter-spacing in px, a setting a kind does not have. What is exact is changed silently;
-// what is approximate, clamped, moved to another setting or dropped has a warning (path, line:column, what was done). Pure: it edits the wants.
+// what is approximate, clamped, moved to another setting or left out has a warning (path, line:column, what was done). Pure: it edits the wants.
 import {
   FONTS,
   fontSlug,
@@ -9,6 +9,7 @@ import {
   kindSpec,
   textRangeFor,
   type KindSpec,
+  type Problem,
   type Registry,
   type SiteDocument,
 } from '@culmjs/core'
@@ -20,6 +21,8 @@ import { OFFSET, transformDecl } from './css-layout.ts'
 type Obj = Record<string, unknown>
 export type Warning = {
   message: string
+  /** Something the author wrote is not in the result: a write of Culm's own JSX or JSON is refused with it (`splitLost`). */
+  lost?: true
   jsx: { path: string; line: number; column: number }
 }
 /** A Google family the style names that the site does not have yet: the write adds it to the site's fonts (the server fetches it). */
@@ -275,6 +278,24 @@ type Ctx = {
   decl: Obj
   out: Obj
   note(m: string): void
+  /** As `note`, for a value that is left out: the write is refused. */
+  lose(m: string): typeof DROP
+}
+
+/** The warnings that lose nothing, and as problems the ones that do. */
+export function splitLost(warns: Warning[]) {
+  const problems = warns.flatMap(w =>
+    w.lost
+      ? [
+          {
+            code: 'INVALID_OPERATION',
+            message: w.message,
+            jsx: w.jsx,
+          } as Problem,
+        ]
+      : [],
+  )
+  return { warnings: warns.filter(w => !w.lost), problems }
 }
 
 const sizeValue = (x: Ctx, k: string, v: unknown): Out => {
@@ -317,8 +338,7 @@ const sizeValue = (x: Ctx, k: string, v: unknown): Out => {
     l = len(t)
   } else return undefined
   if (!l || !Object.hasOwn(RANGE, l.unit)) {
-    x.note(`${k} ${quote(v)} is not a length Culm has; dropped`)
-    return DROP
+    return x.lose(`${k} ${quote(v)} is not a length Culm has`)
   }
   if (l.unit === '%' && l.n === 100 && (k === 'width' || k === 'height'))
     return 'fill'
@@ -370,16 +390,14 @@ function spaceValue(
   }
   const vals = toks.map(one)
   if (vals.some(t => t === undefined)) {
-    x.note(`${k} ${quote(v)} has a value that is not a length; dropped`)
-    return DROP
+    return x.lose(`${k} ${quote(v)} has a value that is not a length`)
   }
   const f = four(vals as (number | 'auto' | object)[])
   if (!f) {
-    x.note(`${k} takes one to four values; dropped`)
-    return DROP
+    return x.lose(`${k} takes one to four values`)
   }
   if (f.includes('auto')) {
-    if (k !== 'margin') return DROP
+    if (k !== 'margin') return x.lose(`${k} takes no auto`)
     if (f[1] === 'auto' && f[3] === 'auto') x.out.place = 'center'
     else x.note('margin auto on one side only is not available; set to 0')
   }
@@ -513,8 +531,7 @@ function fontValue(x: Ctx, v: unknown): Out {
     family = renamed
   }
   if (!/^[A-Za-z0-9 ]{1,64}$/.test(family) || !fontSlug(family)) {
-    x.note(`font ${quote(v)} is not a family name; dropped`)
-    return DROP
+    return x.lose(`font ${quote(v)} is not a family name`)
   }
   slug = fontSlug(family)
   if (Object.hasOwn(FONTS, slug) && !c.fetchFonts) {
@@ -597,8 +614,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           return { n: l.n, unit: '%' }
         const p = pxOf(v.trim().split(/\s+/)[0])
         if (p === undefined) {
-          x.note(`gap ${quote(v)} is not a length; dropped`)
-          return DROP
+          return x.lose(`gap ${quote(v)} is not a length`)
         }
         if (v.trim().split(/\s+/).length > 1)
           x.note('two gap values; the first was kept')
@@ -620,15 +636,14 @@ function fix(x: Ctx, k: string, v: unknown): Out {
                 n: corners.every(v => v === corners[0]) ? corners[0] : corners,
                 unit: '%',
               }
-            : DROP
+            : x.lose(`radius ${quote(v)} is not one to four percentages`)
         }
         const px = toks.map(pxOf)
         const f = px.every(p => p !== undefined)
           ? four(px as number[])
           : undefined
         if (!f) {
-          x.note(`radius ${quote(v)} is not lengths; dropped`)
-          return DROP
+          return x.lose(`radius ${quote(v)} is not lengths`)
         }
         const c = f.map(p => clampN(p, 0, 999))
         return c.every(p => p === c[0]) ? c[0] : c
@@ -660,8 +675,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       }
       const f = list && four(list.map(side))
       if (!f || f.some(t => t === undefined)) {
-        x.note(`inset ${quote(v)} is not one to four lengths; dropped`)
-        return DROP
+        return x.lose(`inset ${quote(v)} is not one to four lengths`)
       }
       return Object.fromEntries(SIDES.map((s, i) => [s, f[i]]))
     }
@@ -701,8 +715,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       }
       const p = pxOf(v)
       if (p === undefined) {
-        x.note(`size ${quote(v)} is not a length; dropped`)
-        return DROP
+        return x.lose(`size ${quote(v)} is not a length`)
       }
       const r = textRangeFor(x.c.doc.styles, x.w.kind, x.w.props.level)
       const [lo, hi] = r ? [r.min, r.max] : [8, 240]
@@ -734,7 +747,8 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           n = p === undefined ? undefined : p / sizeOfDecl(x.decl)
         }
       }
-      if (n === undefined || Number.isNaN(n)) return DROP
+      if (n === undefined || Number.isNaN(n))
+        return x.lose(`lineHeight ${quote(v)} is not a number Culm can read`)
       const r = rnd(clampN(n, 0.8, 4))
       if (typeof v === 'number' && r === v) return undefined
       if (r !== rnd(n))
@@ -755,7 +769,8 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           n = p === undefined ? undefined : p / sizeOfDecl(x.decl)
         }
       }
-      if (n === undefined || Number.isNaN(n)) return DROP
+      if (n === undefined || Number.isNaN(n))
+        return x.lose(`letterSpacing ${quote(v)} is not a number Culm can read`)
       const r = rnd(clampN(n, -0.1, 0.5))
       if (typeof v === 'number' && v >= -0.1 && v <= 0.5) return undefined
       if (r !== rnd(n))
@@ -774,7 +789,8 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         }
         n = own(words, v.trim().toLowerCase()) ?? parseFloat(v)
       }
-      if (n === undefined || Number.isNaN(n)) return DROP
+      if (n === undefined || Number.isNaN(n))
+        return x.lose(`weight ${quote(v)} is not a number Culm can read`)
       const r = clampN(Math.round(n / 100) * 100, 100, 900)
       if (r !== n && typeof v === 'number') x.note(`weight ${n} set to ${r}`)
       return r === v ? undefined : r
@@ -783,7 +799,8 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       let n = v
       if (typeof v === 'string')
         n = /%$/.test(v.trim()) ? parseFloat(v) / 100 : parseFloat(v)
-      if (typeof n !== 'number' || Number.isNaN(n)) return DROP
+      if (typeof n !== 'number' || Number.isNaN(n))
+        return x.lose(`opacity ${quote(v)} is not a number from 0 to 1`)
       const r = Math.round(clampN(n, 0, 1) * 20) / 20
       return r === v ? undefined : r
     }
@@ -795,15 +812,13 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         typeof v === 'string' &&
         /^(url|linear-gradient|radial-gradient)/i.test(v.trim())
       ) {
-        x.note(
-          `${k} ${v.trim().slice(0, 20)}... is an image or gradient; use the gradient style or an Image. Dropped`,
+        return x.lose(
+          `${k} ${v.trim().slice(0, 20)}... is an image or gradient; use the gradient style or an Image`,
         )
-        return DROP
       }
       const c = colour(v)
       if (c === undefined) {
-        x.note(`${k} ${quote(v)} is not a colour Culm can read; dropped`)
-        return DROP
+        return x.lose(`${k} ${quote(v)} is not a colour Culm can read`)
       }
       return c === v ? undefined : c
     }
@@ -853,9 +868,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         const r = shadowParse(v, x, k === 'shadow' ? 4 : 1)
         if (r === DROP) {
           if (own(SHADOW_NAMES, v.trim().toLowerCase()) !== null)
-            x.note(
-              `${k} ${quote(v)} is not a CSS shadow Culm can read; dropped`,
-            )
+            return x.lose(`${k} ${quote(v)} is not a CSS shadow Culm can read`)
           return DROP
         }
         if (k === 'shadow' || typeof r === 'string') return r
@@ -931,7 +944,7 @@ function layer(
   c: Cx,
   name: string,
   decl: Obj,
-  say: (m: string) => void,
+  say: (m: string, lost?: true) => void,
 ): Obj {
   const preDecl: Obj = { ...decl }
   if (
@@ -957,6 +970,10 @@ function layer(
     decl: preDecl,
     out,
     note: m => say(`${layerOf(name)}: ${m}`),
+    lose: m => {
+      say(`${layerOf(name)}: ${m}`, true)
+      return DROP
+    },
   }
   let dividerColor: unknown
   const here = kindDef(w.kind, c.registry)
@@ -988,9 +1005,7 @@ function layer(
       typeof v === 'string' &&
       colour(v) === undefined
     ) {
-      x.note(
-        `background ${JSON.stringify(v).slice(0, 30)} is not a colour; dropped`,
-      )
+      x.lose(`background ${JSON.stringify(v).slice(0, 30)} is not a colour`)
       continue
     }
     if (k === 'flex') {
@@ -1053,8 +1068,8 @@ function layer(
         }
         x.note(`${k} is a cell's span; set as slot={{${to}:${v}}}`)
       } else if (k === 'justify' || k === 'align')
-        x.note(`${k} does not apply to a ${w.kind}; dropped`)
-      else x.note(`${k} is not a style of a ${w.kind}; dropped`)
+        x.lose(`${k} does not apply to a ${w.kind}`)
+      else x.lose(`${k} is not a style of a ${w.kind}`)
       continue
     }
     const r = fix(x, k, v)
@@ -1142,8 +1157,9 @@ function paintValue(v: unknown): unknown {
 /** Edits the wants in place so every CSS-style value is in Culm's form; fills `c.warns` and `c.needs`. */
 export function normalise(wants: Want[], c: Cx): void {
   const walk = (w: Want) => {
-    const say = (m: string) =>
+    const say = (m: string, lost?: true) =>
       c.warns.push({
+        ...(lost && { lost }),
         message: `${w.path}: ${m}`,
         jsx: { path: w.path, line: w.at.line, column: w.at.col },
       })
@@ -1256,6 +1272,10 @@ export function normalise(wants: Want[], c: Cx): void {
           decl: {},
           out: {},
           note: say,
+          lose: m => {
+            say(m, true)
+            return DROP
+          },
         }
         w.props.marks = (w.props.marks as unknown[]).map(m => {
           if (!isObj(m)) return m

@@ -454,13 +454,16 @@ const TOOLS = [
 }))
 
 /** Whole replies only: one text item of JSON, `cut` set, never over READ_CAP. A refusal is `{ problems }` with `isError`. */
-/** The first two warnings of a write, within 220 characters; `warningCount` carries the rest. */
-const warningText = (ws: { message: string }[]) =>
-  ws
-    .slice(0, 2)
-    .map(w => w.message)
-    .join(' ')
-    .slice(0, 220)
+/** The warnings of a write, each whole, up to about 2,000 characters; then how many more there are. */
+export const warningText = (ws: { message: string }[]) => {
+  let out = ''
+  for (const [i, w] of ws.entries()) {
+    if (i && out.length + w.message.length > 2000)
+      return `${out} And ${ws.length - i} more.`
+    out += (i ? ' ' : '') + w.message
+  }
+  return out
+}
 
 function reply(body: Obj): Result {
   const text = JSON.stringify({ cut: false, ...body })
@@ -627,7 +630,7 @@ const JSX_INSTRUCTIONS = [
   'Culm builds a site from HTML/CSS, literal JSX or JSON nodes. Write {baseRevision,page,html,css?}, {baseRevision,page,json:{kind:"text",text:"Hello"}}, or JSX as below. No registered block is needed. An empty site starts with NO pages; culm init writes a one-page blank site: header > hrow > brand, hnav; footer > frow > fnote, fnav (brand, fnote are Text, "My site" and "My site."; hnav, fnav are Menu); fonts sys:sans, text sizes 11 to 96 (displayMax 240). Call describe once for pages and the revision, then write.',
   'One-shot: ONE write {jsx, baseRevision} holding the whole site: <Site fonts colors look /> <Header>...</Header> <Footer>...</Footer> <Page path="/" title="Home">...</Page> (one <Page> per page; no page argument). It is applied in one batch, all or nothing. The reply is all you need to go on: the new revision, findings (each with node id and JSX path), warnings, and an index of every tree (top-level sections with id, kind, first words). Fix the findings with write {target: "<node id>", jsx, baseRevision: <revision of the reply>}: only that part is replaced, the rest is not resent. Give id="..." to the parts you may change later (hero, pricing); a node without one gets a readable id (h1freshbread). An optional part of a block (an id with a dot, such as b1.note) comes back only through the block\'s setting, not written by hand.',
   'Edit: find {text | kind | id | selector such as "Row > Text[level=1]" or "Button[text*=Order]", tree?} returns each match as small JSX with its id, tree, path and the revision; then write {target: id, jsx: the ONE element that replaces it, baseRevision}. No read, no resend of the other parts. page + jsx writes one whole tree (page id, "header" or "footer"), as before.',
-  'CSS-style values are converted, not refused: width "100%" (fill) or "50%", "24px", "1.5rem", padding "8px 16px", rgba(...) and named colours, a CSS box-shadow string, letterSpacing in px, a font-family name (the Google font is fetched), a text size outside the site range (clamped). A setting that does not apply is moved or dropped (bg on a Shape is its fill, color on a Divider its line, justify on a Box makes it a Column). Each is listed in warnings with its path, line and column; write Culm forms to avoid the warnings.',
+  'CSS-style values are converted, not refused: width "100%" (fill) or "50%", "24px", "1.5rem", padding "8px 16px", rgba(...) and named colours, a CSS box-shadow string, letterSpacing in px, a font-family name (the Google font is fetched), a text size outside the site range (clamped). A setting that does not apply is moved to where it does (bg on a Shape is its fill, color on a Divider its line, justify on a Box makes it a Column); anything else is refused, all named (pasted html: warned). Conversions are listed in warnings with its path, line and column; write Culm forms to avoid the warnings.',
   'Elements are the kinds: Box Row Column Grid Free List Table TableRow TableCell Text Image Icon Button Divider Video Menu Form Field Details Embed Shape. Values are literals only: "text", {12}, {true}, {{object}}, {[array]}; no variables, calls or spread.',
   'Words go between the tags: <Text level="h1">Hello</Text>, <Button label="Go" link={{url:"https://x.com"}} /> (or link={{page:"/about"}}). Settings are attributes by their names: Text level (h1-h6, p, span), Image src alt fit, Icon name="lucide:github" (or a built-in like star), Row/Column as, Grid cols, Shape geometry={{type:"rect",radius:24}} fill="brand" (or {{from:"brand",to:"ink",angle:135}}), Menu which, Button label link.',
   'Style: style={{...}} with Culm names: bg color (brand ink bg muted line or #hex), size weight lineHeight letterSpacing textAlign, padding margin (number or [top,right,bottom,left]), gap, width height (fill, fit or {n:1100,unit:"px"}), maxWidth, align justify wrap, radius, border {width,color}, overflow ("clip"), balance, rotate (degrees; rotate 45 for diamond frames, on a Shape, Box or Icon). A block with a maxWidth is centred in its parent unless you give its slot an align. Layers: tablet={{...}} phone={{...}} hover={{...}} dark={{...}}; md and sm (below 768 and 640 px) and focusWithin (a container, paint only, while anything in it has focus) go in states={{ md: {...}, sm: {...}, focusWithin: {...} }}. Placement: slot={{grow:1,align:"center"}} in a row or column, placement={{mode:"behind"}} for a decorative Shape. Node name: nodeName.',

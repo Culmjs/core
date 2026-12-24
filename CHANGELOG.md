@@ -10,8 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - **`stream.close({ cut: true })` on a surface.** For an answer that stopped before its end: the line it stopped in is refused instead of drawn half-written, and every line before it stays.
 
+### Changed
+
+- **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
+- **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
+
 ### Fixed
 
+- **`focus`, `pressed`, `darkHover`, `when` and every other style layer written beside `style` go into their layer.** They were left out of the block.
+- **New `marks` on a Shape keep the view it is drawn in.** The view went back to the default and the picture changed size.
 - **A surface with a site's own icon, or a shape whose marks turn, no longer stops drawing.** The mount refused tags and attributes the compiler writes.
 - **An outline line with settings, a style or an action after its text is refused.** They were printed as words on the page. Text in quotes may hold anything.
 
