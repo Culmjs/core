@@ -699,6 +699,8 @@ export type Plan = {
   byId: Map<string, Want>
   kinds: Map<string, string>
 }
+/** The wants whose id could not be kept, with the id they gave. */
+type Renamed = { from: string; want: Want }[]
 
 /**
  * The operations that make the children of `root` into `wants`.
@@ -714,7 +716,7 @@ export function reconcile(
   errs: JsxError[] = [],
   /** The refusal for a given dotted id that would be stored under a new id, or undefined when it may be. */
   partSaid?: (id: string) => string | undefined,
-): Plan {
+): Plan & { renamed: Renamed } {
   const old = new Map<string, Node>()
   const oldParent = new Map<string, string>()
   const index = (n: Node) => {
@@ -789,6 +791,7 @@ export function reconcile(
     nextK.set(base, k)
     return id
   }
+  const renamed: Renamed = []
   const idsOf = (ws: Want[]) => {
     for (const w of ws) {
       const m = claimed.get(w)
@@ -796,12 +799,14 @@ export function reconcile(
       else if (
         w.id === undefined ||
         !ID_RE.test(w.id) ||
-        old.has(w.id) ||
+        // the id of a block this write removes first is free: a block written as another kind keeps it
+        (old.has(w.id) && !reusable.has(w.id)) ||
         seen.has(w.id)
       ) {
         // a block's part is known to its setting by its dotted id only: a copy under a new id would be a stranger to it
         const said = w.id?.includes('.') ? partSaid?.(w.id) : undefined
         if (said) errs.push(new JsxError(said, w.at, w.path))
+        if (w.id !== undefined && !said) renamed.push({ from: w.id, want: w })
         w.id = readable(w)
       }
       seen.add(w.id!)
@@ -836,6 +841,8 @@ export function reconcile(
         const to = after()
         list.splice(to, 0, w.id!)
         at.set(w.id!, parent)
+        // a new block starts empty, also under an id a removed one had
+        real.set(w.id!, [])
         const deep = !hasClaimed(w)
         entries.push({
           op: { op: 'add', tree, parent, index: to, node: toNew(w, deep) },
@@ -867,5 +874,5 @@ export function reconcile(
   place(root.id, wants)
   entries.push(...tail)
   const kinds = new Map([...old].map(([id, n]) => [id, n.kind]))
-  return { entries, byId, kinds }
+  return { entries, byId, kinds, renamed }
 }

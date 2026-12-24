@@ -175,7 +175,10 @@ function menu(b: Build): HtmlNode | null {
         'aria-current': pg.id === ctx.current ? 'page' : undefined,
       },
       // `icons: on` draws each page's own icon above its name; the name stays the link's words
-      [p.icons === 'on' && glyph(pg.icon), pg.navLabel ?? pg.title],
+      [
+        p.icons === 'on' && glyph(pg.icon, {}, ctx.icons),
+        pg.navLabel ?? pg.title,
+      ],
     ),
   )
   if (all !== undefined)

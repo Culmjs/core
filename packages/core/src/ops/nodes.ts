@@ -293,7 +293,7 @@ export function lostRequired(
 export const requiredRefusal = (lost: NodeRef) =>
   refuse(
     'POLICY_VIOLATION',
-    `"${lost.id}" must stay in the site${typeof lost.tree === 'object' && 'component' in lost.tree ? ` (in component "${lost.tree.component}")` : ''}.`,
+    `"${lost.id}" must stay in the site${typeof lost.tree === 'object' && 'component' in lost.tree ? ` (in component "${lost.tree.component}")` : ''}. Release it first: the op setRequired with required: false, or keep={false} on it in JSX.`,
     { nodeId: lost.id, rule: 'required' },
   )
 

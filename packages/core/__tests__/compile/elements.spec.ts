@@ -1087,6 +1087,21 @@ test("a menu's icons come only from the table", () => {
   assert.match(out, /<a href="\/cv">CV &lt;b&gt;<\/a>/)
 })
 
+test("a menu draws a page's icon from the site's own files", () => {
+  const page = { ...(pages as unknown as object[])[1], icon: 'lucide:zap' }
+  const out = menu(
+    { which: 'menu', icons: 'on' },
+    {
+      doc: { pages: [page] } as never,
+      icons: {
+        'lucide:zap':
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 2h3"/></svg>',
+      },
+    },
+  )
+  assert.match(out, /<svg[^>]*><path d="M1 2h3"\/><\/svg>Talks/)
+})
+
 test('a dropdown menu is a native disclosure', () => {
   assert.equal(
     menu({ which: 'footer', as: 'dropdown', drop: 'up' }),

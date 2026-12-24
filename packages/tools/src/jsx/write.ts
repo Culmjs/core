@@ -999,6 +999,15 @@ export function buildWrite(
         )
           e.op.index = (e.op.index as number) + shift
     entries.push(...made.entries)
+    for (const { from, want: w } of made.renamed)
+      warns.push({
+        message: `${w.path}: id "${from}" is stored as "${w.id}", ${
+          !ID_RE.test(from)
+            ? 'since an id is 1 to 20 lower-case letters and digits'
+            : 'since another block has that id'
+        }.`,
+        jsx: { path: w.path, line: w.at.line, column: w.at.col },
+      })
     made.byId.forEach((w, id) => byId.set(id, w))
     made.kinds.forEach((k, id) => kinds.set(id, k))
   }

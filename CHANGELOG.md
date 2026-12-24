@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - **`focus`, `pressed`, `darkHover`, `when` and every other style layer written beside `style` go into their layer.** They were left out of the block.
 - **New `marks` on a Shape keep the view it is drawn in.** The view went back to the default and the picture changed size.
+- **A block written again as another kind keeps the id it is given.** When it cannot, because a block inside it stays, the reply names the new id.
+- **A menu with `icons: "on"` draws an icon the site holds**, such as `lucide:zap`. Only Culm's own icons were drawn.
+- **The refusal to remove a form or a field says how to release it.**
 - **A surface with a site's own icon, or a shape whose marks turn, no longer stops drawing.** The mount refused tags and attributes the compiler writes.
 - **An outline line with settings, a style or an action after its text is refused.** They were printed as words on the page. Text in quotes may hold anything.
 

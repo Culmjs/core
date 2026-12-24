@@ -154,3 +154,57 @@ test('new marks keep the view the scene is drawn in', () => {
   assert.deepEqual(s.props.geometry, { type: 'scene', view: [300, 100] })
   assert.deepEqual(s.props.marks[0].rect, [5, 5, 10, 10])
 })
+
+const pageOf = (jsx: string, on = doc) => {
+  const b = write({ jsx }, on)
+  assert.ok(b.ok && !b.errors.length, JSON.stringify(b))
+  const r = projectOps(on, registry, {
+    baseRevision: 0,
+    key: 'k',
+    ops: b.ops,
+  } as never)
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return { doc: r.doc, root: r.doc.pages[0]!.root as Obj, warnings: b.warnings }
+}
+
+test('a block written as another kind keeps the id it is given, or the reply names the new one', () => {
+  const first = pageOf(
+    '<Column id="abc"><Text level="h1">One</Text><Text level="p">Old</Text></Column>',
+  )
+  const second = pageOf(
+    '<Grid id="abc" cols={2}><Text level="h1">One</Text><Text level="p">Two</Text></Grid>',
+    first.doc,
+  )
+  assert.equal(second.root.children[0].id, 'abc')
+  assert.equal(second.root.children[0].kind, 'grid')
+  assert.equal(second.root.children[0].children.length, 2)
+  // a block inside keeps its own id, so the old one goes last and its id is not free: the reply says so
+  const kept = pageOf(
+    '<Column id="abc"><Text id="in" level="h1">One</Text></Column>',
+  )
+  const moved = pageOf(
+    '<Row id="abc"><Text id="in" level="h1">One</Text></Row>',
+    kept.doc,
+  )
+  const row = moved.root.children[0]
+  assert.notEqual(row.id, 'abc')
+  assert.match(
+    moved.warnings.map(w => w.message).join(),
+    new RegExp(`"abc" is stored as "${row.id}"`),
+  )
+})
+
+test('a form that must stay says how to release it, and that way works', () => {
+  const on = pageOf('<Form id="fm"><Field id="fd" name="email" /></Form>').doc
+  const drop = { op: 'remove', tree: { page: 'home' }, id: 'fm' }
+  const run = (ops: Obj[], d = on) =>
+    projectOps(d, registry, { baseRevision: 0, key: 'k', ops } as never)
+  const no = run([drop])
+  assert.ok(!no.ok)
+  assert.match(no.problems[0]!.message, /setRequired.*keep=\{false\}/)
+  const free = pageOf(
+    '<Form id="fm" keep={false}><Field id="fd" name="email" /></Form>',
+    on,
+  ).doc
+  assert.ok(run([drop], free).ok)
+})
