@@ -158,7 +158,7 @@ export function merge(state: Patch, patch: Patch): Patch {
 }
 
 const ICON_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g><path d="M1 1h2"/></g></svg>'
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g transform="rotate(5)" opacity=".9"><path d="M1 1h2" fill-rule="evenodd" clip-rule="evenodd" fill-opacity=".5"/></g><polyline points="1 1 2 2" stroke-miterlimit="4" stroke-dasharray="1 2" stroke-opacity=".5"/></svg>'
 const WEB = 'https://example.com/'
 const EVERY_PROFILE: SurfaceProfile = {
   ...P,
@@ -396,7 +396,12 @@ function byHand(): Node[] {
     shape(
       's8',
       { type: 'scene' },
-      { marks: [{ rect: [0, 0, 10, 10] }, { label: 'hi', at: [5, 5] }] },
+      {
+        marks: [
+          { rect: [0, 0, 10, 10], rotate: 20 },
+          { label: 'hi', at: [5, 5] },
+        ],
+      },
     ),
     shape('s9', {
       type: 'curve',

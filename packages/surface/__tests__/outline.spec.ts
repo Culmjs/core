@@ -1289,3 +1289,53 @@ test('a listed name that is only a string prefix is not the block', () => {
   const bad = sent(dotted('card'), '&9x default\n')
   assert.deepEqual(sent(dotted('ui.c'), '&ui.card.c1 default\n'), bad)
 })
+
+test('settings, styles and actions written after the text are refused, not printed', () => {
+  for (const [src, word] of [
+    ['text.t Hello | color=brand', '| color='],
+    ['button.b Save current=true', 'current='],
+    ['button.b Save !save="Saves the entry"', '!save='],
+    ['# Title size=40', 'size='],
+    ['Hello | color=brand', '| color='],
+  ] as const) {
+    const s = outline()
+    const [r] = [...s.write(src + '\n').lines, ...s.close().lines]
+    assert.ok(r && !r.ok, src)
+    assert.match(r.problems[0]!.message, /come before the text/, src)
+    assert.ok(r.problems[0]!.message.includes(word), src)
+  }
+  // words that only look a little like one stay words, and quotes keep any text
+  for (const src of [
+    'text.t Menu | Home',
+    'text.t E = mc2, and 5 > 3',
+    'text.t See https://example.com/?a=b',
+    'text.t "Write size=40 before the text"',
+    'Rate is 5% | see below',
+  ]) {
+    const s = outline()
+    const all = [...s.write(src + '\n').lines, ...s.close().lines]
+    assert.ok(all.length === 1 && all[0]!.ok, src)
+  }
+})
+
+test('close({ cut: true }) leaves out the line an answer stopped in, in both spellings', () => {
+  const s = outline()
+  s.write('column.c\n text.a Paid $12,400\n text.b Still owed $12,4')
+  const end = s.close({ cut: true })
+  assert.deepEqual(codes(end), [
+    [1, true],
+    [3, 'INVALID_OPERATION'],
+  ])
+  assert.deepEqual([end.applied, end.refused], [1, 1])
+  const text = JSON.stringify(end.lines)
+  assert.ok(text.includes('Paid $12,400') && !text.includes('Still owed'))
+  const core = make({ id: 's' }).stream()
+  core.write('{"op":"add","parent":"homeroot","index":0,"nod')
+  const cut = core.close({ cut: true })
+  assert.ok(!cut.lines[0]!.ok)
+  assert.match(cut.lines[0]!.problems[0]!.message, /stopped in the middle/)
+  // a whole last line is kept, with or without the option
+  const whole = outline()
+  whole.write('Hello\n')
+  assert.deepEqual(codes(whole.close({ cut: true })), [[1, true]])
+})

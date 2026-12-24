@@ -43,5 +43,8 @@ export type StreamOptions = { spelling?: 'core' | 'outline' }
 export type SurfaceStream = {
   /** Text only: bytes are decoded first, for example with `TextDecoder`; anything else throws a `TypeError`. */
   write(chunk: string): StreamStep
-  close(): StreamStep & { applied: number; refused: number }
+  /** `cut: true` when the answer stopped before its end (a token limit, a lost connection): the line it stopped in is refused, not drawn half-written. */
+  close(o?: {
+    cut?: boolean
+  }): StreamStep & { applied: number; refused: number }
 }

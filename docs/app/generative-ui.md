@@ -20,7 +20,7 @@ const last = stream.close() // also { applied, refused }
 
 ### Line rules
 
-- `write` takes text. A chunk may end anywhere, even inside a line: the writer keeps the part after the last newline until the next chunk. `close` takes that last part as a line.
+- `write` takes text. A chunk may end anywhere, even inside a line: the writer keeps the part after the last newline until the next chunk. `close` takes that last part as a line. When the answer stopped before its end (a token limit, a lost connection), call `close({ cut: true })`: the line it stopped in is refused with that reason instead of drawn half-written, and every line before it stays.
 - A line ends at `\n`. A `\r` just before it is dropped.
 - A blank or whitespace-only line is skipped. It is not counted and changes nothing.
 - Every other line must be one op written as a JSON object: one of the nine operations in [surfaces.md](surfaces.md#operations). Each line is run through `apply` on its own, as a batch of one op.

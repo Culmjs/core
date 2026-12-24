@@ -27,6 +27,12 @@ const tooLong = (measured: number): Problem => ({
   limit: MAX_LINE_CHARS,
   message: `A line holds at most ${MAX_LINE_CHARS} characters.`,
 })
+/** The last line of an answer that stopped in the middle of it (`close({ cut: true })`). */
+export const CUT: Problem = {
+  code: 'INVALID_OPERATION',
+  path: 'line',
+  message: 'The answer stopped in the middle of this line, so it is left out.',
+}
 const NOT_AN_OP: Problem = {
   code: 'INVALID_OPERATION',
   path: 'line',
@@ -102,9 +108,14 @@ export function openStream(apply: Surface['apply']): SurfaceStream {
 
   return {
     write,
-    close() {
+    close(o) {
       const step: StreamStep = { lines: [], patches: [] }
-      if (!stopped && !dropping && buffer) take(buffer, step)
+      if (o?.cut && !stopped && !dropping && buffer.trim()) {
+        // counted as a refused line, as one that is no op is
+        take('x', step)
+        const last = step.lines.at(-1)
+        if (last && !last.ok) last.problems = [{ ...CUT }]
+      } else if (!stopped && !dropping && buffer) take(buffer, step)
       const last = ended(step)
       buffer = ''
       stopped = CLOSED

@@ -4,6 +4,17 @@ All notable changes to the published packages (`@culmjs/core`, `@culmjs/tools`, 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while the version is `0.0.x`, any release may change the public API, and every such change is listed under **Changed** or **Removed**.
 
+## [0.0.1-beta.11] - Unreleased
+
+### Added
+
+- **`stream.close({ cut: true })` on a surface.** For an answer that stopped before its end: the line it stopped in is refused instead of drawn half-written, and every line before it stays.
+
+### Fixed
+
+- **A surface with a site's own icon, or a shape whose marks turn, no longer stops drawing.** The mount refused tags and attributes the compiler writes.
+- **An outline line with settings, a style or an action after its text is refused.** They were printed as words on the page. Text in quotes may hold anything.
+
 ## [0.0.1-beta.10] - 2026-12-20
 
 A release that lets a kit draw its components the way shadcn's look and behave: drawn checkboxes, switches, selects and sliders, dialogs and popovers that open with a transition and find their place, menus and submenus that take the arrow keys, layers that open on hover, style layers for `disabled`, an open popup, focus inside a block and hover in dark, and a block that follows its own width. A plug-in can add its own measured checks, a host can word the page title, and a site can set page caching and DNS prefetch. Check two things before you upgrade (both under Compatibility). A host that takes a password through `links.form` must now set `links.passwords`, or the page does not compile. And a static form whose `submit` trigger sets a state now posts and leaves the page, where it used to stay on it.

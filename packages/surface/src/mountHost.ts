@@ -373,12 +373,12 @@ const words = (s: string): ReadonlySet<string> => new Set(s.split(' '))
 
 /** The tags the compiler writes for a surface, lower case. */
 export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'a article aside br button circle code defs details div ellipse filter form g h1 h2 h3 h4 h5 h6 hr img input label li line main marker mask nav ol p path polygon pre rect section span stop summary svg table tbody td text textarea th tr ul video ' +
+  'a article aside br button circle code defs details div ellipse filter form g h1 h2 h3 h4 h5 h6 hr img input label li line main marker mask nav ol p path polygon polyline pre rect section span stop summary svg table tbody td text textarea th tr ul video ' +
     SVG_TAGS.toLowerCase(),
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-description aria-disabled aria-hidden aria-label aria-labelledby aria-selected class colspan controls cx cy d data-a data-id data-key data-off data-tip disabled download fill height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src stroke stroke-linecap stroke-linejoin stroke-width style tabindex text-anchor type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-description aria-disabled aria-hidden aria-label aria-labelledby aria-selected class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-tip disabled download fill fill-opacity fill-rule height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry seed src stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */

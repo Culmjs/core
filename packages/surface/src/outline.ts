@@ -3,6 +3,7 @@
 import { find, walk } from '@culmjs/core'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
+import { CUT } from './stream.ts'
 import type { LineResult, StreamStep, SurfaceStream } from './types.ts'
 
 const MAX = MAX_REQUEST_CHARS
@@ -46,6 +47,17 @@ const QUOTE_REASONS = new Set([
   'a removal is -id alone',
   'a setting name is not a letter followed by letters, digits, _ or -',
 ])
+/** What looks like a setting, a style or an action inside words that are not in quotes: the words run to the end of the line, so it would be printed. */
+const IN_WORDS = /(?:^| )((?:\| )?!?[a-z][\w-]*=)(?=\S)/
+const IN_LINE = /(?:^| )(\| [a-z][\w-]*=)(?=\S)/
+const plainWords = (s: string, looks = IN_WORDS) => {
+  const m = looks.exec(s)
+  if (m)
+    throw new Error(
+      `settings, styles and actions come before the text, and "${m[1]}" stands after it: move it before the text, or put the whole text in "quotes"`,
+    )
+  return s
+}
 const QUOTE_HINT =
   ' Text that does not start with A to Z, a digit or $ goes in "quotes".'
 const tooBig = (measured: number): Problem => ({
@@ -84,7 +96,7 @@ function tokens(t: string): Tok[] {
     if (i >= n) return out
     // `$` starts text too, unless it is a `$key=` node field
     if (/^(?:[A-Z0-9]|\$(?![A-Za-z_][\w-]*=))/.test(t.slice(i))) {
-      out.push({ text: t.slice(i).trimEnd() })
+      out.push({ text: plainWords(t.slice(i).trimEnd()) })
       return out
     }
     let e: number
@@ -164,10 +176,10 @@ function nodeLine(t: string): NodeLine {
     const m = /^(#{1,6}) (.*\S.*)$/s.exec(t)
     if (!m) throw new Error('a heading is # to ###### then a space and words')
     props.level = `h${m[1]!.length}`
-    props.runs = [{ text: m[2]!.trim() }]
+    props.runs = [{ text: plainWords(m[2]!.trim()) }]
     rest = ''
   } else if (/^[A-Z0-9$]/.test(t)) {
-    props.runs = [{ text: t.trimEnd() }]
+    props.runs = [{ text: plainWords(t.trimEnd(), IN_LINE) }]
     rest = ''
   } else if (t[0] !== '"') {
     const m = new RegExp(`^([a-z][a-z0-9-]*)(?:\\.(${ID}))?(?= |$)`).exec(t)
@@ -610,10 +622,14 @@ export function openOutline(
       }
       return ended()
     },
-    close() {
+    close(o) {
       step = { lines: [], patches: [] }
       if (!halted && !closed) {
-        if (over) take(overLine())
+        if (o?.cut && !over && !dropping && buffer.trim()) {
+          // the lines before it are whole: their section is applied, and only the line the answer stopped in is left out
+          flush()
+          if (!halted) refuse({ ...CUT }, ++line)
+        } else if (over) take(overLine())
         else if (!dropping && buffer) take(buffer)
         if (!halted) flush()
       }
