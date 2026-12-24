@@ -1628,3 +1628,16 @@ test('rendersButton says what the compiler writes: a <button> or an <a>, link or
     assert.equal(said, written, name)
   }
 })
+
+test("a row's picture named by its file is drawn, as assetId is; an address that is not allowed is not", () => {
+  const img = (src: string) => html(n('t', 'image', { src, alt: 'A' }))
+  assert.match(img('bannai.svg'), /<img[^>]*src="\/f\/bannai\.svg"/)
+  assert.match(img('rooms/bannai 2.svg'), /src="\/f\/rooms\/bannai 2\.svg"/)
+  for (const bad of [
+    'javascript:alert(1).js',
+    '//evil.example/a.png',
+    '../a.png',
+    'data:image/png',
+  ])
+    assert.ok(!img(bad).includes('<img'), bad)
+})

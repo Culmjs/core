@@ -121,6 +121,7 @@ const PUBLIC_NAMES = [
   'search',
   'settingType',
   'sharedHostNotices',
+  'silentLosses',
   'siteIcon',
   'siteOutline',
   'sitePolicy',

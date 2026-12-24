@@ -1,0 +1,115 @@
+import type { Data } from '../data/index.ts'
+import type { Node, Problem, SiteDocument } from '../document/index.ts'
+import { ICONS } from '../document/icons.ts'
+import { declPaths } from '../document/layers.ts'
+import { isObj } from '../document/rules.ts'
+import { walk } from '../document/tree.ts'
+import { shownOn } from '../document/visibility.ts'
+import { trees } from '../ops/trees.ts'
+
+/** The kinds drawn as a flex box, which `column-count` does nothing to. */
+const FLEX = ['row', 'column', 'list']
+/** The scripts whose letters join: the page's motion script leaves their text whole (`motionText.ts`). */
+const JOINED = /[\u0600-\u08ff\u1800-\u18af]/
+const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
+
+/** Every object inside `v` with its path; a node's children are nodes of their own. */
+function* objects(v: unknown, path: string): Generator<[string, object]> {
+  if (Array.isArray(v))
+    for (const [i, x] of v.entries()) yield* objects(x, `${path}[${i}]`)
+  else if (isObj(v)) {
+    yield [path, v]
+    for (const [k, x] of Object.entries(v))
+      yield* objects(x, path ? `${path}.${k}` : k)
+  }
+}
+const textIn = (w: Node): string => {
+  let out = ''
+  walk(w, x => {
+    if (Array.isArray(x.props?.runs))
+      for (const r of x.props.runs as { text?: unknown }[]) out += r?.text ?? ''
+  })
+  return out
+}
+
+/**
+ * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
+ * be written before the one it links to). `data` is the rows and values the site is built with; without it no value is judged.
+ */
+export function silentLosses(doc: SiteDocument, data?: Data): Problem[] {
+  const out: Problem[] = []
+  const open = new Set(doc.pages.filter(p => p.on).map(p => p.slug))
+  const values = data?.values ?? {}
+  for (const { root } of trees(doc))
+    walk(root, w => {
+      const say = (path: string, message: string) =>
+        out.push({ code: 'INVALID_NODE', message, nodeId: w.id, path })
+      const p = w.props ?? {}
+      const at = w.kind === 'icon' ? 'name' : 'icon'
+      const icon = p[at]
+      if (
+        (w.kind === 'icon' || w.kind === 'button') &&
+        typeof icon === 'string' &&
+        icon &&
+        !icon.includes(':') &&
+        !Object.hasOwn(ICONS, icon)
+      )
+        say(
+          `props.${at}`,
+          `Its icon "${icon}" is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${icon}", or a name from Culm's own icon table.`,
+        )
+      for (const [path, o] of objects(p, 'props'))
+        if (
+          'page' in o &&
+          typeof o.page === 'string' &&
+          /(^|\.)(link|viewAll)$/.test(path) &&
+          !open.has(o.page)
+        )
+          say(
+            path,
+            `It links to "${o.page}", and the site has no such page that is on, so it is drawn as a link that goes nowhere.`,
+          )
+      if (
+        w.hide &&
+        !w.hide.tablet &&
+        LAYOUTS.every(layout => !shownOn(w, layout))
+      )
+        say(
+          'hide',
+          'hide.desktop hides it on a tablet too, and hide.phone on a phone, so it is drawn at no width. For a tablet only, set style hidden: true, tablet hidden: false and phone hidden: true.',
+        )
+      if (FLEX.includes(w.kind))
+        for (const [path, d] of declPaths(w.style))
+          if (d.textColumns !== undefined)
+            say(
+              `${path}.textColumns`,
+              `textColumns does nothing on a ${w.kind}, which lays out its children itself. Put the text in a box and set textColumns there.`,
+            )
+      const m = w.motion
+      if (
+        m &&
+        'steps' in m &&
+        m.steps.some(s => s.target === 'letters') &&
+        JOINED.test(textIn(w))
+      )
+        say(
+          'motion',
+          'Its motion moves letters, but the letters of this script join, so that text stays still. Use target: "words".',
+        )
+      if (data) {
+        for (const [path, o] of objects({ ...w, children: undefined }, ''))
+          if (
+            'from' in o &&
+            o.from === 'site' &&
+            'field' in o &&
+            typeof o.field === 'string' &&
+            !Object.hasOwn(values, o.field)
+          )
+            say(
+              path,
+              `It reads "${o.field}" from the program that builds the site, and none is supplied, so it is empty. For a value of the site itself, write from: "value".`,
+            )
+      }
+    })
+  return out
+}

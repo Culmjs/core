@@ -818,7 +818,13 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       }
       const c = colour(v)
       if (c === undefined) {
-        return x.lose(`${k} ${quote(v)} is not a colour Culm can read`)
+        return x.lose(
+          `${k} ${quote(v)} is not a colour Culm can read${
+            x.c.doc.styles?.colors.some(s => s.id === v)
+              ? `: for the site colour of that name write { style: ${quote(v)} }`
+              : ''
+          }`,
+        )
       }
       return c === v ? undefined : c
     }

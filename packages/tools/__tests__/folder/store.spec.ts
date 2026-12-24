@@ -815,6 +815,19 @@ test('a key of a pruned revision is treated as new', async () => {
   assert.ok(r.ok && r.revision === head.revision + 1)
 })
 
+test('two servers name a folder nobody has written to alike, and a write from the first is taken by the second', async () => {
+  const { dir, registry } = await project(two())
+  const past = new Date(1_700_000_000_000)
+  for (const f of readdirSync(dir, { recursive: true }) as string[])
+    utimesSync(join(dir, f), past, past)
+  const a = await fileStore(dir, registry)
+  const b = await fileStore(dir, registry)
+  const n = (await headOf(a)).revision
+  assert.equal((await headOf(b)).revision, n)
+  const c = await fileStore(dir, registry)
+  assert.ok((await apply(c, registry, req(n, 'k', [set('t1', 'A')]))).ok)
+})
+
 test('a deleted .culm/ starts at a number higher than any earlier one', async () => {
   const { dir, registry } = await project(two())
   const s1 = await fileStore(dir, registry, { now: () => 1_000_000_000_000 })

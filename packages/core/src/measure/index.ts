@@ -11,3 +11,4 @@ export type {
   Report,
   FindingStatus,
 } from './types.ts'
+export { silentLosses } from './silent.ts'

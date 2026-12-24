@@ -52,6 +52,8 @@ export type CompiledSite = {
   toolPages: { id: string; tableBytes: number }[]
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
   cache?: { path: string; value: string }[]
+  /** What a page draws less of than it asks for; the site is still built. */
+  notices?: Problem[]
   problems: Problem[]
 }
 
@@ -100,6 +102,7 @@ export function compileSite(
       problems: invalid,
     }
   const problems: Problem[] = []
+  const notices: Problem[] = []
   const live = { ...options, mode: 'live' as const }
   const hashes = new Set<string>()
   let worker = false
@@ -151,6 +154,7 @@ export function compileSite(
     })
     problems.push(...r.problems.filter(once).map(at))
     if (!r.ok) continue
+    notices.push(...(r.notices ?? []).map(at))
     worker ||= r.scripts.some(s => s.worker)
     wasm ||= !!r.gpu?.usesWasm
     fetchSelf ||= r.fetch === 'self'
@@ -249,6 +253,7 @@ export function compileSite(
     manifest,
     toolPages,
     ...(cache.length && { cache }),
+    ...(notices.length && { notices }),
     problems,
   }
 }

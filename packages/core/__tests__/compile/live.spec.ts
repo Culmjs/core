@@ -345,8 +345,17 @@ test('row_budget', () => {
     b = list()
   b.attrs!['data-l-max'] = 3
   lowerLive({ tag: 'div', children: [a, b] }, doc, 1900)
-  assert.equal(a.attrs!['data-l-max'], 5)
+  // the list that asks for less leaves the rest to the other
+  assert.equal(a.attrs!['data-l-max'], 7)
   assert.equal(b.attrs!['data-l-max'], 3)
+  // a list that is shown fewer rows than it asks for is said
+  const c = list(),
+    d = list()
+  c.attrs!['data-l-max'] = 40
+  d.attrs!['data-l-max'] = 1
+  const cut = lowerLive({ tag: 'div', children: [c, d] }, doc, 1900)
+  assert.equal(c.attrs!['data-l-max'], 9)
+  assert.deepEqual(cut.short, [{ source: 'items', asked: 40, shown: 9 }])
   // no room: no rows
   const none = list()
   lowerLive({ tag: 'div', children: [none] }, doc, 2000)

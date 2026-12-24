@@ -164,6 +164,8 @@ const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
   return f
 }
 
+const FILE_NAME = /^\w[\w./ -]*\.\w+$/
+
 /** The kinds that draw their own content: text, image, icon, video and button. */
 export function textElement(b: Build): HtmlNode | null {
   const { w, p, ctx, attrs, parent, grand } = b
@@ -192,7 +194,10 @@ export function textElement(b: Build): HtmlNode | null {
         typeof p.src === 'string'
           ? urlOk(p.src)
             ? p.src
-            : undefined
+            : // the name of a file of the site, as `assetId` takes it: what a data row usually holds
+              FILE_NAME.test(p.src)
+              ? fileOf(b, p.src, 'src')
+              : undefined
           : fileOf(b, p.assetId)
       // a row's picture: the script sets `src` from the answer, keeping its size and link
       const liveSrc = ctx.mode === 'live' && attrs['data-l-src'] !== undefined

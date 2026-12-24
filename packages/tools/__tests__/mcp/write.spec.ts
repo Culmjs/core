@@ -591,7 +591,9 @@ test('text marks, divide and toggle round-trip through JSX; two fill siblings pr
 </Column>`
   const r = await call('write', { page: 'home', baseRevision: revision, jsx })
   assert.equal(r.error, false, JSON.stringify(r.json))
-  assert.equal(r.json.warnings.length, 1)
+  // the row, and the link to a page the site does not have; the same write again says only the row
+  assert.equal(r.json.warnings.length, 2)
+  assert.match(r.json.warnings[1].message, /"\/about"/)
   assert.match(r.json.warnings[0].message, /Grid cols=\{2\}/)
   assert.match(r.json.warnings[0].jsx.path, /Row\[4\]/)
   const back = (

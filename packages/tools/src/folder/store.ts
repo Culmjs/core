@@ -511,7 +511,24 @@ export async function fileStore(
     ],
   }
   const seen = (n: number) => (last = Math.max(last, n))
-  const fresh = () => Math.max(Math.floor(now() / 1000), last + 1)
+  /**
+   * The number of a folder with no history: when its files last changed, so two servers that read the same files name them alike.
+   * shortcut: whole seconds, so two saves in one second share a number across servers; within one, `pending` tells them apart.
+   */
+  const fresh = async (loaded: Loaded) => {
+    const times = await Promise.all(
+      loaded.files.map(f =>
+        stat(join(dir, f.path)).then(
+          s => s.mtimeMs,
+          () => 0,
+        ),
+      ),
+    )
+    return Math.max(
+      Math.floor(Math.min(now(), Math.max(0, ...times)) / 1000),
+      last + 1,
+    )
+  }
 
   const bad = (
     file: string,
@@ -880,7 +897,7 @@ export async function fileStore(
       const files = hashes(mineOf(loaded))
       if (!pending || !sameFiles(files, pending.files)) {
         if (pending) editedFresh = true
-        pending = { n: fresh(), files }
+        pending = { n: await fresh(loaded), files }
       }
       namedFor.set(pending.n, files)
       seen(pending.n)
@@ -1011,7 +1028,7 @@ export async function fileStore(
           }
           // a caller that never read this edit must not write over it, as for a folder with history
           if (c.blind && editedFresh) return end<Refusal>(unreadEdit)
-          head = pending?.n ?? fresh()
+          head = pending?.n ?? (await fresh(loaded))
           // before the folder is recorded: a refused write must not turn an edit nobody here read into a revision of ours
           if (c.expected !== head)
             return end<Refusal>({ ok: false, code: 'REVISION_CONFLICT' })

@@ -1275,3 +1275,29 @@ test('buildSite and buildPreflight refuse a damaged .culm/journal.json and write
     assert.equal(existsSync(join(dir, 'dist')), false, content)
   }
 })
+
+test('a build says what a page asks for and leaves out, at its file and line, and still builds', async () => {
+  const dir = await site()
+  const about = join(dir, 'pages/about.json')
+  const t = await readFile(about, 'utf8')
+  await writeFile(
+    about,
+    t.replace(
+      '"children": [',
+      `"children": [
+{ "id": "nowhere", "kind": "button", "name": "Go", "props": { "label": "Go", "icon": "truck", "link": { "page": "/nowhere" } } },
+`,
+    ),
+  )
+  const r = await buildSite(await openProject(dir))
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const said = r.notices.filter(n => n.nodeId === 'nowhere')
+  assert.deepEqual(
+    said.map(n => [n.file, n.path]),
+    [
+      ['pages/about.json', 'props.icon'],
+      ['pages/about.json', 'props.link'],
+    ],
+  )
+  assert.ok(said.every(n => n.line! > 1))
+})

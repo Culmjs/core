@@ -45,7 +45,7 @@ import {
   type SiteStore,
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
-import type { Finding } from '@culmjs/core/measure'
+import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
 import { measureReply } from './measureReply.ts'
@@ -1415,6 +1415,17 @@ export function createMcpServer(o: McpOptions): Server {
               .filter(p => !doc.pages.some(q => q.id === p.id))
               .map(p => ({ id: p.id, slug: p.slug }))
           : []
+      /** What was converted, then what this write asks for and the page leaves out: what was so before is not said again. */
+      const warned = (committed?: SiteDocument) => {
+        const key = (p: Problem) => `${p.nodeId} ${p.path} ${p.message}`
+        const before = new Set(silentLosses(doc).map(key))
+        return [
+          ...b.warnings,
+          ...(committed ? silentLosses(committed) : [])
+            .filter(p => !before.has(key(p)))
+            .map(p => ({ ...p, message: `"${p.nodeId}": ${p.message}` })),
+        ]
+      }
       const ordered: OrderedWrite | undefined = identity
         ? {
             identity,
@@ -1446,10 +1457,10 @@ export function createMcpServer(o: McpOptions): Server {
                     ...(added(committed).length
                       ? { pages: added(committed) }
                       : {}),
-                    ...(b.warnings.length
+                    ...(warned(committed).length
                       ? {
-                          warningCount: b.warnings.length,
-                          warning: warningText(b.warnings),
+                          warningCount: warned(committed).length,
+                          warning: warningText(warned(committed)),
                         }
                       : {}),
                   },
@@ -1559,15 +1570,15 @@ export function createMcpServer(o: McpOptions): Server {
           ...(mr.isError
             ? { problem: (m.problems as Problem[])[0]?.message.slice(0, 220) }
             : {}),
-          ...(b.warnings.length
+          ...(warned(committed).length
             ? {
-                warningCount: b.warnings.length,
-                warning: warningText(b.warnings),
+                warningCount: warned(committed).length,
+                warning: warningText(warned(committed)),
               }
             : {}),
         })
       }
-      if (b.warnings.length) sum.warnings = b.warnings
+      if (warned(committed).length) sum.warnings = warned(committed)
       if (seen) sum.replayed = true
       const docAtRevision =
         committed ?? ((await store.head(site)) as { doc?: SiteDocument }).doc

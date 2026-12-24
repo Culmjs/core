@@ -20,12 +20,14 @@ import {
   walk,
 } from '@culmjs/core'
 import type {
+  Problem,
   CompiledSite,
   Manifest,
   Node,
   SiteDocument,
   SiteFonts,
 } from '@culmjs/core'
+import { silentLosses } from '@culmjs/core/measure'
 import { SOURCES, mediaAddresses } from '../shared.ts'
 import { fileDigest, inside, media, refusal } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
@@ -591,6 +593,15 @@ export async function buildPreflight(
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
  */
+/** What the site asks for and its pages leave out or cut: said by a build and a check, and no reason to fail either. */
+export const lossNotices = (
+  { loaded }: Project,
+  site: { notices?: Problem[] },
+): Located[] =>
+  [...silentLosses(loaded.doc!, loaded.data), ...(site.notices ?? [])].map(p =>
+    loaded.map.locateProblem(p),
+  )
+
 export async function buildSite(
   project: Project,
   out?: string,
@@ -772,6 +783,7 @@ export async function buildSite(
     policyDelivery: policyDelivery(project.config.host),
     notices: [
       ...loaded.notices.filter(n => n.file === LOCK_FILE),
+      ...lossNotices(project, site),
       // a named host is not Cloudflare: that one refused above
       ...((!project.config.host || project.config.host === 'other') &&
       (site.cache?.length ?? 0) >= CLOUDFLARE_RULES

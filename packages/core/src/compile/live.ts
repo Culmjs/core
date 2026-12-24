@@ -67,21 +67,27 @@ function templateIn(e: HtmlNode): HtmlNode | undefined {
 /**
  * Reads the finished element tree of a page: whether it needs the live script, the config that script reads, and the room
  * left for rows. It also sets the row ceiling `data-l-max` on each live list (the smaller of the list's own `repeat.max`
- * and its share of the elements the page has left).
+ * and its share of the elements the page has left), and lists the ones that get fewer rows than they ask for.
  *
  * `staticElements` is every element of the document as sent, a `<template>` counted as one: the page's own, and the scripts the page adds.
- * The rows the script writes may fill what is left of `BUDGETS.elements`; lists share it equally.
+ * The rows the script writes may fill what is left of `BUDGETS.elements`; lists share it equally, and what one does not ask for goes to
+ * the others.
  */
 export function lowerLive(
   site: HtmlNode,
   doc: SiteDocument,
   staticElements: number,
   extra: LiveExtra = {},
-): { used: boolean; config: LiveConfig; rowBudget: number } {
+): {
+  used: boolean
+  config: LiveConfig
+  rowBudget: number
+  short: { source: string; asked: number; shown: number }[]
+} {
   let used = extra.used === true
   const sources = new Set(extra.sources)
   const goTos = new Set<string>()
-  const lists: { el: HtmlNode; row: number }[] = []
+  const lists: { el: HtmlNode; row: number; own: number; source: string }[] = []
   const visit = (e: HtmlNode | string) => {
     if (typeof e === 'string') return
     const a = e.attrs ?? {}
@@ -96,9 +102,14 @@ export function lowerLive(
       if (row)
         lists.push({
           el: e,
-          row: (row.children ?? []).reduce<number>(
-            (n, c) => n + countElements(c, true),
-            0,
+          own: Number(a['data-l-max'] ?? Infinity),
+          source: String(live.source),
+          row: Math.max(
+            (row.children ?? []).reduce<number>(
+              (n, c) => n + countElements(c, true),
+              0,
+            ),
+            1,
           ),
         })
     }
@@ -107,13 +118,19 @@ export function lowerLive(
   visit(site)
 
   const rowBudget = Math.max(0, BUDGETS.elements - staticElements)
-  const share = Math.floor(rowBudget / Math.max(lists.length, 1))
-  for (const { el, row } of lists) {
-    const own = Number(el.attrs?.['data-l-max'] ?? Infinity)
-    el.attrs = {
-      ...el.attrs,
-      'data-l-max': Math.min(own, Math.floor(share / Math.max(row, 1))),
-    }
+  const short: { source: string; asked: number; shown: number }[] = []
+  // the smallest wish first: what it leaves of its share is the others'
+  let left = rowBudget
+  const wishes = [...lists].sort((a, b) =>
+    a.own === b.own ? a.row - b.row : a.own * a.row - b.own * b.row,
+  )
+  for (const [i, { el, row, own, source }] of wishes.entries()) {
+    const share = Math.floor(left / (wishes.length - i))
+    const shown = Math.min(own, Math.floor(share / row))
+    left -= shown * row
+    el.attrs = { ...el.attrs, 'data-l-max': shown }
+    if (own !== Infinity && shown < own)
+      short.push({ source, asked: own, shown })
   }
 
   const config: LiveConfig = { b: {}, s: {}, v: {}, pages: {} }
@@ -148,7 +165,7 @@ export function lowerLive(
     config.g = Object.fromEntries(
       [...extra.grants].map(([island, list]) => [island, [...list]]),
     )
-  return { used, config, rowBudget }
+  return { used, config, rowBudget, short }
 }
 
 function parse(json: string): Record<string, unknown> {

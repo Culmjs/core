@@ -721,7 +721,10 @@ test('the full profile still refuses every converted value', async () => {
 test('a conversion that changed nothing says nothing, and two warnings show together', async () => {
   const none = await connect()
   const a = await none.write([
-    { op: 'theme', value: { fonts: {}, colors: {}, corners: 6 } },
+    {
+      op: 'theme',
+      value: { fonts: {}, colors: {}, corners: 6, bg: '#fafaf9' },
+    },
   ])
   assert.equal(a.error, false, a.text)
   assert.equal(a.json.warningCount, undefined, a.text)
@@ -729,7 +732,11 @@ test('a conversion that changed nothing says nothing, and two warnings show toge
   const b = await same.write([
     {
       op: 'theme',
-      value: { headingFont: 'sys:serif', fonts: { heading: 'sys:serif' } },
+      value: {
+        bg: '#fafaf9',
+        headingFont: 'sys:serif',
+        fonts: { heading: 'sys:serif' },
+      },
     },
   ])
   assert.equal(b.json.warningCount, undefined, b.text)
@@ -738,6 +745,7 @@ test('a conversion that changed nothing says nothing, and two warnings show toge
     {
       op: 'theme',
       value: {
+        bg: '#fafaf9',
         colors: { brand: '#415b38' },
         fonts: { heading: 'sys:serif' },
       },
@@ -1288,4 +1296,21 @@ test('a key the write does not take is refused by its name, at that key', async 
   // ops that is not a list is still a refusal at ops
   const none = await call('write', { baseRevision: 0 })
   assert.equal(none.json.problems[0].path, 'ops')
+})
+
+test('a write reply says what the page leaves out, once, and a site colour written as a bare name is refused with its form', async () => {
+  const { write } = await connect()
+  await write([{ op: 'addPage', page: 'home', slug: '/', title: 'Home' }])
+  const icon = { kind: 'icon', id: 'van', props: { name: 'truck' } }
+  const a = await write(insert(icon), 'home')
+  assert.equal(a.error, false, a.text)
+  assert.match(a.json.warning, /"van": Its icon "truck" is not one Culm has/)
+  const b = await write(insert(text('later')), 'home')
+  assert.equal(b.error, false, b.text)
+  assert.doesNotMatch(b.json.warning ?? '', /truck/)
+  const c = await write(
+    insert({ kind: 'column', id: 'c1', style: { bg: 'canvas' } }),
+    'home',
+  )
+  assert.match(messages(c).join(), /write \{ style: "canvas" \}/)
 })

@@ -8,11 +8,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- **`culm build`, `culm check` and a write reply say what a page asks for and leaves out.** An icon Culm does not have, a link to a page that is not there, a block hidden at every width, `textColumns` on a row, column or list, `letters` motion on a joined script, a value from `site` nobody supplies, and a live list that shows fewer rows than `repeat.max`. None of them fails the build. The list is `silentLosses(doc, data?)` in `@culmjs/core/measure`.
 - **`stream.close({ cut: true })` on a surface.** For an answer that stopped before its end: the line it stopped in is refused instead of drawn half-written, and every line before it stays.
 
 ### Changed
 
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
+- **Live lists share a page's room by what they ask for.** Each got an equal share, so a one-row list took half of it from a long one.
+- **A picture's `src` may be the name of a file in `assets/`**, as `assetId` is. A row that held `loaf.svg` drew nothing.
+- **The revision of a folder nobody has written to is when its files last changed.** It was the clock, so it moved at each server start and a write was refused.
+- **The first theme write says that it made the page background white.**
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
 
 ### Fixed

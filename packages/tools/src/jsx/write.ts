@@ -1013,6 +1013,17 @@ export function buildWrite(
   }
   const ops = entries.map(e => e.op)
   if (opts.fetchFonts) italicFonts(ops, doc)
+  if (
+    base !== doc &&
+    isObj(a.theme) &&
+    a.theme.bg === undefined &&
+    !(isObj(a.theme.colors) && a.theme.colors.bg !== undefined)
+  )
+    warns.push({
+      message:
+        'The page background is now white (#ffffff), as this site had not been written before: give bg in theme for another.',
+      jsx: { path: 'theme', line: start.line, column: start.col },
+    })
   // a page pasted as HTML was written for a browser, not for Culm: what it loses stays a warning
   const lost =
     'html' in a && a.html !== undefined ? undefined : splitLost(warns)

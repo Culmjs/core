@@ -177,6 +177,8 @@ export type CompiledPage =
       fetch?: 'self'
       stats: PageStats
       problems: Problem[]
+      /** What the page draws less of than it asks for; it is still built. */
+      notices?: Problem[]
     }
   | { ok: false; problems: Problem[] }
 
@@ -1333,6 +1335,15 @@ export function build(
       ],
     }),
     stats,
+    ...(live?.short.length && {
+      notices: live.short.map(({ source, asked, shown }) => ({
+        code: 'RESOURCE_LIMIT_EXCEEDED' as const,
+        path: 'elements',
+        measured: asked,
+        limit: shown,
+        message: `The live list of "${source}" asks for ${asked} rows and shows at most ${shown}: that is the room the page has left of its ${BUDGETS.elements} elements. Set repeat.max to ${shown} or less and ask the server for pages of that size, or draw fewer elements in a row.`,
+      })),
+    }),
     problems: [
       ...cutProblems(p.over, options.registry.limits.depth),
       ...missingMedia.values(),

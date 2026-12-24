@@ -4,7 +4,12 @@ import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { buildFiles, buildPreflight, buildSite } from '../build/bundle.ts'
+import {
+  buildFiles,
+  buildPreflight,
+  buildSite,
+  lossNotices,
+} from '../build/bundle.ts'
 import { readAsset } from '../folder/files.ts'
 import { parseFile } from '../folder/jsonc.ts'
 import { startDev } from '../dev/server.ts'
@@ -754,11 +759,14 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
       if (widened) err(`${widened}\n`)
       // what `culm build` refuses, before any browser: media, slugs, packages, the site's own problems and fonts
-      const { problems } = await buildPreflight(project, { checking: true })
+      const { problems, site } = await buildPreflight(project, {
+        checking: true,
+      })
       if (problems.length) {
         show(problems)
         return 1
       }
+      for (const n of lossNotices(project, site)) err(`${formatLocated(n)}\n`)
       printTools(loaded.doc!, project.registry, out)
       for (const n of toolNotices(
         loaded.doc!,
