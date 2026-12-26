@@ -16,6 +16,7 @@ export const BASE_GROUPS = [
   'form',
   'skip',
   'help',
+  'code',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -127,6 +128,11 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [
     ':where(.s-hint,.s-error){font-size:.875em;font-weight:400}:where(.s-error){color:color-mix(in srgb,#d92d20 70%,var(--s-ink))}:where(.s-words){display:flex;flex-direction:column;gap:2px;min-width:0}:where(.s-to){scroll-margin-top:3em}',
     'help',
+  ],
+  // code among words; in a link the mark is on the link, and the element inside takes its type
+  [
+    ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}',
+    'code',
   ],
   [
     ':where(.s-site) :where(button):focus-visible{outline:2px solid var(--s-brand);outline-offset:2px}',

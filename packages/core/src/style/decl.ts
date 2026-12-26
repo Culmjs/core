@@ -568,7 +568,8 @@ export const PROPS = {
   },
   // After margin, so it wins over the inline sides of a margin value.
   place: {
-    forms: 'one of start, center, end',
+    forms:
+      'one of start, center, end: where the block itself sits across its parent (align is for the blocks inside it)',
     example: 'center',
     check: oneOf('start', 'center', 'end'),
     css: (v: 'start' | 'center' | 'end') =>

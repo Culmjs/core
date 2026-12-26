@@ -4,8 +4,8 @@ import type { HtmlNode } from './html.ts'
  * Author text as Markdown that a parser reads as that text and nothing else: no link, image, heading, list, quote, code, table,
  * autolink or raw HTML. Every ASCII punctuation character is backslash-escaped (CommonMark allows it for each), `:` and `@` are
  * written as character references so no literal autolink (`https://`, `a@b.co`) is left in the source, and each run of whitespace,
- * newlines included, is one space with none leading or trailing. The one place text is not escaped is a `pre`: `fence` makes it
- * literal, so a parser reads it as code and nothing in it acts.
+ * newlines included, is one space with none leading or trailing. Text is not escaped in a `pre` (`fence`) and in a `code` (`codeSpan`):
+ * each makes it literal, so a parser reads it as code and nothing in it acts.
  */
 export function escapeMarkdown(text: string): string {
   return text
@@ -47,10 +47,13 @@ const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
 const isA = (c: unknown): boolean => isEl(c) && c.tag === 'a'
 const isInline = (c: unknown): boolean => isEl(c) && INLINE.has(c.tag)
-/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together. Inside one text the runs (styled spans, links)
+const isCode = (c: unknown): boolean => isEl(c) && c.tag === 'code'
+/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together, and between two code spans, whose backticks would join. Inside one text the runs (styled spans, links)
  * may be the pieces of a word, so nothing else is parted there. */
 const gap = (cs: Child[], i: number) =>
-  isA(cs[i]) && isA(cs[i - 1]) ? ' ' : ''
+  (isA(cs[i]) && isA(cs[i - 1])) || (isCode(cs[i]) && isCode(cs[i - 1]))
+    ? ' '
+    : ''
 /** One space before an inline element that follows one among the children of a block: they are separate nodes (two `span` texts side by side), not runs of one text. */
 const apart = (cs: Child[], i: number) =>
   isInline(cs[i]) && isInline(cs[i - 1]) ? ' ' : ''
@@ -79,6 +82,7 @@ function line(c: Child, inLink = false): string {
     .map((k, i) => gap(ks, i) + line(k, inLink || c.tag === 'a'))
     .join('')
   if (c.tag === 'br') return ' '
+  if (c.tag === 'code') return codeSpan(rawText(c))
   if (c.tag === 'a') {
     if (inLink || attr(c, 'data-u') !== undefined) return inner
     const href = attr(c, 'href')
@@ -110,11 +114,23 @@ function rawText(e: HtmlNode): string {
     .replace(/\r\n?/g, '\n')
 }
 
+/** The longest run of backticks in a text. */
+const ticks = (s: string) =>
+  (s.match(/`+/g) ?? []).reduce((m, r) => Math.max(m, r.length), 0)
+
+/** Words of code on one line, between backticks one longer than its longest run of them, so nothing in it can end the span. */
+function codeSpan(code: string): string {
+  const s = code.replace(/\s+/g, ' ')
+  if (!s.trim()) return s
+  const f = '`'.repeat(ticks(s) + 1)
+  const pad = /^`|`$/.test(s) ? ' ' : ''
+  return f + pad + s + pad + f
+}
+
 /** `code` in a fence one backtick longer than its longest run of backticks (three at least), so nothing in it can end the fence. */
 function fence(code: string): string {
   // not `Math.max(...)`: a long text has more runs than a call takes arguments
-  const n =
-    (code.match(/`+/g) ?? []).reduce((m, r) => Math.max(m, r.length), 2) + 1
+  const n = Math.max(ticks(code), 2) + 1
   const f = '`'.repeat(n)
   return `${f}\n${code.replace(/\n+$/, '')}\n${f}`
 }
@@ -131,7 +147,8 @@ function table(e: HtmlNode): string {
   const rows = rowsOf(e).map(r =>
     kids(r)
       .filter(c => isEl(c) && CELLS.has(c.tag) && !hidden(c))
-      .map(c => tidy(line(c))),
+      // text escapes its own bars; one in a code span would part the cell
+      .map(c => tidy(line(c)).replace(/(?<!\\)\|/g, '\\|')),
   )
   // not `Math.max(...)`: a long table has more rows than a call takes arguments
   const n = rows.reduce((m, r) => Math.max(m, r.length), 0)

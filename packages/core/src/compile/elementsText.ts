@@ -115,10 +115,16 @@ function runs(b: Build): (HtmlNode | string)[] {
       'data-l-href': from(r.bindHref, 'item'),
       'data-v-text': from(r.bind, 'value'),
     }
+    // the live script writes a text over all an element holds, so in a link of code the inner element takes it
+    const { 'data-l-href': address, ...wordMark } = mark
+    const onLink = r.code === true ? { 'data-l-href': address } : mark
+    const inLink = (t: string | null | undefined) =>
+      r.code === true ? el('code', wordMark, [t]) : t
     const marked = Object.values(mark).some(v => v !== undefined)
     // In the editor a run that came from a field is drawn as a chip; the live page has no mark.
     const cls =
       [
+        r.code === true && 's-code',
         ctx.classOf.get(`${w.id}:run${i}`),
         ctx.mode === 'edit' && r.fromData && 's-field',
       ]
@@ -133,15 +139,17 @@ function runs(b: Build): (HtmlNode | string)[] {
           class: cls,
           ...a.props,
           ...(r.external ? { rel: 'noopener nofollow ugc' } : {}),
-          ...mark,
+          ...onLink,
         },
-        [a.text],
+        [inLink(a.text)],
       )
     }
     // an address the script fills makes an `a` with no `href` yet
     if (mark['data-l-href'] !== undefined)
-      return el('a', { class: cls, ...mark }, [words])
-    return cls || marked ? el('span', { class: cls, ...mark }, [words]) : words
+      return el('a', { class: cls, ...onLink }, [inLink(words)])
+    return cls || marked
+      ? el(r.code === true ? 'code' : 'span', { class: cls, ...mark }, [words])
+      : words
   })
   return out.filter((e): e is HtmlNode | string => e !== null)
 }

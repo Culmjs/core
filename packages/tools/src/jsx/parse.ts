@@ -20,9 +20,14 @@ export type Part =
       text: string
       style?: Record<string, unknown>
       link?: Record<string, string>
+      code?: true
     }
   | { br: true }
-type Marks = { style?: Record<string, unknown>; link?: Record<string, string> }
+type Marks = {
+  style?: Record<string, unknown>
+  link?: Record<string, string>
+  code?: true
+}
 /** The marks a Text may hold between its words, and the style each one stands for. */
 const INLINE: Record<string, Record<string, unknown>> = {
   b: { weight: 700 },
@@ -33,6 +38,7 @@ const INLINE: Record<string, Record<string, unknown>> = {
   s: { strike: true },
   span: {},
   a: {},
+  code: {},
 }
 /** An `href` as a core link: `/about` a page, `mailto:` an email, anything else a web address. */
 export const linkOf = (h: string): Record<string, string> =>
@@ -362,6 +368,7 @@ export function parseJsx(src: string): El[] {
             const m: Marks = {
               style: { ...marks?.style, ...INLINE[nm], ...style },
               link: link ?? marks?.link,
+              ...((nm === 'code' || marks?.code) && { code: true }),
             }
             if (!Object.keys(m.style!).length) delete m.style
             if (!m.link) delete m.link
@@ -411,6 +418,7 @@ export function parseJsx(src: string): El[] {
             text: t,
             ...(p.marks?.style ? { style: p.marks.style } : {}),
             ...(p.marks?.link ? { link: p.marks.link } : {}),
+            ...(p.marks?.code ? { code: true } : {}),
           })
       })
       el.parts = parts

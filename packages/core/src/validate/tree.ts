@@ -177,6 +177,7 @@ export const RUN_KEYS = [
   'style',
   'math',
   'dark',
+  'code',
 ]
 export const RUN_STYLE = [
   'weight',
@@ -2092,6 +2093,13 @@ export function listBad(
         'has a dark colour that is not a #rrggbb colour on a code text.',
       )
     if (r.math !== undefined && code) return bad('has maths in a code text.')
+    if (
+      r.code !== undefined &&
+      (r.code !== true || code || r.math !== undefined)
+    )
+      return bad(
+        'has a run whose code is not true, or that is in a code text or holds maths. Give code: true to a run of words, or leave it out.',
+      )
     chars +=
       (typeof r.text === 'string' ? r.text.length : 0) +
       (typeof r.math === 'string' ? r.math.length : 0)

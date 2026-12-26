@@ -277,3 +277,24 @@ test('a null outline in an update clears the outline of a linked block', () => {
   )
   assert.deepEqual(tree[0]!.style, { focus: { outline: null } })
 })
+
+test('code among words is written from JSX and from HTML, and read back as the same marks', () => {
+  const runs = [
+    { text: 'Call ' },
+    { text: 'doc.merge()', code: true },
+    { text: ' or ' },
+    { text: 'npm i', code: true, link: url },
+    { text: ' now' },
+  ]
+  const words =
+    'Call <code>doc.merge()</code> or <a href="https://a.example/"><code>npm i</code></a> now'
+  for (const source of [
+    { jsx: `<Text id="t">${words}</Text>` },
+    { html: `<p id="t">${words}</p>` },
+  ]) {
+    const [t] = written([], { parent: 'root', ...source }, false)
+    const n = t as unknown as Node
+    assert.deepEqual((n.props as Obj).runs, runs, JSON.stringify(source))
+    assert.ok(emit(n).includes(words), emit(n))
+  }
+})

@@ -665,6 +665,8 @@ export type Run = {
   bindHref?: Ref
   /** MathML from temml, checked by validation */
   math?: string
+  /** Code among words: a `<code>` in the page, backticks in the Markdown twin. Not in a code text, whose runs are all code. */
+  code?: true
   /** The dark-mode `#rrggbb` of a code run; the light colour is `style.color`. */
   dark?: string
   style?: Pick<

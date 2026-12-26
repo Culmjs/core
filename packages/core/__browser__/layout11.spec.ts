@@ -425,6 +425,38 @@ test('code is drawn in the font of its block, and its runs in their own colour a
   assert.equal(await r.p.evaluate(css('code span', 'font-weight')), '700')
 })
 
+test('code among words is a code element with a face and a ground of its own, in a link too, and the run style wins', async t => {
+  const r = await open(t, [
+    {
+      ...text('t', ''),
+      props: {
+        level: 'p',
+        runs: [
+          { text: 'Call ' },
+          { text: 'merge()', code: true },
+          { text: ' or ' },
+          { text: 'npm', code: true, link: { url: 'https://x.org' } },
+          { text: 'big', code: true, style: { font: 'sys:serif' } },
+        ],
+      },
+    } as Node,
+  ])
+  for (const what of ['p > code', 'a > code'])
+    assert.match(await r.p.evaluate<string>(css(what, 'font-family')), /mono/i)
+  assert.notEqual(
+    await r.p.evaluate(css('p > code', 'background-color')),
+    'rgba(0, 0, 0, 0)',
+  )
+  assert.equal(
+    await r.p.evaluate(css('a > code', 'font-size')),
+    await r.p.evaluate(css('p > code', 'font-size')),
+  )
+  assert.doesNotMatch(
+    await r.p.evaluate<string>(css('p > code:last-child', 'font-family')),
+    /mono/i,
+  )
+})
+
 test('a placeholder is the quieter colour of its own text', async t => {
   const r = await open(t, [
     form(
@@ -600,4 +632,28 @@ test('a linked button takes the label face of the look, as one with no link', as
       await r.p.evaluate(css('main button', k)),
       k,
     )
+})
+
+test("a menu's own colour reaches its links", async t => {
+  const home = siteWith().pages[0]!
+  const r = await open(t, [], {
+    doc: {
+      pages: [
+        {
+          ...home,
+          inMenu: true,
+          root: {
+            ...home.root,
+            children: [
+              {
+                ...styled(node('m', 'menu'), { color: '#00ff00' }),
+                props: { which: 'menu' },
+              } as Node,
+            ],
+          },
+        },
+      ],
+    },
+  })
+  assert.equal(await r.p.evaluate(css('nav a', 'color')), 'rgb(0, 255, 0)')
 })

@@ -1503,9 +1503,10 @@ export function prepareStyles(
               `.${cls}{counter-reset:n}.${cls} a{counter-increment:n}.${cls} a::before{content:counter(n,decimal-leading-zero);content:counter(n,decimal-leading-zero) / "";margin-inline-end:.6em;font-size:.7em;vertical-align:.3em;opacity:.8}`,
           }
         : own1
-    // `links: inherit` makes the entries wear the menu's own text colour, so a menu on a dark bar reads (the links are the brand colour otherwise).
+    // `links: inherit`, or a colour of the menu's own, makes the entries wear the menu's text colour, so a menu on a dark bar reads (the links are the brand colour otherwise).
     const own3 =
-      w.kind === 'menu' && (props.links === 'inherit' || ctx.centre)
+      w.kind === 'menu' &&
+      (props.links === 'inherit' || ctx.centre || st.base?.color !== undefined)
         ? {
             key: `${own2?.key ?? ''}|inherit|${ctx.centre && !st.base?.underline}`,
             rules: (cls: string) =>

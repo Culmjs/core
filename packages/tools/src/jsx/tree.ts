@@ -456,7 +456,9 @@ const marksOf = (runs: unknown[]): string | undefined => {
       continue
     }
     if (typeof r.text !== 'string' || r.text === '') return undefined
-    if (Object.keys(r).some(k => !['text', 'style', 'link'].includes(k)))
+    if (
+      Object.keys(r).some(k => !['text', 'style', 'link', 'code'].includes(k))
+    )
       return undefined
     const style =
       isObj(r.style) && Object.keys(r.style).length ? r.style : undefined
@@ -471,19 +473,31 @@ const marksOf = (runs: unknown[]): string | undefined => {
       !(r.text.startsWith(' ') && (i === 0 || prev?.br === true)) &&
       !(r.text.endsWith(' ') && (i === last || next?.br === true)) &&
       // a plain word right after a plain word would read back as one
-      !(!style && !href && prev && !prev.style && !prev.link && 'text' in prev)
+      !(
+        !style &&
+        !href &&
+        !r.code &&
+        prev &&
+        !prev.style &&
+        !prev.link &&
+        !prev.code &&
+        'text' in prev
+      )
     const word = plain ? r.text : `{${JSON.stringify(r.text)}}`
-    if (!style && !href) {
+    if (r.code !== undefined && r.code !== true) return undefined
+    const inner = r.code && href ? `<code>${word}</code>` : word
+    if (!style && !href && !r.code) {
       out.push(word)
       continue
     }
-    const short = !href && SHORT.find(([s]) => canon(s) === canon(style))
-    const tag = href ? 'a' : short ? short[1] : 'span'
+    const short =
+      !href && !r.code && SHORT.find(([s]) => canon(s) === canon(style))
+    const tag = href ? 'a' : r.code ? 'code' : short ? short[1] : 'span'
     const at = [
       href ? `href=${JSON.stringify(href)}` : '',
       style && !short ? attr('style', style) : '',
     ].filter(Boolean)
-    out.push(`<${tag}${at.map(x => ` ${x}`).join('')}>${word}</${tag}>`)
+    out.push(`<${tag}${at.map(x => ` ${x}`).join('')}>${inner}</${tag}>`)
   }
   return out.length ? out.join('') : undefined
 }

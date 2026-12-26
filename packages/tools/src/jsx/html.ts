@@ -44,6 +44,7 @@ const paints = (v: unknown) =>
 const mark: Record<string, Record<string, unknown>> = {
   span: {},
   a: {},
+  code: {},
   b: { weight: 700 },
   strong: { weight: 700 },
   i: { italic: true },
@@ -391,6 +392,7 @@ export function htmlElements(
     nodes: Child[],
     style: Record<string, unknown> = {},
     link?: Record<string, string>,
+    code = false,
   ): Part[] {
     return nodes.flatMap((c): Part[] => {
       if (!tag(c))
@@ -400,6 +402,7 @@ export function htmlElements(
                 text: c.data.replace(/\s+/g, ' '),
                 ...(Object.keys(style).length ? { style } : {}),
                 ...(link ? { link } : {}),
+                ...(code ? { code: true } : {}),
               },
             ]
           : []
@@ -419,6 +422,7 @@ export function htmlElements(
         c.children,
         { ...style, ...mark[c.name], ...s.style },
         c.name === 'a' && c.attribs.href ? anchor(c.attribs.href) : link,
+        code || c.name === 'code',
       )
     })
   }
@@ -461,7 +465,9 @@ export function htmlElements(
       }
       if (
         /^h[1-6]$/.test(n) ||
-        ['p', 'span', 'a', 'strong', 'em', 'b', 'i', 'u', 's'].includes(n)
+        ['p', 'span', 'a', 'strong', 'em', 'b', 'i', 'u', 's', 'code'].includes(
+          n,
+        )
       ) {
         attrs(c, n === 'a' ? ['href'] : [])
         for (const [l, d] of Object.entries(ls)) p[l] = layoutDecl(d)
@@ -474,6 +480,7 @@ export function htmlElements(
           // The link run carries the colour itself, so the base `a` rule cannot override it.
           href && base.color ? { ...mark[n], color: base.color } : mark[n],
           href ? anchor(href) : undefined,
+          n === 'code',
         )
         return [el]
       }

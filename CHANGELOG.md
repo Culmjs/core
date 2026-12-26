@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`stream.close({ cut: true })` on a surface.** For an answer that stopped before its end: the line it stopped in is refused instead of drawn half-written, and every line before it stays.
 - **A field's `input` style takes `weight`**, for what a person types, apart from its label; and `width` up to 640 px (96 for a checkbox, a radio or a switch).
 - **A grid takes `rowGap` and `align`.**
+- **A run of a text takes `code: true`**, for code among words: `<code>` in the page, backticks in the Markdown copy, and `<code>` in written JSX and HTML.
 - **A donut takes `colors`**, one for each slice.
 
 ### Changed
@@ -76,6 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Small caps on a label stay off what a person types.**
 - **The line under the current breadcrumb leaves out the slash before it.**
 - **A menu that folds on a phone keeps its gap on a wide screen.**
+- **A menu's own `color` reaches its links** without `centreMaxWidth` or `links: "inherit"`.
 - **The numbers beside a chart are drawn whole**, and the slices of a donut and the series of a chart differ on a site with no accent colour.
 - **A blurred mark fades out.** It ended in a square.
 - **An island that fails lets go of the height kept for it**, and its fallback comes back whole.

@@ -502,3 +502,42 @@ test('a node hidden in the base and shown on the tablet or the phone is in the t
   assert.match(md, /Tablet words/)
   assert.match(md, /Phone words/)
 })
+
+test('code among words is a code span in the twin: nothing in it is escaped, and nothing in it can end it', () => {
+  const said = (...runs: object[]) =>
+    twinOf([text('a', '', { props: { runs } } as never)])
+  const code = (t: string, more: object = {}) => ({
+    text: t,
+    code: true,
+    ...more,
+  })
+  assert.match(
+    said({ text: 'Call ' }, code('doc.merge()'), { text: ' twice.' }),
+    /^Call `doc\.merge\(\)` twice\\\.$/m,
+  )
+  assert.match(said(code('a`b')), /^``a`b``$/m)
+  assert.match(said(code('`x`')), /^`` `x` ``$/m)
+  assert.match(said(code('a'), code('b')), /^`a` `b`$/m)
+  assert.match(
+    said(code('x', { link: { url: 'https://x.org' } })),
+    /^\[`x`\]\(<?https:\/\/x\.org\/?>?\)$/m,
+  )
+})
+
+test('a bar in a code span of a table does not part the cell', () => {
+  const cell = (id: string, runs: object[]) =>
+    ({
+      ...node(id, 'table-cell', [
+        text(`${id}t`, '', { props: { runs } } as never),
+      ]),
+    }) as Node
+  const md = twinOf([
+    node('t', 'table', [
+      node('r', 'table-row', [
+        cell('c1', [{ text: 'string | number', code: true }]),
+        cell('c2', [{ text: 'a | b' }]),
+      ]),
+    ]),
+  ])
+  assert.match(md, /^\| `string \\\| number` \| a \\\| b \|$/m)
+})
