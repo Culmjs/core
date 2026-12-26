@@ -2538,3 +2538,81 @@ test('naming the look at fault takes bounded time, however many looks apply toge
     )
   }
 })
+
+test('a reply in else may name one status; then takes none', () => {
+  const ok = {
+    ...SIGN_IN,
+    else: [
+      { status: 401, clear: 'token' },
+      { status: 0, clear: 'token' },
+      { status: 401, goTo: 'home' },
+      { status: 403, goTo: 'home' },
+    ],
+  }
+  assert.deepEqual(found(withLive(ok)), [])
+  for (const status of [200, 600, 401.5, '401', null])
+    one(
+      withLive({ ...SIGN_IN, else: [{ clear: 'token', status }] }),
+      'INVALID_NODE',
+      'live.else.0.status',
+      'f',
+    )
+  one(
+    withLive({ ...SIGN_IN, then: [{ clear: 'token', status: 401 }] }),
+    'INVALID_NODE',
+    'live.then.0.status',
+  )
+  // a goTo for every status and one for 401 would both run
+  for (const list of [
+    [{ goTo: 'home' }, { goTo: 'home', status: 401 }],
+    [{ goTo: 'home', status: 401 }, { goTo: 'home' }],
+    [
+      { goTo: 'home', status: 401 },
+      { goTo: 'home', status: 401 },
+    ],
+  ])
+    one(
+      withLive({ ...SIGN_IN, else: list }),
+      'INVALID_NODE',
+      'live.else.1.goTo',
+    )
+})
+
+test('a close reply needs a dialog or a popover around the node', () => {
+  const f = form({ ...SIGN_IN, then: [{ close: true }] })
+  one(site([f]), 'INVALID_NODE', 'live.then.0.close', 'f')
+  const box = (layer: string): Node => ({
+    ...node('box', 'column', [text('h', 'Sign in'), f]),
+    props: { layer, labelledBy: 'h' },
+  })
+  const about = (doc: SiteDocument) =>
+    found(doc).filter(p => String(p[2]).startsWith('live'))
+  assert.deepEqual(about(site([box('dialog')])), [])
+  assert.deepEqual(about(site([box('popover')])), [])
+  one(
+    withLive({ ...SIGN_IN, then: [{ close: 'box' }] }),
+    'INVALID_NODE',
+    'live.then.0',
+  )
+})
+
+test('change goes on a field, and sets a value, clears one or loads a live node', () => {
+  const on = (kind: Node, d: unknown) =>
+    found(
+      site(
+        [form(SIGN_IN, [{ ...kind, on: [{ on: 'change', do: d }] as never }])],
+        {
+          values: [
+            TOKEN,
+            { name: 'n', type: 'number', initial: 0, keep: 'view' },
+          ],
+          liveSources: [LOGIN],
+        },
+      ),
+    ).filter(p => String(p[2]).startsWith('on'))
+  const range = field('n', 'n', 'range')
+  assert.deepEqual(on(range, { value: 'n', from: 'n' }), [])
+  assert.deepEqual(on(range, { load: 'f' }), [])
+  assert.equal(on(range, { scrollTo: 'f' }).length, 1)
+  assert.equal(on(text('t', 'x'), { value: 'n', from: 'n' }).length, 1)
+})

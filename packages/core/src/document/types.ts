@@ -502,9 +502,15 @@ export type StateDecl = {
   values: string[] | 'on-off'
   initial: string
 }
-/** `scroll` takes `progress` only. */
+/** `scroll` takes `progress` only; `change` goes on a field and changes or clears a site value, or reloads a live node. */
 export type TriggerEvent =
-  'click' | 'hover' | 'enter-view' | 'leave-view' | 'submit' | 'scroll'
+  | 'click'
+  | 'hover'
+  | 'enter-view'
+  | 'leave-view'
+  | 'submit'
+  | 'scroll'
+  | 'change'
 export type TriggerDo =
   | { set: string; to: string }
   | { toggle: string }
@@ -965,7 +971,7 @@ export type Node = {
   state?: StateDecl[]
   on?: Trigger[]
   motion?: Motion
-  /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, ready, empty or error. */
+  /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, sending (a form's POST), ready, empty or error. */
   live?: Live
   tool?: Tool
   /** In-page island only: names of acts the island declares. */

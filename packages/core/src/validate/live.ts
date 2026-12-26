@@ -26,7 +26,7 @@ const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const fieldNameOk = (v: unknown): v is string =>
   typeof v === 'string' && FIELD_NAME.test(v) && !UNSAFE_FIELDS.includes(v)
 /** The values of the reserved state a live node holds. */
-export const LIVE_VALUES = ['loading', 'ready', 'empty', 'error']
+export const LIVE_VALUES = ['loading', 'sending', 'ready', 'empty', 'error']
 const LIVE_DECL: StateDecl = {
   name: 'live',
   values: LIVE_VALUES,
@@ -277,11 +277,26 @@ function checkReplies(
       base,
       'RESOURCE_LIMIT_EXCEEDED',
     )
-  let goTos = 0
+  const goTos = new Set<unknown>()
   let viewStore: string | undefined
-  list.forEach((r: unknown, i) => {
+  list.forEach((reply: unknown, i) => {
     const at = `${base}.${i}`
-    if (!isObj(r)) return say('A reply must be an object.', at)
+    if (!isObj(reply)) return say('A reply must be an object.', at)
+    const { status, ...r } = reply
+    if (
+      status !== undefined &&
+      !(
+        key === 'else' &&
+        Number.isInteger(status) &&
+        (status === 0 || isNum(status, 300, 599))
+      )
+    )
+      say(
+        key === 'then'
+          ? 'Only a reply in else has a status: then runs for an answer that came.'
+          : 'status is the status of the refusal, 300 to 599, or 0 for no answer or one that cannot be read.',
+        `${at}.status`,
+      )
     if ('store' in r) {
       if (!only(r, ['store', 'field']) || !fieldNameOk(r.field))
         say('A store reply is { store, field }.', at)
@@ -304,6 +319,18 @@ function checkReplies(
         )
       else if (!st.values.includes(r.is))
         say('It sets a state to a value it does not have.', `${at}.is`)
+    } else if ('close' in r) {
+      if (!only(r, ['close']) || r.close !== true)
+        say('A close reply is { close: true }.', at)
+      else if (!t.comp) {
+        let a: Entry | null = e
+        while (a && a.w.props?.layer === undefined) a = a.parent
+        if (!a)
+          say(
+            'It closes the dialog or popover this block is in, and it is in none.',
+            `${at}.close`,
+          )
+      }
     } else if ('goTo' in r) {
       if (!only(r, ['goTo'])) say('A goTo reply is { goTo }.', at)
       else if (typeof r.goTo !== 'string' || !c.app.pages.has(r.goTo))
@@ -311,11 +338,19 @@ function checkReplies(
           'It goes to a page the site does not have: give a page id.',
           `${at}.goTo`,
         )
-      else if (++goTos > 1)
-        say('A list of replies has one goTo at most.', `${at}.goTo`)
-    } else say('A reply is store, clear, show or goTo.', at)
+      else if (
+        goTos.has(status) ||
+        goTos.has(undefined) ||
+        (status === undefined && goTos.size)
+      )
+        say(
+          'A list of replies has one goTo at most, or one for each status.',
+          `${at}.goTo`,
+        )
+      else goTos.add(status)
+    } else say('A reply is store, clear, show, close or goTo.', at)
   })
-  if (viewStore && goTos && !c.app.swap)
+  if (viewStore && goTos.size && !c.app.swap)
     say(
       'It stores into a value kept for the view and then goes to a page, which loads in full and drops the value: keep the value for the "tab", or set the site\'s navigation to "swap".',
       viewStore,

@@ -37,6 +37,7 @@ export const EVENTS = [
   'leave-view',
   'submit',
   'scroll',
+  'change',
 ]
 export const MAX_STATES = 8
 export const MAX_TRIGGERS = 8
@@ -439,6 +440,10 @@ export function triggerBad(
     return 'Open and close work on a click.'
   if (verb === 'goTo' && trig.on !== 'click' && trig.on !== 'submit')
     return 'Going to another page works on a click or when a form is sent.'
+  if (trig.on === 'change' && w.kind !== 'field')
+    return 'Change can only go on a field.'
+  if (trig.on === 'change' && !oneOf(verb, ['value', 'clear', 'load']))
+    return 'A change of a field sets or clears a site value, or loads a live node: { value, from } keeps what was chosen.'
   if (trig.on === 'scroll' && verb !== 'progress')
     return 'Scrolling only sizes a progress bar.'
   if (isListTool(verb)) return listToolBad(t, trig.on, verb, d)

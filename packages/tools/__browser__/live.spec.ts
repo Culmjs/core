@@ -918,3 +918,105 @@ test('an open details with opening in a live row does not slide again when the l
     ],
   )
 })
+
+test('two presses on Send write once: the form is sending until the answer comes', async t => {
+  const r = await open(
+    t,
+    [
+      {
+        id: 'saveform',
+        kind: 'form',
+        name: 'saveform',
+        slot: {},
+        live: {
+          source: 'save',
+          load: 'submit',
+          send: { title: { field: 'title' } },
+        },
+        children: [field('tf', 'title')],
+      },
+    ],
+    {},
+    { '/save': 300 },
+  )
+  await r.p.evaluate(
+    `${fill('title', 'one')};${submit('title')};${submit('title')}`,
+  )
+  assert.equal(await r.p.evaluate(state('save')), 'sending')
+  await until(r.p, `${state('save')}==='ready'`)
+  await r.p.evaluate(submit('title'))
+  await until(r.p, `${state('save')}==='ready'`)
+  assert.equal(r.calls('/save').length, 2)
+})
+
+test('a refusal shows its reason as text, runs the reply for its status, and a good answer closes the dialog', async t => {
+  const f = signIn()
+  const r = await open(
+    t,
+    [
+      button('openit', 'Open', [{ on: 'click', do: { open: 'dlg' } }]),
+      {
+        ...node('dlg', 'column', [
+          text('dh', 'Sign in'),
+          {
+            ...f,
+            state: [{ name: 'who', values: ['none', 'key'], initial: 'none' }],
+            live: {
+              ...f.live!,
+              then: [{ close: true }],
+              else: [
+                { store: 'why', field: 'error' },
+                { status: 401, show: 'who', is: 'key' },
+              ],
+            },
+          },
+          button('shut', 'Shut', [{ on: 'click', do: { close: 'dlg' } }]),
+        ]),
+        props: { layer: 'dialog', labelledBy: 'dh' },
+      },
+    ],
+    {
+      values: [{ name: 'why', type: 'text', initial: '', keep: 'view' }],
+    },
+  )
+  const dialog = `document.querySelector('dialog').open`
+  await r.p.evaluate(click('Open'))
+  await until(r.p, dialog)
+  await r.p.evaluate(`${fill('pw', 'wrong')};${submit('pw')}`)
+  await until(r.p, `${state('login')}==='error'`)
+  assert.equal(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-why')`),
+    'no',
+  )
+  assert.equal(
+    await r.p.evaluate(`${live('login')}.getAttribute('data-s-who')`),
+    'key',
+  )
+  assert.equal(await r.p.evaluate(dialog), true)
+  await r.p.evaluate(`${fill('pw', 'ok')};${submit('pw')}`)
+  await until(r.p, `!${dialog}`)
+})
+
+test('change: the value follows a range while it is dragged', async t => {
+  const r = await open(t, [
+    {
+      id: 'cut',
+      kind: 'form',
+      name: 'cut',
+      slot: {},
+      children: [
+        {
+          ...field('rf', 'pounds', 'range'),
+          on: [{ on: 'change', do: { value: 'page', from: 'pounds' } }],
+        },
+      ],
+    },
+  ])
+  await r.p.evaluate(
+    `(e=>{e.value='42';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('[data-key=pounds]'))`,
+  )
+  assert.equal(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-page')`),
+    '42',
+  )
+})

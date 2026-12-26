@@ -60,6 +60,7 @@ const EVENTS = new Set([
   'leave-view',
   'submit',
   'scroll',
+  'change',
 ])
 
 /** The nodes a trigger points at, by id, across every tree given. They get a DOM id so the script and the browser can find them. */
@@ -211,7 +212,9 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     // the arms the states script does not know go to `data-l-on`, which only the live script reads
     if ('value' in d || 'clear' in d || 'load' in d) {
       const arm = valueArm(d)
-      if (arm) own.push(`${t.on}:${arm}`)
+      // a value follows a field as the visitor types or drags; a load waits until they are done
+      const event = t.on === 'change' && !('load' in d) ? 'input' : t.on
+      if (arm) own.push(`${event}:${arm}`)
       continue
     }
     let rest: string | undefined

@@ -50,11 +50,16 @@ export type LiveSource = {
 /** A framed island may read this live source, through the page, and nothing else. A person's decision: an agent cannot change it. */
 export type Grant = { island: string; source: string }
 /** What happens with an answer: keep a field in a value, clear a value, set a state, or go to a page. */
-export type Reply =
+export type Reply = (
   | { store: string; field: string }
   | { clear: string }
   | { show: string; is: string }
+  | { close: true }
   | { goTo: string }
+) & {
+  /** In `else` only: runs for this status alone; 0 is no answer, or one that cannot be read. */
+  status?: number
+}
 /** One thing a request sends: a value, a form field read at send time, or a fixed text. */
 export type Sent =
   { value: string } | { field: string } | { text: string | number | boolean }

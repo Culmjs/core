@@ -161,9 +161,29 @@ const actions: Schema[] = [
   declaration({ turn: str, by: step }),
   declaration({ scheme: { enum: ['light', 'dark', 'auto', 'toggle'] } }),
 ]
+// a live node's reply; one in `else` may name the one status it runs for
+const replies = (more: Record<string, Schema> = {}): Schema[] =>
+  [
+    { store: str, field: str },
+    { clear: str },
+    { show: str, is: str },
+    { close: { const: true } },
+    { goTo: str },
+  ].map(p => ({
+    ...declaration({ ...p, ...more }),
+    required: Object.keys(p),
+  }))
 const trigger = declaration({
   on: {
-    enum: ['click', 'hover', 'enter-view', 'leave-view', 'submit', 'scroll'],
+    enum: [
+      'click',
+      'hover',
+      'enter-view',
+      'leave-view',
+      'submit',
+      'scroll',
+      'change',
+    ],
   },
   do: { anyOf: actions },
 })
@@ -372,8 +392,12 @@ const NODE_KEYS: Record<string, Schema> = {
       },
       send: { type: 'object' },
       rows: str,
-      then: { type: 'array', items: { type: 'object' } },
-      else: { type: 'array', items: { type: 'object' } },
+      then: { type: 'array', maxItems: 8, items: { anyOf: replies() } },
+      else: {
+        type: 'array',
+        maxItems: 8,
+        items: { anyOf: replies({ status: { type: 'integer' } }) },
+      },
     },
     required: ['source', 'load'],
     additionalProperties: false,

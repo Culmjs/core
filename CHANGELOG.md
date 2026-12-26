@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`culm build`, `culm check` and a write reply say what a page asks for and leaves out.** An icon Culm does not have, a link to a page that is not there, a block hidden at every width, `textColumns` on a row, column or list, and `letters` motion on a joined script. Build and check also name a value from `site` that nobody supplies, and the build a live list that shows fewer rows than `repeat.max`. None of them fails the build. The list is `silentLosses(doc, data?)` in `@culmjs/core/measure`.
 - **`forms` in `culm.json` gives each static form the address it posts to**, by its `formId`: `"forms": { "Contact": "https://...", "Sign in": { "to": "/sign-in", "passwords": true } }`. A folder site had no way to say it, so its forms posted to their own page. The page's policy allows each address, and `culm build` and `culm check` name a form that has none.
 - **`links.form(id)` is asked for each form**, and `links.passwords` may be a function of the same id. One address was used for every form of a site.
+- **A reply in `else` may name a `status`**, so 401 can go to sign-in while other refusals say why; `0` is no answer. `{ store, field }` in `else` now reads the body of a refusal, which was thrown away, and always as text.
+- **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
+- **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
+- **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.
 - **`stream.close({ cut: true })` on a surface.** For an answer that stopped before its end: the line it stopped in is refused instead of drawn half-written, and every line before it stays.
 
 ### Changed
@@ -27,6 +31,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **Two presses on Send write once.** The second press aborted the first request, which the server had already taken, and sent it again.
+- **A live list keeps its rows when a refresh fails.** One dropped connection emptied it. A 401 or a 403 still does.
+- **A live block that is no list says `empty` when its `rows` are.** It said `ready`, so the words for an empty list never showed.
 - **`focus`, `pressed`, `darkHover`, `when` and every other style layer written beside `style` go into their layer.** They were left out of the block.
 - **New `marks` on a Shape keep the view it is drawn in.** The view went back to the default and the picture changed size.
 - **A block written again as another kind keeps the id it is given.** When it cannot, because a block inside it stays, the reply names the new id.

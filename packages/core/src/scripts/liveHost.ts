@@ -1,9 +1,8 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page config and the answers are parsed JSON, read through own-property checks
 type J = any
 type H = HTMLElement & {
-  /** The live setting, the request counter, the request in flight, the rows drawn, the reload timer, the values it sends. */
+  /** The live setting, the latest request, the rows drawn, the reload timer, the values it sends. */
   _c?: J
-  _n?: number
   _a?: AbortController
   _d?: Element[]
   _t?: number
@@ -13,7 +12,8 @@ type H = HTMLElement & {
   _x?: 1
   _y?: (() => void)[][]
   _j?: boolean
-  _p?: 1
+  /** A write (a POST a visitor sent) is on its way: a second press would write twice, so it waits for the answer. */
+  _L?: boolean
 }
 
 /**
@@ -32,7 +32,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   const V = new Map<string, J>()
   let L: H[] = []
   let io: IntersectionObserver | undefined
-  const has = (o: object, k: string) => Object.hasOwn(o, k),
+  const has = Object.hasOwn,
     isA = Array.isArray,
     F = (w as J).HTMLFormElement,
     // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
@@ -50,18 +50,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       const v = vd(n)
       if (v) set(n, init(v))
     },
-    st = (v: J[]): Storage | null =>
-      v[2] == 'tab'
-        ? w.sessionStorage
-        : v[2] == 'visits'
-          ? w.localStorage
-          : null
+    st = (v: J[]): Storage | undefined =>
+      (w as J)[({ tab: 'sessionStorage', visits: 'localStorage' } as J)[v[2]]]
 
   // a value is mirrored on <html> (a secret only as set or unset) and in each element that shows it
   const mirror = (n: string) => {
     const v = C.v[n],
       x = V.get(n)
-    d.documentElement.setAttribute('data-v-' + n, '' + pub(v, x))
+    d.documentElement.setAttribute('data-v-' + n, pub(v, x))
     if (!v[3])
       d.querySelectorAll('[data-v-text=' + n + ']').forEach(
         e => (e.textContent = '' + x),
@@ -85,7 +81,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     // a live node that sends this value asks again, once, 300 ms after the last change (a form waits for its own submit)
     ;(L = L.filter(e => cm(e))).forEach(
       e =>
-        e._n &&
+        e._a &&
         e._c.load != 'submit' &&
         e._s!.includes(n) &&
         (w.clearTimeout(e._t), (e._t = w.setTimeout(() => run(e), 300))),
@@ -128,48 +124,61 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         signal,
         body: get ? undefined : JSON.stringify(p),
       })
-      .then(r => {
-        if (!r.ok) throw 0
-        return r.json()
-      })
+      .then(r =>
+        r
+          .json()
+          .catch(x => {
+            if (r.ok) throw x
+          })
+          .then((j: J) => {
+            if (r.ok) return j
+            // a refusal may say why: its status and, where it is JSON, its body
+            throw { s: r.status, j }
+          }),
+      )
   }
 
   const run = (e: H): void => {
-    // a node that left the page asks for nothing, and what it still has in flight is let go
-    if (!cm(e)) {
-      w.clearTimeout(e._t)
-      if (e._a) e._a.abort()
-      return
-    }
     const c = e._c,
+      here = cm(e),
       f = cm(e, 'closest', 'form'),
       mx = cm(e, 'getAttribute', 'data-l-max'),
       p: J = {}
     // a filled trap field is a robot: nothing is sent
-    if (f && ((cm(f, 'querySelector', '[name=website]') || 0) as J).value)
+    if (
+      here &&
+      (e._L ||
+        (f && ((cm(f, 'querySelector', '[name=website]') || 0) as J).value))
+    )
       return
-    const id = (e._n = (e._n || 0) + 1)
+    // a node that left the page asks for nothing, and what it still has in flight is let go
+    w.clearTimeout(e._t)
     if (e._a) e._a.abort()
-    e._a = new AbortController()
-    cm(e, 'setAttribute', 'data-s-live', 'loading')
+    if (!here) return
+    e._L = /^[st]/.test(c.load) && (own(C.s, c.source) || 0)[2] == 'POST'
+    const me = (e._a = new AbortController())
+    cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
       const s = c.send[k],
-        v = s.value != null && vd(s.value),
-        x =
-          s.field != null
-            ? read(f, s.field)
-            : v && !v[3]
-              ? V.get(s.value)
-              : s.text
+        v = s.value && vd(s.value),
+        x = s.field ? read(f, s.field) : v && !v[3] ? V.get(s.value) : s.text
       if (x != null) p[k] = x
     }
-    const fin = (state: string, list: J[] = [], j?: J, rs: J[] = []) => {
-      if (mx != null) {
+    // `x`: what a request that failed threw, with the status of a refusal
+    const fin = (j: J, x?: J) => {
+      e._L = false
+      if (e._a != me || !cm(e)) return
+      const rs = c.rows ? own(j, c.rows) : j,
+        bad = x || (mx && !isA(rs)),
+        // the status of a refusal, 0 for no answer or one that cannot be read
+        no = bad && ((x && x.s) || 0)
+      // a refresh that failed keeps the rows of the last good answer, but not where the visitor may no longer see them
+      if (mx && (!bad || /40[13]/.test(no))) {
         ;(e._d || []).forEach(x => x.remove())
         const t = cm(e, 'querySelector', 'template'),
           row = t && t.content.firstElementChild
         if (row)
-          e._d = rs.slice(0, +mx).map(o => {
+          e._d = (bad ? [] : rs).slice(0, +mx).map((o: J) => {
             const x = row.cloneNode(true) as Element
             ;[
               x,
@@ -187,32 +196,42 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                 v = k != null && own(o, k)
                 if (typeof v == 'string' && v.trim())
                   try {
-                    const u = new URL(v, w.location.href),
-                      pr = u.protocol
-                    if (/^https?:$/.test(pr) || (at < 's' && pr == 'mailto:'))
-                      a.setAttribute(at, u.href)
+                    const u = new URL(v, w.location.href).href
+                    if ((at < 's' ? /^(https?|mailto):/ : /^https?:/).test(u))
+                      a.setAttribute(at, u)
                   } catch {
                     /* not an address */
                   }
               })
             })
-            t.parentNode!.insertBefore(x, t)
-            scan(x)
+            t.before(x)
             return x
           })
+        scan(e)
       }
-      cm(e, 'setAttribute', 'data-s-live', state)
+      cm(
+        e,
+        'setAttribute',
+        'data-s-live',
+        bad ? 'error' : isA(rs) && !rs.length ? 'empty' : 'ready',
+      )
       // a typed password does not stay in its field
       cm(e, 'querySelectorAll', '[type=password]').forEach(
         (i: Element) => ((i as HTMLInputElement).value = ''),
       )
       // the replies, in their order, with the one `goTo` last
       ;[0, 1].forEach(g =>
-        list.forEach(r => {
-          if (!!r.goTo == !g) return
-          if (r.store != null) set(r.store, own(j, r.field))
-          else if (r.clear != null) clr(r.clear)
-          else if (r.show != null) {
+        ((bad ? c.else : c.then) || []).forEach((r: J) => {
+          if (!!r.goTo == !g || (r.status != null && r.status != no)) return
+          if (r.store) {
+            // the reason of an earlier refusal does not stand for this one
+            if (bad) clr(r.store)
+            set(r.store, own(j, r.field))
+          } else if (r.close) {
+            const h = cm(e, 'closest', 'dialog,[popover]')
+            if (h) h[h.close ? 'close' : 'hidePopover']()
+          } else if (r.clear) clr(r.clear)
+          else if (r.show) {
             const k = 'data-s-' + r.show,
               h = cm(e, 'closest', '[' + k + ']')
             // the states script's own write, when the page has it, keeps every control of the holder in step
@@ -230,20 +249,10 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         }),
       )
     }
-    call(c.source, p, e._a.signal).then(
-      j => {
-        if (e._n != id || !cm(e)) return
-        const rs = c.rows ? own(j, c.rows) : j
-        if (mx == null || isA(rs))
-          fin(mx != null && !rs.length ? 'empty' : 'ready', c.then, j, rs)
-        else fin('error', c.else)
-      },
-      () => e._n == id && cm(e) && fin('error', c.else),
-    )
+    call(c.source, p, me.signal).then(fin, x => fin(x.j, x))
   }
 
   const view = (e: H, idx: number, f: () => void) => {
-    if (!w.IntersectionObserver) return
     ;(e._y || (e._y = [[], []]))[idx].push(f)
     ;(io =
       io ||
@@ -266,10 +275,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
    */
   const scan = (r: ParentNode) => {
     // the elements under `r` that match, and `r` itself when it does
-    const all = (s: string, f: (e: J) => void) => {
-      if ((r as J).matches && cm(r, 'matches', s)) f(r)
+    const all = (s: string, f: (e: J) => void) =>
       cm(r, 'querySelectorAll', s).forEach(f)
-    }
     const cfg = cm(r, 'querySelector', '#culm-live')
     if (cfg)
       try {
@@ -333,28 +340,18 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     all('[data-l]', e => {
       if (e._w) return
       e._w = 1
-      try {
-        e._c = JSON.parse(cm(e, 'getAttribute', 'data-l')!)
-      } catch {
-        return
-      }
-      const c = e._c,
-        l = c && c.load
-      if (!l || typeof c.source != 'string') return
+      const c = (e._c = JSON.parse(cm(e, 'getAttribute', 'data-l'))),
+        l = c.load
       e._s = Object.values(c.send || {}).map((x: J) => x.value)
       L.push(e)
       // a form around a live node never submits natively: the page sends what it is told to and nothing else
       const fm = cm(e, 'closest', 'form') as H | null
-      if (fm && !fm._p) {
-        fm._p = 1
+      if (fm)
         cm(fm, 'addEventListener', 'submit', (ev: Event) => ev.preventDefault())
-      }
-      if (l == 'enter-view' && w.IntersectionObserver)
-        view(e, 0, () => e._n || run(e))
-      else if (l == 'view' || l == 'enter-view') run(e)
+      if (l == 'enter-view') view(e, 0, () => e._a || run(e))
       else if (l == 'submit') cm(e, 'addEventListener', 'submit', () => run(e))
-      else if (l.every) {
-        run(e)
+      else if (l != 'trigger') run(e)
+      if (l.every) {
         const t = w.setInterval(
           () => (cm(e) ? run(e) : w.clearInterval(t)),
           Math.max(5, l.every) * 1e3,

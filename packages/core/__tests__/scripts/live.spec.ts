@@ -105,6 +105,9 @@ class El {
       ...El.prototype.querySelectorAll.call(k, sel),
     ])
   }
+  before(k: El) {
+    this.parent!.insertBefore(k, this)
+  }
   querySelector(sel: string) {
     return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
   }
@@ -136,7 +139,7 @@ type Call = {
     signal: AbortSignal
   }
   ok(body: unknown): void
-  bad(status?: boolean): void
+  bad(status?: number, body?: unknown): void
   html(): void
 }
 
@@ -201,8 +204,8 @@ function rig(
           init,
           ok: body =>
             resolve({ ok: true, status: 200, json: async () => body }),
-          bad: () =>
-            resolve({ ok: false, status: 401, json: async () => ({}) }),
+          bad: (status = 401, body = {}) =>
+            resolve({ ok: false, status, json: async () => body }),
           html: () =>
             resolve({
               ok: true,
@@ -237,6 +240,13 @@ function rig(
       return local.s
     },
     __culm: undefined as undefined | Record<string, (...a: unknown[]) => never>,
+    // what is watched is in view at once
+    IntersectionObserver: class {
+      constructor(private f: (es: unknown[]) => void) {}
+      observe(target: unknown) {
+        this.f([{ target, isIntersecting: true }])
+      }
+    },
     ...(o.HTMLFormElement ? { HTMLFormElement: o.HTMLFormElement } : {}),
   }
   const doc = {
@@ -1114,4 +1124,131 @@ test('keep: "view" non-zero numeric initial value initializes intact instead of 
   assert.equal(r.html.getAttribute('data-v-page'), '42')
   assert.equal(show.text, '42')
   assert.equal(r.calls[0]!.url, 'https://api.test/items?page=42')
+})
+
+const poster = (live: Record<string, unknown> = {}, kids: El[] = []) =>
+  new El(
+    'form',
+    {
+      'data-l': JSON.stringify({ source: 'save', load: 'submit', ...live }),
+      'data-s-live': 'loading',
+    },
+    kids,
+  )
+const at = (e: El) => e.getAttribute('data-s-live')
+
+test('a second submit while a POST is on its way sends nothing, and the form can send again once it settles', async () => {
+  const f = poster()
+  const r = rig({ config: cfg(), html: [f] })
+  f.fire('submit')
+  assert.equal(at(f), 'sending')
+  f.fire('submit')
+  assert.equal(r.calls.length, 1)
+  assert.equal(r.calls[0]!.init.signal.aborted, false)
+  r.calls[0]!.bad(500)
+  await flush()
+  assert.equal(at(f), 'error')
+  f.fire('submit')
+  assert.equal(r.calls.length, 2, 'after a refusal')
+  r.calls[1]!.ok({})
+  await flush()
+  assert.equal(at(f), 'ready')
+  f.fire('submit')
+  assert.equal(r.calls.length, 3, 'after an answer')
+})
+
+test('a GET form still lets a newer submit win over the one on its way', () => {
+  const f = poster({ source: 'items' })
+  const r = rig({ config: cfg(), html: [f] })
+  f.fire('submit')
+  assert.equal(at(f), 'loading')
+  f.fire('submit')
+  assert.equal(r.calls.length, 2)
+  assert.equal(r.calls[0]!.init.signal.aborted, true)
+})
+
+test('a refresh that fails keeps the rows of the last good answer and says error', async () => {
+  const ul = list({ source: 'items', load: { every: 5 } })
+  const r = rig({ config: cfg(), html: [ul] })
+  r.calls[0]!.ok([{ title: 'a' }, { title: 'b' }])
+  await flush()
+  await r.tick(5000)
+  r.calls[1]!.bad(503)
+  await flush()
+  assert.deepEqual(titles(ul), ['a', 'b'])
+  assert.equal(at(ul), 'error')
+  await r.tick(5000)
+  r.calls[2]!.ok([])
+  await flush()
+  assert.deepEqual(titles(ul), [], 'an empty answer does clear them')
+  assert.equal(at(ul), 'empty')
+  for (const status of [401, 403]) {
+    await r.tick(5000)
+    r.calls.at(-1)!.ok([{ title: 'private' }])
+    await flush()
+    assert.deepEqual(titles(ul), ['private'])
+    await r.tick(5000)
+    r.calls.at(-1)!.bad(status)
+    await flush()
+    assert.deepEqual(titles(ul), [], `${status}: no longer theirs to see`)
+  }
+})
+
+test('a live block that is no list says empty when its rows are', async () => {
+  const box = new El('div', {
+    'data-l': JSON.stringify({ source: 'items', load: 'view', rows: 'events' }),
+  })
+  const r = rig({ config: cfg(), html: [box] })
+  r.calls[0]!.ok({ events: [] })
+  await flush()
+  assert.equal(at(box), 'empty')
+})
+
+test('else: a reply with a status runs for that status alone, and the body of a refusal is kept as text', async () => {
+  const run = async (end: (c: Call) => void) => {
+    const f = poster({
+      else: [
+        { store: 'q', field: 'error' },
+        { status: 401, show: 'who', is: 'signin' },
+        { status: 0, show: 'who', is: 'offline' },
+      ],
+    })
+    f.setAttribute('data-s-who', 'none')
+    const r = rig({ config: cfg(), html: [f] })
+    r.culm().set('q', 'the reason before')
+    f.fire('submit')
+    end(r.calls[0]!)
+    await flush()
+    assert.equal(at(f), 'error')
+    return [f.getAttribute('data-s-who'), r.culm().get('q')]
+  }
+  assert.deepEqual(await run(c => c.bad(401, { error: '<b>Full</b>' })), [
+    'signin',
+    '<b>Full</b>',
+  ])
+  // no reason this time: the one before does not stand for it
+  assert.deepEqual(await run(c => c.bad(500, {})), ['none', ''])
+  assert.deepEqual(await run(c => c.bad(500, { error: { deep: 1 } })), [
+    'none',
+    '',
+  ])
+  assert.deepEqual(await run(c => c.html()), ['offline', ''])
+})
+
+test('a close reply closes the dialog or the popover around the node', async () => {
+  for (const [tag, attrs, verb] of [
+    ['dialog', {}, 'close'],
+    ['div', { popover: '' }, 'hidePopover'],
+  ] as const) {
+    const f = poster({ then: [{ close: true }] })
+    const box = new El(tag, attrs, [f])
+    let closed = 0
+    Object.assign(box, { [verb]: () => closed++ })
+    const r = rig({ config: cfg(), html: [box] })
+    f.fire('submit')
+    assert.equal(closed, 0)
+    r.calls[0]!.ok({})
+    await flush()
+    assert.equal(closed, 1, tag)
+  }
 })
