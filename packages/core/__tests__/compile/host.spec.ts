@@ -305,7 +305,8 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.10 Task 1.33: rules of one body in one layer share a selector list, so the CSS of the pages shrinks; scripts unchanged; was 8f61f6910e98e0a6d1ce3d2d2ee60b55939c56e4e2d383fdaffb37aea016974c
     // beta.10 Task 2.7: the states script closes one thing for one Escape and ranks a tab list's tabs for its stop (3,205 to 3,453 bytes); markup and CSS unchanged; was e784564ea2ea565de6579ff9738d1a2c03fdc0714c42714564fa99eeefd2ed9a
     // beta.10: a form's trap label is inert, so a dialog never gives it the focus; nothing else changed; was eb2dfdac4989aa5bac4a49a0c4ec21bec76f8c0f88dc267be5add969d7cc527d
-    'e4837714a3f2792a4ea549d436b6a52e21a3c5f6ecf51079313f571470ffbdc5',
+    // beta.11: a menu with no links writes no landmark; nothing else changed; was e4837714a3f2792a4ea549d436b6a52e21a3c5f6ecf51079313f571470ffbdc5
+    '21b46999ddd44fd672e6778edf9261faf966f4e8fccc36d933c38351431a91cc',
   )
 })
 
@@ -527,6 +528,17 @@ test("a language's labels name the menus, links and skip link; other languages k
   )
   const doc = {
     ...base,
+    // a menu with no links is not written, and `half` needs two
+    pages: ['', '2'].flatMap(n =>
+      base.pages.map(p => ({
+        ...p,
+        id: p.id + n,
+        slug: n ? '/two' : p.slug,
+        inMenu: true,
+        inFooter: true,
+        root: n ? { ...p.root, id: 'root2', children: [] } : p.root,
+      })),
+    ),
     header: { ...base.header, children: [m('hm', { which: 'menu' })] },
   }
   const alts = [{ code: 'ar', href: '/ar/', name: 'العربية' }]

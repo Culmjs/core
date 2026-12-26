@@ -437,11 +437,11 @@ test('a key the open layer sets and base does not is not restated; keys of both 
 })
 
 /** What a details writes for a browser with no `interpolate-size`, for `transition: all 200ms smooth`. */
-const ROW = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){.c1{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}.c1:where([open]){--s-do:1;transition-delay:0ms,0s}.c1::details-content{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:grid-template-rows 200ms ${SMOOTH} 0ms}@container style(--s-do:1){.c1::details-content{content-visibility:visible}}.c1[open]::details-content{grid-template-rows:1fr;overflow:visible;transition:grid-template-rows 200ms ${SMOOTH} 0ms,overflow 0s allow-discrete 200ms}.c1>div{min-height:0}}}`
+const ROW = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){.c1{--s-do:0;transition-property:all,--s-do;transition-duration:200ms,0s;transition-delay:0ms,200ms;transition-behavior:normal,allow-discrete}.c1:where([open]){--s-do:1;transition-delay:0ms,0s}.c1::details-content{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:grid-template-rows 200ms ${SMOOTH} 0ms}@container style(--s-do:1){.c1::details-content{content-visibility:visible}}.c1[open]::details-content{grid-template-rows:1fr;overflow:visible;transition:grid-template-rows 200ms ${SMOOTH} 0ms,overflow 0s allow-discrete 200ms}.c1>div{min-height:0}.c1:has(:target)::details-content{transition:none}}}`
 
 test('a details slides its content, before the fold rules, and only where the browser can and the visitor has not asked for less motion', () => {
   const both2 = `height 200ms ${SMOOTH} 0ms,content-visibility 200ms allow-discrete 0ms`
-  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}}`
+  const slide = `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){.c1{interpolate-size:allow-keywords}.c1::details-content{display:flow-root;height:0;overflow:clip;transition:${both2}}.c1[open]::details-content{height:auto;overflow:visible;transition:${both2},overflow 0s allow-discrete 200ms}.c1:has(:target)::details-content{transition:none}}`
   assert.equal(
     rules(details(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
@@ -779,7 +779,7 @@ test('a surface takes opening on a details and on a state-shown block as a site 
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const css = r.css
   assert.ok(
-    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\) and \(interpolate-size:allow-keywords\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:[^}]*\}\.\w+\[open\]::details-content\{height:auto;overflow:visible;transition:[^}]*overflow 0s allow-discrete 200ms\}\}/.test(
+    /@media \(prefers-reduced-motion:no-preference\)\{@supports selector\(::details-content\) and \(interpolate-size:allow-keywords\)\{\.\w+\{interpolate-size:allow-keywords\}\.\w+::details-content\{display:flow-root;height:0;overflow:clip;transition:[^}]*\}\.\w+\[open\]::details-content\{height:auto;overflow:visible;transition:[^}]*overflow 0s allow-discrete 200ms\}\.\w+:has\(:target\)::details-content\{transition:none\}\}/.test(
       css,
     ),
     css,

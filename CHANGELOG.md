@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`validate: "server"` on a form and `alert: true` on a block**, for a page that comes back saying what is wrong.
 - **A language's `labels` take `missing` and `wrong`**, what a form says of an answer it refuses.
 - **`stream.close({ cut: true })` on a surface.** For an answer that stopped before its end: the line it stopped in is refused instead of drawn half-written, and every line before it stays.
+- **A field's `input` style takes `weight`**, for what a person types, apart from its label; and `width` up to 640 px (96 for a checkbox, a radio or a switch).
+- **A grid takes `rowGap` and `align`.**
+- **A donut takes `colors`**, one for each slice.
 
 ### Changed
 
@@ -33,6 +36,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The first theme write says that it made the page background white.**
 - **A `POST` on its way says `sending`, not `loading`.** A look written for `loading` on a trigger that posts, or on a second send of a form, needs one for `sending`. A `POST` with no answer in a minute is an error, and can be sent again.
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
+- **A donut with more than one series is refused.** Only the first was drawn.
+- **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
+- **List markers sit inside the list's own box**, unless the list sets a padding. They hung outside it and were cut off at the edge of a phone.
+- **A code block is drawn in the font of its block**, and two runs of code that differ only in weight or colour keep their own.
+- **A linked button takes the look's label face and case**, as a button without a link does.
+- **A menu with no links is not written.** It left an empty `nav` on the page.
+- **In a menubar, a side arrow inside an open menu opens the next button's menu**, and Tab closes the menu and goes on from its button.
 
 ### Fixed
 
@@ -56,6 +66,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A row's or a column's `align` places blocks whose slot says `stretch`**, which every added block's does. It worked only under `centreMaxWidth`.
 - **Equal `fr` columns stay equal beside a block with an `aspect`.**
 - **`tabletCols` or `phoneCols` equal to `cols` keeps the widths in `columns`.**
+- **The keyboard keeps its place.** It was lost when a dialog opened from a menu closed, and when a button hid itself (a Collapse that becomes an Expand). The menu's button, or the button that took the place, now gets the focus.
+- **A menu folded into a button closes on Escape and on a press outside it.**
+- **A link to a text inside a closed details that opens slowly scrolls to it.** It stopped short, before the details had made room.
+- **A row that folds to a column on a phone drops the `basis` of its blocks.** The width became a height.
+- **A wide table or code block in a grid scrolls inside its own cell.** It widened the page.
+- **A form's button and a text field take a height smaller than 44 px when one is set.**
+- **A radio group starts where a label does**, with its gap after the question.
+- **Small caps on a label stay off what a person types.**
+- **The line under the current breadcrumb leaves out the slash before it.**
+- **A menu that folds on a phone keeps its gap on a wide screen.**
+- **The numbers beside a chart are drawn whole**, and the slices of a donut and the series of a chart differ on a site with no accent colour.
+- **A blurred mark fades out.** It ended in a square.
+- **An island that fails lets go of the height kept for it**, and its fallback comes back whole.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

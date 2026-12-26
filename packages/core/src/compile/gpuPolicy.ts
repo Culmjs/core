@@ -3,6 +3,7 @@ import {
   EMAIL_SCRIPT,
   FORM_SCRIPT,
   KEYS_SCRIPT,
+  LAYER_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
   STATES_SCRIPT,
@@ -60,7 +61,14 @@ export const joinScripts = (inline: InlineScript[]) =>
 /** Every text each inline script can have. The base script has optional parts, each there or not, always in this order. */
 const KNOWN: Record<InlineScript['name'], ReadonlySet<string>> = {
   base: new Set(
-    [OPEN_SCRIPT, EMAIL_SCRIPT, KEYS_SCRIPT, HOVER_SCRIPT, FORM_SCRIPT].reduce(
+    [
+      OPEN_SCRIPT,
+      EMAIL_SCRIPT,
+      KEYS_SCRIPT,
+      HOVER_SCRIPT,
+      FORM_SCRIPT,
+      LAYER_SCRIPT,
+    ].reduce(
       (texts, part) => [...texts, ...texts.map(t => t + part)],
       [BASE_SCRIPT],
     ),

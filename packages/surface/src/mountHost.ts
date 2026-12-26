@@ -367,7 +367,8 @@ export function mountSurface(
 
 const SVG_TAGS =
   'linearGradient radialGradient textPath feGaussianBlur feTurbulence feColorMatrix feComposite feBlend'
-const SVG_ATTRS = 'stdDeviation baseFrequency numOctaves startOffset'
+const SVG_ATTRS =
+  'stdDeviation baseFrequency numOctaves startOffset filterUnits'
 // the mount's checkPatch reads these lists; `@__PURE__` lets the bundle drop what mountSurface does not use
 const words = (s: string): ReadonlySet<string> => new Set(s.split(' '))
 

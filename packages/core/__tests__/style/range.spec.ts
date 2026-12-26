@@ -251,7 +251,7 @@ test("a switch's input.height is 8 to 96, so its thumb has a size; a checkbox, a
     )
 })
 
-test('a range takes appearance, mark and a size for input; the mark is its thumb and needs appearance none; every other input still refuses the three, in words that name a range', () => {
+test('a range takes appearance, mark and a size for input; the mark is its thumb and needs appearance none; every other input still refuses the first two, in words that name a range', () => {
   assert.deepEqual(
     said({ input: 'range' }, { base: { appearance: 'none' } }),
     [],
@@ -262,6 +262,10 @@ test('a range takes appearance, mark and a size for input; the mark is its thumb
       { base: { input: { width: 96, height: 6, bg: 'bg' } } },
     ),
     [],
+  )
+  assert.deepEqual(
+    said({ input: 'range' }, { base: { input: { width: 97 } } }).map(x => x[0]),
+    ['style.base.input.width'],
   )
   assert.deepEqual(
     said(
@@ -310,7 +314,7 @@ test('a range takes appearance, mark and a size for input; the mark is its thumb
     )
     assert.deepEqual(
       said({ ...(input ? { input } : {}) }, { base: { input: { height: 9 } } }),
-      [['style.base.input.height', S('input.height')]],
+      [],
     )
   }
 })
@@ -664,6 +668,7 @@ test('under centreMaxWidth a range keeps its padding on the control, as a text f
 
 // ---- a document that uses none of it
 
+// recorded again in beta.11: a placeholder got a quiet colour of its own
 test('a document with no range field compiles byte for byte as it did at 14c0a446, but for the padding of the number field, which Task 1.25 moved from its label to its control, and the rules of one body Task 1.33 shares: number, date, text, search, email and checkbox fields, live and in the editor', () => {
   const f = (id: string, props: object, style?: object): Node =>
     ({
@@ -699,16 +704,16 @@ test('a document with no range field compiles byte for byte as it did at 14c0a44
   const sha = (s: string) => createHash('sha256').update(s).digest('hex')
   const was = {
     live: [
-      5355,
-      'd2e67e82575e60ffbb52259e905b6d62f555060748a36eeb435a41ebd7ddfca4',
-      3575,
-      '54f27832a6a5710a875ef8a54281bed6a7493b0bce9f52988746fa2f5f45baf6',
+      5439,
+      '0324f8f7db6f01c4d9e143540d38bab52464948c9ba18a1b863e51f31c592667',
+      3656,
+      '074828d0dcff8a23246b03c8a2c86fe7331c3e86ab07cdf667f823d1d8158006',
     ],
     edit: [
-      4905,
-      '4b24c6cb955ce72f894cfd5a57a77e920200385641f15162f571e8993c473a90',
-      3575,
-      '54f27832a6a5710a875ef8a54281bed6a7493b0bce9f52988746fa2f5f45baf6',
+      4989,
+      'c076573aed7f787af5b93415ed35f609d7aa1cd6c769952a146d4930758a1ae5',
+      3656,
+      '074828d0dcff8a23246b03c8a2c86fe7331c3e86ab07cdf667f823d1d8158006',
     ],
   }
   for (const mode of ['live', 'edit'] as const) {

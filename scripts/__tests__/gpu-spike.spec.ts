@@ -40,11 +40,11 @@ test('the mixed HTML delivers the priced executable and one inert recoverable mo
 test('the final fixture budgets include all style bodies and the inert body script', async () => {
   const { makePage } = await import('../gpu-spike/pages.ts')
   for (const [name, cssBytes, bodyElements] of [
-    ['control', 4840, 41],
-    ['shader', 5243, 42],
-    ['wasm', 5243, 42],
-    // 5921 before identical rules shared a selector list (Task 1.33); the same page with sharing off is still 5921
-    ['mixed', 5909, 58],
+    ['control', 4898, 41],
+    ['shader', 5301, 42],
+    ['wasm', 5301, 42],
+    // 5921 before identical rules shared a selector list (Task 1.33); the same page with sharing off is still 5921; 58 more where a row that folds drops its children's basis (beta.11)
+    ['mixed', 5967, 58],
   ] as const) {
     const page = await makePage(name)
     assert.deepEqual(

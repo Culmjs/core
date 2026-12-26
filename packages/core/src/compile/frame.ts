@@ -111,6 +111,7 @@ const SVG_ATTRS: Record<string, string> = {
   basefrequency: 'baseFrequency',
   numoctaves: 'numOctaves',
   startoffset: 'startOffset',
+  filterunits: 'filterUnits',
 }
 
 /** Restore SVG XML camelCase tag and attribute names lowercased for HTML5 output. */

@@ -559,7 +559,7 @@ test('a code text writes pre and code, each coloured run with its page class', (
   assert.equal(
     html(w, 'live', {}, [
       ['t', 'c0'],
-      ['code:#112233|#aabbcc', 'k0'],
+      ['code:{"color":"#112233"}|#aabbcc', 'k0'],
     ]),
     '<pre class="c0"><code><span class="k0">let</span> x</code></pre>',
   )

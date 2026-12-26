@@ -179,7 +179,7 @@ test('appearance takes "none" on the base layer of a field, and a field only', (
   )
 })
 
-test('appearance, mark and input.width or input.height apply to a checkbox, a radio or a switch field (a select takes appearance and, with an icon, mark: selectIcon.spec.ts): any other input is refused at the key with what to do', () => {
+test('appearance and mark apply to a checkbox, a radio or a switch field (a select takes appearance and, with an icon, mark: selectIcon.spec.ts): any other input is refused at the key with what to do', () => {
   const put = (key: string, input?: string) =>
     said(
       {
@@ -193,17 +193,14 @@ test('appearance, mark and input.width or input.height apply to a checkbox, a ra
   const S = (k: string) =>
     k === 'appearance'
       ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
-      : k === 'mark'
-        ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
-        : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
+      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
   for (const input of [undefined, 'text', 'email', 'select', 'number'])
     for (const [key, path] of [
       ['appearance', 'style.base.appearance'],
       ['mark', 'style.base.mark'],
-      ['input', 'style.base.input.width'],
     ] as const) {
       // a select takes appearance, and mark with an icon (selectIcon.spec.ts)
-      if (input === 'select' && key !== 'input') continue
+      if (input === 'select') continue
       assert.deepEqual(
         put(key, input),
         [[path, S(path.replace('style.base.', ''))]],
@@ -229,7 +226,7 @@ test('appearance, mark and input.width or input.height apply to a checkbox, a ra
       {},
       { when: [{ state: 's', is: 'a', decl: { input: { height: 9 } } }] },
     ).map(x => x[0]),
-    ['style.when[0].decl.input.height', 'style.when'],
+    ['style.when'],
   )
   // a text field's other input keys stay as they were
   assert.deepEqual(said({}, { base: { input: { bg: 'bg', radius: 3 } } }), [])
@@ -361,10 +358,12 @@ test('the dark state layers and the disabled layer take a mark colour and refuse
   )
 })
 
-test('input takes a width and a height of whole pixels from 4 to 96 beside its colours', () => {
+test('input takes a width and a height of whole pixels beside its colours, and a weight', () => {
   for (const input of [
     { width: 4 },
     { height: 96 },
+    { width: 640 },
+    { weight: 400 },
     { width: 16, height: 16, bg: 'bg', radius: 4 },
   ])
     assert.deepEqual(
@@ -372,9 +371,10 @@ test('input takes a width and a height of whole pixels from 4 to 96 beside its c
       [],
       JSON.stringify(input),
     )
-  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
+  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:4 to 640 (to 96 on a checkbox, radio, switch or range),"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240,"weight"?:100 to 900}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
   for (const input of [
     { width: 3 },
+    { width: 641 },
     { height: 97 },
     { width: 16.5 },
     { width: '16' },
@@ -1347,6 +1347,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   assert.deepEqual(Object.keys(now), Object.keys(was.sections))
   for (const [name, written] of Object.entries(now)) {
     // recorded again in beta.11, when a select got a box of its own and the class names after it moved on by one: with that rule off, the hashes of adfa0969 still held
+    // and again when a placeholder got a quiet colour and a radio group's legend its gap: those two rules are the only new ones
     // beta.10: a form's trap takes no focus; beta.11: the invalid look of an answer the page marks wrong
     const text = written
       .replaceAll('true" inert>', 'true">')

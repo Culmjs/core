@@ -204,6 +204,8 @@ function menu(b: Build): HtmlNode | null {
         ],
       ),
     )
+  // a landmark with nothing in it says nothing
+  if (live && !items.length) return null
   return wrap(
     labelOf(ctx, 'menu'),
     undefined,

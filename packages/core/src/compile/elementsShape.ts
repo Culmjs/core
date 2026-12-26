@@ -260,7 +260,15 @@ function paint(
         }),
       )
     }
-    defItems.push(el('filter', { id: fid }, fKids))
+    // the default region ends 10% past the mark and cuts a blur off in a square: half the picture past each edge holds one
+    const room = hasBlur && {
+      filterunits: 'userSpaceOnUse',
+      x: '-50%',
+      y: '-50%',
+      width: '200%',
+      height: '200%',
+    }
+    defItems.push(el('filter', { id: fid, ...room }, fKids))
     filters.push(`url(#${fid})`)
   }
   if (filters.length) out.push(`filter:${filters.join(' ')}`)
@@ -306,6 +314,7 @@ function renderScenePrimitives(
   primitives: LoweredPrimitive[],
   parentPaint: { fill?: unknown; stroke?: unknown },
   fonts?: SiteFonts,
+  chart = false,
 ): { kids: HtmlNode[]; defs: HtmlNode[] } {
   const kids: HtmlNode[] = []
   const defs: HtmlNode[] = []
@@ -416,7 +425,13 @@ function renderScenePrimitives(
     )
     if (mp.defItems?.length) defs.push(...mp.defItems)
     const common: Attrs = {
-      style: mp.style,
+      // a look with no accent draws it in the brand colour, so two series of a chart would match
+      style: chart
+        ? mp.style.replaceAll(
+            'var(--s-accent,var(--s-brand))',
+            'var(--s-accent,color-mix(in oklab,var(--s-brand) 55%,var(--s-ink)))',
+          )
+        : mp.style,
       ...(m.transform ? { transform: m.transform } : {}),
     }
     if ('markerEnd' in m && m.markerEnd) {
@@ -527,6 +542,7 @@ function geometry(
         stroke: p.stroke,
       },
       ctx?.fonts,
+      g.type === 'chart',
     )
     kids.push(...rendered.kids)
     defs.push(...rendered.defs)

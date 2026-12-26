@@ -10,6 +10,7 @@ import {
 import { LIGHT_STATES, WIDTH_LAYERS, whenDecls } from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
+import { isObj } from '../document/rules.ts'
 import { EASES, PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Late, type Opening } from './opening.ts'
 
@@ -105,8 +106,8 @@ export const KIND_CSS: Partial<Record<CompileKind, string>> = {
   // the thumb of a drawn range, once for each vendor: a selector list with a pseudo-element a browser does not know is dropped whole, so the two cannot share a rule
   'field-rthumb': THUMB,
   'field-gthumb': THUMB,
-  // the placeholder of a text control, a class of its own on the control: Firefox draws a placeholder at half strength unless told otherwise
-  'field-ph': 'opacity:1',
+  // the placeholder of a text control, a class of its own on the control: the text's own colour, quieter, so it reads on a light and a dark control (the browser's grey does not); Firefox draws a placeholder at half strength unless told otherwise
+  'field-ph': 'opacity:1;color:color-mix(in srgb,currentColor 70%,transparent)',
   // the holder of a select and its icon: the icon is placed against it, and takes its text colour (a quiet half ink unless a `mark` says)
   'field-pick':
     'position:relative;display:flex;align-items:center;color:color-mix(in srgb,var(--s-ink) 50%,var(--s-bg))',
@@ -168,6 +169,9 @@ export const KIND_AFTER: Partial<
     `${cs.map(c => `.${c}>svg`).join(',')}{position:absolute;inset-inline-end:14px;width:var(--s-mk,16px);height:var(--s-mk,16px);pointer-events:none}`,
 }
 export const CODE_HEX = /^#[0-9a-f]{6}$/i
+/** What a run of code is drawn with: runs with the same look share a class. */
+export const codeRunKey = (r: Run): string =>
+  `code:${JSON.stringify(isObj(r?.style) ? r.style : null)}|${typeof r?.dark === 'string' ? r.dark : ''}`
 export const FLEX = new Set<Kind>(['row', 'column', 'list', 'form'])
 export const VARIANTS = [
   'base',
@@ -347,7 +351,6 @@ export const markerRules =
     // Bullet glyphs draw about 45% smaller than the browser's native disc. The origin keeps them on the first line's middle.
     const grow =
       m in BULLETS ? ';transform:scale(1.45);transform-origin:100% 50%' : ''
-    // The default gutter sits in :where(), so a padding the list sets on itself wins.
     // As in HTML, `start` is the first item's number. The counter steps before each item, so it is reset one
     // step back. A reversed list with no `start` begins at the item count.
     const reset = reversed
@@ -357,7 +360,7 @@ export const markerRules =
       ? `;counter-increment:${s} -1`
       : `;counter-increment:${s}`
     return (
-      `.${cls}{counter-reset:${reset}}:where(.${cls}){padding-inline-start:1.5em}.${cls}>*{position:relative${step}}` +
+      `.${cls}{counter-reset:${reset}}.${cls}>*{position:relative${step}}` +
       `.${cls}>*::before{position:absolute;inset-inline-end:100%;padding-inline-end:.4em;white-space:nowrap;content:${content}${grow}}`
     )
   }
@@ -507,8 +510,7 @@ export type SummaryMore = {
 }
 /** A menu folded into a native disclosure: the panel hangs under the summary, or above it with data-up. */
 export const dropdownRules =
-  (fold?: 'phone', fix = false, toggle?: string) =>
-  (cls: string) =>
+  (fold?: 'phone', toggle?: string) => (cls: string) =>
     `.${cls} details{position:relative}.${cls} summary{display:inline-flex;align-items:center;gap:.4em;cursor:pointer;list-style:none}.${cls} summary::-webkit-details-marker{display:none}` +
     `.${cls} summary::after{content:"";width:.45em;height:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.1em) rotate(45deg)}.${cls} details[open]>summary::after{transform:translateY(.1em) rotate(225deg)}` +
     `.${cls} details>div{position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:max-content;padding:6px;--dot-x:2px;background-color:var(--s-bg);border:1px solid var(--s-line);border-radius:var(--s-radius);box-shadow:0 8px 24px rgb(0 0 0/.12)}` +
@@ -517,7 +519,7 @@ export const dropdownRules =
     `.${cls} details[data-up]>div{top:auto;bottom:calc(100% + 6px)}${fold ? '' : `.${cls} details>div a{padding:.35em .7em}`}` +
     // `foldOn: phone`: the summary and the links are 44 px tall; from the tablet width up, where a closed details can show its content, the panel is the link row (the menu's own flex, gap and wrap) and the summary is gone. Elsewhere it stays the dropdown.
     (fold
-      ? `.${cls} summary{min-height:44px}@media (max-width:600px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:601px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible${fix ? ';gap:inherit' : ''}}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;--dot-x:inherit;background:none;border:0;border-radius:0;box-shadow:none}}}`
+      ? `.${cls} summary{min-height:44px}@media (max-width:600px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:601px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible;gap:inherit}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;--dot-x:inherit;background:none;border:0;border-radius:0;box-shadow:none}}}`
       : '') +
     (toggle
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`

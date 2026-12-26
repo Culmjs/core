@@ -472,6 +472,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     },
     styles: [
       'gap',
+      'rowGap',
+      'align',
       ...BOX,
       ...PAINT,
       ...POSITION,

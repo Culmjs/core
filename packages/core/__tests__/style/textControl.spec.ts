@@ -98,6 +98,9 @@ const AUTO = ':where(.s-site.s-scheme-auto)'
 
 // ---- the forms and their refusals
 
+/** The placeholder with no colour of its own. */
+const QUIET = 'opacity:1;color:color-mix(in srgb,currentColor 70%,transparent)'
+
 test('a field and a button take a colour scheme and a field a placeholder colour: the key tables list them, and a dark layer of a state and the disabled layer take the placeholder, a paint', () => {
   for (const k of ['placeholder', 'colorScheme'] as const)
     assert.ok(Object.hasOwn(PROPS, k), k)
@@ -338,7 +341,7 @@ test('a placeholder colour is written on the control as its own class: one rule 
   assert.notEqual(ctl, ph)
   const P = `.${ph}::placeholder`
   // Firefox draws a placeholder at half strength unless told otherwise
-  assert.deepEqual(rulesFor(css, P), ['opacity:1', 'color:var(--s-muted)'])
+  assert.deepEqual(rulesFor(css, P), [QUIET, 'color:var(--s-muted)'])
   assert.deepEqual(rulesFor(css, `.${ph}:where(:hover)::placeholder`), [
     'color:#112233',
   ])
@@ -396,7 +399,7 @@ test('a placeholder colour is drawn on a textarea (a message field) and in the e
     assert.match(html, /<textarea[^>]* class="c\d+ c\d+"/)
     const { ph } = classesOf(html)
     assert.deepEqual(rulesFor(css, `.${ph}::placeholder`), [
-      'opacity:1',
+      QUIET,
       'color:#123456',
     ])
   }
@@ -530,7 +533,7 @@ test('a colour scheme is written on a field control, never the label, and on a b
 
 // ---- a document that uses none of it
 
-test('a document with none of these writes no placeholder, size variable or colour scheme: text, email, number, date, message, select and drawn checkbox fields and a button, live and in the editor, with and without centreMaxWidth', () => {
+test('a document with none of these writes a quiet placeholder and no size variable or colour scheme: text, email, number, date, message, select and drawn checkbox fields and a button, live and in the editor, with and without centreMaxWidth', () => {
   const f = (id: string, props: object, style?: object): Node =>
     ({
       id,
@@ -599,7 +602,8 @@ test('a document with none of these writes no placeholder, size variable or colo
       })
       assert.ok(r.ok)
       const at = `${centre} ${mode}`
-      assert.ok(!r.css.includes('::placeholder'), `${at}: ::placeholder`)
+      assert.equal(r.css.split(`::placeholder{${QUIET}}`).length, 2, at)
+      assert.equal(r.css.split('::placeholder').length, 2, at)
       assert.ok(!r.css.includes('--s-fs'), `${at}: --s-fs`)
       assert.ok(!r.css.includes('font-size:var('), `${at}: font-size:var(`)
       // the site's own scheme rules write color-scheme; no control does
@@ -642,7 +646,7 @@ test('a surface takes a placeholder colour, a control size and a colour scheme a
     links: { page: s => s, file: () => '' },
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-  assert.match(r.css, /::placeholder\{opacity:1\}/)
+  assert.match(r.css, /::placeholder\{opacity:1;color:color-mix\(/)
   assert.match(r.css, /::placeholder\{color:var\(--s-muted\)\}/)
   assert.match(
     r.css,

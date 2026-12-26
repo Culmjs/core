@@ -11,6 +11,7 @@ export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map(t=
  * Added only when the page has a container with `keys` (`data-keys`): delegated listeners on the document, put there once (a swap runs this text again, and one from a page with a hidden address hides `document.addEventListener`, so they are added through the prototype). The arrow keys, Home and End move focus between the buttons and links of the container that holds the focused one, and from the button that opened an open popover into the container inside it.
  * WebKit focuses no clicked button, so after a mouse the focus is on the body (or on a `main` or dialog around it): ArrowDown and ArrowUp then go into the innermost open auto popover, the one no other open one is inside of or opened from. A manual one, which may stay open beside a text, takes no key then.
  * On an item that opens a layer with `keys`, the side arrow of the text's direction opens it and goes to its first item; in a layer opened from another open one the opposite arrow closes it and goes back to its opener. In a container laid out as a row, where the side arrows move between the items, ArrowDown enters.
+ * In a menu opened from a bar (a row with `keys` that is in no layer) a side arrow with nothing else to do closes the menu and opens the one of the next button. Tab leaves a menu: every layer that holds nothing but its items closes, and the focus goes on from the button that opened the outermost.
  * In an open layer the pointer, when it moves (not when the page moves under it: the same place on the screen), focuses the item it is on, so the focused and the hovered row are one; never from a field, and never by touch.
  * A browser gives the focus back only for the outermost popover: after an Escape that closed one and lost the focus, the opener that was pressed gets it (`_K` on the popover, until it closes), else the first that can take it, and the page does not scroll to it. It moves focus and nothing else.
  */
@@ -19,7 +20,8 @@ var d=document,q=':not([popovertargetaction=hide])',SHOWN=":popover-open",ITEM="
 on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,n!="keydown"),
 by=x=>"[popovertarget="+JSON.stringify(x.id)+"]"+q,
 keysIn=f=>f.hasAttribute("data-keys")?f:f.querySelector("[data-keys]"),
-fit=x=>!x.disabled&&x.getAttribute("aria-disabled")!="true"&&x.getAttribute("role")!="tab"&&(x.checkVisibility?x.checkVisibility({visibilityProperty:1}):x.getClientRects().length),at;
+fit=x=>!x.disabled&&x.getAttribute("aria-disabled")!="true"&&x.getAttribute("role")!="tab"&&(x.checkVisibility?x.checkVisibility({visibilityProperty:1}):x.getClientRects().length),
+items=(c,t)=>[...c.querySelectorAll(ITEM)].filter(x=>x.closest("[data-keys]")==c&&(x==t||fit(x))),at;
 on("click",e=>{var b=e.target.closest&&e.target.closest("[popovertarget]"+q),f=b&&d.getElementById(b.getAttribute("popovertarget"));if(f)f._K=b});
 on("toggle",e=>{if(e.newState=="closed")delete e.target._K});
 on("pointermove",e=>{
@@ -31,6 +33,11 @@ x.focus({preventScroll:true,focusVisible:false})
 });
 on("keydown",e=>{
 var t=e.target,k=e.key,v=/^Arrow(Up|Down)$/.test(k),z=k=="Escape",o,c,a,i,m,f,u,s,w,r;
+if(k=="Tab"&&!e.defaultPrevented&&t.matches&&t.matches(ITEM)&&t.closest("[popover] [data-keys],[data-keys][popover]")&&!((f=t.matches(q)&&d.getElementById(t.getAttribute("popovertarget")||""))&&f.matches(SHOWN))){
+for(;(f=(u||t).closest("[popover]"))&&f.matches(SHOWN)&&keysIn(f)&&[...f.querySelectorAll("a[href],button,input,select,textarea,details,[tabindex]")].every(x=>x.closest("[data-keys],[popover]")!=f||x.closest("[data-keys]")==f)&&(m=f._K||d.querySelector(by(f)));o=f)u=m;
+if(o){o.hidePopover();u.focus({preventScroll:true})}
+return
+}
 if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!z&&!v&&!/^(Arrow(Left|Right)|Home|End)$/.test(k)||!t.matches)return;
 if(!z&&t.matches(ITEM)){
 if(t.getAttribute("role")=="tab")return;
@@ -44,6 +51,13 @@ if(!f.matches(SHOWN)){f._K=t;f.showPopover({source:t})}
 c=m;o=1;k="ArrowDown"
 }else if(!w&&k==(r?"ArrowRight":"ArrowLeft")&&(f=t.closest("[popover]"))&&f.contains(c)&&(u=f._K||d.querySelector(by(f)))&&(m=u.closest("[popover]"))&&m!=f&&m.matches(SHOWN)){
 e.preventDefault();f.hidePopover();u.focus({preventScroll:true,focusVisible:true});return
+}else if(!w&&/^Arrow[LR]/.test(k)&&(f=t.closest("[popover]"))&&f.contains(c)&&(u=f._K||d.querySelector(by(f)))&&(m=u.closest("[data-keys]"))&&!m.closest("[popover]")&&(a=items(m,u)).length>1&&/^row/.test(getComputedStyle(m).flexDirection)){
+e.preventDefault();f.hidePopover();
+u=a[(a.indexOf(u)+(k=="ArrowRight"!=r?1:-1)+a.length)%a.length];
+u.focus({focusVisible:true});
+f=u.matches(q)&&d.getElementById(u.getAttribute("popovertarget")||"");
+if(f&&(m=keysIn(f))){f._K=u;f.showPopover({source:u});(a=items(m)[0])&&a.focus({focusVisible:true})}
+return
 }
 }else if(f&&!f.matches(SHOWN))f=0
 }else{
@@ -57,7 +71,7 @@ u=f._K;
 setTimeout(()=>{var x=d.activeElement;if(!f.matches(SHOWN)&&(!x||x==t||x==d.body||f.contains(x)))[u,...d.querySelectorAll(by(f))].some(x=>x&&(x.focus({preventScroll:true,focusVisible:true}),d.activeElement==x))});
 return
 }
-a=[...c.querySelectorAll(ITEM)].filter(x=>x.closest("[data-keys]")==c&&(x==t||fit(x)));
+a=items(c,t);
 m=a.length;i=a.indexOf(t);
 if(!m||!o&&i<0)return;
 f=k=="Home"?0:k=="End"?m-1:o?k=="ArrowDown"?0:m-1:(i+(k=="ArrowDown"||k!="ArrowUp"&&(k=="ArrowRight")!=r?1:-1)+m)%m;
@@ -101,5 +115,39 @@ if(t.form&&t.setCustomValidity)(t.type=="radio"&&t.name?[...t.form.querySelector
 on("click",e=>{
 var b=e.target.closest&&e.target.closest("[data-valid]"),f=b&&b.closest("form");
 if(f&&![...f.querySelectorAll("input,select,textarea")].every(x=>!shows(x)||x.reportValidity())){e.preventDefault();e.stopImmediatePropagation()}
+})
+})())`
+
+/**
+ * Added only when the page needs it: a dialog opened from inside a popover, a menu folded into a details, or a button that its own click hides. It keeps the keyboard's place; listeners on the document, put there once.
+ * A closed dialog gives the focus back to its opener, which a popover that closed under it no longer draws: the button that opened that popover gets it.
+ * A button that hid itself hands the focus to the nearest one that changes the same state or value.
+ * An open menu closes on Escape (the focus goes to its summary) and on a press outside it.
+ */
+export const LAYER_SOURCE = `;document._L||(document._L=1,(function(){
+var d=document,on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true),
+shows=x=>x.checkVisibility?x.checkVisibility({visibilityProperty:1}):x.getClientRects().length,
+lost=()=>!d.activeElement||d.activeElement==d.body||!shows(d.activeElement),
+to=x=>x.focus({preventScroll:true}),
+back=(id,n)=>id&&n&&[...d.querySelectorAll("[commandfor="+JSON.stringify(id)+"],[popovertarget="+JSON.stringify(id)+"]")].some(b=>{
+if(d.getElementById(id).contains(b))return;
+if(shows(b))return to(b),1;
+var p=b.parentElement.closest("[popover],dialog");
+return p&&back(p.id,n-1)
+}),
+keys=b=>((b.getAttribute("data-s-on")||"")+" "+(b.getAttribute("data-l-on")||"")).split(" ").filter(x=>/^click:(set|toggle|step|value)/.test(x)).map(x=>x.split(":")[2]),
+menus=".s-dd[open]";
+on("close",e=>{e.target.localName=="dialog"&&setTimeout(()=>lost()&&back(e.target.id,4))});
+on("click",e=>{
+var b=e.target.closest&&e.target.closest("button"),k=b&&d.activeElement==b?keys(b):[];
+if(k[0])setTimeout(()=>{
+if(shows(b)||!lost())return;
+for(var p=b;p=p.parentElement;){var x=[...p.querySelectorAll("button")].find(x=>shows(x)&&keys(x).some(y=>k.includes(y)));if(x)return to(x)}
+})
+});
+on("pointerdown",e=>d.querySelectorAll(menus).forEach(m=>m.contains(e.target)||(m.open=false)));
+on("keydown",e=>{
+var m=e.key=="Escape"&&!e.isComposing&&[...d.querySelectorAll(menus)].pop();
+if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").focus()}
 })
 })())`

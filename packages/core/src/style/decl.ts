@@ -311,6 +311,7 @@ const INPUT_KEYS = [
   'width',
   'height',
   'size',
+  'weight',
 ]
 const SUMMARY_KEYS = [
   'padding',
@@ -584,6 +585,13 @@ export const PROPS = {
     check: space(200),
     css: (v: SpaceV) => `gap:${spaceCss(v)}`,
   },
+  // Written after `gap`, whose rows it replaces.
+  rowGap: {
+    forms: 'the forms of gap, for the room between rows alone',
+    example: 32,
+    check: space(200),
+    css: (v: SpaceV) => `row-gap:${spaceCss(v)}`,
+  },
   direction: map('flex-direction', { row: 'row', column: 'column' }),
   wrap: flag('flex-wrap:wrap'),
   justify: map('justify-content', {
@@ -753,7 +761,7 @@ export const PROPS = {
   },
   // Only the control's own rule is written from this (compile/styles.ts); a colour also tints a checkbox, radio or range. A tick control or a range also takes its size (a switch's height is 8 to 96); any other control its text `size`, a variable the control's font-size reads (compile/styles.ts keeps it at 16px on a phone).
   input: {
-    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:4 to 96,"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240}, at least one; a field only`,
+    forms: `{"bg"?:${COLOR_FORMS},"color"?:${COLOR_FORMS},"border"?:${COLOR_FORMS},"radius"?:0 to 999,"width"?:4 to 640 (to 96 on a checkbox, radio, switch or range),"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240,"weight"?:100 to 900}, at least one; a field only`,
     example: { bg: 'bg', border: 'brand', radius: 8 },
     check: (v: unknown) => {
       if (!isObj(v) || !Object.keys(v).length || !only(v, INPUT_KEYS))
@@ -767,8 +775,10 @@ export const PROPS = {
             : k === 'size'
               ? num(v[k], 8, 240)
               : k === 'width' || k === 'height'
-                ? int(v[k], 4, 96)
-                : color(v[k])
+                ? int(v[k], 4, k === 'width' ? 640 : 96)
+                : k === 'weight'
+                  ? int(v[k], 100, 900, 100)
+                  : color(v[k])
         if (x === undefined) return undefined
         out[k] = x
       }
@@ -782,6 +792,7 @@ export const PROPS = {
       width?: number
       height?: number
       size?: number
+      weight?: number
     }) =>
       [
         v.bg && `background-color:${colorCss(v.bg)}`,
@@ -792,6 +803,7 @@ export const PROPS = {
         v.width !== undefined && `width:${v.width}px`,
         v.height !== undefined && `height:${v.height}px`,
         v.size !== undefined && `--s-fs:${v.size}px`,
+        v.weight !== undefined && `font-weight:${v.weight}`,
       ]
         .filter(Boolean)
         .join(';'),

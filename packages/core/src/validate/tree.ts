@@ -1162,7 +1162,7 @@ export function geometryBad(v: unknown): string | null {
       )
     case 'chart': {
       if (!(
-        keys('chart', 'series', 'labels', 'view', 'grid', 'legend') &&
+        keys('chart', 'series', 'labels', 'view', 'grid', 'legend', 'colors') &&
         oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
         Array.isArray(v.series) &&
         v.series.length >= 1 &&
@@ -1186,6 +1186,18 @@ export function geometryBad(v: unknown): string | null {
         viewOk(v.view)
       ))
         return 'is not valid for its type.'
+      if (v.chart === 'donut' && v.series.length > 1)
+        return 'is a donut with more than one series, and a donut draws one: put every value in the first series, and its name in labels.'
+      if (v.colors !== undefined) {
+        if (v.chart !== 'donut')
+          return 'has colors, which only a donut takes: set color on each series.'
+        if (
+          !Array.isArray(v.colors) ||
+          v.colors.length > 64 ||
+          v.colors.some(x => checkColor(x) === undefined)
+        )
+          return 'names a slice colour that is not allowed.'
+      }
       for (const s of v.series)
         if (
           isObj(s) &&
@@ -1597,6 +1609,8 @@ export function propBad(
         for (const s of v.series)
           if (isObj(s) && s.color !== undefined && colorBad(c, s.color))
             return bad('names a chart series colour that is not allowed.')
+        if (Array.isArray(v.colors) && v.colors.some(x => colorBad(c, x)))
+          return bad('names a slice colour that is not allowed.')
       }
       if (isObj(v) && v.type === 'diagram' && Array.isArray(v.nodes)) {
         for (const n of v.nodes)
@@ -1704,6 +1718,8 @@ const RESIZE_ONLY =
   'Its resize applies to a message field drawn as a textarea only: remove it, or make the field a message with no input but text.'
 const ROWS_ONLY =
   'Only a message field drawn as a textarea takes rows. Remove rows, or make the field a message with no input but text.'
+const WEIGHT_ONLY =
+  'Its input.weight is the weight of what a person types or picks: a checkbox, switch or range has no such text. Set weight on the field.'
 const SIZE_ONLY =
   'Its input.size applies to a text, email, password, search, number, date, message or select field only: remove it, or set input to one of them.'
 /** `appearance`, `mark` and the size of `input` belong to a checkbox, a radio, a switch or a range; a select takes `appearance`, and a `mark` (the colour and size of its icon) with an icon. A checkbox, radio or range takes a mark only when `appearance` is `none`: the browser's own box and slider draw no mark. */
@@ -1724,9 +1740,7 @@ function checkTickStyle(
   const only = (k: string) =>
     k === 'appearance'
       ? 'Its appearance applies to a checkbox, radio, switch, range or select field only: remove it, or set input to one of them.'
-      : k === 'mark'
-        ? 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
-        : `Its ${k} applies to a checkbox, radio, switch or range field only: remove it, or set input to one of them.`
+      : 'Its mark applies to a checkbox, radio, switch or range field, or to a select with an icon: remove it, or set input to one of them.'
   for (const [at, d] of layers) {
     if (!isObj(d)) continue
     for (const k of ['appearance', 'mark'])
@@ -1745,8 +1759,27 @@ function checkTickStyle(
       }
     if (isObj(d.input))
       for (const k of ['width', 'height'])
-        if (d.input[k] !== undefined && !tick && !range)
-          say(only(`input.${k}`), `${at}.input.${k}`)
+        // `width` past 96 px is a text control's: a tick box or a slider's track is never that wide
+        if (
+          (tick || range) &&
+          typeof d.input[k] === 'number' &&
+          d.input[k] > 96
+        )
+          say(
+            `Its input.${k} is over 96 px, the most this field takes.`,
+            `${at}.input.${k}`,
+          )
+        else if (k === 'width' && d.input[k] !== undefined && pick && p.icon)
+          say(
+            'A select with an icon takes no input.width: set maxWidth on the field.',
+            `${at}.input.width`,
+          )
+    if (
+      isObj(d.input) &&
+      d.input.weight !== undefined &&
+      ((tick && p.input !== 'radio') || range)
+    )
+      say(WEIGHT_ONLY, `${at}.input.weight`)
     // a tick box and a slider are sized in em, so a text size would resize them
     if (isObj(d.input) && d.input.size !== undefined && (tick || range))
       say(SIZE_ONLY, `${at}.input.size`)

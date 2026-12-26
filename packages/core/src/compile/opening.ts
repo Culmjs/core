@@ -102,12 +102,13 @@ export const slideRules = (
   const s = each(classes)
   const delay = t.delay ?? 0
   const slide = `height ${t.ms}ms ${EASES[t.ease]} ${delay}ms,content-visibility ${t.ms}ms allow-discrete ${delay}ms`
-  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${s('')}{interpolate-size:allow-keywords}${s('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${s('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}}}${rowRules(s, t, fold, shown)}`
+  return `@media (prefers-reduced-motion:no-preference){@supports selector(::details-content) and (interpolate-size:allow-keywords){${s('')}{interpolate-size:allow-keywords}${s('::details-content')}{display:flow-root;height:0;overflow:clip;transition:${slide}}${s('[open]::details-content')}{height:auto;overflow:visible;transition:${slide},overflow 0s allow-discrete ${delay + t.ms}ms}${s(':has(:target)::details-content')}{transition:none}}}${rowRules(s, t, fold, shown)}`
 }
 
 /**
  * The same slide where the browser has no `interpolate-size` (Safari, Firefox): the content is a grid of one row, the wrapper `details` in elementsForm.ts writes round what it holds, and the row goes from 0fr to 1fr.
  * The browser's own `content-visibility:hidden` stays on a closed details, so find-in-page opens it and nothing in it takes focus or is read out. WebKit stops drawing the content the moment that value applies, whatever its transition, so a style query on `--s-do` keeps it off until the row has reached 0.
+ * An address inside (`:target`) opens it at once: the browser scrolls there before the slide has made room.
  * `align-items:start` keeps the wrapper at its own height, so a child of `height:100%` is measured as in a block.
  */
 const rowRules = (
@@ -126,7 +127,7 @@ const rowRules = (
     : ['', '', '', '']
   const own = `--s-do:0;transition-property:${TRANSITIONS[t.what]},--s-do${prop};transition-duration:${t.ms}ms,0s${dur};transition-delay:${delay}ms,${end}ms${wait};transition-behavior:normal,allow-discrete${how}`
   // from the tablet width up a fold shows the content whatever is open
-  return `@media (prefers-reduced-motion:no-preference)${fold ? ' and (max-width:600px)' : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}}}`
+  return `@media (prefers-reduced-motion:no-preference)${fold ? ' and (max-width:600px)' : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}${s(':has(:target)::details-content')}{transition:none}}}`
 }
 
 /**

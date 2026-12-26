@@ -15,6 +15,7 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
+import { LABEL_TYPE } from '../style/baseCss.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
   LAYERS,
@@ -91,6 +92,7 @@ import {
 } from './stylesPatterns.ts'
 import {
   CODE_HEX,
+  codeRunKey,
   FLEX,
   EDGE_FADE,
   GRAIN,
@@ -248,6 +250,19 @@ function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
     (base?.align === undefined || base.align === 'stretch')
   )
 }
+
+/** A row that stacks on a phone by itself: no nav, no direction of its own there, and not under `centreMaxWidth`. */
+const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
+  w.kind === 'row' &&
+  !centre &&
+  w.props?.as !== 'nav' &&
+  w.props?.as !== 'breadcrumb' &&
+  !(['md', 'sm', 'phone'] as const).some(v => w.style?.[v]?.direction)
+
+/** Whether a block, or one inside it, scrolls sideways. */
+const scrolls = (w: Node): boolean =>
+  declsOf(w.style ?? {}).some(d => d.overflow === 'scroll-x') ||
+  !!w.children?.some(scrolls)
 
 /** `centreMaxWidth`: the only child of a row that has a max width and no slot align or grow of its own sits in the middle of the row. */
 function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
@@ -486,11 +501,13 @@ export function prepareStyles(
       }
     }
     if (w.kind === 'grid') {
-      r.base.push(cols(n(props.cols, 1), ctx.centre))
+      // a column that holds a sideways scroller may be narrower than its content, or nothing would scroll
+      const whole = ctx.centre && !scrolls(w)
+      r.base.push(cols(n(props.cols, 1), whole))
       // the same count keeps the widths the author gave the columns
       const same = (n: unknown) => !!st.base?.columns && n === props.cols
       if (posInt(props.tabletCols) && !same(props.tabletCols))
-        r.tablet.push(cols(props.tabletCols as number, ctx.centre))
+        r.tablet.push(cols(props.tabletCols as number, whole))
       if (
         posInt(props.phoneCols) &&
         !(
@@ -498,8 +515,12 @@ export function prepareStyles(
           (!posInt(props.tabletCols) || same(props.tabletCols))
         )
       )
-        r.phone.push(cols(props.phoneCols as number, ctx.centre))
+        r.phone.push(cols(props.phoneCols as number, whole))
     }
+    // a form's own button is 44 px tall at least (style/baseCss.ts): a height the author sets is the height
+    if (w.kind === 'button' && !props.link && !w.on?.length)
+      for (const v of VARIANTS)
+        if (st[v]?.height !== undefined) r[v].push('min-height:0')
     const marker =
       w.kind === 'list' ? (props.marker ?? w.repeat?.marker) : undefined
     const start = Number.isInteger(props.start)
@@ -525,6 +546,16 @@ export function prepareStyles(
       KINDS.image.props.fit.options?.includes(props.fit)
     )
       r.base.push(`object-fit:${props.fit}`)
+    // room for the markers inside the list's own box; a padding of the author's is written after
+    if (w.kind === 'list' && MARKERS.has(marker))
+      r.base.push('padding-inline-start:1.5em')
+    // a linked button is an `a`, which the base rule of the label tokens does not reach
+    if (
+      w.kind === 'button' &&
+      props.link &&
+      (ctx.look.labelFont || ctx.look.labelCase)
+    )
+      r.base.push(LABEL_TYPE)
     // a linked block is an `a`: it keeps the text colour, takes no underline, and a box is block as a div is (a row and a column are flex already)
     if (link)
       r.base.push(
@@ -555,7 +586,7 @@ export function prepareStyles(
       (st.md?.[phoneKey] !== undefined ||
         st.sm?.[phoneKey] !== undefined ||
         (!navRow && !!st.phone?.direction))
-    const folds = phoneKey === 'direction' && !ownPhone
+    const folds = foldsAlone(w, ctx.centre)
     if (phoneKey && !ownPhone)
       r.phone.push(navRow ? 'flex-wrap:wrap' : 'flex-direction:column')
     // The browser centres a dialog and a popover with a margin on every side and holds them to every edge: a place or an edge the author names lets go of the other side.
@@ -640,10 +671,16 @@ export function prepareStyles(
         r.base.push(
           `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : '0%'}`,
         )
-      // a row that folds to a column on a phone has no width left to share: a grow child sizes by its content or its height, not from 0
-      if (ctx.centre && grow && !basis)
-        for (const v of ['md', 'sm', 'phone'] as const)
-          if (p.style?.[v]?.direction === 'column') r[v].push('flex-basis:auto')
+      // a row that folds to a column has no width left to share: a child sizes by its content or its height, not from 0 or from a basis that was a width
+      if (basis || (ctx.centre && grow))
+        for (const v of WIDTH_LAYERS)
+          if (
+            p.kind === 'row' &&
+            p.style?.base?.direction !== 'column' &&
+            (p.style?.[v]?.direction === 'column' ||
+              (v === 'phone' && basis && foldsAlone(p, ctx.centre)))
+          )
+            r[v].push('flex-basis:auto')
       const wd = w.style?.base?.width
       if (typeof wd === 'object' && wd.unit === 'px')
         r.base.push('flex-shrink:0')
@@ -677,7 +714,10 @@ export function prepareStyles(
       const g = w.slot as GridSlot
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]
       // an `fr` track is as wide as its content at least, and a height the row stretches makes one through the ratio
-      if (w.style?.base?.aspect !== undefined && !w.style.base.minWidth)
+      if (
+        (w.style?.base?.aspect !== undefined || scrolls(w)) &&
+        !w.style?.base?.minWidth
+      )
         r.base.push('min-width:0')
       if (gc) r.base.push(`grid-column:span ${gc}`)
       if (gr) r.base.push(`grid-row:span ${gr}`)
@@ -1444,7 +1484,7 @@ export function prepareStyles(
           ? {
               key: 'slashes',
               rules: (cls: string) =>
-                `.${cls}>:not([data-cm-m])+:not([data-cm-m])::before{content:"/";content:"/" / "";margin-inline-end:8px;color:var(--s-muted)}`,
+                `.${cls}>:not([data-cm-m])+:not([data-cm-m])::before{content:"/";content:"/" / "";display:inline-block;margin-inline-end:8px;color:var(--s-muted)}`,
             }
           : undefined
     const own1 = rows
@@ -1493,25 +1533,32 @@ export function prepareStyles(
     let late: Late | undefined
     if (placed && aligned(''))
       more.push({ key: `aligned|${aligned('')}`, rules: aligned })
-    // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words
-    if (
-      w.kind === 'field' &&
-      props.input === 'radio' &&
-      !drawn &&
-      declsOf(st).some(
-        d =>
-          d.surface ||
-          d.border ||
-          d.borderTop ||
-          d.borderRight ||
-          d.borderBottom ||
-          d.borderLeft,
-      )
-    )
+    // the browser gives `code` a font of its own, so the block's would not reach the words
+    if (isCode)
       more.push({
-        key: 'legend',
-        rules: cls => `.${cls}>legend{padding-inline:.25em}`,
+        key: 'code|font',
+        rules: cls => `.${cls}>code{font-family:inherit}`,
       })
+    // a framed radio group's legend sits in its top border: a little room each side keeps the line off its words. With no frame it starts where any label does.
+    // A legend is no item of the group's flex, so the group's gap does not follow it: it takes the same gap before an empty item of its own.
+    if (w.kind === 'field' && props.input === 'radio' && !!props.label) {
+      const framed =
+        !drawn &&
+        declsOf(st).some(
+          d =>
+            d.surface ||
+            d.border ||
+            d.borderTop ||
+            d.borderRight ||
+            d.borderBottom ||
+            d.borderLeft,
+        )
+      more.push({
+        key: `legend|${framed}`,
+        rules: cls =>
+          `.${cls}>legend{padding:0${framed ? ' .25em' : ''};display:grid;gap:inherit}.${cls}>legend::after{content:""}`,
+      })
+    }
     // the icon of a button reads `--s-bi` where any layer sets `iconSize`, and is 1em where none has
     if (w.kind === 'button' && declsOf(st).some(d => d.iconSize !== undefined))
       more.push({
@@ -1572,8 +1619,8 @@ export function prepareStyles(
           ? (props.toggle as string)
           : undefined
       more.push({
-        key: `${fold ? 'dropdown|phone' : 'dropdown'}${ctx.centre ? '|fix' : ''}${toggle ? `|${toggle}` : ''}`,
-        rules: dropdownRules(fold, ctx.centre, toggle),
+        key: `${fold ? 'dropdown|phone' : 'dropdown'}${toggle ? `|${toggle}` : ''}`,
+        rules: dropdownRules(fold, toggle),
       })
     }
     // `divide`: a line where the items touch, laid out as each layer lays the container out
@@ -1830,16 +1877,14 @@ export function prepareStyles(
       for (const run of (Array.isArray(props.runs)
         ? props.runs
         : []) as Run[]) {
-        const light =
-            typeof run?.style?.color === 'string' &&
-            CODE_HEX.test(run.style.color)
-              ? run.style.color
-              : undefined,
+        const light = run?.style
+            ? declCss(checkedDecl(run.style), declStyle)
+            : undefined,
           dark =
             typeof run?.dark === 'string' && CODE_HEX.test(run.dark)
               ? run.dark
               : undefined
-        const key = `code:${light ?? ''}|${dark ?? ''}`
+        const key = codeRunKey(run)
         if ((light || dark) && !codeColors.has(key)) {
           const cls = `${prefix}k${codeColors.size.toString(36)}`
           codeColors.set(key, { cls, light, dark })
@@ -1922,6 +1967,9 @@ export function prepareStyles(
         for (const v of ['base', ...WIDTH_LAYERS] as const) {
           const s = declCss(pick(st[v], ['gap']), declStyle, v !== 'base')
           if (s) opt[v].push(s)
+          // the words of the choices beside a bolder question
+          const weight = st[v]?.input?.weight
+          if (weight) opt[v].push(`font-weight:${weight}`)
         }
         add(`${w.id}:opt`, 'field-opt', opt)
       }
@@ -1998,6 +2046,11 @@ export function prepareStyles(
           control[v].push('border:0')
         if (!ticked && !range && v === 'base' && st.base?.height !== undefined)
           control[v].push('min-height:0')
+        if (!ticked && !range && st[v]?.input?.height !== undefined)
+          control[v].push('min-height:0')
+        // small caps are the label's: what a person types is drawn as it is
+        if (!ticked && !range && st[v]?.smallCaps)
+          control[v].push('font-variant-caps:normal')
         const d = pick(st[v], ctlKeys)
         const s = declCss(d, declStyle, v !== 'base')
         // room for the icon at the end of the text, ahead of the author's own padding
@@ -2063,7 +2116,8 @@ export function prepareStyles(
         !ticked &&
         !range &&
         props.input !== 'select' &&
-        declsOf(st).some(d => d.placeholder !== undefined)
+        (!!props.placeholder ||
+          declsOf(st).some(d => d.placeholder !== undefined))
       ) {
         const ph = noRules()
         for (const v of VARIANTS) {
@@ -2533,7 +2587,7 @@ export function prepareStyles(
       const all = [...codeColors.values()]
       css += all
         .filter(c => c.light)
-        .map(c => `.${c.cls}{color:${c.light}}`)
+        .map(c => `.${c.cls}{${c.light}}`)
         .join('')
       const sel = (scheme: string) =>
         all

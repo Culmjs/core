@@ -380,18 +380,36 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
           Math.min(Math.ceil((lastLabel.length * 11 * 0.6) / 2), vw - 66),
         )
       : 20
+  const allVals = g.series.flatMap(s => s.values)
+  const rawMax = Math.max(0, ...allVals)
+  const rawMin = Math.min(0, ...allVals)
+  const span = rawMax - rawMin || 1
+  const ticks =
+    g.grid === false
+      ? []
+      : [0, 1, 2, 3, 4].map(i =>
+          String(Math.round((rawMin + (span * i) / 4) * 10) / 10),
+        )
   const pad =
     g.chart === 'spark'
       ? { l: 8, r: 8, t: 10, b: 10 }
       : {
-          l: 46,
+          // the ticks end 8 px before the plot: the longest one's width (an estimate, 0.6 em a character) and 4 px more
+          l: Math.min(
+            Math.max(
+              46,
+              ...ticks.map(t => Math.ceil(t.length * 11 * 0.6) + 12),
+            ),
+            vw / 2,
+          ),
           r: padR,
           t: g.legend ? 34 : 20,
           b: g.labels?.length ? 36 : 20,
         }
 
   if (g.chart === 'donut') {
-    const vals = g.series[0]?.values ?? []
+    const [only] = g.series
+    const vals = only?.values ?? []
     const total = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1
     const texts = vals.map((v, i) =>
       g.labels?.[i]
@@ -411,7 +429,17 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
     vals.forEach((v, i) => {
       const clamped = Math.max(0, v)
       const span = (clamped / total) * 360
-      const color = SERIES_COLORS[i % SERIES_COLORS.length]!
+      // the series' own colour in steps, or the four of a chart and then the same four paler: no two neighbours look alike
+      const color =
+        g.colors?.[i] ?? only?.color ?? SERIES_COLORS[i % SERIES_COLORS.length]!
+      const step = g.colors?.[i]
+        ? 0
+        : only?.color
+          ? i % 5
+          : Math.floor(i / SERIES_COLORS.length) % 3
+      const pale = step
+        ? { opacity: only?.color ? r2(1 - step * 0.18) : r2(1 - step * 0.35) }
+        : {}
       if (span > 0.1)
         primitives.push({
           kind: 'path',
@@ -424,12 +452,22 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
             inner,
           ),
           fill: color,
+          ...pale,
         })
       if (texts[i]) {
         const ly = cy - ((vals.length - 1) * 20) / 2 + i * 22
         const lx = cx + r + 26
         primitives.push(
-          { kind: 'rect', x: lx, y: ly - 9, w: 10, h: 10, r: 3, fill: color },
+          {
+            kind: 'rect',
+            x: lx,
+            y: ly - 9,
+            w: 10,
+            h: 10,
+            r: 3,
+            fill: color,
+            ...pale,
+          },
           {
             kind: 'text',
             text: texts[i],
@@ -445,10 +483,6 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
     return { view, primitives }
   }
 
-  const allVals = g.series.flatMap(s => s.values)
-  const rawMax = Math.max(0, ...allVals)
-  const rawMin = Math.min(0, ...allVals)
-  const span = rawMax - rawMin || 1
   const pw = Math.max(20, vw - pad.l - pad.r)
   const ph = Math.max(20, vh - pad.t - pad.b)
   const yOf = (val: number) => pad.t + ph - ((val - rawMin) / span) * ph
@@ -467,7 +501,7 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
       })
       primitives.push({
         kind: 'text',
-        text: String(Math.round(v * 10) / 10),
+        text: ticks[i]!,
         x: pad.l - 8,
         y: y + 4,
         anchor: 'end',

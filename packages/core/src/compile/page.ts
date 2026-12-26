@@ -17,6 +17,7 @@ import { BASE_GROUPS, SKIP_CSS, baseCss } from '../style/baseCss.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
+import { whenDecls } from '../document/layers.ts'
 import {
   fontFaceCss,
   fontFamily,
@@ -29,6 +30,7 @@ import {
   EMAIL_SCRIPT,
   FORM_SCRIPT,
   KEYS_SCRIPT,
+  LAYER_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
@@ -859,6 +861,8 @@ export function build(
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
     // A name some node of the site holds as a state is that state's attribute wherever it is written, as before the list tools.
     const held = new Set<string>()
+    // a button that a `when` hides or shows may hide itself
+    let swaps = false
     for (const t of [
       doc.header,
       doc.footer,
@@ -866,6 +870,13 @@ export function build(
       ...doc.components.map(x => x.root),
     ])
       walk(t, w => {
+        swaps ||=
+          w.kind === 'button' &&
+          !!w.on?.length &&
+          Array.isArray(w.style?.when) &&
+          w.style.when.some(x =>
+            whenDecls(x).some(([, d]) => d.hidden !== undefined),
+          )
         for (const x of Array.isArray(w.state) ? w.state : [])
           if (isObj(x) && typeof x.name === 'string') held.add(x.name)
       })
@@ -902,6 +913,15 @@ export function build(
           e.attrs?.['data-wrong'] !== undefined) &&
         anyElement(e, refusable),
     )
+    // what would lose the keyboard's place: a dialog opened from a popover, a menu folded into a details, a button that a `when` hides or shows
+    const layers =
+      anyElement(
+        site,
+        e =>
+          (e.attrs?.popover !== undefined &&
+            anyElement(e, x => x.attrs?.command === 'show-modal')) ||
+          e.attrs?.class === 's-dd',
+      ) || swaps
     scripts.push({
       name: 'base',
       code:
@@ -910,7 +930,8 @@ export function build(
         (mail.used ? EMAIL_SCRIPT : '') +
         (keys ? KEYS_SCRIPT : '') +
         (hover ? HOVER_SCRIPT : '') +
-        (forms ? FORM_SCRIPT : ''),
+        (forms ? FORM_SCRIPT : '') +
+        (layers ? LAYER_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

@@ -2,6 +2,7 @@ import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
 import { COMMANDS } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
 import { isObj, urlOk } from '../document/rules.ts'
+import { codeRunKey } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
 import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
 import {
@@ -100,9 +101,7 @@ function runs(b: Build): (HtmlNode | string)[] {
     const words = typeof r?.text === 'string' ? r.text : null
     // Code: a run's colours are a class the page's CSS defines once, not a style on every token.
     if (code) {
-      const c = ctx.classOf.get(
-        `code:${typeof r.style?.color === 'string' ? r.style.color : ''}|${typeof r.dark === 'string' ? r.dark : ''}`,
-      )
+      const c = ctx.classOf.get(codeRunKey(r))
       return c ? el('span', { class: c }, [words]) : words
     }
     // A row's field, a row's address and a site value are written by the live script: the element says which.

@@ -331,12 +331,12 @@ test('a setting that does not apply is mapped to the closest equivalent with a w
     box.warnings[0]!,
     /Box\[0\]: a Box does not align its children; made it a Column/,
   )
-  // align on a Grid has no equivalent: refused
+  // direction on a Grid has no equivalent: refused
   assert.deepEqual(
     refused(
-      '<Grid cols={2} style={{ align: "center", gap: 8 }}><Text level="p">x</Text></Grid>',
+      '<Grid cols={2} style={{ direction: "row", gap: 8 }}><Text level="p">x</Text></Grid>',
     ),
-    ['Grid[0]: style: align does not apply to a grid'],
+    ['Grid[0]: style: direction is not a style of a grid'],
   )
   // bg on a Shape is its fill
   const shape = one(

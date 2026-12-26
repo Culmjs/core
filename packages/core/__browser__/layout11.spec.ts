@@ -227,3 +227,377 @@ test('centreMaxWidth centres a form and a list with a max width, as a box', asyn
   assert.equal((await r.box('form')).x, 400)
   assert.equal((await r.box('form + *')).x, 400)
 })
+
+const field = (id: string, props: object, base: Decl = {}): Node =>
+  ({
+    id,
+    kind: 'field',
+    name: id,
+    slot: {},
+    props: { label: 'Label', post: id, ...props },
+    style: { base },
+  }) as Node
+const form = (...kids: Node[]) => node('fm', 'form', kids)
+const list = (id: string, base: Decl = {}): Node => ({
+  ...styled(
+    node(id, 'list', [node(`${id}r`, 'row', [text(`${id}t`, 'item')])]),
+    base,
+  ),
+  props: { marker: 'disc' },
+})
+const css = (what: string, prop: string, pseudo = '') =>
+  `getComputedStyle(document.querySelector(${JSON.stringify(what)}),${JSON.stringify(pseudo)}).getPropertyValue(${JSON.stringify(prop)})`
+
+test('a form button and a text field take the height they are given', async t => {
+  const r = await open(t, [
+    form(
+      field('a', { input: 'text' }, { input: { height: 32, width: 160 } }),
+      styled(button('s', 'Send', undefined), { height: px(32) }),
+    ),
+  ])
+  assert.equal((await r.box('button')).h, 32)
+  const [c, l] = [
+    await r.box('label:not(.s-trap) input'),
+    await r.box('label:not(.s-trap)'),
+  ]
+  assert.equal(c.h, 32)
+  assert.equal(c.w, 160)
+  assert.ok(l.w > 1000, String(l.w))
+})
+
+test('what a person types has a weight of its own and takes no small caps from its label', async t => {
+  const r = await open(t, [
+    form(
+      field(
+        'a',
+        { input: 'text', placeholder: 'Name' },
+        { weight: 600, smallCaps: true, input: { weight: 400 } },
+      ),
+    ),
+  ])
+  assert.equal(
+    await r.p.evaluate(css('label:not(.s-trap)', 'font-weight')),
+    '600',
+  )
+  assert.equal(
+    await r.p.evaluate(css('label:not(.s-trap) input', 'font-weight')),
+    '400',
+  )
+  assert.equal(
+    await r.p.evaluate(css('label:not(.s-trap) input', 'font-variant-caps')),
+    'normal',
+  )
+})
+
+test('a radio group starts where a label does, with its gap after the question', async t => {
+  const options = [
+    { label: 'One', value: '1' },
+    { label: 'Two', value: '2' },
+  ]
+  const r = await open(t, [
+    form(
+      field('a', { input: 'text' }),
+      field(
+        'b',
+        { input: 'radio', options },
+        { gap: 24, weight: 600, input: { weight: 400 } },
+      ),
+    ),
+  ])
+  const at = (what: string) =>
+    r.p.evaluate<{ x: number; y: number; b: number }>(
+      `(()=>{const w=document.createRange();w.selectNodeContents(document.querySelector(${JSON.stringify(what)}));const r=w.getBoundingClientRect();return {x:r.x,y:r.y,b:r.bottom}})()`,
+    )
+  const legend = await at('legend')
+  assert.equal(legend.x, (await r.box('label:not(.s-trap)')).x)
+  const [one, two] = [
+    await r.box('fieldset label'),
+    await r.box('fieldset label + label'),
+  ]
+  assert.ok(Math.abs(one.y - legend.b - 24) < 4, `${one.y} ${legend.b}`)
+  assert.equal(two.y - one.y - one.h, 24)
+  assert.equal(await r.p.evaluate(css('fieldset label', 'font-weight')), '400')
+  assert.equal(await r.p.evaluate(css('legend', 'font-weight')), '600')
+})
+
+test('list markers sit inside the list, unless the list has a padding of its own', async t => {
+  const r = await open(t, [list('li'), list('lj', { padding: 0 })])
+  assert.ok((await r.box('ul > *')).x >= 20)
+  assert.equal(
+    await r.p.evaluate(
+      `getComputedStyle(document.querySelectorAll('ul')[1]).paddingLeft`,
+    ),
+    '0px',
+  )
+})
+
+test('a basis is a width, so a row that folds to a column drops it', async t => {
+  const kid = (id: string): Node => ({
+    ...node(id, 'box', [text(`${id}t`, 'x')]),
+    slot: { grow: 1, basis: px(300) },
+  })
+  for (const centreMaxWidth of [true, false]) {
+    const r = await open(
+      t,
+      [
+        styled(
+          node('rw', 'row', [kid('a'), kid('b')]),
+          {},
+          {
+            phone: { direction: 'column' },
+          },
+        ),
+      ],
+      { w: 390, doc: { centreMaxWidth } },
+    )
+    assert.ok((await r.box('div:has(>p)')).h < 100)
+  }
+})
+
+test('a grid aligns its items, has a gap of its own for rows, and a wide table in it scrolls', async t => {
+  const r = await open(
+    t,
+    [
+      {
+        ...styled(
+          node('gr', 'grid', [
+            styled(node('a', 'box', [text('at', 'x')]), { height: px(100) }),
+            node('b', 'box', [text('bt', 'x')]),
+            styled(
+              node('c', 'box', [
+                styled(node('cw', 'box', [text('ct', 'x')]), {
+                  width: px(900),
+                }),
+              ]),
+              { overflow: 'scroll-x' },
+            ),
+          ]),
+          { gap: 10, rowGap: 40, align: 'center' },
+        ),
+        props: { cols: 2 },
+      },
+    ],
+    { w: 390, doc: { centreMaxWidth: true } },
+  )
+  const [a, b, c] = [
+    await r.box('div:has(>p)'),
+    await r.box('div:has(>p) + div'),
+    await r.box('div:has(>div>p):not(:has(>div>div))'),
+  ]
+  assert.ok(Math.abs(b.y + b.h / 2 - (a.y + 50)) < 1)
+  assert.equal(b.x - a.r, 10)
+  assert.ok(c.w <= 390, String(c.w))
+  assert.equal(await r.p.evaluate(`document.documentElement.scrollWidth`), 390)
+})
+
+test('code is drawn in the font of its block, and its runs in their own colour and weight', async t => {
+  const r = await open(
+    t,
+    [
+      {
+        ...text('t', ''),
+        props: {
+          level: 'code',
+          runs: [
+            { text: 'a', style: { color: { style: 'lime' }, weight: 700 } },
+            { text: 'b' },
+          ],
+        },
+        style: { base: { font: 'sys:serif' } },
+      } as Node,
+    ],
+    {
+      doc: {
+        styles: {
+          text: [],
+          shadows: [],
+          space: { xs: 4, s: 8, m: 16, l: 24, xl: 40, '2xl': 64 },
+          colors: [{ id: 'lime', name: 'Lime', value: '#00ff00' }],
+        },
+      } as Partial<SiteDocument>,
+    },
+  )
+  assert.equal(
+    await r.p.evaluate(css('pre code', 'font-family')),
+    await r.p.evaluate(css('pre', 'font-family')),
+  )
+  assert.equal(await r.p.evaluate(css('code span', 'color')), 'rgb(0, 255, 0)')
+  assert.equal(await r.p.evaluate(css('code span', 'font-weight')), '700')
+})
+
+test('a placeholder is the quieter colour of its own text', async t => {
+  const r = await open(t, [
+    form(
+      field(
+        'a',
+        { input: 'text', placeholder: 'Name' },
+        { input: { bg: '#000000', color: '#ffffff' } as never },
+      ),
+    ),
+  ])
+  assert.match(
+    await r.p.evaluate<string>(
+      css('label:not(.s-trap) input', 'color', '::placeholder'),
+    ),
+    /1 1 1 \/ 0\.7|255, 255, 255, 0\.7/,
+  )
+})
+
+const shape = (id: string, geometry: object, marks?: object[]): Node =>
+  ({
+    id,
+    kind: 'shape',
+    name: id,
+    slot: {},
+    props: { label: id, geometry, ...(marks && { marks }) },
+    style: { base: { width: px(480) } },
+  }) as Node
+
+test('the numbers of a chart are drawn whole', async t => {
+  const r = await open(t, [
+    shape('c', {
+      type: 'chart',
+      chart: 'bar',
+      view: [480, 200],
+      labels: ['Oct', 'Nov'],
+      series: [{ values: [1842000, 3127500] }],
+    }),
+  ])
+  const left = await r.p.evaluate<number>(
+    `Math.min(...[...document.querySelectorAll('svg text')].map(e=>e.getBoundingClientRect().x))`,
+  )
+  assert.ok(left >= (await r.box('svg')).x, String(left))
+})
+
+test('no two slices of a donut, or series of a chart, look alike on a site with no accent', async t => {
+  const donut = (values: number[], more: object = {}) =>
+    shape('d', {
+      type: 'chart',
+      chart: 'donut',
+      series: [{ values, ...((more as { s?: object }).s ?? {}) }],
+      ...more,
+      s: undefined,
+    })
+  const fills = async (n: Node, what: string) => {
+    const r = await open(t, [JSON.parse(JSON.stringify(n)) as Node])
+    return r.p.evaluate<string[]>(
+      `[...document.querySelectorAll('svg ${what}')].map(e=>{const s=getComputedStyle(e);return s.fill+' '+s.opacity})`,
+    )
+  }
+  for (const n of [
+    donut([1, 2, 3, 4, 5, 6]),
+    donut([1, 2, 3], { s: { color: 'ink' } }),
+  ]) {
+    const f = await fills(n, 'path')
+    assert.equal(new Set(f).size, f.length, f.join())
+  }
+  assert.deepEqual(
+    await fills(donut([1, 2], { colors: ['#ff0000', '#00ff00'] }), 'path'),
+    ['rgb(255, 0, 0) 1', 'rgb(0, 255, 0) 1'],
+  )
+  const bars = await fills(
+    shape('b', {
+      type: 'chart',
+      chart: 'bar',
+      series: [{ values: [3] }, { values: [4] }],
+    }),
+    'rect',
+  )
+  assert.equal(new Set(bars).size, 2, bars.join())
+})
+
+test('a blurred mark fades out instead of ending in a square', async t => {
+  const r = await open(t, [
+    shape('b', { type: 'scene', view: [100, 100] }, [
+      { rect: [40, 40, 20, 20], fill: 'brand', blur: 8 },
+    ]),
+  ])
+  const f = await r.p.evaluate<string[]>(
+    `[...document.querySelectorAll('filter')].map(f=>[f.filterUnits.baseVal,f.x.baseVal.valueAsString,f.width.baseVal.valueAsString].join())`,
+  )
+  assert.deepEqual(f, ['1,-50%,200%'])
+})
+
+test('a menu that folds on a phone keeps its gap on a wide screen, and one with no links is not written', async t => {
+  const home = siteWith().pages[0]!
+  const menu = (id: string, props: object): Node =>
+    ({
+      id,
+      kind: 'menu',
+      name: id,
+      slot: {},
+      props,
+      style: { base: { gap: 28 } },
+    }) as Node
+  const r = await open(
+    t,
+    [
+      menu('m', { which: 'menu', foldOn: 'phone' }),
+      menu('f', { which: 'footer' }),
+    ],
+    {
+      doc: {
+        pages: [
+          {
+            ...home,
+            inMenu: true,
+            root: {
+              ...home.root,
+              children: [
+                menu('m', { which: 'menu', foldOn: 'phone' }),
+                menu('f', { which: 'footer' }),
+              ],
+            },
+          },
+          {
+            ...home,
+            id: 'two',
+            slug: '/two',
+            inMenu: true,
+            root: { ...home.root, id: 'root2', children: [] },
+          },
+        ],
+      },
+    },
+  )
+  const [a, b] = [await r.box('nav a'), await r.box('nav a + a')]
+  assert.equal(Math.round(b.x - a.r), 28)
+  assert.equal(await r.p.evaluate(`document.querySelectorAll('nav').length`), 1)
+})
+
+test('the line under the current breadcrumb leaves out the slash before it', async t => {
+  const r = await open(t, [
+    {
+      ...node('bc', 'row', [text('a', 'Home'), text('b', 'Here')]),
+      props: { as: 'breadcrumb' },
+    } as Node,
+  ])
+  assert.equal(
+    await r.p.evaluate(css('nav > * + *', 'display', '::before')),
+    'inline-block',
+  )
+})
+
+test('a linked button takes the label face of the look, as one with no link', async t => {
+  const r = await open(
+    t,
+    [
+      button('a', 'One', undefined),
+      {
+        ...button('b', 'Two', undefined),
+        props: { label: 'Two', link: { url: 'https://culm.dev' } },
+      } as Node,
+    ],
+    {
+      doc: {
+        look: { ...siteWith().look, labelFont: 'sys:mono', labelCase: 'caps' },
+      },
+    },
+  )
+  for (const k of ['font-family', 'text-transform', 'letter-spacing'])
+    assert.equal(
+      await r.p.evaluate(css('main a', k)),
+      await r.p.evaluate(css('main button', k)),
+      k,
+    )
+})

@@ -638,7 +638,7 @@ test('square and circle bullets draw their own glyphs', () => {
   assert.match(css, /content:"\\25E6"/)
 })
 
-test("a list's own padding beats the marker gutter; float writes inline floats", () => {
+test("a list's own padding is written after the marker gutter; float writes inline floats", () => {
   const list: Node = {
     id: 'lp',
     kind: 'list',
@@ -660,10 +660,9 @@ test("a list's own padding beats the marker gutter; float writes inline floats",
     { id: 'root', kind: 'free', name: 'P', slot: {}, children: [list, img] },
     ctx(),
   )
-  assert.match(css, /:where\(\.c[0-9a-z]+\)\{padding-inline-start:1\.5em\}/)
-  assert.doesNotMatch(
+  assert.match(
     css,
-    /\.c[0-9a-z]+\{counter-reset:[^}]*padding-inline-start/,
+    /padding-inline-start:1\.5em;[^}]*;padding:0px 0px 0px 40px/,
   )
   assert.match(css, /float:inline-end/)
 })
@@ -1462,7 +1461,7 @@ test('a code text gets its box, and each colour its class with a dark rule for b
     /font-family:ui-monospace[^}]*overflow-x:auto[^}]*padding:16px[^}]*border-radius:var\(--s-radius\)/,
   )
   assert.match(css, /margin:0;direction:ltr;unicode-bidi:isolate\}/)
-  assert.equal(classOf.get('code:#112233|#aabbcc'), 'k0')
+  assert.equal(classOf.get('code:{"color":"#112233"}|#aabbcc'), 'k0')
   assert.equal(
     css.split('.k0{color:#112233}').length,
     2,
@@ -1840,7 +1839,7 @@ test('a prefix reaches code colour classes and list counters, which stay apart b
   }
   const a = compileStyles(tree, { ...ctx(), prefix: 'a.x' })
   const b = compileStyles(tree, { ...ctx(), prefix: 'b.x' })
-  assert.equal(a.classOf.get('code:#112233|'), 'pa_x-k0')
+  assert.equal(a.classOf.get('code:{"color":"#112233"}|'), 'pa_x-k0')
   assert.ok(a.css.includes('.pa_x-k0{color:#112233}'))
   const counter = (r: typeof a) => /counter-reset:(\S+) 0/.exec(r.css)![1]
   assert.notEqual(counter(a), counter(b))
@@ -2958,7 +2957,7 @@ test('pre in a centred grid fits 390px', () => {
   assert.doesNotMatch(rule('fit'), /contain/)
 })
 
-test('bordered radio fieldset legend has inline padding', () => {
+test('the legend of a radio group has room on its line in a frame, and starts where a label does without one', () => {
   const css = (style?: object) => {
     const r = compileStyles(
       {
@@ -2984,13 +2983,11 @@ test('bordered radio fieldset legend has inline padding', () => {
     return { css: r.css, cls: r.classOf.get('f') }
   }
   const bordered = css({ base: { border: { width: 1, color: 'line' } } })
-  assert.ok(
-    bordered.css.includes(`.${bordered.cls}>legend{padding-inline:.25em}`),
-  )
+  assert.ok(bordered.css.includes(`.${bordered.cls}>legend{padding:0 .25em;`))
   const card = css({ base: { surface: 'card' } })
-  assert.ok(card.css.includes(`.${card.cls}>legend{padding-inline:.25em}`))
-  // without a frame the legend lines up with its options
-  assert.ok(!css().css.includes('legend'))
+  assert.ok(card.css.includes(`.${card.cls}>legend{padding:0 .25em;`))
+  const bare = css()
+  assert.ok(bare.css.includes(`.${bare.cls}>legend{padding:0;`))
 })
 
 test('field-control radius follows --s-radius', () => {

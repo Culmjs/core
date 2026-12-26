@@ -2,6 +2,10 @@
 const SCHEME_D =
   '--s-brand:var(--s-brand-d);--s-ink:var(--s-ink-d);--s-bg:var(--s-bg-d)'
 
+/** The look's label face, case and tracking; the fallbacks equal what a button inherits. */
+export const LABEL_TYPE =
+  'font-family:var(--s-label,inherit);text-transform:var(--s-label-case,none);letter-spacing:var(--s-label-track,normal)'
+
 /** A group of base rules that a page writes only when its markup uses them. */
 export const BASE_GROUPS = [
   'pattern',
@@ -112,9 +116,7 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
     ':where(.s-site) :where(button){border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}',
   ],
   // Label tokens: the fallbacks equal what the button inherited before.
-  [
-    ':where(.s-site) :where(button){font-family:var(--s-label,inherit);text-transform:var(--s-label-case,none);letter-spacing:var(--s-label-track,normal)}',
-  ],
+  [`:where(.s-site) :where(button){${LABEL_TYPE}}`],
   [':where(.s-site) :where(input,select,textarea){font:inherit}'],
   // A form's own button reads as a button: a line round it, room inside and a faint fill, all from the text colour so any look keeps its own.
   [

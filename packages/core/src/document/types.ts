@@ -268,6 +268,8 @@ export type Decl = Partial<{
   margin: SpaceBox
   place: 'start' | 'center' | 'end'
   gap: Space
+  // A grid only: the room between its rows, where it differs from `gap`.
+  rowGap: Space
   direction: 'row' | 'column'
   wrap: boolean
   justify: 'start' | 'center' | 'end' | 'between' | 'around'
@@ -470,6 +472,7 @@ export type Decl = Partial<{
     width?: number
     height?: number
     size?: number
+    weight?: number
   }
   // Text, email, password, search and number fields and a message (not a date, checkbox, radio, switch, range or select). The colour of the placeholder, in every layer a field takes: the pseudo-element is its own class on the control. The text is the field's `props.placeholder`.
   placeholder: Color
@@ -781,6 +784,8 @@ export type ShapeGeometry =
       view?: [number, number]
       grid?: boolean
       legend?: boolean
+      /** A donut's slices, in order. */
+      colors?: Color[]
     }
   | {
       type: 'diagram'
