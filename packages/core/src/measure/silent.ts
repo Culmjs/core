@@ -1,3 +1,4 @@
+import type { Links } from '../compile/links.ts'
 import type { Data } from '../data/index.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
@@ -34,9 +35,14 @@ const textIn = (w: Node): string => {
 
 /**
  * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
- * be written before the one it links to). `data` is the rows and values the site is built with; without it no value is judged.
+ * be written before the one it links to). `data` is the rows and values the site is built with; without it no value is judged. `links` is
+ * what the site is compiled with; without it no form is judged.
  */
-export function silentLosses(doc: SiteDocument, data?: Data): Problem[] {
+export function silentLosses(
+  doc: SiteDocument,
+  data?: Data,
+  links?: Pick<Links, 'form'>,
+): Problem[] {
   const out: Problem[] = []
   const open = new Set(doc.pages.filter(p => p.on).map(p => p.slug))
   const values = data?.values ?? {}
@@ -78,6 +84,15 @@ export function silentLosses(doc: SiteDocument, data?: Data): Problem[] {
           'hide',
           'hide.desktop hides it on a tablet too, and hide.phone on a phone, so it is drawn at no width. For a tablet only, set style hidden: true, tablet hidden: false and phone hidden: true.',
         )
+      if (links && w.kind === 'form' && !w.live) {
+        const id =
+          typeof p.formId === 'string' && p.formId ? p.formId : 'Contact'
+        if (links.form?.(id) === undefined)
+          say(
+            'props.formId',
+            `The form "${id}" has no address, so it posts to its own page, which a static host does not answer. Give it one in culm.json: "forms": { ${JSON.stringify(id)}: "https://..." }, or a path of this site such as "/send" where a server answers it.`,
+          )
+      }
       if (FLEX.includes(w.kind))
         for (const [path, d] of declPaths(w.style))
           if (d.textColumns !== undefined)

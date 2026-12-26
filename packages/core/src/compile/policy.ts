@@ -34,8 +34,8 @@ export type PolicyInput = {
     img: string[]
     frame: string[]
   }
-  /** Where a form posts to: an origin, or `'self'`. */
-  formAction?: string
+  /** Where the forms post to: an origin, or `'self'`; a list when they do not all post to one. */
+  formAction?: string | readonly string[]
   /** True when the pages fetch each other (body swap). */
   navigation?: boolean
   /** True when a page draws an in-page island that reads its own site (`fetch: 'self'`). */
@@ -88,7 +88,7 @@ export function sitePolicy(input: PolicyInput): string {
       ? ['https:']
       : unique([...images.map(plain), ...posters, ...vendorList(vendor?.img)])
   const formAction = unique([
-    input.formAction === "'self'" ? input.formAction : plain(input.formAction),
+    ...[input.formAction].flat().map(f => (f === "'self'" ? f : plain(f))),
     ...backends,
   ])
   return [

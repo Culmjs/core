@@ -57,6 +57,16 @@ const filterBy = (
   pred: (k: string) => boolean,
 ) => new Map([...m].filter(([k]) => pred(k)))
 
+/** The links of a folder site: a page is at its slug, and a form posts where culm.json says. */
+const linksOf = ({ forms }: ProjectConfig): Links => ({
+  page: slug => slug,
+  file: assetUrl,
+  ...(forms && {
+    form: id => (id === undefined ? undefined : forms.get(id)?.to),
+    passwords: (id: string) => forms.get(id)?.passwords === true,
+  }),
+})
+
 /**
  * The registry, the loaded document and the links for a build. The disk is read once; the problems of the plug-ins and of loading
  * are together in `loaded.problems`, each once. Writes nothing, and does not open `.culm/`.
@@ -97,7 +107,7 @@ export async function openProject(
           files: cached.loaded.files.map(f => ({ ...f })),
         },
         held: await readHeld(dir),
-        links: { page: slug => slug, file: assetUrl },
+        links: linksOf(cached.config),
       }
     }
     const canReusePlugins =
@@ -146,8 +156,7 @@ export async function openProject(
       plugins: plugins.plugins,
       loaded,
       held: await readHeld(dir),
-      // no `page`: the default, the slug itself, is right
-      links: { page: slug => slug, file: assetUrl },
+      links: linksOf(plugins.config),
     }
   }
   const { registry, config, problems, notices, plugins } = await loadPlugins(
@@ -170,7 +179,6 @@ export async function openProject(
     plugins,
     loaded,
     held: await readHeld(dir),
-    // no `page`: the default, the slug itself, is right
-    links: { page: slug => slug, file: assetUrl },
+    links: linksOf(config),
   }
 }

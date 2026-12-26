@@ -33,6 +33,8 @@ export type ElementCtx = {
   missingMedia?: Map<string, Problem>
   /** Takes a problem for each password a form would post to an address that may not have it; the form is written without the address. */
   barred?: Problem[]
+  /** Takes the policy source of the address each static form posts to. */
+  formTo?: Set<string>
   /** The icons the site's folder holds (`set:name`), read by the tools; core opens no file. */
   icons?: SiteIcons
   mode: 'edit' | 'live'

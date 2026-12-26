@@ -14,6 +14,7 @@ import {
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
 import { href, passwordBar } from './links.ts'
+import { formSource } from './policy.ts'
 import { selectIcon } from '../style/openingPlan.ts'
 
 /** The kinds that gather others: embed, menu, form, field and details. */
@@ -215,19 +216,26 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
     unname(inner, 'details')
     return el('form', { ...attrs, method: 'dialog' }, inner)
   }
-  const to = ctx.links.form?.()
+  const id = str(p.formId, 'Contact')
+  const to = ctx.links.form?.(id)
   const live = isObj(w.live)
   // A live form is sent by the live script. Without the script its native submit must do nothing: no address, `method="dialog"` (a no-op outside a dialog), no static form id, and no `name` on its fields (the script reads `data-key`). The honeypot stays: the script reads it.
   let action = to !== undefined && urlOk(to) && !live ? to : undefined
+  if (action !== undefined) ctx.formTo?.add(formSource(action) ?? "'self'")
+  else if (!live) ctx.formTo?.add("'self'")
   const inner = kids()
+  const { passwords } = ctx.links
+  const expected =
+    passwords === true ||
+    (typeof passwords === 'function' && passwords(id) === true)
   // judged by what was drawn, so a field of a component, an override or a look counts
   // an address that cannot be used counts where the host says it takes a password: dropped, the password would go to the page itself
   const bar =
     to !== undefined &&
     !live &&
-    (action !== undefined || ctx.links.passwords) &&
+    (action !== undefined || expected) &&
     inner.some(holdsPassword)
-      ? passwordBar(to, ctx.links)
+      ? passwordBar(to, expected)
       : undefined
   if (bar) {
     action = undefined
@@ -253,7 +261,7 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
           attrs: {
             type: 'hidden',
             name: 'form',
-            value: str(p.formId, 'Contact'),
+            value: id,
           },
         },
     // `inert`: tabindex -1 alone still takes the focus a dialog gives its first control

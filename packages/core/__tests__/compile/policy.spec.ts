@@ -8,6 +8,7 @@ import {
 } from '../../src/index.ts'
 import {
   agentRegistry,
+  node,
   pressTool,
   sampleRegistry,
   siteWith,
@@ -297,4 +298,50 @@ test('a vendor origin that is not https:// and a host is left out of the policy'
   assert.match(p, /script-src [^;]*https:\/\/www\.googletagmanager\.com/)
   assert.match(p, /connect-src [^;]*https:\/\/\*\.google-analytics\.com/)
   assert.doesNotMatch(p, /ok\.example\.com/)
+})
+
+test('each static form posts to its own address, and the policy allows every one of them', () => {
+  const form = (id: string, formId?: string, more = {}): Node =>
+    ({
+      ...node(id, 'form', [text(`${id}t`, 'x')]),
+      props: formId === undefined ? {} : { formId },
+      ...more,
+    }) as Node
+  const doc = siteWith([
+    form('a', 'Sales'),
+    form('b'),
+    form('c', 'News'),
+    form('d', 'Other'),
+  ])
+  const asked: (string | undefined)[] = []
+  const to: Record<string, string> = {
+    Sales: 'https://sales.example/in',
+    Contact: '/send',
+    News: 'https://news.example/in',
+  }
+  const options = {
+    registry,
+    links: {
+      page: (s: string) => s,
+      file: () => undefined,
+      form: (id?: string) => (asked.push(id), id ? to[id] : undefined),
+    },
+  }
+  const site = compileSite(doc, options)
+  assert.deepEqual(site.problems, [])
+  assert.match(
+    site.policy,
+    /form-action 'self' https:\/\/sales\.example https:\/\/news\.example;/,
+  )
+  const html = site.files[0]!.content
+  assert.deepEqual(
+    [...html.matchAll(/<form[^>]*>/g)].map(
+      m => /action="([^"]*)"/.exec(m[0])?.[1],
+    ),
+    ['https://sales.example/in', '/send', 'https://news.example/in', undefined],
+  )
+  assert.ok(asked.includes('Other'))
+  const one = compilePage(doc, 'home', options)
+  assert.ok(one.ok)
+  assert.equal(metaOf(one.html), site.policy)
 })

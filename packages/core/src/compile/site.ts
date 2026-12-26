@@ -110,6 +110,7 @@ export function compileSite(
   let fetchSelf = false
   let loadedNav = false
   const embeds = new Set<string>()
+  const formTo = new Set<string>()
   const wasmModules = new Map<
     string,
     NonNullable<Manifest['wasmModules']>[number]
@@ -160,6 +161,7 @@ export function compileSite(
     fetchSelf ||= r.fetch === 'self'
     loadedNav ||= r.scripts.some(s => s.name === 'nav')
     r.embeds.forEach(e => embeds.add(e))
+    r.formTo.forEach(f => formTo.add(f))
     // a slug is a validated site path, so distinct slugs are distinct files
     const path =
       page.slug === '/' ? 'index.html' : `${page.slug.slice(1)}/index.html`
@@ -218,8 +220,8 @@ export function compileSite(
     assetOrigins: options.assetOrigins,
     frameOrigins: options.frameOrigins,
     embeds: [...embeds],
-    // a form with no `links.form` posts to its own page
-    formAction: formSource(options.links?.form?.()) ?? "'self'",
+    // a form with no address posts to its own page
+    formAction: [formSource(options.links?.form?.()) ?? "'self'", ...formTo],
     connect: beaconOf(options.analytics).connect,
     vendorOrigins: vended.origins,
   })

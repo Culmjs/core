@@ -595,12 +595,13 @@ export async function buildPreflight(
  */
 /** What the site asks for and its pages leave out or cut: said by a build and a check, and no reason to fail either. */
 export const lossNotices = (
-  { loaded }: Project,
+  { loaded, links }: Project,
   site: { notices?: Problem[] },
 ): Located[] =>
-  [...silentLosses(loaded.doc!, loaded.data), ...(site.notices ?? [])].map(p =>
-    loaded.map.locateProblem(p),
-  )
+  [
+    ...silentLosses(loaded.doc!, loaded.data, links),
+    ...(site.notices ?? []),
+  ].map(p => loaded.map.locateProblem(p))
 
 export async function buildSite(
   project: Project,

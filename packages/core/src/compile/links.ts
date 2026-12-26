@@ -5,16 +5,16 @@ import { urlOk } from '../document/rules.ts'
 export type Links = {
   page(slug: string): string
   file(id: string): string | undefined
-  /** Where a form posts to; without it a form posts to its own page. */
-  form?(): string
-  /** The address `form()` gives is a sign-in service that expects a password. Without it a page whose static form would post a password there is refused. */
-  passwords?: boolean
+  /** Where the static form with this `formId` posts to (`Contact` for one that names none); with nothing given it posts to its own page. Asked with no id, it is the address of a site whose forms all post to one, which the policy allows on every page. */
+  form?(id?: string): string | undefined
+  /** The address `form()` gives is a sign-in service that expects a password: every one, or as judged for a form's id. Without it a page whose static form would post a password there is refused. */
+  passwords?: boolean | ((id: string) => boolean)
   fragment?(id: string): string
 }
 
 /** Why a password may not be posted to the address a host gave for its forms; undefined where it may. */
-export function passwordBar(to: string, links: Links): string | undefined {
-  if (links.passwords !== true)
+export function passwordBar(to: string, expected: boolean): string | undefined {
+  if (!expected)
     return 'This form would post the password to the address `links.form` gives, and the host has not said that address expects one: set `links.passwords: true` where it is a sign-in service, or make this a live form with a POST source.'
   if (!urlOk(to))
     return 'This form should post the password to the address `links.form` gives, but that address cannot be used: write it as `https://host/path`, or as a path of this site that starts with one `/`, with no space before it.'

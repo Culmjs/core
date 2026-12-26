@@ -1748,3 +1748,49 @@ test('a subpath export that is not a plug-in is refused with the same sentence a
     rmSync(dir, { recursive: true })
   }
 })
+
+test('forms gives a static form its address by formId; every key and value is judged', async () => {
+  const dir = project()
+  try {
+    const read = (forms: unknown) =>
+      loadPlugins(
+        dir,
+        files({ 'culm.json': JSON.stringify({ plugins: [], forms }) }),
+      )
+    const ok = await read({
+      Contact: 'https://forms.example/f/abc?x=1',
+      News: '/send',
+      'Sign in': { to: 'http://localhost:4000/in', passwords: true },
+    })
+    assert.deepEqual(ok.problems, [])
+    assert.deepEqual(
+      [...ok.config.forms!],
+      [
+        ['Contact', { to: 'https://forms.example/f/abc?x=1' }],
+        ['News', { to: '/send' }],
+        ['Sign in', { to: 'http://localhost:4000/in', passwords: true }],
+      ],
+    )
+    for (const [forms, said] of [
+      ['https://forms.example', /"forms" must be an object/],
+      [{ a: 'http://forms.example/x' }, /must be https/],
+      [{ a: 'http://127.0.0.1/x' }, /must be https/],
+      [{ a: 'https://me:pw@forms.example/' }, /must be https/],
+      [{ a: '//forms.example/x' }, /must be https/],
+      [{ a: '/\\forms.example' }, /must be https/],
+      [{ a: 'mailto:a@b.example' }, /must be https/],
+      [{ a: 'send' }, /must be https/],
+      [{ a: { passwords: true } }, /must be https/],
+      [{ a: { to: '/x', passwords: 'yes' } }, /"passwords" is true/],
+      [{ a: { to: '/x', method: 'get' } }, /no "method" setting/],
+    ] as const) {
+      const r = await read(forms)
+      assert.equal(r.problems.length, 1, JSON.stringify(forms))
+      assert.match(r.problems[0]!.message, said)
+      assert.equal(r.problems[0]!.file, 'culm.json')
+      assert.equal(r.config.forms, undefined)
+    }
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+})

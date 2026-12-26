@@ -286,3 +286,83 @@ test('dnsPrefetch writes its tags in a live page under the policy with no violat
   // a violation is a console error
   assert.deepEqual(p.errors, [])
 })
+
+test('two forms of a folder site post to the two addresses culm.json gives them, and the build names a third that has none', async t => {
+  const got: string[] = []
+  const post = async () => {
+    const server = createServer((req, res) => {
+      let body = ''
+      req
+        .on('data', d => (body += d))
+        .on('end', () => {
+          got.push(`${req.method} ${req.url} ${body}`)
+          res.setHeader('content-type', 'text/html').end('<p>Thanks')
+        })
+    })
+    await new Promise<void>(r => server.listen(0, r))
+    t.after(() => (server.close(), server.closeAllConnections()))
+    return `http://localhost:${(server.address() as AddressInfo).port}`
+  }
+  const dir = await chromeFolder()
+  const [sales, news] = [await post(), await post()]
+  const conf = join(dir, 'culm.json')
+  await writeFile(
+    conf,
+    (await readFile(conf, 'utf8')).replace(
+      '{',
+      `{ "forms": { "Sales": "${sales}/in", "News": "${news}/sub" },`,
+    ),
+  )
+  const about = join(dir, 'pages/about.json')
+  const form = (id: string, formId: string) =>
+    JSON.stringify({
+      id,
+      kind: 'form',
+      name: id,
+      props: { formId },
+      children: [
+        { id: `${id}n`, kind: 'field', name: 'N', props: { label: 'Name' } },
+        { id: `${id}b`, kind: 'button', name: 'B', props: { label: 'Send' } },
+      ],
+    })
+  await writeFile(
+    about,
+    (await readFile(about, 'utf8')).replace(
+      '"children": [',
+      `"children": [${form('fa', 'Sales')},${form('fb', 'News')},${form('fc', 'Lost')},`,
+    ),
+  )
+  const built = await buildSite(await openProject(dir))
+  assert.ok(built.ok, JSON.stringify(!built.ok && built.problems))
+  const told = built.notices.filter(n => /has no address/.test(n.message))
+  assert.deepEqual(
+    told.map(n => [n.file, /"([^"]+)"/.exec(n.message)![1]]),
+    [['pages/about.json', 'Lost']],
+  )
+  const files: Files = new Map()
+  for (const f of built.files)
+    if (f !== '_headers') files.set(f, await readFile(join(built.out, f)))
+  const header = /Content-Security-Policy: (.+)\n/.exec(
+    await readFile(join(built.out, '_headers'), 'utf8'),
+  )![1]!
+  const { origin } = await serve(files, header, t)
+  const b = await openBrowser()
+  assert.ok(b.ok)
+  t.after(() => b.browser.close())
+  const p = await b.browser.newPage()
+  await p.unblock()
+  for (const [i, to] of [sales, news].entries()) {
+    assert.ok((await p.goto(`${origin}/about/`, 10000)).ok)
+    await p.evaluate(
+      `(()=>{const f=document.forms[${i}];f.elements.name.value='Ada';f.querySelector('button').click()})()`,
+    )
+    for (let k = 0; k < 100 && got.length <= i; k++)
+      await new Promise(r => setTimeout(r, 50))
+    assert.match(
+      got[i] ?? '',
+      i ? /^POST \/sub form=News/ : /^POST \/in form=Sales/,
+      to,
+    )
+    assert.match(got[i]!, /name=Ada/)
+  }
+})

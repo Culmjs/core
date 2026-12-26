@@ -289,3 +289,18 @@ test('a host whose links are a class instance is read the same', () => {
   }
   assert.ok(page(signIn, new Host()).ok)
 })
+
+test('a password is judged for the form it is in', () => {
+  const doc = siteWith([
+    form('in', [pass('p1')], { props: { formId: 'Sign in' } }),
+    form('news', [pass('p2')], { props: { formId: 'News' } }),
+  ])
+  const r = page(doc, {
+    page: s => s,
+    file: f => f,
+    form: () => HOST,
+    passwords: id => id === 'Sign in',
+  })
+  assert.equal(r.ok, false)
+  assert.deepEqual(told(r), [['POLICY_VIOLATION', 'p2', 'props.input', SAID]])
+})

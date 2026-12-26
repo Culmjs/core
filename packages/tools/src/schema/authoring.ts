@@ -848,6 +848,24 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           pattern: '^assets/[^?#%\\\\\\x00-\\x1f\\x7f]+\\.(?:ico|svg|png)$',
           not: { pattern: '(?:^|/)\\.{1,2}(?:/|$)|//' },
         },
+        // where each static form posts to, by its formId (the reader judges the address again)
+        forms: {
+          type: 'object',
+          additionalProperties: {
+            anyOf: [
+              { type: 'string', pattern: '^(?:https?://|/(?!/))' },
+              {
+                type: 'object',
+                properties: {
+                  to: { type: 'string', pattern: '^(?:https?://|/(?!/))' },
+                  passwords: { type: 'boolean' },
+                },
+                required: ['to'],
+                additionalProperties: false,
+              },
+            ],
+          },
+        },
         // the trackers a person names: written by hand, never by an operation; `widenPolicy` is the opt-in `vendors` needs
         analytics: {
           type: 'object',

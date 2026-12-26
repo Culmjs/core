@@ -112,3 +112,18 @@ test('what is drawn, and what is hidden on purpose, is not said', () => {
   ])
     assert.deepEqual(said(node), [], node.id)
 })
+
+test('a static form with no address is said only where the links are known', () => {
+  const form = n('f', 'form', { formId: 'Sales' })
+  const live = n('g', 'form', {}, { live: { source: 's', load: 'submit' } })
+  const ask = (node: Node, to?: Record<string, string>) =>
+    silentLosses(site(node), undefined, {
+      ...(to && { form: (id?: string) => (id ? to[id] : undefined) }),
+    }).map(p => `${p.nodeId} ${p.path}: ${p.message}`)
+  assert.deepEqual(said(form), [])
+  for (const to of [undefined, { Contact: '/send' }])
+    assert.match(ask(form, to)[0]!, /^f props\.formId: The form "Sales" has no/)
+  assert.deepEqual(ask(form, { Sales: '/send' }), [])
+  assert.match(ask(n('h', 'form'))[0]!, /"Contact"/)
+  assert.deepEqual(ask(live), [])
+})

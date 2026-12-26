@@ -173,6 +173,8 @@ export type CompiledPage =
       scheme?: true
       /** The embed providers the page uses. */
       embeds: string[]
+      /** The `form-action` sources of the addresses its static forms post to. */
+      formTo: string[]
       /** Present when the page draws an in-page island that reads its own site: the site policy then has `'self'` in `connect-src`. */
       fetch?: 'self'
       stats: PageStats
@@ -492,8 +494,16 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
     links: {
       // wrapped, not spread: a class instance keeps its prototype methods and their `this`
       page: (slug: string) => (L ? L.page(slug) : slug),
-      ...(L?.form ? { form: () => (L.form as () => string)() } : {}),
-      ...(L?.passwords === true ? { passwords: true } : {}),
+      ...(L?.form ? { form: (id?: string) => L.form!(id) } : {}),
+      ...(L?.passwords === true || typeof L?.passwords === 'function'
+        ? {
+            passwords:
+              L.passwords === true
+                ? true
+                : (id: string) =>
+                    (L.passwords as (id: string) => boolean)(id) === true,
+          }
+        : {}),
       // checked once here, so image, video and background image all get undefined for an unsafe address
       file: (id: string) => {
         const f = L?.file(id)
@@ -643,6 +653,7 @@ export function siteElement(
   marks?: ReturnType<typeof toolMarks>,
   missingMedia?: Map<string, Problem>,
   barred?: Problem[],
+  formTo?: Set<string>,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
@@ -657,6 +668,7 @@ export function siteElement(
     availableMedia: p.availableMedia,
     ...(missingMedia ? { missingMedia } : {}),
     ...(barred ? { barred } : {}),
+    ...(formTo ? { formTo } : {}),
     ...(p.icons ? { icons: p.icons } : {}),
     mode,
     ...(p.ids ? { ids: true } : {}),
@@ -771,6 +783,7 @@ export function build(
   const plans = agent && toolPlans(doc, options.registry, page.id)
   const missingMedia = new Map<string, Problem>()
   const barred: Problem[] = []
+  const formTo = new Set<string>()
   const site = siteElement(
     doc,
     page,
@@ -780,6 +793,7 @@ export function build(
     plans && toolMarks(plans),
     missingMedia,
     barred,
+    formTo,
   )
   // the editor still opens the page: it is told, and the form has no address
   if (barred.length && mode === 'live') return { ok: false, problems: barred }
@@ -1224,8 +1238,8 @@ export function build(
           assetOrigins: options.assetOrigins,
           frameOrigins: options.frameOrigins,
           embeds: [...embeds],
-          // a form with no `links.form` posts to its own page
-          formAction: formSource(p.links.form?.()) ?? "'self'",
+          // a form with no address posts to its own page
+          formAction: [formSource(p.links.form?.()) ?? "'self'", ...formTo],
           connect: counted.connect,
           vendorOrigins: vended.origins,
         }),
@@ -1311,6 +1325,7 @@ export function build(
     scripts,
     ...(scheme && { scheme: true as const }),
     embeds: [...embeds],
+    formTo: [...formTo],
     ...(fetchSelf && { fetch: 'self' as const }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
     ...((gpu ||

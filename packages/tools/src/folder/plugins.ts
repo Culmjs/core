@@ -326,6 +326,8 @@ export type ProjectConfig = {
   hostLimits?: HostLimits
   /** The favicon, as the file id under assets/ that compile options take: culm.json's `assets/favicon.ico` is `favicon.ico`. */
   favicon?: string
+  /** Where each static form posts to, by its `formId`; `passwords` where that address is a sign-in service. */
+  forms?: Map<string, { to: string; passwords?: true }>
 } & TrackerOptions // `head` and `analytics`, as read: every caller takes them through `trackerOptions`
 
 /**
@@ -448,6 +450,7 @@ export async function loadPlugins(
         agents,
         limits,
         favicon,
+        forms,
         analytics,
         head,
       } = value
@@ -553,6 +556,48 @@ export async function loadPlugins(
             '"favicon" must be a file under assets/ ending in .ico, .svg or .png, like "assets/favicon.ico".',
             ['favicon'],
           )
+      }
+      if (forms !== undefined) {
+        if (!isObj(forms))
+          bad(
+            'INVALID_DOCUMENT',
+            '"forms" must be an object: the formId of a form, and the address it posts to.',
+            ['forms'],
+          )
+        else
+          for (const [id, v] of Object.entries(forms)) {
+            const at: JsonPath = ['forms', id]
+            const own = isObj(v) ? v : { to: v }
+            const extra = Object.keys(own).find(
+              k => k !== 'to' && k !== 'passwords',
+            )
+            if (extra !== undefined)
+              bad(
+                'INVALID_DOCUMENT',
+                `A form's address has no "${extra.slice(0, 40)}" setting; it holds to and passwords.`,
+                [...at, extra],
+              )
+            else if (
+              own.passwords !== undefined &&
+              typeof own.passwords !== 'boolean'
+            )
+              bad(
+                'INVALID_DOCUMENT',
+                '"passwords" is true where the address is a sign-in service that expects a password.',
+                [...at, 'passwords'],
+              )
+            else if (typeof own.to !== 'string' || !postable(own.to))
+              bad(
+                'INVALID_DOCUMENT',
+                `The address of the form "${id.slice(0, 60)}" must be https://host/path, or a path of this site that starts with one "/" (http://localhost for a test).`,
+                isObj(v) ? [...at, 'to'] : at,
+              )
+            else
+              (config.forms ??= new Map()).set(id, {
+                to: own.to,
+                ...(own.passwords ? { passwords: true as const } : {}),
+              })
+          }
       }
       // every key of these two is judged, none is dropped; the compile step judges the head tags again
       if (analytics !== undefined) {
@@ -976,6 +1021,15 @@ export async function loadPlugins(
   setPackages(registry, view)
   return { registry, config, problems, notices, plugins: record }
 }
+
+/** An address a form may post to: one the page's policy can also name, which `http://127.0.0.1` is not. */
+const postable = (to: string): boolean =>
+  /^\/(?![/\\])[^\\\x00-\x20\x7f]*$/.test(to) ||
+  (/^https?:\/\/[^\\\x00-\x20\x7f]+$/i.test(to) &&
+    endpointOk(to) &&
+    /^https:\/\/[a-z0-9.-]+(:\d+)?$|^http:\/\/localhost(:\d+)?$/.test(
+      new URL(to).origin,
+    ))
 
 const endpointOk = (raw: string): boolean => {
   try {
