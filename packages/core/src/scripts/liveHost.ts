@@ -192,14 +192,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
               ;['href', 'src'].forEach(at => {
                 k = a.getAttribute('data-l-' + at)
                 v = k != null && own(o, k)
-                if (typeof v == 'string' && v.trim())
-                  try {
-                    const u = new URL(v, w.location.href).href
-                    if ((at < 's' ? /^(https?|mailto):/ : /^https?:/).test(u))
-                      a.setAttribute(at, u)
-                  } catch {
-                    /* not an address */
-                  }
+                try {
+                  // anything but a text has no trim to call, and is no address
+                  const u = v.trim() && new URL(v, w.location.href).href
+                  if ((at < 's' ? /^(https?|mailto):/ : /^https?:/).test(u))
+                    a.setAttribute(at, u)
+                } catch {
+                  /* not an address */
+                }
               })
             })
             t.before(x)
