@@ -1910,7 +1910,8 @@ test('a node with no outline compiles the sheet it compiled before outline exist
     }),
   )
   assert.equal(
-    sheet(tree).css,
+    // beta.11: the invalid look also follows an answer the page marks wrong
+    sheet(tree).css.replaceAll(',[aria-invalid=true]', ''),
     readFileSync(
       new URL('./outline-baseline.da616a09.css.txt', import.meta.url),
       'utf8',

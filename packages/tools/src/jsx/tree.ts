@@ -327,7 +327,7 @@ function attribute(
     const n = Object.hasOwn(types, v) ? types[v] : undefined
     // a field with a name of its own keeps it, and takes the type as its input
     const named = el.attrs.has('name')
-    const input = named && v === 'email'
+    const input = (named && v === 'email') || v === 'tel'
     if (input) w.props.input ??= v
     else if (n && !named) w.props.name = n
     const done = input

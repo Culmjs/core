@@ -43,6 +43,9 @@ const FORM_LINK =
 const SKIP =
   ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}'
 
+const HELP =
+  ':where(.s-hint,.s-error){font-size:.875em;font-weight:400}:where(.s-error){color:color-mix(in srgb,#d92d20 70%,var(--s-ink))}:where(.s-words){display:flex;flex-direction:column;gap:2px;min-width:0}'
+
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))
   assert.ok(!css.includes('flex:0 1 auto'))
@@ -61,8 +64,8 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
   // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
-  // the skip rule (beta.9) is a group of its own; beta.3 had no skip link
-  const everyRule = baseCss(all).replace(SKIP, '')
+  // the skip rule (beta.9) and a field's help and error (beta.11) are groups of their own; beta.3 had neither
+  const everyRule = baseCss(all).replace(SKIP, '').replace(HELP, '')
   assert.equal(everyRule, BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)))
   assert.equal(
     everyRule.length,

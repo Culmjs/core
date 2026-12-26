@@ -117,7 +117,7 @@ test('a field key and input are checked', () => {
     'a',
   )
   one(
-    site([form(undefined, [field('a', 'a', 'tel')])]),
+    site([form(undefined, [field('a', 'a', 'colour')])]),
     'INVALID_NODE',
     'props.input',
     'a',

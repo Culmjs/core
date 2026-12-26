@@ -141,6 +141,8 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   breadcrumb: true,
   skip: true,
   trap: true,
+  missing: true,
+  wrong: true,
   consent: true,
   consentText: true,
   accept: true,
@@ -454,7 +456,7 @@ export function checkDocument(
               ))
           )
             bad(
-              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, trap, consent, consentText, accept and decline are known.",
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
               `${at}.labels`,
             )
         }

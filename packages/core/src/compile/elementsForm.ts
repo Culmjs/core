@@ -4,7 +4,9 @@ import { nameOk } from '../document/app.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
 import {
+  SAFE_ID,
   UI,
+  domId,
   el,
   glyph,
   labelOf,
@@ -78,6 +80,7 @@ const INPUT: Record<string, { type: string; autocomplete?: string }> = {
   number: { type: 'number' },
   date: { type: 'date' },
   range: { type: 'range' },
+  tel: { type: 'tel', autocomplete: 'tel' },
 }
 
 const TOGGLES = ['icon', 'box', 'outline']
@@ -253,27 +256,42 @@ function form({ p, attrs, ctx, kids, w }: Build): HtmlNode {
     })
   }
   if (live) unname(inner)
-  return el('form', { ...attrs, action, method: live ? 'dialog' : 'post' }, [
-    live
-      ? ''
-      : {
-          tag: 'input',
-          attrs: {
-            type: 'hidden',
-            name: 'form',
-            value: id,
+  const words = ctx.doc.languages?.find(l => l.code === ctx.lang)?.labels
+  const said = {
+    'data-missing': words?.missing,
+    'data-wrong': words?.wrong,
+  }
+  return el(
+    'form',
+    {
+      ...attrs,
+      action,
+      method: live ? 'dialog' : 'post',
+      novalidate: p.validate === 'server' ? '' : undefined,
+      ...said,
+    },
+    [
+      live
+        ? ''
+        : {
+            tag: 'input',
+            attrs: {
+              type: 'hidden',
+              name: 'form',
+              value: id,
+            },
           },
+      // `inert`: tabindex -1 alone still takes the focus a dialog gives its first control
+      el('label', { class: 's-trap', 'aria-hidden': 'true', inert: true }, [
+        labelOf(ctx, 'trap'),
+        {
+          tag: 'input',
+          attrs: { name: 'website', tabindex: -1, autocomplete: 'off' },
         },
-    // `inert`: tabindex -1 alone still takes the focus a dialog gives its first control
-    el('label', { class: 's-trap', 'aria-hidden': 'true', inert: true }, [
-      labelOf(ctx, 'trap'),
-      {
-        tag: 'input',
-        attrs: { name: 'website', tabindex: -1, autocomplete: 'off' },
-      },
-    ]),
-    ...inner,
-  ])
+      ]),
+      ...inner,
+    ],
+  )
 }
 
 const holdsPassword = (e: HtmlNode | string): boolean =>
@@ -307,7 +325,9 @@ function unname(
     }
 }
 
-function field({ p, attrs, ctx, w }: Build): HtmlNode {
+function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
+  // a link or a trigger that points at the field lands on its control, which takes the focus (the first choice of a radio group)
+  const { id: target, ...attrs } = all
   const name = postedName(p)
   const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
@@ -318,8 +338,28 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     p.input === 'switch'
       ? p.input
       : undefined
+  const own = SAFE_ID.test(w.id) ? domId(w.id) : undefined
+  const hint = own && str(p.hint)
+  const error = own && str(p.error)
+  // the words under the control describe it: they are not part of its name, though they sit in its label
+  const under = [
+    hint && el('span', { id: `${own}-h`, class: 's-hint' }, [hint]),
+    error && el('span', { id: `${own}-e`, class: 's-error' }, [error]),
+  ]
+  const more = !!(hint || error)
+  const described: Attrs = more
+    ? {
+        'aria-describedby': [hint && `${own}-h`, error && `${own}-e`]
+          .filter(Boolean)
+          .join(' '),
+        'aria-labelledby': bare ? undefined : `${own}-l`,
+      }
+    : {}
   const input: Attrs = {
+    id: target,
     name,
+    ...(choice === 'radio' ? {} : described),
+    'aria-invalid': error ? 'true' : undefined,
     // a drawn tick control (a switch, or `appearance: none`) also carries the class of its mark, the rules of its `::before`; a drawn range the classes of its thumb, one for each vendor's pseudo-element; a text control with a placeholder colour the class of its `::placeholder`
     class:
       [
@@ -344,7 +384,11 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
-  const label = bare ? '' : str(p.label, UI[role])
+  const said = bare ? '' : str(p.label, UI[role])
+  const label =
+    more && said && choice !== 'radio'
+      ? el('span', { id: `${own}-l` }, [said])
+      : said
   const options = (Array.isArray(p.options) ? p.options : []).filter(isObj)
   // `value` names the option a radio or a select starts on
   const start = (v: unknown) => typeof p.value === 'string' && p.value === v
@@ -384,6 +428,7 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           }, []),
         ]),
       ),
+      ...under,
     ])
   if (choice === 'checkbox' || choice === 'switch')
     return el('label', attrs, [
@@ -396,27 +441,37 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
           checked: p.checked === true ? '' : undefined,
         },
       },
-      label,
+      more ? el('span', { class: 's-words' }, [label, ...under]) : label,
     ])
   if (choice === 'radio')
-    return el('fieldset', { ...attrs, 'aria-label': input['aria-label'] }, [
-      label && el('legend', {}, [label]),
-      ...options.map(o =>
-        el('label', { class: ctx.classOf.get(`${w.id}:opt`) }, [
-          {
-            tag: 'input',
-            attrs: {
-              ...input,
-              'aria-label': undefined,
-              type: 'radio',
-              value: str(o.value),
-              checked: start(o.value) ? '' : undefined,
+    return el(
+      'fieldset',
+      {
+        ...attrs,
+        'aria-label': input['aria-label'],
+        'aria-describedby': described['aria-describedby'],
+      },
+      [
+        label && el('legend', {}, [label]),
+        ...options.map((o, i) =>
+          el('label', { class: ctx.classOf.get(`${w.id}:opt`) }, [
+            {
+              tag: 'input',
+              attrs: {
+                ...input,
+                id: i ? undefined : target,
+                'aria-label': undefined,
+                type: 'radio',
+                value: str(o.value),
+                checked: start(o.value) ? '' : undefined,
+              },
             },
-          },
-          str(o.label),
-        ]),
-      ),
-    ])
+            str(o.label),
+          ]),
+        ),
+        ...under,
+      ],
+    )
   const kind =
     typeof p.input === 'string' && Object.hasOwn(INPUT, p.input)
       ? INPUT[p.input]
@@ -457,14 +512,17 @@ function field({ p, attrs, ctx, w }: Build): HtmlNode {
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined
-              : kind
-                ? kind.autocomplete
-                : p.name === 'name' || p.name === 'email'
-                  ? p.name
-                  : undefined,
+              : str(p.autocomplete)
+                ? str(p.autocomplete)
+                : kind
+                  ? kind.autocomplete
+                  : p.name === 'name' || p.name === 'email'
+                    ? p.name
+                    : undefined,
             maxlength: role === 'subject' ? 200 : undefined,
           },
         },
+    ...under,
   ])
 }
 

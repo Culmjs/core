@@ -153,6 +153,14 @@ test('value is the text a text input starts with: accepted on text, email, searc
   assert.deepEqual(said({ input: 'date', value: '2026-12-17' }), [])
   assert.deepEqual(said({ value: 'x'.repeat(500) }), [])
   assert.deepEqual(said({ value: 'x'.repeat(501) }), [
+    [
+      'props.value',
+      'Its value is longer than 500 characters: only a message field starts with more, up to 5,000.',
+    ],
+  ])
+  // a message shows a long answer back
+  assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5000) }), [])
+  assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5001) }), [
     ['props.value', 'Its value is not text or a number, or is too long.'],
   ])
   assert.deepEqual(said({ value: '' }), [])

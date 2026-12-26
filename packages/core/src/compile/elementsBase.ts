@@ -117,6 +117,12 @@ export const UI = {
   open: (name: string) => `Open ${name}`,
 }
 
+/** A control whose value a browser may refuse. */
+export const refusable = ({ tag, attrs }: HtmlNode): boolean =>
+  ['input', 'select', 'textarea'].includes(tag) &&
+  (attrs?.required !== undefined ||
+    ['email', 'number', 'date'].includes(String(attrs?.type)))
+
 /** A word of the markup in the page's language: the language's own label, else the English one. */
 export const labelOf = (
   ctx: Pick<ElementCtx, 'doc' | 'lang'>,

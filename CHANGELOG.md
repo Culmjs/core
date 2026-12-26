@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.
+- **A field takes `hint`, `error` and `autocomplete`**, and its `input` may be `tel`. The two texts are drawn under the control and a screen reader reads them with it; an error also turns the `invalid` look on.
+- **`valid: true` on a `set` or `step` click in a form** moves on only when the fields that show are right.
+- **`validate: "server"` on a form and `alert: true` on a block**, for a page that comes back saying what is wrong.
+- **A language's `labels` take `missing` and `wrong`**, what a form says of an answer it refuses.
 - **`stream.close({ cut: true })` on a surface.** For an answer that stopped before its end: the line it stopped in is refused instead of drawn half-written, and every line before it stays.
 
 ### Changed
@@ -31,6 +35,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A wrong field in a hidden step is shown.** Send did nothing at all: the browser cannot point at a field it does not draw. The form now opens the step, tab or block and puts the focus in the field.
+- **A select is as tall as any field in Safari.** It was 23 px whatever its style said. Every select now draws its own box and arrow, so its look changes a little in the other browsers too.
+- **A link to a field puts the focus in it.** It landed on the label.
+- **A message shows back up to 5,000 characters.** Its `value` stopped at 500.
 - **Two presses on Send write once.** The second press aborted the first request, which the server had already taken, and sent it again.
 - **A live list keeps its rows when a refresh fails.** One dropped connection emptied it. A 401 or a 403 still does.
 - **A live block that is no list says `empty` when its `rows` are.** It said `ready`, so the words for an empty list never showed.

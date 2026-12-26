@@ -27,6 +27,7 @@ import type { FontRef } from '../document/index.ts'
 import {
   BASE_SCRIPT,
   EMAIL_SCRIPT,
+  FORM_SCRIPT,
   KEYS_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
@@ -75,7 +76,7 @@ import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { baseGroups } from './baseGroups.ts'
-import { el, labelOf } from './elementsBase.ts'
+import { el, labelOf, refusable } from './elementsBase.ts'
 import {
   stateAttrs,
   toElements,
@@ -880,6 +881,20 @@ export function build(
           !(k === 'data-s-on' && String(v).split(' ').every(toolEntry)),
       ),
     )
+    const moves = anyElement(site, e =>
+      /:(set|toggle|step):/.test(String(e.attrs?.['data-s-on'] ?? '')),
+    )
+    // a form with a field a browser may refuse, on a page whose controls show and hide things or with its language's own words for it
+    const forms = anyElement(
+      site,
+      e =>
+        e.tag === 'form' &&
+        e.attrs?.novalidate === undefined &&
+        (moves ||
+          e.attrs?.['data-missing'] !== undefined ||
+          e.attrs?.['data-wrong'] !== undefined) &&
+        anyElement(e, refusable),
+    )
     scripts.push({
       name: 'base',
       code:
@@ -887,7 +902,8 @@ export function build(
         (open ? OPEN_SCRIPT : '') +
         (mail.used ? EMAIL_SCRIPT : '') +
         (keys ? KEYS_SCRIPT : '') +
-        (hover ? HOVER_SCRIPT : ''),
+        (hover ? HOVER_SCRIPT : '') +
+        (forms ? FORM_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

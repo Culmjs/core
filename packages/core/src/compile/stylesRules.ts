@@ -13,6 +13,14 @@ import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { EASES, PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Late, type Opening } from './opening.ts'
 
+/** A select whose `appearance` the site leaves alone: WebKit gives its own menu neither height nor room, so the box is Culm's in every browser, and so is the arrow (two halves of a triangle in the text colour). */
+export const selectBox = (rtl: boolean): string => {
+  const [a, b] = rtl
+    ? ['.8em', '1.15em']
+    : ['calc(100% - 1.15em)', 'calc(100% - .8em)']
+  return `appearance:none;padding-inline-end:2.2em;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:.35em .35em;background-repeat:no-repeat;background-position:${a} 55%,${b} 55%`
+}
+
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
 export type CompileKind =
   | Kind
@@ -176,7 +184,7 @@ const STATE_TAIL: Record<(typeof LIGHT_STATES)[number], string> = {
   // another element's state, which no tail of the button's can say: compile/styles.ts writes the whole selector
   expanded: '',
   checked: ':where(:checked)',
-  invalid: ':where(:user-invalid)',
+  invalid: ':where(:user-invalid,[aria-invalid=true])',
 }
 /** Selector tails for the state layers, in output order (`LIGHT_STATES`, the order validation reads the cascade in). All weigh 0,1,0 like the base. */
 export const STATE_SEL: readonly [Variant, string][] = LIGHT_STATES.map(v => [

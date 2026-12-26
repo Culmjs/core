@@ -278,6 +278,9 @@ const LAYER_STYLES: (keyof Decl)[] = ['backdrop', 'anchor']
 const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 
 /** A flow container: its tag comes from `as`, or `layer: dialog`, and a List's item is an `li`. */
+/** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
+const alert = { type: 'switch' } as const
+
 const flowTag = (parent: Kind | null, w: Node) =>
   parent === 'list'
     ? 'li'
@@ -363,6 +366,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabs: sel(['list', 'panel']),
       keys,
       labelledBy: { type: 'id' },
+      alert,
       disabled,
       ...LAYER_PROPS,
     },
@@ -401,6 +405,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabs: sel(['list', 'panel']),
       keys,
       labelledBy: { type: 'id' },
+      alert,
       disabled,
       ...LAYER_PROPS,
     },
@@ -433,6 +438,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tabs: sel(['list', 'panel']),
       keys,
       labelledBy: { type: 'id' },
+      alert,
       disabled,
       ...LAYER_PROPS,
     },
@@ -784,6 +790,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     inner: ['input'],
     props: {
       formId: { type: 'text', maxLength: 60 },
+      // `server`: the browser refuses nothing, and the page that comes back says what is wrong
+      validate: sel(['browser', 'server']),
     },
     styles: [
       ...LAYOUT,
@@ -827,7 +835,13 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'radio',
         'switch',
         'range',
+        'tel',
       ]),
+      // help under the control, read out with it; what is wrong with the answer, which marks the control invalid
+      hint: { type: 'text', maxLength: 200 },
+      error: { type: 'text', maxLength: 200 },
+      // HTML's words for what a browser may fill in, for example "tel" or "shipping postal-code": checked in validate/tree.ts
+      autocomplete: { type: 'text', maxLength: 80 },
       // the choices of a `select` or `radio` (1 to 50, each { value, label }; a select option may add `group`, the label of the `<optgroup>` it is written in), and the bounds of a `number`, `date` or `range`: checked with `input` in validate/tree.ts
       options: {
         type: 'options',
@@ -842,10 +856,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         type: 'switch',
         hint: 'a checkbox or a switch only: starts ticked',
       },
-      // 500: a starting text is a few lines at most (a message's textarea holds the longest); an option's own value is 1 to 64 characters (`options`), so a radio or a select never reaches it
+      // 5,000 for a message, whose textarea shows a long answer back; 500 for any other (validate/tree.ts)
       value: {
         type: 'scalar',
-        maxLength: 500,
+        maxLength: 5000,
         hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts

@@ -1919,6 +1919,19 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         'props.icon',
       )
   }
+  if (
+    typeof p.autocomplete === 'string' &&
+    !/^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*){0,4}$/.test(p.autocomplete)
+  )
+    say(
+      'Its autocomplete is not made of HTML\'s words for it, in lower case with one space between, for example "tel" or "shipping postal-code".',
+      'props.autocomplete',
+    )
+  if (typeof p.value === 'string' && p.value.length > 500 && !isTextarea(p))
+    say(
+      'Its value is longer than 500 characters: only a message field starts with more, up to 5,000.',
+      'props.value',
+    )
   if (p.value !== undefined) {
     if (p.input === 'range') {
       if (typeof p.value === 'string')

@@ -11,6 +11,7 @@ export const BASE_GROUPS = [
   'marker',
   'form',
   'skip',
+  'help',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -119,6 +120,11 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [
     ':where(.s-site) :where(form button[type=submit]){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.6em 1.2em;border:1px solid currentColor;border-radius:var(--s-radius,6px);background:color-mix(in srgb,currentColor 8%,transparent);font-weight:600}',
     'form',
+  ],
+  // the words under a control: help in the text's own colour, an error in a red mixed with it, so it reads on a light or a dark page
+  [
+    ':where(.s-hint,.s-error){font-size:.875em;font-weight:400}:where(.s-error){color:color-mix(in srgb,#d92d20 70%,var(--s-ink))}:where(.s-words){display:flex;flex-direction:column;gap:2px;min-width:0}',
+    'help',
   ],
   [
     ':where(.s-site) :where(button):focus-visible{outline:2px solid var(--s-brand);outline-offset:2px}',

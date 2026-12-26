@@ -334,7 +334,13 @@ function byHand(): Node[] {
     n('af', 'form', {
       action: { name: 'send', description: 'Send it' },
       children: [
-        field('f1', { name: 'name', key: 'one', value: 'Pedro' }),
+        field('f1', {
+          name: 'name',
+          key: 'one',
+          value: 'Pedro',
+          hint: 'As on your card',
+          error: 'Too short',
+        }),
         field('f2', { name: 'email', input: 'email', key: 'two' }),
         field('f3', { name: 'subject', input: 'search', key: 'three' }),
         field('f4', { name: 'subject', input: 'number', key: 'four' }),

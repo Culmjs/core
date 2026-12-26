@@ -745,7 +745,10 @@ test('every layer of a drawn control writes its paint on the control and its mar
     'background-color:#111111',
   )
   assert.equal(rulesFor(css, M(':where(:checked)')).at(-1), '--s-mk:11px')
-  assert.equal(one(css, M(':where(:user-invalid)')), 'background-color:#b91c1c')
+  assert.equal(
+    one(css, M(':where(:user-invalid,[aria-invalid=true])')),
+    'background-color:#b91c1c',
+  )
   assert.equal(one(css, M(':where(:disabled)')), 'background-color:#bbbbbb')
   assert.equal(one(css, `.${ctl}:where(:disabled)`), 'background-color:#999999')
   // dark, under both dark paths
@@ -777,7 +780,7 @@ test('every layer of a drawn control writes its paint on the control and its mar
     `${M(':where(:hover)')}{--s-mk:9px}`,
     `${M(':where(:focus-visible)')}{background-color:#111111}`,
     `${M(':where(:checked)')}{--s-mk:11px}`,
-    `${M(':where(:user-invalid)')}{background-color:#b91c1c}`,
+    `${M(':where(:user-invalid,[aria-invalid=true])')}{background-color:#b91c1c}`,
     `:where(.s-site.s-scheme-dark) ${M('')}{background-color:#eeeeee}`,
     `:where(.s-site.s-scheme-dark) ${M(':where(:hover)')}{background-color:#dddddd}`,
     `:where(.s-site.s-scheme-dark) ${M(':where(:focus-visible)')}{background-color:#cccccc}`,
@@ -1343,8 +1346,11 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   const now = baselineSections()
   assert.deepEqual(Object.keys(now), Object.keys(was.sections))
   for (const [name, written] of Object.entries(now)) {
-    // beta.10: a form's trap takes no focus
-    const text = written.replaceAll('true" inert>', 'true">')
+    // recorded again in beta.11, when a select got a box of its own and the class names after it moved on by one: with that rule off, the hashes of adfa0969 still held
+    // beta.10: a form's trap takes no focus; beta.11: the invalid look of an answer the page marks wrong
+    const text = written
+      .replaceAll('true" inert>', 'true">')
+      .replaceAll(',[aria-invalid=true]', '')
     assert.deepEqual(
       {
         length: text.length,

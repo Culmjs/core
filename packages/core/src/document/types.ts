@@ -512,9 +512,10 @@ export type TriggerEvent =
   | 'scroll'
   | 'change'
 export type TriggerDo =
-  | { set: string; to: string }
+  // `valid`: on a click in a form, only when the fields of the form that show are right
+  | { set: string; to: string; valid?: true }
   | { toggle: string }
-  | { step: string; by: 1 | -1; over: string[] }
+  | { step: string; by: 1 | -1; over: string[]; valid?: true }
   | { scrollTo: string }
   | { goTo: Link }
   | { open: string }
@@ -1047,6 +1048,9 @@ export type Language = {
     skip?: string
     /** The hidden label of a form's trap field, which only a screen reader that ignores `aria-hidden` or a robot reads. */
     trap?: string
+    /** What a browser says at a field left empty, and at one filled in wrongly; the browser's own words, in the visitor's language, when unset. */
+    missing?: string
+    wrong?: string
     /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
     consent?: string
     consentText?: string

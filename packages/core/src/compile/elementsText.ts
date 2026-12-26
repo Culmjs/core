@@ -323,6 +323,12 @@ const changesState = (w: Node) =>
     t => isObj(t) && t.on === 'click' && isObj(t.do),
   )
 
+/** Whether a click moves a state only when the fields that show are right. */
+const checksFirst = (w: Node) =>
+  (Array.isArray(w.on) ? w.on : []).some(
+    t => isObj(t) && isObj(t.do) && 'valid' in t.do && t.do.valid === true,
+  )
+
 /** A button with a link, or a bound link a live row fills in (`data-l-href`), is an `<a>`. */
 const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
 
@@ -461,7 +467,16 @@ function button(b: Build): HtmlNode {
         (parent === 'form' || ctx.inForm)
     return el(
       'button',
-      { ...outerAttrs, type: submit ? 'submit' : 'button', disabled },
+      {
+        ...outerAttrs,
+        type: submit ? 'submit' : 'button',
+        disabled,
+        // read by the form script; a surface runs none
+        'data-valid':
+          ctx.mode === 'live' && !ctx.surface && checksFirst(w)
+            ? ''
+            : undefined,
+      },
       label,
     )
   }

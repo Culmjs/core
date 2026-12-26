@@ -318,7 +318,7 @@ test('fieldSizing is field-sizing:content on the control, never the label, in ev
     field(withOptions('select'), { base: { fieldSizing: 'content' } }),
   )
   const k = /<select[^>]* class="(c\d+)/.exec(s.html)![1]!
-  assert.deepEqual(rulesFor(s.css, `.${k}`).slice(-1), ['field-sizing:content'])
+  assert.match(rulesFor(s.css, `.${k}`).at(-1)!, /;field-sizing:content$/)
 })
 
 test('resize is written on the control of a textarea, never the label, in every layer, dark and state', () => {

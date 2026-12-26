@@ -12,6 +12,7 @@ import {
 import {
   BASE_SOURCE,
   EMAIL_SOURCE,
+  FORM_SOURCE,
   KEYS_SOURCE,
   OPEN_SOURCE,
 } from '../packages/core/src/scripts/base.ts'
@@ -185,6 +186,7 @@ export function render(checked = RELEASE_CHECKED): string {
     OPEN_SCRIPT: minify(OPEN_SOURCE),
     EMAIL_SCRIPT: minify(EMAIL_SOURCE),
     KEYS_SCRIPT: minify(KEYS_SOURCE),
+    FORM_SCRIPT: minify(FORM_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),
     TIMELINE_SCRIPT: renderTimeline(),

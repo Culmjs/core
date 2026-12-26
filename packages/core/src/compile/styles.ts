@@ -134,6 +134,7 @@ import {
   rowRules,
   withTextStyle,
   wordsOf,
+  selectBox,
   type CompileKind,
   type Extra,
   type Rules,
@@ -1971,6 +1972,11 @@ export function prepareStyles(
         control.base.push('font-size:var(--s-fs,max(16px,1em))')
         control.phone.push('font-size:max(16px,var(--s-fs,1em))')
       }
+      if (
+        w.props?.input === 'select' &&
+        !declsOf(st).some(d => d.appearance !== undefined)
+      )
+        control.base.unshift(selectBox(rtl))
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
       const ca = atRules(ctlKeys)
@@ -2414,7 +2420,7 @@ export function prepareStyles(
             ? `.${c}:where(:has(input${tails.get(v)!.slice(7, -1)}))`
             : // a text field's label is never invalid itself: its control inside is
               v === 'invalid' && (k === 'field' || k === 'field-pick')
-              ? `.${c}:where(:has(:user-invalid))`
+              ? `.${c}:where(:has(:user-invalid,[aria-invalid=true]))`
               : (v === 'focus' && FIELD_WRAPS.has(k)) || v === 'focusWithin'
                 ? `.${c}:where(:focus-within)`
                 : v === 'focus' && k === 'details'

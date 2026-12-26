@@ -989,6 +989,7 @@ test('a field takes a switch input, appearance, mark, gap and the size of an inp
       'radio',
       'switch',
       'range',
+      'tel',
     ],
   })
   const decl = schema.$defs['decl.field']!.properties

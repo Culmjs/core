@@ -132,9 +132,20 @@ const repeat: Schema = {
 // a trigger's `do`: one shape for each action, as validation reads it
 const step: Schema = { enum: [1, -1] }
 const actions: Schema[] = [
-  declaration({ set: str, to: str }),
+  {
+    ...declaration({ set: str, to: str, valid: { const: true } }),
+    required: ['set', 'to'],
+  },
   declaration({ toggle: str }),
-  declaration({ step: str, by: step, over: { type: 'array', items: str } }),
+  {
+    ...declaration({
+      step: str,
+      by: step,
+      over: { type: 'array', items: str },
+      valid: { const: true },
+    }),
+    required: ['step', 'by', 'over'],
+  },
   declaration({
     goTo: {
       anyOf: ['page', 'url', 'email', 'file'].map(k =>
@@ -701,6 +712,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   breadcrumb: label,
                   skip: label,
                   trap: label,
+                  missing: label,
+                  wrong: label,
                   consent: label,
                   consentText: { ...label, maxLength: 200 },
                   accept: label,

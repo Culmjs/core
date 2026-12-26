@@ -4,6 +4,7 @@ import { KINDS } from '../../src/document/index.ts'
 import type { Look, Node, SiteStyles } from '../../src/document/index.ts'
 import { expand } from '../../src/data/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
+import { selectBox } from '../../src/compile/stylesRules.ts'
 import { defaultSiteStyles } from '../../src/style/index.ts'
 import { BASE_CSS } from '../../src/style/baseCss.ts'
 import { lookCss } from '../../src/style/look.ts'
@@ -946,7 +947,7 @@ test('open, checked and invalid selectors', () => {
     style: { checked: { opacity: 0.8 }, invalid: { opacity: 0.7 } },
   })
   assert.match(f, /:where\(:checked\)/)
-  assert.match(f, /:where\(:has\(:user-invalid\)\)/)
+  assert.match(f, /:where\(:has\(:user-invalid,\[aria-invalid=true\]\)\)/)
 })
 
 test("a menu's current layer lands on its current link", () => {
@@ -2578,7 +2579,7 @@ test("a field's input style is the control's own rule, after the field's paint, 
   )
   assert.ok(
     sel.css.includes(
-      `.${sel.c}{background-color:var(--s-ink);background-color:var(--s-bg);color:var(--s-ink);accent-color:var(--s-ink);border-color:var(--s-brand);border-radius:9px}`,
+      `.${sel.c}{${selectBox(false)};background-color:var(--s-ink);background-color:var(--s-bg);color:var(--s-ink);accent-color:var(--s-ink);border-color:var(--s-brand);border-radius:9px}`,
     ),
     sel.css,
   )
@@ -2780,12 +2781,12 @@ test("a checkbox or radio field's invalid layer applies while its control is inv
   for (const props of [{ input: 'checkbox' }, { input: 'radio', options }])
     assert.match(
       css({ name: 'name', required: true, ...props }),
-      /\.c\d+:where\(:has\(input:user-invalid\)\)\{opacity:0\.5\}/,
+      /\.c\d+:where\(:has\(input:user-invalid,\[aria-invalid=true\]\)\)\{opacity:0\.5\}/,
     )
   // a text field's label is never invalid itself: its control inside is
   assert.match(
     css({ name: 'name' }),
-    /\.c\d+:where\(:has\(:user-invalid\)\)\{opacity:0\.5\}/,
+    /\.c\d+:where\(:has\(:user-invalid,\[aria-invalid=true\]\)\)\{opacity:0\.5\}/,
   )
 })
 

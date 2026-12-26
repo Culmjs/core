@@ -286,9 +286,13 @@ test("a select's paint and states reach the control, and the mark's layers reach
   assert.deepEqual(rulesFor(r.css, `.${holder}:where(:focus-within)`), [
     'color:#333333',
   ])
-  assert.deepEqual(rulesFor(r.css, `.${holder}:where(:has(:user-invalid))`), [
-    'color:#444444',
-  ])
+  assert.deepEqual(
+    rulesFor(
+      r.css,
+      `.${holder}:where(:has(:user-invalid,[aria-invalid=true]))`,
+    ),
+    ['color:#444444'],
+  )
   assert.deepEqual(
     rulesFor(r.css, `:where(.s-site.s-scheme-dark) .${holder}`),
     ['color:#555555'],

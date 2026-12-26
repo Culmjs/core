@@ -434,7 +434,8 @@ export function triggerBad(
   // The action's own key, whatever order stored JSON keeps its keys in.
   const d = trig.do
   const verb = Object.keys(d).find(
-    k => k !== 'to' && k !== 'by' && k !== 'over' && k !== 'from',
+    k =>
+      k !== 'to' && k !== 'by' && k !== 'over' && k !== 'from' && k !== 'valid',
   )
   if ((verb === 'open' || verb === 'close') && trig.on !== 'click')
     return 'Open and close work on a click.'
@@ -449,9 +450,17 @@ export function triggerBad(
   if (isListTool(verb)) return listToolBad(t, trig.on, verb, d)
   const target = (id: unknown) =>
     typeof id === 'string' ? t.targets.get(id) : undefined
+  if (d.valid !== undefined && (verb === 'set' || verb === 'step')) {
+    let a: Entry | null = e
+    while (a && a.w.kind !== 'form') a = a.parent
+    if (d.valid !== true || trig.on !== 'click' || (!a && !t.comp))
+      return 'valid is true, on a click inside a form: the step moves only when the fields that show are right.'
+  }
   switch (verb) {
     case 'set': {
-      const st = only(d, ['set', 'to']) ? stateIn(c, t, e, d.set) : undefined
+      const st = only(d, ['set', 'to', 'valid'])
+        ? stateIn(c, t, e, d.set)
+        : undefined
       if (!st)
         return 'A trigger sets a state that this node and the nodes around it do not hold.'
       return typeof d.to === 'string' && st.values.includes(d.to)
@@ -459,7 +468,7 @@ export function triggerBad(
         : 'A trigger sets a state to a value it does not have.'
     }
     case 'step': {
-      const st = only(d, ['step', 'by', 'over'])
+      const st = only(d, ['step', 'by', 'over', 'valid'])
         ? stateIn(c, t, e, d.step)
         : undefined
       if (!st || st.s.values === 'on-off')
