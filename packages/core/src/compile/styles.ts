@@ -17,6 +17,7 @@ import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
+  LAYERS,
   STYLE_GROUPS,
   isLinked,
   isOff,
@@ -217,13 +218,23 @@ const FIELD_WRAPS = new Set<CompileKind>([
   'field-group',
   'field-pick',
 ])
-const CENTRED = new Set<string>(['box', 'row', 'column', 'grid', 'free'])
+const CENTRED = new Set<string>([
+  'box',
+  'row',
+  'column',
+  'grid',
+  'free',
+  'form',
+  'list',
+])
 /** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
 function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
   if (
     !on ||
     !CENTRED.has(w.kind) ||
-    (w.style?.base?.maxWidth ?? 'none') === 'none'
+    (w.style?.base?.maxWidth ?? 'none') === 'none' ||
+    // its place is its button's
+    ANCHORED.some(l => w.style?.[l]?.anchor)
   )
     return false
   // `stretch` is what every added block carries (the default of a flow slot), so it is no choice; start, center and end are
@@ -476,9 +487,17 @@ export function prepareStyles(
     }
     if (w.kind === 'grid') {
       r.base.push(cols(n(props.cols, 1), ctx.centre))
-      if (posInt(props.tabletCols))
+      // the same count keeps the widths the author gave the columns
+      const same = (n: unknown) => !!st.base?.columns && n === props.cols
+      if (posInt(props.tabletCols) && !same(props.tabletCols))
         r.tablet.push(cols(props.tabletCols as number, ctx.centre))
-      if (posInt(props.phoneCols))
+      if (
+        posInt(props.phoneCols) &&
+        !(
+          same(props.phoneCols) &&
+          (!posInt(props.tabletCols) || same(props.tabletCols))
+        )
+      )
         r.phone.push(cols(props.phoneCols as number, ctx.centre))
     }
     const marker =
@@ -539,6 +558,24 @@ export function prepareStyles(
     const folds = phoneKey === 'direction' && !ownPhone
     if (phoneKey && !ownPhone)
       r.phone.push(navRow ? 'flex-wrap:wrap' : 'flex-direction:column')
+    // The browser centres a dialog and a popover with a margin on every side and holds them to every edge: a place or an edge the author names lets go of the other side.
+    if (typeof props.layer === 'string' && LAYERS.includes(props.layer))
+      for (const v of VARIANTS) {
+        const { place: at, margin, inset } = st[v] ?? {}
+        if (
+          (at === 'start' || at === 'end') &&
+          margin === undefined &&
+          st.base?.margin === undefined
+        )
+          r[v].push(`margin-inline-${at}:0`)
+        for (const [a, b] of [
+          ['left', 'right'],
+          ['top', 'bottom'],
+        ] as const) {
+          const own = { ...st.base?.inset, ...inset }
+          if (inset && !own[a] !== !own[b]) r[v].push(`${own[a] ? b : a}:auto`)
+        }
+      }
     // where the centred button's reset goes, before the author's declarations; -1 for none
     let resetAt = -1
     if (ctx.centre && w.kind === 'button') {
@@ -620,11 +657,17 @@ export function prepareStyles(
             ? 'align-self:center;width:100%'
             : 'align-self:center',
         )
-      // `stretch` is what every added block carries and CSS calls `auto`: under `centreMaxWidth` it writes nothing, so the parent's align decides
+      // `stretch` is what every added block carries and CSS calls `auto`: under `centreMaxWidth`, or in a parent with an align of its own, it writes nothing, so the parent's align decides
       else if (
         f.align &&
         SLOT_ALIGN.includes(f.align) &&
-        !(ctx.centre && f.align === 'stretch')
+        !(
+          f.align === 'stretch' &&
+          (ctx.centre ||
+            declsOf(p.style ?? {}).some(
+              d => d.align !== undefined && d.align !== 'stretch',
+            ))
+        )
       )
         r.base.push(`align-self:${f.align}`)
     } else if (ctx.centre && p?.kind === 'box' && centred(true, w, null)) {
@@ -633,6 +676,9 @@ export function prepareStyles(
     } else if (p?.kind === 'grid') {
       const g = w.slot as GridSlot
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]
+      // an `fr` track is as wide as its content at least, and a height the row stretches makes one through the ratio
+      if (w.style?.base?.aspect !== undefined && !w.style.base.minWidth)
+        r.base.push('min-width:0')
       if (gc) r.base.push(`grid-column:span ${gc}`)
       if (gr) r.base.push(`grid-row:span ${gr}`)
       const pc = posInt(p.props?.phoneCols)
@@ -692,7 +738,7 @@ export function prepareStyles(
         : {
             site,
             at: site
-              ? `:root[data-v-${x.state.slice(5)}="${x.is}"]`
+              ? `:where(:root[data-v-${x.state.slice(5)}="${x.is}"])`
               : `[data-s-${x.state}="${x.is}"]`,
           }
     }

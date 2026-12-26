@@ -148,7 +148,7 @@ const middle = (p: Page) =>
   })()`)
 const px = (n: number, unit: 'px' | '%' = 'px') => ({ n, unit })
 
-test('the browser centres a modal dialog, a tall one too; placing it with inset and move over-constrains a box taller than half the window', async () => {
+test('the browser centres a modal dialog, a tall one too, and one placed with a one-sided inset and move', async () => {
   const tall = { width: px(300), height: px(480) }
   await open(
     [opener, dialogOf([], tall)],
@@ -171,7 +171,7 @@ test('the browser centres a modal dialog, a tall one too; placing it with inset 
     async p => {
       await p.evaluate(`${DLG}.showModal()`)
       const m = await middle(p)
-      assert.ok(m.off > 20, `not centred: ${JSON.stringify(m)}`)
+      assert.ok(m.off < 0.5, JSON.stringify(m))
     },
     { w: 800, h: 700 },
   )

@@ -50,6 +50,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The refusal to remove a form or a field says how to release it.**
 - **A surface with a site's own icon, or a shape whose marks turn, no longer stops drawing.** The mount refused tags and attributes the compiler writes.
 - **An outline line with settings, a style or an action after its text is refused.** They were printed as words on the page. Text in quotes may hold anything.
+- **A dialog with `place` or a one-sided `inset` opens at that side.** It stayed in the middle: the browser centres a dialog with a margin on every side and holds it to every edge.
+- **Under `centreMaxWidth`, a popover with an `anchor` and a `maxWidth` opens at its button**, and a form or a list with a `maxWidth` is centred as a box is.
+- **`phone`, `tablet`, `md` and `sm` win over a `when` on a site value**, as they do over a `when` on a local state.
+- **A row's or a column's `align` places blocks whose slot says `stretch`**, which every added block's does. It worked only under `centreMaxWidth`.
+- **Equal `fr` columns stay equal beside a block with an `aspect`.**
+- **`tabletCols` or `phoneCols` equal to `cols` keeps the widths in `columns`.**
 
 ## [0.0.1-beta.10] - 2026-12-20
 

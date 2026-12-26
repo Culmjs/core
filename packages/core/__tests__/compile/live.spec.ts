@@ -528,7 +528,7 @@ test('values_and_whens: a when layer on a site value is a root-scoped rule, its 
     },
   }
   const r = compile(withApp([themed]))
-  assert.match(r.css, /:root\[data-v-theme="dark"\] \.[a-z0-9]+\{/)
+  assert.match(r.css, /:where\(:root\[data-v-theme="dark"\]\) \.[a-z0-9]+\{/)
   assert.match(r.html, /<html [^>]*data-v-theme="light"/)
   // only this layer needs the script: no live node, but the values are in the config
   assert.deepEqual(

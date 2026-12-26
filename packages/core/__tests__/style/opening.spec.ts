@@ -527,7 +527,7 @@ test("two when layers that show the block each get a starting rule; a layer that
     r.includes(
       '@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}' +
         '@starting-style{:where([data-s-e="half"]) .c1,.c1:where([data-s-e="half"]){opacity:0}}' +
-        '@starting-style{:root[data-v-menu="open"] .c1{transform:scale(0.9)}}',
+        '@starting-style{:where(:root[data-v-menu="open"]) .c1{transform:scale(0.9)}}',
     ),
     r,
   )
@@ -1484,11 +1484,11 @@ test('the dark starting rule carries the scheme test on the block, for a layer, 
   const site = rules(block({ state: 'site.plan', is: 'pro' }))
   assert.equal(
     dark(site),
-    '@starting-style{:root[data-v-plan="pro"] .c1:where(.s-site.s-scheme-dark *){opacity:0.2}}',
+    '@starting-style{:where(:root[data-v-plan="pro"]) .c1:where(.s-site.s-scheme-dark *){opacity:0.2}}',
   )
   assert.ok(
     site.includes(
-      '@media (prefers-color-scheme: dark){@starting-style{:root[data-v-plan="pro"] .c1:where(.s-site.s-scheme-auto *){opacity:0.2}}}',
+      '@media (prefers-color-scheme: dark){@starting-style{:where(:root[data-v-plan="pro"]) .c1:where(.s-site.s-scheme-auto *){opacity:0.2}}}',
     ),
     site,
   )
