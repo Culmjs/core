@@ -11,7 +11,7 @@ test('a hint and an error describe the control, and are no part of its name', ()
   const html = htmlOf([helped()])
   assert.match(
     html,
-    /<span id="w-em-l">Email<\/span><input name="email" aria-describedby="w-em-h w-em-e" aria-labelledby="w-em-l" aria-invalid="true"[^>]* autocomplete="work email"><span id="w-em-h" class="s-hint">/,
+    /<span id="w-em-l">Email<\/span><input name="email" aria-describedby="w-em-h w-em-e" aria-labelledby="w-em-l" aria-invalid="true"[^>]*><span id="w-em-h" class="s-hint">/,
   )
   // a radio group says it once, on the group
   assert.match(html, /<fieldset[^>]* aria-describedby="w-sz-h"><legend>/)
@@ -55,4 +55,27 @@ test('autocomplete and `valid` are checked', () => {
       ]),
     /form/,
   )
+})
+
+test('`valid` is refused where nothing would read it', () => {
+  const linked = steps(true)
+  linked.children!.find(c => c.id === 'nx')!.props!.link = {
+    url: 'https://a.test/',
+  }
+  assert.throws(() => htmlOf([linked]), /valid works on a button with no link/)
+  const server = steps(true)
+  server.props = { ...server.props, validate: 'server' }
+  assert.throws(() => htmlOf([server]), /leaves that to the server/)
+})
+
+test('autocomplete reaches a select and a message, and is refused on a tick box', () => {
+  const f = helped()
+  const by = (id: string) => f.children!.find(c => c.id === id)!
+  by('pk').props!.autocomplete = 'country'
+  by('em').props = { name: 'message', autocomplete: 'street-address' }
+  const html = htmlOf([f])
+  assert.match(html, /<select[^>]* autocomplete="country"/)
+  assert.match(html, /<textarea[^>]* autocomplete="street-address"/)
+  by('ok').props!.autocomplete = 'name'
+  assert.throws(() => htmlOf([f]), /takes no autocomplete/)
 })

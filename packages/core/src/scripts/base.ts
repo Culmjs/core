@@ -67,24 +67,32 @@ e.preventDefault();a[f].focus({focusVisible:true})
 /**
  * Added only when a form of the page needs it: a field inside or beside states, a `valid` trigger, or a language's own words for a wrong field.
  * Listeners on the document, put there once (see `KEYS_SOURCE`), before the ones of the page's own controls.
- * A browser cannot point at a wrong field that does not show, and then does nothing at all: before it tries, the first wrong field is shown, by the first
- * value some control around it (a step, a tab, a toggle) gives a state that shows it. The states script does the write (`_P`), so every control stays in step.
+ * A browser cannot point at a wrong field that does not show, and then does nothing at all: before it tries, the first wrong field is shown: from the
+ * outermost block that hides it inwards, a dialog, a popover or a details opens, and a state takes the first value some control around it (a step, a tab, a
+ * toggle) gives it that shows the block. The states script does the write (`_P`), so every control stays in step.
  * A button with `data-valid` acts only when the fields of its form that show are right.
  */
 export const FORM_SOURCE = `;document._A||(document._A=1,(function(){
 var d=document,told,on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true),
 shows=t=>t.checkVisibility?t.checkVisibility({visibilityProperty:1}):t.getClientRects().length,
-show=t=>[...d.querySelectorAll("[data-s-on]")].some(b=>b.getAttribute("data-s-on").split(" ").some(s=>{
+turn=t=>d._P&&[...d.querySelectorAll("[data-s-on]")].some(b=>b.getAttribute("data-s-on").split(" ").some(s=>{
 var p=s.split(":"),k="data-s-"+p[2],h=/^(set|toggle|step)$/.test(p[1])&&b.closest("["+k+"]"),was;
 if(!h||!h.contains(t))return;
 was=h.getAttribute(k);
 if((p[1]=="set"?[p[3]]:p[1]=="toggle"?["on","off"]:p[3].split(".").slice(1)).some(v=>(d._P(h,k,v),shows(t))))return 1;
 d._P(h,k,was)
-}));
+})),
+show=t=>{
+var p=t.parentElement;
+if(p)show(p);
+if(p&&p.localName=="details")p.open=true;
+if(!shows(t)&&(!p||shows(p)))t.localName=="dialog"?t.showModal():t.popover?t.showPopover():turn(t);
+return shows(t)
+};
 on("invalid",e=>{
 var t=e.target,f=t.form,m=f&&f.getAttribute(t.validity.valueMissing?"data-missing":"data-wrong");
 if(m&&(t.validity.valueMissing||!t.validity.customError))t.setCustomValidity(m);
-if(!told&&(shows(t)||d._P&&show(t))){told=1;setTimeout(()=>told=0)}
+if(!told&&(shows(t)||show(t))){told=1;setTimeout(()=>told=0)}
 });
 ["input","change"].map(n=>on(n,e=>{
 var t=e.target;

@@ -891,6 +891,13 @@ export function build(
         e.tag === 'form' &&
         e.attrs?.novalidate === undefined &&
         (moves ||
+          anyElement(
+            e,
+            x =>
+              x.tag === 'dialog' ||
+              x.tag === 'details' ||
+              x.attrs?.popover !== undefined,
+          ) ||
           e.attrs?.['data-missing'] !== undefined ||
           e.attrs?.['data-wrong'] !== undefined) &&
         anyElement(e, refusable),

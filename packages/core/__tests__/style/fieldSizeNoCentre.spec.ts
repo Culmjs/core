@@ -86,7 +86,12 @@ test('without centreMaxWidth a text, select and message field takes its height, 
       what,
     )
     assert.ok(
-      rulesFor(r.css, `.${ctl}:where(:hover)`).includes('padding:2px'),
+      rulesFor(r.css, `.${ctl}:where(:hover)`).includes(
+        // a select keeps the room of its arrow beside the padding
+        what === 'select'
+          ? 'padding:2px;padding-inline-end:calc(2px + 1.6em)'
+          : 'padding:2px',
+      ),
       what,
     )
     assert.match(

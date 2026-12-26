@@ -14,12 +14,30 @@ import { EASES, PROPS, colorCss } from '../style/decl.ts'
 import { slideRules, type Late, type Opening } from './opening.ts'
 
 /** A select whose `appearance` the site leaves alone: WebKit gives its own menu neither height nor room, so the box is Culm's in every browser, and so is the arrow (two halves of a triangle in the text colour). */
+const ARROW =
+  'linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)'
 export const selectBox = (rtl: boolean): string => {
   const [a, b] = rtl
     ? ['.8em', '1.15em']
     : ['calc(100% - 1.15em)', 'calc(100% - .8em)']
-  return `appearance:none;padding-inline-end:2.2em;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-size:.35em .35em;background-repeat:no-repeat;background-position:${a} 55%,${b} 55%`
+  // the third of each list is the author's own background, which `underArrow` puts after the arrow
+  return `appearance:none;padding-inline-end:2.4em;background-image:${ARROW};background-size:.35em .35em,.35em .35em,auto;background-repeat:no-repeat,no-repeat,repeat;background-position:${a} 55%,${b} 55%,0 0`
 }
+/** What an author writes on such a select, in any layer, with the arrow kept over the background and its room kept beside the padding. */
+export const underArrow = (css: string, rtl: boolean): string =>
+  css
+    .replace(/background-image:(none(?=[;}]|$))?/g, (_, none) =>
+      none ? `background-image:${ARROW}` : `background-image:${ARROW},`,
+    )
+    .replace(
+      /background-size:(?!\.35em)/g,
+      'background-size:.35em .35em,.35em .35em,',
+    )
+    .replace(/(^|[;{])padding:([^;}]+)/g, (all, _, v: string) => {
+      const p = v.split(' ')
+      const end = p[rtl ? 3 : 1] ?? p[1] ?? p[0]!
+      return `${all};padding-inline-end:calc(${end === '0' ? '0px' : end} + 1.6em)`
+    })
 
 /** Defaults for each kind, written once for the classes of that kind. Only kinds the page uses are written. */
 export type CompileKind =

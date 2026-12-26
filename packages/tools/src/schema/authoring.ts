@@ -407,7 +407,16 @@ const NODE_KEYS: Record<string, Schema> = {
       else: {
         type: 'array',
         maxItems: 8,
-        items: { anyOf: replies({ status: { type: 'integer' } }) },
+        items: {
+          anyOf: replies({
+            status: {
+              anyOf: [
+                { const: 0 },
+                { type: 'integer', minimum: 300, maximum: 599 },
+              ],
+            },
+          }),
+        },
       },
     },
     required: ['source', 'load'],

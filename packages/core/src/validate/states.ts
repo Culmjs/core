@@ -455,6 +455,10 @@ export function triggerBad(
     while (a && a.w.kind !== 'form') a = a.parent
     if (d.valid !== true || trig.on !== 'click' || (!a && !t.comp))
       return 'valid is true, on a click inside a form: the step moves only when the fields that show are right.'
+    if (w.kind !== 'button' || w.props?.link !== undefined)
+      return 'valid works on a button with no link: remove link, or valid.'
+    if (a?.w.props?.validate === 'server')
+      return 'valid asks the browser to check the fields, and this form leaves that to the server: remove valid, or validate.'
   }
   switch (verb) {
     case 'set': {

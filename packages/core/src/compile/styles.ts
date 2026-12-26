@@ -135,6 +135,7 @@ import {
   withTextStyle,
   wordsOf,
   selectBox,
+  underArrow,
   type CompileKind,
   type Extra,
   type Rules,
@@ -1972,11 +1973,14 @@ export function prepareStyles(
         control.base.push('font-size:var(--s-fs,max(16px,1em))')
         control.phone.push('font-size:max(16px,var(--s-fs,1em))')
       }
-      if (
+      const arrowed =
         w.props?.input === 'select' &&
         !declsOf(st).some(d => d.appearance !== undefined)
-      )
+      if (arrowed) {
+        for (const v of VARIANTS)
+          control[v] = control[v].map(x => underArrow(x, rtl))
         control.base.unshift(selectBox(rtl))
+      }
       // A field's paint reacts to states on its control.
       const cw = whenRules(ctlKeys, false)
       const ca = atRules(ctlKeys)
@@ -1997,11 +2001,14 @@ export function prepareStyles(
         control,
         cw.length || ca.length || cs
           ? {
-              key: JSON.stringify([cw, ca, cs ?? '']),
-              when: (cls: string) =>
-                (whenFn(cw, false)?.(cls) ?? '') +
-                (atFn(ca)?.(cls) ?? '') +
-                (ctlOpenCss?.(cls) ?? ''),
+              key: JSON.stringify([cw, ca, cs ?? '', arrowed]),
+              when: (cls: string) => {
+                const css =
+                  (whenFn(cw, false)?.(cls) ?? '') +
+                  (atFn(ca)?.(cls) ?? '') +
+                  (ctlOpenCss?.(cls) ?? '')
+                return arrowed ? underArrow(css, rtl) : css
+              },
             }
           : undefined,
       )

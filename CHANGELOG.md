@@ -31,12 +31,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A picture's `src` may be the name of a file in `assets/`**, as `assetId` is. A row that held `loaf.svg` drew nothing.
 - **The revision of a folder nobody has written to is when its files last changed.** It was the clock, so it moved at each server start and a write was refused.
 - **The first theme write says that it made the page background white.**
+- **A `POST` on its way says `sending`, not `loading`.** A look written for `loading` on a trigger that posts, or on a second send of a form, needs one for `sending`. A `POST` with no answer in a minute is an error, and can be sent again.
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
 
 ### Fixed
 
-- **A wrong field in a hidden step is shown.** Send did nothing at all: the browser cannot point at a field it does not draw. The form now opens the step, tab or block and puts the focus in the field.
-- **A select is as tall as any field in Safari.** It was 23 px whatever its style said. Every select now draws its own box and arrow, so its look changes a little in the other browsers too.
+- **A wrong field in a hidden step is shown.** Send did nothing at all: the browser cannot point at a field it does not draw. The form now opens every step, tab, popover or details around it and puts the focus in the field.
+- **A select is as tall as any field in Safari.** It was 23 px whatever its style said. Every select now draws its own box and arrow, so its look changes a little in the other browsers too. An author's background is drawn under the arrow, and an author's padding keeps the arrow's room.
 - **A link to a field puts the focus in it.** It landed on the label.
 - **A message shows back up to 5,000 characters.** Its `value` stopped at 500.
 - **Two presses on Send write once.** The second press aborted the first request, which the server had already taken, and sent it again.

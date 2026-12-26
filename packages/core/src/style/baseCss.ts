@@ -123,7 +123,7 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   // the words under a control: help in the text's own colour, an error in a red mixed with it, so it reads on a light or a dark page
   [
-    ':where(.s-hint,.s-error){font-size:.875em;font-weight:400}:where(.s-error){color:color-mix(in srgb,#d92d20 70%,var(--s-ink))}:where(.s-words){display:flex;flex-direction:column;gap:2px;min-width:0}',
+    ':where(.s-hint,.s-error){font-size:.875em;font-weight:400}:where(.s-error){color:color-mix(in srgb,#d92d20 70%,var(--s-ink))}:where(.s-words){display:flex;flex-direction:column;gap:2px;min-width:0}:where(.s-to){scroll-margin-top:3em}',
     'help',
   ],
   [

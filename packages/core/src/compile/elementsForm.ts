@@ -367,6 +367,8 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
         ctx.classOf.get(`${w.id}:mark`),
         ctx.classOf.get(`${w.id}:mark2`),
         ctx.classOf.get(`${w.id}:ph`),
+        // a link to it stops above its label
+        target && !ctx.surface && 's-to',
       ]
         .filter(Boolean)
         .join(' ') || undefined,
@@ -383,6 +385,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
+  }
+  // what a browser may fill a select or a message with; an input writes its own, below
+  const fill = {
+    autocomplete: ctx.surface ? undefined : str(p.autocomplete) || undefined,
   }
   const said = bare ? '' : str(p.label, UI[role])
   const label =
@@ -406,7 +412,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       // the icon (if any) is drawn beside the select, in a holder that places it
       withIcon(
         // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
-        el('select', input, [
+        el('select', { ...input, ...fill }, [
           el('option', { value: '' }, [str(p.placeholder)]),
           ...options.reduce<HtmlNode[]>((out, o) => {
             const opt = el(
@@ -488,7 +494,11 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     isTextarea(p)
       ? el(
           'textarea',
-          { ...input, rows: typeof p.rows === 'number' ? p.rows : 3 },
+          {
+            ...input,
+            rows: typeof p.rows === 'number' ? p.rows : 3,
+            ...fill,
+          },
           // an HTML parser drops one newline straight after the tag, so a page writes a text that starts with one with another; a surface builds its elements with no parser
           typeof p.value === 'string' && p.value
             ? [(p.value[0] === '\n' && !ctx.surface ? '\n' : '') + p.value]
@@ -512,13 +522,12 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined
-              : str(p.autocomplete)
-                ? str(p.autocomplete)
-                : kind
+              : str(p.autocomplete) ||
+                (kind
                   ? kind.autocomplete
                   : p.name === 'name' || p.name === 'email'
                     ? p.name
-                    : undefined,
+                    : undefined),
             maxlength: role === 'subject' ? 200 : undefined,
           },
         },

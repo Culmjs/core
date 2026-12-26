@@ -25,12 +25,13 @@ function shipHost(
   name = 'hostStates',
   args = 'document,window',
   arrow = false,
+  target = 'es2017',
 ): string {
   const src = readFileSync(new URL(`${file}.ts`, dir), 'utf8')
   const code = transformSync(src, {
     loader: 'ts',
     minify: true,
-    target: 'es2017',
+    target,
   }).code.trim()
   const fn = arrow
     ? code.replace(
@@ -41,6 +42,8 @@ function shipHost(
   return shareScriptKeys(
     `(${fn})(${args})`,
     arrow ? ['args', 'defaults', 'vars'] : ['defaults', 'vars'],
+    false,
+    target,
   )
 }
 
@@ -164,7 +167,14 @@ export function render(checked = RELEASE_CHECKED): string {
     true,
   )
   // an external script with its own integrity, like the GPU host: not one of the inline hashes
-  const LIVE_SCRIPT = shipHost('liveHost', 'hostLive')
+  // it calls Object.hasOwn, so no browser that runs it lacks the syntax of ES2020
+  const LIVE_SCRIPT = shipHost(
+    'liveHost',
+    'hostLive',
+    'document,window',
+    false,
+    'es2020',
+  )
   const NAV_SCRIPT = shipHost('navHost', 'hostNav')
   const ISLANDS_SCRIPT = shipHost('islandsHost', 'hostIslands')
   const POINTER_SCRIPT = shipHost('pointerHost', 'hostPointer')

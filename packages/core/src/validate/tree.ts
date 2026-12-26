@@ -1927,6 +1927,14 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       'Its autocomplete is not made of HTML\'s words for it, in lower case with one space between, for example "tel" or "shipping postal-code".',
       'props.autocomplete',
     )
+  if (
+    p.autocomplete !== undefined &&
+    oneOf(p.input, ['checkbox', 'radio', 'switch'])
+  )
+    say(
+      'A checkbox, a radio or a switch field takes no autocomplete: a browser fills in only what is typed or picked from a select. Remove autocomplete.',
+      'props.autocomplete',
+    )
   if (typeof p.value === 'string' && p.value.length > 500 && !isTextarea(p))
     say(
       'Its value is longer than 500 characters: only a message field starts with more, up to 5,000.',

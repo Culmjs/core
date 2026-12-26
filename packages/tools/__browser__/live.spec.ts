@@ -966,6 +966,8 @@ test('a refusal shows its reason as text, runs the reply for its status, and a g
               then: [{ close: true }],
               else: [
                 { store: 'why', field: 'error' },
+                // the answer has none: the reason before it stays
+                { store: 'why', field: 'message' },
                 { status: 401, show: 'who', is: 'key' },
               ],
             },
@@ -1016,6 +1018,13 @@ test('change: the value follows a range while it is dragged', async t => {
     `(e=>{e.value='42';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('[data-key=pounds]'))`,
   )
   assert.equal(
+    await r.p.evaluate(`document.documentElement.getAttribute('data-v-page')`),
+    '42',
+  ) // an emptied number: the value starts again
+  await r.p.evaluate(
+    `(e=>{e.type='number';e.value='';e.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('[data-key=pounds]'))`,
+  )
+  assert.notEqual(
     await r.p.evaluate(`document.documentElement.getAttribute('data-v-page')`),
     '42',
   )

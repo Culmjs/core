@@ -269,10 +269,10 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
   }
 })
 
-test('the live script is a file of its own: ES2017, no markup writes', () => {
+test('the live script is a file of its own: ES2020, no markup writes', () => {
   const out = (target: string) =>
     transformSync(LIVE_SCRIPT, { target, minify: false }).code
-  assert.equal(out('es2017'), out('esnext'))
+  assert.equal(out('es2020'), out('esnext'))
   for (const word of [
     'innerHTML',
     'insertAdjacentHTML',

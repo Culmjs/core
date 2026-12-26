@@ -101,7 +101,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     const t = i.type,
       v = i.value
     if (noPass && t == 'password') return
-    if (/number|range/.test(t)) return v.trim() && isFinite(+v) ? +v : undefined
+    if (/number|range/.test(t)) return v.trim() && isFinite(+v) ? +v : null
     return t == 'checkbox' ? i.checked : v
   }
 
@@ -125,16 +125,15 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         body: get ? undefined : JSON.stringify(p),
       })
       .then(r =>
-        r
-          .json()
-          .catch(x => {
-            if (r.ok) throw x
-          })
-          .then((j: J) => {
-            if (r.ok) return j
-            // a refusal may say why: its status and, where it is JSON, its body
-            throw { s: r.status, j }
-          }),
+        r.ok
+          ? r.json()
+          : // a refusal may say why: its status and, where it is JSON, its body
+            r
+              .json()
+              .catch(() => {})
+              .then((j: J) => {
+                throw { s: r.status, j }
+              }),
       )
   }
 
@@ -147,15 +146,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     // a filled trap field is a robot: nothing is sent
     if (
       here &&
-      (e._L ||
-        (f && ((cm(f, 'querySelector', '[name=website]') || 0) as J).value))
+      (e._L || (f && cm(f, 'querySelector', '[name=website]')?.value))
     )
       return
     // a node that left the page asks for nothing, and what it still has in flight is let go
     w.clearTimeout(e._t)
-    if (e._a) e._a.abort()
+    e._a?.abort()
     if (!here) return
-    e._L = /^[st]/.test(c.load) && (own(C.s, c.source) || 0)[2] == 'POST'
+    e._L = /^[st]/.test(c.load) && own(C.s, c.source)?.[2] == 'POST'
     const me = (e._a = new AbortController())
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
@@ -171,12 +169,12 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       const rs = c.rows ? own(j, c.rows) : j,
         bad = x || (mx && !isA(rs)),
         // the status of a refusal, 0 for no answer or one that cannot be read
-        no = bad && ((x && x.s) || 0)
+        no = x?.s || 0
       // a refresh that failed keeps the rows of the last good answer, but not where the visitor may no longer see them
       if (mx && (!bad || /40[13]/.test(no))) {
-        ;(e._d || []).forEach(x => x.remove())
+        e._d?.forEach(x => x.remove())
         const t = cm(e, 'querySelector', 'template'),
-          row = t && t.content.firstElementChild
+          row = t?.content.firstElementChild
         if (row)
           e._d = (bad ? [] : rs).slice(0, +mx).map((o: J) => {
             const x = row.cloneNode(true) as Element
@@ -213,25 +211,32 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         e,
         'setAttribute',
         'data-s-live',
-        bad ? 'error' : isA(rs) && !rs.length ? 'empty' : 'ready',
+        bad
+          ? 'error'
+          : (mx || c.rows) && isA(rs) && !rs.length
+            ? 'empty'
+            : 'ready',
       )
       // a typed password does not stay in its field
       cm(e, 'querySelectorAll', '[type=password]').forEach(
         (i: Element) => ((i as HTMLInputElement).value = ''),
       )
       // the replies, in their order, with the one `goTo` last
-      ;[0, 1].forEach(g =>
-        ((bad ? c.else : c.then) || []).forEach((r: J) => {
-          if (!!r.goTo == !g || (r.status != null && r.status != no)) return
-          if (r.store) {
-            // the reason of an earlier refusal does not stand for this one
-            if (bad) clr(r.store)
-            set(r.store, own(j, r.field))
-          } else if (r.close) {
+      const all = ((bad ? c.else : c.then) || []).filter(
+        (r: J) => (r.status ?? no) == no,
+      )
+      // the reason of an earlier refusal does not stand for this one
+      if (bad) all.forEach((r: J) => clr(r.store))
+      all
+        .sort((a: J, b: J) => +!!a.goTo - +!!b.goTo)
+        .forEach((r: J) => {
+          // a reply holds one of these; without its own, each does nothing
+          set(r.store, own(j, r.field))
+          clr(r.clear)
+          if (r.close) {
             const h = cm(e, 'closest', 'dialog,[popover]')
             if (h) h[h.close ? 'close' : 'hidePopover']()
-          } else if (r.clear) clr(r.clear)
-          else if (r.show) {
+          } else if (r.show) {
             const k = 'data-s-' + r.show,
               h = cm(e, 'closest', '[' + k + ']')
             // the states script's own write, when the page has it, keeps every control of the holder in step
@@ -246,9 +251,10 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
             a.click()
             a.remove()
           }
-        }),
-      )
+        })
     }
+    // no answer in a minute is no answer: the form can be sent again
+    w.setTimeout(() => me.abort(), 6e4)
     call(c.source, p, me.signal).then(fin, x => fin(x.j, x))
   }
 
@@ -312,19 +318,20 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         .forEach((s: string) => {
           const [ev, a, n, h, x] = s.split(':'),
             f = () => {
-              if (a == 'value')
-                set(
-                  n,
+              if (a == 'value') {
+                const v =
                   h == 'to'
                     ? decodeURIComponent(x!)
                     : h == 'by'
                       ? Math.max(0, +V.get(n) + +x!)
-                      : read(cm(el, 'closest', 'form'), x!, 1),
-                )
-              else if (a == 'clear') clr(n)
+                      : read(cm(el, 'closest', 'form'), x!, 1)
+                // an emptied number is no number: the value starts again
+                if (v === null) clr(n)
+                else set(n, v)
+              } else if (a == 'clear') clr(n)
               else {
                 const t = d.getElementById(n) as H | null
-                if (t && t._c) run(t)
+                if (t?._c) run(t)
               }
             }
           if (/-/.test(ev)) view(el, +(ev != 'enter-view'), f)
