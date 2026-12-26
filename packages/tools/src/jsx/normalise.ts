@@ -437,10 +437,10 @@ function shadowParse(s: string, x: Ctx, max: number): unknown {
   }
   items.push(cur)
   if (items.length > max)
-    x.note(
+    x.lose(
       max === 1
-        ? `${items.length} shadows; Culm takes one, the first was kept`
-        : `${items.length} shadows; Culm takes up to ${max}, the first ${max} were kept`,
+        ? `${items.length} shadows; Culm takes one`
+        : `${items.length} shadows; Culm takes up to ${max}`,
     )
   let inset = false
   const layers: Obj[] = []
@@ -468,14 +468,14 @@ function shadowParse(s: string, x: Ctx, max: number): unknown {
       color: c ?? 'ink',
     }
   }
-  // an unreadable first layer drops the shadow, as when Culm took one; a later one is left out with a note
+  // an unreadable first layer drops the shadow, as when Culm took one; a later one refuses the write
   for (const [i, item] of items.slice(0, max).entries()) {
     const layer = read(item.trim())
     if (layer) layers.push(layer)
     else if (!i) return DROP
     else
-      x.note(
-        `shadow layer ${i + 1} ${quote(item.trim())} is not one Culm can read; left out`,
+      x.lose(
+        `shadow layer ${i + 1} ${quote(item.trim())} is not one Culm can read`,
       )
   }
   if (inset)
@@ -836,17 +836,23 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       let o: Obj | undefined
       if (typeof v === 'string') {
         const t = v.trim()
-        if (/^(none|0(px)?)$/i.test(t)) return DROP
+        // written out, not left out: another layer, a surface or the node before this write may have one to take away
+        if (/^(none|0(px)?)$/i.test(t)) return { width: 0, color: 'line' }
         const parts = tokens(t)
         o = { width: 1 }
         for (const p of parts) {
           if (/^(solid|dashed|dotted|double)$/i.test(p))
             o.style = p.toLowerCase()
-          else if (/^[+-]?(\d|\.\d)/.test(p))
-            o.width = clampN(pxOf(p) ?? 1, 0, 64)
+          else if (/^(thin|medium|thick)$/i.test(p))
+            o.width = { thin: 1, medium: 3, thick: 5 }[p.toLowerCase()]
           else {
-            const c = colour(p)
-            if (c) o.color = c
+            const c = /^[+-]?(\d|\.\d)/.test(p) ? pxOf(p) : colour(p)
+            if (c === undefined)
+              return x.lose(
+                `${k} ${quote(v)}: ${quote(p)} is not a width, a line style or a colour Culm can read`,
+              )
+            if (typeof c === 'number') o.width = clampN(c, 0, 64)
+            else o.color = c
           }
         }
         o.color ??= 'line'
@@ -875,7 +881,8 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         if (r === DROP) {
           if (own(SHADOW_NAMES, v.trim().toLowerCase()) !== null)
             return x.lose(`${k} ${quote(v)} is not a CSS shadow Culm can read`)
-          return DROP
+          // as for a border: one that does not draw
+          return { x: 0, y: 0, blur: 0, color: '#00000000' }
         }
         if (k === 'shadow' || typeof r === 'string') return r
         const o = r as Obj
@@ -928,15 +935,36 @@ function fix(x: Ctx, k: string, v: unknown): Out {
     case 'overflow':
       return v === 'hidden' ? 'clip' : undefined
     case 'direction':
-      return v === 'row-reverse'
-        ? 'row'
-        : v === 'column-reverse'
-          ? 'column'
-          : undefined
-    case 'underline':
-      return typeof v === 'string' ? v.includes('underline') : undefined
+      return v === 'row-reverse' || v === 'column-reverse'
+        ? x.lose(
+            `direction ${quote(v)} is not one Culm has: write the children in the order they are shown, or give one an order`,
+          )
+        : undefined
+    case 'underline': {
+      if (typeof v !== 'string') return undefined
+      const parts = tokens(v.trim().toLowerCase())
+      const other = parts.find(
+        p => !['underline', 'line-through', 'none', 'solid'].includes(p),
+      )
+      if (other !== undefined)
+        return x.lose(
+          `text decoration ${quote(v)}: ${quote(other)} is not one Culm can read; it has underline, strike and underlineColor`,
+        )
+      if (parts.includes('line-through')) x.out.strike = true
+      return parts.includes('underline')
+        ? true
+        : parts.includes('none')
+          ? false
+          : DROP
+    }
     case 'italic':
-      return typeof v === 'string' ? v === 'italic' : undefined
+      return typeof v !== 'string'
+        ? undefined
+        : /^(italic|oblique)/i.test(v.trim())
+          ? true
+          : v.trim().toLowerCase() === 'normal'
+            ? false
+            : x.lose(`font style ${quote(v)} is not italic or normal`)
     default:
       return undefined
   }
@@ -1015,14 +1043,27 @@ function layer(
       continue
     }
     if (k === 'flex') {
-      const g = typeof v === 'number' ? v : parseFloat(String(v))
-      if (
-        Number.isFinite(g) &&
-        g > 0 &&
-        !(w.extras.slot as Obj | undefined)?.grow
-      ) {
-        w.extras.slot = { ...(w.extras.slot as Obj), grow: Math.min(g, 12) }
-        x.note(`${k0} ${quote(v0)} set as slot={{grow:${Math.min(g, 12)}}}`)
+      const t = String(v).trim().toLowerCase()
+      const [a = '', ...rest] = tokens(
+        own({ none: '0 0 auto', auto: '1 1 auto', initial: '0 1 auto' }, t) ??
+          t,
+      )
+      const g = Number(a)
+      // `grow shrink basis`: a number alone, and a basis of 0 or auto, are what grow does
+      const basis = rest.find(p => !/^(\d+|0px|0%|auto)$/.test(p))
+      const had = (w.extras.slot as Obj | undefined)?.grow
+      const grow = Math.min(g, 12)
+      if (!a || !(g >= 0) || basis !== undefined)
+        x.lose(
+          `${k0} ${quote(v0)} is not one Culm can carry over: write slot={{ grow }}${basis === undefined ? '' : ' and a width or minWidth'}`,
+        )
+      else if (had !== undefined && had !== grow)
+        x.lose(
+          `${k0} ${quote(v0)} and slot={{grow:${quote(had)}}} are both given; give one`,
+        )
+      else if (had === undefined && g > 0) {
+        w.extras.slot = { ...(w.extras.slot as Obj), grow }
+        x.note(`${k0} ${quote(v0)} set as slot={{grow:${grow}}}`)
       }
       continue
     }
@@ -1043,13 +1084,16 @@ function layer(
     if (!takes(k)) {
       if (k === 'bg' && w.kind === 'shape' && name === 'base') {
         const r = fix(x, 'bg', v)
-        if (r !== DROP && w.props.fill === undefined) {
+        if (w.props.fill !== undefined)
+          x.lose('bg on a Shape is its fill, which it already has; give one')
+        else if (r !== DROP) {
           w.props.fill = r ?? v
           x.note('bg on a Shape is its fill; set fill')
-        } else
-          x.note('bg on a Shape is its fill, which it already has; dropped')
+        }
       } else if (k === 'color' && w.kind === 'divider') {
-        dividerColor = v
+        const r = fix(x, 'color', v)
+        if (r === DROP) continue
+        dividerColor = r ?? v
         x.note('color on a Divider is the colour of its line; set border color')
       } else if (
         here &&

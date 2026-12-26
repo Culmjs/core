@@ -815,17 +815,22 @@ test('a key of a pruned revision is treated as new', async () => {
   assert.ok(r.ok && r.revision === head.revision + 1)
 })
 
-test('two servers name a folder nobody has written to alike, and a write from the first is taken by the second', async () => {
+test('two servers name a folder nobody has written to alike, whatever the clock says, and an older file put back in between is a new number', async () => {
   const { dir, registry } = await project(two())
+  const at = (later: number) =>
+    fileStore(dir, registry, { now: () => Date.now() + later })
+  const n = (await headOf(await at(0))).revision
+  assert.equal((await headOf(await at(60_000))).revision, n)
+  // whole seconds: the change has to fall in a later one
+  await new Promise(r => setTimeout(r, 1100))
+  const about = join(dir, 'pages/about.json')
+  writeFileSync(about, readFileSync(about, 'utf8').replace('Two', 'Older'))
   const past = new Date(1_700_000_000_000)
-  for (const f of readdirSync(dir, { recursive: true }) as string[])
-    utimesSync(join(dir, f), past, past)
-  const a = await fileStore(dir, registry)
-  const b = await fileStore(dir, registry)
-  const n = (await headOf(a)).revision
-  assert.equal((await headOf(b)).revision, n)
-  const c = await fileStore(dir, registry)
-  assert.ok((await apply(c, registry, req(n, 'k', [set('t1', 'A')]))).ok)
+  utimesSync(about, past, past)
+  const c = await at(0)
+  assert.notEqual((await headOf(c)).revision, n)
+  const late = await apply(await at(0), registry, req(n, 'k', [set('t1', 'A')]))
+  assert.equal(late.ok, false)
 })
 
 test('a deleted .culm/ starts at a number higher than any earlier one', async () => {

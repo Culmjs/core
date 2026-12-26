@@ -50,11 +50,15 @@ const QUOTE_REASONS = new Set([
 /** What looks like a setting, a style or an action inside words that are not in quotes: the words run to the end of the line, so it would be printed. */
 const IN_WORDS = /(?:^| )((?:\| )?!?[a-z][\w-]*=)(?=\S)/
 const IN_LINE = /(?:^| )(\| [a-z][\w-]*=)(?=\S)/
-const plainWords = (s: string, looks = IN_WORDS) => {
+const plainWords = (
+  s: string,
+  looks = IN_WORDS,
+  whole = 'put the whole text in "quotes"',
+) => {
   const m = looks.exec(s)
   if (m)
     throw new Error(
-      `settings, styles and actions come before the text, and "${m[1]}" stands after it: move it before the text, or put the whole text in "quotes"`,
+      `settings, styles and actions come before the text, and "${m[1]}" stands after it: move it before the text, or ${whole}`,
     )
   return s
 }
@@ -176,7 +180,15 @@ function nodeLine(t: string): NodeLine {
     const m = /^(#{1,6}) (.*\S.*)$/s.exec(t)
     if (!m) throw new Error('a heading is # to ###### then a space and words')
     props.level = `h${m[1]!.length}`
-    props.runs = [{ text: plainWords(m[2]!.trim()) }]
+    props.runs = [
+      {
+        text: plainWords(
+          m[2]!.trim(),
+          IN_WORDS,
+          `write h${m[1]!.length} "the whole text"`,
+        ),
+      },
+    ]
     rest = ''
   } else if (/^[A-Z0-9$]/.test(t)) {
     props.runs = [{ text: plainWords(t.trimEnd(), IN_LINE) }]

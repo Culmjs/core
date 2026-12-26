@@ -513,13 +513,21 @@ export async function fileStore(
   const seen = (n: number) => (last = Math.max(last, n))
   /**
    * The number of a folder with no history: when its files last changed, so two servers that read the same files name them alike.
-   * shortcut: whole seconds, so two saves in one second share a number across servers; within one, `pending` tells them apart.
+   * The change time, not the modified time: a copy or a restore can bring an old modified time. A folder's own tells of a file removed from it.
+   * shortcut: whole seconds, so two changes in one second share a number across servers, and a top folder removed whole is not seen; within one server `pending` tells both.
    */
   const fresh = async (loaded: Loaded) => {
     const times = await Promise.all(
-      loaded.files.map(f =>
-        stat(join(dir, f.path)).then(
-          s => s.mtimeMs,
+      [
+        ...new Set(
+          loaded.files.flatMap(f =>
+            // not the site's own folder: a build and `.culm/` change that
+            dirname(f.path) === '.' ? [f.path] : [f.path, dirname(f.path)],
+          ),
+        ),
+      ].map(p =>
+        stat(join(dir, p)).then(
+          s => s.ctimeMs,
           () => 0,
         ),
       ),

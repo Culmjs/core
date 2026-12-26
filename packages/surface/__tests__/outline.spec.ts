@@ -1304,6 +1304,16 @@ test('settings, styles and actions written after the text are refused, not print
     assert.match(r.problems[0]!.message, /come before the text/, src)
     assert.ok(r.problems[0]!.message.includes(word), src)
   }
+  // a heading has no quotes of its own: it is told the line that takes them, and that line works
+  const last = (src: string) => {
+    const s = outline()
+    return [...s.write(src + '\n').lines, ...s.close().lines][0]!
+  }
+  const h = last('# Solving x=2')
+  assert.ok(
+    !h.ok && h.problems[0]!.message.includes('write h1 "the whole text"'),
+  )
+  assert.ok(last('h1 "Solving x=2"').ok)
   // words that only look a little like one stay words, and quotes keep any text
   for (const src of [
     'text.t Menu | Home',

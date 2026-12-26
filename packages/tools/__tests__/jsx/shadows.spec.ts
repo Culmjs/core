@@ -27,6 +27,13 @@ function writeOne(jsx: string) {
   }
 }
 
+/** What a write is refused for. */
+const refused = (jsx: string) => {
+  const b = buildWrite(doc, registry, { page: 'home', jsx }, { convert: true })
+  assert.ok(b.ok, JSON.stringify(b))
+  return b.errors.map(p => p.message).join('\n')
+}
+
 test('normalise: multi-layer CSS box-shadow parses up to 4 layers without dropping layers 2-4', () => {
   const two = writeOne(
     '<Column style={{ shadow: "0 1px 2px rgba(0,0,0,0.2), 0 4px 8px -1px #112233" }} />',
@@ -39,34 +46,26 @@ test('normalise: multi-layer CSS box-shadow parses up to 4 layers without droppi
   })
   assert.deepEqual(two.warnings, [])
 
-  const five = writeOne(
-    '<Column style={{ shadow: "0 1px 1px #111, 0 2px 2px #222, 0 3px 3px #333, 0 4px 4px #444, 0 5px 5px #555" }} />',
-  )
-  const layers = ((five.node.style as Obj).base as Obj).shadow as Obj[]
-  assert.equal(layers.length, 4)
-  assert.equal(layers[3]!.y, 4)
   assert.match(
-    five.warnings.join('\n'),
-    /5 shadows; Culm takes up to 4, the first 4 were kept/,
+    refused(
+      '<Column style={{ shadow: "0 1px 1px #111, 0 2px 2px #222, 0 3px 3px #333, 0 4px 4px #444, 0 5px 5px #555" }} />',
+    ),
+    /5 shadows; Culm takes up to 4/,
   )
 })
 
-test('normalise: a later shadow layer Culm cannot read is left out with a note, the readable ones kept', () => {
-  const r = writeOne(
-    '<Column style={{ shadow: "0 1px 2px #112233, 0 0 0 1px var(--ring), 0 4px 8px #445566" }} />',
+test('normalise: a later shadow layer Culm cannot read refuses the write', () => {
+  assert.match(
+    refused(
+      '<Column style={{ shadow: "0 1px 2px #112233, 0 0 0 1px var(--ring), 0 4px 8px #445566" }} />',
+    ),
+    /shadow layer 2 .*not one Culm can read/,
   )
-  assert.deepEqual((r.node.style as Obj).base, {
-    shadow: [
-      { x: 0, y: 1, blur: 2, spread: 0, color: '#112233' },
-      { x: 0, y: 4, blur: 8, spread: 0, color: '#445566' },
-    ],
-  })
-  assert.match(r.warnings.join('\n'), /shadow layer 2 .*left out/)
 })
 
-test('normalise: textShadow still keeps only the first CSS layer and omits spread', () => {
+test('normalise: textShadow takes one CSS layer, without spread, and refuses two', () => {
   const r = writeOne(
-    '<Text level="p" style={{ textShadow: "1px 2px 3px #111, 4px 5px 6px #222" }}>Hi</Text>',
+    '<Text level="p" style={{ textShadow: "1px 2px 3px #111" }}>Hi</Text>',
   )
   assert.deepEqual(((r.node.style as Obj).base as Obj).textShadow, {
     x: 1,
@@ -74,7 +73,12 @@ test('normalise: textShadow still keeps only the first CSS layer and omits sprea
     blur: 3,
     color: '#111111',
   })
-  assert.match(r.warnings.join('\n'), /2 shadows; Culm takes one/)
+  assert.match(
+    refused(
+      '<Text level="p" style={{ textShadow: "1px 2px 3px #111, 4px 5px 6px #222" }}>Hi</Text>',
+    ),
+    /2 shadows; Culm takes one/,
+  )
 })
 
 test('normalise: shadow array elements normalize colours while keeping style refs intact', () => {

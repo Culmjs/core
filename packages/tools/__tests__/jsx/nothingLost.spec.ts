@@ -208,3 +208,134 @@ test('a form that must stay says how to release it, and that way works', () => {
   ).doc
   assert.ok(run([drop], free).ok)
 })
+
+/** The first node a write adds, with what it was refused and told. */
+const one = (jsx: string, on = doc) => {
+  const b = write({ jsx }, on)
+  assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+  return {
+    node: added(b),
+    errors: b.errors.map(p => p.message).join(),
+    warnings: b.warnings.map(p => p.message).join(),
+  }
+}
+
+test('the parts of one layer add up, in either order, and a key given twice is refused', () => {
+  for (const jsx of [
+    '<Column gap={24} style={{ padding: 8 }} />',
+    '<Column style={{ padding: 8 }} gap={24} />',
+  ])
+    assert.deepEqual(one(jsx).node.style.base, { gap: 24, padding: 8 }, jsx)
+  assert.deepEqual(
+    one(
+      '<Button label="a" states={{ focus: { radius: 1 } }} focus={{ opacity: 0.5 }} />',
+    ).node.style.focus,
+    { radius: 1, opacity: 0.5 },
+  )
+  const twice = write({ jsx: '<Column gap={24} style={{ gap: 8 }} />' })
+  assert.match(
+    JSON.stringify(twice.ok ? twice.errors : twice.problems),
+    /has style\.gap twice; give one/,
+  )
+})
+
+test('a part of a CSS value Culm cannot read refuses the write', () => {
+  for (const [style, said] of [
+    ["border: '1px solid var(--brand)'", /var\(--brand\)/],
+    ["border: '2px solid primary'", /primary/],
+    ["border: '2px groove red'", /groove/],
+    ["flex: '1 1 300px'", /width or minWidth/],
+    ["flex: '0 0 200px'", /width or minWidth/],
+    ["flexDirection: 'row-reverse'", /row-reverse/],
+    ["shadow: '0 1px 2px red, 0 bogus'", /bogus/],
+  ] as const)
+    assert.match(one(`<Column style={{ ${style} }} />`).errors, said, style)
+  assert.match(
+    one("<Divider style={{ color: 'primary' }} />").errors,
+    /not a colour/,
+  )
+  assert.match(
+    one("<Text style={{ textDecoration: 'overline' }}>a</Text>").errors,
+    /overline/,
+  )
+  assert.match(
+    one(
+      '<Shape geometry={{ type: "rect" }} fill="brand" style={{ bg: "red" }} />',
+    ).errors,
+    /give one/,
+  )
+  assert.match(
+    one('<Column style={{ flex: 2 }} slot={{ grow: 1 }} />').errors,
+    /give one/,
+  )
+})
+
+test('CSS words Culm has under another name are carried over', () => {
+  const text = one(
+    "<Text style={{ textDecoration: 'line-through', fontStyle: 'oblique' }}>a</Text>",
+  )
+  assert.equal(text.errors, '')
+  assert.deepEqual(text.node.style.base, { strike: true, italic: true })
+  assert.equal(
+    one("<Column style={{ border: 'thick solid red' }} />").node.style.base
+      .border.width,
+    5,
+  )
+  for (const [flex, grow] of [
+    ["'none'", undefined],
+    ['0', undefined],
+    ["'auto'", 1],
+    ["'2 1 0%'", 2],
+  ] as const) {
+    const r = one(`<Column style={{ flex: ${flex} }} />`)
+    assert.equal(r.errors, '', flex)
+    assert.equal(r.node.slot?.grow, grow, flex)
+  }
+  // `none` takes away what another layer, or the block before this write, has
+  const none = one(
+    "<Column style={{ border: { width: 2, color: 'ink' } }} phone={{ border: 'none', shadow: 'none' }} />",
+  )
+  assert.equal(none.errors, '')
+  assert.equal(none.node.style.phone.border.width, 0)
+  assert.equal(none.node.style.phone.shadow.color, '#00000000')
+  // a field keeps the name it has and takes the type as its input
+  for (const a of [
+    'name="contact" type="email"',
+    'type="email" name="contact"',
+  ])
+    assert.deepEqual(
+      one(`<Form><Field ${a} label="C" /></Form>`).node.children[0].props,
+      { name: 'contact', input: 'email', label: 'C' },
+      a,
+    )
+})
+
+test('a block with no id does not take one that a block further on gives', () => {
+  const text = (id: string) => ({
+    kind: 'text',
+    id,
+    name: id,
+    props: { level: 'p', runs: [{ text: 'Hello' }] },
+  })
+  const home = {
+    ...doc,
+    pages: doc.pages.map((p, i) =>
+      i ? p : { ...p, root: { ...p.root, children: [text('phello')] } },
+    ),
+  } as SiteDocument
+  const b = write(
+    {
+      jsx: '<Text level="p">Hello</Text><Column id="phello" />',
+    },
+    home,
+  )
+  assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+  const ids = b.ops
+    .filter(o => o.op === 'add')
+    .map(o => [(o.node as Obj).kind, (o.node as Obj).id])
+  assert.deepEqual(
+    ids.find(i => i[0] === 'column'),
+    ['column', 'phello'],
+  )
+  assert.doesNotMatch(JSON.stringify(b.warnings), /another block has that id/)
+})

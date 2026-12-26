@@ -223,6 +223,23 @@ function attribute(
   convert = false,
 ) {
   const v = a.value
+  /** A layer may come in parts (`style` and a style written as an attribute, `states` and `open`): they add up, and nothing is given twice. */
+  const put = (layer: string, x: unknown) => {
+    const had = w.layers[layer]
+    if (had === undefined) w.layers[layer] = x
+    else {
+      const twice =
+        isObj(had) && isObj(x)
+          ? Object.keys(x).find(k => Object.hasOwn(had, k))
+          : ''
+      if (twice !== undefined)
+        throw new JsxError(
+          `<${el.name}> has ${layer === 'base' ? 'style' : layer}${twice && `.${twice}`} twice; give one.`,
+          a.at,
+        )
+      w.layers[layer] = { ...(had as Obj), ...(x as Obj) }
+    }
+  }
   if (name === 'id') {
     need(a, 'id', typeof v === 'string', 'a text')
     w.id = v as string
@@ -234,7 +251,7 @@ function attribute(
     w.keep = v as boolean
   } else if (Object.hasOwn(LAYERS, name)) {
     need(a, name, isObj(v), 'an object: {{ ... }}')
-    w.layers[LAYERS[name]!] = v
+    put(LAYERS[name]!, v)
   } else if (name === 'states') {
     need(a, name, isObj(v), 'an object: {{ pressed: {...} }}')
     for (const [k, x] of Object.entries(v as Obj)) {
@@ -252,14 +269,14 @@ function attribute(
           `states has no "${k}". It has: ${STATE_LAYERS.join(', ')}, ${STYLE_LISTS.join(', ')}.`,
           a.at,
         )
-      w.layers[k] = x
+      put(k, x)
     }
   } else if (STATE_LAYERS.includes(name) && isObj(v)) {
     // written beside `style`, as `hover` and `dark` are; a name that is a setting too (`disabled`, `current`) is the layer only as an object
-    w.layers[name] = v
+    put(name, v)
   } else if (STYLE_LISTS.includes(name)) {
     need(a, name, Array.isArray(v) && v.every(isObj), 'a list of objects')
-    w.layers[name] = v
+    put(name, v)
   } else if (name === 'props') {
     need(a, name, isObj(v), 'an object')
     Object.assign(w.props, v)
@@ -308,11 +325,22 @@ function attribute(
       text: 'name',
     }
     const n = Object.hasOwn(types, v) ? types[v] : undefined
-    if (n && w.props.name === undefined) w.props.name = n
+    // a field with a name of its own keeps it, and takes the type as its input
+    const named = el.attrs.has('name')
+    const input = named && v === 'email'
+    if (input) w.props.input ??= v
+    else if (n && !named) w.props.name = n
+    const done = input
+      ? `set input="${v}"`
+      : named && v === 'text'
+        ? 'a field is one already'
+        : n && !named
+          ? `set name="${n}"`
+          : undefined
     say(
-      `type="${v}" is not a setting of <Field>; ${n ? `set name="${n}"` : 'write input="..." or name="..."'}`,
+      `type="${v}" is not a setting of <Field>; ${done ?? 'write input="..." or name="..."'}`,
       a.at,
-      n ? undefined : true,
+      done ? undefined : true,
     )
   } else if (/^on[A-Z]|^dangerouslySetInnerHTML$/.test(name))
     throw new JsxError(
@@ -325,7 +353,7 @@ function attribute(
     ) ||
     Object.hasOwn(STYLE_ALIASES, name)
   ) {
-    w.layers.base = { ...(w.layers.base as Obj | undefined), [name]: v }
+    put('base', { [name]: v })
     say(`${name} is a style; written in style={{...}}`, a.at)
   } else
     say(
@@ -772,7 +800,17 @@ export function reconcile(
     n.children?.forEach(freed)
   }
   for (const e of entries) freed(old.get(e.op.id as string)!)
-  const free = (id: string) => !used.has(id) || reusable.has(id)
+  // an id a block further on gives is not free for one that gives none
+  const given = new Set<string>()
+  const gives = (ws: Want[]) => {
+    for (const w of ws) {
+      if (w.id !== undefined) given.add(w.id)
+      gives(w.children)
+    }
+  }
+  gives(wants)
+  const free = (id: string) =>
+    !given.has(id) && (!used.has(id) || reusable.has(id))
   const byId = new Map<string, Want>()
   const seen = new Set<string>()
   // the number to try next for a base: every lower one is taken and stays taken, so a thousand nodes with the same words are not a million tries

@@ -1017,7 +1017,10 @@ export function buildWrite(
     base !== doc &&
     isObj(a.theme) &&
     a.theme.bg === undefined &&
-    !(isObj(a.theme.colors) && a.theme.colors.bg !== undefined)
+    // a shipped look brings its own
+    pre.some(
+      o => o.op === 'setLook' && isObj(o.look) && o.look.bg === '#ffffff',
+    )
   )
     warns.push({
       message:

@@ -1416,6 +1416,7 @@ export function createMcpServer(o: McpOptions): Server {
               .map(p => ({ id: p.id, slug: p.slug }))
           : []
       /** What was converted, then what this write asks for and the page leaves out: what was so before is not said again. */
+      // shortcut: a live list cut short is known only once a page is compiled, so `culm build` says that one
       const warned = (committed?: SiteDocument) => {
         const key = (p: Problem) => `${p.nodeId} ${p.path} ${p.message}`
         const before = new Set(silentLosses(doc).map(key))

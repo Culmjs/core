@@ -228,17 +228,11 @@ test('normalise: a border is read word by word with a colour as one word, also w
     color: '#010203',
     style: 'dashed',
   })
-  assert.deepEqual(border('2px rgb(0 0 0 / calc(1))'), {
-    width: 2,
-    color: 'line',
-  })
-  assert.deepEqual(border('3px rgb(1 2 3) rgb( 4 5 solid'), {
-    width: 5,
-    color: '#010203',
-    style: 'solid',
-  })
-  assert.deepEqual(border('2px a)b rgb(1,2,3)c d'), {
-    width: 2,
-    color: '#010203',
-  })
+  // a part that is no colour refuses the border, and is still read in one pass
+  for (const css of [
+    '2px rgb(0 0 0 / calc(1))',
+    '3px rgb(1 2 3) rgb( 4 5 solid',
+    '2px a)b rgb(1,2,3)c d',
+  ])
+    assert.equal(border(css), undefined, css)
 })
