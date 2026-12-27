@@ -1,0 +1,189 @@
+// The controls of a form on a surface: what each one reports, and what a patch does to what the person chose or sent.
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { home, make } from '../__tests__/kit.ts'
+import type { Surface } from '../src/index.ts'
+import { openProduct, type Product } from './fixtures/page.ts'
+
+let p: Product
+before(async () => {
+  p = await openProduct()
+})
+after(async () => {
+  await p?.close()
+})
+
+const ok = <T extends { ok: boolean }>(c: T) => {
+  assert.ok(c.ok, JSON.stringify(c))
+  return c as Extract<T, { ok: true }>
+}
+const options = (...v: string[]) =>
+  v.map(value => ({ value, label: value.toUpperCase() }))
+const field = (key: string, props: object) => ({
+  id: key,
+  kind: 'field',
+  props: { label: key, key, ...props },
+})
+const shown = async (...fields: object[]): Promise<Surface> => {
+  const s = make()
+  ok(
+    s.apply([
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'f',
+          kind: 'form',
+          action: { name: 'save', description: 'Save' },
+          children: [
+            ...fields,
+            { id: 'go', kind: 'button', props: { label: 'Go' } },
+          ],
+        },
+      },
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  return s
+}
+const run = (js: string) =>
+  p.page.evaluate(
+    `{ const at = (id, q = ':is(input,select,textarea)') => window.root.querySelector('[data-id="' + id + '"] ' + q); ${js} }`,
+  )
+const read = <T>(js: string) =>
+  p.page.evaluate<T>(
+    `(() => { const at = (id, q = ':is(input,select,textarea)') => window.root.querySelector('[data-id="' + id + '"] ' + q); return ${js} })()`,
+  )
+const submit = async () => {
+  await run(`window.root.querySelector('[data-id=go]').click()`)
+  const e = (await p.events()).at(-1)
+  return e?.kind === 'submit' ? e.input : undefined
+}
+/** As a person types: the value, then the event. */
+const type = (id: string, v: string) =>
+  run(
+    `at('${id}').value = ${JSON.stringify(v)}; at('${id}').dispatchEvent(new Event('input', { bubbles: true }))`,
+  )
+const set = async (s: Surface, id: string, props: object) =>
+  p.send(
+    ok(s.apply([{ op: 'setProps', tree: home, id, props } as never])).patch,
+  )
+
+test('a checkbox and a switch report true or false, a select and a radio their value, a range and a decimal a number', async () => {
+  await shown(
+    field('eggs', { input: 'checkbox' }),
+    field('milk', { input: 'checkbox', checked: true }),
+    field('late', { input: 'switch' }),
+    field('size', { input: 'select', options: options('s', 'm') }),
+    field('room', { input: 'radio', options: options('a', 'b'), value: 'a' }),
+    field('none', { input: 'radio', options: options('a', 'b') }),
+    field('hours', { input: 'range', min: 8, max: 16, step: 4, value: 12 }),
+    field('pay', { input: 'number', value: '12.6' }),
+  )
+  await run(
+    `at('late').click(); at('size').value = 'm'; at('room', '[value=b]').click(); at('pay').value = '14.25'`,
+  )
+  assert.deepEqual(await submit(), {
+    eggs: false,
+    milk: true,
+    late: true,
+    size: 'm',
+    room: 'b',
+    hours: 12,
+    pay: 14.25,
+  })
+  // the two radios of a group exclude each other
+  assert.equal(await read(`at('room', '[value=a]').checked`), false)
+  await run(`at('pay').value = '12'`)
+  assert.equal((await submit())?.pay, 12)
+})
+
+test('a number with bounds of its own keeps them, and nothing is sent while it breaks one', async () => {
+  await shown(field('n', { input: 'number', min: 1, max: 9, step: 2 }))
+  await run(`at('n').value = '4'`)
+  assert.equal(await submit(), undefined)
+  await run(`at('n').value = '5'`)
+  assert.deepEqual(await submit(), { n: 5 })
+})
+
+test('once a field is sent, a new starting value replaces it; text typed since is kept', async () => {
+  const s = await shown(
+    field('item', { input: 'text' }),
+    field('done', { input: 'checkbox' }),
+    field('room', { input: 'radio', options: options('a', 'b') }),
+    field('size', { input: 'select', options: options('s', 'm') }),
+  )
+  await type('item', 'milk')
+  await set(s, 'item', { value: 'x' })
+  assert.equal(await read(`at('item').value`), 'milk', 'typed, not sent')
+  await run(
+    `at('done').click(); at('room', '[value=b]').click(); at('size').value = 'm'; at('size').dispatchEvent(new Event('input', { bubbles: true }))`,
+  )
+  await submit()
+  await run(`at('item').focus()`)
+  await set(s, 'item', { value: '' })
+  await set(s, 'done', { checked: true })
+  await set(s, 'done', { checked: false })
+  await set(s, 'room', { value: 'a' })
+  await set(s, 'size', { value: 's' })
+  assert.deepEqual(
+    await read(
+      `[at('item').value, at('done').checked, at('room', '[value=a]').checked, at('size').value, window.root.activeElement === at('item')]`,
+    ),
+    ['', false, true, 's', true],
+  )
+  // and again: the mount's own change does not count as the person's
+  await set(s, 'item', { value: 'tea' })
+  assert.equal(await read(`at('item').value`), 'tea')
+  await submit()
+  await type('item', 'next')
+  await set(s, 'item', { value: '' })
+  assert.equal(await read(`at('item').value`), 'next')
+})
+
+test('view.reset puts a form, or one field, back to what it starts with', async () => {
+  await shown(
+    field('item', { input: 'text', value: 'start' }),
+    field('done', { input: 'checkbox', checked: true }),
+    field('room', { input: 'radio', options: options('a', 'b') }),
+  )
+  const now = () =>
+    read(
+      `[at('item').value, at('done').checked, window.root.querySelectorAll('[data-id=room] :checked').length]`,
+    )
+  const change = async () => {
+    await type('item', 'typed')
+    await run(`at('done').checked = false; at('room', '[value=b]').click()`)
+    assert.deepEqual(await now(), ['typed', false, 1])
+  }
+  await change()
+  await run(`window.views.host.reset('room')`)
+  assert.deepEqual(await now(), ['typed', false, 0])
+  await run(
+    `window.views.host.reset('nobody'); window.views.host.reset('f', 'row')`,
+  )
+  assert.deepEqual(await now(), ['typed', false, 0])
+  await run(`window.views.host.reset('f')`)
+  assert.deepEqual(await now(), ['start', true, 0])
+})
+
+test('a patch that writes the choices again keeps the choice the person made, while it is still there', async () => {
+  const s = await shown(
+    field('size', { input: 'select', options: options('a', 'b') }),
+    field('room', { input: 'radio', options: options('a', 'b') }),
+  )
+  await run(
+    `at('size').value = 'b'; at('size').dispatchEvent(new Event('input', { bubbles: true })); at('room', '[value=b]').click()`,
+  )
+  for (const id of ['size', 'room'])
+    await set(s, id, { options: options('x', 'a', 'b') })
+  assert.deepEqual(await submit(), { size: 'b', room: 'b' })
+  for (const id of ['size', 'room'])
+    await set(s, id, { options: options('x', 'a') })
+  // gone: nothing stands in for it
+  assert.deepEqual(await submit(), { size: '' })
+})

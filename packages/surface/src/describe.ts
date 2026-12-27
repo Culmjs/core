@@ -32,6 +32,9 @@ export const WRITING_RULES: readonly string[] = [
   'Write a section as one add: give a container its `children`, so each child needs no op, parent or index of its own. Keep one add to one section, because a refused add loses its whole subtree.',
 ]
 
+/** The `options` of a select or a radio field, as the text shows them. */
+export const OPTIONS_EXAMPLE = [{ value: 'a', label: 'A' }]
+
 /** ORDER_RULES for the outline spelling. */
 export const OUTLINE_ORDER_RULES: readonly string[] = [
   "A form with an action must arrive with its submit button in the same section: put the button, a button with no action, trigger or link, not inside repeated rows or show conditions, on a line below the form. The form's !action travels in the same add.",
@@ -79,30 +82,17 @@ const REFUSED = new Set([
   'tabs',
   'src',
 ])
-/** The settings of a `field` the text leaves out: a surface refuses the first four (`surface.control`) and `post` (`surface.post`), and `checked` and `icon` belong to the checkbox and select it refuses; `value` is the choice of a radio or a select it refuses, the starting text of a text field it takes, and the text does not teach it, `hint` or `error` (the text is full); `autocomplete` is a site's only; a plug-in kind keeps its own of these names. */
+/** The settings of a `field` the text leaves out: a surface refuses `post` (`surface.post`), `autocomplete` is a site's only, and it takes the others (the text is full); a plug-in kind keeps its own of these names. */
 const CONTROL = new Set([
-  'options',
-  'min',
-  'max',
-  'step',
   'post',
-  'checked',
   'value',
   'icon',
   'hint',
   'error',
   'autocomplete',
 ])
-/** The `field.input` choices a surface refuses: a password (`surface.password`), a select, checkbox, radio or range (`surface.control`), and a switch (`surface.switch`); `tel` it takes, and the text does not teach it. */
-const NO_INPUT = new Set([
-  'password',
-  'select',
-  'checkbox',
-  'radio',
-  'switch',
-  'range',
-  'tel',
-])
+/** The `field.input` choices the text leaves out: a surface refuses a password (`surface.password`), and takes `tel`. */
+const NO_INPUT = new Set(['password', 'tel'])
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
 /** The kinds whose `disabled` the text leaves out; a plug-in kind keeps its own. */
@@ -438,11 +428,14 @@ export function describeSurface(
       if (
         r.type === 'select' &&
         options &&
-        options.length <= 7 &&
+        // the kinds of control are more than any other list, and a form cannot be written without them
+        (options.length <= 7 || (k === 'field' && r.key === 'input')) &&
         !left(r.key, keys, k)
       )
         choices.push(`- ${k}.${r.key}: ${options.join(', ')}`)
     }
+    if (k === 'field' && keys.includes('options'))
+      choices.push(`- field.options: ${JSON.stringify(OPTIONS_EXAMPLE)}`)
   }
   const list = allRows(registry, { what: 'blocks' })
   if ('problems' in list) return { ok: false, problems: list.problems }
@@ -509,9 +502,7 @@ export function describeSurface(
       'Kinds you may add, with their settings (props):',
       ...kindLines.map(k => `- ${k}`),
       '',
-      ...(choices.length
-        ? ['Settings that take one of a few values:', ...choices, '']
-        : []),
+      ...(choices.length ? ['Values of some settings:', ...choices, ''] : []),
       ...(withStyles ? [stylesLine(outline), ''] : []),
       ...(withData ? [dataLine(registry, outline), ''] : []),
       'Blocks you may insert, with their looks and settings:',

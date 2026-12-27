@@ -34,6 +34,9 @@ const DROPPED: Record<string, string[]> = {
   ),
   'piece, not placed: malformed motion': ['Motion must be an object.'],
   'piece, placed: malformed motion': ['Motion must be an object.'],
+  'radio field': [
+    'A surface cannot have a select, checkbox or radio field, or a field with a bound.',
+  ],
   // a filled app key is refused before the tree is checked, so the tree's own surface refusals are not listed beside it
   'values and a motion': ['A surface cannot have motion.'],
 }
@@ -62,6 +65,14 @@ const REWORDED: Record<string, Result> = Object.fromEntries(
   ),
 )
 
+/** Probes a surface takes now: beta.11 draws a checkbox. */
+const TAKEN = [
+  'checkbox field',
+  'apply: add a checkbox form',
+  'piece, not placed: checkbox form',
+  'piece, placed: checkbox form',
+]
+
 test('client.js refuses what it refused at d2ebe8d3, with the same problems', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-parity-'))
   try {
@@ -70,6 +81,10 @@ test('client.js refuses what it refused at d2ebe8d3, with the same problems', as
     const got = runProbes((await import(pathToFileURL(file).href)) as Client)
     assert.deepEqual(Object.keys(BASELINE.probes), Object.keys(PROBES))
     for (const [name, was] of Object.entries(BASELINE.probes)) {
+      if (TAKEN.includes(name)) {
+        assert.deepEqual(got[name], { ok: true, problems: [] }, name)
+        continue
+      }
       const gone = DROPPED[name] ?? []
       const want = REWORDED[name] ?? {
         ok: was.ok,

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { compilePage, compileSurface } from '../../src/compile/index.ts'
+import {
+  compilePage,
+  compileSurface,
+  writeHtml,
+} from '../../src/compile/index.ts'
 import { fieldType, toolPlans, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
@@ -740,19 +744,19 @@ const surfaceOf = (props: Record<string, unknown>) =>
     }),
   )
 
-test('a surface refuses a range under surface.control, as it refuses a select, a checkbox and a radio, and does not draw it', () => {
-  assert.deepEqual(found(surfaceOf({ input: 'range' })), [
-    ['POLICY_VIOLATION', 'surface.control', 'f'],
-  ])
-  assert.deepEqual(found(surfaceOf({ input: 'range', min: 0, max: 5 })), [
-    ['POLICY_VIOLATION', 'surface.control', 'f'],
-  ])
-  const r = compileSurface(surfaceOf({ input: 'range' }), {
+test('a surface draws a range as a site does', () => {
+  const doc = surfaceOf({ input: 'range', min: 0, max: 5 })
+  assert.deepEqual(found(doc), [])
+  const r = compileSurface(doc, {
     registry: surfaceRegistry(),
     profile: PROFILE,
     links: { page: s => s, file: () => '' },
   })
-  assert.equal(r.ok, false)
+  assert.ok(r.ok)
+  assert.match(
+    writeHtml(r.tree),
+    /<input(?=[^>]* type="range")(?=[^>]* min="0")(?=[^>]* max="5")/,
+  )
 })
 
 test('a tool reads a range as a number and is told the bounds and the step a slider has, also those it does not set', () => {

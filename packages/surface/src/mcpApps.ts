@@ -26,7 +26,9 @@ export function mcpAppsActionTool() {
                 action: text,
                 input: {
                   type: 'object',
-                  additionalProperties: { type: ['string', 'number'] },
+                  additionalProperties: {
+                    type: ['string', 'number', 'boolean'],
+                  },
                 },
               },
               required: ['kind', 'node', 'action', 'input'],

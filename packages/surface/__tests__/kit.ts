@@ -346,6 +346,28 @@ function byHand(): Node[] {
         field('f4', { name: 'subject', input: 'number', key: 'four' }),
         field('f5', { name: 'message', key: 'five' }),
         field('f6', { name: 'name', required: true, key: 'six' }),
+        field('f7', {
+          input: 'select',
+          key: 'seven',
+          options: [
+            { value: 'a', label: 'A', group: 'G' },
+            { value: 'b', label: 'B' },
+          ],
+          value: 'b',
+        }),
+        field('f8', {
+          input: 'radio',
+          key: 'eight',
+          options: [
+            { value: 'a', label: 'A' },
+            { value: 'b', label: 'B' },
+          ],
+          value: 'a',
+        }),
+        field('f9', { input: 'checkbox', key: 'nine', checked: true }),
+        field('f10', { input: 'switch', key: 'ten' }),
+        field('f11', { input: 'range', key: 'el', min: 0, max: 24, step: 4 }),
+        field('f12', { input: 'date', key: 'tw', min: '2026-01-01' }),
         btn('fgo'),
       ],
     }),
@@ -609,6 +631,35 @@ export const HOSTILE_PATCHES: {
     patch: withAttr('id', 'cookie'),
     reason: /value that is not allowed: id/,
   },
+  // a radio group's name is the compiler's own: never one a form or the document has, nor one on another input
+  ...['querySelectorAll', 'submit', 'cookie', 'r-', '_x', ''].map(name => ({
+    name: `radio name ${name}`,
+    patch: holding({ a: el('input', { type: 'radio', name }) }),
+    reason: /value that is not allowed: name/,
+  })),
+  ...['text', 'checkbox'].map(type => ({
+    name: `name on a ${type} input`,
+    patch: holding({ a: el('input', { type, name: 'r-a' }) }),
+    reason: /attribute that is not allowed: name/,
+  })),
+  {
+    name: 'name on a select',
+    patch: holding({ a: el('select', { name: 'r-a' }) }),
+    reason: /attribute that is not allowed: name/,
+  },
+  ...(
+    [
+      ['checked', 'false'],
+      ['selected', 'x'],
+      ['min', 'x'],
+      ['max', '1;2'],
+      ['step', 'javascript:1'],
+    ] as const
+  ).map(([name, v]) => ({
+    name: `${name} ${v}`,
+    patch: holding({ a: el('input', { [name]: v }) }),
+    reason: new RegExp(`value that is not allowed: ${name}`),
+  })),
   // only what Culm writes: a patch cannot say that something is not disabled, nor put words in the mark
   ...(
     [
@@ -627,7 +678,7 @@ export const HOSTILE_PATCHES: {
   ...[
     el('div', { 'aria-disabled': 'true' }),
     el('div', { role: 'tabpanel', 'aria-disabled': 'true' }),
-    ...['a', 'button', 'input', 'textarea'].flatMap(tag => [
+    ...['a', 'button', 'input', 'select', 'textarea'].flatMap(tag => [
       el(tag, { 'data-off': '' }),
       el(tag, { 'aria-disabled': 'true' }),
       el(tag, { role: 'group', 'aria-disabled': 'true' }),

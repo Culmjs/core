@@ -7,6 +7,31 @@ const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
 const views = new WeakMap<Element, SurfaceView>()
 const SVG = 'http://www.w3.org/2000/svg'
+type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+/** What a person can change: a radio group is its fieldset. */
+const CONTROLS = 'input:not([type=radio]),textarea,select,fieldset'
+const radios = (x: Element) =>
+  [...x.querySelectorAll('input')].filter(r => r.type === 'radio')
+/** What a control holds, and what its attributes say it starts with. */
+const valueOf = (x: Element, start?: boolean): string | boolean => {
+  const c = x as HTMLInputElement
+  if (x.localName === 'fieldset')
+    return (
+      radios(x).find(r => (start ? r.defaultChecked : r.checked))?.value ?? ''
+    )
+  if (c.type === 'checkbox') return start ? c.defaultChecked : c.checked
+  if (!start) return c.value
+  if (x.localName !== 'select') return c.defaultValue
+  const o = [...(x as unknown as HTMLSelectElement).options]
+  return (o.find(p => p.defaultSelected) ?? o[0])?.value ?? ''
+}
+const setValue = (x: Element, v: string | boolean) => {
+  const c = x as HTMLInputElement
+  if (x.localName === 'fieldset')
+    radios(x).forEach(r => (r.checked = r.value === v))
+  else if (typeof v === 'boolean') c.checked = v
+  else c.value = v
+}
 const HOST_STYLE = [
   ['display', 'block'],
   ['contain', 'layout paint'],
@@ -67,6 +92,12 @@ export function mountSurface(
     svg && own(SVG_CASE, tag) ? SVG_CASE[tag]! : tag
   const create = (tag: string, svg: boolean) =>
     svg ? doc.createElementNS(SVG, nm(tag, svg)) : doc.createElement(tag)
+  // the controls whose value the person has sent, or the mount has set: a patch that changes what one starts with changes what it holds
+  const taken = new WeakSet<Element>()
+  const controls = (x: ParentNode) => [
+    ...(isEl(x) && x.matches(CONTROLS) ? [x] : []),
+    ...x.querySelectorAll(CONTROLS),
+  ]
   const applied = new WeakMap<Element, Record<string, string>>() // the attributes last written
   const inline = new WeakSet<Element>() // elements without an id of their own
   // a runtime-state attribute (not `data-s-on`, `data-s-pattern`, `data-s-open`, which the script does not own) keeps the value the runtime gave it
@@ -94,9 +125,16 @@ export function mountSurface(
         x.setAttribute(nm(n, svg), v)
     applied.set(x, now)
   }
+  // a radio or an option of another value is another choice: kept, the person's pick would pass to it
+  const alike = (
+    tag: string,
+    a: Record<string, string>,
+    b: Record<string, string>,
+  ) =>
+    a.type === b.type &&
+    a['data-key'] === b['data-key'] &&
+    ((a.type !== 'radio' && tag !== 'option') || a.value === b.value)
   // the ids a content lists, with whether each is in the SVG namespace, through inline elements
-  const alike = (a: Record<string, string>, b: Record<string, string>) =>
-    a.type === b.type && a['data-key'] === b['data-key']
   const refs = (content: Content[], svg: boolean): [string, boolean][] =>
     content.flatMap(c =>
       typeof c === 'string'
@@ -130,7 +168,7 @@ export function mountSurface(
         inline.has(cur) &&
         was &&
         cur.localName === nm(c.tag, s) &&
-        alike(was, c.attrs)
+        alike(c.tag, was, c.attrs)
       ) {
         setAttrs(cur, s, was, c.attrs)
         fill(cur, s, c.content)
@@ -161,6 +199,9 @@ export function mountSurface(
   }
 
   const draw = (next: Map<string, PatchElement>) => {
+    const was = controls(root).map(
+      x => [x, valueOf(x), valueOf(x, true)] as const,
+    )
     for (const [id, x] of els)
       if (!next.has(id)) {
         x.remove()
@@ -184,7 +225,7 @@ export function mountSurface(
         !x ||
         old.tag !== e.tag ||
         (x.namespaceURI === SVG) !== svg ||
-        !alike(old.attrs, e.attrs) ||
+        !alike(e.tag, old.attrs, e.attrs) ||
         parents.get(id) !== parent.get(id)
       ) {
         els.set(id, (x = create(e.tag, svg)))
@@ -202,6 +243,20 @@ export function mountSurface(
     parents = parent
     const top = els.get('')!
     if (root.firstChild !== top || root.childNodes.length !== 1) setRoot(top)
+    for (const [x, v, start] of was) {
+      const now = valueOf(x, true)
+      if (taken.has(x) && now !== start) setValue(x, now)
+      // the choices were written again: the person's pick stays while it is still one of them
+      else if (
+        v !== start &&
+        /^(select|fieldset)$/.test(x.localName) &&
+        valueOf(x) !== v &&
+        [...x.querySelectorAll('option,input')].some(
+          o => attr(o, 'value') === v,
+        )
+      )
+        setValue(x, v)
+    }
   }
 
   const view: SurfaceView = {
@@ -283,6 +338,16 @@ export function mountSurface(
       for (const e of hooked) delete (e as { closest?: unknown }).closest
       return true
     },
+    reset(node, row) {
+      for (const [id, x] of els) {
+        const at = nodeOf(id)
+        if (id && at.node === node && at.row === row)
+          for (const c of controls(x)) {
+            setValue(c, valueOf(c, true))
+            taken.add(c)
+          }
+      }
+    },
     destroy() {
       if (!live) return
       live = false
@@ -323,22 +388,32 @@ export function mountSurface(
     e.preventDefault()
     const action = attr(form, 'data-a')
     if (!action) return
-    const input: [string, string | number][] = []
+    const input: [string, string | number | boolean][] = []
     for (const i of form.querySelectorAll('[data-key]'))
       if (
-        (i instanceof HTMLInputElement || i instanceof HTMLTextAreaElement) &&
-        !i.disabled &&
+        /^(input|textarea|select)$/.test(i.localName) &&
+        !(i as Control).disabled &&
         i.checkVisibility()
       ) {
-        const v = typedValue(attr(i, 'type'), i.value)
+        const type = attr(i, 'type')
+        const { value, checked } = i as HTMLInputElement
+        // a group with no choice made is left out, as an empty number is
+        if (type === 'radio' && !checked) continue
+        const v = type === 'checkbox' ? checked : typedValue(type, value)
         if (v !== undefined) input.push([attr(i, 'data-key')!, v])
       }
+    controls(form).forEach(c => taken.add(c))
     report({
       kind: 'submit',
       ...node(form),
       action,
       input: Object.fromEntries(input), // own keys only, so `__proto__` is a key; the last duplicate wins
     })
+  })
+  on('input', (_, t) => {
+    taken.delete(t)
+    const group = t.closest('fieldset')
+    if (group) taken.delete(group)
   })
   // capture phase: the states script runs at the target, before the bubble listener below
   on(
@@ -374,12 +449,12 @@ const words = (s: string): ReadonlySet<string> => new Set(s.split(' '))
 
 /** The tags the compiler writes for a surface, lower case. */
 export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'a article aside blockquote br button caption circle code defs details div ellipse figcaption figure filter form g h1 h2 h3 h4 h5 h6 hr img input label li line main marker mask nav ol p path polygon polyline pre rect section span stop summary svg table tbody td text textarea th thead tr ul video ' +
+  'a article aside blockquote br button caption circle code defs details div ellipse fieldset figcaption figure filter form g h1 h2 h3 h4 h5 h6 hr img input label legend li line main marker mask nav ol optgroup option p path polygon polyline pre rect section select span stop summary svg table tbody td text textarea th thead tr ul video ' +
     SVG_TAGS.toLowerCase(),
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-selected class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-tip disabled download fill fill-opacity fill-rule height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed src stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-selected checked class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-tip disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
@@ -394,7 +469,13 @@ const ONLY: Readonly<Record<string, string>> = {
   method: 'dialog',
   'aria-disabled': 'true',
   'data-off': '',
+  checked: '',
+  selected: '',
 }
+/** The name of a radio group, as the compiler writes it: never the name of something a form or the document has. */
+const GROUP = /^(r-.+|_\d+)$/
+/** A bound or a step: a number, a day, or `any`. */
+const BOUND = /^(any|-?\d*\.?\d+(e[+-]?\d+)?|\d{4}-\d\d-\d\d)$/i
 /** The attributes that hold an address. */
 export const ADDRESS = ['href', 'src', 'poster'] as const
 
@@ -433,18 +514,25 @@ function checkElement(e: unknown): void {
   for (const [name, v] of Object.entries(e.attrs)) {
     if (typeof v !== 'string') bad(`is malformed: ${name} is not text`)
     if (!ATTRS.has(name) && !STATE_ATTR.test(name)) no('an attribute', name)
-    // the compiler writes `name` only on `details`, every `id` with a dash (`w-...`); neither may clobber a DOM property
-    if (name === 'name' && e.tag !== 'details') no('an attribute', name)
+    // the compiler writes `name` only on `details` and a radio, every `id` with a dash (`w-...`); neither may clobber a DOM property
+    if (
+      name === 'name' &&
+      e.tag !== 'details' &&
+      !(e.tag === 'input' && e.attrs.type === 'radio')
+    )
+      no('an attribute', name)
     // the disabled marks never say that a control is off, which has the browser's own `disabled`
     if (
       (/^(aria-disabled|data-off)$/.test(name) &&
-        /^(a|button|input|textarea)$/.test(e.tag)) ||
+        /^(a|button|input|select|textarea)$/.test(e.tag)) ||
       (name === 'aria-disabled' &&
         !/^(group|tablist)$/.test(e.attrs.role as string))
     )
       no('an attribute', name)
     if (
       (name === 'id' && !(v as string).includes('-')) ||
+      (name === 'name' && e.tag === 'input' && !GROUP.test(v as string)) ||
+      (/^(min|max|step)$/.test(name) && !BOUND.test(v as string)) ||
       (own(ONLY, name) && v !== ONLY[name])
     )
       no('a value', name)
@@ -568,12 +656,12 @@ export function nodeOf(dataId: string): { node: string; row?: string } {
   return { node }
 }
 
-/** `type` is the input's `type` attribute, `null` for a textarea. A number input gives a number, an empty one undefined (left out); everything else the text. */
+/** `type` is the input's `type` attribute, `null` for a textarea. A number input or a range gives a number, an empty one undefined (left out); everything else the text. */
 export function typedValue(
   type: string | null,
   value: string,
 ): string | number | undefined {
-  if (type?.toLowerCase() !== 'number') return value
+  if (!/^(number|range)$/i.test(type ?? '')) return value
   const x = Number(value)
   return !value.trim() || !Number.isFinite(x) ? undefined : x
 }
