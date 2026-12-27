@@ -114,7 +114,8 @@ test('what is drawn, and what is hidden on purpose, is not said', () => {
 })
 
 test('a static form with no address is said only where the links are known', () => {
-  const form = n('f', 'form', { formId: 'Sales' })
+  const send = { children: [n('s', 'button', { label: 'Send' })] }
+  const form = n('f', 'form', { formId: 'Sales' }, send)
   const live = n('g', 'form', {}, { live: { source: 's', load: 'submit' } })
   const ask = (node: Node, to?: Record<string, string>) =>
     silentLosses(site(node), undefined, {
@@ -124,7 +125,10 @@ test('a static form with no address is said only where the links are known', () 
   for (const to of [undefined, { Contact: '/send' }])
     assert.match(ask(form, to)[0]!, /^f props\.formId: The form "Sales" has no/)
   assert.deepEqual(ask(form, { Sales: '/send' }), [])
-  assert.match(ask(n('h', 'form'))[0]!, /"Contact"/)
+  assert.match(ask(n('h', 'form', {}, send))[0]!, /"Contact"/)
+  // a search the page answers itself has nothing to send it with
+  const search = n('q', 'field', { label: 'Search', key: 'q' })
+  assert.deepEqual(ask(n('h', 'form', {}, { children: [search] })), [])
   assert.deepEqual(ask(live), [])
 })
 

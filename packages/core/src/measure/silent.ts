@@ -11,6 +11,7 @@ import { walk } from '../document/tree.ts'
 import { shownOn } from '../document/visibility.ts'
 import { cut } from '../ops/read.ts'
 import { trees } from '../ops/trees.ts'
+import { submitsForm } from '../validate/origins.ts'
 
 /** The kinds drawn as a flex box, which `column-count` does nothing to. */
 const FLEX = ['row', 'column', 'list']
@@ -164,7 +165,15 @@ export function silentLosses(
       if (links && w.kind === 'form' && !w.live) {
         const id =
           typeof p.formId === 'string' && p.formId ? p.formId : 'Contact'
-        if (links.form?.(id) === undefined)
+        // a form nothing in it can send (a search the page answers itself) needs no address; a component or an island may hold the button
+        let sends = false
+        walk(
+          w,
+          x =>
+            void (sends ||=
+              submitsForm(x) || x.kind === 'instance' || x.kind === 'island'),
+        )
+        if (sends && links.form?.(id) === undefined)
           say(
             'props.formId',
             `The form "${id}" has no address, so it posts to its own page, which a static host does not answer. Give it one in culm.json: "forms": { ${JSON.stringify(id)}: "https://..." }, or a path of this site such as "/send" where a server answers it.`,

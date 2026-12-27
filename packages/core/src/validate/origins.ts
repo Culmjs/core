@@ -316,7 +316,7 @@ const refusedBy = (spot: Spot, spots: Spot[]): Judged | undefined => {
 }
 
 /** Whether a button submits the form it is in, by the rule the compiler writes `type="submit"` by (`button` in compile/elementsText.ts). */
-const submitsForm = (n: Node) => {
+export const submitsForm = (n: Node) => {
   const p = n.props ?? {}
   return (
     n.kind === 'button' &&
