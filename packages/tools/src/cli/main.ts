@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { shown as readable } from '@culmjs/core/internal/projection'
 import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -454,7 +455,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const r = await init(resolve(cwd, args[0]!), {
         from: values.from !== undefined ? resolve(cwd, values.from) : undefined,
       })
-      if (!r.ok) return (r.problems.forEach(p => err(`${p.message}\n`)), 1)
+      if (!r.ok)
+        return (r.problems.forEach(p => err(`${readable(p.message)}\n`)), 1)
       const dir = args[0]!
       const shown = /^[\w@%+=:,./-]+$/.test(dir)
         ? dir
@@ -814,7 +816,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       ))
         err(`${l}\n`)
       for (const i of report.incomplete)
-        err(`${i.page}: ${formatLocated(i.problem)}\n`)
+        err(`${readable(i.page)}: ${formatLocated(i.problem)}\n`)
       const allowed = report.findings.filter(f => f.allowedBy).length
       out(
         `Measured ${report.measured.length} cells: ${report.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''}, ${report.incomplete.length} not measured.\n`,

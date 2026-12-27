@@ -1,3 +1,4 @@
+import { KINDS, LAYERS } from './kinds.ts'
 import { STATES, declPaths, whenDecls } from './layers.ts'
 import type {
   Component,
@@ -30,26 +31,34 @@ const FIELDS = ['hidden', 'opacity'] as const
 const off = (d: Style['base'], f: (typeof FIELDS)[number]) =>
   f === 'hidden' ? d?.hidden === true : d?.opacity === 0
 
+type Judged = Pick<Override, 'hide' | 'style'> & {
+  motion?: unknown
+  kind?: Node['kind']
+  props?: Node['props']
+}
+
+/** A dialog or popover whose closed look is clear and whose open look is fully drawn. A patch has no kind, so it is never one. */
+const fadesIn = ({ kind, props, style: s }: Judged) =>
+  kind !== undefined &&
+  Object.hasOwn(KINDS, kind) &&
+  'layer' in KINDS[kind as keyof typeof KINDS].props &&
+  LAYERS.includes(props?.layer as string) &&
+  s?.base?.transition?.opening === true &&
+  // a faint open look (0.01) shows nothing, so nothing under 1 counts
+  s.open?.opacity === 1
+
 const hiddenIn = (
-  s: Style | undefined,
-  motion: boolean,
+  x: Judged,
 ):
   | { where: string; field: (typeof FIELDS)[number]; i: number; part: string }
   | undefined => {
   // opacity 0 is the start of an entrance, so a node with motion is exempt from it
   for (const field of FIELDS) {
-    if (field === 'opacity' && motion) continue
+    if (field === 'opacity' && x.motion) continue
     // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
-    for (const [path, d] of declPaths(s)) {
+    for (const [path, d] of declPaths(x.style)) {
       if (!off(d, field)) continue
-      // the closed look of a layer that fades in: its open look shows it again
-      if (
-        field === 'opacity' &&
-        path === 'style.base' &&
-        s?.base?.transition?.opening &&
-        s.open?.opacity
-      )
-        continue
+      if (field === 'opacity' && path === 'style.base' && fadesIn(x)) continue
       const m = /^style\.(\w+)(?:\[(\d+)\]\.(\w+))?$/.exec(path)!
       return {
         where: m[1]!,
@@ -63,12 +72,10 @@ const hiddenIn = (
 }
 
 /** `hide`, `hidden: true` or `opacity: 0` on a node or on an override or variant patch, as the reason it gives. */
-export const reasonOf = (
-  x: Pick<Override, 'hide' | 'style'> & { motion?: unknown },
-) => {
+export const reasonOf = (x: Judged) => {
   const l = hideOf(x.hide)
   if (l) return { how: 'hide', where: l } as const
-  const s = hiddenIn(x.style, !!x.motion)
+  const s = hiddenIn(x)
   return s ? ({ how: 'hidden', ...s } as const) : undefined
 }
 

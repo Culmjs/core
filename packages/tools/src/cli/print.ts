@@ -6,21 +6,23 @@ import {
   type ToolEntry,
 } from '@culmjs/core'
 import type { Finding } from '@culmjs/core/measure'
+import { shown } from '@culmjs/core/internal/projection'
 import { line } from '../packages/approve.ts'
 import type { PluginRecord } from '../folder/plugins.ts'
 import type { ShippedTools } from '../build/bundle.ts'
 
 type Where = { file?: string; line?: number; column?: number }
 
-/** `file:line:column code-or-check message`, and the allowed values on the next line. A part the problem lacks is left out. */
+/** `file:line:column code-or-check message`, and the allowed values on the next line, with no character that could change what the person sees. A part the problem lacks is left out. */
 export function formatLocated(p: (Problem | Finding) & Where): string {
   const at = [p.file, p.line, p.column].filter(x => x !== undefined).join(':')
   const what = 'code' in p ? p.code : p.check
   const allowed = 'allowed' in p && p.allowed?.length ? p.allowed : undefined
   return (
-    `${[at, what, p.message].filter(Boolean).join(' ')}` +
-    ('allowedBy' in p && p.allowedBy ? ` (allowed by ${p.allowedBy})` : '') +
-    (allowed ? `\n  allowed: ${allowed.join(', ')}` : '')
+    shown(
+      [at, what, p.message].filter(Boolean).join(' ') +
+        ('allowedBy' in p && p.allowedBy ? ` (allowed by ${p.allowedBy})` : ''),
+    ) + (allowed ? `\n  allowed: ${shown(allowed.join(', '))}` : '')
   )
 }
 

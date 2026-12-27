@@ -10,6 +10,8 @@ import {
   createRegistry,
   insertBlock,
 } from '@culmjs/core'
+import { reasonOf } from '../../../core/src/document/required.ts'
+import { choices, shown } from '../../../core/src/document/rules.ts'
 import { compilePage } from '@culmjs/core/compile'
 import { BLANK_SITE } from '../../src/cli/blank.ts'
 import { init } from '../../src/cli/init.ts'
@@ -257,6 +259,97 @@ test('a form that is hidden says how to allow it, and one in a layer that fades 
   }
   assert.deepEqual(await dialog({ base, open: { opacity: 1 } }), [])
   has(await dialog({ base: { opacity: 0 }, open: {} }), 'must stay')
+})
+
+test('only a dialog or a popover that ends fully drawn may start clear with a form in it', async () => {
+  const transition = { what: 'opacity', ms: 200, ease: 'out', opening: true }
+  const fade = { base: { opacity: 0, transition }, open: { opacity: 1 } }
+  const box = (o: Obj) =>
+    said([
+      {
+        id: 'd',
+        kind: 'column',
+        style: fade,
+        children: [text('dt'), form([field('q')])],
+        ...o,
+      },
+    ])
+  const dialog = { layer: 'dialog', labelledBy: 'dt' }
+  assert.deepEqual(await box({ props: dialog }), [])
+  // the site is refused, and the rule for required content itself calls the block hidden
+  const refused = async (what: string, o: Obj) => {
+    assert.notDeepEqual(await box(o), [], what)
+    const node = { id: 'd', kind: 'column', style: fade, ...o }
+    assert.equal(reasonOf(node as never)?.how, 'hidden', what)
+  }
+  assert.equal(
+    reasonOf({ kind: 'column', props: dialog, style: fade } as never),
+    undefined,
+  )
+  // a patch: its kind and layer are not known
+  assert.equal(reasonOf({ style: fade } as never)?.how, 'hidden')
+  await refused('a plain box', {})
+  await refused('a details', {
+    kind: 'details',
+    props: { summary: 'x', foldOn: 'never' },
+  })
+  await refused('a box with a when entry', {
+    state: [{ name: 's', values: 'on-off', initial: 'off' }],
+    style: { ...fade, when: [{ state: 's', is: 'on', decl: { opacity: 1 } }] },
+  })
+  for (const opacity of [0.01, 0.99])
+    await refused(`open at ${opacity}`, {
+      props: dialog,
+      style: { ...fade, open: { opacity } },
+    })
+  await refused('a dialog that is clear on a phone', {
+    props: dialog,
+    style: { ...fade, phone: { opacity: 0 } },
+  })
+})
+
+test('a patch that makes a use clear is refused, whatever its open look says', async () => {
+  const root = { id: 'top', kind: 'column', children: [form([field('q')])] }
+  const lines = await said(
+    [
+      {
+        use: '../pieces/a.json',
+        id: 'u',
+        overrides: {
+          top: { style: { base: { opacity: 0 }, open: { opacity: 1 } } },
+        },
+      },
+    ],
+    { 'pieces/a.json': J({ id: 'a', root }) },
+  )
+  has(lines, 'must stay on the page, but it is hidden')
+})
+
+test('no character of a file, a message or a choice can change what the terminal shows, and Persian reads as written', async () => {
+  const bad = '\u001b[2J\u202egnp\u2066\u200b\n\u009b'
+  const line = formatLocated({
+    code: 'INVALID_NODE',
+    message: `M ${bad}`,
+    file: `a${bad}.json`,
+    allowed: [bad],
+  })
+  const hidden = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u
+  for (const l of line.split('\n  allowed: ')) {
+    assert.doesNotMatch(l, hidden)
+    assert.match(l, /\\u\{1b\}\[2J\\u\{202e\}gnp/)
+  }
+  const persian = 'می\u200cخواهم، کتاب‌ها'
+  assert.equal(shown(persian), persian)
+  assert.equal(choices([persian]), `"${persian}"`)
+  assert.equal(shown('a\u200cb'), 'a\\u{200c}b')
+  assert.doesNotMatch(choices([bad]), hidden)
+  assert.ok(choices(['\u202e'.repeat(1000)]).length <= 42)
+  // from a file of the site to the line that is printed
+  const lines = await said([text('t')], {
+    'site.json': site({ fonts: [`\u001b[2J\u202e`] }),
+  })
+  assert.doesNotMatch(lines.join(''), hidden)
+  has(lines, '\\u{1b}[2J\\u{202e}')
 })
 
 test('a site that is light for everyone is not held to its dark colours', async () => {
