@@ -1911,11 +1911,12 @@ function valueProblems(at: string, k: keyof Decl, v: unknown): string[] {
   )
   if (missing.length)
     return [`${at} needs ${choices(missing)}; it takes ${hint(k)}`]
-  const alone = [...parts.values()].every(p => p.optional)
-  const wrong = keys.filter(x => {
-    const beside = alone ? {} : (PROPS[k].example as object)
-    return check({ ...beside, [x]: v[x] }) === undefined
-  })
+  // a key is wrong when no company makes it right: not alone, and not beside the keys of the example
+  const wrong = keys.filter(x =>
+    [{}, PROPS[k].example as object].every(
+      beside => check({ ...beside, [x]: v[x] }) === undefined,
+    ),
+  )
   // a note on the colour stands after the object it is in
   const note = /\(a colour [^)]*\)/.exec(PROPS[k].forms)?.[0]
   const said = wrong.map(x => {
