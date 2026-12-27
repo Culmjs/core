@@ -64,6 +64,8 @@ export type ElementCtx = {
   targets?: ReadonlyMap<string, Node>
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
   holds?: boolean
+  /** Inside the site's header, where a button that links to the open page is marked. */
+  header?: boolean
 }
 
 /** The context inside the walk: the tree's tab attributes are worked out once. */

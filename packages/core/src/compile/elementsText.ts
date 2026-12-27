@@ -519,9 +519,9 @@ function button(b: Build): HtmlNode {
       : undefined
   // `{address}` in a mailto link is where the shared page's address would go; `Links` has no origin, so it is empty (REFERENCE.md)
   const to = link?.startsWith('mailto:') ? link.replace('{address}', '') : link
-  // A button in a list row that links to the open page (a repeated row's id has a `~`) marks it, so its `current` layer can dress it, as a menu entry does.
+  // A button in a list row or the header that links to the open page (a repeated row's id has a `~`) marks it, so its `current` layer can dress it, as a menu entry does.
   const here =
-    to && w.id.includes('~') && ctx.current !== undefined
+    to && (ctx.header || w.id.includes('~')) && ctx.current !== undefined
       ? ctx.doc.pages.find(pg => pg.id === ctx.current)
       : undefined
   const mail = linkProps(to, ctx.mail, name)
@@ -536,7 +536,12 @@ function button(b: Build): HtmlNode {
       ...mail.props,
       download: p.download ? '' : undefined,
       'aria-current':
-        here && to === ctx.links.page(here.slug) ? 'page' : current,
+        here && to === ctx.links.page(here.slug)
+          ? // "page" is underlined: a header button with no `current` layer is only said to be current, and looks as it did
+            w.id.includes('~') || w.style?.current
+            ? 'page'
+            : (current ?? 'true')
+          : current,
     },
     mail.text !== undefined && mail.text !== name
       ? [
