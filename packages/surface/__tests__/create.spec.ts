@@ -1019,3 +1019,42 @@ test('every ceiling refusal carries measured and limit', () => {
   )
   assert.deepEqual([ops.path, ops.measured, ops.limit], ['ops', 201, 200])
 })
+
+test('a font that is used and not given, or given and not readable, is refused and named', () => {
+  const look = { ...structuredClone(LOOK), headingFont: 'up:brand' }
+  const [lost] = problems(create({ look }))
+  assert.deepEqual(
+    [lost!.code, lost!.path],
+    ['INVALID_DOCUMENT', 'fonts.brand'],
+  )
+  assert.match(lost!.message, /"up:brand" is used but not given/)
+  const brand = {
+    family: 'Brand',
+    kind: 'serif',
+    licence: 'OFL',
+    source: 'https://example.com/brand',
+    files: [{ weight: 400, style: 'normal', file: 'brand.woff2' }],
+  }
+  const [wrong] = problems(create({ look, fonts: { brand } }))
+  assert.equal(wrong!.path, 'fonts.brand')
+  assert.match(wrong!.message, /each file named by weight/)
+  brand.files[0]!.file = '400.woff2'
+  const r = create({ look, fonts: { brand } })
+  assert.ok(r.ok)
+  assert.match(r.surface.snapshot().css!, /--s-head:"Brand"/)
+})
+
+test('setScheme redraws in another scheme, keeps the revision and the document, and refuses another word', () => {
+  const surface = make()
+  const was = surface.state()
+  const r = surface.setScheme('dark')
+  assert.ok(r.ok)
+  assert.match(r.patch.nodes['']!.attrs.class!, /\bs-scheme-dark\b/)
+  assert.deepEqual(surface.state(), was)
+  // it stays through a change of something else
+  accepted(surface, [text('t', 'Hi')])
+  assert.match(surface.snapshot().nodes['']!.attrs.class!, /\bs-scheme-dark\b/)
+  const bad = surface.setScheme('night' as never)
+  assert.ok(!bad.ok)
+  assert.equal(bad.problems[0]!.path, 'scheme')
+})

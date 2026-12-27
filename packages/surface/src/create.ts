@@ -51,6 +51,8 @@ export type Surface = {
   setData(data: Data): Changed
   /** Redraws the surface for another layout of the profile. The revision stays. */
   setLayout(layout: SurfaceProfile['layout']): Changed
+  /** Light, dark, or the system's, from now on. The document's own look is left as it is. */
+  setScheme(scheme: Look['dark']): Changed
   snapshot(): Patch
   state(): { document: SiteDocument; revision: number }
   /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only: it throws for `outline`. */
@@ -177,6 +179,8 @@ export function createSurface(
       options.fonts === undefined ? undefined : structuredClone(options.fonts)
     // `setLayout` replaces it; every read goes through `draw` or `apply`
     let profile = structuredClone(options.profile)
+    // `setScheme` sets it, over the look's own
+    let scheme: Look['dark'] | undefined
     const wrongProfile = profileProblems(profile, registry)
     if (wrongProfile.length) return refused(wrongProfile)
 
@@ -255,9 +259,11 @@ export function createSurface(
       doc: SiteDocument,
       rows: Data | undefined,
       using = profile,
+      dark = scheme,
     ) => {
       // first: it refuses a `blocks` that is not a list of texts before anything reads it
-      const compiled = compileSurface(withPieces(doc), {
+      const lit = dark ? { ...doc, look: { ...doc.look, dark } } : doc
+      const compiled = compileSurface(withPieces(lit), {
         registry,
         profile: using,
         data: rows,
@@ -470,6 +476,23 @@ export function createSurface(
         latest = undefined
         return { ok: true, revision: held.revision, patch }
       })
+    const setScheme: Surface['setScheme'] = to =>
+      alone('setScheme', () => {
+        if (!(['light', 'dark', 'auto'] as unknown[]).includes(to))
+          return rejected(
+            'INVALID_OPERATION',
+            'scheme',
+            'A scheme is light, dark or auto.',
+          )
+        const next = draw(held.document, held.rows, profile, to)
+        if (!next.ok) return next
+        const patch = patchTo(next)
+        scheme = to
+        Object.assign(held, { drawn: next, v: patch.v })
+        // the stored result's patch is of the scheme before
+        latest = undefined
+        return { ok: true, revision: held.revision, patch }
+      })
     return {
       ok: true,
       surface: {
@@ -477,6 +500,7 @@ export function createSurface(
         apply,
         setData,
         setLayout,
+        setScheme,
         snapshot: () => ({
           surface: surfaceId,
           from: 0,

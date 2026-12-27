@@ -25,6 +25,18 @@ const valueOf = (x: Element, start?: boolean): string | boolean => {
   const o = [...(x as unknown as HTMLSelectElement).options]
   return (o.find(p => p.defaultSelected) ?? o[0])?.value ?? ''
 }
+/** Words that wait to be read out, and how long they then stay. */
+const QUIET = 500
+const SPOKEN = 5000
+const MAX_SPOKEN = 500
+/** The words of an element that are its own: not those of an element with an id, nor a control's. */
+const wordsOf = (e: PatchElement | undefined): string =>
+  !e || /^(option|textarea)$/.test(e.tag)
+    ? ''
+    : e.content
+        .map(c => (typeof c === 'string' ? c : 'tag' in c ? wordsOf(c) : ''))
+        .join('')
+        .trim()
 const setValue = (x: Element, v: string | boolean) => {
   const c = x as HTMLInputElement
   if (x.localName === 'fieldset')
@@ -87,6 +99,111 @@ export function mountSurface(
   let cssText = ''
   let fontText = ''
   const els = new Map<string, Element>()
+  let scheme: string | undefined
+  const paint = () => {
+    const top = els.get('')
+    if (scheme && top)
+      top.setAttribute(
+        'class',
+        (attr(top, 'class') ?? '').replace(
+          /s-scheme-\w+/,
+          's-scheme-' + scheme,
+        ),
+      )
+  }
+  // what a patch changes is read out once the patches stop; it is hidden by properties, as a host's policy may refuse a style attribute
+  const status =
+    options.announce === false ? undefined : doc.createElement('div')
+  if (status) {
+    status.setAttribute('role', 'status')
+    for (const [n, v] of [
+      ['position', 'absolute'],
+      ['top', '0'],
+      ['left', '0'],
+      ['width', '1px'],
+      ['height', '1px'],
+      ['overflow', 'hidden'],
+      ['clip-path', 'inset(50%)'],
+    ] as const)
+      status.style.setProperty(n, v)
+  }
+  const said = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const announce = (next: Map<string, PatchElement>) => {
+    if (!status) return
+    for (const [id, e] of next) {
+      const now = wordsOf(e)
+      if (now && now !== wordsOf(held.get(id))) said.add(id)
+    }
+    if (!said.size) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      const text = [...held]
+        .filter(([id]) => {
+          const x = els.get(id)
+          return (
+            said.has(id) &&
+            x?.checkVisibility() &&
+            !x.closest('[aria-hidden=true]')
+          )
+        })
+        .map(([, e]) => wordsOf(e))
+        .join(' ')
+      said.clear()
+      status.textContent = text.slice(0, MAX_SPOKEN)
+      timer = setTimeout(() => (status.textContent = ''), SPOKEN)
+    }, QUIET)
+  }
+
+  // the element that had the focus and what is around it, inmost first, while `stand` has the focus for it
+  let trail: [Element, string | null][] = []
+  let stand: Element | undefined
+  /** Called before a patch is drawn; the function it returns puts the focus back where it was, or as near as there is. */
+  const keepFocus = () => {
+    const at = root.activeElement
+    if (at !== stand || !at) {
+      trail = []
+      stand = undefined
+      for (let x = at; x; x = x.parentElement)
+        trail.push([x, attr(x, 'data-id')])
+    }
+    const key = trail[0] && attr(trail[0][0], 'data-key')
+    return () => {
+      const usable = (x: Element) =>
+        x.isConnected && !x.matches(':disabled') && x.checkVisibility()
+      const first = trail[0]?.[0]
+      if (!first || (root.activeElement === first && usable(first))) return
+      for (const [i, [x, id]] of trail.entries()) {
+        const y = x.isConnected ? x : id === null ? undefined : els.get(id)
+        if (!y) continue
+        // a control is drawn again inside its field
+        const again =
+          key &&
+          [...y.querySelectorAll('[data-key]')].find(
+            c => attr(c, 'data-key') === key,
+          )
+        for (const to of [again, y] as (HTMLElement | undefined)[]) {
+          if (!to || !usable(to)) continue
+          to.focus({ preventScroll: true })
+          if (
+            root.activeElement !== to &&
+            to === y &&
+            i &&
+            !attr(to, 'tabindex')
+          ) {
+            to.setAttribute('tabindex', '-1')
+            to.addEventListener('blur', () => to.removeAttribute('tabindex'), {
+              once: true,
+            })
+            to.focus({ preventScroll: true })
+          }
+          if (root.activeElement !== to) continue
+          stand = i && to === y ? to : undefined
+          return
+        }
+      }
+    }
+  }
 
   const nm = (tag: string, svg: boolean) =>
     svg && own(SVG_CASE, tag) ? SVG_CASE[tag]! : tag
@@ -242,7 +359,13 @@ export function mountSurface(
         fill(els.get(id)!, svgOf.get(id)!, e.content)
     parents = parent
     const top = els.get('')!
-    if (root.firstChild !== top || root.childNodes.length !== 1) setRoot(top)
+    const whole = status ? [top, status] : [top]
+    if (
+      root.childNodes.length !== whole.length ||
+      whole.some((n, i) => root.childNodes[i] !== n)
+    )
+      setRoot(...whole)
+    paint()
     for (const [x, v, start] of was) {
       const now = valueOf(x, true)
       if (taken.has(x) && now !== start) setValue(x, now)
@@ -295,8 +418,11 @@ export function mountSurface(
       }
       const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
+      const refocus = keepFocus()
       draw(next)
+      if (shown?.surface === p.surface) announce(next)
       held = next
+      refocus()
       shown = { surface: p.surface, v: p.v }
       states?.abort()
       const ac = (states = new AbortController())
@@ -348,9 +474,14 @@ export function mountSurface(
           }
       }
     },
+    setScheme(to) {
+      scheme = to
+      paint()
+    },
     destroy() {
       if (!live) return
       live = false
+      clearTimeout(timer)
       views.delete(el)
       for (const [n, v, pr] of saved) style.setProperty(n, v, pr) // an empty value removes it
       setFontSheet(false)

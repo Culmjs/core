@@ -1,4 +1,5 @@
 import type {
+  FontRef,
   Problem,
   SiteDocument,
   SurfaceProfile,
@@ -7,7 +8,7 @@ import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
 import { baseCss } from '../style/baseCss.ts'
-import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
+import { checkSiteFont, fontFaceCss, type SiteFonts } from '../style/fonts.ts'
 import { baseGroups } from './baseGroups.ts'
 import type { HtmlNode } from './html.ts'
 import type { Links } from './links.ts'
@@ -56,6 +57,23 @@ export type CompiledSurface =
   | { ok: false; problems: Problem[] }
 
 const refused = (problems: Problem[]) => ({ ok: false as const, problems })
+
+/** A font that is used and not given, or given and not readable: it would draw as the system's without a word. */
+const fontProblems = (used: FontRef[], fonts: SiteFonts = {}): Problem[] => {
+  const wrong = Object.keys(fonts).filter(k => !checkSiteFont(fonts[k]))
+  return [
+    ...wrong.map(k => ({
+      path: `fonts.${k}`,
+      message: `The font "${k}" cannot be used: give what its font.json holds, { family, kind, licence, source, files }, each file named by weight, as "400.woff2" or "200-900-italic.woff2".`,
+    })),
+    ...used
+      .filter(f => f.startsWith('up:') && !Object.hasOwn(fonts, f.slice(3)))
+      .map(f => ({
+        path: `fonts.${f.slice(3)}`,
+        message: `The font "${f}" is used but not given: pass its font.json as fonts["${f.slice(3)}"], or choose another font.`,
+      })),
+  ].map(p => ({ code: 'INVALID_DOCUMENT' as const, ...p }))
+}
 
 // Checked here because without a profile the document would be judged as a site, which allows addresses a surface refuses.
 const profileOk = (p: unknown) =>
@@ -136,6 +154,9 @@ export function compileSurface(
       // what makes the elements a surface's: keyed row ids, and no addresses or names on forms
       { sources: new Map(registry.sources().map(s => [s.name, s])) },
     )
+    const used = fontsOf(site, p.shell)
+    const lost = fontProblems(used, fonts)
+    if (lost.length) return refused(lost)
     if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
     if (p.lostTags.length) return refused(lostTagProblems(p.lostTags))
     const tree = siteElement(site, page, p, { used: false })
@@ -160,10 +181,7 @@ export function compileSurface(
       tree,
       // the reset first: the surface's own rules, some of no more weight, follow it
       css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}.s-site{min-height:0}`,
-      fonts:
-        fontBase === undefined
-          ? ''
-          : fontFaceCss(fontsOf(site, p.shell), fontBase, fonts),
+      fonts: fontBase === undefined ? '' : fontFaceCss(used, fontBase, fonts),
       elements: countElements(tree),
       depth: p.depth,
     }
