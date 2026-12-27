@@ -412,6 +412,15 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
     ),
   )
 })
+test('quality rises on a 60 Hz display, whose frames are 16 and 17 ms, with a slow one now and then', async t => {
+  const { p, start, tick } = await setup(t, middle)
+  await start()
+  for (let i = 0; i < 8; i++) {
+    await tick(40, 17)
+    await tick(1, 34)
+  }
+  assert.deepEqual(await p.evaluate('[...new Set(work)]'), [80, 160, 320])
+})
 test('a scroll that uncovers nothing new keeps the drawing; one that does starts it again', async t => {
   const { p, start, tick } = await setup(
     t,

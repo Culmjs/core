@@ -363,8 +363,15 @@ export function hostGpu(
       if (!pending) {
         const dt = last ? now - last : 0
         if (last) {
+          // a slow frame among quick ones costs part of the way up, not all of it
           streak =
-            dt > 25 ? min(0, streak) - 1 : dt <= 16.7 ? max(0, streak) + 1 : 0
+            dt > 25
+              ? streak > 30
+                ? streak - 30
+                : min(0, streak) - 1
+              : dt < 20
+                ? max(0, streak) + 1
+                : 0
           if (streak === 60 || streak === -8) {
             scale = min(1, scale * (streak < 0 ? 0.5 : 2))
             streak = 0
