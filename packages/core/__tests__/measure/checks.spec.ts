@@ -1161,6 +1161,7 @@ test('the thresholds keep their old values, and add the design ones', () => {
     textOver: 0.4,
     textCover: 0.3,
     pictureCover: 0.5,
+    controlCover: 0.3,
   })
 })
 
