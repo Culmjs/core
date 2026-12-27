@@ -1,5 +1,4 @@
 import type {
-  FontRef,
   Problem,
   SiteDocument,
   SurfaceProfile,
@@ -8,7 +7,7 @@ import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
 import { baseCss } from '../style/baseCss.ts'
-import { fontFaceCss, heldFont, type SiteFonts } from '../style/fonts.ts'
+import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
 import { baseGroups } from './baseGroups.ts'
 import type { HtmlNode } from './html.ts'
 import type { Links } from './links.ts'
@@ -57,21 +56,6 @@ export type CompiledSurface =
   | { ok: false; problems: Problem[] }
 
 const refused = (problems: Problem[]) => ({ ok: false as const, problems })
-
-/** A font that is used and given, but not readable: it would draw as the system's without a word. */
-const fontProblems = (used: FontRef[], fonts?: SiteFonts): Problem[] =>
-  used.flatMap(f => {
-    const held = heldFont(f, fonts)
-    return held && !held.font
-      ? [
-          {
-            code: 'INVALID_DOCUMENT' as const,
-            path: `fonts.${held.slug}`,
-            message: `The font "${held.slug}" cannot be used: give what its font.json holds, { family, kind, licence, source, files }, each file named by weight, as "400.woff2" or "200-900-italic.woff2".`,
-          },
-        ]
-      : []
-  })
 
 // Checked here because without a profile the document would be judged as a site, which allows addresses a surface refuses.
 const profileOk = (p: unknown) =>
@@ -152,9 +136,6 @@ export function compileSurface(
       // what makes the elements a surface's: keyed row ids, and no addresses or names on forms
       { sources: new Map(registry.sources().map(s => [s.name, s])) },
     )
-    const used = fontsOf(site, p.shell)
-    const lost = fontProblems(used, fonts)
-    if (lost.length) return refused(lost)
     if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
     if (p.lostTags.length) return refused(lostTagProblems(p.lostTags))
     const tree = siteElement(site, page, p, { used: false })
@@ -179,7 +160,10 @@ export function compileSurface(
       tree,
       // the reset first: the surface's own rules, some of no more weight, follow it
       css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}.s-site{min-height:0}`,
-      fonts: fontBase === undefined ? '' : fontFaceCss(used, fontBase, fonts),
+      fonts:
+        fontBase === undefined
+          ? ''
+          : fontFaceCss(fontsOf(site, p.shell), fontBase, fonts),
       elements: countElements(tree),
       depth: p.depth,
     }

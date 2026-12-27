@@ -1020,36 +1020,58 @@ test('every ceiling refusal carries measured and limit', () => {
   assert.deepEqual([ops.path, ops.measured, ops.limit], ['ops', 201, 200])
 })
 
-test('a font that is used and given but not readable is refused and named; one not given draws in the system font, as before', () => {
+const brand = {
+  family: 'Brand',
+  kind: 'serif',
+  licence: 'OFL',
+  source: 'https://example.com/brand',
+  files: [{ weight: 400, style: 'normal', file: '400.woff2' }],
+}
+
+test('a font given as its font.json draws; one the options cannot copy is refused, as before', () => {
   const look = { ...structuredClone(LOOK), headingFont: 'up:brand' }
-  assert.ok(create({ look }).ok)
-  const brand = {
-    family: 'Brand',
-    kind: 'serif',
-    licence: 'OFL',
-    source: 'https://example.com/brand',
-    files: [{ weight: 400, style: 'normal', file: 'brand.woff2' }],
-  }
-  const [wrong] = problems(create({ look, fonts: { brand } }))
-  assert.equal(wrong!.path, 'fonts.brand')
-  assert.match(wrong!.message, /each file named by weight/)
-  // one that nothing uses is let be
-  assert.ok(create({ fonts: { brand } }).ok)
-  brand.files[0]!.file = '400.woff2'
   const r = create({ look, fonts: { brand } })
   assert.ok(r.ok)
   assert.match(r.surface.snapshot().css!, /--s-head:"Brand"/)
+  assert.equal(
+    create({ look, fonts: { brand: { ...brand, load() {} } } }).ok,
+    false,
+  )
 })
 
-test('a saved surface that names a font it does not hold still opens, in the system font', () => {
+test('a saved surface whose font is missing or cannot be read still opens, in the system font, and nothing of the entry reaches the css', () => {
   const document = make({
     look: { ...structuredClone(LOOK), headingFont: 'up:brand' },
   }).state().document
   document.fonts.push('up:brand')
-  const r = stored(document)
-  assert.ok(r.ok)
-  assert.match(r.surface.snapshot().css!, /--s-head:system-ui/)
-  assert.equal(r.surface.snapshot().fonts, '')
+  const evil = 'Evil"}body{background:url(//evil.example)}'
+  let missing: string | undefined
+  for (const fonts of [
+    undefined,
+    {},
+    { brand: null },
+    { brand: evil },
+    { brand: { ...brand, family: evil } },
+    { brand: { ...brand, kind: evil } },
+    { brand: { ...brand, source: evil } },
+    { brand: { ...brand, files: [{ ...brand.files[0], file: evil }] } },
+    {
+      brand: { ...brand, files: [{ ...brand.files[0], file: 'evil.woff2' }] },
+    },
+    { brand: { ...brand, files: [{ ...brand.files[0], range: evil }] } },
+  ]) {
+    const r = create({
+      look: undefined,
+      document,
+      fontBase: '/fonts/',
+      fonts,
+    } as never)
+    assert.ok(r.ok, JSON.stringify(fonts))
+    const { css, fonts: faces } = r.surface.snapshot()
+    missing ??= css
+    assert.match(css!, /--s-head:system-ui/)
+    assert.deepEqual([css, faces], [missing, ''])
+  }
 })
 
 test('setScheme redraws in another scheme, keeps the revision and the document, and refuses another word', () => {

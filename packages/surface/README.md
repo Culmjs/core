@@ -83,7 +83,7 @@ Options of `createSurface`:
 - `data`: the rows for lists and other sources.
 - `links`: the `Links` that turn a file id into an address.
 - `icons`: the site's icons.
-- `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. One that is used and cannot be read is refused at `fonts.<slug>`. An `up:` font that is used and not here draws as the system's, with no problem reported.
+- `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. An `up:` font that is used and not here, or whose entry cannot be read, draws as the system's, with no problem reported.
 - `fontBase`: the address that font files load from.
 
 `apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
