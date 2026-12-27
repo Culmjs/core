@@ -166,14 +166,31 @@ A language may carry `labels`, the words a page in that language shows for its m
 
 One folder can hold pages in several languages:
 
-```jsonc fragment
-// site.json
-"languages": [
-  { "code": "en", "name": "English" },
-  { "code": "fa", "name": "فارسی", "dir": "rtl", "labels": { "skip": "رفتن به متن" } }
-]
-// pages/fa-about.json
-"slug": "/fa/about", "lang": "fa", "translationOf": "about"
+```jsonc add=site.json
+{
+  "url": "https://example.org", // so that the pages name each other by their full addresses
+  "languages": [
+    { "code": "en", "name": "English" },
+    {
+      "code": "fa",
+      "name": "فارسی",
+      "dir": "rtl",
+      "labels": { "skip": "رفتن به متن" },
+    },
+  ],
+  "pages": ["home.json", "menu.json", "about.json", "fa-about.json"],
+}
+```
+
+```jsonc file=pages/fa-about.json
+{
+  "id": "faabout",
+  "title": "درباره ما",
+  "slug": "/fa/about",
+  "lang": "fa",
+  "translationOf": "about", // the id of the page in pages/about.json
+  "root": { "kind": "column", "children": [] },
+}
 ```
 
 - `lang` on a page is a code of the list. The page is written in that language, its direction and its labels; a page with none is in the first language. `culm build` and `culm check` name a language no page is in.
@@ -409,15 +426,47 @@ This is how a project declares a data source without TypeScript. The loader regi
 
 A page with `each` is built once for every row of a source:
 
-```jsonc fragment
-// data/articles.json
-{ "fields": { "page": "text", "title": "text", "dek": "text", "photo": "text", "body": "text" },
-  "rows": [{ "page": "/news/rye", "title": "Rye is back", "dek": "A darker loaf", "photo": "rye.jpg", "body": "…" }] }
-// pages/article.json
-{ "id": "article", "each": "articles", "slug": "{page}", "title": "{title}", "description": "{dek}", "image": "{photo}", "root": { … } }
+```jsonc file=data/articles.json
+{
+  "fields": { "page": "text", "title": "text", "dek": "text", "photo": "text" },
+  "rows": [
+    {
+      "page": "/news/rye",
+      "title": "Rye is back",
+      "dek": "A darker loaf",
+      "photo": "rye.jpg",
+    },
+  ],
+}
 ```
 
-- `slug`, `title`, `description`, `image` and the texts of `jsonLd` may name fields of the row in braces. The slug must name one, for a part of the address (`"/news/{slug}"`) or for all of it. A `description` or an `image` the row leaves empty is left out.
+```jsonc file=pages/article.json
+{
+  "id": "article",
+  "each": "articles",
+  "slug": "{page}",
+  "title": "{title}",
+  "description": "{dek}",
+  "image": "{photo}",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "id": "headline",
+        "kind": "text",
+        "props": {
+          "level": "h1",
+          "runs": [
+            { "text": "", "bind": { "from": "item", "field": "title" } },
+          ],
+        },
+      },
+    ],
+  },
+}
+```
+
+- `slug`, `title`, `description`, `image` and the texts of `jsonLd` may name fields of the row in braces. The slug must name one, for a part of the address (`"/news/{slug}"`) or for all of it. A `description` or an `image` the row leaves empty is left out, and an `image` that is a file of the site needs `url` in `site.json`.
 - The blocks of the page read the row as the blocks of a list do: `"bind": { "from": "item", "field": "title" }`. Inside a list on the page, the row of the page is one level out (`"outer": 1`). The header and the footer read no row.
 - A list of the same source links its cards to the pages: `"bind": { "link": { "from": "item", "field": "page" } }` on the card. In a link you write by hand, use the address itself (`{ "page": "/news/rye" }`).
 - No menu lists these pages, whatever `inMenu` says. The sitemap and `llms.txt` do.

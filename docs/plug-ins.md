@@ -1,6 +1,6 @@
 # Write a plug-in
 
-A plug-in is a plain object that adds blocks, data sources, colours or checks to a site. This page makes one with a data source, a block and a setting written as a function. A test registers it and inserts its block. What each field means is in the [overview](overview.md#plug-ins).
+A plug-in is a plain object that adds blocks, data sources, colours or checks to a site. This page makes one with a data source, a block and a setting written as a function. A test registers it, inserts its block and builds the folder site below. What each field means is in the [overview](overview.md#plug-ins).
 
 Do you only need a part to use again inside one site? Write a [piece](folder-sites.md#piecesjson) instead. It is a JSON file and needs no package.
 
@@ -125,26 +125,61 @@ export default plugin
 - A block's tree is a whole one: each node has an `id`, a `kind`, a `name` and a `slot`. A page file may leave out the last two, a block may not.
 - Ids are the block's own. `insertBlock` writes them under the id of the inserted block: `title` becomes `b1.title`. Paths in `actions` use the short id. A function gets the inserted tree, so it looks for `` `${root.id}.title` ``.
 - A setting has `actions` or `fn`, never both. Take `actions` where they are enough: they are data, and Culm reads the value back by itself. A function gives both `read` and `apply`.
-- `apply` returns a new tree and changes nothing it was given. It may run more than once for one write.
+- `apply` returns a new tree and changes nothing it was given. It may run more than once for one write. `min` and `max` are for an editor: a file may give any number, so `apply` has to take it.
 - `sample` rows show in an editor. A site gives its own rows.
 
 ## Use it in a folder site
 
-Make it the default export of a package in the site's `node_modules`, and name the package in `culm.json`:
+A file in `data/` makes a data source of its own, with its fields and its rows. Two sources may not have one name, so for a folder site leave the `sources` line out of the plug-in above.
 
-```json fragment
+Node does not run TypeScript from `node_modules`, so compile the plug-in to JavaScript. Put it in a package there, as its default export:
+
+```json file=node_modules/bakery/package.json
+{
+  "name": "bakery",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": "./plugin.js"
+}
+```
+
+Name the package in `culm.json`:
+
+```jsonc add=culm.json
 { "plugins": ["bakery"] }
 ```
 
-Then give the rows in `data/loaves.json`, and place the block:
+Give the fields and the rows in `data/loaves.json`:
 
-```json fragment
+```json file=data/loaves.json
 {
-  "block": "bread-board",
-  "look": "plain",
-  "id": "today",
-  "title": "Fresh today",
-  "start": 1
+  "fields": { "name": "text", "price": "number" },
+  "rows": [
+    { "name": "Rye", "price": 6 },
+    { "name": "Oat", "price": 5 }
+  ]
+}
+```
+
+Then place the block on a page. This one starts at the second loaf:
+
+```json file=pages/bread.json
+{
+  "id": "bread",
+  "title": "Bread",
+  "slug": "/bread",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "block": "bread-board",
+        "look": "plain",
+        "id": "today",
+        "title": "Fresh today",
+        "start": 2
+      }
+    ]
+  }
 }
 ```
 

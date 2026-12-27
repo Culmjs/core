@@ -8,7 +8,7 @@
 //   ts                           (nothing)     type-checked against the packages
 //                                plugin        its default export is also registered as a plug-in, and each of its blocks inserted and set
 //                                types=<name>  its types are the ones the package exports
-//   sh                           (nothing)     each command is known, with its options
+//   sh                           (nothing)     each command is known, with its options and their values
 //   text                         outline       an outline a surface takes; with no word, a drawing or printed text
 //   md                           (nothing)     printed text
 // `fragment` marks an example that is a part of something on purpose, and is not run. Any other fence fails.
@@ -37,7 +37,6 @@ import {
   readSettings,
   validateSite,
 } from '@culmjs/core'
-import { silentLosses } from '@culmjs/core/measure'
 import { createSurface } from '@culmjs/surface'
 import { init } from '../src/cli/init.ts'
 import { folderMcpOptions, main } from '../src/cli/main.ts'
@@ -46,6 +45,7 @@ import { parseFile } from '../src/folder/jsonc.ts'
 import { openProject } from '../src/folder/project.ts'
 import { examples } from '../src/mcp/json-authoring.ts'
 import { createMcpServer, INSTRUCTIONS } from '../src/mcp/server.ts'
+import { checkSpec } from '../src/packages/add.ts'
 import { connectClient } from './mcp/serve.ts'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
@@ -140,7 +140,7 @@ const read = (e: Example) => {
   return value as Record<string, unknown>
 }
 
-/** The site `culm init` writes, with `files` over it, built. A page file is listed in site.json unless the example brings its own. */
+/** The site `culm init` writes, with `files` over it, built with nothing to say. Each page file is listed in site.json. */
 async function buildWith(
   files: { path: string; text: string; add?: boolean }[],
   at: string,
@@ -163,6 +163,11 @@ async function buildWith(
         })
       : f.text
     await writeFile(join(dir, f.path), text)
+    // a picture an example names and cannot show
+    for (const [, name] of f.text.matchAll(/: "([\w-]+\.jpg)"/g)) {
+      await mkdir(join(dir, 'assets'), { recursive: true })
+      await writeFile(join(dir, 'assets', name!), '')
+    }
   }
   const read = async () =>
     parseFile(await readFile(join(dir, 'site.json'), 'utf8'), 1).value as {
@@ -171,15 +176,12 @@ async function buildWith(
   const pages = files.flatMap(
     f => /^pages\/(.+\.json)$/.exec(f.path)?.slice(1) ?? [],
   )
-  if (!files.some(f => f.path === 'site.json' && !f.add))
-    await writeFile(
-      join(dir, 'site.json'),
-      JSON.stringify({
-        ...(await read()),
-        pages: [...new Set(['home.json', ...pages])],
-      }),
-    )
-  else {
+  const site = await read()
+  await writeFile(
+    join(dir, 'site.json'),
+    JSON.stringify({ ...site, pages: [...new Set([...site.pages, ...pages])] }),
+  )
+  if (files.some(f => f.path === 'site.json' && !f.add)) {
     // its own site.json, with a page of its own for each one the example lists and does not show
     if (!pages.includes('home.json')) await rm(join(dir, 'pages/home.json'))
     for (const name of (await read()).pages.filter(n => !pages.includes(n))) {
@@ -201,11 +203,7 @@ async function buildWith(
     r.ok,
     `${at}\n${r.ok ? '' : r.problems.map(p => `${p.file}:${p.line} ${p.code} ${p.message} (${p.path})`).join('\n')}`,
   )
-  assert.deepEqual(
-    silentLosses(project.loaded.doc!, project.loaded.data).map(l => l.message),
-    [],
-    at,
-  )
+  assert.deepEqual(r.ok && r.notices.map(n => n.message), [], at)
 }
 
 test('the site files of each page of the docs build as one site', async () => {
@@ -218,15 +216,29 @@ test('the site files of each page of the docs build as one site', async () => {
       if (!site || site.some(x => x.how === e.how)) sites.push([e])
       else site.push(e)
     }
-    for (const site of sites)
-      await buildWith(
-        site.map(e => ({
-          path: e.how.replace(/^\w+=/, ''),
-          text: e.text,
-          add: e.how.startsWith('add='),
-        })),
-        site.map(e => e.at).join(', '),
-      )
+    for (const site of sites) {
+      const files = site.map(e => ({
+        path: e.how.replace(/^\w+=/, ''),
+        text: e.text,
+        add: e.how.startsWith('add='),
+      }))
+      // the plug-in of the page, compiled as its text says, in the package the example shows
+      const pkg = files.find(f => f.path.startsWith('node_modules/'))
+      const plugin = all.find(e => e.doc === doc && e.how === 'plugin')
+      if (pkg && plugin)
+        files.push({
+          path: join(dirname(pkg.path), JSON.parse(pkg.text).exports),
+          text: ts.transpile(
+            plugin.text.replace('  sources: [loaves],\n', ''),
+            {
+              module: ts.ModuleKind.ESNext,
+              target: ts.ScriptTarget.ES2022,
+            },
+          ),
+          add: false,
+        })
+      await buildWith(files, site.map(e => e.at).join(', '))
+    }
   }
 })
 
@@ -454,11 +466,13 @@ test('the commands of the docs are commands, with options they take', async () =
         ...line
           .replace(/(?:^|\s)#.*$/, '')
           .matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g),
-      ].map(m => m[1] ?? m[2] ?? m[3]!)
+      ].map(m =>
+        (m[1] ?? m[2] ?? m[3]!).replace('<40 hex characters>', 'a'.repeat(40)),
+      )
       if (!words.length) continue
       const at = `${e.at} ${line}`
       const culm =
-        /^(?:culm|npx culmjs|npx -p @culmjs\/tools@beta culm)(?= )/.exec(
+        /^(?:culm|npx culmjs|npx -p @culmjs\/tools@beta culm|node packages\/tools\/bin\/culm\.js)(?= )/.exec(
           words.join(' '),
         )?.[0]
       if (culm) {
@@ -473,6 +487,9 @@ test('the commands of the docs are commands, with options they take', async () =
           !said.includes('Usage: culm'),
           `${at}\n${said.split('\n')[0]}`,
         )
+        // the spec is judged only inside a project
+        if (words.includes('add'))
+          assert.equal(checkSpec(words.at(-1))?.message, undefined, at)
       } else if (words[0] === 'npm' && words[1] === 'run')
         assert.ok(
           Object.hasOwn(scripts, words.filter(w => !w.startsWith('-'))[2]!),
@@ -481,6 +498,9 @@ test('the commands of the docs are commands, with options they take', async () =
       else if (words[0] === 'node') {
         const file = words.find(w => /\.(?:ts|mjs|js)$/.test(w))
         assert.ok(file && (await stat(join(ROOT, file))).isFile(), at)
+        const code = await readFile(join(ROOT, file), 'utf8')
+        for (const flag of words.slice(words.indexOf(file) + 1))
+          assert.ok(code.includes(`'${flag}'`), at)
       } else
         assert.match(
           words.join(' '),
