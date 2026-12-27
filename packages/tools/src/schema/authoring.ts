@@ -135,6 +135,257 @@ const repeat: Schema = {
   additionalProperties: false,
 }
 
+// a link, a run of a text, a place in the parent: what core's `linkBad`, `listBad`, `slotBad` and `checkPlacement` read
+const link: Schema = {
+  description:
+    'Exactly one of { page: "/about" }, { url: "https://…" }, { email: "name@example.org" } or { file: "<file id>" }.',
+  anyOf: ['page', 'url', 'email', 'file'].map(k => declaration({ [k]: str })),
+}
+const RUN_STYLES = [
+  'weight',
+  'italic',
+  'underline',
+  'upper',
+  'color',
+  'size',
+  'font',
+  'letterSpacing',
+  'bg',
+  'radius',
+  'strike',
+  'baseline',
+  'smallCaps',
+  'underlineColor',
+  'underlineOffset',
+  'nowrap',
+]
+const run: Schema = {
+  description:
+    'Words, { text, link?, bind?, bindHref?, style?, code?, lang? }, or a line break, { br: true }.',
+  anyOf: [
+    declaration({ br: { const: true } }),
+    {
+      type: 'object',
+      properties: {
+        text: str,
+        link: ref('link'),
+        bind: ref('ref'),
+        bindHref: ref('ref'),
+        style: {
+          type: 'object',
+          properties: Object.fromEntries(
+            RUN_STYLES.map(k => [
+              k,
+              Object.hasOwn(DECL_SCHEMAS, k) ? ref(`style.${k}`) : {},
+            ]),
+          ),
+          additionalProperties: false,
+        },
+        math: str,
+        dark: str,
+        code: { const: true },
+        lang: str,
+      },
+      anyOf: [{ required: ['text'] }, { required: ['math'] }],
+      additionalProperties: false,
+    },
+  ],
+}
+const box = { x: num, y: num, w: num, h: num }
+const freeBox: Schema = {
+  type: 'object',
+  properties: { ...box, z: num },
+  required: ['x', 'y', 'w', 'h', 'z'],
+  additionalProperties: false,
+}
+const slot: Schema = {
+  type: 'object',
+  description:
+    'Its place in the parent: { grow, basis, align } in a row or column, { cols, rows } in a grid, { x, y, w, h, z, tablet, phone } in a free layout, { x, y, w, h } in a group of shapes.',
+  properties: {
+    grow: { type: 'number', minimum: 0, maximum: 12 },
+    basis: ref('style.width'),
+    align: { enum: ['start', 'center', 'end', 'stretch'] },
+    cols: { type: 'integer', minimum: 1, maximum: 12 },
+    rows: { type: 'integer', minimum: 1, maximum: 6 },
+    ...box,
+    z: num,
+    tablet: freeBox,
+    phone: freeBox,
+  },
+  additionalProperties: false,
+}
+const offset: Schema = { type: 'number', minimum: -2000, maximum: 2000 }
+const placed = {
+  mode: { enum: [...PLACEMENT_MODES] },
+  x: offset,
+  y: offset,
+  from: { enum: [...PLACEMENT_EDGES] },
+}
+const placement: Schema = {
+  type: 'object',
+  properties: {
+    ...placed,
+    ...Object.fromEntries(
+      ['tablet', 'phone'].map(l => [
+        l,
+        { type: 'object', properties: placed, additionalProperties: false },
+      ]),
+    ),
+  },
+  required: ['mode'],
+  additionalProperties: false,
+}
+const word: Schema = { type: 'string', pattern: '^[a-z0-9-]{1,32}$' }
+const states: Schema = {
+  type: 'array',
+  description:
+    'The states the block holds, each with the values it may have and the one it starts at.',
+  maxItems: 8,
+  items: declaration({
+    name: word,
+    values: {
+      anyOf: [
+        { const: 'on-off' },
+        { type: 'array', minItems: 2, maxItems: 16, items: word },
+      ],
+    },
+    initial: word,
+  }),
+}
+const range = (minimum: number, maximum: number): Schema => ({
+  type: 'number',
+  minimum,
+  maximum,
+})
+const ms = (minimum: number, maximum: number): Schema => ({
+  type: 'integer',
+  minimum,
+  maximum,
+})
+const frame: Schema = {
+  type: 'object',
+  properties: {
+    opacity: range(0, 1),
+    xPx: range(-2000, 2000),
+    yPx: range(-2000, 2000),
+    xPercent: range(-200, 200),
+    scale: range(0, 8),
+    scaleX: range(0, 8),
+    rotateDeg: range(-360, 360),
+    draw: range(0, 1),
+    blur: range(0, 100),
+  },
+  additionalProperties: false,
+}
+const motionStep: Schema = {
+  type: 'object',
+  properties: {
+    target: {
+      anyOf: [
+        { enum: ['self', 'children', 'lines', 'words', 'letters', 'path'] },
+        {
+          type: 'object',
+          properties: { id: str, part: { const: 'path' } },
+          required: ['id'],
+          additionalProperties: false,
+        },
+      ],
+    },
+    from: frame,
+    to: frame,
+    durationMs: ms(1, 10000),
+    with: { const: 'previous' },
+    delayMs: ms(0, 10000),
+    staggerMs: ms(0, 1000),
+    ease: { enum: ['linear', 'ease-out', 'expo-out'] },
+    mask: bool,
+  },
+  required: ['target', 'from', 'to', 'durationMs'],
+  additionalProperties: false,
+}
+// the type alone is held to a list: each type reads its own keys, and the build names a wrong one
+const geometry: Schema = {
+  type: 'object',
+  properties: {
+    type: {
+      enum: [
+        'rect',
+        'ellipse',
+        'polygon',
+        'star',
+        'line',
+        'blob',
+        'path',
+        'group',
+        'scene',
+        'curve',
+        'arc',
+        'wave',
+        'chart',
+        'diagram',
+        'contours',
+        'stamp',
+      ],
+    },
+    view: { type: 'array', minItems: 2, maxItems: 2, items: num },
+    chart: { enum: ['bar', 'line', 'area', 'spark', 'donut'] },
+    series: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { name: str, values: { type: 'array', items: num } },
+        required: ['values'],
+      },
+    },
+    labels: { type: 'array', items: str },
+  },
+  required: ['type'],
+}
+// one thing a use of a piece may change
+const pieceSetting: Schema = {
+  type: 'object',
+  properties: {
+    key: str,
+    label: str,
+    type: {
+      enum: [
+        'text',
+        'image',
+        'link',
+        'toggle',
+        'choice',
+        'slot',
+        'color',
+        'number',
+      ],
+    },
+    part: str,
+    field: {
+      enum: [
+        'text',
+        'label',
+        'alt',
+        'fallback',
+        'link',
+        'asset',
+        'color',
+        'background',
+        'fontSize',
+        'gap',
+        'padding',
+        'limit',
+        'hidden',
+      ],
+    },
+    run: { type: 'integer', minimum: 0 },
+    options: { type: 'array', items: str },
+    default: {},
+  },
+  required: ['key', 'label', 'type'],
+  additionalProperties: false,
+}
+
 // a trigger's `do`: one shape for each action, as validation reads it
 const step: Schema = { enum: [1, -1] }
 const actions: Schema[] = [
@@ -369,61 +620,23 @@ const styles: Schema = {
   },
 }
 
-const place: Record<string, Schema> = {
-  mode: { enum: [...PLACEMENT_MODES] },
-  x: { type: 'number', minimum: -2000, maximum: 2000 },
-  y: { type: 'number', minimum: -2000, maximum: 2000 },
-  from: { enum: [...PLACEMENT_EDGES] },
-}
-const cell: Record<string, Schema> = { x: num, y: num, w: num, h: num }
-/** The runs of a text. */
-const runs: Schema = {
-  type: 'array',
-  description:
-    'The words: [{ "text": "…" }], each with an optional link, bind or style; { "br": true } is a line break.',
-  items: {
-    type: 'object',
-    properties: {
-      text: str,
-      br: { const: true },
-      link: { type: 'object' },
-      bind: ref('ref'),
-      bindHref: ref('ref'),
-      style: { type: 'object' },
-      math: str,
-      dark: str,
-      code: { const: true },
-      lang: str,
-    },
-  },
-}
-
 // The node keys every kind shares. Open on purpose: the schema never refuses what validateSite accepts.
 const NODE_KEYS: Record<string, Schema> = {
   id: str,
   name: str,
-  slot: {
-    type: 'object',
-    description:
-      'Where the block sits in its parent: grow, basis and align in a row, column, list or form; cols and rows in a grid; x, y, w, h and z in a free area.',
-    properties: {
-      grow: { type: 'number', minimum: 0, maximum: 12 },
-      basis: ref('style.width'),
-      align: { enum: ['start', 'center', 'end', 'stretch'] },
-      cols: whole(1, 12),
-      rows: whole(1, 6),
-      ...cell,
-      z: num,
-      tablet: { type: 'object', properties: cell },
-      phone: { type: 'object', properties: cell },
-    },
-  },
+  slot,
   children: { type: 'array', items: ref('node') },
   repeat,
   bind: { type: 'object', additionalProperties: ref('ref') },
   showIf: ref('ref'),
   showIfAny: { type: 'array', minItems: 1, maxItems: 8, items: ref('ref') },
-  hide: { type: 'object' },
+  hide: {
+    type: 'object',
+    properties: Object.fromEntries(
+      ['desktop', 'tablet', 'phone'].map(l => [l, { const: true }]),
+    ),
+    additionalProperties: false,
+  },
   locked: { type: 'boolean' },
   accept: {
     description:
@@ -435,36 +648,11 @@ const NODE_KEYS: Record<string, Schema> = {
     additionalProperties: { type: 'string', minLength: 1, maxLength: 200 },
   },
   origin: { type: 'object' },
-  placement: {
-    type: 'object',
-    properties: {
-      ...place,
-      tablet: { type: 'object', properties: place },
-      phone: { type: 'object', properties: place },
-    },
-  },
+  placement,
   component: str,
   set: { type: 'object' },
   overrides: { type: 'object' },
-  state: {
-    type: 'array',
-    description:
-      'The states the block holds, each with the values it may have and the one it starts at.',
-    items: {
-      type: 'object',
-      properties: {
-        name: str,
-        values: {
-          anyOf: [
-            { const: 'on-off' },
-            { type: 'array', items: str, minItems: 2, maxItems: 16 },
-          ],
-        },
-        initial: str,
-      },
-      required: ['name', 'values', 'initial'],
-    },
-  },
+  state: states,
   on: { type: 'array', maxItems: 8, items: trigger },
   live: {
     type: 'object',
@@ -512,7 +700,7 @@ const NODE_KEYS: Record<string, Schema> = {
       'A trigger with steps, a registered preset, or a GPU effect on enter-view.',
     properties: {
       trigger: { anyOf: [str, { type: 'object' }] },
-      steps: { type: 'array', items: { type: 'object' } },
+      steps: { type: 'array', minItems: 1, maxItems: 16, items: motionStep },
       effect: str,
       gpu: str,
       poster: str,
@@ -599,7 +787,9 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                       f.type,
                     )
                   ? str
-                  : {}
+                  : f.type === 'link' || f.type === 'geometry'
+                    ? ref(f.type)
+                    : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -652,7 +842,9 @@ function kindDef(kind: string, spec: KindSpec): Schema {
         properties: Object.fromEntries(
           Object.entries(spec.props).map(([k, f]) => [
             k,
-            kind === 'text' && k === 'runs' ? runs : propSchema(f),
+            k === 'runs' && f.type === 'list'
+              ? { type: 'array', items: ref('run') }
+              : propSchema(f),
           ]),
         ),
       },
@@ -1211,6 +1403,9 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
             'The page for an address the site does not have, written to 404.html.',
         },
         root: ref('node'),
+        // a page has neither, so a piece that is wrong in one does not pass as a page
+        settings: false,
+        variants: false,
       },
       required: ['root'],
     },
@@ -1220,8 +1415,14 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         $schema: str,
         id: { type: 'string', pattern: ID },
         name: str,
-        settings: { type: 'array', items: { type: 'object' } },
-        variants: { type: 'array', items: { type: 'object' } },
+        settings: { type: 'array', items: pieceSetting },
+        variants: {
+          type: 'array',
+          items: declaration({
+            when: { type: 'object', additionalProperties: str },
+            patch: { type: 'object', additionalProperties: { type: 'object' } },
+          }),
+        },
         root: ref('node'),
       },
       required: ['root'],
@@ -1280,6 +1481,9 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       required: ['budget', 'size', 'load'],
     },
     fieldType,
+    link,
+    run,
+    geometry,
     ref: refTo({ enum: ['item', 'site', 'value'] }),
     customEffect: shaderSchema(true),
     use: {
@@ -1343,6 +1547,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
   }
   for (const [k, schema] of Object.entries(declSchemas()))
     defs[`style.${k}`] = schema
+  // a weight in a file is typed by hand, so its step of 100 is held here too
+  defs['style.weight'] = { ...(DECL_SCHEMAS.weight as Schema), multipleOf: 100 }
   // the colour of a mark alone: what a dark layer of a state and the disabled layer take of it
   defs['style.mark.color'] = {
     ...(DECL_SCHEMAS.mark as Schema),

@@ -456,14 +456,27 @@ async function build(
       bad(`The piece id "${id}" is also used by ${rel}.`, twin[0], ['id'])
       return undefined
     }
+    // written wrongly, an empty list would hide the mistake and refuse what each use gives instead
+    if (v.settings !== undefined && !Array.isArray(v.settings)) {
+      bad('"settings" must be a list of the settings a use may give.', rel, [
+        'settings',
+      ])
+      return undefined
+    }
+    if (v.variants !== undefined && !Array.isArray(v.variants)) {
+      bad('"variants" must be a list of what each choice changes.', rel, [
+        'variants',
+      ])
+      return undefined
+    }
+    if (v.name !== undefined && typeof v.name !== 'string')
+      bad('"name" must be text.', rel, ['name'])
     let comp: Component = {
       id,
       name: typeof v.name === 'string' && v.name ? v.name : rel,
       root: undefined as unknown as Node,
-      props: Array.isArray(v.settings) ? (v.settings as ComponentProp[]) : [],
-      variants: Array.isArray(v.variants)
-        ? (v.variants as Component['variants'])
-        : [],
+      props: (v.settings ?? []) as ComponentProp[],
+      variants: (v.variants ?? []) as Component['variants'],
     }
     pieceFiles.set(id, rel)
     stack.push(rel)
@@ -693,6 +706,11 @@ async function build(
     const rootId = id ?? derivedId(file, path)
     const blockId = String(raw.block)
     const block = registry.block(blockId)
+    if (raw.look !== undefined && typeof raw.look !== 'string')
+      bad('"look" must be text: the id of a look of the block.', file, [
+        ...path,
+        'look',
+      ])
     const lookId = typeof raw.look === 'string' ? raw.look : block?.looks[0]?.id
     const made = insertBlock(registry, blockId, lookId ?? '', rootId)
     if (!made.ok) {
@@ -750,6 +768,10 @@ async function build(
     const id = written(file, path, raw)
     const nodeId = id ?? derivedId(file, path)
     const { name, slot, children } = raw
+    if (name !== undefined && typeof name !== 'string')
+      bad('"name" must be text.', file, [...path, 'name'])
+    if (slot !== undefined && !isObj(slot))
+      bad('"slot" must be an object.', file, [...path, 'slot'])
     const rest = { ...raw }
     for (const k of ['id', 'kind', 'name', 'slot', 'children']) delete rest[k]
     const node: Node = {
@@ -859,6 +881,19 @@ async function build(
     bad('"name" must be text: the name of the site.', 'site.json', ['name'])
   if (site.look !== undefined && !isObj(site.look))
     bad('"look" must be an object.', 'site.json', ['look'])
+  if (site.fonts !== undefined && !Array.isArray(site.fonts))
+    bad('"fonts" must be a list of fonts.', 'site.json', ['fonts'])
+  if (site.styles !== undefined && !isObj(site.styles))
+    bad('"styles" must be an object.', 'site.json', ['styles'])
+  if (site.languages !== undefined && !Array.isArray(site.languages))
+    bad('"languages" must be a list of languages.', 'site.json', ['languages'])
+  if (
+    site.centreMaxWidth !== undefined &&
+    typeof site.centreMaxWidth !== 'boolean'
+  )
+    bad('"centreMaxWidth" must be true or false.', 'site.json', [
+      'centreMaxWidth',
+    ])
   const listed = new Set<string>()
   const pages: Page[] = []
   for (const [i, name] of names.entries()) {

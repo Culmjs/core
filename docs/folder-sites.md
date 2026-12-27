@@ -34,7 +34,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 
 ### `culm.json`
 
-```jsonc
+```jsonc file=culm.json
 {
   "$schema": "./culm.schema.json",
   "plugins": [], // package names, or <package>/<subpath>, imported from this folder's node_modules
@@ -79,7 +79,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 - `features.feed`: writes `feed.xml` (RSS 2.0), which every page names in its head, with one item for each row of a data source: `{ "source": "articles", "title": "{title}", "link": "/articles/{slug}", "description": "{dek}", "date": "{date}" }`. The texts name fields of the row in braces; `description` and `date` are optional. A date is a real day, `2026-12-26`, or a time with its zone, `2026-12-26T09:00:00Z`; the newest item comes first, and the feed holds 50. It needs `url` in `site.json`. A field the source does not have, an empty title, a link that is no address or a date that cannot be read stops the build and names the row; a link to a page the site does not have is only said.
 - `host` says where the built site is served. It decides how the site policy and the pages' `cache` are delivered: `_headers` for every host, plus `vercel.json` or `firebase.json` for those hosts, and `meta-only` for `github-pages`, which cannot send a header; that build also writes `.nojekyll`, so GitHub Pages serves `_culm/` and `_fonts/`. Every address in the output starts at the root (`/assets/…`), so the site must be served at the root of its origin, not at a path such as `user.github.io/repo/`. See [app/policy.md](app/policy.md).
 - `packages` is a person's word about each package in `culm.lock.json`: `sources` binds each source the package asks for to a source of `site.json`, and `trusted: true` lets an island of the package run in the page when a node asks. It is written by hand; no operation writes it, and each key and value is judged and located. See [app/packages.md](app/packages.md). An approved package that asks for a source with no binding here is a problem in `culm.json` that stops every command, `culm mcp` and `culm schema` included, so write the binding when you approve: `culm add` and `culm approve` print the lines for each source that is not bound yet, such as `"packages": {"shop":{"sources":{"products":"products"}}}`, and `site.json` must declare a live source of the name it is bound to. To remove a package, by hand: take every `{ "use": "<name>/…" }` out of the pages, delete `packages/<name>/`, delete its entry under `packages` in `culm.lock.json`, and delete its entry under `packages` here. An entry left here for a package the lock no longer lists is a problem.
-- `limits.css` moves the page budget for CSS (40,000 bytes by default): a whole number from 1 raises or lowers it, `false` removes it. The build, `culm dev`, `culm check`, the `measure` tool and `describe` (its `ceilings.page.css`) all use it. A page over its ceiling is refused with `RESOURCE_LIMIT_EXCEEDED` naming `css`, and compiles nothing. The skip link's rule (200 bytes, written only on a page whose header shows a menu) and the cookie prompt's rule (427 bytes, written only on a page with `analytics.consent: "ask"`) are not counted, because Culm adds them for accessibility and visitor choice (`checkBudgets` reports the counted CSS without them). A larger ceiling means larger blocking CSS on every page that uses it, so first paint gets slower; the 16,000-byte default is what the published comparisons were measured under. `limits.depth` (a whole number from 12 to 32) and `limits.appScripts` (a whole number from 12,073 to 48,000) raise the nesting and app-script ceilings the same way; they go to the registry, so they bind every command that loads the folder. Any other key is refused with `Unknown limit. A site can change css, depth and appScripts.`, and a value out of range with `limits.<key> must be a whole number from <from> to <to>.` followed by what to do: below the minimum, `A limit can only be raised: raise it to at least <from> or remove it.`; otherwise `Use a whole number in that range or remove it.` Elements and the other budgets keep theirs. `culm mcp` changes only `css`, through the `limits` operation (see [mcp.md](mcp.md)); the rest, and `false`, stay a person's edit. Written by hand, judged and located like the rest.
+- `limits.css` moves the page budget for CSS (40,000 bytes by default): a whole number from 1 raises or lowers it, `false` removes it. The build, `culm dev`, `culm check`, the `measure` tool and `describe` (its `ceilings.page.css`) all use it. A page over its ceiling is refused with `RESOURCE_LIMIT_EXCEEDED` naming `css`, and compiles nothing. The skip link's rule (200 bytes, written only on a page whose header shows a menu) and the cookie prompt's rule (427 bytes, written only on a page with `analytics.consent: "ask"`) are not counted, because Culm adds them for accessibility and visitor choice (`checkBudgets` reports the counted CSS without them). A larger ceiling means larger blocking CSS on every page that uses it, so first paint gets slower; the published comparisons were measured under the earlier default of 16,000 bytes. `limits.depth` (a whole number from 12 to 32) and `limits.appScripts` (a whole number from 12,073 to 48,000) raise the nesting and app-script ceilings the same way; they go to the registry, so they bind every command that loads the folder. Any other key is refused with `Unknown limit. A site can change css, depth and appScripts.`, and a value out of range with `limits.<key> must be a whole number from <from> to <to>.` followed by what to do: below the minimum, `A limit can only be raised: raise it to at least <from> or remove it.`; otherwise `Use a whole number in that range or remove it.` Elements and the other budgets keep theirs. `culm mcp` changes only `css`, through the `limits` operation (see [mcp.md](mcp.md)); the rest, and `false`, stay a person's edit. Written by hand, judged and located like the rest.
 - `favicon` names the icon of the site: a file under `assets/` ending in `.ico`, `.svg` or `.png`, such as `assets/favicon.ico`. Every page then has one `<link rel="icon">` in its head, addressed as images are (`/assets/favicon.ico`); that tag counts toward the page's element room for live rows, and changing `favicon` changes `manifest.build`. An absolute path, `..`, a web address or another file type is refused at its place in `culm.json`, and the build refuses a site whose favicon file is missing. The build, `culm dev`, `culm check`, `culm render` and the `measure` tool all use it. Without it a page names no icon and its bytes are the same as before the setting existed.
 - `forms` gives a static form (one with no `live`) the address it posts to. Each key is the `formId` of a form, `Contact` for a form that names none, and each value is an `https:` address, a path of the site such as `/send`, or `http://localhost` for a test. A form that holds a password field is refused until its entry is written `{ "to": "…", "passwords": true }`, which says that the address is a sign-in service. The policy of the pages allows each address in `form-action`. A form with no entry posts to its own page, which a static host does not answer: `culm build` and `culm check` name it. The file is written by hand; no operation writes it.
 - `head` lists tags that every page carries in its `<head>`, after the title and before the style. In this release each entry is a `meta` tag, `{ "meta": { "name": "…", "content": "…" } }`, for the verification tags that search engines and ad networks ask for (`google-site-verification`, `facebook-domain-verification`, `p:domain_verify`, `msvalidate.01`). An entry with a `link`, a `script` or any other key is refused at its place with a sentence that says only a `meta` is allowed, and so is a `meta` with a key other than `name` and `content`. A `meta` named `viewport` (in any case) is refused at its `name`, because Culm writes the page's own viewport tag; `http-equiv` and `charset` are refused at their key. A `meta` named `referrer` or `color-scheme` is allowed and applies to the whole page, so a person sets it knowingly. The build, `culm dev`, `culm check`, `culm render` and the `mcp` tools all take it from one place, so their pages agree.
@@ -100,13 +100,22 @@ To let a visitor change their mind, put a button or a text link anywhere on the 
 
 ### `site.json`
 
-```jsonc
+```jsonc file=site.json
 {
   "$schema": "./culm.schema.json",
   "schemaVersion": 2,
   "name": "Corner Bakery",
   "look": {
-    /* a Look: id, name, family, brand, ink, bg, fonts, corners, dark; optional darkBg, darkInk, darkBrand (#rrggbb), the dark scheme's page, text and brand colours, which default to #16151b, #ecebf0 and the brand lightened 45% on a light look, and to bg, ink and brand on a dark one; checkLook checks their contrast */
+    "id": "bakery",
+    "name": "Bakery",
+    "family": "Minimal", // one of the names below
+    "brand": "#9a3412",
+    "ink": "#1c1917",
+    "bg": "#fffbeb",
+    "headingFont": "sys:serif",
+    "bodyFont": "sys:sans",
+    "corners": 6,
+    "dark": "auto", // "light" or "dark" fixes the scheme
   },
   "styles": {
     "colors": [
@@ -119,33 +128,77 @@ To let a visitor change their mind, put a button or a text link anywhere on the 
     ],
     "textRange": { "min": 11, "max": 96, "displayMax": 240 },
   },
-  "fonts": ["sys:sans"],
+  "fonts": ["sys:sans", "sys:serif"],
   "languages": [{ "code": "en" }],
   "pages": ["home.json", "menu.json"], // order of pages; file names in pages/
-  "header": { "block": "page-header" }, // a node, a short form or a use
-  "footer": { "block": "page-footer" },
+  // the header and the footer: each a node, a short form or a use
+  "header": {
+    "kind": "row",
+    "children": [{ "kind": "menu", "props": { "which": "menu" } }],
+  },
+  "footer": { "block": "openinghours", "title": "Open from 7" },
 }
 ```
+
+A `look` holds the ten keys above, and may hold these:
+
+| Key                              | Value                                                                                                                                                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accent`                         | A second colour, `#rrggbb`. Text on it uses `ink` where that reads at 4.5 to 1, else black or white                                                                                                                    |
+| `darkBg`, `darkInk`, `darkBrand` | The page, text and brand colours of the dark scheme. Absent on a light look: `#16151b`, `#ecebf0` and the brand lightened 45%. Absent on a dark look: `bg`, `ink` and `brand`                                          |
+| `labelFont`                      | The font of buttons, menus and dates                                                                                                                                                                                   |
+| `edge`                           | `{ "width": 1, 2 or 3, "color"?: "#rrggbb" }`, the line around cards and fields                                                                                                                                        |
+| `shadow`                         | `soft`, `hard`, `inflated`, `glow`, `pixel`, `bevel`, `press`, `gloss` or `glitch`                                                                                                                                     |
+| `texture`, `textureStrength`     | `dots`, `grain`, `ruled`, `scanlines`, `wash`, `chrome`, `linen`, `halftone`, `grid`, `graph`, `margin`, `stars`, `waves`, `horizon`, `sky`, `aurora`, `spotlight` or `stripes`, and its strength from 2 to 30 percent |
+| `labelCase`, `headingCase`       | `caps`                                                                                                                                                                                                                 |
+| `headingWeight`                  | 100 to 900, in steps of 100                                                                                                                                                                                            |
+| `headingTracking`                | The letter spacing of headings, -0.1 to 0.3 em                                                                                                                                                                         |
+| `typeScale`                      | `compact`, `large` or `poster`                                                                                                                                                                                         |
+| `buttonShape`                    | `pill`                                                                                                                                                                                                                 |
+| `styles`                         | Values for the colours and shadows of a plug-in: `{ "colors": [{ "id", "value", "darkValue"? }], "shadows": [{ "id", "value" }] }`                                                                                     |
+
+- `corners` is a number of pixels from 0 to 200.
+- A font is `sys:sans`, `sys:serif`, `sys:mono`, `cat:<name>` or `up:<name>` ([Fonts and files](#fonts-and-files)).
+- `brand` and `ink` each need a contrast of 4.5 to 1 on `bg`, in light and in dark.
+- `family` is a label and draws nothing. It is one of: Minimal, Editorial, Bold, Laboratory, Swiss, Classic, Brutalist, Terminal, Soft, Playful, Dopamine, Cinematic, Big type, Organic, Retro, Bauhaus, Memphis, Art Deco, Broadsheet, Couture, Luxury, Letterpress, Typewriter, Comic, Scrapbook, Museum, Japanese minimal, Blueprint, Notebook, Preprint, Reference, Instrument, Cosmos, Ocean, Botanical, Solarpunk, Dark academia, Light academia, Nordic, Pixel, Desktop, Plain web, Synthwave, Cyberpunk, Aero, Aurora, Pastel, Startup, Athletic, Industrial, Friendly.
 
 A site that reads from a web service adds these keys, each described in [app/live-data.md](app/live-data.md): `backends` (the services a page may call), `origins` (`{ "img": [...] }`, the origins images may load from), `values` (state that outlives a view, and the key), `liveSources` (the requests a page may make), `grants` (what a framed island may read, [app/islands.md](app/islands.md)) and `navigation: "swap"` (pages change in place). Each is judged and located like the rest. The sample application in `packages/tools/__browser__/fixtures/app` is a whole site that uses them.
 
 `cache` (`true`, `false` or seconds) and `dnsPrefetch` (`true` or `false`) are for every page that sets none of its own: how long a browser keeps a page ([app/policy.md](app/policy.md#how-long-a-browser-keeps-a-page)), and whether it looks up the hosts a page links to before a click ([app/policy.md](app/policy.md#looking-up-linked-hosts-early)).
 
-A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `skip` (the skip link's text), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
+A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `skip` (the skip link's text), `trap` (the name of a form's trap field, which no visitor sees), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
 
 One folder can hold pages in several languages:
 
-```jsonc
-// site.json
-"languages": [
-  { "code": "en", "name": "English" },
-  { "code": "fa", "name": "فارسی", "dir": "rtl", "labels": { "skip": "رفتن به متن" } }
-]
-// pages/fa-about.json
-"slug": "/fa/about", "lang": "fa", "translationOf": "about"
+```jsonc add=site.json
+{
+  "url": "https://example.org", // so that the pages name each other by their full addresses
+  "languages": [
+    { "code": "en", "name": "English" },
+    {
+      "code": "fa",
+      "name": "فارسی",
+      "dir": "rtl",
+      "labels": { "skip": "رفتن به متن" },
+    },
+  ],
+  "pages": ["home.json", "menu.json", "about.json", "fa-about.json"],
+}
+```
+
+```jsonc file=pages/fa-about.json
+{
+  "id": "faabout",
+  "title": "درباره ما",
+  "slug": "/fa/about",
+  "lang": "fa",
+  "translationOf": "about", // the id of the page in pages/about.json
+  "root": { "kind": "column", "children": [] },
+}
 ```
 
 - `lang` on a page is a code of the list. The page is written in that language, its direction and its labels; a page with none is in the first language. `culm build` and `culm check` name a language no page is in.
+- Write a design once, for left to right. On a page in an `rtl` language Culm turns `padding`, `margin`, `radius`, the sides of a `border` and more around. [The overview](overview.md#shapes-and-placement) lists what is turned and what is not.
 - `translationOf` is the `id` of the page it is a translation of. The two then name each other in their heads (`hreflang`, with full addresses when `site.json` has a `url`), and a menu with `which: "languages"` lists them by the `name` of each language.
 - Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, so words written in them are not translated.
 - `lang` on a text or a button, or on a run of a text (`{ "text": "سلام", "lang": "fa" }`, or `<span lang="fa">` in written JSX and HTML), says that these words are in another language, so a screen reader reads them in it.
@@ -158,7 +211,7 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 
 ### `pages/<name>.json`
 
-```jsonc
+```jsonc file=pages/menu.json
 {
   "$schema": "../culm.schema.json",
   "id": "menu",
@@ -172,8 +225,12 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
     "kind": "column",
     "name": "Page",
     "children": [
-      { "block": "hero", "look": "plain", "title": "Today's bakes" }, // short form
-      { "use": "../pieces/visit-card.json", "note": "Open from 7" }, // use of a piece
+      { "block": "openinghours", "look": "list", "title": "Open today" }, // short form
+      {
+        "use": "../pieces/visit-card.json", // use of a piece
+        "note": "Come by from 7",
+        "tone": "loud",
+      },
       {
         "id": "intro",
         "kind": "text",
@@ -214,7 +271,7 @@ A page that is on and whose first slug segment is `assets`, `_fonts` or `culm-ma
 
 A page's `root`, and every child, is one of three things.
 
-- **A node** is the document's node with `id`, `slot` and `name` optional. A missing `slot` is the default for the parent's kind; a missing `name` is the kind's label.
+- **A node** ([nodes.md](nodes.md) lists the kinds and their values) is the document's node with `id`, `slot` and `name` optional. A missing `slot` is the default for the parent's kind; a missing `name` is the kind's label.
 - **A short form** is `{ "block": id, "look"?: id, "id"?: id, ...settings }`. Every other key is a setting of that block. The loader expands it with the registered block, so a short form can use only what the block declares. An unknown setting is a problem at the key.
 - **A use** is `{ "use": path, "id"?: id, "name"?: text, ...values }`. The path is relative to the file. Beside the piece's own settings, a use may also carry node-level fields (`slot`, `placement`, `hide`, `showIf`, `showIfAny`, `locked`, `overrides`, `bind`, `children`) when not declared as piece settings. `name` is the name of the node; a piece that declares a setting called `name` keeps that key for the setting, and a differing node name on such a use is a problem.
 
@@ -226,7 +283,7 @@ A use whose path is `package/component`, with no dot (`{ "use": "shop/price-tabl
 
 Place this plain node in the `children` of a page column, then run `culm build`. The built-in `rise` effect fades the heading in while moving it up 16 pixels over 400 ms:
 
-```json
+```json node
 {
   "id": "title",
   "kind": "text",
@@ -235,43 +292,134 @@ Place this plain node in the `children` of a page column, then run `culm build`.
 }
 ```
 
-`motion` is a node field, alongside `props` and `style`. Its value contains a trigger and either a registered `effect` (with optional numeric `settings`) or a sequence of `steps`. Delete the field to clear it in a file; `null` is the edit operation's instruction to delete. See [Motion on a heading](mcp.md#motion-on-a-heading) for a checked sequence and the equivalent `write` calls. `culm schema` includes the field for editors; `culm build` checks the program against the actual registry and tree and reports malformed motion at its source.
+`motion` is a node field, alongside `props` and `style`. Its value contains a trigger and either a registered `effect` (with optional numeric `settings`) or a sequence of `steps`. [motion.md](motion.md) has every trigger, target and value. Delete the field to clear it in a file; `null` is the edit operation's instruction to delete. See [Motion on a heading](mcp.md#motion-on-a-heading) for a checked sequence and the equivalent `write` calls. `culm schema` includes the field for editors; `culm build` checks the program against the actual registry and tree and reports malformed motion at its source.
 
 Setting motion on a `block` shorthand or one of its children via MCP expands that block in the page file. A `use` shorthand cannot hold `motion`: a motion edit there is refused. To animate every use, explicitly edit the node in the piece file; for just one use, `detach` it first and edit the resulting nodes.
 
 ### `pieces/**/*.json`
 
-```jsonc
+```jsonc file=pieces/visit-card.json
 {
   "id": "visitcard", // optional; else derived from the file path
   "name": "Visit card", // optional; else the file's path
   "settings": [
-    { "key": "note", "label": "Note", "type": "text", "part": "line" },
+    {
+      "key": "note", // what a use writes
+      "label": "Note",
+      "type": "text",
+      "part": "line", // the id of a node below
+      "field": "text", // what of that node it sets
+      "default": "Open today",
+    },
+    {
+      "key": "map",
+      "label": "Link",
+      "type": "link",
+      "part": "go",
+      "field": "link",
+    },
+    {
+      "key": "showmap",
+      "label": "Show the link",
+      "type": "toggle",
+      "part": "go",
+      "field": "hidden",
+    },
+    {
+      "key": "tone",
+      "label": "Tone",
+      "type": "choice",
+      "options": ["calm", "loud"],
+    },
   ],
-  "root": { "id": "card", "kind": "box", "name": "Visit", "children": [] },
+  "variants": [
+    {
+      "when": { "tone": "loud" },
+      "patch": { "card": { "style": { "base": { "bg": "accentSoft" } } } },
+    },
+  ],
+  "root": {
+    "id": "card",
+    "kind": "column",
+    "name": "Visit",
+    "style": { "base": { "padding": 16, "gap": 8 } },
+    "children": [
+      { "id": "line", "kind": "text", "props": { "runs": [{ "text": "" }] } },
+      {
+        "id": "go",
+        "kind": "button",
+        "props": {
+          "label": "Find us",
+          "link": { "url": "https://example.org/map" },
+        },
+      },
+    ],
+  },
 }
 ```
+
+Each entry of `settings` names one thing a use may change. `part` is the id of a node of the piece, and `field` says what of that node is set. A setting that points at a node needs both.
+
+| `type`   | `field`                               | A use gives                                                                   |
+| -------- | ------------------------------------- | ----------------------------------------------------------------------------- |
+| `text`   | `text`, `label`, `alt`, `fallback`    | Text                                                                          |
+| `link`   | `link`                                | A link, such as `{ "page": "/menu" }`                                         |
+| `image`  | `asset`                               | The name of a file in `assets/`                                               |
+| `color`  | `color`, `background`                 | A colour                                                                      |
+| `number` | `fontSize`, `gap`, `padding`, `limit` | A number. `limit` is the most rows of a list                                  |
+| `toggle` | `hidden`                              | `true` shows the node, `false` hides it                                       |
+| `choice` | none, and no `part`                   | One of `options`. Each entry of `variants` says what a choice changes         |
+| `slot`   | none; `part` is a container           | Nothing: the `children` of the use go into that container. One for each piece |
+
+With `run`, a whole number from 0, a `text` or `link` setting sets one run of a text and leaves the others. A `patch` of a variant names nodes by id, and gives each `style`, `props` or `hide`.
 
 A piece is a reusable subtree. The loader makes one component per piece file and one instance per use. A change addressed to the piece's tree edits the piece file, so every use changes; a change through `setInstance` edits the one use. Two pieces with the same id are refused, with the file and line of both. A circular use, a use of a missing piece and a use whose path leaves the project are each a problem at the use. The order of components is not meaningful.
 
 ### `blocks/*.json`
 
-```jsonc
+```jsonc file=blocks/openinghours.json
 {
   "id": "openinghours",
   "version": 1,
   "name": "Opening hours",
   "category": "content",
-  "looks": [{ "id": "list", "name": "List", "tree": {} }],
-  "settings": [],
+  "looks": [
+    {
+      "id": "list",
+      "name": "List",
+      "tree": {
+        "id": "hours",
+        "kind": "column",
+        "name": "Opening hours",
+        "slot": {},
+        "children": [
+          {
+            "id": "title",
+            "kind": "text",
+            "name": "Title",
+            "slot": {},
+            "props": { "level": "h2", "runs": [{ "text": "Opening hours" }] },
+          },
+        ],
+      },
+    },
+  ],
+  "settings": [
+    {
+      "key": "title",
+      "label": "Title",
+      "type": "text",
+      "actions": [{ "do": "set", "path": "title.props.runs.0.text" }],
+    },
+  ],
 }
 ```
 
-A block written as data: the document's `BlockDef` with no function fields. A file that names a function (`onInsert`, or a setting with `fn`) is refused with file and line. A bad block file is skipped alone; the others still register. All block files register as one local plug-in named `local`. A look may list `optional` parts (ids of nodes below its root) and a `choose` option may name `parts`, as the [overview](overview.md#blocks) describes; an option whose `parts` is not a list of text is a problem at the action, and a part that no look lists, or an id that is not below the root, refuses the local blocks when they register.
+A block written as data: the document's `BlockDef` with no function fields. Every node of a look's `tree` needs an `id`, a `name` and a `slot`, which a page file may leave out. A file that names a function (`onInsert`, or a setting with `fn`) is refused with file and line. A bad block file is skipped alone; the others still register. All block files register as one local plug-in named `local`. A look may list `optional` parts (ids of nodes below its root) and a `choose` option may name `parts`, as the [overview](overview.md#blocks) describes; an option whose `parts` is not a list of text is a problem at the action, and a part that no look lists, or an id that is not below the root, refuses the local blocks when they register.
 
 ### `data/<source>.json`
 
-```jsonc
+```jsonc file=data/menu.json
 {
   "fields": { "name": "text", "price": "text" },
   "rows": [{ "name": "Sourdough", "price": "6" }],
@@ -284,15 +432,47 @@ This is how a project declares a data source without TypeScript. The loader regi
 
 A page with `each` is built once for every row of a source:
 
-```jsonc
-// data/articles.json
-{ "fields": { "page": "text", "title": "text", "dek": "text", "photo": "text", "body": "text" },
-  "rows": [{ "page": "/news/rye", "title": "Rye is back", "dek": "A darker loaf", "photo": "rye.jpg", "body": "…" }] }
-// pages/article.json
-{ "id": "article", "each": "articles", "slug": "{page}", "title": "{title}", "description": "{dek}", "image": "{photo}", "root": { … } }
+```jsonc file=data/articles.json
+{
+  "fields": { "page": "text", "title": "text", "dek": "text", "photo": "text" },
+  "rows": [
+    {
+      "page": "/news/rye",
+      "title": "Rye is back",
+      "dek": "A darker loaf",
+      "photo": "rye.jpg",
+    },
+  ],
+}
 ```
 
-- `slug`, `title`, `description`, `image` and the texts of `jsonLd` may name fields of the row in braces. The slug must name one, for a part of the address (`"/news/{slug}"`) or for all of it. A `description` or an `image` the row leaves empty is left out. Every `{word}` in these texts is a field and there is no escape, so a `SearchAction` with `{search_term_string}` belongs on a page of its own.
+```jsonc file=pages/article.json
+{
+  "id": "article",
+  "each": "articles",
+  "slug": "{page}",
+  "title": "{title}",
+  "description": "{dek}",
+  "image": "{photo}",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "id": "headline",
+        "kind": "text",
+        "props": {
+          "level": "h1",
+          "runs": [
+            { "text": "", "bind": { "from": "item", "field": "title" } },
+          ],
+        },
+      },
+    ],
+  },
+}
+```
+
+- `slug`, `title`, `description`, `image` and the texts of `jsonLd` may name fields of the row in braces. The slug must name one, for a part of the address (`"/news/{slug}"`) or for all of it. A `description` or an `image` the row leaves empty is left out, and an `image` that is a file of the site needs `url` in `site.json`. Every `{word}` in these texts is a field and there is no escape, so a `SearchAction` with `{search_term_string}` belongs on a page of its own.
 - The blocks of the page read the row as the blocks of a list do: `"bind": { "from": "item", "field": "title" }`. Inside a list on the page, the row of the page is one level out (`"outer": 1`). The header and the footer read no row.
 - A list of the same source links its cards to the pages: `"bind": { "link": { "from": "item", "field": "page" } }` on the card. In a link you write by hand, use the address itself (`{ "page": "/news/rye" }`). Culm reports a hand-written link to a page that is not there, but not an address a row holds.
 - No menu lists these pages, whatever `inMenu` says. The sitemap and `llms.txt` do.

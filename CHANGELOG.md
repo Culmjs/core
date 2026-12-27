@@ -55,6 +55,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `mcpAppsResource` takes `http://localhost` and `http://127.0.0.1`, with a port, for development.
 - New node key `accept`: a block keeps a named finding, with a reason.
 - New checks: `cut-label`, and as advice `small-label` and `cut-layer`. `contrast` reads placeholders and table row fills.
+- The docs have new pages for nodes, states and tabs, motion, charts and shapes, forms, and writing a plug-in. A test runs every example of the docs.
+- MCP: `describe` takes the examples `tabs` and `dialog`.
 
 ### Changed
 
@@ -97,6 +99,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check`: design findings are advice; they are printed and no longer make it exit 1.
 - `culm check` prints one line for a finding seen in many cells, and what it did not look at.
 - An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
+- `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
 
 ### Fixed
 
@@ -161,6 +164,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check`: a site with one colour scheme is measured in that scheme only, and a light-only look is not refused for its dark palette.
 - A row with `overflow: "scroll-x"` no longer shrinks children of a vw or % width.
 - `culm check` finds a `position: absolute` block that covers a control, a picture or a drawing.
+- A key of the wrong shape in a piece, a node or `site.json`, such as `"settings": {}`, is a problem with its file and line. It was dropped without a word.
+- The example of a reusable piece, the `motion` example of the MCP guide, and what `describeSurface` said about tabs and links.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

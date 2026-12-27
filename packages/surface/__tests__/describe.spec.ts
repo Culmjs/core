@@ -8,6 +8,7 @@ import {
   DESCRIBE_VERSION,
   OPTIONS_EXAMPLE,
   ORDER_RULES,
+  OUTLINE_WRITING_RULES,
   STYLE_EXAMPLES,
   WRITING_RULES,
   describeSurface,
@@ -131,7 +132,9 @@ test('the text holds each order rule; the first names the submit button', () => 
 test('the text holds each writing rule, and a surface refuses what the first one forbids', async () => {
   const { text } = described()
   for (const rule of WRITING_RULES) assert.ok(text.includes(rule), rule)
-  for (const setting of ['command', 'opens', 'tabs', 'src']) {
+  // tabs a surface takes, so the text does not say that it refuses them
+  assert.ok(!WRITING_RULES[0]!.includes('tabs'))
+  for (const setting of ['command', 'opens', 'src']) {
     const w = make().stream()
     const line = JSON.stringify({
       op: 'add',
@@ -155,22 +158,33 @@ test('the text lists the values of a few-valued setting, and the link rule match
   const { text } = described()
   assert.ok(text.includes('- field.name: name, email, subject, message'))
   assert.ok(!text.includes('button.command'))
-  const accepts = async (link: unknown) => {
-    const step = await make()
-      .stream()
-      .write(
-        JSON.stringify({
-          op: 'add',
-          parent: 'homeroot',
-          index: 0,
-          node: { id: 'b', kind: 'button', props: { label: 'x', link } },
-        }) + '\n',
-      )
+  const accepts = async (link: unknown, s = make()) => {
+    const step = await s.stream().write(
+      JSON.stringify({
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: { id: 'b', kind: 'button', props: { label: 'x', link } },
+      }) + '\n',
+    )
     return step.lines[0]!.ok
   }
   assert.equal(await accepts({ url: '/reports' }), true)
   assert.equal(await accepts('/reports'), false)
   assert.equal(await accepts({ page: 'home' }), false)
+  // each link the text teaches goes somewhere; a link to a page the surface does not have is taken and goes nowhere
+  for (const taught of [WRITING_RULES[1]!, OUTLINE_WRITING_RULES[1]!]) {
+    const links = [...taught.matchAll(/\{"[^}]*\}/g)].map(m => JSON.parse(m[0]))
+    assert.equal(links.length, 2, taught)
+    for (const link of links) {
+      const s = make()
+      assert.equal(await accepts(link, s), true)
+      assert.ok(
+        JSON.stringify(s.snapshot().nodes).includes(`"href":"${link.url}"`),
+        JSON.stringify(link),
+      )
+    }
+  }
 })
 
 test('a profile whose text passes 6,000 characters is refused with its true length', () => {
@@ -259,8 +273,7 @@ test('the outline text keeps the order and writing rules, adapted', () => {
     'An empty list is refused',
     'command',
     'opens',
-    'tabs',
-    'link={"url":"/reports"}',
+    'link={"url":"/about"}',
     'never a bare string',
     'one visible string',
     'refused section loses its whole subtree',

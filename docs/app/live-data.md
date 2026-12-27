@@ -43,7 +43,7 @@ These are fixed. Each one is a limit on what a site can say.
 - **`{ value, by }` never goes below 0.**
 - **No build-time rows.** A live source has no rows at build time (files only): the built page holds a template and the loading appearance. Measure never calls a backend; a live node is measured in its `loading` appearance and an island as its fallback.
 
-A live node holds the reserved state `live` with values `loading`, `sending` (a `POST` from a form or a trigger is on its way), `ready`, `empty` and `error`. A `when` layer reads it like any state. Three things about it that a site should know:
+A live node holds the reserved state `live` with values `loading`, `sending` (a `POST` from a form or a trigger is on its way), `ready`, `empty` and `error`. A `when` layer reads it like any state: on the live node and on what is inside it, and nowhere else. A block outside it needs a state of its own, on a block around both, which `then` and `else` set with `{ show, is }`. Three things about it that a site should know:
 
 - **A `submit` or `trigger` node starts at `loading` and stays there until it is used.** Nothing runs it at view, so a `when` layer on `live: loading` shows on a form from first paint. For "a request is in flight" use `sending`; a `GET` form has only `loading`.
 - **An `every` reload sets `loading` again** each time, so a `when` layer on `loading` flashes on each interval.
