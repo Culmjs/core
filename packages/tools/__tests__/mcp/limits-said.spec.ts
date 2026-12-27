@@ -119,10 +119,11 @@ test('what a profile does not do is refused with the name of the one that does i
     }),
     /^Use insert.*setSiteStyles is an operation of apply.*--full/,
   )
-  assert.match(
-    await said(sections, 'write', { jsx: '<Site name="Mine" />' }),
-    /"name" in site\.json/,
-  )
+  for (const jsx of [
+    '<Site name="Mine" />',
+    '<Site name="Mine"><Page path="/" title="Home"></Page></Site>',
+  ])
+    assert.match(await said(sections, 'write', { jsx }), /"name" in site\.json/)
   assert.match(await said(compact, 'describe', { look: 'x' }), /No plug-in/)
 })
 

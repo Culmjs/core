@@ -154,8 +154,6 @@ function siteOps(
     incoming?: string
   } = {},
 ): Obj[] {
-  if (el.children.length || el.text !== undefined || el.parts)
-    throw new JsxError('<Site /> holds nothing between the tags.', el.at)
   const ops: Obj[] = []
   const a = (k: string) => el.attrs.get(k)
   for (const [k, v] of el.attrs)
@@ -164,6 +162,11 @@ function siteOps(
         `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.${k === 'name' ? ' The name of the site is "name" in site.json, the site operation of culm mcp, or setSite of culm mcp --full.' : ''}`,
         v.at,
       )
+  if (el.children.length || el.text !== undefined || el.parts)
+    throw new JsxError(
+      '<Site /> holds nothing between the tags: close it with /> and write the pages after it.',
+      el.at,
+    )
   const objOf = (k: string) => {
     const x = a(k)
     if (x && !isObj(x.value))
