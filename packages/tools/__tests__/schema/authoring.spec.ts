@@ -2156,3 +2156,35 @@ test('the settings and the looks of a piece have a shape, and the schema and the
     assert.equal(ok(file).ok, good, label)
   }
 })
+
+test('slot, placement, state and runs are typed in the authoring schema: a wrong value fails at its path', () => {
+  const ok = check(createRegistry())
+  const page = (o: object) => ({
+    id: 'home',
+    title: 'H',
+    slug: '/',
+    root: {
+      id: 'r',
+      kind: 'column',
+      children: [{ id: 't', kind: 'text', props: { runs: [] }, ...o }],
+    },
+  })
+  const good = {
+    slot: { grow: 1, basis: { n: 180, unit: 'px' }, align: 'end' },
+    placement: { mode: 'front', x: 4, phone: { mode: 'normal' } },
+    state: [{ name: 'open', values: 'on-off', initial: 'off' }],
+    props: { runs: [{ text: 'a' }, { br: true }] },
+  }
+  assert.deepEqual(ok(page(good)).errors, [])
+  for (const [bad, path] of [
+    [{ slot: { basis: 180 } }, 'slot/basis'],
+    [{ slot: { cols: 40 } }, 'slot/cols'],
+    [{ placement: { mode: 'top' } }, 'placement/mode'],
+    [{ state: [{ name: 'open', values: ['a', 'b'] }] }, 'state/0'],
+    [{ props: { runs: ['a'] } }, 'props/runs/0'],
+  ] as const)
+    assert.ok(
+      ok(page(bad)).errors.some(e => e.instancePath.endsWith(path)),
+      path,
+    )
+})

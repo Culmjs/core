@@ -171,8 +171,8 @@ test('the receipt names the pages an addPage created, and only then', async () =
     { op: 'addPage', page: 'about', slug: '/about', title: 'About' },
   ])
   assert.deepEqual(a.json.pages, [
-    { id: 'p1', slug: '/' },
-    { id: 'about', slug: '/about' },
+    { id: 'p1', slug: '/', root: 'n1' },
+    { id: 'about', slug: '/about', root: 'n2' },
   ])
   const b = await write(insert(text('x')), 'about')
   assert.deepEqual(Object.keys(b.json), ['cut', 'revision', 'sections'])
@@ -496,7 +496,7 @@ test('a contrast refusal of the look says how to fix it', async () => {
   assert.equal(r.error, true)
   assert.match(
     messages(r)[0]!,
-    /^In light, the brand colour is too faint on the background\. It needs a contrast of at least 4\.5 to 1: pick a darker colour or a lighter background/,
+    /^In light, the brand colour is too faint on the background: #cf4e2f on #f5f2e9 is \d\.\d+ to 1, and it needs 4\.5\. Pick a darker colour or a lighter background/,
   )
   // the other profiles keep the core text, byte for byte
   const full = await connect(blank(), false)
@@ -510,9 +510,9 @@ test('a contrast refusal of the look says how to fix it', async () => {
     ],
   })
   assert.equal(f.error, true)
-  assert.equal(
-    messages(f)[0],
-    'In light, the brand colour is too faint on the background.',
+  assert.match(
+    messages(f)[0]!,
+    /^In light, the brand colour is too faint on the background: .* it needs 4\.5\.$/,
   )
 })
 
@@ -787,8 +787,8 @@ test('addPage with id, path and name is read as page, slug and title, with one w
     const r = await write(pages)
     assert.equal(r.error, false, r.text)
     assert.deepEqual(r.json.pages, [
-      { id: 'home', slug: '/' },
-      { id: 'repairs', slug: '/repairs' },
+      { id: 'home', slug: '/', root: 'n1' },
+      { id: 'repairs', slug: '/repairs', root: 'n2' },
     ])
     assert.equal((await doc()).pages[1]!.title, 'Repairs')
     // the same spelling twice is one warning, not one per page
@@ -1265,14 +1265,14 @@ test('an unknown op is answered with the ops this site takes, and no other', asy
   assert.equal(plain.error, true)
   assert.equal(
     messages(plain)[0],
-    'Use insert, update, move, remove, theme, addPage, removePage or setPage.',
+    'Use insert, update, move, remove, theme, addPage, removePage, setPage or site.',
   )
   // a site with live data is offered the live operations, so its list names them
   const live = await connect({ ...blank(), values: [{}] } as never)
   const named = await live.write([{ op: 'frobnicate' }])
   assert.equal(
     messages(named)[0],
-    'Use insert, update, move, remove, theme, addPage, removePage, setPage, setValues or setLiveSources.',
+    'Use insert, update, move, remove, theme, addPage, removePage, setPage, site, setValues or setLiveSources.',
   )
 })
 

@@ -1,4 +1,5 @@
 import type { Finding, Report, compareReports } from '@culmjs/core/measure'
+import { worse } from '../measure/worst.ts'
 import { short } from '../packages/facts.ts'
 
 /**
@@ -16,46 +17,65 @@ export type CompactFinding = {
   fix?: string
   /** the plug-in whose exception covers it: reported, and not a failure */
   allowedBy?: string
+  /** about the design, and not a failure */
+  advice?: true
+  /** the reason the site gives for keeping it: text of the site, and not a failure */
+  accepted?: string
   file?: string
   line?: number
   new?: true
 }
 
+/** A finding's message as an agent reads it: it may quote words of the page, so nothing in it is hidden. */
+export const said = (f: Pick<Finding, 'message'>) => short(f.message, 1000)
+
 type Located = Finding & { file?: string; line?: number }
 const cell = (f: Finding) =>
   `${f.width}${f.theme === 'dark' ? ' dark' : ''}${f.dir === 'rtl' ? ' rtl' : ''}`
 
-/** One row per page, check, set of nodes and exception (a cell an exception covers never hides one it does not); `at` lists the cells in the order they were found, the message is the first cell's. Findings that differ only in message stay separate rows. */
+/** One row per page, check, set of nodes and exception (a cell an exception covers never hides one it does not); `at` lists the cells in the order they were found, the message is that of the worst cell. Findings that differ only in message stay separate rows. */
 export function compactFindings(findings: Finding[]): CompactFinding[] {
   const groups = new Map<string, CompactFinding[]>()
   const out: CompactFinding[] = []
+  const worst = new Map<CompactFinding, Finding>()
   for (const f of findings as Located[]) {
     const nodes = [...f.nodes].sort()
-    const key = JSON.stringify([f.page, f.check, nodes, f.allowedBy ?? null])
+    const key = JSON.stringify([
+      f.page,
+      f.check,
+      nodes,
+      f.allowedBy ?? f.accepted ?? null,
+    ])
     const rows = groups.get(key) ?? []
     groups.set(key, rows)
     const at = cell(f)
     // merge across cells only; prefer matching the same message first so distinct messages at one cell stay separate across cells
     const row =
-      rows.find(r => !r.at.includes(at) && r.message === f.message) ??
+      rows.find(r => !r.at.includes(at) && r.message === said(f)) ??
       rows.find(r => !r.at.includes(at))
     if (row) {
       row.at.push(at)
+      const w = worse(worst.get(row)!, f)
+      worst.set(row, w)
+      row.message = said(w)
       continue
     }
-    if (rows.some(r => r.at.includes(at) && r.message === f.message)) continue
+    if (rows.some(r => r.at.includes(at) && r.message === said(f))) continue
     const made: CompactFinding = {
       page: f.page,
       check: f.check,
       nodes,
       at: [at],
-      message: f.message,
+      message: said(f),
       ...(f.fix !== undefined ? { fix: f.fix } : {}),
       ...(f.allowedBy !== undefined ? { allowedBy: f.allowedBy } : {}),
+      ...(f.advice ? { advice: f.advice } : {}),
+      ...(f.accepted !== undefined ? { accepted: short(f.accepted, 200) } : {}),
       ...(f.file !== undefined ? { file: f.file } : {}),
       ...(f.line !== undefined ? { line: f.line } : {}),
     }
     rows.push(made)
+    worst.set(made, f)
     out.push(made)
   }
   return out
@@ -82,7 +102,16 @@ export function measureReply(
   const all = (findings: CompactFinding[], more: object = {}) => {
     // rows an exception covers are reported and not failures: counted apart, and only when there are some
     const allowed = findings.filter(f => f.allowedBy).length
-    return { ...base, findings, ...(allowed ? { allowed } : {}), ...more }
+    const accepted = findings.filter(
+      f => !f.allowedBy && f.accepted !== undefined,
+    ).length
+    return {
+      ...base,
+      findings,
+      ...(allowed ? { allowed } : {}),
+      ...(accepted ? { accepted } : {}),
+      ...more,
+    }
   }
   if (!comparison) return all(compactFindings(r.findings))
   const fresh = new Set(comparison.added.map(f => f.key))

@@ -1,3 +1,5 @@
+import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
+import type { CheckId } from '../document/checkIds.ts'
 import { LANG_RE } from '../document/languages.ts'
 import {
   KINDS,
@@ -27,6 +29,7 @@ import {
   SLUG_RE,
   UNSAFE_FIELDS,
   hasControl,
+  shown,
   urlOk,
 } from '../document/rules.ts'
 import {
@@ -36,6 +39,7 @@ import {
 } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
+import { HOST_LIMITS } from '../registry/limits.ts'
 import { checkSiteStyles } from '../style/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import {
@@ -44,6 +48,8 @@ import {
   checkSize,
   checkStyle,
   declsOf,
+  styleNamed,
+  hint,
 } from '../style/decl.ts'
 import { declPaths, whenDecls, WIDTH_LAYERS } from '../document/layers.ts'
 import { isFontRef } from '../style/fonts.ts'
@@ -52,6 +58,7 @@ import {
   add,
   addComposed,
   bad,
+  choices,
   fieldsOf,
   idOf,
   innerFirst,
@@ -94,7 +101,8 @@ import {
   tagProblems,
   type StateScope,
 } from './states.ts'
-import { checkData, refsFor, rowOf } from './data.ts'
+import { checkData, refsFor, rowOf, RUN_BIND } from './data.ts'
+import { UNIT_HOVER } from './surface.ts'
 import {
   appScope,
   checkComposedLive,
@@ -139,6 +147,7 @@ export const NODE_KEYS = fieldsOf<Node>({
   acts: true,
   // only lets the key through; Task 6 checks its value and the rules
   required: true,
+  accept: true,
   // only lets the key through; validate/surface.ts judges it, and a site refuses it
   action: true,
 })
@@ -259,7 +268,7 @@ export function collect(
     if (e.depth > depth) {
       say(
         'RESOURCE_LIMIT_EXCEEDED',
-        `This layout is nested more than ${depth} deep.`,
+        `This layout is nested more than ${depth} deep.${c.site ? ` Nest fewer blocks, or raise limits.depth in culm.json (createRegistry({ limits }) for a host), ${HOST_LIMITS.depth.to} at most.` : ''}`,
         idOf(e.w),
       )
       return null
@@ -378,7 +387,10 @@ export function checkTrees(
       typeof p.each === 'string' ? reg.source(p.each)?.fields : undefined,
     )
     take(t)
-    if (t) c.pages.push(t)
+    if (t) {
+      t.page = p.id
+      c.pages.push(t)
+    }
   }
   for (const comp of doc.components) {
     if (!isObj(comp)) continue
@@ -390,9 +402,9 @@ export function checkTrees(
     }
   }
   c.cyclic = cyclicComponents([...c.comps.values()])
-  const seen = new Set<string>()
+  const seen = new Map<string, Tree>()
   for (const t of trees)
-    checkTree(c, t, t.which === 'component' ? new Set() : seen)
+    checkTree(c, t, t.which === 'component' ? new Map() : seen)
   if (out.length) return
   // Only the private composition/render view contains expanded effects. Keep authored
   // entries for diagnostics and the original document for plug-in rules and callers.
@@ -484,6 +496,11 @@ export function checkTrees(
   return doc
 }
 
+const an = (label: string) =>
+  `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label.toLowerCase()}`
+const textStyleBad = (c: Ctx, id: unknown) =>
+  `Its text style ${choices([id])} is not one this site has: ${choices(c.styles.text.map(x => x.id))}.`
+
 /** A shape's shadow names a site shadow; it feeds `drop-shadow()`, which takes one layer. */
 function shapeShadowProblem(
   c: Ctx,
@@ -491,7 +508,8 @@ function shapeShadowProblem(
 ): string | undefined {
   if (typeof pr.shadow !== 'string') return undefined
   const sh = c.styles.shadows.find(x => x.id === pr.shadow)
-  if (!sh) return 'Its shadow is not one this site has.'
+  if (!sh)
+    return `Its shadow ${choices([pr.shadow])} is not one this site has: ${choices(c.styles.shadows.map(x => x.id))}.`
   return Array.isArray(sh.value) && sh.value.length > 1
     ? `Its shadow has ${sh.value.length} layers; a shape takes a one-layer shadow.`
     : undefined
@@ -720,7 +738,7 @@ function checkComposedTrees(
         pr.textStyle !== undefined &&
         !c.styles.text.some(x => x.id === pr.textStyle)
       )
-        say('Its text style is not one this site has.', 'props.textStyle')
+        say(textStyleBad(c, pr.textStyle), 'props.textStyle')
       if (
         w.kind === 'details' &&
         pr.name !== undefined &&
@@ -858,7 +876,7 @@ function checkComposedTrees(
   }
 }
 
-export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
+export function checkTree(c: Ctx, t0: Tree, seen: Map<string, Tree>) {
   const before = c.out.length
   const targets = new Map<string, Node>()
   for (const x of t0.which === 'component' ? [t0] : [t0, c.header, c.footer])
@@ -869,7 +887,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
   }
   const here = new Map(t0.entries.map(e => [e.w.id, e.w]))
   const t: TCtx = { ...t0, targets, closers, here }
-  for (const e of t.entries) checkId(c, e, seen)
+  for (const e of t.entries) checkId(c, t0, e, seen)
   for (const e of t.entries) checkNode(c, t, e)
   checkTabs(c, t)
   checkCurrentButton(c, t)
@@ -900,7 +918,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Set<string>) {
   c.site?.own?.(c.out, before, t0.root)
 }
 
-export function checkId(c: Ctx, e: Entry, seen: Set<string>) {
+export function checkId(c: Ctx, t: Tree, e: Entry, seen: Map<string, Tree>) {
   const { w } = e
   // A node with an origin starts a block: its descendants are named `<rootId>.<localId>`.
   const root =
@@ -921,9 +939,17 @@ export function checkId(c: Ctx, e: Entry, seen: Set<string>) {
       `Its id "${idOf(w) ?? '?'}" must be 1 to 20 lowercase letters and digits.`,
       'id',
     )
-  else if (seen.has(id as string))
-    add(c, w, 'Its id is already used by another node.', 'id')
-  else seen.add(id as string)
+  else if (seen.has(id as string)) {
+    const first = seen.get(id as string)!
+    add(
+      c,
+      w,
+      t.comp
+        ? `Its id "${idOf(w)}" is already used by another node of this component: give one of them another id.`
+        : `Its id "${idOf(w)}" is already used by another node, in ${first === t ? 'the same tree' : first.page === undefined ? `the ${first.which}` : `page "${first.page.slice(0, 40)}"`}. An id is used once across the header, the footer and every page: give one of them another id.`,
+      'id',
+    )
+  } else seen.set(id as string, t)
 }
 
 /** Where a node sits: what goes in an instance's slot sits in the slot part, so that part's kind decides what fits. */
@@ -957,7 +983,8 @@ export function slotBad(
   parent: { kind: Kind; props?: unknown } | null,
 ): string | null {
   const s = w.slot as unknown
-  if (!isObj(s)) return 'has no position.'
+  if (!isObj(s))
+    return `has no slot, which says where it sits: write "slot": ${parent?.kind === 'free' ? '{ "x": 0, "y": 0, "w": 1, "h": 1, "z": 0 }, in columns and rows of the free layout' : parent?.kind === 'shape' ? '{ "x": 0, "y": 0, "w": 1, "h": 1 }, in the units of its group' : '{} for the usual place'}.`
   if (!parent)
     return Object.keys(s).length
       ? 'is the top of the tree and cannot have a position.'
@@ -972,7 +999,7 @@ export function slotBad(
           k => !['x', 'y', 'w', 'h', 'z', 'tablet', 'phone'].includes(k),
         )
       )
-        return 'has a position that does not fit a free layout.'
+        return `has a slot key a free layout does not take: ${choices(keys.filter(k => !['x', 'y', 'w', 'h', 'z', 'tablet', 'phone'].includes(k)))}. It takes "x", "y", "w", "h", "z", "tablet" and "phone".`
       const { tablet, phone, ...desktop } = s
       return (
         boxBad(desktop, cols) ??
@@ -985,25 +1012,25 @@ export function slotBad(
     case 'list':
     case 'form':
       if (keys.some(k => !['grow', 'basis', 'align'].includes(k)))
-        return 'has a position that does not fit a row or column.'
+        return `has a slot key a ${parent.kind} does not take: ${choices(keys.filter(k => !['grow', 'basis', 'align'].includes(k)))}. It takes "grow", "basis" and "align".`
       if (s.grow !== undefined && !isNum(s.grow, 0, 12))
         return 'has a grow value outside 0 to 12.'
       if (s.basis !== undefined && !sizeOk(s.basis))
-        return 'has a size that is not valid.'
+        return `has a slot basis that is not a size. It takes ${hint('width')}.`
       if (
         s.align !== undefined &&
         !oneOf(s.align, ['start', 'center', 'end', 'stretch'])
       )
-        return 'has an alignment that is not valid.'
+        return 'has a slot align that is not "start", "center", "end" or "stretch".'
       return null
     case 'grid':
       if (keys.some(k => !['cols', 'rows'].includes(k)))
-        return 'has a position that does not fit a grid.'
+        return `has a slot key a grid does not take: ${choices(keys.filter(k => !['cols', 'rows'].includes(k)))}. It takes "cols" (1 to 12) and "rows" (1 to 6), how many cells it spans.`
       if (
         (s.cols !== undefined && !isInt(s.cols, 1, 12)) ||
         (s.rows !== undefined && !isInt(s.rows, 1, 6))
       )
-        return 'spans more of the grid than allowed.'
+        return 'has a slot that spans too much: cols is a whole number from 1 to 12, and rows from 1 to 6.'
       return null
     case 'shape':
       return keys.length === 4 &&
@@ -1018,7 +1045,7 @@ export function slotBad(
         : 'must sit in its group by x, y, w and h.'
     default:
       return keys.length
-        ? 'has a position, but its parent places children by order.'
+        ? `has a slot with ${choices(keys)}, but its parent places children by order: leave the slot empty.`
         : null
   }
 }
@@ -1030,9 +1057,11 @@ export function linkBad(v: unknown): string | null {
   if (Object.hasOwn(v, 'page'))
     return isStr(v.page) && SLUG_RE.test(v.page)
       ? null
-      : 'links to a page address that is not valid.'
+      : 'links to a page address that is not valid. It is the address of the page, its slug and not its id, with a slash in front: { "page": "/about" }.'
   if (Object.hasOwn(v, 'file'))
-    return isStr(v.file) && v.file ? null : 'links to a file that is not named.'
+    return isStr(v.file) && v.file
+      ? null
+      : 'links to a file that is not named: { "file": "<file id>" }.'
   if (Object.hasOwn(v, 'url'))
     return isStr(v.url, 2000) && urlOk(v.url)
       ? null
@@ -1069,7 +1098,7 @@ export function styleBad(
     const f = d.font as unknown
     if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
       out.push({
-        message: 'Its style uses a font the site does not have.',
+        message: `Its style uses the font ${choices([f])}, which the site does not have: it takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...c.fonts].filter((x, i, a) => a.indexOf(x) === i))}.`,
         path: 'style',
       })
   }
@@ -1083,12 +1112,39 @@ const pair = (v: unknown, lo: number, hi: number): v is [number, number] =>
 /** A size in drawing units (1 to 10,000 each way). */
 const viewOk = (v: unknown) => v === undefined || pair(v, 1, 10000)
 
+/** What each geometry takes, for the refusal of one that is not right. */
+const GEOMETRY: Record<string, string> = {
+  rect: 'radius? (0 to 9999, or four of them), view?',
+  ellipse: 'view?',
+  polygon: 'sides (3 to 12), rotate? (-360 to 360)',
+  star: 'points (3 to 24), inner (0.1 to 0.95), rotate? (-360 to 360)',
+  line: 'from and to ([x, y], each 0 to 100), view?',
+  blob: 'seed (a whole number from 0), smooth? (0 to 1), points? (3 to 12)',
+  path: `d (SVG path data of at most ${SHAPE_LIMITS.path} characters), view?`,
+  group: 'view?, combine? ("layer", "union" or "subtract")',
+  scene: 'view?',
+  curve:
+    'points (2 to 128 of [x, y]), closed? (true or false), tension? (0 to 1), view?',
+  arc: 'start and end (-720 to 720), cx?, cy?, r? (0.5 to 10000), inner? (0 to 10000), view?',
+  wave: 'amp (0 to 5000), freq (0.1 to 64), phase? (-100 to 100), y?, closeBottom? (true or false), view?',
+  chart:
+    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), view?',
+  diagram:
+    'nodes (1 to 32 of {"id", "label", "sub"?, "col"?, "row"?, "fill"?}), edges (at most 64 of [from id, to id, label?]), dir? ("LR" or "TB"), view?',
+  contours:
+    'seed (a whole number from 0), bands? (2 to 24), scale? (0.25 to 4), view?',
+  stamp:
+    'text (1 to 120 characters), center? (at most 40), rings? (1 or 2), teeth? (8 to 64), rotate? (-360 to 360), view?',
+}
+const wrongGeometry = (type: string) =>
+  `is not valid for its type. A ${type} takes ${GEOMETRY[type]}${GEOMETRY[type]!.includes('view?') ? '; view is [width, height]' : ''}.`
+
 /** The problem with a shape's geometry, or null. Each geometry names its own keys; any other is refused. */
 export function geometryBad(v: unknown): string | null {
   if (!isObj(v) || typeof v.type !== 'string')
     return 'is not a geometry with a type.'
   const keys = (...k: string[]) => only(v, ['type', ...k])
-  const ok = (good: boolean) => (good ? null : 'is not valid for its type.')
+  const ok = (good: boolean) => (good ? null : wrongGeometry(v.type as string))
   switch (v.type) {
     case 'rect':
       return ok(
@@ -1203,7 +1259,7 @@ export function geometryBad(v: unknown): string | null {
         (v.legend === undefined || typeof v.legend === 'boolean') &&
         viewOk(v.view)
       ))
-        return 'is not valid for its type.'
+        return wrongGeometry(v.type)
       if (v.chart === 'donut' && v.series.length > 1)
         return 'is a donut with more than one series, and a donut draws one: put every value in the first series, and its name in labels.'
       if (v.colors !== undefined) {
@@ -1240,7 +1296,7 @@ export function geometryBad(v: unknown): string | null {
         v.edges.length > 64 ||
         !viewOk(v.view)
       )
-        return 'is not valid for its type.'
+        return wrongGeometry(v.type)
       const ids = new Set<string>()
       for (const n of v.nodes) {
         if (
@@ -1256,7 +1312,7 @@ export function geometryBad(v: unknown): string | null {
           (n.col !== undefined && !isInt(n.col, 0, 31)) ||
           (n.row !== undefined && !isInt(n.row, 0, 31))
         )
-          return 'is not valid for its type.'
+          return wrongGeometry(v.type)
         if (n.fill !== undefined && checkColor(n.fill) === undefined)
           return 'names a diagram node fill colour that is not allowed.'
         ids.add(n.id)
@@ -1270,7 +1326,7 @@ export function geometryBad(v: unknown): string | null {
           typeof e[1] !== 'string' ||
           (e[2] !== undefined && !isStr(e[2], 40))
         )
-          return 'is not valid for its type.'
+          return wrongGeometry(v.type)
         if (!ids.has(e[0]) || !ids.has(e[1]))
           return `has an edge pointing at an unknown node; allowed: ${[...ids].join(', ')}.`
       }
@@ -1388,16 +1444,45 @@ const MARK_KEYS = [
   'repeat',
 ]
 
+/** What each key of a mark takes, for the refusal of one that is not right. */
+const MARK: Record<string, string> = {
+  rect: '[x, y, width, height, radius?]',
+  circle: '[cx, cy, r], with r above 0',
+  ellipse: '[cx, cy, rx, ry]',
+  line: '[x1, y1, x2, y2]',
+  curve: 'points (2 to 128 of [x, y]), closed? and tension? 0 to 1',
+  arc: 'cx, cy, r 0.5 to 10000, start and end -720 to 720, and inner? 0 to 10000',
+  wave: 'amp 0 to 5000, freq 0.1 to 64, phase? -100 to 100, y? and closeBottom?',
+  grid: 'cols and rows, each 1 to 64',
+  label: 'a text of at most 200 characters',
+  'at coordinate': '[x, y]',
+  anchor: '"start", "middle" or "end"',
+  'text size': 'a number from 4 to 400',
+  'font weight': 'a whole number from 100 to 900',
+  stroke: 'color, width 0 to 200 and dash? [on, off]',
+  opacity: 'a number from 0 to 1',
+  blur: 'a number from 0 to 40',
+  rotate: 'degrees from -360 to 360, or [degrees, x, y]',
+  repeat:
+    'count 2 to 64, step? [x, y], rotate?, scale? 0.1 to 4 and opacity? [from, to]',
+}
+const markBad = (i: number, key: string) =>
+  bad(`mark ${i} has an invalid ${key}. It takes ${MARK[key]}.`)
+
 function marksBad(c: Checks, v: unknown): Bad | null {
   if (!Array.isArray(v) || v.length > 64)
     return bad('must be a list of at most 64 marks.')
   for (let i = 0; i < v.length; i++) {
     const m = v[i]
     if (!isObj(m) || !only(m, MARK_KEYS))
-      return bad(`has an invalid mark at index ${i}.`)
+      return bad(
+        `has an invalid mark at index ${i}. A mark is one of ${MARK_SHAPES.join(', ')}, with ${MARK_KEYS.slice(MARK_SHAPES.length).join(', ')}.`,
+      )
     const kinds = MARK_SHAPES.filter(k => m[k] !== undefined)
     if (kinds.length !== 1)
-      return bad(`mark ${i} must name exactly one primitive or label.`)
+      return bad(
+        `mark ${i} must name exactly one primitive or label: ${MARK_SHAPES.join(', ')}.`,
+      )
     if (
       m.rect !== undefined &&
       (!Array.isArray(m.rect) ||
@@ -1405,7 +1490,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         m.rect.length > 5 ||
         !m.rect.every(x => isNum(x, -10000, 10000)))
     )
-      return bad(`mark ${i} has an invalid rect.`)
+      return markBad(i, 'rect')
     if (
       m.circle !== undefined &&
       (!Array.isArray(m.circle) ||
@@ -1413,21 +1498,21 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         !m.circle.every(x => isNum(x, -10000, 10000)) ||
         (m.circle[2] as number) <= 0)
     )
-      return bad(`mark ${i} has an invalid circle.`)
+      return markBad(i, 'circle')
     if (
       m.ellipse !== undefined &&
       (!Array.isArray(m.ellipse) ||
         m.ellipse.length !== 4 ||
         !m.ellipse.every(x => isNum(x, -10000, 10000)))
     )
-      return bad(`mark ${i} has an invalid ellipse.`)
+      return markBad(i, 'ellipse')
     if (
       m.line !== undefined &&
       (!Array.isArray(m.line) ||
         m.line.length !== 4 ||
         !m.line.every(x => isNum(x, -10000, 10000)))
     )
-      return bad(`mark ${i} has an invalid line.`)
+      return markBad(i, 'line')
     if (
       m.curve !== undefined &&
       (!isObj(m.curve) ||
@@ -1439,7 +1524,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         (m.curve.closed !== undefined && typeof m.curve.closed !== 'boolean') ||
         (m.curve.tension !== undefined && !isNum(m.curve.tension, 0, 1)))
     )
-      return bad(`mark ${i} has an invalid curve.`)
+      return markBad(i, 'curve')
     if (
       m.arc !== undefined &&
       (!isObj(m.arc) ||
@@ -1451,7 +1536,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         !isNum(m.arc.start, -720, 720) ||
         !isNum(m.arc.end, -720, 720))
     )
-      return bad(`mark ${i} has an invalid arc.`)
+      return markBad(i, 'arc')
     if (
       m.wave !== undefined &&
       (!isObj(m.wave) ||
@@ -1463,7 +1548,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         (m.wave.closeBottom !== undefined &&
           typeof m.wave.closeBottom !== 'boolean'))
     )
-      return bad(`mark ${i} has an invalid wave.`)
+      return markBad(i, 'wave')
     if (
       m.grid !== undefined &&
       (!isObj(m.grid) ||
@@ -1471,7 +1556,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         !isInt(m.grid.cols, 1, 64) ||
         !isInt(m.grid.rows, 1, 64))
     )
-      return bad(`mark ${i} has an invalid grid.`)
+      return markBad(i, 'grid')
     if (
       m.path !== undefined &&
       (typeof m.path !== 'string' ||
@@ -1480,15 +1565,15 @@ function marksBad(c: Checks, v: unknown): Bad | null {
     )
       return bad(`mark ${i} has invalid path data.`)
     if (m.label !== undefined && !isStr(m.label, 200))
-      return bad(`mark ${i} has an invalid label.`)
+      return markBad(i, 'label')
     if (m.at !== undefined && !pair(m.at, -10000, 10000))
-      return bad(`mark ${i} has an invalid at coordinate.`)
+      return markBad(i, 'at coordinate')
     if (m.anchor !== undefined && !oneOf(m.anchor, ['start', 'middle', 'end']))
-      return bad(`mark ${i} has an invalid anchor.`)
+      return markBad(i, 'anchor')
     if (m.size !== undefined && !isNum(m.size, 4, 400))
-      return bad(`mark ${i} has an invalid text size.`)
+      return markBad(i, 'text size')
     if (m.weight !== undefined && !isInt(m.weight, 100, 900))
-      return bad(`mark ${i} has an invalid font weight.`)
+      return markBad(i, 'font weight')
     if (
       m.font !== undefined &&
       (!isFontRef(m.font) ||
@@ -1508,11 +1593,10 @@ function marksBad(c: Checks, v: unknown): Bad | null {
       if (pb) return bad(`mark ${i} ${pb}`)
     }
     if (m.stroke !== undefined && strokeBad(c, m.stroke))
-      return bad(`mark ${i} has an invalid stroke.`)
+      return markBad(i, 'stroke')
     if (m.opacity !== undefined && !isNum(m.opacity, 0, 1))
-      return bad(`mark ${i} has an invalid opacity.`)
-    if (m.blur !== undefined && !isNum(m.blur, 0, 40))
-      return bad(`mark ${i} has an invalid blur.`)
+      return markBad(i, 'opacity')
+    if (m.blur !== undefined && !isNum(m.blur, 0, 40)) return markBad(i, 'blur')
     if (
       m.rotate !== undefined &&
       !isNum(m.rotate, -360, 360) &&
@@ -1522,7 +1606,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         m.rotate.every(x => isNum(x, -10000, 10000))
       )
     )
-      return bad(`mark ${i} has an invalid rotate.`)
+      return markBad(i, 'rotate')
     if (m.repeat !== undefined) {
       const r = m.repeat
       if (
@@ -1540,7 +1624,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
             r.rotate.every(x => isNum(x, -10000, 10000))
           ))
       )
-        return bad(`mark ${i} has an invalid repeat.`)
+        return markBad(i, 'repeat')
     }
   }
   const expanded = expandMarks(v as never, [100, 100])
@@ -1548,6 +1632,16 @@ function marksBad(c: Checks, v: unknown): Bad | null {
     return bad(`expands beyond ${MAX_MARKS} marks.`, 'RESOURCE_LIMIT_EXCEEDED')
   return null
 }
+
+/** The bounds of a number setting, in words. */
+const span = ({ min, max }: PropField) =>
+  min !== undefined && max !== undefined
+    ? ` from ${min} to ${max}`
+    : min !== undefined
+      ? ` of ${min} or more`
+      : max !== undefined
+        ? ` of ${max} or less`
+        : ''
 
 export function propBad(
   c: Checks,
@@ -1562,28 +1656,31 @@ export function propBad(
       return isNum(v, f.min ?? -Infinity, f.max ?? Infinity) &&
         (!f.int || Number.isInteger(v))
         ? null
-        : bad('is not a number in range.')
+        : bad(`is not ${f.int ? 'a whole number' : 'a number'}${span(f)}.`)
     case 'switch':
       return typeof v === 'boolean' ? null : bad('must be on or off.')
     case 'select':
       return typeof v === 'string' && f.options?.includes(v)
         ? null
-        : bad('is not one of the choices.')
+        : bad(`is not one of the choices: ${choices(f.options ?? [])}.`)
     case 'url':
       return typeof v === 'string' && urlOk(v)
         ? null
         : bad('is not an allowed web address.')
     case 'text':
     case 'textarea':
-      return typeof v === 'string' &&
-        v.length >= (f.minLength ?? 0) &&
-        v.length <= (f.maxLength ?? 5000)
-        ? null
-        : bad(
-            f.minLength
-              ? 'is not text, or is empty or too long.'
-              : 'is not text, or is too long.',
+      if (typeof v !== 'string') return bad('is not text.')
+      if (v.length > (f.maxLength ?? 5000))
+        return bad(
+          `has ${v.length} characters; it takes ${f.maxLength ?? 5000} at most.`,
+        )
+      return v.length < (f.minLength ?? 0)
+        ? bad(
+            v
+              ? `needs at least ${f.minLength} characters.`
+              : 'is empty: write its words.',
           )
+        : null
     case 'date':
       return typeof v === 'string' && !Number.isNaN(Date.parse(v))
         ? null
@@ -1704,7 +1801,11 @@ export function propBad(
       return (typeof v === 'number' && Number.isFinite(v)) ||
         (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
         ? null
-        : bad('is not text or a number, or is too long.')
+        : bad(
+            typeof v === 'string'
+              ? `has ${v.length} characters; it takes ${f.maxLength ?? 5000} at most.`
+              : 'is not text or a number.',
+          )
     case 'list':
       return listBad(c, f, v, key, refs, code)
     default:
@@ -1739,7 +1840,7 @@ const SIZING_ONLY =
 const RESIZE_ONLY =
   'Its resize applies to a message field drawn as a textarea only: remove it, or make the field a message with no input but text.'
 const ROWS_ONLY =
-  'Only a message field drawn as a textarea takes rows. Remove rows, or make the field a message with no input but text.'
+  'Only a message field drawn as a textarea takes rows. Remove rows, or make it one: props.name "message", with no input but "text".'
 const WEIGHT_ONLY =
   'Its input.weight is the weight of what a person types or picks: a checkbox, switch or range has no such text. Set weight on the field.'
 const SIZE_ONLY =
@@ -2079,13 +2180,17 @@ export function listBad(
     !Array.isArray(v) ||
     v.length > (code && key === 'runs' ? CODE_RUNS : (f.max ?? 1000))
   )
-    return bad('is not a list, or has too many items.')
+    return bad(
+      Array.isArray(v)
+        ? `has ${v.length} items; it takes ${code && key === 'runs' ? CODE_RUNS : (f.max ?? 1000)} at most.`
+        : 'is not a list.',
+    )
   if (f.options)
     return v.length &&
       new Set(v).size === v.length &&
       v.every(x => oneOf(x, f.options!))
       ? null
-      : bad('has a choice that is not allowed, or twice.')
+      : bad(`is not a list of its choices, each once: ${choices(f.options)}.`)
   if (key !== 'runs')
     return v.every(x => isStr(x))
       ? null
@@ -2142,10 +2247,12 @@ export function listBad(
       if (ref === undefined) continue
       const k = refs(ref)
       if (k === 'shape')
-        return bad('has a run bound to data in a way that is not allowed.')
+        return bad(
+          `has a run bound to data in a way that is not allowed. ${RUN_BIND}`,
+        )
       if (k === 'unknown')
         return bad(
-          'has a run bound to data that does not exist.',
+          `has a run bound to data that does not exist. ${refs.missing?.(ref) ?? ''}`.trimEnd(),
           'UNKNOWN_SOURCE',
         )
       if (k === 'secret')
@@ -2156,9 +2263,12 @@ export function listBad(
     }
     if (r.style !== undefined) {
       if (!isObj(r.style) || !only(r.style, RUN_STYLE))
-        return bad('has a run style that is not allowed.')
-      if (checkStyle('text', { base: r.style }, c.styles).problems.length)
-        return bad('has a run style with a value that is not allowed.')
+        return bad(
+          `has a run style with a key a run does not take. It takes ${choices(RUN_STYLE)}.`,
+        )
+      const [wrong] = checkStyle('text', { base: r.style }, c.styles).problems
+      if (wrong)
+        return bad(`has a run whose ${wrong.replace(/^style\.base/, 'style')}.`)
       const font = r.style.font
       if (
         typeof font === 'string' &&
@@ -2170,7 +2280,9 @@ export function listBad(
   }
   return chars <= (code ? CODE_CHARS : (f.maxLength ?? 5000))
     ? null
-    : bad('is too long.')
+    : bad(
+        `has ${chars} characters; it takes ${code ? CODE_CHARS : (f.maxLength ?? 5000)} at most.`,
+      )
 }
 
 export function checkNode(c: Ctx, t: TCtx, e: Entry) {
@@ -2201,6 +2313,41 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         'Only a form or a field can be marked not required; on any other kind the mark has no effect.',
         'required',
       )
+  }
+  if (w.accept !== undefined) {
+    const allowed = CHECK_IDS.filter(x => !NEVER_ACCEPTED[x])
+    if (w.kind === 'instance')
+      say(
+        'A component use accepts no findings; write accept on a part inside the component.',
+        'accept',
+      )
+    else if (!isObj(w.accept) || !Object.keys(w.accept).length)
+      say(
+        'Its accept must be an object of finding names, each with a reason, such as { "gradient-text": "The wordmark is a gradient." }.',
+        'accept',
+      )
+    else
+      for (const [k, v] of Object.entries(w.accept))
+        if (!(allowed as string[]).includes(k))
+          c.out.push({
+            code: 'INVALID_NODE',
+            message: Object.hasOwn(NEVER_ACCEPTED, k)
+              ? `Its accept names "${k}", which cannot be accepted: ${NEVER_ACCEPTED[k as CheckId]}.`
+              : `Its accept names "${k.slice(0, 40)}", which is not a finding of culm check.`,
+            nodeId: w.id,
+            path: 'accept',
+            allowed,
+          })
+        else if (
+          typeof v !== 'string' ||
+          !v.trim() ||
+          v.length > 200 ||
+          hasControl(v)
+        )
+          say(
+            `Its accept needs a reason for "${k}": one line of 1 to 200 characters.`,
+            `accept.${k}`,
+          )
   }
   const refs = refsFor(e.items, c.app.values)
   if (w.kind === 'instance') {
@@ -2241,17 +2388,29 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   if (parent && pspec) {
     if (aspec.parents !== 'any' && !aspec.parents.includes(parent.kind))
       say(
-        `A ${aspec.label.toLowerCase()} cannot go inside a ${pspec.label.toLowerCase()}.`,
+        `A ${aspec.label.toLowerCase()} cannot go inside ${an(pspec.label)}. It goes inside ${choices(aspec.parents)}.`,
       )
     if (akind === 'field' && parent.kind !== 'form') {
       let x: Entry | null = e.parent
       while (x && x.w.kind !== 'form') x = x.parent
       if (!x) say('A field has to be inside a form.')
     }
-    if (pspec.children?.kinds && !pspec.children.kinds.includes(akind))
+    if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
+      let form = akind === 'form' ? e.parent : null
+      while (form && form.w.kind !== 'form') form = form.parent
+      const { kinds } = pspec.children
+      // a table holds rows, and a row only cells: said here, so the next write is not refused for it
+      const inner =
+        kinds.length === 1 && kinds[0] !== parent.kind
+          ? specOf(c, kinds[0])?.children?.kinds
+          : undefined
       say(
-        `A ${pspec.label.toLowerCase()} cannot hold a ${aspec.label.toLowerCase()}.`,
+        `A ${pspec.label.toLowerCase()} cannot hold ${an(aspec.label)}. It holds ${choices(kinds)}${inner ? `, which holds ${choices(inner)}` : ''}${form ? '. Move it outside the form' : kinds.includes('box') && (aspec.parents === 'any' || aspec.parents.includes('box')) ? `: put the ${aspec.label.toLowerCase()} in a box` : ''}.`,
+        'kind',
       )
+      // a surface narrows these to the kinds its profile has
+      c.out.at(-1)!.allowed = [...pspec.children.kinds]
+    }
   }
   const sp = slotBad(w, parent && (pspec ? parent : { ...parent, kind: 'box' }))
   if (sp) say(`It ${sp}`, 'slot')
@@ -2324,9 +2483,11 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         const near = Object.keys(spec.props).find(
           x => x.toLowerCase() === k.toLowerCase(),
         )
+        // a form's or field's `label` style is how a label looks, not its words
+        const style = k === 'label' ? undefined : styleNamed(k, spec.styles)
         say(
-          `It has a setting "${k}" that this kind does not have.${near ? ` Write "${near}".` : ''}`,
-          `props.${k}`,
+          `It has a setting ${choices([k])} that this kind does not have.${near ? ` Write "${near}".` : style ? ` "${style}" is a style: write it in style.base.` : ''}`,
+          `props.${shown(k.slice(0, 40)).slice(0, 40)}`,
         )
         continue
       }
@@ -2353,7 +2514,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     }
     for (const [k, f] of Object.entries(spec.props))
       if (f.required && pr[k] === undefined)
-        say(`Its ${k} is missing.`, `props.${k}`)
+        say(
+          `Its ${k} is missing${f.options ? `: it is one of ${choices(f.options)}` : ''}.`,
+          `props.${k}`,
+        )
     if (w.kind === 'shape') {
       const m = shapeShadowProblem(c, pr)
       if (m) say(m, 'props.shadow')
@@ -2371,7 +2535,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     ts !== undefined &&
     !c.styles.text.some(x => x.id === ts)
   )
-    say('Its text style is not one this site has.', 'props.textStyle')
+    say(textStyleBad(c, ts), 'props.textStyle')
   if (w.style !== undefined) {
     const sb = styleBad(c, w.kind, w.style, isLinked(w))
     if (
@@ -2427,7 +2591,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
 
   // hide, locked, origin, placement.
   if (w.hide !== undefined && !hideOk(w.hide))
-    say('Its hide setting is not valid.', 'hide')
+    say(
+      'Its hide is not one or more of { "desktop": true, "tablet": true, "phone": true }.',
+      'hide',
+    )
   if (w.locked !== undefined && (w.locked as unknown) !== true)
     say('Its lock setting is not valid.', 'locked')
   const o = w.origin as unknown
@@ -2703,7 +2870,10 @@ export function checkPlacement(
     (p.tablet !== undefined && !valid(p.tablet, true)) ||
     (p.phone !== undefined && !valid(p.phone, true))
   )
-    return say('Its placement is not valid.', 'placement')
+    return say(
+      `Its placement is not valid: it takes "mode" (one of ${choices(PLACEMENT_MODES)}), "x" and "y" from -2000 to 2000, "from", and the same in "tablet" and "phone".`,
+      'placement',
+    )
   for (const layout of [false, 'tablet', true] as const) {
     const v = effectivePlacement(w, layout)
     if (v.mode !== 'front' && v.mode !== 'behind' && (v.x || v.y))
@@ -2750,10 +2920,5 @@ function unitHoverSplit(c: Ctx, e: Entry): void {
     !Array.isArray(steps) ||
     !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
   )
-    add(
-      c,
-      e.w,
-      'A per-unit hover needs a motion that splits this text into letters or words.',
-      'style.base.unitHover',
-    )
+    add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
 }

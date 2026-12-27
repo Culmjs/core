@@ -286,6 +286,10 @@ test('AppBridge completes the handshake, receives appInfo and draws a tool resul
     `seen.some(m => m.method === 'ui/notifications/size-changed')`,
     'no size-changed',
   )
+  // a height of 0, before anything is drawn, would close the frame
+  assert.ok(
+    await page.evaluate(`sizes.length > 0 && sizes.every(s => s.height > 0)`),
+  )
   assert.deepEqual(
     (await probe()).ids.filter(i => i === 'go' || i === 'lk'),
     ['go', 'lk'],

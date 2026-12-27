@@ -57,6 +57,8 @@ The `on` of a trigger is `click`, `hover`, `enter-view`, `leave-view` or `submit
 
 A [motion](motion.md) may also start on a state.
 
+Two buttons side by side that each `set` the same state to a value of its own are a choice, and a screen reader hears which one is chosen (`aria-pressed`). You write nothing for it.
+
 ## Tabs
 
 A set of tabs is a state, a list with one button for each value, and one panel for each value. The three `tabs` words tell a screen reader what the parts are, and give the arrow keys their work.
@@ -142,6 +144,7 @@ A set of tabs is a state, a list with one button for each value, and one panel f
 - A tab is a `button` with `"tabs": "tab"` and exactly one click that sets the state.
 - A panel is a `row`, `column` or `box` with `"tabs": "panel"`, hidden in `base`, with one `when` layer that shows it.
 - The state sits on a block around all of them.
+- `style.current` of a tab is how it looks while its panel is open.
 
 ## Dialogs and popovers
 

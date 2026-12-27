@@ -4,6 +4,7 @@ import {
   defaultSiteStyles,
   FONTS,
   fontSlug,
+  walk,
   type Node,
   type Problem,
   type Registry,
@@ -160,7 +161,7 @@ function siteOps(
   for (const [k, v] of el.attrs)
     if (!['fonts', 'colors', 'look', 'values', 'liveSources'].includes(k))
       throw new JsxError(
-        `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.`,
+        `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.${k === 'name' ? ' The name of the site is "name" in site.json, the site operation of culm mcp, or setSite of culm mcp --full.' : ''}`,
         v.at,
       )
   const objOf = (k: string) => {
@@ -526,6 +527,12 @@ export function buildWrite(
       if (!isObj(a.theme))
         throw new JsxError('theme must be an object.', start, 'theme')
       safeData(a.theme, 'theme')
+      if ('text' in a.theme)
+        throw new JsxError(
+          'theme does not set text styles. Write them in "styles" in site.json, or send setSiteStyles to apply, which culm mcp --full serves.',
+          start,
+          'theme.text',
+        )
       if (els[0]?.name === 'Site' && els[0].attrs.has('look'))
         throw new JsxError(
           'Supply theme or Site.look, not both.',
@@ -962,6 +969,9 @@ export function buildWrite(
   const entries: Plan['entries'] = [...pre, ...adds].map(op => ({ op }))
   const byId = new Map<string, Want>()
   const kinds = new Map<string, string>()
+  // the ids written that are stored under another, and those of the blocks that stay what they are
+  const stored = new Set<string>()
+  const kept = new Set<string>()
   for (const sp of specs) {
     used.add(sp.root.id)
     entries.push(...sp.pre.map(op => ({ op })))
@@ -999,7 +1009,8 @@ export function buildWrite(
         )
           e.op.index = (e.op.index as number) + shift
     entries.push(...made.entries)
-    for (const { from, want: w } of made.renamed)
+    for (const { from, want: w } of made.renamed) {
+      stored.add(from)
       warns.push({
         message: `${w.path}: id "${from}" is stored as "${w.id}", ${
           !ID_RE.test(from)
@@ -1008,10 +1019,25 @@ export function buildWrite(
         }.`,
         jsx: { path: w.path, line: w.at.line, column: w.at.col },
       })
+    }
     made.byId.forEach((w, id) => byId.set(id, w))
+    made.kept.forEach(id => kept.add(id))
     made.kinds.forEach((k, id) => kinds.set(id, k))
   }
   const ops = entries.map(e => e.op)
+  for (const op of ops)
+    if (op.op === 'remove')
+      walk(nodes.get(op.id as string)!, n => {
+        if (n.accept && !kept.has(n.id))
+          warns.push({
+            message: `"${n.id}" is gone, and with it the findings it accepted (${Object.keys(n.accept).join(', ')}): ${
+              byId.has(n.id) || stored.has(n.id)
+                ? 'the block written with its id is of another kind, in another tree, or one of two with that id, and accepts none.'
+                : `write the block with id="${n.id}" to keep them.`
+            }`,
+            jsx: { path: n.id, line: start.line, column: start.col },
+          })
+      })
   if (opts.fetchFonts) italicFonts(ops, doc)
   if (
     base !== doc &&
@@ -1080,7 +1106,7 @@ export function contrastHint(
   p: Problem,
   look?: { brand?: string; ink?: string; bg?: string },
 ): Problem {
-  const m = /^In (light|dark), the (.*) is too faint on the background\.$/.exec(
+  const m = /^In (light|dark), the (.*) is too faint on the background: /.exec(
     p.message,
   )
   if (!m) return p
@@ -1103,7 +1129,7 @@ export function contrastHint(
   }
   return {
     ...p,
-    message: `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).${fix ? ` For example ${key} ${fix} on ${bg}.` : ''}`,
+    message: `${p.message} Pick a darker colour or a lighter background (in dark, the reverse).${fix ? ` For example ${key} ${fix} on ${bg}.` : ''}`,
   }
 }
 

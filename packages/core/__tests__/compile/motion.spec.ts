@@ -952,7 +952,9 @@ test('a per-unit hover needs a motion that splits the text into letters or words
     ]),
     'style.base.unitHover',
   )
-  for (const bad of [{ yPx: 41 }, { yPx: -41 }, {}, { yPx: -8, x: 1 }])
+  for (const bad of [{ yPx: 41 }, { yPx: -41 }])
+    refusedAt(split('letters', bad), 'style.base.unitHover.yPx')
+  for (const bad of [{}, { yPx: -8, x: 1 }])
     refusedAt(split('letters', bad), 'style.base.unitHover')
   for (const target of ['letters', 'words'] as const) {
     const p = page(split(target, { yPx: -8, color: 'accent' }))

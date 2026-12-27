@@ -220,6 +220,9 @@ export const STATE_SEL: readonly [Variant, string][] = LIGHT_STATES.map(v => [
 ])
 /** The current layer of a filter or scheme button: it also shows while the button is pressed (the tools script sets `aria-pressed`). */
 export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
+/** The current layer of a tab: it also shows while the tab's panel is the open one (the states script sets `aria-selected`). */
+export const SELECTED_SEL =
+  ':where([aria-current="page"],[aria-selected="true"])'
 /** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
 export const TOOLS_CSS =
   '[aria-busy=true][data-s-busy]::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:8px;vertical-align:-1px;border:2px solid var(--s-line);border-top-color:var(--s-brand);border-radius:50%;animation:s-spin .7s linear infinite}' +

@@ -50,7 +50,11 @@ const test = (name: string, fn: (t: TestContext) => Promise<void>) =>
   nodeTest(name, { skip }, fn)
 
 type Site = Awaited<ReturnType<typeof serveSite>>
-const failed = (reason: string) => ({ ok: false, reason })
+const failed = (reason: string, field?: string) => ({
+  ok: false,
+  reason,
+  ...(field === undefined ? {} : { field }),
+})
 
 /** `call`, and no result may carry what the backend sent: a row title or the key. */
 async function run(p: Page, name: string, input: unknown = {}) {
@@ -182,7 +186,7 @@ test('sendContact with a bad email is invalid: the form that waits is checked, a
   const p = await openPage(t, site.origin + '/about/')
   assert.deepEqual(
     await run(p, 'sendContact', { email: 'not-an-email', message: 'hi' }),
-    failed('invalid'),
+    failed('invalid', 'email'),
   )
   await sleep(500)
   assert.deepEqual(site.posts, [])
@@ -257,7 +261,10 @@ test('highlight returns the island’s reply', async t => {
   const before = await p.evaluate<string>(bar)
   assert.deepEqual(await run(p, 'highlight', { row: 0 }), { found: true })
   assert.notEqual(await p.evaluate(bar), before)
-  assert.deepEqual(await run(p, 'highlight', { row: '0' }), failed('invalid'))
+  assert.deepEqual(
+    await run(p, 'highlight', { row: '0' }),
+    failed('invalid', 'row'),
+  )
 })
 
 for (const [what, reason, title, before] of [
@@ -282,7 +289,10 @@ for (const [what, reason, title, before] of [
     const site = await serveSite(t)
     const p = await openPage(t, site.origin + '/account/')
     if (before) await p.evaluate(before)
-    assert.deepEqual(await run(p, 'saveAccount', { title }), failed(reason))
+    assert.deepEqual(
+      await run(p, 'saveAccount', { title }),
+      failed(reason, reason === 'invalid' ? 'title' : undefined),
+    )
     await sleep(500)
     assert.deepEqual(
       site.backend.calls.filter(c => c.path === '/save'),
@@ -335,7 +345,7 @@ for (const [what, email] of [
     const p = await openPage(t, site.origin + '/about/')
     assert.deepEqual(
       await run(p, 'sendContact', { email, message: 'hi' }),
-      failed('invalid'),
+      failed('invalid', 'email'),
     )
     await sleep(500)
     assert.deepEqual(site.posts, [])
@@ -884,3 +894,301 @@ test('a call on a busy button says so', async t => {
   await p.evaluate(`document.querySelector('[data-t=moreRows]').click()`)
   assert.deepEqual(await call(p, 'moreRows'), failed('busy'))
 })
+
+/** A booking form on the account page: every kind of choice, a number with no step, and the reply shown in the form. */
+const booking =
+  (
+    form: Record<string, unknown> = {},
+    source = 'save',
+    ok: Record<string, unknown> = {},
+  ) =>
+  async (dir: string) => {
+    const words = (id: string, value: string) => ({
+      id,
+      kind: 'text',
+      props: {
+        level: 'p',
+        runs: [{ text: '', bind: { from: 'value', field: value } }],
+      },
+    })
+    for (const name of ['ref', 'why'])
+      await edit(dir, 'site.json', ['values', 99], {
+        name,
+        type: 'text',
+        initial: '-',
+        keep: 'view',
+      })
+    const field = (key: string, props: Record<string, unknown>) => ({
+      id: `bk${key}`,
+      kind: 'field',
+      props: { key, label: key, ...props },
+    })
+    const rooms = [
+      { value: 'bar', label: 'The bar' },
+      { value: 'hall', label: 'The hall' },
+    ]
+    await edit(dir, 'pages/account.json', ['root', 'children', 99], {
+      id: 'bookform',
+      kind: 'form',
+      tool: { name: 'book', description: 'Books.', returns: 'text' },
+      live: {
+        source,
+        load: 'submit',
+        send: Object.fromEntries(
+          ['password', 'ok', 'news', 'room', 'table', 'guests'].map(k => [
+            k,
+            { field: k },
+          ]),
+        ),
+        then: [{ store: 'ref', field: 'password' }],
+        else: [{ store: 'why', field: 'error' }],
+      },
+      children: [
+        field('password', { label: 'Code', name: 'subject' }),
+        field('ok', { input: 'checkbox', ...ok }),
+        field('news', { input: 'switch', checked: true }),
+        field('room', { input: 'radio', options: rooms }),
+        field('table', { input: 'select', options: rooms }),
+        field('guests', { input: 'number', min: 1, max: 32 }),
+        words('bkref', 'ref'),
+        words('bkwhy', 'why'),
+        { id: 'bkgo', kind: 'button', props: { label: 'Book' } },
+      ],
+      ...form,
+    })
+  }
+const saves = (site: Site) =>
+  site.backend.calls.filter(c => c.path === '/save').map(c => c.body)
+
+test('a form’s tool ticks, switches and chooses as a visitor does, and returns the words the reply shows', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  const got = (await call(p, 'book', {
+    password: 'R-42',
+    ok: true,
+    news: false,
+    room: 'hall',
+    table: 'bar',
+    guests: 16,
+  })) as { state: string; text: string; truncated: boolean }
+  assert.equal(got.state, 'ready')
+  assert.match(got.text, /R-42/)
+  // the spam trap is laid out off the screen
+  assert.doesNotMatch(got.text, /Leave this empty/)
+  assert.equal(got.truncated, false)
+  assert.deepEqual(saves(site), [
+    {
+      password: 'R-42',
+      ok: true,
+      news: false,
+      room: 'hall',
+      table: 'bar',
+      guests: 16,
+    },
+  ])
+  assert.deepEqual(
+    await p.evaluate(
+      `[...document.querySelectorAll('[data-t=book] :checked')].map(c => c.dataset.key || c.value)`,
+    ),
+    ['ok', 'room', 'bar'],
+  )
+})
+
+test('a form’s tool returns the words of a refusal', async t => {
+  const site = await serveSite(t, { prepare: booking({}, 'login') })
+  const p = await openPage(t, site.origin + '/account/')
+  const got = (await call(p, 'book', { password: 'bad', ok: true })) as {
+    state: string
+    text: string
+  }
+  assert.equal(got.state, 'error')
+  assert.match(got.text, /\bno\b/)
+})
+
+test('a refused call names the parameter, also when only the browser’s own check refuses it, and sends nothing', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  for (const [input, field] of [
+    [{ ok: true, guests: 16.5 }, 'guests'],
+    [{ ok: true, guests: 40 }, 'guests'],
+    [{ ok: true, room: 'roof' }, 'room'],
+    [{ ok: 'yes' }, 'ok'],
+    [{ ok: true, party: 2 }, 'party'],
+  ] as const)
+    assert.deepEqual(
+      await call(p, 'book', input),
+      failed('invalid', field),
+      JSON.stringify(input),
+    )
+  assert.deepEqual(saves(site), [])
+})
+
+test('a form that waits leaves a required tick to the visitor, whose press then sends it', async t => {
+  const site = await serveSite(t, {
+    prepare: booking(
+      { tool: { name: 'book', description: 'Books.', confirm: 'visitor' } },
+      'save',
+      { required: true },
+    ),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  assert.deepEqual(await call(p, 'book', { ok: true }), failed('invalid', 'ok'))
+  assert.deepEqual(await call(p, 'book', { password: 'R-1', room: 'bar' }), {
+    pending: 'visitor',
+  })
+  const press = click('[data-t=book] [type=submit]')
+  await p.evaluate(press)
+  await sleep(300)
+  assert.deepEqual(saves(site), [], 'sent with no tick')
+  await p.evaluate(click('[data-t=book] [data-key=ok]'))
+  await p.evaluate(press)
+  await until(() => saves(site).length, 'the visitor’s press sent nothing')
+})
+
+test('a refused call leaves the form as the visitor had it, so the next call sends none of it', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  const form = () =>
+    p.evaluate(
+      `[...document.querySelectorAll('[data-t=book] [data-key]')].map(c => [c.dataset.key, c.value, c.checked])`,
+    )
+  await p.evaluate(click('[data-t=book] [value=bar]'))
+  const before = await form()
+  for (const [input, field] of [
+    // only the browser's own check refuses the half guest, once the rest is filled
+    [
+      { password: 'x', ok: true, news: false, room: 'hall', guests: 1.5 },
+      'guests',
+    ],
+    [{ password: 'a'.repeat(201), ok: true }, 'password'],
+  ] as const) {
+    assert.deepEqual(await call(p, 'book', input), failed('invalid', field))
+    assert.deepEqual(await form(), before)
+  }
+  await call(p, 'book', { guests: 2 })
+  const [sent] = saves(site) as Record<string, unknown>[]
+  assert.equal(sent!.ok, false)
+  assert.equal(sent!.password || '', '')
+  assert.equal(sent!.room, 'bar')
+})
+
+test('a tick or a choice in a step the visitor has not reached is not made for them', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  await p.evaluate(
+    `for (const k of ['ok', 'room']) document.querySelector('[data-t=book] [data-key=' + k + ']').closest('fieldset,label').parentNode.querySelectorAll('[data-key=' + k + ']').forEach(c => (c.closest('label').style.display = 'none'))`,
+  )
+  for (const [k, v] of [
+    ['ok', true],
+    ['room', 'hall'],
+  ] as const)
+    assert.deepEqual(
+      await call(p, 'book', { password: 'R', [k]: v }),
+      failed('invalid', k),
+    )
+  assert.deepEqual(saves(site), [])
+  assert.deepEqual(
+    await p.evaluate(
+      `document.querySelectorAll('[data-t=book] :is([data-key=ok],[data-key=room]):checked').length`,
+    ),
+    0,
+  )
+})
+
+test('a second call while the form is sending is busy, and the first gets its answer', async t => {
+  const site = await serveSite(t, {
+    prepare: booking(),
+    delay: { '/save': 700 },
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const got = await p.evaluate<string[]>(
+    `Promise.all([${calling('book', { password: 'one', ok: true })}, new Promise(r => setTimeout(r, 200)).then(() => ${calling('book', { password: 'two', ok: true })})])`,
+  )
+  const [first, second] = got.map(parse) as { state?: string; text: string }[]
+  assert.equal(first!.state, 'ready')
+  assert.match(first!.text, /one/)
+  assert.deepEqual(second, failed('busy'))
+  assert.equal(saves(site).length, 1)
+})
+
+// the browser ends the closing fade of a layer that starts with a field with `transitioncancel`
+for (const [layer, first] of [
+  ['dialog', 'text'],
+  ['dialog', 'field'],
+  ['popover-auto', 'text'],
+  ['popover-auto', 'field'],
+] as const)
+  test(`a tool in a ${layer} that starts with a ${first} and closes with a transition is taken off the list once it has closed`, async t => {
+    const transition = {
+      what: 'opacity',
+      ms: 300,
+      ease: 'out',
+      opening: true,
+    }
+    const site = await serveSite(t, {
+      prepare: dir =>
+        edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {
+          id: 'fade',
+          kind: 'column',
+          props: { layer },
+          style: { base: { opacity: 0, transition }, open: { opacity: 1 } },
+          children: [
+            // the field comes before the heading that names the layer
+            ...(first === 'field'
+              ? [
+                  {
+                    id: 'fadeform',
+                    kind: 'form',
+                    // else the layer may not hide them
+                    required: false,
+                    children: [
+                      {
+                        id: 'fadefield',
+                        kind: 'field',
+                        required: false,
+                        props: { label: 'M' },
+                      },
+                    ],
+                  },
+                ]
+              : []),
+            {
+              id: 'fadehead',
+              kind: 'text',
+              props: { level: 'h2', runs: [{ text: 'Layer' }] },
+            },
+            {
+              id: 'fadebtn',
+              kind: 'button',
+              props: { label: 'Inside' },
+              tool: { name: 'inFade', description: 'Press inside.' },
+              on: [{ on: 'click', do: { toggle: 'menu' } }],
+            },
+          ],
+        }),
+    })
+    const p = await openPage(t, site.origin + '/items/')
+    const listed = async () => (await names(p)).includes('inFade')
+    const layerIs = (m: string) =>
+      p.evaluate(
+        `document.querySelector('[data-t=inFade]').closest('dialog,[popover]').${m}`,
+      )
+    assert.equal(await listed(), false)
+    const [open, close] = {
+      dialog: ['showModal()', 'close()'],
+      'popover-auto': ['showPopover()', 'hidePopover()'],
+    }[layer] as [string, string]
+    await layerIs(open)
+    await within(listed, 'not listed once open')
+    await sleep(500)
+    await layerIs(close)
+    // the transition is really there: without it the plain toggle would do
+    assert.equal(
+      await p.evaluate(
+        `document.querySelector('[data-t=inFade]').checkVisibility()`,
+      ),
+      true,
+    )
+    await sleep(700)
+    assert.equal(await listed(), false, 'listed once closed')
+  })

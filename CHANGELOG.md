@@ -31,10 +31,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`lang` on a text, a button or a run** marks words in another language, so a screen reader reads them in it. Written JSX and HTML take `<span lang="fa">`.
 - **`titleOnly: true` on a page** leaves the site's name out of the browser title.
 - **`each` on a page builds one page for every row of a data source.** Its address, title, description, image and structured data name fields of the row (`"/articles/{slug}"`), and its blocks read the row as a list's do. An article was written twice, in its page and in the row its card came from.
+- **A write to a site with a page made from each row is judged by its rows.** It names an address no page can have and a link to a page that is not there.
 - **`features.feed` in `culm.json` writes `feed.xml`**, one item for each row of a data source, and every page names it in its head.
 - **A row, column, box or image takes its link from data** (`bind.link`), in a list from a data file and in a live list, so a card links to the page of its row.
 - **A table takes `rowHeader` and `caption`.**
 - **`as` on a box or column takes `figure`, `figcaption` and `blockquote`**, and written HTML may use the three tags. A quote is a quote in the Markdown copy.
+- A site whose look is `light`, with no trigger that changes the scheme, is not refused for its dark contrast.
+- A block in `blocks/` may use the text styles of `site.json`.
+- The receipt of `addPage` holds the id of the page's root.
+- `culm.schema.json` types `slot`, `placement`, `state` and the runs of a text.
+- A page tool can fill an optional checkbox or switch (true or false) and a radio (one of its values), when the visitor can see it.
+- `returns: "text"` works on a live form and on every node a trigger loads, so a tool can answer with the reference or the reason of a refusal that the form shows. The answer has `truncated`, which is `true` when the text was cut at 4,000 characters.
+- Tool schemas say option labels, starting values, the email format, and the step of 1 a number field has when it sets none.
+- Surfaces draw a select, checkbox, radio, switch and range field, and take `min`, `max` and `step`. A number field with no `step` takes decimals.
+- Buttons side by side that set one state to each of its values say which is chosen (`aria-pressed`), on sites and surfaces.
+- `surface.setScheme` and `view.setScheme` switch a live surface between light, dark and automatic.
+- `culm add font <family> [--weights 400,700] [--italic]` fetches a Google font and its licence into `fonts/`, and `culm add icon <set:name> …` fetches Iconify icons into `assets/icons/`.
+- A smaller copy beside a picture (`photo-800w.jpg` beside `photo.jpg`) is offered to small screens.
+- Core: `CompileOptions.pictures` and the type `Picture`.
+- `surface.apply` takes an op without `tree`.
+- In the outline spelling, bare text may start with any currency sign.
+- `mountSurface` takes an element cloned from a `<template>`.
+- `mcpAppsResource` takes `http://localhost` and `http://127.0.0.1`, with a port, for development.
+- New node key `accept`: a block keeps a named finding, with a reason.
+- New checks: `cut-label`, and as advice `small-label` and `cut-layer`. `contrast` reads placeholders and table row fills.
 
 ### Changed
 
@@ -48,7 +68,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The first theme write says that it made the page background white.**
 - **A `POST` on its way says `sending`, not `loading`.** A look written for `loading` on a trigger that posts, or on a second send of a form, needs one for `sending`. A `POST` with no answer in a minute is an error, and can be sent again.
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
-- **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells start at the side, as the cells under them do; the browser centred them.
+- **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells follow the alignment of the table, as the cells under them do; the browser centred them.
 - **A donut with more than one series is refused.** Only the first was drawn.
 - **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
 - **List markers sit inside the list's own box**, unless the list sets a padding. They hung outside it and were cut off at the edge of a phone.
@@ -59,6 +79,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **On a right-to-left page `move` and a motion's `xPx` and `xPercent` go the other way**, as margins, borders and shadows already did. A block with an `inset` left or right keeps them as written, so does a motion that moves such a block, and so does a `pointer-x` motion. A site that wrote the opposite sign by hand for such a page takes the sign out, or adds `physical: true` to the `move` or the motion.
 - `inset` and `fade` take `start` and `end`, which follow the reading direction. One `inset` takes `start` and `end`, or `left` and `right`, not both. The docs list what a right-to-left page turns around and what it keeps.
 - **A link to a part of another page lands.** `/guide#signing` gives the block `signing` its id on that page; before, only a link on the page itself did. A heading takes `anchor`, an address of its own that is written as given (`/guide#old-history`), once on each page. A link to a part that is not there is named by `culm build`, `culm check` and a write reply.
+- A problem in a piece is reported in that piece's file, also when another piece has a part with the same id. A setting or look of a component has the path `props.<n>` or `variants.<n>` (was `props`, `variants`), and a style value the path of the key inside it.
+- A refusal over MCP says that a person releases required content in the file, and MCP replies write direction, zero-width and control characters as `\uXXXX`.
+- The heading of a new site is not required content.
+- A required checkbox or switch is the visitor's to set: a tool on its form needs `confirm: "visitor"`, and the tool's schema names the box.
+- A tool's input schema names each required field that only the visitor can set.
+- A second call while a form is still sending is `busy`.
+- **Breaking:** a page left open during a deploy keeps the old mount, and stops updating when a patch holds something that mount does not know: `step` on a number field, `aria-pressed` on a choice button, or a new control. This also happens to a document that did not change. Deploy the mount before the server, and reload the page, or mount again with the new file, when `patch` throws.
+- A surface no longer writes a `<main>`.
+- A block whose tree lacks an id, kind, name or slot is refused when it registers, with the path.
+- The default CSS limit of a page is 40,000 bytes (was 16,000), and the refusal names `limits.css` in `culm.json`.
+- A tool, operation or setting that an MCP profile does not have is refused with the name of the profile or file that does.
+- Popovers with an `anchor`, and buttons with an `expanded` style, share one class when they look the same. The anchor's name is now an inline style on the button and the layer.
+- A picture below the top of the page, or hidden as the page opens, now loads when it comes near the window (`loading="lazy"`). One in a dialog, a popover, a scrolling block or a moved track still loads with the page, at a low priority.
+- `createSurface` and `describeSurface` refuse a profile with an unknown kind, or with a kind listed without the kinds it holds (`table` needs `table-row` and `table-cell`).
+- A surface's refusal holds at most 50 problems and says how many it leaves out.
+- `culm check`: design findings are advice; they are printed and no longer make it exit 1.
+- `culm check` prints one line for a finding seen in many cells, and what it did not look at.
+- An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
 
 ### Fixed
 
@@ -96,6 +134,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The numbers beside a chart are drawn whole**, and the slices of a donut and the series of a chart differ on a site with no accent colour.
 - **A blurred mark fades out.** It ended in a square.
 - **An island that fails lets go of the height kept for it**, and its fallback comes back whole.
+- A refusal names the wrong key and the keys, choices or limit it takes; a colour's forms are printed at most once.
+- An id used more than once is reported at each later use, with the file and line of the first.
+- A page over `appScripts` or `depth`, and a layout nested too deep, name the key of `culm.json` that raises the limit.
+- `culm check` prints equal problems once, with their lines and the number of pages, and names a block by its words, its piece or its id.
+- A form in a dialog or popover that fades in with `transition.opening` to an opacity of 1, and that no other layer dims, is no longer refused as hidden.
+- The command line writes control, direction and zero-width characters in everything it prints as `\u{hex}`, and so does the overlay of `culm dev`. A Persian word with U+200C prints as written.
+- `culm init` accepts a folder that holds only `package.json`, `package-lock.json` and `node_modules`.
+- A refused tool call leaves the form as it was.
+- A refused tool call names the parameter: `{ ok: false, reason: "invalid", field: "guests" }`.
+- A tool in a dialog or popover that closes with a transition leaves the list when it has closed.
+- After a submit, a patch that changes a field's `value` or `checked` changes the field; before, what a person typed could never be cleared.
+- A header button that links to the open page is `aria-current="page"`, and a header with two linked buttons or more gets the skip link.
+- A patch on a surface keeps the keyboard focus, and what was typed in a focused field that is drawn again, and what it changes is read out (`announce: false` turns that off).
+- The MCP Apps view sends no size of height 0 before the first drawing.
+- A fetched icon or font never replaces a file in `assets/icons/` or `fonts/` that a person made or linked: the fetch is refused and names the file.
+- An MCP write that leaves a page over a limit is kept and says so in its reply, with or without a browser.
+- Equal declarations in one rule, and the rule of an icon's size, are written once.
+- The size of a PNG, JPEG, GIF or WebP file in `assets/` is read at build, so a page keeps the picture's room while it loads, also for pictures from data.
+- In Safari a picture with a width and `height: "fit"` is now drawn in its file's own shape, not as high as the file. A page built around the old height will look different there.
+- A surface refusal names the setting, its `path` and what to do, and offers no kind, unit or setting a surface refuses.
+- A tab's `current` style layer shows while its panel is open.
+- A look refused for contrast gives both colours, the ratio and the ratio needed.
+- `culm check`: text wrapped round a picture, text columns, drop caps and `position: absolute` layers are no longer reported as overlaps, unless words are drawn over one another or an absolute block hides them.
+- `culm check`: `header-edge`, `bleed-gutter`, `hero-bare`, `orphan-heading`, `all-stacked`, `stretched-button` and `no-accent` no longer fire on the audited false alarms.
+- `culm check`: a site with one colour scheme is measured in that scheme only, and a light-only look is not refused for its dark palette.
+- A row with `overflow: "scroll-x"` no longer shrinks children of a vw or % width.
+- `culm check` finds a `position: absolute` block that covers a control, a picture or a drawing.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

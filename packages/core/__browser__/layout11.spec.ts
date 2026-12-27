@@ -811,3 +811,32 @@ test('the words of a radio take their weight in the dark too', async t => {
     '600',
   )
 })
+
+test('a row that scrolls sideways keeps cards of a vw or % width and scrolls', async t => {
+  for (const unit of ['vw', '%'] as const) {
+    const { p, box } = await open(t, [
+      styled(
+        node(
+          'rail',
+          'row',
+          Array.from({ length: 8 }, (_, i) =>
+            styled(node(`card${i}`, 'column', [text(`t${i}`, 'Card')]), {
+              width: { n: 25, unit },
+            }),
+          ),
+        ),
+        { overflow: 'scroll-x', width: 'fill' },
+        { phone: { direction: 'row' } },
+      ),
+    ])
+    const rail = await box('div:has(>div>p)')
+    const want = unit === 'vw' ? 300 : rail.w / 4
+    assert.ok(Math.abs((await box('div:has(>p)')).w - want) < 1, unit)
+    assert.ok(
+      await p.evaluate(
+        `(e => e.scrollWidth > e.clientWidth * 1.8)(document.querySelector('div:has(>div>p)'))`,
+      ),
+      unit,
+    )
+  }
+})

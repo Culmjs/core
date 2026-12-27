@@ -431,6 +431,18 @@ test('updateBlock keeps a required mark on a node that stays, and still refuses 
   )
 })
 
+test('updateBlock keeps the findings a node accepts, on a node that stays', () => {
+  const doc = structuredClone(withBlock())
+  subtree(doc, 'b1').accept = { overlap: 'why' }
+  subtree(doc, 'b1.title').accept = { 'orphan-heading': 'why' }
+  const r = ok(update(doc, 'b1', demoV2Registry()))
+  assert.deepEqual(subtree(r.doc!, 'b1').accept, { overlap: 'why' })
+  assert.deepEqual(subtree(r.doc!, 'b1.title').accept, {
+    'orphan-heading': 'why',
+  })
+  assert.ok(!r.notes!.some(n => n.ids.includes('b1')))
+})
+
 test('updateBlock reports a setting value the new version rejects in a reset note', () => {
   const withSize = (version: number, options: string[]) => {
     const r = createRegistry()

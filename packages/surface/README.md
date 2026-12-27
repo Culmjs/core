@@ -35,9 +35,8 @@ Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs
 ## Server mode
 
 ```ts
-import { createRegistry } from '@culmjs/core'
+import { createRegistry, type Look } from '@culmjs/core'
 import { createSurface } from '@culmjs/surface'
-import { loadFolder, openProject } from '@culmjs/tools'
 
 const registry = createRegistry()
 const profile = {
@@ -48,9 +47,18 @@ const profile = {
   depth: 6,
 }
 
-// `look` is a Culm site's `look`. A site.json may hold comments, so `@culmjs/tools` reads the site's folder (here the working folder)
-const project = await openProject('.')
-const look = (await loadFolder('.', project.registry)).doc!.look
+const look: Look = {
+  id: 'house',
+  name: 'House',
+  family: 'Minimal', // one of LOOK_FAMILIES, which `@culmjs/core` exports
+  brand: '#2255aa', // six-digit hex; brand and ink need 4.5 to 1 on bg
+  ink: '#111111',
+  bg: '#ffffff',
+  headingFont: 'sys:serif',
+  bodyFont: 'sys:sans',
+  corners: 4,
+  dark: 'auto',
+}
 const made = createSurface({ registry, profile, look })
 if (!made.ok) throw new Error(made.problems[0].message)
 const { surface } = made
@@ -58,7 +66,6 @@ const { surface } = made
 const result = surface.apply([
   {
     op: 'add',
-    tree: surface.page.tree,
     parent: surface.page.root,
     index: 0,
     node: { kind: 'text', props: { runs: [{ text: 'Hello' }] } },
@@ -71,7 +78,7 @@ if (result.ok) {
 }
 ```
 
-The sample reads the look with `@culmjs/tools` (`npm install @culmjs/tools@beta`); a product that has its look from elsewhere does not need it. `createSurface`, `apply`, `setData` and `setLayout` are synchronous and return problems. They never throw.
+To use the look of a Culm site, read it with `@culmjs/tools` (`npm install @culmjs/tools@beta`): `const project = await openProject('.')`, then `(await loadFolder('.', project.registry)).doc!.look`. When the look names a font of the site's own (`up:<slug>`), pass it too: `fonts: { '<slug>': JSON.parse(await readFile('fonts/<slug>/font.json', 'utf8')) }`, with `fontBase` where the files are served. An op may name its `tree` (`surface.page.tree`) or leave it out: a surface has one. `createSurface`, `apply`, `setData`, `setLayout` and `setScheme` are synchronous and return problems. They never throw.
 
 Options of `createSurface`:
 
@@ -83,17 +90,19 @@ Options of `createSurface`:
 - `data`: the rows for lists and other sources.
 - `links`: the `Links` that turn a file id into an address.
 - `icons`: the site's icons.
-- `fonts`: the site's fonts.
+- `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. An `up:` font that is used and not here, or whose entry cannot be read, draws as the system's, with no problem reported.
 - `fontBase`: the address that font files load from. No package holds a font file: you put them there. A font of your own (`up:literata`) loads from `<fontBase>/literata/<file>`, with the file name in its `fonts` entry. A font of Culm's catalogue (`cat:inter`) loads from `<fontBase>/inter.woff2`.
 
 `apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
 
 - `baseRevision` makes the batch fail with `REVISION_CONFLICT` if the surface is at another revision.
-- `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered, and `setData` and `setLayout` forget it: a retry after either is a new call, so with `baseRevision` it is `REVISION_CONFLICT`. Across `setData` and `setLayout` only `baseRevision` makes a retry safe: without it the retry runs again, and a batch that is not idempotent (an insert) applies twice.
+- `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered, and `setData`, `setLayout` and `setScheme` forget it: a retry after one is a new call, so with `baseRevision` it is `REVISION_CONFLICT`. Across them only `baseRevision` makes a retry safe: without it the retry runs again, and a batch that is not idempotent (an insert) applies twice.
 
 `setData(data)` replaces all the rows. `setData({ rows: {} })` clears them. A call made while a change is being drawn (from code of yours that the drawing calls) is refused.
 
 `setLayout('desktop' | 'tablet' | 'phone')` redraws the same document and rows for another layout of the profile, for a host whose width changes. It returns `{ ok, revision, patch }` like `setData`, and the revision stays. Another word is refused with `INVALID_OPERATION` (path `layout`), and so is a redraw that passes the profile's `elements` or `depth`; nothing changes then.
+
+`setScheme('light' | 'dark' | 'auto')` does the same for the colour scheme. In the browser, `view.setScheme` does it with no server. See [light and dark](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#light-and-dark).
 
 ### Rows for a list
 
@@ -152,13 +161,25 @@ const view = mountSurface(el, {
 })
 ```
 
-**Serve the mount of the same release as the server, and deploy the mount first.** A newer mount draws what an older server sends. An older mount (0.0.1-beta.9 or before) throws on a patch that holds an attribute it does not know: `disabled`, `value`, `data-off` or `aria-disabled`, which a disabled field, button, text or block and a field's starting text write. While the document holds one, it throws on every snapshot too; once the prop is cleared, a snapshot draws again. A page that is open during the deploy keeps its old mount until it is reloaded. The frame of `@culmjs/surface/mcp-apps` carries its own mount, so the same holds for a frame a host has cached.
+**Serve the mount of the same release as the server, and deploy the mount first.** A newer mount draws what an older server sends. An older mount throws on a patch that holds something it does not know. Before 0.0.1-beta.11 that is a select, checkbox, radio, switch or range field, a bound, a number field (its `step`), and a button that is one choice of a state (`aria-pressed`). In 0.0.1-beta.9 and before it is also `disabled`, `value`, `data-off` or `aria-disabled`, which a disabled field, button, text or block and a field's starting text write. While the document holds one, it throws on every snapshot too; once the prop is cleared, a snapshot draws again. A page that is open during the deploy keeps its old mount until it is reloaded. The frame of `@culmjs/surface/mcp-apps` carries its own mount, so the same holds for a frame a host has cached.
+
+An element cloned from a `<template>` can be mounted before it is put in the page: the mount moves it to this page's document. An element of another page, such as a frame's, is refused.
 
 How a patch gets from the server to `view.patch` is the product's own transport. **Send `surface.snapshot()` first.** A new mount is empty, and every patch builds on the state before it. After that, send each `patch` from `apply` or `setData` to `view.patch`.
 
 - If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
-- `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it.
+- `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it. After a deploy it is most often a page that is older than the server, which no later patch repairs: reload the page, or load the new mount file and mount again from `surface.snapshot()`. A reload loses what a person typed, so ask first:
+
+  ```ts
+  try {
+    view.patch(patch)
+  } catch {
+    if (confirm('This page is out of date. Reload it?')) location.reload()
+  }
+  ```
+
 - To hide the surface, hide an element around `el`. The mount sets `display: block` on `el` itself with `!important`, so `hidden` or `display: none` on it does nothing.
+- [The mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount) says what a patch keeps, how to empty a sent field, where the focus goes and what is read out.
 - `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
 
 Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-patch), [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).

@@ -1,9 +1,10 @@
-import { compileSurface, emptySite, walk } from '@culmjs/core'
+import { compileSurface, emptySite, KINDS, walk } from '@culmjs/core'
 import type {
   Component,
   Data,
   Links,
   Look,
+  Node,
   Problem,
   Registry,
   SiteDocument,
@@ -38,6 +39,13 @@ export type SurfaceOptions = {
   | { document: SiteDocument; revision?: number; look?: never }
 )
 
+/** An op whose `tree` may be left out: a surface has one. */
+type HomeOp = SurfaceOp extends infer O
+  ? O extends { tree: unknown }
+    ? Omit<O, 'tree'> & Partial<Pick<O, 'tree'>>
+    : O
+  : never
+
 export type Changed =
   | { ok: true; revision: number; patch: Patch }
   | { ok: false; problems: Problem[] }
@@ -45,12 +53,14 @@ export type Changed =
 export type Surface = {
   readonly page: { tree: { page: 'home' }; root: 'homeroot' }
   apply(
-    ops: SurfaceOp[],
+    ops: HomeOp[],
     options?: { baseRevision?: number; key?: string },
   ): Changed
   setData(data: Data): Changed
   /** Redraws the surface for another layout of the profile. The revision stays. */
   setLayout(layout: SurfaceProfile['layout']): Changed
+  /** Light, dark, or the system's, from now on. The document's own look is left as it is. */
+  setScheme(scheme: Look['dark']): Changed
   snapshot(): Patch
   state(): { document: SiteDocument; revision: number }
   /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only: it throws for `outline`. */
@@ -59,7 +69,33 @@ export type Surface = {
 
 const MAX_DATA_CHARS = 1_000_000
 
-const refused = (problems: Problem[]) => ({ ok: false as const, problems })
+/** The most a refusal holds: what is refused may be sent back to a model, and the input that was refused is not trusted to be small. */
+const MAX_PROBLEMS = 50
+const MAX_ANSWER_CHARS = 32_000
+
+/** A refusal of its own: copies of the first problems, cut to a size, and on the last how many more there are. */
+const refused = (problems: Problem[]) => {
+  const out: Problem[] = []
+  let size = 0
+  for (const p of problems) {
+    const copy = {
+      ...p,
+      message: p.message.slice(0, 2000),
+      ...(p.nodeId !== undefined && { nodeId: p.nodeId.slice(0, 200) }),
+      ...(p.path !== undefined && { path: p.path.slice(0, 200) }),
+      ...(p.allowed && { allowed: p.allowed.slice(0, 200) }),
+    }
+    size += JSON.stringify(copy).length
+    if (out.length && (out.length === MAX_PROBLEMS || size > MAX_ANSWER_CHARS))
+      break
+    out.push(copy)
+  }
+  const more = problems.length - out.length
+  if (more)
+    out.at(-1)!.message +=
+      ` (${more} more ${more === 1 ? 'problem is' : 'problems are'} not listed.)`
+  return { ok: false as const, problems: out }
+}
 const invalid = (message: string, path?: string): Problem => ({
   code: 'INVALID_DOCUMENT',
   message,
@@ -81,6 +117,44 @@ const thrown = (e: unknown) => {
   return refused([invalid(`The surface could not be compiled: ${why}`)])
 }
 
+/** The kinds a profile lists that do not exist, and the ones that can hold nothing because the kinds they hold are not listed. */
+export function kindProblems(kinds: unknown[], registry: Registry): Problem[] {
+  const extra = registry.kinds()
+  const spec = (k: string) =>
+    Object.hasOwn(KINDS, k) ? KINDS[k as keyof typeof KINDS] : extra.get(k)
+  const lacks = (k: string): string[] => {
+    const s = spec(k)
+    const inner = s?.role === 'container' ? s.children?.kinds : undefined
+    return inner?.length && !inner.some(x => kinds.includes(x))
+      ? [inner[0]!, ...lacks(inner[0]!)]
+      : []
+  }
+  return kinds.flatMap((k, i): Problem[] => {
+    const path = `profile.kinds.${i}`
+    if (typeof k !== 'string' || !spec(k))
+      return [
+        {
+          ...invalid(
+            `The profile lists "${String(k).slice(0, 40)}", which is not a kind. Write one of the allowed kinds, or remove it.`,
+            path,
+          ),
+          allowed: [...Object.keys(KINDS), ...extra.keys()].filter(
+            x => !['embed', 'island', 'instance'].includes(x),
+          ),
+        },
+      ]
+    const lacking = lacks(k)
+    return lacking.length
+      ? [
+          invalid(
+            `The profile lists ${k} without ${lacking.join(' and ')}, so every ${k} with content would be refused. Add ${lacking.join(' and ')} to kinds, or remove ${k}.`,
+            path,
+          ),
+        ]
+      : []
+  })
+}
+
 /** What `compileSurface` does not check: the lists of strings and the layout are its own. */
 function profileProblems(p: unknown, registry: Registry): Problem[] {
   const top = registry.limits.depth - 4
@@ -91,7 +165,7 @@ function profileProblems(p: unknown, registry: Registry): Problem[] {
     kinds.includes('column') &&
     upTo(elements, 160) &&
     upTo(depth, top)
-    ? []
+    ? kindProblems(kinds, registry)
     : [
         invalid(
           `A surface profile lists the kind column and has whole numbers elements (1 to 160) and depth (1 to ${top}).`,
@@ -108,10 +182,28 @@ function blockProblems(doc: SiteDocument, profile: SurfaceProfile): Problem[] {
         code: 'POLICY_VIOLATION',
         rule: 'surface.block',
         nodeId: w.id,
-        message: 'A surface cannot have a block its profile does not list.',
+        path: 'origin.block',
+        message: `A surface cannot have a block its profile does not list. ${profile.blocks.length ? 'Use one of the allowed blocks.' : 'It lists none, so remove this node.'}`,
+        allowed: profile.blocks.slice(0, 50),
       })
   })
   return out
+}
+
+/** The first node past the depth, with a sentence that names it; nothing when the depth is inside a piece. */
+function tooDeep(root: Node, limit: number): Partial<Problem> {
+  const depths = new Map<Node, number>()
+  let found: Node | undefined
+  walk(root, (w, p) => {
+    depths.set(w, (p ? depths.get(p)! : 0) + 1)
+    if (depths.get(w)! > limit) found ??= w
+  })
+  return found
+    ? {
+        nodeId: found.id,
+        message: `depth is ${limit + 1} at "${found.id}", the profile's ceiling is ${limit}: put it in a block higher up.`,
+      }
+    : {}
 }
 
 const isPlain = (v: unknown): v is object =>
@@ -173,10 +265,21 @@ export function createSurface(
     const { registry, links, fontBase, look, id } = options
     const icons =
       options.icons === undefined ? undefined : structuredClone(options.icons)
-    const fonts =
-      options.fonts === undefined ? undefined : structuredClone(options.fonts)
+    let fonts: SiteFonts | undefined
+    try {
+      fonts = structuredClone(options.fonts)
+    } catch {
+      return refused([
+        invalid(
+          'The fonts cannot be copied. Pass each one as its font.json holds it: plain data, with no function in it.',
+          'fonts',
+        ),
+      ])
+    }
     // `setLayout` replaces it; every read goes through `draw` or `apply`
     let profile = structuredClone(options.profile)
+    // `setScheme` sets it, over the look's own
+    let scheme: Look['dark'] | undefined
     const wrongProfile = profileProblems(profile, registry)
     if (wrongProfile.length) return refused(wrongProfile)
 
@@ -255,9 +358,11 @@ export function createSurface(
       doc: SiteDocument,
       rows: Data | undefined,
       using = profile,
+      dark = scheme,
     ) => {
       // first: it refuses a `blocks` that is not a list of texts before anything reads it
-      const compiled = compileSurface(withPieces(doc), {
+      const lit = dark ? { ...doc, look: { ...doc.look, dark } } : doc
+      const compiled = compileSurface(withPieces(lit), {
         registry,
         profile: using,
         data: rows,
@@ -266,7 +371,7 @@ export function createSurface(
         fonts,
         fontBase,
       })
-      if (!compiled.ok) return compiled
+      if (!compiled.ok) return refused(compiled.problems)
       const unlisted = blockProblems(doc, using)
       if (unlisted.length) return refused(unlisted)
       const over = (['elements', 'depth'] as const)
@@ -277,6 +382,7 @@ export function createSurface(
           measured: compiled[k],
           limit: using[k],
           message: `${k} is ${compiled[k]}, the profile's ceiling is ${using[k]}`,
+          ...(k === 'depth' && tooDeep(doc.pages[0]!.root, using.depth)),
         }))
       if (over.length) return refused(over)
       return {
@@ -400,6 +506,12 @@ export function createSurface(
             { measured: held.revision + 1, limit: Number.MAX_SAFE_INTEGER },
           )
         // parsed from the request, so what is planned and kept shares nothing with the caller
+        const parsed = (JSON.parse(request) as { ops: SurfaceOp[] }).ops
+        // a surface has one tree, so an op need not name it
+        if (Array.isArray(parsed))
+          for (const op of parsed)
+            if (isPlain(op) && !Object.hasOwn(op, 'tree'))
+              (op as { tree: unknown }).tree = { page: 'home' }
         const planned = planSurface(
           withPieces(held.document),
           registry,
@@ -407,12 +519,23 @@ export function createSurface(
             site: 'surface',
             key: 'surface',
             baseRevision: held.revision,
-            ops: (JSON.parse(request) as { ops: SurfaceOp[] }).ops,
+            ops: parsed,
           },
           undefined,
           profile,
         )
-        if (!planned.ok) return refused(planned.problems)
+        if (!planned.ok)
+          return refused(
+            planned.problems.map(p =>
+              // core offers every block there is; this surface takes those of its profile
+              p.code === 'UNKNOWN_BLOCK' && p.message.startsWith('No block ')
+                ? {
+                    ...p,
+                    allowed: p.allowed?.filter(b => profile.blocks.includes(b)),
+                  }
+                : p,
+            ),
+          )
         // a piece is never held: the product passes it again
         const doc = { ...planned.doc, components: [] }
         const next = draw(doc, held.rows)
@@ -470,6 +593,23 @@ export function createSurface(
         latest = undefined
         return { ok: true, revision: held.revision, patch }
       })
+    const setScheme: Surface['setScheme'] = to =>
+      alone('setScheme', () => {
+        if (!(['light', 'dark', 'auto'] as unknown[]).includes(to))
+          return rejected(
+            'INVALID_OPERATION',
+            'scheme',
+            'A scheme is light, dark or auto.',
+          )
+        const next = draw(held.document, held.rows, profile, to)
+        if (!next.ok) return next
+        const patch = patchTo(next)
+        scheme = to
+        Object.assign(held, { drawn: next, v: patch.v })
+        // the stored result's patch is of the scheme before
+        latest = undefined
+        return { ok: true, revision: held.revision, patch }
+      })
     return {
       ok: true,
       surface: {
@@ -477,6 +617,7 @@ export function createSurface(
         apply,
         setData,
         setLayout,
+        setScheme,
         snapshot: () => ({
           surface: surfaceId,
           from: 0,

@@ -42,8 +42,8 @@ test('with no dark token the palette and the CSS are the parent commit, and dark
 
 test('checkLook checks the dark palette the tokens make', () => {
   assert.ok(
-    checkLook({ ...LOOK, darkBg: '#ffffff' }).includes(
-      'In dark, the text colour is too faint on the background.',
+    checkLook({ ...LOOK, darkBg: '#ffffff' }).some(m =>
+      m.startsWith('In dark, the text colour is too faint on the background: '),
     ),
   )
   assert.deepEqual(

@@ -730,13 +730,13 @@ test("a linked block refuses an outline colour of alpha 0 as a button does, and 
   for (const focus of [clear, { ...clear, shadow: RING }])
     assert.deepEqual(
       said(linked('row', {}, { style: { focus } })).map(x => x.slice(0, 2)),
-      [['lk', 'style.focus.outline']],
+      [['lk', 'style.focus.outline.color']],
     )
   assert.deepEqual(
     said(el('b', 'button', { label: 'Go' }, { style: { focus: clear } })).map(
       x => x.slice(0, 2),
     ),
-    [['b', 'style.focus.outline']],
+    [['b', 'style.focus.outline.color']],
   )
   // 1.14: a chevron in currentColor follows the link's colour, which the link takes from its parent and its hover sets
   const chevron = el('chev', 'shape', {

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { compilePage, compileSurface } from '../../src/compile/index.ts'
+import {
+  compilePage,
+  compileSurface,
+  writeHtml,
+} from '../../src/compile/index.ts'
 import { fieldType, toolPlans, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
@@ -740,19 +744,19 @@ const surfaceOf = (props: Record<string, unknown>) =>
     }),
   )
 
-test('a surface refuses a range under surface.control, as it refuses a select, a checkbox and a radio, and does not draw it', () => {
-  assert.deepEqual(found(surfaceOf({ input: 'range' })), [
-    ['POLICY_VIOLATION', 'surface.control', 'f'],
-  ])
-  assert.deepEqual(found(surfaceOf({ input: 'range', min: 0, max: 5 })), [
-    ['POLICY_VIOLATION', 'surface.control', 'f'],
-  ])
-  const r = compileSurface(surfaceOf({ input: 'range' }), {
+test('a surface draws a range as a site does', () => {
+  const doc = surfaceOf({ input: 'range', min: 0, max: 5 })
+  assert.deepEqual(found(doc), [])
+  const r = compileSurface(doc, {
     registry: surfaceRegistry(),
     profile: PROFILE,
     links: { page: s => s, file: () => '' },
   })
-  assert.equal(r.ok, false)
+  assert.ok(r.ok)
+  assert.match(
+    writeHtml(r.tree),
+    /<input(?=[^>]* type="range")(?=[^>]* min="0")(?=[^>]* max="5")/,
+  )
 })
 
 test('a tool reads a range as a number and is told the bounds and the step a slider has, also those it does not set', () => {
@@ -773,7 +777,7 @@ test('a tool reads a range as a number and is told the bounds and the step a sli
   const bounds = { minimum: 0, maximum: 100 }
   for (const [props, words, rest] of [
     [{}, 'Volume', { ...bounds, multipleOf: 1 }],
-    [{ value: 4 }, 'Volume', { ...bounds, multipleOf: 1 }],
+    [{ value: 4 }, 'Volume', { ...bounds, multipleOf: 1, default: 4 }],
     [{ min: -50 }, 'Volume', { minimum: -50, maximum: 100, multipleOf: 1 }],
     [{ max: 10 }, 'Volume', { minimum: 0, maximum: 10, multipleOf: 1 }],
     [{ step: 0.5 }, 'Volume', { ...bounds, multipleOf: 0.5 }],
@@ -783,14 +787,26 @@ test('a tool reads a range as a number and is told the bounds and the step a sli
       'Volume (steps of 1 from 0.5)',
       { minimum: 0.5, maximum: 100 },
     ],
-    [{ value: 2.5 }, 'Volume (steps of 1 from 2.5)', bounds],
-    [{ step: 10, value: 5 }, 'Volume (steps of 10 from 5)', bounds],
-    [{ step: 10, value: 20 }, 'Volume', { ...bounds, multipleOf: 10 }],
+    [
+      { value: 2.5 },
+      'Volume (steps of 1 from 2.5)',
+      { ...bounds, default: 2.5 },
+    ],
+    [
+      { step: 10, value: 5 },
+      'Volume (steps of 10 from 5)',
+      { ...bounds, default: 5 },
+    ],
+    [
+      { step: 10, value: 20 },
+      'Volume',
+      { ...bounds, multipleOf: 10, default: 20 },
+    ],
     [{ step: 0.1 }, 'Volume (steps of 0.1)', bounds],
     [
       { min: 0, max: 10, step: 2, value: 4 },
-      'Volume (steps of 2 from 0)',
-      { minimum: 0, maximum: 10 },
+      'Volume',
+      { minimum: 0, maximum: 10, multipleOf: 2, default: 4 },
     ],
   ] as const)
     assert.deepEqual(param(props), [words, rest], JSON.stringify(props))

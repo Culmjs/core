@@ -3,6 +3,7 @@ import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
 
+/** One of `LOOK_FAMILIES`, which `@culmjs/core` exports; any other name is refused. */
 export type LookFamily = string
 
 export type Look = {
@@ -939,7 +940,7 @@ export type Tool = {
   description: string
   /** Form tools only. Absent: the form submits when the tool is called. */
   confirm?: 'visitor'
-  /** A trigger-loaded read tool whose node is not a form: a call also answers the node's visible text. */
+  /** A live form that does not wait for the visitor, or a trigger-loaded node: a call also answers the node's visible text. */
   returns?: 'text'
 }
 /** Absent from a site: tools are off. */
@@ -994,6 +995,8 @@ export type Node = {
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.
    */
   required?: boolean
+  /** Findings of `culm check` this block keeps on purpose, by check, each with the reason: `{ "gradient-text": "The wordmark is a gradient." }`. Never written to the page. */
+  accept?: Partial<Record<CheckId, string>>
   /** Runtime surfaces only. */
   action?: SurfaceAction
 }

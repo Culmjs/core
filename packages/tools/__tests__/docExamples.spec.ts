@@ -338,7 +338,7 @@ declare global {
   const data: core.Data, look: core.Look, profile: core.SurfaceProfile
   const surface: surfaces.Surface, view: SurfaceView, el: HTMLElement
   const send: (message: unknown) => void, askForSnapshot: () => void
-  const reply: AsyncIterable<string>, queue: surfaces.Patch[]
+  const reply: AsyncIterable<string>, queue: surfaces.Patch[], patch: surfaces.Patch
   const report: (line: number, problems: core.Problem[]) => void
 }
 `

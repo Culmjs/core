@@ -1,5 +1,7 @@
 import {
   BAND_REFUSED,
+  CHECK_IDS,
+  NEVER_ACCEPTED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
   DECL_SCHEMAS,
@@ -11,6 +13,10 @@ import {
   TOOL_NAME,
 } from '@culmjs/core'
 import type { BlockDef, Decl, KindSpec, Registry } from '@culmjs/core'
+import {
+  PLACEMENT_EDGES,
+  PLACEMENT_MODES,
+} from '@culmjs/core/internal/projection'
 import { descriptorPattern } from '../shared.ts'
 import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
@@ -211,10 +217,10 @@ const slot: Schema = {
 }
 const offset: Schema = { type: 'number', minimum: -2000, maximum: 2000 }
 const placed = {
-  mode: { enum: ['normal', 'front', 'behind', 'wrap-start', 'wrap-end'] },
+  mode: { enum: [...PLACEMENT_MODES] },
   x: offset,
   y: offset,
-  from: { enum: ['start', 'end'] },
+  from: { enum: [...PLACEMENT_EDGES] },
 }
 const placement: Schema = {
   type: 'object',
@@ -233,6 +239,8 @@ const placement: Schema = {
 const word: Schema = { type: 'string', pattern: '^[a-z0-9-]{1,32}$' }
 const states: Schema = {
   type: 'array',
+  description:
+    'The states the block holds, each with the values it may have and the one it starts at.',
   maxItems: 8,
   items: declaration({
     name: word,
@@ -629,6 +637,15 @@ const NODE_KEYS: Record<string, Schema> = {
     additionalProperties: false,
   },
   locked: { type: 'boolean' },
+  accept: {
+    description:
+      'Findings of culm check this block keeps on purpose, by name, each with the reason. The page does not show it.',
+    type: 'object',
+    propertyNames: {
+      enum: CHECK_IDS.filter(x => !NEVER_ACCEPTED[x]),
+    },
+    additionalProperties: { type: 'string', minLength: 1, maxLength: 200 },
+  },
   origin: { type: 'object' },
   placement,
   component: str,

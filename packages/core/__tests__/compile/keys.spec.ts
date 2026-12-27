@@ -80,7 +80,7 @@ test('a container takes keys: "arrows", and any other value is refused at props.
   for (const keys of ['arrow', 'Arrows', 'wasd', '', true, false, 1, null, {}])
     assert.deepEqual(
       said(holder('column', { keys }, [item('i')])),
-      [['props.keys', 'Its keys is not one of the choices.']],
+      [['props.keys', 'Its keys is not one of the choices: "arrows".']],
       String(keys),
     )
 })
@@ -162,7 +162,10 @@ test('a keys container is written data-keys, on a layer, a row and a list, and o
     '',
   )
   assert.equal(html.match(/data-keys/g)?.length, 3, html)
-  assert.match(html, /<div class="c\d+" id="w-layer" data-keys popover="auto">/)
+  assert.match(
+    html,
+    /<div class="c\d+" id="w-layer" data-keys popover="auto"( style="[^"]*")?>/,
+  )
   assert.match(html, /<div class="c\d+" data-keys><button/)
   assert.match(html, /<ul class="c\d+" data-keys>/)
   // the opener, the items and the box carry none
@@ -250,7 +253,7 @@ test('the keys script adds its bytes to stats.scriptBytes.base, and a page witho
   )
 })
 
-test("a document that uses no keys compiles as it did at beta.9, apart from the bytes of Culm's own scripts, but for the rules of one body Task 1.33 shares and the place of an anchor's name in its rule", () => {
+test("a document that uses no keys compiles as it did at beta.9, apart from the bytes of Culm's own scripts, but for the rules of one body Task 1.33 shares and where an anchor's name is written", () => {
   // the script bodies and their hashes are left out: this test is about keys, not about the scripts' text
   const r = compiled([menus(), stateful()])
   assert.equal(
@@ -280,7 +283,7 @@ test('a surface refuses keys under surface.trigger, with a sentence, at its node
   assert.deepEqual(found(doc), [['POLICY_VIOLATION', 'surface.trigger', 'k']])
   assert.equal(
     validateSite(doc, surfaceRegistry(), PROFILE)[0]!.message,
-    'A surface cannot have a setting that moves focus with the arrow keys.',
+    'A surface cannot have a setting that moves focus with the arrow keys. Remove keys.',
   )
   // the same container without keys is fine, and a surface compile of the refused one writes nothing
   assert.deepEqual(
@@ -356,6 +359,6 @@ test('wave 5: a linked row, a current button and a menubar whose buttons open an
   )
   assert.match(
     html,
-    /<div class="c\d+" data-keys><button [^>]*popovertarget="w-m1"[^>]*>file<\/button><\/div><div class="c\d+" id="w-m1" data-keys popover="auto">/,
+    /<div class="c\d+" data-keys><button [^>]*popovertarget="w-m1"[^>]*>file<\/button><\/div><div class="c\d+" id="w-m1" data-keys popover="auto" style="--s-a:--s-a-m1">/,
   )
 })

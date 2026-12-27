@@ -448,7 +448,7 @@ test('a document with no icon compiles a select exactly as before: no holder, no
 
 // ---- a surface
 
-test('a surface refuses a select with an icon under surface.control, as it refuses any select', () => {
+test('a surface takes a select with an icon', () => {
   const doc = surfaceDoc(
     n('fm', 'form', {
       children: [
@@ -459,7 +459,7 @@ test('a surface refuses a select with an icon under surface.control, as it refus
       ],
     }),
   )
-  assert.deepEqual(found(doc), [['POLICY_VIOLATION', 'surface.control', 'f']])
+  assert.deepEqual(found(doc), [])
 })
 
 // wave 4 seam 3: 1.29's option groups with 1.6's icon and 1.7's field paint

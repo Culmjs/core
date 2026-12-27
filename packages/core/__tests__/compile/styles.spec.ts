@@ -254,6 +254,32 @@ test("a grow child with no basis is Expanded; a px-width child doesn't shrink", 
   assert.doesNotMatch(decl('g'), /flex-shrink/)
 })
 
+test('in a row that scrolls sideways a width in % or vw does not shrink; in a plain row it still does', () => {
+  const shrink = (overflow: object, unit: string, kind = 'row') => {
+    const r = {
+      id: 'r',
+      name: 'Row',
+      kind,
+      slot: {},
+      style: { base: overflow },
+      children: [txt('w', {}, { base: { width: { n: 25, unit } } as never })],
+    } as never
+    return /flex-shrink:0/.test(compileStyles(r, ctx()).css)
+  }
+  for (const unit of ['%', 'vw']) {
+    assert.equal(shrink({ overflow: 'scroll-x' }, unit), true, unit)
+    assert.equal(shrink({}, unit), false, unit)
+    // stacked, the main axis is the height: a child's width says nothing about it
+    assert.equal(shrink({ overflow: 'scroll-x' }, unit, 'column'), false, unit)
+    assert.equal(
+      shrink({ overflow: 'scroll-x', direction: 'column' }, unit),
+      false,
+      unit,
+    )
+  }
+  assert.equal(shrink({}, 'px'), true)
+})
+
 test('base css has no page frame', () => {
   assert.ok(!BASE_CSS.includes('max-width:1120px'))
   // the header may stick to the top and the page may fill the window, but neither brings a width or padding of its own

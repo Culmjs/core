@@ -6,22 +6,117 @@ import {
   type ToolEntry,
 } from '@culmjs/core'
 import type { Finding } from '@culmjs/core/measure'
+import { shown } from '@culmjs/core/internal/projection'
 import { line } from '../packages/approve.ts'
 import type { PluginRecord } from '../folder/plugins.ts'
+import { worse } from '../measure/worst.ts'
 import type { ShippedTools } from '../build/bundle.ts'
 
 type Where = { file?: string; line?: number; column?: number }
 
-/** `file:line:column code-or-check message`, and the allowed values on the next line. A part the problem lacks is left out. */
+/** `file:line:column code-or-check message`, and the allowed values on the next line, with no character that could change what the person sees. A part the problem lacks is left out. */
 export function formatLocated(p: (Problem | Finding) & Where): string {
   const at = [p.file, p.line, p.column].filter(x => x !== undefined).join(':')
   const what = 'code' in p ? p.code : p.check
   const allowed = 'allowed' in p && p.allowed?.length ? p.allowed : undefined
   return (
-    `${[at, what, p.message].filter(Boolean).join(' ')}` +
-    ('allowedBy' in p && p.allowedBy ? ` (allowed by ${p.allowedBy})` : '') +
-    (allowed ? `\n  allowed: ${allowed.join(', ')}` : '')
+    shown(
+      [at, what, p.message].filter(Boolean).join(' ') +
+        ('allowedBy' in p && p.allowedBy
+          ? ` (allowed by ${p.allowedBy})`
+          : 'accepted' in p && p.accepted !== undefined
+            ? ` (accepted: ${p.accepted})`
+            : 'advice' in p && p.advice
+              ? ' (advice)'
+              : ''),
+    ) + (allowed ? `\n  allowed: ${shown(allowed.join(', '))}` : '')
   )
+}
+
+/**
+ * A line for each finding of a check, with the cells it was seen in. One block may be measured many times: at each width, in each scheme, on
+ * each page that draws the header, and at each use of a piece. Findings at one place in the files that name the same parts are one line, with the words of the worst of them.
+ */
+export function findingLines(findings: (Finding & Where)[]): string[] {
+  const rows = new Map<
+    string,
+    { worst: Finding & Where; cells: Set<string>; blocks: Set<string> }
+  >()
+  for (const f of findings) {
+    // the part's own id: `card~1.go` and `card~2.go` are one part, used twice
+    const parts = f.nodes.map(id => id.slice(id.lastIndexOf('.') + 1))
+    const key = JSON.stringify([
+      f.check,
+      ...(f.line === undefined
+        ? [f.page, f.nodes, f.message]
+        : [f.file, f.line, f.column, parts]),
+      f.allowedBy,
+      f.accepted,
+      f.check === 'fonts' ? f.observed : '',
+    ])
+    const row = rows.get(key) ?? {
+      worst: f,
+      cells: new Set<string>(),
+      blocks: new Set<string>(),
+    }
+    rows.set(key, row)
+    row.worst = worse(row.worst, f)
+    row.cells.add(
+      `${f.width}${f.theme === 'dark' ? ' dark' : ''}${f.dir === 'rtl' ? ' rtl' : ''}`,
+    )
+    row.blocks.add(JSON.stringify([f.page, f.nodes]))
+  }
+  return [...rows.values()].map(({ worst, cells, blocks }) => {
+    const seen = [
+      cells.size > 1 ? `at ${[...cells].join(', ')}` : '',
+      blocks.size > 1 ? `in ${blocks.size} places` : '',
+    ].filter(Boolean)
+    return `${formatLocated(worst)}${seen.length ? ` [${seen.join('; ')}]` : ''}`
+  })
+}
+
+/** The counts a summary adds to its findings, each only when there are some: ` (1 allowed, 2 accepted, 3 advice)`. */
+export function countsText(findings: Finding[]): string {
+  const n = [
+    [findings.filter(f => f.allowedBy).length, 'allowed'],
+    [
+      findings.filter(f => !f.allowedBy && f.accepted !== undefined).length,
+      'accepted',
+    ],
+    [
+      findings.filter(f => !f.allowedBy && f.accepted === undefined && f.advice)
+        .length,
+      'advice',
+    ],
+  ].filter(([k]) => k)
+  return n.length ? ` (${n.map(x => x.join(' ')).join(', ')})` : ''
+}
+
+/** Each of `all` as `formatLocated` prints it, the equal ones once: with the other lines of the file it is at, and the number of pages it is on. */
+export function foldLocated(
+  all: ((Problem | Finding) & Where & { page?: string })[],
+): string[] {
+  const groups = new Map<string, typeof all>()
+  for (const p of all) {
+    const key = formatLocated({ ...p, line: undefined, column: undefined })
+    groups.set(key, [...(groups.get(key) ?? []), p])
+  }
+  return [...groups.values()].map(same => {
+    const [first] = same as [(typeof all)[number]]
+    const pages = new Set(same.flatMap(p => p.page ?? [])).size
+    const lines = [...new Set(same.flatMap(p => p.line ?? []))].filter(
+      l => l !== first.line,
+    )
+    const more = [
+      ...(pages > 1 ? [`on ${pages} pages`] : []),
+      ...(lines.length
+        ? [
+            `also at line ${lines.slice(0, 12).join(', ')}${lines.length > 12 ? ` and ${lines.length - 12} more` : ''}`,
+          ]
+        : []),
+    ]
+    return `${formatLocated(first)}${more.length ? `\n  ${more.join('; ')}` : ''}`
+  })
 }
 
 /** A line for each listed code plug-in: what loaded and from where, or why it did not. */

@@ -398,6 +398,7 @@ export async function folderMcpOptionsWith(
     locate: <P extends Problem>(p: P): P =>
       (p as { file?: string }).file ? p : (map.locateProblem(p) as P),
     pageFile: (id: string) => map.pageFile(id),
+    pieceFile: (id: string) => map.pieceFile(id),
     // a request's snapshot is what is built; with none, the folder as it is now
     build: async (s?: FolderSnapshot) =>
       s

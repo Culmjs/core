@@ -1,6 +1,7 @@
 // The tool table of a page and the marks that point it at the page's elements. Experimental.
 import type { ToolPlan } from '../validate/index.ts'
 import { byteLength } from './budgets.ts'
+import { UI } from './elementsBase.ts'
 import { jsonText, type HtmlNode } from './html.ts'
 
 const CLASS = { read: 'r', page: 'p', send: 's' }
@@ -47,7 +48,7 @@ function prune(e: HtmlNode | string, listed: Set<string>) {
   for (const c of e.children ?? []) prune(c, listed)
 }
 
-const entry = (p: ToolPlan) => ({
+const entry = (p: ToolPlan, trap: string) => ({
   n: p.name,
   d: p.description,
   i: p.input,
@@ -59,16 +60,19 @@ const entry = (p: ToolPlan) => ({
     ? { p: Object.fromEntries(p.params.map(x => [x.name, x.value])) }
     : {}),
   ...(p.state === undefined ? {} : { s: p.state }),
-  ...(p.returns === 'text' ? { x: 1 } : {}),
+  // the script leaves these words out of the text it returns
+  ...(p.returns === 'text' ? { x: trap || UI.trap } : {}),
 })
 
 /**
  * The inert table element for the tools whose elements were drawn, and the bytes of its JSON as written; undefined when none were.
+ * `trap`: the words of a form's spam trap in the page's language.
  * The drawn tree then carries marks only for the tools the table lists, and none when there is no table.
  */
 export function lowerTools(
   root: HtmlNode,
   plans: ToolPlan[],
+  trap = UI.trap,
 ): { node: HtmlNode; bytes: number } | undefined {
   const tools = written(root, 'data-t')
   const fires = written(root, 'data-tf')
@@ -78,7 +82,7 @@ export function lowerTools(
   )
   prune(root, new Set(kept.map(p => p.name)))
   if (!kept.length) return
-  const content = JSON.stringify(kept.map(entry))
+  const content = JSON.stringify(kept.map(p => entry(p, trap)))
   return {
     node: {
       tag: 'script',

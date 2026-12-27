@@ -38,10 +38,13 @@ export const isStr = (v: unknown, max = 200): v is string =>
   typeof v === 'string' && v.length <= max
 
 // The allowed field lists are typed against the document types, so a field added there fails to compile until it is listed here.
-export { fieldsOf, isInt, isNum, oneOf } from '../document/rules.ts'
+export { choices, fieldsOf, isInt, isNum, oneOf } from '../document/rules.ts'
 
 export type Schema = Record<string, FieldType>
-export type Refs = (r: unknown) => 'ok' | 'shape' | 'unknown' | 'secret'
+export type Refs = ((r: unknown) => 'ok' | 'shape' | 'unknown' | 'secret') & {
+  /** Why a reference that reached nothing did, with the fields there are. */
+  missing?: (r: unknown) => string
+}
 /** What a live node and a trigger may name: the site's values, its live sources and its page ids. */
 export type AppScope = {
   values: ReadonlyMap<string, SiteValue>
@@ -72,6 +75,8 @@ export type Tree = {
   origRoot?: Node
   entries: Entry[]
   comp?: Component
+  /** The id of the page whose tree this is. */
+  page?: string
 }
 /** The checks only a site runs. Its entry points pass `SITE` (`siteChecks.ts`); a surface passes none, so the client bundle leaves them out. */
 export type SiteChecks = {
@@ -179,6 +184,7 @@ export function addComposed(
   path?: string,
   code: Code = 'INVALID_NODE',
 ): void {
+  const before = c.out.length
   const localId = t.comp && w !== tree ? w.id.slice(tree.id.length + 1) : w.id
   let id = localId
   while (!authored.has(id) && id.includes('.'))
@@ -190,6 +196,7 @@ export function addComposed(
         ? path
         : `parts.${localId.slice(id.length + 1)}.${path}`
   add(c, authored.get(id) ?? w, message, resolvedPath, code)
+  c.site?.own?.(c.out, before, t.origRoot ?? t.root)
 }
 
 /** The trees with every component after the ones it uses and before the pages, so a component's own problem is told on it before any use is judged. */

@@ -7,6 +7,50 @@ const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
 const views = new WeakMap<Element, SurfaceView>()
 const SVG = 'http://www.w3.org/2000/svg'
+/** What a person can change: a radio group is its fieldset. */
+const CONTROLS = 'input:not([type=radio]),textarea,select,fieldset'
+const radios = (x: Element) =>
+  [...x.querySelectorAll('input')].filter(r => r.type === 'radio')
+/** What a control holds, and what its attributes say it starts with. */
+const valueOf = (x: Element, start?: boolean): string | boolean => {
+  const c = x as HTMLInputElement
+  if (x.localName === 'fieldset')
+    return (
+      radios(x).find(r => (start ? r.defaultChecked : r.checked))?.value ?? ''
+    )
+  if (c.type === 'checkbox') return start ? c.defaultChecked : c.checked
+  if (!start) return c.value
+  if (x.localName !== 'select') return c.defaultValue
+  const o = [...(x as unknown as HTMLSelectElement).options]
+  return (o.find(p => p.defaultSelected) ?? o[0])?.value ?? ''
+}
+/** Words that wait to be read out, and how long they then stay. */
+const QUIET = 500
+const SPOKEN = 5000
+const MAX_SPOKEN = 500
+/** The words of an element that are its own: not those of an element with an id, nor a control's. */
+const wordsOf = (e: PatchElement | undefined): string =>
+  !e || /^(option|textarea)$/.test(e.tag)
+    ? ''
+    : e.content
+        .map(c => (typeof c === 'string' ? c : 'tag' in c ? wordsOf(c) : ''))
+        .join('')
+        .trim()
+/** What a patch says a control starts with: a text field given an empty value is told apart from one given none, so that one patch can empty it. */
+const givenOf = (x: Element) =>
+  x.localName === 'input' && attr(x, 'type') !== 'checkbox'
+    ? attr(x, 'value')
+    : valueOf(x, true)
+const setValue = (x: Element, v: string | boolean) => {
+  const c = x as HTMLInputElement
+  if (x.localName === 'fieldset')
+    radios(x).forEach(r => (r.checked = r.value === v))
+  else if (typeof v === 'boolean') c.checked = v
+  else c.value = v
+}
+/** Whether a list or a group still has a choice of this value. */
+const offers = (x: Element, v: string | boolean) =>
+  [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
 const HOST_STYLE = [
   ['display', 'block'],
   ['contain', 'layout paint'],
@@ -28,6 +72,15 @@ export function mountSurface(
   options: MountOptions,
 ): SurfaceView {
   const doc = document
+  // an element cloned from a <template> belongs to the template's own document, whose style sheets are not this page's
+  if (el.ownerDocument !== doc) {
+    const top = el.getRootNode({ composed: true })
+    if (top.nodeType !== 9) doc.adoptNode(top)
+    if (el.ownerDocument !== doc)
+      throw new Error(
+        'mountSurface: the element belongs to another document. Mount one of this page, or a copy from document.importNode(template.content, true).',
+      )
+  }
   const style = el.style
   views.get(el)?.destroy() // a second mount takes the element over
   const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' })
@@ -62,11 +115,156 @@ export function mountSurface(
   let cssText = ''
   let fontText = ''
   const els = new Map<string, Element>()
+  let scheme: string | undefined
+  const paint = () => {
+    const top = els.get('')
+    if (scheme && top)
+      top.setAttribute(
+        'class',
+        (attr(top, 'class') ?? '').replace(
+          /s-scheme-\w+/,
+          's-scheme-' + scheme,
+        ),
+      )
+  }
+  // what a patch changes is read out once the patches stop; it is hidden by properties, as a host's policy may refuse a style attribute
+  const status =
+    options.announce === false ? undefined : doc.createElement('div')
+  if (status) {
+    status.setAttribute('role', 'status')
+    for (const [n, v] of [
+      ['position', 'absolute'],
+      ['top', '0'],
+      ['left', '0'],
+      ['width', '1px'],
+      ['height', '1px'],
+      ['overflow', 'hidden'],
+      ['clip-path', 'inset(50%)'],
+    ] as const)
+      status.style.setProperty(n, v)
+  }
+  const said = new Set<string>()
+  let spoken = new Map<string, string>() // what was last read of each
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const announce = (next: Map<string, PatchElement>) => {
+    if (!status) return
+    for (const [id, e] of next) {
+      const now = wordsOf(e)
+      if (now && now !== wordsOf(held.get(id))) said.add(id)
+    }
+    if (!said.size) return
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      const text = [...held].flatMap(([id, e]) => {
+        const x = els.get(id)
+        if (
+          !said.has(id) ||
+          !x?.checkVisibility() ||
+          x.closest('[aria-hidden=true]')
+        )
+          return []
+        const words = wordsOf(e)
+        const was = spoken.get(id)
+        spoken.set(id, words)
+        // a text that grew is read on from its last whole word
+        return was && words.startsWith(was)
+          ? words.slice(
+              /\s/.test(words[was.length] ?? '')
+                ? was.length + 1
+                : was.search(/\S*$/),
+            )
+          : words
+      })
+      spoken = new Map([...spoken].filter(([id]) => held.has(id)))
+      said.clear()
+      status.textContent = text.join(' ').slice(0, MAX_SPOKEN)
+      timer = setTimeout(() => (status.textContent = ''), SPOKEN)
+    }, QUIET)
+  }
+
+  // the element that had the focus and what is around it, inmost first, while `stand` has the focus for it
+  let trail: [Element, string | null][] = []
+  let stand: Element | undefined
+  /** Called before a patch is drawn; the function it returns puts the focus back where it was, or as near as there is. */
+  const keepFocus = () => {
+    const at = root.activeElement
+    if (at !== stand || !at) {
+      trail = []
+      stand = undefined
+      for (let x = at; x; x = x.parentElement)
+        trail.push([x, attr(x, 'data-id')])
+    }
+    const key = trail[0] && attr(trail[0][0], 'data-key')
+    // what the focused control holds, a radio's group for a radio: read now, as drawing can change a radio's
+    const holds = (x: Element | null | undefined) =>
+      x && attr(x, 'type') === 'radio' ? x.closest('fieldset') : x
+    const old = at !== stand && key ? holds(at) : undefined
+    const typed = old && ([valueOf(old), givenOf(old)] as const)
+    return () => {
+      const usable = (x: Element) =>
+        x.isConnected && !x.matches(':disabled') && x.checkVisibility()
+      const first = trail[0]?.[0]
+      if (!first || (root.activeElement === first && usable(first))) return
+      const now = trail.map(([x, id]) =>
+        x.isConnected ? x : id === null ? undefined : els.get(id),
+      )
+      // a control drawn again is looked for in its own form only: another row's or form's may have the same key
+      const form = now[trail.findIndex(([x]) => x.localName === 'form')]
+      const again =
+        key &&
+        [...(form?.querySelectorAll('[data-key]') ?? [])].find(
+          c =>
+            attr(c, 'data-key') === key &&
+            (attr(c, 'type') !== 'radio' ||
+              attr(c, 'value') === attr(first, 'value')),
+        )
+      now.splice(1, 0, again || undefined)
+      for (const [i, y] of now.entries()) {
+        if (!y || !usable(y)) continue
+        const to = y as HTMLElement
+        to.focus({ preventScroll: true })
+        if (root.activeElement !== to && i > 1 && !attr(to, 'tabindex')) {
+          to.setAttribute('tabindex', '-1')
+          to.addEventListener('blur', () => to.removeAttribute('tabindex'), {
+            once: true,
+          })
+          to.focus({ preventScroll: true })
+        }
+        if (root.activeElement !== to) continue
+        stand = i > 1 ? to : undefined
+        // what was typed goes along to the same field drawn again; one with another id or start may be another record's
+        const c = holds(to)
+        if (
+          typed &&
+          c &&
+          to === again &&
+          !old.isConnected &&
+          to.localName === first.localName &&
+          attr(to, 'type') === attr(first, 'type') &&
+          attr(to.closest('[data-id]')!, 'data-id') ===
+            trail.find(([, id]) => id !== null)?.[1] &&
+          typed[1] === givenOf(c) &&
+          typed[0] !== valueOf(c) &&
+          (!/^(select|fieldset)$/.test(c.localName) || offers(c, typed[0]))
+        ) {
+          setValue(c, typed[0])
+          if (taken.has(old)) taken.add(c)
+        }
+        return
+      }
+    }
+  }
 
   const nm = (tag: string, svg: boolean) =>
     svg && own(SVG_CASE, tag) ? SVG_CASE[tag]! : tag
   const create = (tag: string, svg: boolean) =>
     svg ? doc.createElementNS(SVG, nm(tag, svg)) : doc.createElement(tag)
+  // the controls whose value the person has sent, or the mount has set: a patch that changes what one starts with changes what it holds
+  const taken = new WeakSet<Element>()
+  const controls = (x: ParentNode) => [
+    ...(isEl(x) && x.matches(CONTROLS) ? [x] : []),
+    ...x.querySelectorAll(CONTROLS),
+  ]
   const applied = new WeakMap<Element, Record<string, string>>() // the attributes last written
   const inline = new WeakSet<Element>() // elements without an id of their own
   // a runtime-state attribute (not `data-s-on`, `data-s-pattern`, `data-s-open`, which the script does not own) keeps the value the runtime gave it
@@ -75,7 +273,7 @@ export function mountSurface(
     return (
       (STATE_ATTR.test(n)
         ? !/^data-s-(on|pattern|open)$/.test(n)
-        : /^(aria-(expanded|selected)|tabindex)$/.test(n)) &&
+        : /^(aria-(expanded|pressed|selected)|tabindex)$/.test(n)) &&
       own(was, n) &&
       v !== null &&
       v !== was[n]
@@ -89,14 +287,24 @@ export function mountSurface(
   ) => {
     for (const n in was)
       if (own(was, n) && !own(now, n)) x.removeAttribute(nm(n, svg))
-    for (const [n, v] of Object.entries(now))
+    // `type` last: a range finds its middle between bounds it already has
+    for (const [n, v] of Object.entries(now).sort(
+      ([a], [b]) => +(a === 'type') - +(b === 'type'),
+    ))
       if ((!own(was, n) || was[n] !== v) && !runtime(x, n, was))
         x.setAttribute(nm(n, svg), v)
     applied.set(x, now)
   }
+  // a radio or an option of another value is another choice: kept, the person's pick would pass to it
+  const alike = (
+    tag: string,
+    a: Record<string, string>,
+    b: Record<string, string>,
+  ) =>
+    a.type === b.type &&
+    a['data-key'] === b['data-key'] &&
+    ((a.type !== 'radio' && tag !== 'option') || a.value === b.value)
   // the ids a content lists, with whether each is in the SVG namespace, through inline elements
-  const alike = (a: Record<string, string>, b: Record<string, string>) =>
-    a.type === b.type && a['data-key'] === b['data-key']
   const refs = (content: Content[], svg: boolean): [string, boolean][] =>
     content.flatMap(c =>
       typeof c === 'string'
@@ -130,7 +338,7 @@ export function mountSurface(
         inline.has(cur) &&
         was &&
         cur.localName === nm(c.tag, s) &&
-        alike(was, c.attrs)
+        alike(c.tag, was, c.attrs)
       ) {
         setAttrs(cur, s, was, c.attrs)
         fill(cur, s, c.content)
@@ -161,6 +369,7 @@ export function mountSurface(
   }
 
   const draw = (next: Map<string, PatchElement>) => {
+    const was = controls(root).map(x => [x, valueOf(x), givenOf(x)] as const)
     for (const [id, x] of els)
       if (!next.has(id)) {
         x.remove()
@@ -184,7 +393,7 @@ export function mountSurface(
         !x ||
         old.tag !== e.tag ||
         (x.namespaceURI === SVG) !== svg ||
-        !alike(old.attrs, e.attrs) ||
+        !alike(e.tag, old.attrs, e.attrs) ||
         parents.get(id) !== parent.get(id)
       ) {
         els.set(id, (x = create(e.tag, svg)))
@@ -201,7 +410,24 @@ export function mountSurface(
         fill(els.get(id)!, svgOf.get(id)!, e.content)
     parents = parent
     const top = els.get('')!
-    if (root.firstChild !== top || root.childNodes.length !== 1) setRoot(top)
+    const whole = status ? [top, status] : [top]
+    if (
+      root.childNodes.length !== whole.length ||
+      whole.some((n, i) => root.childNodes[i] !== n)
+    )
+      setRoot(...whole)
+    paint()
+    for (const [x, v, start] of was) {
+      if (taken.has(x) && givenOf(x) !== start) setValue(x, valueOf(x, true))
+      // the choices were written again: the person's pick stays while it is still one of them
+      else if (
+        v !== start &&
+        /^(select|fieldset)$/.test(x.localName) &&
+        valueOf(x) !== v &&
+        offers(x, v)
+      )
+        setValue(x, v)
+    }
   }
 
   const view: SurfaceView = {
@@ -240,8 +466,11 @@ export function mountSurface(
       }
       const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
+      const refocus = keepFocus()
       draw(next)
+      if (shown?.surface === p.surface) announce(next)
       held = next
+      refocus()
       shown = { surface: p.surface, v: p.v }
       states?.abort()
       const ac = (states = new AbortController())
@@ -283,9 +512,16 @@ export function mountSurface(
       for (const e of hooked) delete (e as { closest?: unknown }).closest
       return true
     },
+    setScheme(to) {
+      if (!/^(light|dark|auto)$/.test(to))
+        throw new Error('A scheme is light, dark or auto.')
+      scheme = to
+      paint()
+    },
     destroy() {
       if (!live) return
       live = false
+      clearTimeout(timer)
       views.delete(el)
       for (const [n, v, pr] of saved) style.setProperty(n, v, pr) // an empty value removes it
       setFontSheet(false)
@@ -323,22 +559,32 @@ export function mountSurface(
     e.preventDefault()
     const action = attr(form, 'data-a')
     if (!action) return
-    const input: [string, string | number][] = []
+    const input: [string, string | number | boolean][] = []
     for (const i of form.querySelectorAll('[data-key]'))
       if (
-        (i instanceof HTMLInputElement || i instanceof HTMLTextAreaElement) &&
-        !i.disabled &&
+        /^(input|textarea|select)$/.test(i.localName) &&
+        !i.matches(':disabled') &&
         i.checkVisibility()
       ) {
-        const v = typedValue(attr(i, 'type'), i.value)
+        const type = attr(i, 'type')
+        const { value, checked } = i as HTMLInputElement
+        // a group with no choice made is left out, as an empty number is
+        if (type === 'radio' && !checked) continue
+        const v = type === 'checkbox' ? checked : typedValue(type, value)
         if (v !== undefined) input.push([attr(i, 'data-key')!, v])
       }
+    controls(form).forEach(c => taken.add(c))
     report({
       kind: 'submit',
       ...node(form),
       action,
       input: Object.fromEntries(input), // own keys only, so `__proto__` is a key; the last duplicate wins
     })
+  })
+  on('input', (_, t) => {
+    taken.delete(t)
+    const group = t.closest('fieldset')
+    if (group) taken.delete(group)
   })
   // capture phase: the states script runs at the target, before the bubble listener below
   on(
@@ -374,12 +620,12 @@ const words = (s: string): ReadonlySet<string> => new Set(s.split(' '))
 
 /** The tags the compiler writes for a surface, lower case. */
 export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'a article aside blockquote br button caption circle code defs details div ellipse figcaption figure filter form g h1 h2 h3 h4 h5 h6 hr img input label li line main marker mask nav ol p path polygon polyline pre rect section span stop summary svg table tbody td text textarea th thead tr ul video ' +
+  'a article aside blockquote br button caption circle code defs details div ellipse fieldset figcaption figure filter form g h1 h2 h3 h4 h5 h6 hr img input label legend li line main marker mask nav ol optgroup option p path polygon polyline pre rect section select span stop summary svg table tbody td text textarea th thead tr ul video ' +
     SVG_TAGS.toLowerCase(),
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-selected class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-tip disabled download fill fill-opacity fill-rule height href id in in2 loop marker-end markerHeight markerWidth mask maskUnits maxlength method mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed src stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected checked class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-tip disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
@@ -394,7 +640,15 @@ const ONLY: Readonly<Record<string, string>> = {
   method: 'dialog',
   'aria-disabled': 'true',
   'data-off': '',
+  checked: '',
+  selected: '',
 }
+/** The name of a radio group, as the compiler writes it: never the name of something a form or the document has. */
+const GROUP = /^(r-.+|_\d+)$/
+/** The types of input the compiler writes: never a password, a file or a hidden one. */
+const INPUT = /^(text|email|search|tel|number|date|range|checkbox|radio)$/
+/** A bound or a step: a number, a day, or `any`. */
+const BOUND = /^(any|-?\d*\.?\d+(e[+-]?\d+)?|\d{4}-\d\d-\d\d)$/i
 /** The attributes that hold an address. */
 export const ADDRESS = ['href', 'src', 'poster'] as const
 
@@ -433,18 +687,27 @@ function checkElement(e: unknown): void {
   for (const [name, v] of Object.entries(e.attrs)) {
     if (typeof v !== 'string') bad(`is malformed: ${name} is not text`)
     if (!ATTRS.has(name) && !STATE_ATTR.test(name)) no('an attribute', name)
-    // the compiler writes `name` only on `details`, every `id` with a dash (`w-...`); neither may clobber a DOM property
-    if (name === 'name' && e.tag !== 'details') no('an attribute', name)
+    // the compiler writes `name` only on `details` and a radio, every `id` with a dash (`w-...`); neither may clobber a DOM property
+    if (
+      name === 'name' &&
+      e.tag !== 'details' &&
+      !(e.tag === 'input' && e.attrs.type === 'radio')
+    )
+      no('an attribute', name)
     // the disabled marks never say that a control is off, which has the browser's own `disabled`
     if (
       (/^(aria-disabled|data-off)$/.test(name) &&
-        /^(a|button|input|textarea)$/.test(e.tag)) ||
+        /^(a|button|input|select|textarea)$/.test(e.tag)) ||
       (name === 'aria-disabled' &&
         !/^(group|tablist)$/.test(e.attrs.role as string))
     )
       no('an attribute', name)
     if (
       (name === 'id' && !(v as string).includes('-')) ||
+      (name === 'name' && e.tag === 'input' && !GROUP.test(v as string)) ||
+      (name === 'type' && e.tag === 'input' && !INPUT.test(v as string)) ||
+      (name === 'aria-pressed' && !/^(true|false)$/.test(v as string)) ||
+      (/^(min|max|step)$/.test(name) && !BOUND.test(v as string)) ||
       (own(ONLY, name) && v !== ONLY[name])
     )
       no('a value', name)
@@ -568,12 +831,12 @@ export function nodeOf(dataId: string): { node: string; row?: string } {
   return { node }
 }
 
-/** `type` is the input's `type` attribute, `null` for a textarea. A number input gives a number, an empty one undefined (left out); everything else the text. */
+/** `type` is the input's `type` attribute, `null` for a textarea. A number input or a range gives a number, an empty one undefined (left out); everything else the text. */
 export function typedValue(
   type: string | null,
   value: string,
 ): string | number | undefined {
-  if (type?.toLowerCase() !== 'number') return value
+  if (!/^(number|range)$/i.test(type ?? '')) return value
   const x = Number(value)
   return !value.trim() || !Number.isFinite(x) ? undefined : x
 }

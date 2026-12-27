@@ -48,7 +48,9 @@ test('the lists are exactly what the compiler writes', () => {
     e.children?.forEach(walk)
   }
   walk(c.tree)
-  assert.deepEqual([...TAGS].sort(), [...tags].sort())
+  // a server of an earlier version still writes a `main`
+  assert.ok(!tags.has('main'))
+  assert.deepEqual([...TAGS].sort(), [...tags, 'main'].sort())
   // the compiler writes no `style`; the mount still lets it through, as it did, so `mount.js` does not change
   assert.ok(!attrs.has('style'))
   assert.deepEqual(

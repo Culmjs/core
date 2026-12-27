@@ -2,7 +2,7 @@
 
 A short list of the kinds, what each may hold and its own settings, and the shapes of the values that turn up everywhere: a link, a run of text, a binding, a slot, a placement. The JSON on this page is built by a test. The rules behind each key are in the [overview](overview.md#nodes).
 
-A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may add `slot`, `placement`, `hide`, `bind`, `repeat`, `showIf`, `state`, `on`, `live` and `motion`.
+A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may add `slot`, `placement`, `hide`, `bind`, `repeat`, `showIf`, `state`, `on`, `live`, `motion` and `accept` (a finding of `culm check` kept on purpose, [with its reason](overview.md#measure)).
 
 ## The kinds
 
@@ -215,13 +215,13 @@ A `list` or a `table` with `repeat` draws one child for each row. Inside it, `bi
 
 A file and an MCP `write` do not take the same short forms. A `write` turns them into the long form, and a file must have the long form:
 
-| In a `write`                       | In a file                                                     |
-| ---------------------------------- | ------------------------------------------------------------- |
-| `"width": 40`                      | `"width": { "n": 40, "unit": "px" }`                          |
-| `{ "kind": "text", "text": "Hi" }` | `{ "kind": "text", "props": { "runs": [{ "text": "Hi" }] } }` |
-| `level`, `label` on the node       | the same under `props`                                        |
-| `chart` on a shape                 | `props.geometry` with `"type": "chart"`                       |
-| `"google:Overpass"` for a font     | `"up:overpass"`, a font the site holds                        |
+| In a `write`                       | In a file                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------- |
+| `"width": 40`                      | `"width": { "n": 40, "unit": "px" }`                                        |
+| `{ "kind": "text", "text": "Hi" }` | `{ "kind": "text", "props": { "runs": [{ "text": "Hi" }] } }`               |
+| `level`, `label` on the node       | the same under `props`                                                      |
+| `chart` on a shape                 | `props.geometry` with `"type": "chart"`                                     |
+| `"google:Overpass"` for a font     | `"up:overpass"`, a font the site holds: `culm add font Overpass` fetches it |
 
 A size is `"fit"`, `"fill"` or a number with `px`, `%`, `ch`, `vh` or `vw`.
 

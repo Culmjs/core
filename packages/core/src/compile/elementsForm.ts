@@ -520,7 +520,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             type: kind?.type ?? (role === 'email' ? 'email' : undefined),
             min: bound('min'),
             max: bound('max'),
-            step: bound('step'),
+            // a surface takes any number where none is set: the browser's own step of 1 would refuse 12.5
+            step:
+              bound('step') ??
+              (ctx.surface && p.input === 'number' ? 'any' : undefined),
             // where a range starts: a number; what another input starts with: its text (validate/tree.ts)
             value:
               p.input === 'range'

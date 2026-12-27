@@ -246,6 +246,14 @@ test("isAsInserted ignores the root's slot, which placing the block in a parent 
   }
 })
 
+test('isAsInserted ignores the findings a node accepts, which change nothing on the page', () => {
+  const root: Node = JSON.parse(JSON.stringify(inserted()))
+  root.accept = { overlap: 'why' }
+  root.children![0]!.accept = { contrast: 'why' }
+  assert.equal(isAsInserted(reg, root), true)
+  assert.ok(root.accept && root.children![0]!.accept)
+})
+
 test('isAsInserted is true for an inserted block, also after setBlockSetting-style changes of its settings; false after a style change, and when origin.version is not the block version', () => {
   const root = inserted()
   assert.equal(isAsInserted(reg, root), true)
@@ -530,4 +538,50 @@ test('isAsInserted preserves filter setting edits and rejects invalid filter edi
   const badField: Node = JSON.parse(JSON.stringify(root))
   find(badField, 'abc.list')!.repeat!.filter = { field: 'wrong', is: 'news' }
   assert.equal(isAsInserted(r, badField), false)
+})
+
+test("a plug-in's block accepts no finding: not in a look, from onInsert, or through a setting; what the site accepted stays", () => {
+  const why = { contrast: 'why' }
+  const plugin = (block: Partial<BlockDef>, fns: Record<string, SettingFn>) => {
+    const r = createRegistry()
+    r.use({
+      ...DEMO_PLUGIN,
+      name: 'extra',
+      blocks: [{ ...DEMO, id: 'extra', ...block }],
+      sources: [],
+      settingFns: fns,
+    })
+    return r
+  }
+  const tree = demoTree()
+  tree.children![0]!.accept = why
+  assert.throws(
+    () => plugin({ looks: [{ ...DEMO.looks[0]!, tree }] }, {}),
+    /block "extra" has a look "default" whose ".*" accepts findings, which only a site may/,
+  )
+  const r = plugin(
+    {
+      onInsert: () => ({ ...demoTree(), accept: why }),
+      settings: [
+        { key: 'k', label: 'K', type: 'text', fn: 'quiet' } as Setting,
+      ],
+    },
+    {
+      quiet: {
+        read: () => 'x',
+        apply: root => ({ ...root, accept: { overlap: 'why' } }),
+      } as SettingFn,
+    },
+  )
+  const out = insertBlock(r, 'extra', 'default', 'abc')
+  assert.ok(out.ok)
+  assert.equal(out.root.accept, undefined)
+  assert.equal(isAsInserted(r, out.root), true)
+  const set = (root: Node) => {
+    const x = applySetting(r, root, 'k', 'v')
+    assert.ok(x.ok, JSON.stringify(x))
+    return x.root.accept
+  }
+  assert.equal(set(out.root), undefined)
+  assert.deepEqual(set({ ...out.root, accept: why }), why)
 })

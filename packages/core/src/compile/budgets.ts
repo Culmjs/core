@@ -12,11 +12,22 @@ export const BUDGETS = {
   toolScript: TOOL_SCRIPT_MAX,
   /** Inline shader source per page. WASM sizes are enforced at registration. */
   gpuShaderData: 16_384,
-  css: 16_000,
+  css: 40_000,
   elements: 2_000,
   /** A host may raise it (`createRegistry({ limits })`). */
   depth: HOST_LIMITS.depth.from,
 } as const
+
+/** Where a ceiling is moved, or what lowers the figure. */
+const raised = (key: keyof typeof HOST_LIMITS) =>
+  `raise it with limits.${key} in culm.json (createRegistry({ limits }) for a host), ${HOST_LIMITS[key].to} at most`
+const WAY: Record<string, string> = {
+  css: 'raise it with limits.css in culm.json (the limits option of a compile)',
+  appScripts: `it counts the scripts and island modules the page loads; ${raised('appScripts')}`,
+  gpuShaderData: 'use fewer or shorter shaders on the page',
+  elements: 'put fewer blocks or repeated rows on the page',
+  depth: `nest fewer blocks, or ${raised('depth')}`,
+}
 
 /** What a site may change about the ceilings. Only the CSS ceiling is a site's to move: a number raises or lowers it, `false` removes it. */
 export type Limits = { css?: number | false }
@@ -109,7 +120,7 @@ export function checkBudgets(
     .map(([key, n]) => ({
       code: 'RESOURCE_LIMIT_EXCEEDED',
       path: key,
-      message: `${key} is ${n}, the ceiling is ${ceiling(key)}`,
+      message: `${key} is ${n}, the ceiling is ${ceiling(key)}: ${WAY[key]}.`,
       measured: n,
       limit: ceiling(key),
     }))

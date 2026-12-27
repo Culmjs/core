@@ -26,7 +26,9 @@ export function mcpAppsActionTool() {
                 action: text,
                 input: {
                   type: 'object',
-                  additionalProperties: { type: ['string', 'number'] },
+                  additionalProperties: {
+                    type: ['string', 'number', 'boolean'],
+                  },
                 },
               },
               required: ['kind', 'node', 'action', 'input'],
@@ -64,6 +66,9 @@ const ORIGIN = new RegExp(
   `^https:\\/\\/(?:\\*\\.(?=${LABEL}\\.${LABEL}))?${LABEL}(?:\\.${LABEL})*(?::\\d{1,5})?$`,
 )
 
+/** This machine's own two names, on any port: a server under development has no certificate. Nothing else is taken over http. */
+const LOCAL = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/
+
 /** The UI resource: the frame document, and a policy that lets images and fonts load from `origin` (apps.mdx l.240-284; the default allows `img-src 'self' data:` only). */
 export function mcpAppsResource(o: { origin: string }): {
   uri: string
@@ -72,14 +77,14 @@ export function mcpAppsResource(o: { origin: string }): {
   _meta: { ui: { csp: { resourceDomains: string[] } } }
 } {
   // the host writes it into the view's policy, so anything but a bare https host could widen that policy:
-  // letters, digits, hyphens and dots, an optional port, and at most one leading `*.` in front of two or more labels
+  // letters, digits, hyphens and dots, an optional port, and at most one leading `*.` in front of two or more labels, or this machine over http
   if (
     typeof o?.origin !== 'string' ||
-    !ORIGIN.test(o.origin) ||
+    !(ORIGIN.test(o.origin) || LOCAL.test(o.origin)) ||
     !URL.canParse(o.origin)
   )
     throw new TypeError(
-      `The origin must be an https origin with no path, such as https://example.com or https://*.example.com, not ${JSON.stringify(o.origin)}.`,
+      `The origin must be an https origin with no path, such as https://example.com or https://*.example.com (http://localhost[:port] and http://127.0.0.1[:port] work while you develop), not ${String(JSON.stringify(o?.origin)).slice(0, 100)}.`,
     )
   return {
     uri: 'ui://culm/surface',

@@ -8,13 +8,13 @@ This page is the behaviour reference. For setup, wiring and the page policy, see
 
 A profile is `{ kinds, blocks, layout, elements, depth }`, and may add `pieces` (see [Package pieces](#package-pieces)).
 
-| Field      | Rule                                                                                                                                                      |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kinds`    | A list of kind names. It must list `column`. A kind inside an allowed block must also be in `kinds`, or drawing that block is refused with `surface.kind` |
-| `blocks`   | A list of block names the surface may hold                                                                                                                |
-| `layout`   | `desktop`, `tablet` or `phone`, drawn 1200, 800 or 390 px wide. Every `vw` length is rewritten to pixels of that width                                    |
-| `elements` | A whole number from 1 to 160                                                                                                                              |
-| `depth`    | A whole number from 1 to the registry's `limits.depth` minus 4: 8 by default, 28 at most                                                                  |
+| Field      | Rule                                                                                                                                                                                                                                                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kinds`    | A list of kind names. It must list `column`. A kind inside an allowed block must also be in `kinds`, or drawing that block is refused with `surface.kind`. A name that is no kind is refused at `profile.kinds.<n>`, by `createSurface` and `describeSurface`, and so is a kind listed without the kinds it holds (`table` without `table-row` and `table-cell`) |
+| `blocks`   | A list of block names the surface may hold                                                                                                                                                                                                                                                                                                                       |
+| `layout`   | `desktop`, `tablet` or `phone`, drawn 1200, 800 or 390 px wide. Every `vw` length is rewritten to pixels of that width                                                                                                                                                                                                                                           |
+| `elements` | A whole number from 1 to 160                                                                                                                                                                                                                                                                                                                                     |
+| `depth`    | A whole number from 1 to the registry's `limits.depth` minus 4: 8 by default, 28 at most                                                                                                                                                                                                                                                                         |
 
 A profile that breaks the `column`, `layout`, `elements` and `depth` rules is refused with `INVALID_DOCUMENT`, path `profile`. The drawn result is then held to the profile's own numbers: more elements or more depth than the profile allows is `RESOURCE_LIMIT_EXCEEDED`, path `elements` or `depth`, and the batch is not kept.
 
@@ -62,7 +62,7 @@ const made = createSurface({
 
 ## Operations
 
-Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `remove`, `setAction`, `insertBlock` and `setBlockSetting`. They work on the one page `home`, whose root is `homeroot` (`surface.page` on a created surface). Any other operation is `INVALID_OPERATION`, and the refusal lists the nine that are allowed.
+Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `remove`, `setAction`, `insertBlock` and `setBlockSetting`. They work on the one page `home`, whose root is `homeroot` (`surface.page` on a created surface); an op may leave `tree` out, in `apply` as in a stream. Any other operation is `INVALID_OPERATION`, and the refusal lists the nine that are allowed.
 
 `insertBlock` is limited to the profile's `blocks`; a block the profile does not list is refused with rule `surface.block`. Untouched sample text in an inserted block is not drawn. In the outline spelling a block id may contain dots, and the `&` line reads the name as the longest block the profile lists, so `&ui.card.c1` is block `ui.card`, id `c1`. A bare name two listed blocks could both read (`&ui.card` with `ui` and `ui.card` listed: block `ui.card`, or block `ui` with id `card`) is refused, naming both; give the id.
 
@@ -98,15 +98,15 @@ A message field's `rows` (1 to 20), a field's `fieldSizing` and a message field'
 
 A block whose look lists an optional part (`optional`, put in or taken out by a `choose` option's `parts`) is judged on the nodes it holds: inserted without the part it has no node of the part's kind, so a profile that does not list that kind accepts it, and once a setting puts the part in the profile refuses the block with `surface.kind` at the part, as for any node. `describeSurface` and its hash are unchanged.
 
-A select's `icon`, `appearance: "none"` and the `group` of its options are a site's: a surface refuses the select itself (`surface.control`), so it refuses them with it, and the text `describeSurface` writes does not teach them.
+A `field` takes every `input` a site's does but `password`: a select, checkbox, radio, switch and range are drawn as on a site, with `options`, `min`, `max`, `step` and `checked`. A number field with no `step` takes decimals. The text `describeSurface` writes teaches them; it does not teach a select's `icon`, `appearance: "none"` or the `group` of its options, which a surface takes too.
 
-A `when` entry takes `hover`, `dark` and `darkHover` beside its `decl` on a surface as on a site, and `setStyle` names one as `{ when: { state, is, layer } }`. `describeSurface` does not teach them. A button's `expanded` layer follows the popover or dialog it opens, which a surface does not have, so a surface refuses it.
+A `when` entry takes `hover`, `dark` and `darkHover` beside its `decl` on a surface as on a site, and `setStyle` names one as `{ when: { state, is, layer } }`. `describeSurface` does not teach them. A button's `expanded` layer follows the popover or dialog it opens, which a surface does not have, so a surface refuses it (`surface.overlay`), and `anchor`, `backdrop` and `closedBy` with it: the sentence says to remove the setting.
 
 `queryWidth`, `atWidth` and `has` work on a surface as on a site, validated and drawn the same way, and no rule is added for a surface; a surface refuses what a site refuses, an `atWidth` with no block above it that sets `queryWidth` and a `queryWidth` on a row's child with no room, or with a `width` of `"fit"`, included. `has` is resolved when the surface is compiled (the entries that match are merged over the base layer), so it needs no browser feature. `atWidth` is written as an `@container` rule, which `forLayout` passes as it is (it answers only `@media` width queries). A decl that a surface refuses in a layer (a pinned block, a block that follows the pointer, a scroll-driven style) is refused in an entry too. The text `describeSurface` writes does not teach them.
 
 `scrollbar`, `scrollPadding`, `overscroll` and `edgeFade` work on a surface as on a site, validated and drawn the same way, and no rule is added for a surface. `edgeFade` follows the block's own scroll (`scroll(self inline)`), not the page's, so a surface may use it; its `@property` and keyframes rule is written once in the surface's CSS under `@supports (animation-timeline: scroll())`. The text `describeSurface` writes does not teach them.
 
-A `field` takes the `disabled` style layer on a surface as on a site (paint and `opacity` only, any other key refused at its path), and a text field or a textarea takes `props.disabled`; a submission leaves a disabled one out. A `button` takes the prop and the layer too: while it is disabled it reports no press and submits nothing, and a patch that turns it off enables the same element. A `text`, `row`, `column`, `box` or `grid` takes both as well, marked with the `data-off` and `aria-disabled` a site writes and refused where a site refuses it: a disabled block switches off nothing inside it, so one that holds an enabled field or button is refused at `props.disabled`. A patch that sets or clears the prop changes the attributes and the look of the same element. A text field or a textarea also takes `props.value`, the text it starts with: it is drawn, a patch that sets it changes a control nobody has typed in (a control the visitor typed in keeps its text), and a submission sends what the control holds. A `type: "submit"` button is a button that presses its form, as one with no `type`. The text `describeSurface` writes teaches none of these.
+A `field` takes the `disabled` style layer on a surface as on a site (paint and `opacity` only, any other key refused at its path), and every field takes `props.disabled`; a submission leaves a disabled one out. A `button` takes the prop and the layer too: while it is disabled it reports no press and submits nothing, and a patch that turns it off enables the same element. A `text`, `row`, `column`, `box` or `grid` takes both as well, marked with the `data-off` and `aria-disabled` a site writes and refused where a site refuses it: a disabled block switches off nothing inside it, so one that holds an enabled field or button is refused at `props.disabled`. A patch that sets or clears the prop changes the attributes and the look of the same element. A text field or a textarea also takes `props.value`, the text it starts with: it is drawn, a patch that sets it changes a control nobody has typed in (a control the visitor typed in keeps its text), and a submission sends what the control holds. A `type: "submit"` button is a button that presses its form, as one with no `type`. The text `describeSurface` writes teaches none of these.
 
 A text field or a textarea takes `direction` (and `gap`) on a surface as on a site: `style.base.direction: "row"` puts its label beside its control, and a width layer can set it back to `"column"`. The text `describeSurface` writes does not teach it.
 
@@ -120,7 +120,7 @@ A text field or a textarea takes `direction` (and `gap`) on a surface as on a si
 | An operation outside the list                                                                                              | `INVALID_OPERATION`                 |
 | Retries                                                                                                                    | `KEY_CONFLICT`, `REVISION_CONFLICT` |
 
-Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at fault. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn. With a profile, the `surface.*` problems come first, in the order found.
+Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` and `path` where a node is at fault; the sentence ends with what to do. A refused kind carries `allowed`, the kinds of the profile a surface can draw. A fault a node has in two places is told once for each, up to five; the fifth says how many more there are. A refusal holds at most 50 problems and about 32,000 characters, and its last problem says how many are not listed. The code is `POLICY_VIOLATION` unless the table says otherwise. The same checks run on a document passed to `createSurface`, and again when the surface is drawn. With a profile, the `surface.*` problems come first, in the order found.
 
 `createSurface`, `apply` and `compileSurface` leave out the site's own checks of what a surface refuses anyway: motion programs, tools and posted names, app entries and image origins. So a refused motion or tool lists its `surface.*` problem without the follow-on problem a site would also get. A `values`, `liveSources`, `grants`, `backends` or `origins` that holds anything is refused before the tree is checked, as `surface.value` or `surface.backend`, whatever its entries hold. One of the wrong type, even empty (`backends: {}`, `origins: []`), and a `navigation` other than `"swap"`, are `INVALID_DOCUMENT` with the site's message. `validateSite(doc, registry, profile)` and `plan(…, profile)` still run the site's checks, so they can list more problems than `createSurface` for the same document.
 
@@ -142,12 +142,10 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` where a node is at
 | `surface.motion`       | Motion on a node, and custom effects on the document                                                                                                                                                                                                                           |
 | `surface.nestedForm`   | A form inside another form                                                                                                                                                                                                                                                     |
 | `surface.overlay`      | A pinned or fixed block, a layer, a command that opens one (or `openOn`), and a trigger that opens or closes one                                                                                                                                                               |
-| `surface.control`      | A select, checkbox, radio or range field, or a field with `min`, `max` or `step` (the host draws none of them; a text field and a textarea take `disabled` and `value`)                                                                                                        |
 | `surface.post`         | A field with a `post` name: a surface posts nothing, so the name would do nothing                                                                                                                                                                                              |
 | `surface.dir`          | A text with a `dir`: a surface does not write a text's direction, so it would do nothing                                                                                                                                                                                       |
 | `surface.lang`         | A text, a run or a button with a `lang`: a surface does not write a text's language, so it would do nothing                                                                                                                                                                    |
 | `surface.password`     | A password field                                                                                                                                                                                                                                                               |
-| `surface.switch`       | A switch field (a checkbox drawn as a track with a thumb)                                                                                                                                                                                                                      |
 | `surface.required`     | Two cases, see [Required content](#required-content)                                                                                                                                                                                                                           |
 | `surface.rowKey`       | Rows that can be used outside a top-level, ungrouped repeat over a source with a key; and bad row key values (`INVALID_DOCUMENT`), see [Rows](#rows)                                                                                                                           |
 | `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                                                                              |
@@ -194,13 +192,13 @@ export type SurfaceEvent =
       node: string
       row?: string
       action: string
-      input: Record<string, string | number>
+      input: Record<string, string | number | boolean>
     }
   | { kind: 'press'; node: string; row?: string; action: string }
   | { kind: 'goTo'; href: string }
 ```
 
-`node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` input gives a number, and everything else gives text. An empty optional number is left out. Only visible fields with a key are read. Check every value again on your server.
+`node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` or `range` input gives a number, a checkbox or a switch `true` or `false`, and everything else text. An empty optional number, and a radio with no choice made, are left out. Only visible fields with a key are read. Check every value again on your server.
 
 ## Rows
 
@@ -219,12 +217,21 @@ In the `phone` layout a `row` is drawn as a column, whatever its `base` says and
 
 `surface.setLayout(layout)` redraws the held document and rows for `desktop`, `tablet` or `phone`, and keeps that layout for later batches and `setData`. It returns `{ ok: true, revision, patch }` with the revision unchanged, like `setData`. A layout of another word is refused with `INVALID_OPERATION`, path `layout`. A redraw past the profile's `elements` or `depth` is refused as a batch is. A refused call changes nothing. The client entry has it too.
 
+## Light and dark
+
+`look.dark` is what a surface starts with: `light`, `dark`, or `auto`, which follows the visitor's system. A page with a switch of its own passes it on in one of two ways.
+
+- `surface.setScheme('light' | 'dark' | 'auto')` redraws the surface, and returns what `setLayout` does. It stays for later batches. The document is not changed, so a surface made again from `state()` starts with its look's own.
+- `view.setScheme(...)`, on the mounted view, needs no server, and throws on another word. It wins over what every later patch says. A shimmer keeps its light colours on a look that is `light`, as the dark ones are not sent.
+
+The MCP Apps view does not follow its host's theme.
+
 ## The patch
 
 A patch is `{ surface, from, v, css?, fonts?, nodes }`.
 
 - `surface` is an id fixed for one `createSurface` instance.
-- `v` counts drawn states. It goes up on every batch, `setData` or `setLayout` that changes the output, and it is separate from the document revision.
+- `v` counts drawn states. It goes up on every batch, `setData`, `setLayout` or `setScheme` that changes the output, and it is separate from the document revision.
 - `from: 0` marks a full state, so the first `v` is 1. A call that changes nothing returns `from` equal to `v` and no nodes.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
 - `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `css` and `fonts` hold only what changed. A full state holds everything.
@@ -242,7 +249,7 @@ A full state is reconciled with the elements already there, so typed text surviv
 
 ## The mount
 
-`mountSurface(el, { onAction })` draws into a shadow root on `el`.
+`mountSurface(el, { onAction, announce })` draws into a shadow root on `el`.
 
 - It sets `display: block` and `contain: layout paint` on `el`, inline with `!important`. `destroy` restores what was there.
 - `css` goes to the shadow root through `adoptedStyleSheets`.
@@ -250,6 +257,10 @@ A full state is reconciled with the elements already there, so typed text surviv
 - It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes. After a patch re-wires tablists, each tablist with visible enabled tabs keeps a `tabindex="0"` tab stop.
 - An element is kept while its tag, `type`, field key and parent stay the same. The rest lose typed text and focus, and the browser may fire `blur`.
 - The focused element is not moved within its parent, but it can still move across inline wrappers.
+- A patch does not lose the focus. When it removes, hides or disables the focused element, the focus goes to the same element drawn again in the same form, or else to the nearest block around it, and back when the element can be used again. The focus is never taken from the page outside the surface.
+- What a person typed or chose stays through a patch. When the field with the focus is drawn again (moved, say) in the same form, with the same id, type and starting value, what was typed goes with it. A field with another id starts afresh, as it may be another record's. Once they send the form, a patch that changes a field's `value` or `checked` changes the field. To empty a field that has no `value`, set `value` to `""`, and the next time to `null`: each is a change. A `message` field that starts empty has no such pair: once the form is sent, take it out and add it again under another id, with the same `key`.
+- Text that a patch changes is read out by a screen reader, half a second after the patches stop, up to 500 characters. A text that grew is read on from where it was. The first drawing is not read. `announce: false` turns it off, for a product that says so itself.
+- A surface draws no `<main>`: the page around it has one.
 - Every submit is cancelled. A form with an action reports `submit`.
 - A link click is cancelled and reports `goTo` once with the absolute address. Every middle-button click (`auxclick`) on a link is cancelled, and only button 1 reports `goTo`. An address that `URL` refuses is cancelled and not reported. A click on an `a` with no `href` is not cancelled. Links and `goTo` triggers resolve against `document.baseURI`.
 - A second `mountSurface` on the same element takes it over.

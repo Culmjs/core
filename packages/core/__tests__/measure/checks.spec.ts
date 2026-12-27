@@ -1,11 +1,13 @@
+import { KINDS } from '../../src/document/kinds.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Layout, Node, SiteDocument } from '../../src/document/index.ts'
 import type { Problem } from '../../src/document/problems.ts'
-import { CLASS_1_CHECKS } from '../../src/document/checkIds.ts'
+import { ADVICE_CHECKS, CLASS_1_CHECKS } from '../../src/document/checkIds.ts'
 import {
   CLASS,
   FIX,
+  failsCheck,
   findingKey,
   runChecks,
   THRESHOLDS,
@@ -15,11 +17,13 @@ import { isAccent, resolveColour } from '../../src/measure/designDoc.ts'
 import { RECIPES } from '../../src/ops/recipes.ts'
 import type {
   ContrastRaw,
+  CoveredRaw,
   Finding,
   LayoutRaw,
   MeasuredBox,
   NodeRaw,
 } from '../../src/measure/types.ts'
+import { defaultSiteStyles } from '../../src/style/index.ts'
 import { search } from '../../src/ops/read.ts'
 import {
   API_VERSION,
@@ -81,6 +85,7 @@ type Extra = {
   fonts?: boolean
   held?: SiteFonts
   problems?: Problem[]
+  covered?: CoveredRaw[]
   doc?: SiteDocument
   registry?: Registry
   dir?: 'ltr' | 'rtl'
@@ -107,6 +112,7 @@ const run = (layouts: LayoutRaw[], root: Node, x: Extra = {}) =>
     loaded: { fonts: x.fonts ?? true, assets: true },
     ...(x.held ? { fonts: x.held } : {}),
     ...(x.problems ? { problems: x.problems } : {}),
+    ...(x.covered ? { covered: x.covered } : {}),
   })
 /** [class, width, nodes] of the findings of one check. */
 const only = (f: Finding[], check: string) =>
@@ -1139,7 +1145,7 @@ test('the thresholds keep their old values, and add the design ones', () => {
     stripeEdge: [3, 12],
     emojiCount: 3,
     stretchShare: 0.8,
-    stretchMin: 280,
+    stretchMin: 400,
     stretchLabel: 2.5,
     charEm: 0.55,
     heroInk: 0.75,
@@ -1147,8 +1153,15 @@ test('the thresholds keep their old values, and add the design ones', () => {
     visualArea: 0.04,
     coverShare: 0.9,
     orphanShare: 0.25,
+    loneShare: 0.5,
     gutter: 56,
+    sharedGutter: 32,
     longForm: 0.7,
+    labelPx: 9,
+    textOver: 0.4,
+    textCover: 0.3,
+    pictureCover: 0.5,
+    controlCover: 0.3,
   })
 })
 
@@ -1837,7 +1850,7 @@ const desk = (nodes: NodeRaw[], width = 1280) =>
 const ids = (f: Finding[], check: string) =>
   f.filter(x => x.check === check).map(x => x.nodes.join())
 
-test('stretched-button: 1120 px for a 12-character label at 1280 fires; at 390 not; inside a form not; 279 px not; 0.79 of the parent not', () => {
+test('stretched-button: 1120 px for a 12-character label at 1280 fires; at 390 not; inside a form not; 399 px not; 0.79 of the parent not', () => {
   const btn = () =>
     w('button', 'b', undefined, { props: { label: 'Visit a shop' } })
   const at = (tapW: number, parentW: number, lw = 1280) => {
@@ -1877,7 +1890,7 @@ test('stretched-button: 1120 px for a 12-character label at 1280 fires; at 390 n
     [],
   )
   assert.deepEqual(
-    only(run([at(279, 279)], root(btn())), 'stretched-button'),
+    only(run([at(399, 399)], root(btn())), 'stretched-button'),
     [],
   )
   assert.deepEqual(
@@ -2483,11 +2496,17 @@ test('no-accent clears with borderBottom {width:2,color:"brand"} and with border
   ])
 })
 
-test('isAccent does not match pure red against an achromatic grey brand, and resolveColour handles null', () => {
+test("isAccent takes any colour that is not grey on a site whose brand is grey, a colour of the accent's hue, and no other hue; and resolveColour handles null", () => {
   const greyDoc = docOf(plain(), {
     look: { ...docOf(plain()).look, brand: '#333333' as const },
   })
-  assert.equal(isAccent('#ff0000', greyDoc), false)
+  assert.equal(isAccent('#ff0000', greyDoc), true)
+  assert.equal(isAccent('#777777', greyDoc), false)
+  const two = docOf(plain(), {
+    look: { ...greyDoc.look, brand: '#1d4ed8', accent: '#ffd100' },
+  })
+  assert.equal(isAccent('#ffcc00', two), true)
+  assert.equal(isAccent('#ff0000', two), false)
   assert.equal(isAccent('brand', greyDoc), true)
   assert.equal(resolveColour(null as never, greyDoc), null)
 })
@@ -3562,4 +3581,639 @@ test('runChecks does not throw on malformed doc.styles even when a plug-in ships
       registry: r,
     }),
   )
+})
+
+// ---- beta.11: what is laid out on purpose is no fault, and a real fault of the same kind still is
+const lines = (
+  id: string,
+  box: Box,
+  rects: [number, number, number, number][],
+  more: Partial<NodeRaw> = {},
+) =>
+  nr(id, box, {
+    tag: 'p',
+    text: {
+      lines: rects.length,
+      longest: 40,
+      last: 20,
+      rects,
+      size: 16,
+      weight: 400,
+    },
+    ...more,
+  })
+
+test('overlap: a float, a wrapped picture and text columns are judged by the lines drawn, not by their boxes', () => {
+  // the picture at the right, 240 wide; the paragraph's box spans it and its lines stop before it
+  const beside: [number, number, number, number][] = [
+    [80, 0, 340, 20],
+    [80, 24, 340, 20],
+  ]
+  const under: [number, number, number, number][] = [[80, 0, 600, 20]]
+  const at = (img: Partial<Node>, rects: typeof beside) =>
+    only(
+      run(
+        [
+          desk([
+            nr('i', b(440, 0, 240, 240)),
+            lines('t', b(80, 0, 600, 400), rects),
+          ]),
+        ],
+        page(w('box', 'c', [w('shape', 'i', undefined, img), text('t', 'x')])),
+      ),
+      'overlap',
+    )
+  const wrap: Partial<Node> = { placement: { mode: 'wrap-end' } }
+  const float = { style: { base: { float: 'end' } } } as Partial<Node>
+  assert.deepEqual(at(wrap, beside), [])
+  assert.deepEqual(at(float, beside), [])
+  // still found: a line that runs under the picture, and a picture that does not float at all
+  assert.deepEqual(at(wrap, under), [[2, 1280, ['i', 't']]])
+  assert.deepEqual(at(float, under), [[2, 1280, ['i', 't']]])
+  assert.deepEqual(at({}, beside), [[2, 1280, ['i', 't']]])
+
+  // a drop cap of tight leading: its letter's box is taller than the block the lines go round
+  const cap = (y: number) =>
+    only(
+      run(
+        [
+          desk([
+            lines('d', b(80, 0, 70, 100), [[80, -20, 70, 150]]),
+            lines('t', b(80, 0, 600, 200), [
+              [150, 0, 500, 20],
+              [80, y, 570, 20],
+            ]),
+          ]),
+        ],
+        page(
+          w('box', 'c', [
+            text('d', 'T', { style: { base: { float: 'start' } } }),
+            text('t', 'x'),
+          ]),
+        ),
+      ),
+      'overlap',
+    )
+  assert.deepEqual(cap(102), [])
+  assert.deepEqual(cap(80), [[2, 1280, ['d', 't']]])
+
+  const columns = (second: [number, number, number, number]) =>
+    only(
+      run(
+        [
+          desk([
+            lines('a', b(80, 0, 620, 200), [
+              [80, 0, 300, 20],
+              [400, 0, 300, 20],
+            ]),
+            lines('z', b(400, 0, 300, 200), [second]),
+          ]),
+        ],
+        page(
+          w('box', 'c', [text('a', 'x'), text('z', 'y')], {
+            style: { base: { textColumns: 2 } },
+          } as Partial<Node>),
+        ),
+      ),
+      'overlap',
+    )
+  assert.deepEqual(columns([400, 24, 300, 20]), [])
+  assert.deepEqual(columns([400, 5, 300, 20]), [[2, 1280, ['a', 'z']]])
+})
+
+test('overlap: a block with position absolute is over its siblings on purpose, unless its words land on theirs or it hides them', () => {
+  const at = (
+    badge: [number, number, number, number],
+    covered: { id: string; by: string; width: number }[] = [],
+  ) =>
+    only(
+      run(
+        [
+          desk([
+            lines('t', b(80, 0, 400, 100), [[80, 60, 300, 20]]),
+            nr('bd', b(80, 0, 90, 90), { bg: '#ffd100' }),
+            lines('bt', b(80, badge[1], 90, 20), [badge]),
+          ]),
+        ],
+        page(
+          w('box', 'c', [
+            text('t', 'x'),
+            w('box', 'bd', [text('bt', 'New')], {
+              style: { base: { position: 'absolute' } },
+            }),
+          ]),
+        ),
+        { covered },
+      ),
+      'overlap',
+    )
+  assert.deepEqual(at([84, 4, 40, 20]), [])
+  assert.deepEqual(at([84, 62, 40, 20]), [[2, 1280, ['t', 'bd']]])
+  // its fill is painted over them, as the browser says at that width; what it is painted under is no matter
+  const hit = { id: 't', by: 'bd', width: 1280 }
+  assert.deepEqual(at([84, 4, 40, 20], [hit]), [[2, 1280, ['t', 'bd']]])
+  assert.deepEqual(at([84, 4, 40, 20], [{ ...hit, width: 390 }]), [])
+  assert.deepEqual(at([84, 4, 40, 20], [{ ...hit, id: 'z' }]), [])
+})
+
+test('a site with one colour scheme has no raw-colour finding; one with a scheme button has', () => {
+  const shape = shapeNode('s', { ...rect, fill: '#7c3f33' })
+  const at = (dark: 'light' | 'dark' | 'auto', kids: Node[] = []) => {
+    const r = page(shape, ...kids)
+    return ids(
+      run([], r, { doc: docOf(r, { look: { ...LOOK, dark } }) }),
+      'raw-colour',
+    )
+  }
+  assert.deepEqual(at('light'), [])
+  assert.deepEqual(at('dark'), [])
+  assert.deepEqual(at('auto'), ['s'])
+  assert.deepEqual(
+    at('light', [
+      w('button', 'sw', undefined, {
+        on: [{ on: 'click', do: { scheme: 'toggle' } }],
+      }),
+    ]),
+    ['s'],
+  )
+})
+
+test('geometry findings carry the scheme that was measured', () => {
+  const f = runChecks({
+    revision: 1,
+    page: 'home',
+    dir: 'ltr',
+    layouts: [layout('phone', 390, [], [], 512)],
+    contrast: [],
+    theme: 'dark',
+    doc: docOf(page()),
+    registry: sampleRegistry(),
+    loaded: { fonts: true, assets: true },
+  })
+  assert.deepEqual(
+    f.map(x => x.theme),
+    f.map(() => 'dark'),
+  )
+  assert.ok(f.length)
+})
+
+test('orphan-heading: a last word of half the longest line or more is a line; two or three balanced words have no better break', () => {
+  const at = (said: string, last: number, longest: number, balance = false) =>
+    ids(
+      run(
+        [
+          desk([
+            nr('h', b(80, 0, 400, 100), {
+              tag: 'h1',
+              text: { lines: 2, longest, last, size: 32, weight: 700 },
+            }),
+          ]),
+        ],
+        page(
+          text('h', said, {
+            props: { level: 'h1', runs: [{ text: said }] },
+            ...(balance ? { style: { base: { balance: true } } } : {}),
+          }),
+        ),
+      ),
+      'orphan-heading',
+    )
+  assert.deepEqual(at('Pavement tables', 6, 8), [])
+  assert.deepEqual(at('Working with conflicts', 9, 12), [])
+  assert.deepEqual(at('Internationalisation now', 3, 20), ['h'])
+  assert.deepEqual(at('Internationalisation now', 3, 20, true), [])
+  assert.deepEqual(at('A long heading that ends on it', 2, 27, true), ['h'])
+})
+
+test('header-edge: a picture that bleeds, a painted mark and a card are read as the eye reads them; a header off every edge is still found', () => {
+  const at = (
+    head: NodeRaw[],
+    sec: (n: number) => NodeRaw[],
+    header: Node,
+    kids: (n: number) => Node[],
+  ) => {
+    const root = page(w('column', 's1', kids(1)), w('column', 's2', kids(2)))
+    return ids(
+      run(
+        [
+          desk([
+            nr('s1', b(0, 100, 1280, 200)),
+            nr('s2', b(0, 300, 1280, 200)),
+            ...sec(1),
+            ...sec(2),
+            ...head,
+          ]),
+        ],
+        root,
+        { doc: docOf(root, { header }) },
+      ),
+      'header-edge',
+    )
+  }
+  const plainSec = (n: number) => [tx(`t${n}`, b(56, n * 200 - 80, 300, 40))]
+  const plainKids = (n: number) => [text(`t${n}`, 'Words')]
+  const img = (id: string) => ({ ...node(id, 'box'), kind: 'image' }) as Node
+  // a window-wide picture above the words
+  const band = w('column', 'hd', [img('pic'), text('hl', 'Shop')])
+  const words = (x: number) => [
+    nr('hd', b(0, 0, 1280, 90)),
+    nr('pic', b(0, 0, 1280, 40)),
+    tx('hl', b(x, 50, 300, 20)),
+  ]
+  assert.deepEqual(at(words(56), plainSec, band, plainKids), [])
+  assert.deepEqual(at(words(16), plainSec, band, plainKids), ['hd'])
+  // a painted mark before the name
+  const marked = w('row', 'hd', [w('box', 'mk'), text('hl', 'Shop')])
+  const mark = (x: number) => [
+    nr('hd', b(0, 0, 1280, 60)),
+    nr('mk', b(x, 10, 32, 32), { bg: '#c4451f' }),
+    tx('hl', b(x + 42, 10, 100, 32)),
+  ]
+  assert.deepEqual(at(mark(56), plainSec, marked, plainKids), [])
+  assert.deepEqual(at(mark(20), plainSec, marked, plainKids), ['hd'])
+  // sections that hold cards: the card stands on the edge, not its words
+  const cards = (n: number) => [
+    nr(`c${n}`, b(60, n * 200 - 90, 400, 120), { bg: '#ffffff' }),
+    tx(`t${n}`, b(88, n * 200 - 80, 300, 40)),
+  ]
+  const cardKids = (n: number) => [
+    w('column', `c${n}`, [text(`t${n}`, 'Words')]),
+  ]
+  const named = w('row', 'hd', [text('hl', 'Shop')])
+  const name = (x: number) => [
+    nr('hd', b(0, 0, 1280, 60)),
+    tx('hl', b(x, 10, 100, 32)),
+  ]
+  assert.deepEqual(at(name(60), cards, named, cardKids), [])
+  assert.deepEqual(at(name(20), cards, named, cardKids), ['hd'])
+})
+
+test('hero-bare: a form is not a hero, and a drawing behind the words is a visual', () => {
+  const at = (extra: Node[], raw: NodeRaw[] = []) =>
+    ids(
+      run(
+        [
+          desk([
+            nr('s1', b(0, 0, 1280, 600), { bg: '#fafafa' }),
+            tx('h', b(80, 100, 400, 80), { tag: 'h1' }),
+            nr('s2', b(0, 600, 1280, 100)),
+            ...raw,
+          ]),
+        ],
+        page(
+          w('column', 's1', [heading('h', 'Sign in', 'h1'), ...extra]),
+          w('column', 's2'),
+        ),
+      ),
+      'hero-bare',
+    )
+  assert.deepEqual(at([]), ['s1'])
+  assert.deepEqual(at([w('form', 'f')], [nr('f', b(80, 200, 400, 200))]), [])
+  const scene = (marks: unknown[]) =>
+    w('shape', 'sc', undefined, {
+      props: { geometry: { type: 'rect' }, marks },
+      placement: { mode: 'behind' },
+    } as Partial<Node>)
+  const full = [nr('sc', b(0, 0, 1280, 600))]
+  assert.deepEqual(at([scene([{ circle: [1, 1, 1] }])], full), [])
+  assert.deepEqual(at([scene([])], full), ['s1'])
+})
+
+test('bleed-gutter: words only, a band that reaches the window, a gutter the header does not share, and no marquee', () => {
+  const img = (id: string) => ({ ...node(id, 'box'), kind: 'image' }) as Node
+  const at = (
+    kids: Node[],
+    raw: NodeRaw[],
+    sec: Partial<NodeRaw> = {},
+    headAt?: number,
+  ) => {
+    const root = page(w('column', 's1', kids))
+    return ids(
+      run(
+        [
+          desk([
+            nr('s1', b(0, 100, 1280, 300), { bg: '#eeeeee', ...sec }),
+            ...raw,
+            ...(headAt === undefined
+              ? []
+              : [
+                  nr('hd', b(0, 0, 1280, 60)),
+                  tx('hl', b(headAt, 10, 1280 - 2 * headAt, 32)),
+                ]),
+          ]),
+        ],
+        root,
+        {
+          doc: docOf(
+            root,
+            headAt === undefined
+              ? {}
+              : { header: w('row', 'hd', [text('hl', 'Shop')]) },
+          ),
+        },
+      ),
+      'bleed-gutter',
+    )
+  }
+  const pic = nr('pic', b(0, 100, 640, 300))
+  // a picture that bleeds beside words 80 px in, and beside words at the edge
+  assert.deepEqual(
+    at([img('pic'), text('t', 'x')], [pic, tx('t', b(720, 120, 480, 40))]),
+    [],
+  )
+  assert.deepEqual(
+    at([img('pic'), text('t', 'x')], [pic, tx('t', b(660, 120, 610, 40))]),
+    ['s1'],
+  )
+  // a wide block that stands inside the page margin is no band
+  assert.deepEqual(
+    at([text('t', 'x')], [tx('t', b(44, 120, 400, 40))], {
+      box: b(40, 100, 1200, 300),
+      bg: null,
+      clip: true,
+    }),
+    [],
+  )
+  // the header keeps the same 40 px; at 16 px it is too near all the same
+  const words = (x: number) => [tx('t', b(x, 120, 400, 40))]
+  assert.deepEqual(at([text('t', 'x')], words(40), {}, 40), [])
+  assert.deepEqual(at([text('t', 'x')], words(40), {}, 80), ['s1'])
+  assert.deepEqual(at([text('t', 'x')], words(55.7)), [])
+  assert.deepEqual(at([text('t', 'x')], words(55.4)), ['s1'])
+  assert.deepEqual(at([text('t', 'x')], words(16), {}, 16), ['s1'])
+  // a run of words the band clips is meant to pass the edge; the words beside it are still read
+  const still = w('row', 'rn', [text('m1', 'x'), text('m2', 'y')])
+  const run2 = {
+    ...still,
+    motion: {
+      trigger: 'load',
+      repeat: 'loop',
+      steps: [
+        {
+          target: 'self',
+          from: { xPercent: 0 },
+          to: { xPercent: -50 },
+          durationMs: 9000,
+        },
+      ],
+    },
+  } as Node
+  const ran = [
+    nr('rn', b(0, 120, 2900, 40)),
+    tx('m1', b(0, 120, 1400, 40)),
+    tx('m2', b(1450, 120, 1400, 40)),
+  ]
+  const clip = { clip: true }
+  assert.deepEqual(at([run2], ran, clip), [])
+  // with nothing to move or scroll it, what the band cuts is never seen
+  assert.deepEqual(at([still], ran, clip), ['s1'])
+  assert.deepEqual(at([still], ran, { scroll: true }), [])
+  assert.deepEqual(at([run2, text('t', 'x')], [...ran, ...words(20)], clip), [
+    's1',
+  ])
+})
+
+test('all-stacked: a sticky block beside an article is beside it', () => {
+  const at = (x: number) =>
+    ids(
+      run(
+        [
+          desk([
+            nr('s1', b(0, 0, 1280, 200), { bg: '#fafafa' }),
+            nr('s2', b(0, 200, 1280, 600), { bg: '#fafafa' }),
+            nr('f', b(80, 200, 300, 200), { fixedOrSticky: true }),
+            tx('t', b(x, x === 80 ? 420 : 200, 600, 60)),
+          ]),
+        ],
+        page(
+          w('column', 's1'),
+          w('row', 's2', [
+            w('column', 'f', [], {
+              style: { base: { position: 'sticky' } },
+            } as Partial<Node>),
+            text('t', 'x'),
+          ]),
+        ),
+      ),
+      'all-stacked',
+    )
+  assert.deepEqual(at(480), [])
+  assert.deepEqual(at(80), ['root'])
+})
+
+test("small-label, cut-label and cut-layer: a drawing's label under 9 px, one its view cuts, and a layer's words a block clips", () => {
+  const at = (more: Partial<NodeRaw>, doc: Partial<SiteDocument> = {}) => {
+    const r = page(shapeNode('s', { ...rect, fill: 'brand' }))
+    return run([layout('phone', 390, [nr('s', b(0, 0, 328, 140), more)])], r, {
+      doc: docOf(r, doc),
+    }).filter(f => /^(small|cut)-/.test(f.check))
+  }
+  assert.deepEqual(at({ smallLabel: { size: 9, said: 'Mon' } }), [])
+  const small = at({ smallLabel: { size: 5.6, said: 'Mon' } })
+  assert.deepEqual(only(small, 'small-label'), [[2, 390, ['s']]])
+  assert.match(small[0]!.message, /"Mon" at 5\.6 px on phone/)
+  assert.ok(small[0]!.fix)
+  // a site whose own text range starts lower keeps its own floor
+  assert.deepEqual(
+    at(
+      { smallLabel: { size: 8, said: 'Mon' } },
+      {
+        styles: { ...defaultSiteStyles(LOOK), textRange: { min: 8, max: 96 } },
+      },
+    ),
+    [],
+  )
+  assert.deepEqual(
+    only(at({ cutLabel: { by: 40, said: 'start' } }), 'cut-label'),
+    [[2, 390, ['s']]],
+  )
+  assert.deepEqual(only(at({ cut: 12 }), 'cut-layer'), [[2, 390, ['s']]])
+  const [layer] = at({ cut: 12 })
+  const [label] = at({ cutLabel: { by: 4, said: 'x' } })
+  assert.ok(layer!.fix && label!.fix)
+  // a small label and a cut layer may be meant; a cut label is not
+  assert.deepEqual([small[0]!, layer!, label!].map(failsCheck), [
+    false,
+    false,
+    true,
+  ])
+})
+
+test('advice is class 2 with a fix and does not fail; a defect does', () => {
+  const r = page(sect('s1'), sect('s2'))
+  const f = designOf(r)
+  assert.equal(one(f, 'no-accent').advice, true)
+  assert.equal(failsCheck(one(f, 'no-accent')), false)
+  const o = run([layout('phone', 390, [], [], 512)], page())
+  assert.equal(one(o, 'h-scroll').advice, undefined)
+  assert.equal(failsCheck(one(o, 'h-scroll')), true)
+  for (const c of ADVICE_CHECKS) assert.equal(CLASS[c], 2, c)
+})
+
+test('accept: a node keeps a finding with its reason; a pair needs one of the two, a list of blocks each of them, and the finding is still there', () => {
+  const why = { accept: { overlap: 'The stamp sits on the card.' } }
+  const pair = (more: Partial<Node>, other: Partial<Node> = {}) =>
+    one(
+      run(
+        [desk([nr('a', b(0, 0, 100, 100)), nr('z', b(50, 50, 100, 100))])],
+        page(w('box', 'a', [], other), w('box', 'z', [], more)),
+      ),
+      'overlap',
+    )
+  assert.equal(pair({}).accepted, undefined)
+  assert.equal(pair(why).accepted, 'The stamp sits on the card.')
+  assert.equal(failsCheck(pair(why)), false)
+  assert.equal(pair({}, why).accepted, 'The stamp sits on the card.')
+  // another name accepts nothing here
+  assert.equal(pair({ accept: { overflow: 'no' } }).accepted, undefined)
+  assert.equal(pair(why).key, pair({}).key)
+
+  // one line per script names every block in it: a reason on one does not speak for the other
+  const thai = (more: Partial<Node>, other: Partial<Node>) => {
+    const r = page(text('t1', 'สวัสดี', more), text('t2', 'สวัสดี', other))
+    return run([], r, {
+      doc: docOf(r, { fonts: ['up:amiri'] }),
+      held: heldFont(undefined),
+    }).filter(f => f.check === 'fonts')
+  }
+  const ok = { accept: { fonts: 'The browser has a Thai font.' } }
+  assert.equal(thai(ok, ok)[0]!.accepted, ok.accept.fonts)
+  assert.equal(thai(ok, {})[0]!.accepted, undefined)
+})
+
+test('accept on a part inside a component holds for every use of it', () => {
+  const root = page(
+    ...['u1', 'u2'].map(
+      id => ({ ...node(id, 'instance'), component: 'card' }) as Node,
+    ),
+  )
+  const doc = docOf(root, {
+    components: [
+      {
+        id: 'card',
+        name: 'Card',
+        props: [],
+        variants: [],
+        root: w('column', 'c', [
+          w('box', 'wide', [], { accept: { overflow: 'It hangs out.' } }),
+        ]),
+      },
+    ],
+  })
+  const at = ['u1', 'u2'].flatMap((id, i) => [
+    nr(id, b(0, i * 200, 300, 100)),
+    nr(`${id}.wide`, b(0, i * 200, 400, 50)),
+  ])
+  const f = run([desk(at)], root, { doc }).filter(x => x.check === 'overflow')
+  assert.deepEqual(
+    f.map(x => [x.nodes[0], x.accepted]),
+    [
+      ['u1.wide', 'It hangs out.'],
+      ['u2.wide', 'It hangs out.'],
+    ],
+  )
+})
+
+test('accept never covers text under 3:1, a target under 24 px or a page that does not build', () => {
+  const at = (ratio: number, tap: number) => {
+    const accept = {
+      contrast: 'Faint on purpose.',
+      'tap-target': 'Small.',
+      // the validator refuses these two; the check does not trust it
+      invalid: 'No.',
+      'unnamed-link': 'No.',
+    }
+    const r = page(w('button', 'z', [], { accept }))
+    return run(
+      [
+        layout('phone', 390, [
+          nr('z', b(0, 0, tap, tap), { tap: { w: tap, h: tap } }),
+        ]),
+      ],
+      r,
+      {
+        contrast: [
+          {
+            id: 'z',
+            scheme: 'light',
+            width: 390,
+            ratio,
+            large: false,
+            sampled: false,
+          },
+        ],
+        problems: [{ code: 'INVALID_NODE', message: 'm', nodeId: 'z' }],
+      },
+    )
+  }
+  const mild = at(3.4, 30)
+  assert.equal(one(mild, 'contrast').accepted, 'Faint on purpose.')
+  assert.equal(one(mild, 'tap-target').accepted, 'Small.')
+  const bad = at(2.9, 20)
+  assert.ok(failsCheck(one(bad, 'contrast')))
+  assert.ok(failsCheck(one(bad, 'tap-target')))
+  assert.ok(failsCheck(one(bad, 'invalid')))
+  // an icon alone, with no name for a screen reader
+  const bare = page(
+    w('button', 'z', [], {
+      props: { icon: 'star', iconOnly: true, link: { url: '/x' } },
+      accept: { 'unnamed-link': 'No.' },
+    }),
+  )
+  assert.ok(failsCheck(one(run([desk([])], bare), 'unnamed-link')))
+  // 23.6 is read as it is, not as 24
+  const near = one(at(3.4, 23.6), 'tap-target')
+  assert.equal(near.observed, '23 x 23')
+  assert.ok(failsCheck(near))
+})
+
+test('a finding names a block nobody named by its words, else by its id, and a part of a component use by the component', () => {
+  const wide = (root: Node, id: string, more: Partial<SiteDocument> = {}) =>
+    one(
+      run([desk([nr(id, b(80, 0, 2000, 40))])], root, {
+        problems: [],
+        doc: docOf(root, more),
+        contrast: [
+          {
+            id,
+            scheme: 'light',
+            width: 1280,
+            ratio: 1.2,
+            large: false,
+            sampled: false,
+          },
+        ],
+      }),
+      'contrast',
+    ).message
+  const button = (name: string) =>
+    page(
+      w('button', 'go', undefined, { name, props: { label: 'Get started' } }),
+    )
+  assert.match(wide(button('Button'), 'go'), /Button "Get started"/)
+  assert.match(wide(button('Main action'), 'go'), /Button "Main action"/)
+  // a design finding names it the same way
+  const faded = text('gt', 'Tide tables', {
+    name: KINDS.text.label,
+    style: { base: { textFill: { from: 'brand', to: 'ink', angle: 90 } } },
+  } as Partial<Node>)
+  assert.match(
+    one(run([], page(faded)), 'gradient-text').message,
+    /^Text "Tide tables" is set in a gradient/,
+  )
+  const column = page(w('column', 'col', [], { name: KINDS.column.label }))
+  assert.match(wide(column, 'col'), /id "col"/)
+  const use = page(
+    w('instance', 'u1', undefined, { name: 'Component', component: 'c1' }),
+  )
+  const components = [
+    {
+      id: 'c1',
+      name: 'Doc link',
+      props: [],
+      variants: [],
+      root: w('column', 'top', []),
+    },
+  ] as never
+  assert.match(wide(use, 'u1', { components }), /"Doc link" \(id "u1"\)/)
 })
