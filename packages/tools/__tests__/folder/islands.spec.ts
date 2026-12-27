@@ -144,6 +144,31 @@ test('a syntax error in the .js is not judged at load, and the module is never r
   await assert.rejects(readFile(marker))
 })
 
+test('an island that imports by a bare name is a located problem; a bundled one, and one that only writes such a line, are not', async () => {
+  const said = async (js: string) =>
+    (await openProject(await withIsland(js))).loaded.problems.map(p => [
+      (p as { file?: string }).file,
+      p.message,
+    ])
+  for (const js of [
+    `import { mountSurface } from '@culmjs/surface/mount'\nexport default el => mountSurface(el, {})`,
+    `export { default } from 'lit'`,
+    `export default async el => { const { html } = await import('lit'); el.textContent = html }`,
+  ]) {
+    const out = await said(js)
+    assert.equal(out.length, 1, JSON.stringify([js, out]))
+    assert.equal(out[0]![0], 'islands/counter.js')
+    assert.match(out[0]![1]!, /imports "(@culmjs\/surface\/mount|lit)" by name/)
+  }
+  for (const js of [
+    JS,
+    `// import x from 'lit'\nexport default el => { el.textContent = "import x from 'lit'" }`,
+    `export default async el => { await import('/other.js'); el.textContent = '' }`,
+    `export default async (el, s) => { await import(s.label) }`,
+  ])
+    assert.deepEqual(await said(js), [], js)
+})
+
 test('a descriptor that is wrong is a located problem at its field, and the island is not registered', async () => {
   const bad = async (descriptor: unknown, at: RegExp) => {
     const p = await openProject(await withIsland(JS, descriptor))

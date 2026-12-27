@@ -1,4 +1,4 @@
-import { transformSync } from 'esbuild'
+import { buildSync, transformSync } from 'esbuild'
 import { ISLAND_NAME, islandProblems } from '@culmjs/core'
 import type { IslandDef, Problem } from '@culmjs/core'
 import { isObj } from '../shared.ts'
@@ -58,11 +58,35 @@ export function minifyModule(text: string): string {
   }
 }
 
+/** The first module this text imports by a bare name (`lit`), which no browser can find; undefined when there is none, or the text does not parse. */
+export function bareImport(text: string): string | undefined {
+  if (!/\b(import|export)\b/.test(text)) return undefined
+  try {
+    const { metafile } = buildSync({
+      stdin: { contents: text, loader: 'js' },
+      bundle: true,
+      external: ['*'],
+      format: 'esm',
+      target: 'esnext',
+      metafile: true,
+      write: false,
+      logLevel: 'silent',
+    })
+    return Object.values(metafile.outputs)
+      .flatMap(o => o.imports)
+      .filter(i => /^(import-statement|dynamic-import)$/.test(i.kind))
+      .map(i => i.path)
+      .find(x => !/^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(x))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * The islands of a folder: `islands/<name>.js` is the module and `islands/<name>.json` what the page needs to know of it
  * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`, `acts` when it has them). A file of a pair that is missing, a
  * descriptor that is wrong and a module over its budget are each a problem located at the file. The module is held minified, and its budget counts
- * the minified bytes. Its own text is never judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
+ * the minified bytes. Of its own text only an import by a bare name is judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
  */
 export function loadIslands(
   files: ReadonlyMap<string, string>,
@@ -97,6 +121,14 @@ export function loadIslands(
     }
     if (!files.has(json)) {
       report(js, `${js} needs its descriptor, ${json}, beside it.`)
+      continue
+    }
+    const bare = bareImport(files.get(js)!)
+    if (bare !== undefined) {
+      report(
+        js,
+        `${js} imports "${bare.slice(0, 60)}" by name, which a browser cannot find. Bundle the module into this one file, for example with esbuild --bundle --format=esm.`,
+      )
       continue
     }
     const before = problems.length
