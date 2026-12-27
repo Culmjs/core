@@ -186,6 +186,14 @@ const REFUSED: Record<string, [cause: string, fix: string]> = {
     'the page has 2,000 elements or more',
     'Put the shader on a shorter page.',
   ],
+  joined: [
+    'its letters are joined, and joined letters are never taken apart',
+    'Target "words".',
+  ],
+  against: [
+    'some of it runs against the direction of the page, which keeps it whole',
+    'Target "words" when it is a single word, else "self" or "children".',
+  ],
   split: [
     'its lines, words or letters would not stay in place when taken apart at this width',
     'Target "self" or "children", split the text into shorter ones, or give it a little more room.',

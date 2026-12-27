@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
-import { createRegistry, type Node, type Step } from '@culmjs/core'
+import {
+  createRegistry,
+  type Node,
+  type SiteDocument,
+  type Step,
+} from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 import { runMeasure } from '../src/measure/run.ts'
@@ -25,9 +30,14 @@ const region = (id: string, children: Node[], base = {}): Node => ({
   style: { base: { bg: '#224466', height: { n: 300, unit: 'px' }, ...base } },
   motion: { trigger: 'enter-view', gpu: 'fx' },
 })
-const check = async (nodes: Node[], widths = [1280]) => {
+const check = async (
+  nodes: Node[],
+  widths = [1280],
+  more: Partial<SiteDocument> = {},
+) => {
   const r = await runMeasure({
     doc: siteWith(nodes, {
+      ...more,
       customEffects: [
         {
           name: 'fx',
@@ -85,21 +95,68 @@ test('culm check names each region that stays flat, with the reason and the bloc
   assert.ok(found.every(f => f.fix))
 })
 
-test('culm check names a text that is not split, at the widths where it is not', async () => {
-  const joined: Node = {
-    ...text('joined', 'مرحبا'),
-    motion: { trigger: 'load', steps: [letters] },
-  }
-  const latin: Node = {
-    ...text('latin', 'Field notes'),
-    motion: { trigger: 'scroll', steps: [letters] },
-  }
-  const found = await check([latin, joined], [1280, 390])
+test('culm check passes a tall region whose text is at its top or its end, and says so when none can be seen', async () => {
+  const tall = (id: string, px: number, justify: 'start' | 'end') =>
+    region(id, [text(id + 'text', 'Field notes')], {
+      height: { n: px, unit: 'px' },
+      justify,
+    })
+  const found = await check(
+    [
+      tall('top', 1200, 'start'),
+      tall('taller', 1900, 'start'),
+      tall('end', 1900, 'end'),
+      region('faint', [
+        {
+          ...text('fainttext', 'Field notes'),
+          style: { base: { opacity: 0 } },
+        },
+      ]),
+    ],
+    [1280, 390],
+  )
   assert.deepEqual(
     found.map(f => [f.nodes, f.width, f.observed]),
     [
-      [['joined'], 1280, 'split'],
-      [['joined'], 390, 'split'],
+      [['faint'], 1280, 'content'],
+      [['faint'], 390, 'content'],
     ],
   )
+})
+
+test('culm check says why a text is not split: joined letters, or words that run against the page', async () => {
+  const split = (id: string, words: string, target: Step['target']): Node => ({
+    ...text(id, words),
+    motion: { trigger: 'load', steps: [{ ...letters, target }] },
+  })
+  const nodes = [
+    split('latin', 'Field notes today', 'letters'),
+    split('joined', 'مرحبا', 'letters'),
+    split('word', 'مرحبا', 'words'),
+    split('arabic', 'مرحبا بكم في الدار', 'words'),
+  ]
+  const seen = async (dir: 'ltr' | 'rtl') =>
+    (
+      await check(nodes, [1280, 390], {
+        languages: [
+          {
+            code: dir === 'rtl' ? 'ar' : 'en',
+            name: 'x',
+            ...(dir === 'rtl' && { dir }),
+          },
+        ],
+      })
+    ).map(f => `${f.nodes[0]} ${f.width} ${f.observed}`)
+  assert.deepEqual(await seen('ltr'), [
+    'joined 1280 joined',
+    'arabic 1280 against',
+    'joined 390 joined',
+    'arabic 390 against',
+  ])
+  assert.deepEqual(await seen('rtl'), [
+    'latin 1280 against',
+    'joined 1280 joined',
+    'latin 390 against',
+    'joined 390 joined',
+  ])
 })

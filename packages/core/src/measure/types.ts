@@ -48,7 +48,7 @@ export type ProbeRaw = Omit<LayoutRaw, 'layout'>
 export type RefusedRaw = {
   id: string
   width: number
-  /** a word the GPU host notes (scripts/gpuHost.ts), or `split` for a text whose lines, words or letters could not be taken apart */
+  /** a word the GPU host notes (scripts/gpuHost.ts), or `joined`, `against` or `split` for a text whose lines, words or letters could not be taken apart */
   reason: string
   /** the block that gives the reason, when it is another one */
   by?: string
