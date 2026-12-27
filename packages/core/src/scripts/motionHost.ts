@@ -324,8 +324,9 @@ export function hostMotion(
       let intersecting: boolean | undefined,
         active = tr === 'enter-view' || tr === 'load',
         wake: ((e: Event) => boolean) | undefined,
-        // where a pinned block's top was when the page was last drawn
-        seen = 1
+        // where a pinned block's top was when the page was last drawn, and how wide the window
+        seen = 1,
+        wide = 0
       function syncView(ev?: IntersectionObserverEntry[] | Event) {
         if (scope.aborted) return
         if (ev)
@@ -342,6 +343,7 @@ export function hostMotion(
             h = w.innerHeight
           setT(owner)
           seen = r.top
+          wide = w.innerWidth
           const pass = (dy: number) => unit((h - r.top + dy) / (h + r.height)),
             prog = pass(0),
             [from, to] = s.range || [0, 1]
@@ -449,8 +451,10 @@ export function hostMotion(
             e => {
               const rs = e.type[0] === 'r'
               if (pin && rs && animations.length) {
-                // The room a pin holds is measured without it, taking it away scrolls the page, and a text above may have wrapped again: put the visitor back where they were.
-                const inside = seen <= 0 && seen >= -pin,
+                // The room a pin holds is measured without it, taking it away scrolls the page, and at another width a text above wraps again: put the visitor back where they were. At the same width that is where they are now: they may have scrolled since the page was drawn.
+                // shortcut: a scroll in the very frame in which the width changes is lost
+                const inside =
+                    wide !== w.innerWidth && seen <= 0 && seen >= -pin,
                   edge = () => {
                     const r = rect(owner)
                     return !inside && r.top < -pin ? r.bottom : r.top
@@ -462,7 +466,9 @@ export function hostMotion(
                 anchor('none')
                 stop()
                 play()
-                w.scrollBy(0, edge() - was)
+                const by = edge() - was
+                // even a scroll by nothing stops one that is under way
+                if (by) w.scrollBy({ top: by, behavior: 'instant' })
                 anchor('')
               }
               if (

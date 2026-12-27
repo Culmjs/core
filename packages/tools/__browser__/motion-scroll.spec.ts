@@ -142,22 +142,23 @@ test('a pinned scene keeps the visitor where they are through a resize', async (
   })
 })
 
-test('a pinned scene keeps its place when the text above it wraps again', async () => {
-  const words = 'Words that wrap on a narrow window. '
-  const scene = (id: string): Node => ({
-    ...node(id, 'box', [
-      {
-        ...node(id + 'stage', 'column', [text(id + 'words', words.repeat(9))]),
-        style: { base: { minHeight: { n: 100, unit: 'vh' } } },
-      },
-    ]),
-    style: { base: { width: 'fill' } },
-    motion: {
-      trigger: 'scroll',
-      pinPx: 2000,
-      steps: [{ ...fade(id + 'words') }],
+const words = 'Words that wrap on a narrow window. '
+const scene = (id: string): Node => ({
+  ...node(id, 'box', [
+    {
+      ...node(id + 'stage', 'column', [text(id + 'words', words.repeat(9))]),
+      style: { base: { minHeight: { n: 100, unit: 'vh' } } },
     },
-  })
+  ]),
+  style: { base: { width: 'fill' } },
+  motion: {
+    trigger: 'scroll',
+    pinPx: 2000,
+    steps: [{ ...fade(id + 'words') }],
+  },
+})
+
+test('a pinned scene keeps its place when the text above it wraps again', async () => {
   await open(
     [
       text('above', words.repeat(130)),
@@ -195,6 +196,91 @@ test('a pinned scene keeps its place when the text above it wraps again', async 
       await p.evaluate(tick)
       assert.ok(Math.abs((await top('two')) + 400) <= 1)
     },
+  )
+})
+
+test('a resize while the visitor scrolls in a pinned scene does not take the scroll back', async () => {
+  await open(
+    [tall('lead', 1000), scene('one'), tall('rest', 2000)],
+    async p => {
+      const y = () => p.evaluate<number>('scrollY')
+      for (const [from, by] of [
+        [1300, 40],
+        [2500, -40],
+      ] as const) {
+        let height = 800
+        await p.setViewport(390, height)
+        await p.evaluate(tick)
+        await p.evaluate(`scrollTo(0,${from})`)
+        await p.evaluate(tick)
+        await p.evaluate(
+          `void(window.log=[],window.onscroll=()=>log.push(Math.round(scrollY)))`,
+        )
+        // a phone's toolbar goes away, or comes back, during the scroll
+        for (let i = 0; i < 20; i++) {
+          await p.wheel(200, 300, by)
+          if (i < 14) await p.setViewport(390, (height += by / 10))
+          await p.evaluate(`new Promise(r=>setTimeout(r,16))`)
+        }
+        const want = from + 20 * by
+        for (let i = 0; i < 40 && Math.abs((await y()) - want) > 1; i++)
+          await p.evaluate(`new Promise(r=>setTimeout(r,50))`)
+        assert.ok(
+          Math.abs((await y()) - want) <= 1,
+          `${from}: ${await y()} ${await p.evaluate('log.join()')}`,
+        )
+      }
+      // a jump to the top under way is not stopped either
+      await p.evaluate(`scrollTo({top:0,behavior:'smooth'})`)
+      for (let i = 0; i < 7; i++) {
+        await p.setViewport(390, 740 + i * 4)
+        await p.evaluate(`new Promise(r=>setTimeout(r,30))`)
+      }
+      for (let i = 0; i < 60 && (await y()) > 0; i++)
+        await p.evaluate(`new Promise(r=>setTimeout(r,50))`)
+      assert.equal(await y(), 0)
+      await p.evaluate('scrollTo(0,2000)')
+      await p.evaluate(tick)
+      // the same in one frame, whatever the clock of the browser does
+      for (const by of [40, -40]) {
+        const before = await y()
+        await p.evaluate(
+          `(scrollBy(0,${by}),dispatchEvent(new Event('resize')))`,
+        )
+        await p.evaluate(tick)
+        assert.ok(Math.abs((await y()) - before - by) <= 1, String(await y()))
+      }
+    },
+  )
+})
+
+test('pinned scenes keep their place through a resize on a page that scrolls smoothly', async () => {
+  await open(
+    [
+      text('above', words.repeat(130)),
+      scene('one'),
+      scene('two'),
+      tall('rest', 2000),
+    ],
+    async p => {
+      const top = (id: string) =>
+        p.evaluate<number>(`${at(id)}.getBoundingClientRect().top`)
+      for (const id of ['one', 'two']) {
+        await p.evaluate(
+          `scrollBy({top:${await top(id)}+1000,behavior:'instant'})`,
+        )
+        await p.evaluate(tick)
+        for (const w of [420, 1200]) {
+          await p.setViewport(w, 800)
+          await p.evaluate(tick)
+          // long enough for a scroll that moves
+          await p.evaluate(`new Promise(r=>setTimeout(r,900))`)
+          const now = await top(id)
+          assert.ok(Math.abs(now + 1000) <= 1, `${id} ${w}: ${now}`)
+        }
+      }
+    },
+    { css: 'html{scroll-behavior:smooth}' },
   )
 })
 
