@@ -77,7 +77,9 @@ const setup = async (
   await p.setViewport(width, 800)
   await p.setReducedMotion(false)
   assert.ok((await p.goto(pathToFileURL(file).href, 10000)).ok)
+  // A worker's picture reaches the page when its drawing task ends. The answer waits for that here, so no screenshot is taken between the two and counts two drawings as one.
   await p.evaluate(`(()=>{
+    const B=Blob;window.Blob=class extends B{constructor(parts,o){super(o?.type==='text/javascript'?['const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};',...parts]:parts,o)}};
     window.owners=[...document.querySelectorAll('[data-culm-gpu]')];
     const raf=requestAnimationFrame;window.paint=()=>new Promise(r=>raf(()=>raf(r)));
     let next,at=100,ack;window.requestAnimationFrame=f=>{next=f;return 1};
