@@ -140,7 +140,7 @@ A `look` holds the ten keys above, and may hold these:
 
 | Key                              | Value                                                                                                                                                                                                                  |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accent`                         | A second colour, `#rrggbb`. Text on it uses `ink`                                                                                                                                                                      |
+| `accent`                         | A second colour, `#rrggbb`. Text on it uses `ink` where that reads at 4.5 to 1, else black or white                                                                                                                    |
 | `darkBg`, `darkInk`, `darkBrand` | The page, text and brand colours of the dark scheme. Absent on a light look: `#16151b`, `#ecebf0` and the brand lightened 45%. Absent on a dark look: `bg`, `ink` and `brand`                                          |
 | `labelFont`                      | The font of buttons, menus and dates                                                                                                                                                                                   |
 | `edge`                           | `{ "width": 1, 2 or 3, "color"?: "#rrggbb" }`, the line around cards and fields                                                                                                                                        |
@@ -151,7 +151,7 @@ A `look` holds the ten keys above, and may hold these:
 | `headingTracking`                | The letter spacing of headings, -0.1 to 0.3 em                                                                                                                                                                         |
 | `typeScale`                      | `compact`, `large` or `poster`                                                                                                                                                                                         |
 | `buttonShape`                    | `pill`                                                                                                                                                                                                                 |
-| `styles`                         | Values for the colours and shadows of a plug-in, by their ids                                                                                                                                                          |
+| `styles`                         | Values for the colours and shadows of a plug-in: `{ "colors": [{ "id", "value", "darkValue"? }], "shadows": [{ "id", "value" }] }`                                                                                     |
 
 - `corners` is a number of pixels from 0 to 200.
 - A font is `sys:sans`, `sys:serif`, `sys:mono`, `cat:<name>` or `up:<name>` ([Fonts and files](#fonts-and-files)).

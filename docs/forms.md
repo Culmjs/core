@@ -173,12 +173,13 @@ Everything a live form can do, and what it refuses, is in [live-data.md](app/liv
 | ------------------------------------ | --------------------------------- | -------------------------------------------------------- |
 | `text` (or none)                     | A line of text                    | `placeholder`, `value`, `autocomplete`                   |
 | `email`, `tel`, `search`, `password` | The same, with the right keyboard | The same. A `password` takes no `value`                  |
-| `number`, `range`                    | A number                          | `min`, `max`, `step`, `value`                            |
+| `number`                             | A number                          | `min`, `max`, `step`, and `value` as text: `"2"`         |
+| `range`                              | A number, on a slider             | `min`, `max`, `step`, and `value` as a number: `2`       |
 | `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD`, `step` in days, `value` |
 | `select`, `radio`                    | One of a list                     | `options`, `value`                                       |
 | `checkbox`, `switch`                 | Yes or no                         | `checked`                                                |
 
-A field with `"name": "message"` and no `input` is a box of several lines, and `rows` says how many.
+A field with `"name": "message"`, and `text` or no `input`, is a box of several lines, and `rows` says how many.
 
 Every field takes `label`, `required`, `disabled`, `hint` and `error`. A `hint` and an `error` are texts of at most 200 characters, printed under the field and read out with it. An `error` also marks the field as wrong, and `style.invalid` is how it then looks. The words a browser says of an empty or a wrong field can be set for each language, with `missing` and `wrong` in its [labels](folder-sites.md#sitejson).
 

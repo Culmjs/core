@@ -113,6 +113,8 @@ Give a chart a `label` that says what it shows: it is what a screen reader reads
 | `chart`    | See [Charts](#charts)                                                                                              |
 | `diagram`  | See [Diagrams](#diagrams)                                                                                          |
 
+These keys are needed: `sides`, the `points` and `inner` of a star, `from` and `to`, `seed`, `d`, the `points` of a curve, the `start` and `end` of an arc, `amp` and `freq`, and `text`. Any other may be left out.
+
 All but `polygon`, `star` and `blob` also take `view`, `[width, height]` from 1 to 10,000: the size of the drawing's own units, and its proportion.
 
 Beside `geometry`, a shape takes these in `props`:
@@ -123,7 +125,7 @@ Beside `geometry`, a shape takes these in `props`:
 | `stroke` | `{ "color", "width", "dash"? }`. The width is 0 to 200, and `dash` is `[on, off]`                                             |
 | `label`  | What a screen reader reads. A shape with none is decoration                                                                   |
 | `fit`    | `contain`, `cover` or `stretch`: how the drawing sits in a box of another proportion                                          |
-| `marks`  | A list of small figures, see [Marks](#marks)                                                                                  |
+| `marks`  | A list of small figures, with the geometry `scene` only: any other draws none. See [Marks](#marks)                            |
 
 ### Marks
 

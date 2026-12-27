@@ -8,9 +8,9 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 
 | Kind                   | May hold                                                          | Main settings in `props`                                                             |
 | ---------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `column`, `row`, `box` | Anything                                                          | `as`, `link`, `divide`, `tabs`, `layer`, `labelledBy`                                |
+| `column`, `row`, `box` | Anything                                                          | `as`, `link`, `divide` (not on a `box`), `tabs`, `layer`, `labelledBy`               |
 | `grid`                 | Anything                                                          | `cols`, `tabletCols`, `phoneCols`                                                    |
-| `free`                 | Anything, each with a place of its own                            | `cols`, `layer`                                                                      |
+| `free`                 | Anything but a `field`, each with a place of its own              | `cols`, `layer`                                                                      |
 | `list`                 | `box`, `row`, `column` or `grid`. Put a text or a button in one   | `marker`, `start`, `reversed`, `divide`, `chunk`                                     |
 | `table`                | `table-row`                                                       | `header`, `rowHeader`, `caption`                                                     |
 | `table-row`            | `table-cell`                                                      |                                                                                      |
@@ -58,7 +58,7 @@ The words of a `text` are `runs`, each a piece with its own style or link:
 }
 ```
 
-A run's `style` takes `weight` (100 to 900 in hundreds), `italic`, `underline`, `strike`, `upper`, `smallCaps`, `color`, `size`, `font`, `letterSpacing`, `bg`, `radius`, `baseline` (`super` or `sub`), `underlineColor`, `underlineOffset` and `nowrap`. `{ "br": true }`, a run of its own, starts a new line. Beside `text`, a run may have `link`, `bind`, `bindHref`, `code`, `math` and `lang`.
+A run's `style` takes `weight` (100 to 900 in hundreds), `italic`, `underline`, `strike`, `upper`, `smallCaps`, `color`, `size`, `font`, `letterSpacing`, `bg`, `radius`, `baseline` (`super` or `sub`), `underlineColor`, `underlineOffset` and `nowrap`. `{ "br": true }`, a run of its own, starts a new line. Beside `text`, a run may have `link`, `bind`, `bindHref`, `code` and `lang`. A run with `math`, plain MathML, has no `text`.
 
 Some styles for a printed page, in `style.base` of a text:
 
@@ -73,16 +73,16 @@ Some styles for a printed page, in `style.base` of a text:
 
 A link is one of these, in a run, a button, an icon, an image or a block:
 
-| Link                               | Goes to                                         |
-| ---------------------------------- | ----------------------------------------------- |
-| `{ "page": "/about" }`             | A page of the site, by its address              |
-| `{ "file": "menu.pdf" }`           | A file of the site                              |
-| `{ "url": "https://example.org" }` | Another site. `"#hours"` is a part of this page |
-| `{ "email": "hello@example.org" }` | A mail address                                  |
+| Link                               | Goes to                                                                       |
+| ---------------------------------- | ----------------------------------------------------------------------------- |
+| `{ "page": "/about" }`             | A page of the site, by its address                                            |
+| `{ "file": "menu.pdf" }`           | A file of the site                                                            |
+| `{ "url": "https://example.org" }` | Another site. `"#hours"` is the heading of this page with `"anchor": "hours"` |
+| `{ "email": "hello@example.org" }` | A mail address                                                                |
 
-A linked run takes the brand colour and an underline. Give the run a `color` and `"underline": false` where that does not fit, such as on a dark section. There is no setting for all the links of a site.
+A linked run takes the brand colour and, outside a header or a `nav`, an underline. Give the run a `color` and `"underline": false` where that does not fit, such as on a dark section. There is no setting for all the links of a site.
 
-**A mail address is not in the page as you wrote it.** The link has no address until the visitor presses it, moves the focus to it or types on it, and a link whose words are the address reads `hello [at] example.org` until then. This keeps the address from programs that collect them. With scripts off the link does nothing. It cannot be turned off, so use words such as "Write to us" where the look matters.
+**A mail address is not in the page as you wrote it.** The link has no address until the visitor presses it, moves the focus to it or types on it, and a link whose words are the address reads `hello [at] example.org` until then. This keeps the address from programs that collect them. With scripts off the link does nothing. No setting turns it off, so use words such as "Write to us" where the look matters. Only an address with a subject, `{ "url": "mailto:hello@example.org?subject=Order" }`, stands in the page as written.
 
 ## Values from a data source
 
@@ -196,20 +196,20 @@ A `list` or a `table` with `repeat` draws one child for each row. Inside it, `bi
 - `from` is `item` (the row), `site` (a value the host passes in `data.values`) or `value` (a value of [live-data.md](app/live-data.md)). `outer: 1` reads the row of the list around this one.
 - `repeat` takes `source`, `filter`, `exclude`, `sort`, `skip`, `max` (at most 200) and `group`.
 - **A table repeats its last row.** Put `repeat` on the `table`. The rows before the last one are drawn once, so they are the head.
-- What takes a `bind`: `link` of a `box`, `row`, `column`, `icon`, `image` and `button`; `src`, `alt` and `fallback` of an `image`; `label` of a `button`; `summary` of a `details`; and `tag` of a block a filter button looks at. A chart takes none.
+- What takes a `bind`: `link` of a `box`, `row`, `column`, `icon`, `image` and `button`; `src`, `alt` and `fallback` of an `image`; `label` of a `button`; `summary` of a `details`; the settings of a piece, on a use; and `tag` of a block a filter button looks at. A chart takes none.
 
 ## A place in the parent
 
 `slot` says how a node sits among its brothers. Its keys follow the parent:
 
-| Parent                    | `slot`                                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `row`, `column`           | `{ "grow": 1 }`, `{ "basis": size }`, `{ "align": "start" }` (`start`, `center`, `end` or `stretch`) |
-| `grid`                    | `{ "cols": 2, "rows": 1 }`: how many tracks it spans                                                 |
-| `free`                    | `{ "x", "y", "w", "h", "z" }`, and the same under `tablet` and `phone`                               |
-| a `shape` that is a group | `{ "x", "y", "w", "h" }` in the units of the group                                                   |
+| Parent                          | `slot`                                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `row`, `column`, `list`, `form` | `{ "grow": 1 }`, `{ "basis": size }`, `{ "align": "start" }` (`start`, `center`, `end` or `stretch`)        |
+| `grid`                          | `{ "cols": 2, "rows": 1 }`: how many tracks it spans                                                        |
+| `free`                          | `{ "x", "y", "w", "h", "z" }`, all five, and the same under `tablet` and `phone`. `x` and `w` count columns |
+| a `shape` that is a group       | `{ "x", "y", "w", "h" }` in the units of the group                                                          |
 
-`placement` takes a node out of the order. `{ "mode": "behind", "x": 0, "y": 0 }` puts it behind its brothers, `front` before them, and `wrap-start` or `wrap-end` lets text run around it.
+`placement` takes a node out of the order. `{ "mode": "behind", "x": 0, "y": 0 }` puts it behind its brothers, `front` before them, and `wrap-start` or `wrap-end` lets text run around an `image` or a `video`, the only kinds that take these two.
 
 ## Sizes, and the two spellings
 

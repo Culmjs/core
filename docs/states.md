@@ -35,7 +35,7 @@ The JSON on this page is built by a test. The same nodes work in a page file, a 
 
 Three keys do the work.
 
-**`state`** is a list of at most 8 states. The block that holds one, and everything inside that block, can read it and change it. Nothing outside can, so put the state on a block around both the button and what it changes.
+**`state`** is a list of at most 8 states. The block that holds one, and everything inside that block, can read it and change it. Nothing outside can, so put the state on a block around both the button and what it changes. The one exception is a state on the header's top block: the whole site can read it and change it.
 
 | Key       | Value                                                                                                           |
 | --------- | --------------------------------------------------------------------------------------------------------------- |
@@ -189,6 +189,8 @@ A `free`, `box`, `row` or `column` with a `layer` is closed when the page loads 
 | `popover-auto`   | Lies over the page. A press outside it or Escape closes it | `toggle-popover`, `show-popover`, `hide-popover` |
 | `popover-manual` | Lies over the page until a button closes it                | The same                                         |
 
-`closedBy` is for a dialog: `any` (a press outside it, or Escape), `closerequest` (Escape) or `none` (only its own buttons). `style.base.anchor` puts a popover beside its button, and `style.open` is how a layer looks while it is open. All of it is in the [overview](overview.md#nodes).
+A dialog needs a name for a screen reader: a heading inside it, or `labelledBy` with the id of a text.
+
+`closedBy` is for a dialog: `any` (a press outside it, or Escape), `closerequest` (Escape) or `none` (only its own buttons, so it must hold one that closes it). `style.base.anchor` puts a popover beside its button, and `style.open` is how a layer looks while it is open. All of it is in the [overview](overview.md#nodes).
 
 A surface has no layers: it refuses `layer`, `opens` and `command`.

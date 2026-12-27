@@ -74,14 +74,14 @@ Times are whole numbers. Steps run one after the other.
 
 ### Targets
 
-| `target`                           | What moves                                                            |
-| ---------------------------------- | --------------------------------------------------------------------- |
-| `"self"`                           | The node that holds the motion                                        |
-| `"children"`                       | Each of its children, one after the other when there is a `staggerMs` |
-| `"lines"`, `"words"`, `"letters"`  | The parts of a text. The node must be a `text`                        |
-| `"path"`                           | The line that a `shape` draws. The shape needs a `stroke`             |
-| `{ "id": "photo" }`                | A node inside this one, by its id                                     |
-| `{ "id": "mark", "part": "path" }` | The line of a shape inside this one                                   |
+| `target`                           | What moves                                                                              |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `"self"`                           | The node that holds the motion                                                          |
+| `"children"`                       | Each of its children, one after the other when there is a `staggerMs`                   |
+| `"lines"`, `"words"`, `"letters"`  | The parts of a text. The node must be a `text`                                          |
+| `"path"`                           | The line of a `shape` whose geometry is a `path`. To animate `draw` it needs a `stroke` |
+| `{ "id": "photo" }`                | A node inside this one, by its id                                                       |
+| `{ "id": "mark", "part": "path" }` | The same line of a shape inside this one                                                |
 
 A node can move only itself and what is inside it. To move something from outside, put the motion on a node around both.
 
@@ -151,7 +151,7 @@ Put the motion on the link and point it at the picture. It then plays from anywh
 }
 ```
 
-On a block with a `link`, keep to one target, with no `staggerMs` and no `host`: a hover motion that needs the motion script is refused there.
+On the link itself a hover motion may have several targets, a `staggerMs` or a `host`. On a block inside the link it may have none of these: one that needs the motion script is refused there.
 
 ## Drawing a line
 
@@ -251,4 +251,4 @@ On a block with a `link`, keep to one target, with no `staggerMs` and no `host`:
 
 `load`, `hover`, `scroll` and a state play in CSS when every step has the same target (`self`, `children` or one id) and there is no `staggerMs`. So does `press` on a button. Everything else loads the motion script: `enter-view`, `pointer-x`, `pinPx`, `repeat`, split text, a drawn line. On a site with `navigation: "swap"` a page that loads this script is loaded in full ([live-data.md](app/live-data.md#changing-pages-in-place)).
 
-For a loop that never stops there is no need for a motion. `style.base.animate` is `spin`, `pulse` or `shimmer`, and `style.base.transition` eases a change of a hover or a state.
+For a loop that never stops there is no need for a motion. `style.base.animate` is `spin`, `pulse` or, on a text or a button, `shimmer`, and `style.base.transition` eases a change of a hover or a state.
