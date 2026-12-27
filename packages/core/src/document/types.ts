@@ -563,10 +563,13 @@ export type Trigger = { on: TriggerEvent; do: TriggerDo }
 export type When = {
   state: string
   is: string
-  decl: Decl
+  /** May be left out beside `props`. */
+  decl?: Decl
   hover?: Decl
   dark?: Decl
   darkHover?: Decl
+  /** What the block says while the entry holds: other words on a text (`runs`) or a button (`label`). */
+  props?: { label?: string; runs?: Run[] }
 }
 
 /** A layer that applies while the nearest block above with `queryWidth` is at least `min` px wide (120 to 2000, a whole number). Later entries win. */

@@ -838,7 +838,7 @@ test('checkStyle takes when layers for the kind and refuses a name outside the g
     ],
   })
   assert.deepEqual(ok.problems, [])
-  assert.equal(ok.style?.when?.[0].decl.color, 'brand')
+  assert.equal(ok.style?.when?.[0].decl?.color, 'brand')
   assert.ok(
     checkStyle('text', { when: [{ state: 'a"b', is: 'a', decl: {} }] }).problems
       .length > 0,

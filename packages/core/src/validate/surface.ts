@@ -24,6 +24,7 @@ import {
   EXPANDED_ONLY,
 } from './opening.ts'
 import { unrollEnv, unrollInstances } from './unroll.ts'
+import { runLists } from '../document/whenProps.ts'
 
 /** What `unitHover` is refused with on a text no motion splits. */
 export const UNIT_HOVER =
@@ -553,10 +554,10 @@ export function surfaceProblems(
       )
     /** Where a run holds one of these keys. */
     const inRun = (key: string) => {
-      const i = Array.isArray(p.runs)
-        ? p.runs.findIndex(r => isObj(r) && r[key] !== undefined)
-        : -1
-      return i < 0 ? undefined : `props.runs.${i}.${key}`
+      for (const [at, runs] of runLists(w as unknown as Node)) {
+        const i = runs.findIndex(r => isObj(r) && key in r)
+        if (i >= 0) return `${at}.${i}.${key}`
+      }
     }
     if (kind === 'field' && p.input === 'password')
       no(
@@ -610,8 +611,10 @@ export function surfaceProblems(
       notAsset(p.poster) && 'props.poster',
       badFile(p.link) && 'props.link.file',
       badFile(p.viewAll) && 'props.viewAll.file',
-      ...(Array.isArray(p.runs) ? p.runs : []).map(
-        (r, i) => isObj(r) && badFile(r.link) && `props.runs.${i}.link.file`,
+      ...runLists(w as unknown as Node).flatMap(([at, runs]) =>
+        runs.map(
+          (r, i) => isObj(r) && badFile(r.link) && `${at}.${i}.link.file`,
+        ),
       ),
     ].find(x => typeof x === 'string')
     const FILE =

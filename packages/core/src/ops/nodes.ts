@@ -434,13 +434,23 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
         path: 'layer',
         allowed: STATES,
       })
-    if (!isObj(o.decl))
+    if (o.props !== undefined && (!when || named !== undefined))
+      return bad(
+        'props goes with a when entry: layer is { "when": { "state", "is" } }.',
+        { nodeId: id, path: 'props' },
+      )
+    if (o.props !== undefined && o.props !== null && !isObj(o.props))
+      return bad('props must be an object, or null to remove it.', {
+        nodeId: id,
+        path: 'props',
+      })
+    if (!isObj(o.decl) && !(o.decl === undefined && o.props !== undefined))
       return bad('decl must be an object.', { nodeId: id, path: 'decl' })
-    const unsafe = checkSafe(o, id, ['decl'])
+    const unsafe = checkSafe(o, id, ['decl', 'props'])
     if (unsafe) return unsafe
     const style: Fields = { ...n.style }
     if (name) {
-      const decl = merge(style[name] as object | undefined, o.decl)
+      const decl = merge(style[name] as object | undefined, o.decl ?? {})
       if (Object.keys(decl).length) style[name] = decl
       else delete style[name]
     } else {
@@ -450,18 +460,27 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
       )
       const decl = merge(
         list[i]?.[part as string] as object | undefined,
-        o.decl,
+        o.decl ?? {},
       )
+      const props =
+        o.props === null
+          ? {}
+          : merge(list[i]?.props as object | undefined, o.props ?? {})
       const entry: Fields = {
         ...when,
         decl: {},
         ...list[i],
         [part as string]: decl,
+        props,
       }
+      if (!Object.keys(props).length) delete entry.props
       if (part !== 'decl' && !Object.keys(decl).length)
         delete entry[part as string]
       // an entry that sets nothing is none
-      if (whenDecls(entry).every(([, d]) => !Object.keys(d).length))
+      if (
+        !entry.props &&
+        whenDecls(entry).every(([, d]) => !Object.keys(d).length)
+      )
         list.splice(i < 0 ? list.length : i, 1)
       else if (i < 0) list.push(entry)
       else list[i] = entry

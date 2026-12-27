@@ -39,6 +39,8 @@ const hidden = (e: HtmlNode) =>
   (e.tag === 'a' && attr(e, 'class') === 's-skip') ||
   (e.tag === 'dialog' && attr(e, 'open') === undefined) ||
   attr(e, 'data-tw-hidden') !== undefined ||
+  // the words a state puts in place of a text's own
+  /\bs-w[1-9]/.test(attr(e, 'class') ?? '') ||
   attr(e, 'aria-hidden') === 'true' ||
   // a row `more` shows later is read: the chunk hides it from the page, not from the text
   (attr(e, 'hidden') !== undefined && attr(e, 'data-tw-more') === undefined)

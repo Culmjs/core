@@ -4,6 +4,7 @@ import { COMMANDS } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
+import { wordings, type WordRun } from '../document/whenProps.ts'
 import { codeRunKey } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
 import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
@@ -163,7 +164,18 @@ function runs(b: Build): (HtmlNode | string)[] {
         ])
       : words
   })
-  return out.filter((e): e is HtmlNode | string => e !== null)
+  const has = (e: HtmlNode | string | null): e is HtmlNode | string =>
+    e !== null
+  const word = (r: WordRun | null) => r?.w ?? 0
+  if (!list.some(word)) return out.filter(has)
+  // the words for each state (`withWordings`), each in a span of its own: the page's CSS shows one of them
+  return [...new Set(list.map(word))].map(k =>
+    el(
+      'span',
+      { class: `s-w s-w${k}` },
+      out.filter((_, i) => word(list[i]!) === k).filter(has),
+    ),
+  )
 }
 
 /**
@@ -488,19 +500,35 @@ function button(b: Build): HtmlNode {
     ...(p.lang === undefined ? {} : { lang: langAttr(p.lang, ctx) }),
   }
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
-  const words: HtmlNode | string =
+  const worded = wordings(w)
+  const says: (HtmlNode | string)[] = worded.length
+    ? [name, ...worded.map(x => str(x.label))].map((t, k) =>
+        el('span', { class: `s-w s-w${k}` }, [t]),
+      )
+    : [name]
+  const words: (HtmlNode | string)[] =
     only && svg
-      ? el(
-          'span',
-          { class: 's-vh', 'data-s-label': said, 'data-l-text': innerText },
-          [name],
-        )
+      ? [
+          el(
+            'span',
+            { class: 's-vh', 'data-s-label': said, 'data-l-text': innerText },
+            says,
+          ),
+        ]
       : said || innerText !== undefined
-        ? el('span', { 'data-s-label': said, 'data-l-text': innerText }, [name])
-        : name
+        ? [
+            el('span', { 'data-s-label': said, 'data-l-text': innerText }, [
+              name,
+            ]),
+          ]
+        : says
   const label: (HtmlNode | string)[] = [
     ...shapes,
-    ...(svg ? (p.iconAfter === true ? [words, svg] : [svg, words]) : [words]),
+    ...(svg
+      ? p.iconAfter === true
+        ? [...words, svg]
+        : [svg, ...words]
+      : words),
   ]
   const real = (more: Attrs = {}) =>
     el('button', { ...outerAttrs, ...more, type: 'button', disabled }, label)
@@ -557,7 +585,7 @@ function button(b: Build): HtmlNode {
       'aria-current':
         here && to === ctx.links.page(here.slug) ? 'page' : current,
     },
-    mail.text !== undefined && mail.text !== name
+    mail.text !== undefined && mail.text !== name && !worded.length
       ? [
           ...shapes,
           innerText !== undefined

@@ -798,7 +798,8 @@ export const OPERATIONS: readonly Entry[] = [
       tree,
       id,
       layer: [LAYER, false],
-      decl: [UNSET, false],
+      decl: [UNSET, true],
+      props: ['object | null', true],
     },
     {
       op: 'setStyle',

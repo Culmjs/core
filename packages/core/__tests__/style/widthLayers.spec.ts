@@ -178,6 +178,16 @@ const PLACES: [string, object][] = [
   ['field', { name: 'email', label: 'Email', input: 'switch' }],
   // only a message is a textarea, which takes a resize
   ['field', { name: 'message', label: 'Message' }],
+  // a legend is the question of a radio
+  [
+    'field',
+    {
+      name: 'email',
+      label: 'Email',
+      input: 'radio',
+      options: [{ value: 'a', label: 'A' }],
+    },
+  ],
   // an anchor sits on a popover layer that one button opens
   ['popover', {}],
 ]

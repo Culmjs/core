@@ -96,6 +96,55 @@ test('a when entry keeps its hover, dark and darkHover: written, emitted, and ch
   )
 })
 
+test('a when entry keeps its props: written, emitted, changed and removed', () => {
+  const registry = createRegistry()
+  const doc = emptySite('S', LOOK)
+  const write = (on: SiteDocument, entry: string) => {
+    const b = buildWrite(on, registry, {
+      page: 'home',
+      jsx: `<Column id="c" state={[{ name: "s", values: "on-off", initial: "off" }]}><Text id="t" states={{ when: [${entry}] }}>£12</Text></Column>`,
+    })
+    assert.ok(b.ok, JSON.stringify(!b.ok && b.problems))
+    const r = plan(on, registry, {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: b.ops as never[],
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.doc
+  }
+  const text = (d: SiteDocument) => find(d.pages[0]!.root, 't')!
+  const first = write(
+    doc,
+    '{ state: "s", is: "on", props: { runs: [{ text: "£120" }] } }',
+  )
+  assert.deepEqual(text(first).style!.when![0]!.props, {
+    runs: [{ text: '£120' }],
+  })
+  assert.match(
+    emit(text(first), '', registry),
+    /props: \{ runs: \[\{ text: "£120" \}\] \}/,
+  )
+  const second = write(
+    first,
+    '{ state: "s", is: "on", decl: { color: "brand" }, props: { runs: [{ text: "£99" }] } }',
+  )
+  assert.deepEqual(text(second).style!.when![0], {
+    state: 's',
+    is: 'on',
+    decl: { color: 'brand' },
+    props: { runs: [{ text: '£99' }] },
+  })
+  const third = write(
+    second,
+    '{ state: "s", is: "on", decl: { color: "ink" } }',
+  )
+  assert.deepEqual(text(third).style!.when, [
+    { state: 's', is: 'on', decl: { color: 'ink' } },
+  ])
+})
+
 test('states={{ expanded }} is the style.expanded of a button that opens a layer, and emit writes it back the same way', () => {
   const registry = createRegistry()
   const b = buildWrite(emptySite('S', LOOK), registry, {

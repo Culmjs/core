@@ -2300,9 +2300,12 @@ export function checkStyle(
       const when: When[] = []
       s.when.forEach((w, i) => {
         const label = `style.when[${i}]`
-        if (isObj(w) && w.decl === undefined && whenDecls(w).length)
+        const props = isObj(w) ? w.props : undefined
+        if (isObj(w) && w.decl === undefined && props === undefined)
           return void problems.push(
-            `${label} has no decl: give it one, which may be empty, as "decl": {}`,
+            whenDecls(w).length
+              ? `${label} has no decl: give it one, which may be empty, as "decl": {}`
+              : `${label} needs decl or props`,
           )
         if (
           !isObj(w) ||
@@ -2310,14 +2313,15 @@ export function checkStyle(
             k =>
               k !== 'state' &&
               k !== 'is' &&
+              k !== 'props' &&
               !WHEN_PARTS.includes(k as WhenPart),
           ) ||
-          !isObj(w.decl)
+          !(isObj(w.decl) || (w.decl === undefined && isObj(props)))
         )
           return void problems.push(
             `${label} is not a state, a value and a style`,
           )
-        for (const k of WHEN_PARTS)
+        for (const k of [...WHEN_PARTS, 'props'])
           if (w[k] !== undefined && !isObj(w[k]))
             return void problems.push(`${label}.${k} must be an object`)
         if (
@@ -2338,6 +2342,7 @@ export function checkStyle(
               layer(`${label}.${k}`, d as Record<string, unknown>),
             ]),
           ),
+          ...(isObj(props) && { props }),
         })
       })
       style.when = when

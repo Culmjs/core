@@ -29,6 +29,7 @@ import {
 } from './common.ts'
 import { linkBad } from './tree.ts'
 import { valueTriggerBad } from './live.ts'
+import { runLists } from '../document/whenProps.ts'
 
 export const EVENTS = [
   'click',
@@ -710,9 +711,8 @@ export function checkTabs(c: Ctx, t: Tree) {
         else if (
           x.w.kind === 'button' ||
           (x.w.kind === 'text' &&
-            Array.isArray(x.w.props?.runs) &&
-            (x.w.props.runs as { link?: unknown }[]).some(
-              r => isObj(r) && r.link !== undefined,
+            runLists(x.w).some(([, runs]) =>
+              runs.some(r => isObj(r) && r.link !== undefined),
             ))
         )
           loose = true

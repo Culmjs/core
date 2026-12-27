@@ -26,6 +26,7 @@ import type {
   Slot,
   StateDecl,
   StyleLayer,
+  When,
   Tool,
   Trigger,
   SurfaceAction,
@@ -75,7 +76,10 @@ export type Op =
               layer?: 'hover' | 'dark' | 'darkHover'
             }
           }
-      decl: Nullable<Decl>
+      /** May be left out beside `props`. */
+      decl?: Nullable<Decl>
+      /** A `when` entry's own: the props it changes while it holds; null removes them. */
+      props?: Nullable<NonNullable<When['props']>> | null
     } & At)
   | ({ op: 'setHidden'; layout: Layout; hidden: boolean } & At)
   | ({ op: 'setSlot'; slot?: Slot; placement?: Placement | null } & At)

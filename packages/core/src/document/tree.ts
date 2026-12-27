@@ -1,6 +1,7 @@
 import type { Component, FreeSlot, Kind, Node, Slot } from './types.ts'
 import { isObj } from './rules.ts'
 import { TOOL_TARGETS, toolWord } from './listTools.ts'
+import { runLists } from './whenProps.ts'
 
 const s = (w: Node) => w.slot as FreeSlot
 
@@ -220,10 +221,9 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
     }
     swapHash(w.props.link)
     swapHash(w.props.viewAll)
-    if (Array.isArray(w.props.runs))
-      for (const r of w.props.runs)
-        if (isObj(r) && 'link' in r) swapHash(r.link)
   }
+  for (const [, runs] of runLists(w))
+    for (const r of runs) if (isObj(r) && 'link' in r) swapHash(r.link)
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d = t?.do as Record<string, unknown> | undefined
     for (const k of TARGET_KEYS)

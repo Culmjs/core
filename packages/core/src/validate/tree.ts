@@ -1,6 +1,7 @@
 import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { CheckId } from '../document/checkIds.ts'
 import { LANG_RE } from '../document/languages.ts'
+import { WHEN_PROPS } from '../document/whenProps.ts'
 import {
   KINDS,
   MAX_NODES,
@@ -2583,6 +2584,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       say("Side belongs on the header's top blocks only.", 'style')
     for (const b of sb) say(b.message, b.path)
     if (!sb.length) checkFollowStyle(t, e, say)
+    if (!sb.length) checkWhenProps(c, e, say, refs)
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
@@ -2938,18 +2940,82 @@ export function checkPlacement(
   }
 }
 
+/** The words a `when` entry puts in place of a block's own: only what the kind takes, each held to the checks of the prop it replaces. */
+function checkWhenProps(
+  c: Ctx,
+  e: Entry,
+  say: (message: string, path?: string) => void,
+  refs: Refs,
+): void {
+  const { w } = e
+  const p = isObj(w.props) ? w.props : {}
+  const bind = isObj(w.bind) ? w.bind : {}
+  const all = Object.keys(WHEN_PROPS)
+  for (const [i, x] of (w.style?.when ?? []).entries())
+    for (const [k, v] of Object.entries(x.props ?? {})) {
+      const at = `style.when[${i}].props.${k}`
+      const kinds = Object.hasOwn(WHEN_PROPS, k) ? WHEN_PROPS[k] : undefined
+      if (!kinds)
+        say(
+          `A when entry can change ${all.slice(0, -1).join(', ')} and ${all.at(-1)}, not "${k.slice(0, 40)}".`,
+          at,
+        )
+      else if (!kinds.includes(w.kind))
+        say(`A ${w.kind} takes no "${k}" in a when entry.`, at)
+      else if (
+        k === 'runs' &&
+        ([p.runs, v].some(
+          l =>
+            Array.isArray(l) &&
+            l.some((r: unknown) => isObj(r) && (r.bind || r.bindHref)),
+        ) ||
+          bind.text !== undefined ||
+          splitsText(c, w, ['lines', 'words', 'letters']))
+      )
+        say(
+          'These words come from data (or are split by motion), so a when entry cannot replace them: use two texts.',
+          at,
+        )
+      else if (
+        k === 'label' &&
+        (p.done !== undefined ||
+          p.busy !== undefined ||
+          bind.label !== undefined)
+      )
+        say(
+          'The script rewrites this label, so a when entry cannot: remove done and busy, or use two buttons.',
+          at,
+        )
+      else {
+        const wrong = propBad(
+          c,
+          KINDS[w.kind as keyof typeof KINDS].props[k]!,
+          v,
+          k,
+          refs,
+          p.level === 'code',
+        )
+        if (wrong) say(`Its ${k} ${wrong.message}`, at)
+      }
+    }
+}
+
 /** The units a per-unit hover styles exist only once a motion splits the text. A surface runs this too: it has no rule of its own for `unitHover`. */
 function unitHoverSplit(c: Ctx, e: Entry): void {
   const st: unknown = e.w.style
   if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
-  const m: unknown = e.w.motion
+  if (!splitsText(c, e.w, ['letters', 'words']))
+    add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
+}
+
+/** Whether a step of the text's motion, its own or its effect's, targets one of these units of it. */
+function splitsText(c: Ctx, w: Node, units: string[]): boolean {
+  const m: unknown = w.motion
   const steps: unknown =
     isObj(m) && Object.hasOwn(m, 'steps')
       ? m.steps
-      : (c.effects.get(e.w) as { steps?: unknown } | undefined)?.steps
-  if (
-    !Array.isArray(steps) ||
-    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
+      : (c.effects.get(w) as { steps?: unknown } | undefined)?.steps
+  return (
+    Array.isArray(steps) && steps.some(s => isObj(s) && oneOf(s.target, units))
   )
-    add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
 }

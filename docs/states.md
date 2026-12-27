@@ -55,6 +55,42 @@ The `on` of a trigger is `click`, `hover`, `enter-view`, `leave-view` or `submit
 
 **`style.when`** is a list of layers. Each applies while a `state` has the value `is`. Its `decl` takes the keys that `base` takes, and `hover`, `dark` and `darkHover` beside `decl` apply on top of it. To show a block with a state, hide it in `base` and set `hidden: false` in the layer.
 
+**`props` in such a layer** changes what the block says. A text takes `runs` there and a button takes `label`, and `decl` may then be left out:
+
+```json node
+{
+  "id": "offer",
+  "kind": "column",
+  "state": [
+    { "name": "bill", "values": ["month", "year"], "initial": "month" }
+  ],
+  "children": [
+    {
+      "id": "yearly",
+      "kind": "button",
+      "props": { "label": "Pay by the year" },
+      "on": [{ "on": "click", "do": { "set": "bill", "to": "year" } }]
+    },
+    {
+      "id": "price",
+      "kind": "text",
+      "props": { "runs": [{ "text": "£12 a month" }] },
+      "style": {
+        "when": [
+          {
+            "state": "bill",
+            "is": "year",
+            "props": { "runs": [{ "text": "£120 a year" }] }
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+Every wording is in the page and CSS shows one, so it works with scripts off and a screen reader hears only the one that shows. Words that come from data, and a text a motion splits, cannot change this way.
+
 A [motion](motion.md) may also start on a state.
 
 Buttons side by side that `set` one state, one button for each of its values, are a choice, and a screen reader hears which one is chosen (`aria-pressed`). You write nothing for it. The [overview](overview.md#nodes) says when buttons are not such a choice.

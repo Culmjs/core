@@ -22,6 +22,12 @@ import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
 type Schema = Record<string, unknown>
 
+/** The props a `when` entry may change, by kind (core/document/whenProps.ts). */
+const WHEN_PROPS: Record<string, string[]> = {
+  button: ['label'],
+  text: ['runs'],
+}
+
 const ref = (name: string): Schema => ({
   $ref: `#/$defs/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`,
 })
@@ -887,6 +893,18 @@ function kindDef(kind: string, spec: KindSpec): Schema {
                 hover: decl,
                 dark: decl,
                 darkHover: ref(`decl.${kind}.darkHover`),
+                props: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: Object.fromEntries(
+                    (WHEN_PROPS[kind] ?? []).map(k => [
+                      k,
+                      k === 'runs'
+                        ? { type: 'array', items: ref('run') }
+                        : propSchema(spec.props[k]!),
+                    ]),
+                  ),
+                },
               },
             },
           },

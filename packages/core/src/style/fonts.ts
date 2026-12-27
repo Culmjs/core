@@ -1,5 +1,6 @@
 import type { Decl, FontRef, Node, SiteDocument } from '../document/index.ts'
 import { STATES, whenDecls } from '../document/layers.ts'
+import { runLists } from '../document/whenProps.ts'
 
 export const SYSTEM_STACKS: Record<'sans' | 'serif' | 'mono', string> = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -562,8 +563,7 @@ export function nodeFonts(
       ? doc.styles?.text.find(x => x.id === w.props?.textStyle)?.decl.font
       : undefined
   if (ts) fonts.push(ts)
-  const runs = w.props?.runs
-  if (Array.isArray(runs))
+  for (const [, runs] of runLists(w))
     for (const r of runs)
       if (r && typeof r === 'object' && 'text' in r && r.style?.font)
         fonts.push(r.style.font)

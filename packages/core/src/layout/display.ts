@@ -168,7 +168,7 @@ export function stateDisplay(
     return true
   const later = new Map<string, Set<string>>()
   for (let i = whens.length - 1; i >= 0; i--) {
-    const { state, is, decl } = whens[i]
+    const { state, is, decl = {} } = whens[i]
     if (decl.hidden === undefined) continue
     const allowed = values(state)
     if (allowed === 'cut') return 'cut'
@@ -182,8 +182,8 @@ export function stateDisplay(
   }
   // A when clamp writes display before the breakpoint layers. It can supply
   // a box only if its value survives every later hide and some layout allows it.
-  if (whens.some(x => x.decl.clampLines) && clampCanShow()) {
-    for (const { decl, state, is } of whens) {
+  if (whens.some(x => x.decl?.clampLines) && clampCanShow()) {
+    for (const { decl = {}, state, is } of whens) {
       if (!decl.clampLines || later.get(state)?.has(is)) continue
       const allowed = values(state)
       if (allowed === 'cut') return 'cut'

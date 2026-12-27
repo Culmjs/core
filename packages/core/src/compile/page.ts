@@ -135,6 +135,7 @@ import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
 import { lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
+import { withWordings } from '../document/whenProps.ts'
 
 export type CompileOptions = {
   registry: Registry
@@ -602,13 +603,15 @@ export function prepare(
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
   if (r.mode === 'live') for (const d of done) d.tree = dropSamples(d.tree)
   // a `has` entry is resolved once here, over the whole page, so every reader of the tree sees one base layer
-  const shell = resolveHas({
-    id: SHELL,
-    kind: 'box',
-    name: 'Shell',
-    slot: {},
-    children: done.map(d => d.tree),
-  })
+  const shell = withWordings(
+    resolveHas({
+      id: SHELL,
+      kind: 'box',
+      name: 'Shell',
+      slot: {},
+      children: done.map(d => d.tree),
+    }),
+  )
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,

@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A text takes `visuallyHidden`**, for words only a screen reader says, on sites and surfaces.
 - **A field takes `dir`**, the direction of what is typed: a phone number in a page that runs from right to left.
 - **A radio field's style takes `legend`**, for the words of its question apart from its choices.
+- **A `when` entry takes `props`**: other words for a text (`runs`) or a button (`label`) while a state has a value, on sites and surfaces. `setStyle` takes them as `props`.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.

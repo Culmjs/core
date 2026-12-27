@@ -152,6 +152,7 @@ import {
   appearRange,
   appearTrack,
 } from './appear.ts'
+import { wordings } from '../document/whenProps.ts'
 
 const DISPLAY = /^[a-z]+(-[a-z]+)*( [a-z]+(-[a-z]+)*)?$/
 /** A plug-in kind's display value, written only if it is a display keyword (or two); anything else is `block`. The plug-in is outside code. */
@@ -1600,6 +1601,26 @@ export function prepareStyles(
     let late: Late | undefined
     if (placed && aligned(''))
       more.push({ key: `aligned|${aligned('')}`, rules: aligned })
+    // the words of a `when` entry in place of the block's own, each wording in a span: a later entry wins
+    const worded = wordings(w).flatMap(({ i }, k) => {
+      const where = whenAt(st.when![i]!)
+      return where ? [{ ...where, k: k + 1 }] : []
+    })
+    if (worded.length)
+      more.push({
+        key: `words|${JSON.stringify(worded)}`,
+        rules: cls =>
+          `.${cls} .s-w:not(.s-w0){display:none}` +
+          worded
+            .map(({ at, site, k }) => {
+              const to = (tail: string) =>
+                whenSels(at, site, cls)
+                  .map(s => `${s} .s-w${tail}`)
+                  .join(',')
+              return `${to(`:not(.s-w${k})`)}{display:none}${to(`.s-w${k}`)}{display:inline}`
+            })
+            .join(''),
+      })
     // the browser gives `code` a font of its own, so the block's would not reach the words
     if (isCode)
       more.push({

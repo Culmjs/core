@@ -674,6 +674,29 @@ test('setStyle appends a when layer that does not exist and edits it after', () 
   )
   assert.equal(nodeOf(r3.doc, 'c').style?.when, undefined)
 })
+test('setStyle sets, changes and removes the props of a when entry', () => {
+  const layer = { when: { state: 'tab', is: 'a' } }
+  const r = ok(
+    run('setStyle', base(), { id: 'c', layer, props: { label: 'A' } }),
+  )
+  assert.deepEqual(nodeOf(r.doc, 'c').style!.when, [
+    { state: 'tab', is: 'a', decl: {}, props: { label: 'A' } },
+  ])
+  const r2 = ok(run('setStyle', r.doc, { id: 'c', layer, decl: { gap: 1 } }))
+  assert.deepEqual(nodeOf(r2.doc, 'c').style!.when, [
+    { state: 'tab', is: 'a', decl: { gap: 1 }, props: { label: 'A' } },
+  ])
+  const r3 = ok(run('setStyle', r2.doc, { id: 'c', layer, props: null }))
+  assert.deepEqual(nodeOf(r3.doc, 'c').style!.when, [
+    { state: 'tab', is: 'a', decl: { gap: 1 } },
+  ])
+  const r4 = ok(
+    run('setStyle', r.doc, { id: 'c', layer, props: { label: null } }),
+  )
+  assert.equal(nodeOf(r4.doc, 'c').style?.when, undefined)
+  const no = run('setStyle', base(), { id: 'c', layer: 'base', props: {} })
+  assert.ok(!no.ok && no.problems[0]!.path === 'props')
+})
 test('setStyle refuses an unknown layer name and lists the names', () => {
   for (const layer of [
     'bogus',
