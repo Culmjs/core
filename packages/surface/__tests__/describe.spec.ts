@@ -745,6 +745,21 @@ test('a text over 6,000 characters drops the data line first, then the styles li
   assert.ok(n < 200, 'refused once even the bare text is over 6,000')
 })
 
+test('the options line of the outline text can be written as it stands', () => {
+  const line = `options=${JSON.stringify(OPTIONS_EXAMPLE)}`
+  assert.ok(
+    outlineText().text.includes(line.replace('options=', 'field.options: ')),
+  )
+  const s = make().stream({ spelling: 'outline' })
+  const out = [
+    ...s.write(
+      `form.f !send="Send"\n field.size name=name key=size input=select ${line} Size\n field.n name=name key=n input=range min=8 max=16 step=4 Hours\n field.c name=name key=c input=checkbox checked=true Late\n button.go Go\n`,
+    ).lines,
+    ...s.close().lines,
+  ]
+  assert.ok(out.length > 0 && out.every(l => l.ok), JSON.stringify(out))
+})
+
 test('the outline text says where a style goes, and a style before the text is applied', () => {
   const { text } = outlineText()
   assert.ok(text.includes('before the text'))

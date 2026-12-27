@@ -24,7 +24,7 @@ const tag = (page: string, words: string) =>
 const home = { page: '/' }
 const out = { url: 'https://x.example/' }
 
-test('a header button that links to the open page is marked, as page when it has a look for it; one in the page is not', () => {
+test('a header button that links to the open page is marked; one in the page is not', () => {
   const page = html(
     [
       link('logo', home),
@@ -33,7 +33,7 @@ test('a header button that links to the open page is marked, as page when it has
     ],
     [link('body', home)],
   )
-  assert.match(tag(page, 'logo'), / aria-current="true"/)
+  assert.match(tag(page, 'logo'), / aria-current="page"/)
   assert.match(tag(page, 'nav'), / aria-current="page"/)
   assert.doesNotMatch(tag(page, 'away'), /aria-current/)
   assert.doesNotMatch(tag(page, 'body'), /aria-current/)

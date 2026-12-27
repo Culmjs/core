@@ -536,12 +536,7 @@ function button(b: Build): HtmlNode {
       ...mail.props,
       download: p.download ? '' : undefined,
       'aria-current':
-        here && to === ctx.links.page(here.slug)
-          ? // "page" is underlined: a header button with no `current` layer is only said to be current, and looks as it did
-            w.id.includes('~') || w.style?.current
-            ? 'page'
-            : (current ?? 'true')
-          : current,
+        here && to === ctx.links.page(here.slug) ? 'page' : current,
     },
     mail.text !== undefined && mail.text !== name
       ? [

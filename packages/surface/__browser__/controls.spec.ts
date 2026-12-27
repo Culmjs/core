@@ -187,3 +187,24 @@ test('a patch that writes the choices again keeps the choice the person made, wh
   // gone: nothing stands in for it
   assert.deepEqual(await submit(), { size: '' })
 })
+
+test('one patch empties a sent field by drawing it under another id, with the same key', async () => {
+  const s = await shown(field('item', { input: 'text' }))
+  await type('item', 'milk')
+  assert.deepEqual(await submit(), { item: 'milk' })
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'remove', tree: home, id: 'item' },
+        {
+          op: 'add',
+          tree: home,
+          parent: 'f',
+          index: 0,
+          node: { ...field('item', { input: 'text' }), id: 'item2' },
+        },
+      ] as never),
+    ).patch,
+  )
+  assert.deepEqual(await submit(), { item: '' })
+})

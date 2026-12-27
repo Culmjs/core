@@ -1,6 +1,7 @@
 // What a surface owes the person on a page that is not its own: one main, the page's scheme, the focus kept, and changes said aloud.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { LOOK } from '../../core/__tests__/kit.ts'
 import { home, make } from '../__tests__/kit.ts'
 import type { Surface } from '../src/index.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
@@ -30,8 +31,12 @@ const button = (id: string, more: object = {}) => ({
   action: { name: id, description: id },
   ...more,
 })
-const shown = async (nodes: object[], mount?: string): Promise<Surface> => {
-  const s = make()
+const shown = async (
+  nodes: object[],
+  mount?: string,
+  options: object = {},
+): Promise<Surface> => {
+  const s = make(options as never)
   ok(
     s.apply(
       nodes.map((node, index) => ({
@@ -88,6 +93,55 @@ test('setScheme on the surface or on the view turns a live surface dark, and the
   await p.send(s.snapshot())
   assert.equal(await bg(), dark)
 })
+
+for (const dark of ['light', 'dark', 'auto'] as const)
+  test(`on a look that is ${dark}, both switches draw the same dark and the same light, a block's own dark layer too`, async () => {
+    const s = await shown(
+      [
+        text('t', 'Hi', {
+          style: {
+            base: { color: '#112233', bg: '#ffffff' },
+            dark: { color: '#ddeeff', bg: '#000000' },
+          },
+        }),
+        {
+          id: 'f',
+          kind: 'form',
+          action: { name: 'a', description: 'A' },
+          children: [
+            {
+              id: 'i',
+              kind: 'field',
+              props: { name: 'name', label: 'N', key: 'k', input: 'checkbox' },
+            },
+            { id: 'b', kind: 'button', props: { label: 'Go' } },
+          ],
+        },
+      ],
+      undefined,
+      { look: { ...structuredClone(LOOK), dark } },
+    )
+    const paint = () =>
+      read(
+        `[...window.root.querySelectorAll('.s-site, .s-site *')].map(e => { const c = getComputedStyle(e); return [c.color, c.backgroundColor, c.borderTopColor, c.colorScheme].join() })`,
+      )
+    const own = () =>
+      read(`getComputedStyle(window.root.querySelector('[data-id=t]')).color`)
+    const seen: Record<string, unknown> = {}
+    for (const to of ['dark', 'light'] as const) {
+      await p.send(ok(s.setScheme(to)).patch)
+      seen[to] = await paint()
+      assert.equal(
+        await own(),
+        to === 'dark' ? 'rgb(221, 238, 255)' : 'rgb(17, 34, 51)',
+      )
+    }
+    await p.send(ok(s.setScheme(dark)).patch)
+    for (const to of ['dark', 'light'] as const) {
+      await read(`window.views.host.setScheme('${to}')`)
+      assert.deepEqual(await paint(), seen[to], to)
+    }
+  })
 
 test('the focus is not lost with its button: it goes to what is around it, and back when the button can be pressed again', async () => {
   const s = await shown([
