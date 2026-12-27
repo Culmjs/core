@@ -151,7 +151,12 @@ test('a link, a goTo, a binding, a repeat and a container name what they take', 
   has(lines, 'Its link', 'its slug and not its id', '{ "page": "/about" }')
   has(lines, 'goTo', '{ "page": "/about" }')
   has(lines, 'Only a list or a table can repeat', 'in a list')
-  has(lines, 'A list cannot hold a text', '"box", "row", "column", "grid"')
+  has(
+    lines,
+    'A list cannot hold a text',
+    '"box", "row", "column", "grid"',
+    'allowed: box, row, column, grid',
+  )
   has(lines, 'binding for "text"', '"runs"')
   has(lines, 'binding for "assetId"', '"src"', '"alt"')
 })
