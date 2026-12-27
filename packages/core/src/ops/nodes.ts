@@ -530,6 +530,24 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
   edit(doc, op, (n, o) => {
     const id = n.id
     const l = o.layer
+    if (l === 'atWidth' || l === 'has') {
+      if (o.decl !== undefined || (o.list !== null && !Array.isArray(o.list)))
+        return bad(`"${l}" is written whole, as "list".`, {
+          nodeId: id,
+          path: o.decl !== undefined ? 'decl' : 'list',
+        })
+      const unsafe = checkSafe(o, id, ['list'])
+      if (unsafe) return unsafe
+      const style = merge(n.style, {
+        [l]: (o.list as unknown[] | null)?.length ? o.list : null,
+      })
+      return put(n, 'style', Object.keys(style).length ? style : null)
+    }
+    if (o.list !== undefined)
+      return bad('Only "atWidth" and "has" take a list.', {
+        nodeId: id,
+        path: 'list',
+      })
     const when =
       isObj(l) &&
       isObj(l.when) &&
@@ -554,7 +572,7 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
       return bad('Unknown style layer.', {
         nodeId: id,
         path: 'layer',
-        allowed: STATES,
+        allowed: [...STATES, 'atWidth', 'has'],
       })
     if (!isObj(o.decl))
       return bad('decl must be an object.', { nodeId: id, path: 'decl' })

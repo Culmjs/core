@@ -1075,6 +1075,32 @@ test('a block setting may drop an unmarked form in a surface, not a marked one; 
     assert.equal(!r.ok && r.problems[0].rule, rule)
 })
 
+test('setStyle writes atWidth and has whole, and removes them', () => {
+  const set = (op: object, doc = base()) =>
+    run('setStyle', doc, { id: 'b', ...op })
+  const list = [{ min: 448, decl: { gap: 4 } }]
+  const on = ok(set({ layer: 'atWidth', list }))
+  assert.deepEqual(nodeOf(on.doc, 'b').style, { atWidth: list })
+  for (const none of [[], null])
+    assert.equal(
+      nodeOf(ok(set({ layer: 'atWidth', list: none }, on.doc)).doc, 'b').style,
+      undefined,
+    )
+  for (const op of [
+    { decl: { gap: 4 } },
+    { list, decl: {} },
+    {},
+    { list: 3 },
+  ]) {
+    const r = set({ layer: 'has', ...op })
+    assert.equal(
+      !r.ok && r.problems[0].message,
+      '"has" is written whole, as "list".',
+    )
+  }
+  invalid(set({ layer: 'base', list, decl: {} }), { path: 'list' })
+})
+
 // ---- replace
 const swap = (id: string, nodeOrOp: object, doc = base()) =>
   run('replace', doc, { id, node: nodeOrOp })

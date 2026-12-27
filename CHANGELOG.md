@@ -61,6 +61,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check` reports `motion-refused` as advice: a shader region or a split text that stays static, with the reason.
 - A scroll motion takes `startPercent` and `endPercent`; a step takes `with: "previous"` to start with the one before it.
 - **The operation `replace` puts another kind of block in the place of one**, under the same id, in one write: a column becomes a row, a text a button, a block a use of a piece. Its children stay unless new ones are given.
+- **`atWidth` and `has` can be written on a block that is on the page**, by `setStyle` with `list`, a compact `update`, or a page write. The block had to be removed and added again. A page write that leaves out a list the block has is still refused; an empty list removes it.
 
 ### Changed
 

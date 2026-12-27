@@ -220,7 +220,10 @@ test('a kind changes once the block is released, and never loses a width rule in
     wide.doc,
   )
   assert.ok(row.ok)
-  assert.match(row.errors.map(e => e.message).join(), /^atWidth /)
+  assert.match(
+    row.errors.map(e => e.message).join(),
+    /^"w" has atWidth and this write leaves it out/,
+  )
 })
 
 test('the ordered op replace puts another kind of block in the place of one', () => {

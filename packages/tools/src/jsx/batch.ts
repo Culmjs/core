@@ -14,7 +14,7 @@ import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, splitLost, type FontNeed } from './normalise.ts'
-import { FIXED_LISTS, listSaid, type Want } from './tree.ts'
+import { WHOLE_LISTS, type Want } from './tree.ts'
 import {
   buildWrite,
   italicFonts,
@@ -99,6 +99,7 @@ const UPDATE_KEYS = [
   'state',
   'on',
   ...LAYER_KEYS,
+  ...WHOLE_LISTS,
 ]
 /** A node that arrived as nothing: null, or a list of nulls. */
 const emptyNode = (n: unknown) =>
@@ -432,25 +433,7 @@ export function buildRequest(
       error(path + '.id', 'Name the node to change.')
       return
     }
-    fields(
-      p,
-      [
-        'id',
-        'props',
-        'motion',
-        'live',
-        'tool',
-        'text',
-        'set',
-        'slot',
-        'placement',
-        'hide',
-        'state',
-        'on',
-        ...LAYER_KEYS,
-      ],
-      path,
-    )
+    fields(p, ['id', ...UPDATE_KEYS], path)
     const r = root(),
       n =
         r &&
@@ -486,14 +469,23 @@ export function buildRequest(
         if (k === 'props') w.props = { ...p[k] }
         else {
           const { ...layer } = p[k]
-          // the two lists have no operation on a block that exists: say so, and leave them out of the layer
-          for (const list of FIXED_LISTS)
+          // a list is no key of a layer: say where it goes, and leave it out
+          for (const list of WHOLE_LISTS)
             if (list in layer) {
-              error(`${path}.${k}.${list}`, listSaid(list))
+              error(
+                `${path}.${k}.${list}`,
+                `${list} is a list of its own: write it beside ${k}, as "${list}": [...].`,
+              )
               delete layer[list]
             }
           w.layers[k === 'style' ? 'base' : k] = layer
         }
+      }
+    for (const k of WHOLE_LISTS)
+      if (p[k] !== undefined) {
+        if (p[k] === null || (Array.isArray(p[k]) && p[k].every(isObj)))
+          w.layers[k] = p[k] ?? []
+        else error(`${path}.${k}`, `${k} must be a list of objects or null.`)
       }
     const needs = new Map<string, FontNeed | 'cat'>()
     const inheritedLevel =
@@ -580,6 +572,8 @@ export function buildRequest(
     for (const [layer, decl] of Object.entries(w.layers))
       if (isObj(decl) && Object.keys(decl).length)
         ops.push({ op: 'setStyle', ...scope, layer, decl })
+      else if (Array.isArray(decl))
+        ops.push({ op: 'setStyle', ...scope, layer, list: decl })
     if (p.slot !== undefined || p.placement !== undefined || w.extras.slot) {
       let nextSlot: Obj | undefined
       if (p.slot !== undefined || w.extras.slot) {

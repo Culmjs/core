@@ -1,4 +1,6 @@
 import type {
+  AtWidth,
+  Has,
   Page,
   Agents,
   Backend,
@@ -70,6 +72,8 @@ export type Op =
       /** A `when` entry's `layer` names its own `hover`, `dark` or `darkHover`; without one, its `decl`. */
       layer:
         | StyleLayer
+        | 'atWidth'
+        | 'has'
         | {
             when: {
               state: string
@@ -77,7 +81,9 @@ export type Op =
               layer?: 'hover' | 'dark' | 'darkHover'
             }
           }
-      decl: Nullable<Decl>
+      decl?: Nullable<Decl>
+      /** The whole list of the layer `atWidth` or `has`, in place of `decl`; null or an empty list removes it. */
+      list?: AtWidth[] | Has[] | null
     } & At)
   | ({ op: 'setHidden'; layout: Layout; hidden: boolean } & At)
   | ({ op: 'setSlot'; slot?: Slot; placement?: Placement | null } & At)

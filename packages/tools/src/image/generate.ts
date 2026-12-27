@@ -423,7 +423,7 @@ export function rewriteImageOps(
       op.props.generate !== undefined
     )
       return { ...op, props: rewriteProps(op.props, resolved, config).props }
-    if (op.op === 'setStyle')
+    if (op.op === 'setStyle' && op.decl !== undefined)
       return { ...op, decl: rewriteDecl(op.decl, resolved, config) }
     return op
   })

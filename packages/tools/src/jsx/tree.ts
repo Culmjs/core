@@ -32,10 +32,10 @@ export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
 export const STYLE_LISTS = ['when', 'atWidth', 'has']
 /** The declarations of a `when` entry. */
 export const WHEN_PARTS = ['decl', 'hover', 'dark', 'darkHover'] as const
-/** The lists no operation can change on a block that is on the page, and what a write that would change one is told. */
-export const FIXED_LISTS = ['atWidth', 'has'] as const
-export const listSaid = (k: string) =>
-  `${k} cannot be changed on a block that is on the page: remove the block and add it again with the ${k} you want.`
+/** The lists an operation writes whole, and what a page write that leaves one out is told: a person's width rules are not lost by saying nothing. */
+export const WHOLE_LISTS = ['atWidth', 'has'] as const
+const listSaid = (k: string, id: string) =>
+  `"${id}" has ${k} and this write leaves it out. Write the list again to keep it, or ${k}: [] to remove it.`
 const EXTRAS = [
   'slot',
   'placement',
@@ -370,7 +370,11 @@ export function toNew(w: Want, deep = true): Obj {
   if (w.name !== undefined) n.name = w.name
   if (w.keep !== undefined) n.required = w.keep
   if (Object.keys(w.props).length) n.props = w.props
-  if (Object.keys(w.layers).length) n.style = w.layers
+  // an empty list is how a write says a block has none
+  const style = Object.entries(w.layers).filter(
+    ([k, v]) => !(STYLE_LISTS.includes(k) && (v as unknown[]).length === 0),
+  )
+  if (style.length) n.style = Object.fromEntries(style)
   Object.assign(n, w.extras)
   if (deep && w.children.length) n.children = w.children.map(c => toNew(c))
   return n
@@ -651,6 +655,13 @@ function updateWhen(
   }
 }
 
+/** Refuses a want that says nothing of a list the block has. */
+const keepLists = (o: Node, w: Want, errs: JsxError[]) => {
+  for (const k of WHOLE_LISTS)
+    if (o.style?.[k]?.length && !w.layers[k])
+      errs.push(new JsxError(listSaid(k, o.id), w.at, w.path))
+}
+
 function update(
   tree: unknown,
   o: Node,
@@ -674,10 +685,10 @@ function update(
     const decl = delta((s[L] as Obj) ?? {}, (w.layers[L] as Obj) ?? {})
     if (some(decl)) push({ op: 'setStyle', layer: L, decl })
   }
-  // `setStyle` has no layer form for these two lists, so a different list would be answered and stored nowhere
-  for (const k of FIXED_LISTS)
-    if (canon(s[k] ?? []) !== canon(w.layers[k] ?? []))
-      errs.push(new JsxError(listSaid(k), w.at, w.path))
+  keepLists(o, w, errs)
+  for (const k of WHOLE_LISTS)
+    if (w.layers[k] && canon(s[k] ?? []) !== canon(w.layers[k]))
+      push({ op: 'setStyle', layer: k, list: w.layers[k] })
   updateWhen(
     (s.when as Obj[] | undefined) ?? [],
     (w.layers.when as Obj[] | undefined) ?? [],
@@ -720,9 +731,7 @@ function update(
 /** The operations that put a want of another kind in the place of `o`, which keeps its id. What it holds is written by the operations after them. */
 function swap(tree: unknown, o: Node, w: Want, out: Entry[], errs: JsxError[]) {
   const at = { tree, id: o.id }
-  for (const k of FIXED_LISTS)
-    if (o.style?.[k]?.length && !w.layers[k])
-      errs.push(new JsxError(listSaid(k), w.at, w.path))
+  keepLists(o, w, errs)
   // released first: a block that must stay cannot change its kind
   if (w.keep === false && o.required !== false)
     out.push({ op: { op: 'setRequired', required: false, ...at }, want: w })

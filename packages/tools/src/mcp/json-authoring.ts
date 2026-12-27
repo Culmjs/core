@@ -350,6 +350,8 @@ export const editSchema = (
           ...Object.fromEntries(
             LAYER_NAMES.filter(k => k !== 'base').map(k => [k, obj]),
           ),
+          atWidth: { anyOf: [{ type: 'array' }, { type: 'null' }] },
+          has: { anyOf: [{ type: 'array' }, { type: 'null' }] },
         },
         ['id'],
       ),
