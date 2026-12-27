@@ -17,7 +17,7 @@ import { PICTURE_FILES } from '../__tests__/fixtures/pictures.ts'
 import { openBrowser } from '../src/measure/browser.ts'
 import { MIME, mediaPictures } from '../src/shared.ts'
 
-/** A grey PNG of the size asked for. */
+/** A black PNG of the size asked for. The zeros are also each line's filter, which Firefox checks. */
 function png(w: number, h: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type), data])
@@ -34,7 +34,7 @@ function png(w: number, h: number): Buffer {
   return Buffer.concat([
     Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
     chunk('IHDR', head),
-    chunk('IDAT', deflateSync(Buffer.alloc((w + 1) * h, 90))),
+    chunk('IDAT', deflateSync(Buffer.alloc((w + 1) * h))),
     chunk('IEND', Buffer.alloc(0)),
   ])
 }
