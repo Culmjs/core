@@ -850,3 +850,25 @@ test('dev strips report-uri from assetPolicy, keeps frame-ancestors on .svg, set
     },
   )
 })
+
+test('the problems dev sends hold no character that is not shown, and Persian as written', async () => {
+  const persian = '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'
+  await withDev(
+    async ({ events }) => {
+      const sent = JSON.stringify(events.log[await events.wait('problems')])
+      assert.ok(sent.includes('\\\\u{202e}\\\\u{2066}\\\\u{9b}'), sent)
+      assert.ok(sent.includes(persian), sent)
+      assert.doesNotMatch(
+        sent.replaceAll(persian, ''),
+        /[\p{Cc}\p{Cf}]|\\u001b/u,
+      )
+    },
+    dir =>
+      edit(
+        dir,
+        'pages/about.json',
+        ['root', 'style', 'base', `x\u001b\u202e\u2066\u009b${persian}`],
+        1,
+      ),
+  )
+})

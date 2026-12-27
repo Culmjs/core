@@ -21,6 +21,7 @@ import { missingRefs } from '../style/decl.ts'
 import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'
 import {
+  choices,
   diagnosticId,
   fieldsOf,
   isStr,
@@ -276,7 +277,8 @@ export function checkDocument(
           'A page id is 1 to 20 lowercase letters or digits, and not header or footer.',
           `${at}.id`,
         )
-      else if (ids.has(p.id)) bad('Two pages have the same id.', `${at}.id`)
+      else if (ids.has(p.id))
+        bad(`Two pages have the id "${p.id}".`, `${at}.id`)
       else ids.add(p.id)
       if (
         !isStr(p.slug, 200) ||
@@ -294,7 +296,7 @@ export function checkDocument(
           `${at}.slug`,
         )
       else if (slugs.has(p.slug))
-        bad('Two pages have the same slug.', `${at}.slug`)
+        bad(`Two pages have the slug "${p.slug}".`, `${at}.slug`)
       else slugs.add(p.slug)
       if (!isObj(p.root)) bad('A page needs a top block.', `${at}.root`)
     })
@@ -343,7 +345,7 @@ export function checkDocument(
         (f.startsWith('cat:') && !Object.hasOwn(FONTS, f.slice(4)))
       )
         bad(
-          'A font must be a system, catalogue or held font (up:<name>); a folder site names a Google family as {google}.',
+          `The font ${typeof f === 'string' ? choices([f]) : 'here'} is not one of ${choices(['sys:sans', 'sys:serif', 'sys:mono'])}, a catalogue font (cat:<name>: ${Object.keys(FONTS).join(', ')}) or a held font (up:<name>); on a folder site, culm add font "<Family>" fetches a Google family, and so does setFonts with {google}; both then name it up:<name>.`,
           `fonts.${i}`,
         )
     })
@@ -385,11 +387,16 @@ export function checkDocument(
         (f.startsWith('up:') && !docFonts.has(f))
       )
         bad(
-          `The look ${fk} uses a font that is invalid or missing from fonts.`,
+          `The look ${fk} uses the font ${choices([f])}, which is invalid or missing from fonts. It takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...[...docFonts].filter(x => typeof x === 'string' && !x.startsWith('sys:'))])}.`,
           `look.${fk}`,
         )
     }
-    for (const m of checkLook(look as Look)) bad(m, 'look')
+    // a site that is light for everyone never draws its dark colours, unless a trigger can change the scheme
+    const neverDark = (m: string) =>
+      m.startsWith('In dark,') &&
+      look.dark === 'light' &&
+      !JSON.stringify(doc).includes('"scheme":')
+    for (const m of checkLook(look as Look)) if (!neverDark(m)) bad(m, 'look')
     // the shape holds (checkLook said so): each id it sets must be one a plug-in of this site declares
     const set = (look as Look).styles
     if (set && lookStylesOk(set)) {

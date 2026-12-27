@@ -8,6 +8,7 @@ import type {
   SiteDocument,
 } from '../document/index.ts'
 import type { Problem } from '../document/problems.ts'
+import { kindSpec } from '../document/kinds.ts'
 import { droppedSampleText } from '../document/names.ts'
 import { CHAIN } from '../document/layers.ts'
 import { isRequired } from '../document/required.ts'
@@ -420,9 +421,21 @@ export function runChecks(input: Input): Finding[] {
   }
   const label = (id: string) => {
     const n = info.get(id)
-    return n
-      ? `${n.kind[0].toUpperCase()}${n.kind.slice(1)} "${n.name}"`
-      : `"${id}"`
+    if (!n) return `"${id}"`
+    const kind = `${n.kind[0].toUpperCase()}${n.kind.slice(1)}`
+    // a name nobody chose for this block is said by its words, or with its id
+    const unnamed = n.name === kindSpec(n.kind, input.registry.kinds())?.label
+    if (!unnamed && !doc.components.some(c => c.name === n.name))
+      return `${kind} "${n.name}"`
+    const p = widgets.get(id)?.props as
+      | { runs?: { text?: unknown }[]; label?: unknown; alt?: unknown }
+      | undefined
+    const words = Array.isArray(p?.runs)
+      ? p.runs.map(r => r.text ?? '').join('')
+      : (p?.label ?? p?.alt)
+    return typeof words === 'string' && words.trim()
+      ? `${kind} "${words.trim().slice(0, 40)}"`
+      : `${kind} "${n.name}" (id "${id}")`
   }
   const ancestors = (id: string) => {
     const a: string[] = []

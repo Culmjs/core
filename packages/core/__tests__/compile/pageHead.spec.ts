@@ -230,3 +230,16 @@ test('compilePage writes the same head as the site build', () => {
     head(file(doc, 'about/index.html')!).split('<title>')[1],
   )
 })
+
+test('a share picture may be written by its address, as an image takes it', () => {
+  const doc = site({ image: '/assets/share.png' }, { url: URL })
+  assert.ok(
+    head(file(doc, 'about/index.html', media)!).includes(
+      `content="${URL}/assets/share.png"`,
+    ),
+  )
+  assert.deepEqual(
+    build(site({ image: '/assets/gone.png' }), media).problems.map(p => p.path),
+    ['pages.about.image'],
+  )
+})

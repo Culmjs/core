@@ -1,13 +1,15 @@
 import type { Links } from '../compile/links.ts'
+import { ICON_NAME_RE } from '../compile/siteIcon.ts'
 import { pageSource, rowPages, type Data } from '../data/index.ts'
 import { madeFromRow } from '../document/each.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
-import { isObj } from '../document/rules.ts'
+import { isObj, shown } from '../document/rules.ts'
 import { hasAddress, idsOn, sectionOf } from '../document/sections.ts'
 import { walk } from '../document/tree.ts'
 import { shownOn } from '../document/visibility.ts'
+import { cut } from '../ops/read.ts'
 import { trees } from '../ops/trees.ts'
 
 /** The kinds drawn as a flex box, which `column-count` does nothing to. */
@@ -15,6 +17,11 @@ const FLEX = ['row', 'column', 'list']
 /** The scripts whose letters join: the page's motion script leaves their text whole (`motionText.ts`). */
 const JOINED = /[\u0600-\u08ff\u1800-\u18af]/
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
+
+/** A document's own text as a message may hold it: in quotes, cut, and with every character that is not shown as an escape. */
+const quoted = (s: string) => `"${shown(cut(s, 82))}"`
+/** A name `culm add icon` takes: only such a one stands in a command somebody may run. */
+const fetchable = (name: string) => name.length <= 80 && ICON_NAME_RE.test(name)
 
 /** Every object inside `v` with its path; a node's children are nodes of their own. */
 function* objects(v: unknown, path: string): Generator<[string, object]> {
@@ -37,13 +44,15 @@ const textIn = (w: Node): string => {
 
 /**
  * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
- * be written before the one it links to). `data` is the rows and values the site is built with; without it no value is judged. `links` is
- * what the site is compiled with; without it no form is judged.
+ * be written before the one it links to). `data` is the rows and values the site is built with; without it, or with `values: null`, no value is judged. `links` is
+ * what the site is compiled with; without it no form is judged. `icons` is the set icons the site holds; without it only a name no
+ * set can have is judged.
  */
 export function silentLosses(
   doc: SiteDocument,
-  data?: Data,
+  data?: Pick<Data, 'rows'> & { values?: Data['values'] | null },
   links?: Pick<Links, 'form'>,
+  icons?: object,
 ): Problem[] {
   const out: Problem[] = []
   // the pages as they are built, those made from rows among them
@@ -99,12 +108,20 @@ export function silentLosses(
         (w.kind === 'icon' || w.kind === 'button') &&
         typeof icon === 'string' &&
         icon &&
-        !icon.includes(':') &&
-        !Object.hasOwn(ICONS, icon)
+        !Object.hasOwn(
+          icon.includes(':')
+            ? (icons ?? (fetchable(icon) ? { [icon]: 0 } : {}))
+            : ICONS,
+          icon,
+        )
       )
         say(
           `props.${at}`,
-          `Its icon "${icon}" is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${icon}", or a name from Culm's own icon table.`,
+          !icon.includes(':')
+            ? `Its icon ${quoted(icon)} is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${fetchable(`lucide:${icon}`) ? icon : 'camera'}", or a name from Culm's own icon table.`
+            : fetchable(icon)
+              ? `Its icon "${icon}" is not held in assets/icons, so no icon is drawn. Fetch it with culm add icon ${icon}.`
+              : `Its icon ${quoted(icon)} is not a valid <set>:<name> icon name, so no icon is drawn. Write one such as "lucide:camera".`,
         )
       for (const [path, o] of objects({ props: p, on: w.on }, '')) {
         const url = 'url' in o ? o.url : undefined
@@ -171,7 +188,7 @@ export function silentLosses(
           'motion',
           'Its motion moves letters, but the letters of this script join, so that text stays still. Use target: "words".',
         )
-      if (data) {
+      if (data && data.values !== null) {
         for (const [path, o] of objects({ ...w, children: undefined }, ''))
           if (
             'from' in o &&

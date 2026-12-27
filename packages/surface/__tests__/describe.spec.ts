@@ -6,6 +6,7 @@ import { API_VERSION, KINDS } from '@culmjs/core'
 import { markerRegistry, PROFILE } from '../../core/__tests__/surfaceKit.ts'
 import {
   DESCRIBE_VERSION,
+  OPTIONS_EXAMPLE,
   ORDER_RULES,
   STYLE_EXAMPLES,
   WRITING_RULES,
@@ -378,18 +379,18 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     // the field line teaches none of the props that only a field's own control takes (a text field takes `value` all the same: the text is full)
     const fieldLine = kindLines.find(l => l.startsWith('- field('))!
     assert.match(fieldLine, /name/)
-    for (const w of ['disabled', 'checked', 'value'])
+    for (const w of ['disabled', 'value', 'post'])
       assert.ok(
         !new RegExp(`[ ,(]${w}(,|\\)|$)`).test(fieldLine),
         `${w}: ${fieldLine}`,
       )
     const input = r.text.split('\n').find(l => l.startsWith('- field.input:'))!
     assert.ok(input && !input.includes('password'), input)
-    assert.ok(
-      !/select|checkbox|radio/.test(input) && input.includes('date'),
-      input,
-    )
-    assert.ok(!/[ ,](options|min|max|step|post)(,|$)/.test(r.text), spelling)
+    for (const w of ['date', 'select', 'checkbox', 'radio', 'switch', 'range'])
+      assert.ok(input.includes(w), `${w}: ${input}`)
+    for (const w of ['options', 'min', 'max', 'step', 'checked'])
+      assert.match(fieldLine, new RegExp(`[ ,]${w}([ ,]|$)`))
+    assert.ok(r.text.includes(`options ${JSON.stringify(OPTIONS_EXAMPLE)}`))
   }
   assert.ok(
     await refused({
@@ -406,9 +407,15 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     }),
   )
   assert.ok(await refused({ id: 'b', kind: 'box', props: { layer: 'dialog' } }))
-  for (const input of ['select', 'checkbox', 'radio'])
+  for (const [input, more] of Object.entries({
+    select: { options: OPTIONS_EXAMPLE },
+    radio: { options: OPTIONS_EXAMPLE },
+    checkbox: { checked: true },
+    switch: {},
+    range: { min: 8, max: 16, step: 4 },
+  }))
     assert.ok(
-      await refused({
+      !(await refused({
         id: 'f',
         kind: 'form',
         children: [
@@ -420,11 +427,11 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
               name: 'name',
               input,
               key: 'k',
-              options: [{ value: 'a', label: 'A' }],
+              ...more,
             },
           },
         ],
-      }),
+      })),
       input,
     )
 })
@@ -734,6 +741,19 @@ test('a text over 6,000 characters drops the data line first, then the styles li
   }
   assert.ok(sawStylesOnly && sawNeither, `${sawStylesOnly} ${sawNeither}`)
   assert.ok(n < 200, 'refused once even the bare text is over 6,000')
+})
+
+test('the options line of the outline text can be written as it stands', () => {
+  const line = `options=${JSON.stringify(OPTIONS_EXAMPLE)}`
+  assert.ok(outlineText().text.includes(line.replace('=', ' ')))
+  const s = make().stream({ spelling: 'outline' })
+  const out = [
+    ...s.write(
+      `form.f !send="Send"\n field.size name=name key=size input=select ${line} Size\n field.n name=name key=n input=range min=8 max=16 step=4 Hours\n field.c name=name key=c input=checkbox checked=true Late\n button.go Go\n`,
+    ).lines,
+    ...s.close().lines,
+  ]
+  assert.ok(out.length > 0 && out.every(l => l.ok), JSON.stringify(out))
 })
 
 test('the outline text says where a style goes, and a style before the text is applied', () => {

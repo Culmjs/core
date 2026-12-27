@@ -1,4 +1,5 @@
 import type { Data, Limits, SiteDocument } from '@culmjs/core'
+import type { MediaFile } from '../folder/files.ts'
 import type { Project } from '../folder/project.ts'
 import type { TrackerOptions } from '../folder/trackers.ts'
 
@@ -16,6 +17,6 @@ export type FolderSnapshot = {
   trackers?: TrackerOptions
   held: Project['held']
   /** `assets/` and `fonts/` with the SHA-256 of each, as `culm build` hashes them. */
-  hashes: { path: string; sha256: string }[]
+  hashes: MediaFile[]
   project: Project
 }

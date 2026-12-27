@@ -1,3 +1,4 @@
+import { MAX_JSON_LD } from '../document/each.ts'
 import { fieldsNamed, imageBad, ROW_TEXTS } from '../document/each.ts'
 import { scalar } from './data.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
@@ -76,7 +77,6 @@ function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
   }
 }
 
-const MAX_JSON_LD = 20000
 /** The site's `url`, and what each page says of itself: `description`, `image`, `jsonLd` and `notFound`. */
 function checkAbout(
   doc: Record<string, unknown>,

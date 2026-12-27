@@ -1,4 +1,5 @@
 import { KINDS } from '../document/index.ts'
+import { canRepeat } from '../document/kinds.ts'
 import { walkBlocks } from '../document/tree.ts'
 import { split } from '../document/motionSteps.ts'
 import { defaultEffectSteps } from '../registry/effect.ts'
@@ -254,7 +255,7 @@ function kindView(kind: string, spec: KindSpec): Entryview {
         ...(states.more ? { moreStates: states.more } : {}),
         bindable: bindable.items,
         ...(bindable.more ? { moreBindable: bindable.more } : {}),
-        repeatable: spec.repeatable === true,
+        repeatable: canRepeat(spec, kind),
       },
       HEADER,
       ['styles', 'states', 'bindable', 'parents'].filter(

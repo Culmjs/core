@@ -311,6 +311,22 @@ function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
   )
 }
 
+/** Declarations without the ones an equal one further on writes over. A `;` in quotes (a file's address) ends none. */
+function lastOf(parts: string[]): string[] {
+  const later = new Set<string>()
+  return parts
+    .toReversed()
+    .flatMap(part => {
+      if (!part) return [part]
+      const own = part
+        .split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+        .toReversed()
+        .filter(d => !later.has(d) && later.add(d))
+      return own.length ? [own.toReversed().join(';')] : []
+    })
+    .toReversed()
+}
+
 export function prepareStyles(
   t: Node,
   ctx: {
@@ -375,8 +391,8 @@ export function prepareStyles(
       inline?: Partial<Record<Variant, string>>
       extra?: Extra
       pressed?: boolean
-      /** The id of the layer a button opens, for its `expanded` layer. */
-      opens?: string
+      /** The ids of the layers the class's buttons open, for its `expanded` layer. */
+      opens: Set<string>
       /** A details' summary rule of each layer, written right after the layer's own rule. */
       sum?: Record<Variant, string>
     }
@@ -388,6 +404,7 @@ export function prepareStyles(
     { cls: string; light?: string; dark?: string }
   >()
   // blocks that use grain, textFill and fitWidth: each is one shared rule at the end, so a page pays for it once
+  const iconSized: string[] = []
   const grainy: string[] = [],
     filled: string[] = [],
     // the textFill blocks that have a fill of their own on any layer, or clip it (bgClip)
@@ -436,6 +453,8 @@ export function prepareStyles(
   const desktopBoxes = new Map<string, Map<string, Box>>()
   const tabletBoxes = new Map<string, Map<string, Box>>()
 
+  /** The layers placed against their opener: DOM id to node id (`nameAnchors`). */
+  const anchors = new Map<string, string>()
   const add = (
     id: string,
     kind: CompileKind,
@@ -445,6 +464,7 @@ export function prepareStyles(
     sum?: Record<Variant, string>,
     opens?: string,
   ) => {
+    for (const v of VARIANTS) rules[v] = lastOf(rules[v])
     const r = Object.fromEntries(
       VARIANTS.map(v => [v, rules[v].join(';')]),
     ) as Record<Variant, string>
@@ -458,8 +478,6 @@ export function prepareStyles(
       // only a class that has a current layer differs by it
       pressed && !!r.current,
       ...(sum ? [sum] : []),
-      // and only one that has an expanded layer by what it opens
-      ...(r.expanded ? [opens] : []),
     ])
     let e = classes.get(key)
     if (!e) {
@@ -470,7 +488,7 @@ export function prepareStyles(
         extra,
         pressed: pressed && !!r.current,
         sum,
-        opens,
+        opens: new Set(),
       }
       // Keep explicit show/restore declarations in their original cascade positions.
       // An actual inline motion target can opt into an atomic box at these points.
@@ -482,6 +500,7 @@ export function prepareStyles(
       classes.set(key, e)
       if (defaults) byKind.set(kind, [...(byKind.get(kind) ?? []), e.cls])
     }
+    if (r.expanded && opens) e.opens.add(opens)
     classOf.set(id, e.cls)
   }
 
@@ -1602,11 +1621,7 @@ export function prepareStyles(
     }
     // the icon of a button reads `--s-bi` where any layer sets `iconSize`, and is 1em where none has
     if (w.kind === 'button' && declsOf(st).some(d => d.iconSize !== undefined))
-      more.push({
-        key: 'button|icon',
-        rules: cls =>
-          `.${cls}>.s-bi{width:var(--s-bi,1em);height:var(--s-bi,1em)}`,
-      })
+      iconSized.push(w.id)
     if (w.kind === 'details') {
       const mk =
         props.marker === 'plus' || props.marker === 'chevron'
@@ -1785,8 +1800,6 @@ export function prepareStyles(
     const anchored =
       popover && ANCHORED.some(l => st[l]?.anchor)
         ? anchorRules(
-            domId(w.id),
-            w.id,
             Object.fromEntries(ANCHORED.map(l => [l, st[l]?.anchor])),
             {
               tablet: ownWidths(st.tablet),
@@ -1797,6 +1810,7 @@ export function prepareStyles(
             contentWide(st, !!ratio || !!st.base?.queryWidth, declStyle),
           )
         : undefined
+    if (anchored) anchors.set(domId(w.id), w.id)
     // the starting rules of the looks, for the keys a block restates, written for the selectors `at` gives each look
     const startRules =
       (
@@ -2496,7 +2510,7 @@ export function prepareStyles(
         c: string,
         kind: CompileKind,
         pressed?: boolean,
-        opens?: string,
+        opens?: ReadonlySet<string>,
       ) => string,
       summary?: (c: string) => string,
     ) => {
@@ -2537,6 +2551,11 @@ export function prepareStyles(
     let css = ''
     for (const [k, cs] of byKind)
       css += `${cs.map(c => `.${c}${PSEUDO[k] ?? ''}`).join(',')}{${KIND_CSS[k]}}${KIND_AFTER[k]?.(cs) ?? ''}`
+    // one rule for every class, here before their own rules, which would else not stand together and share a list
+    if (iconSized.length)
+      css += `${clsOf(iconSized)
+        .map(c => `.${c}>.s-bi`)
+        .join(',')}{width:var(--s-bi,1em);height:var(--s-bi,1em)}`
     // grain sits in a ::before under the content (the block becomes its own stacking context, positioned unless something else positions it: `:where` has no weight)
     if (grainy.length) {
       const g = clsOf(grainy)
@@ -2592,10 +2611,15 @@ export function prepareStyles(
     for (const [v] of STATE_SEL)
       css += rules(
         v,
-        // `expanded` reads the layer the button opens, wherever it sits in the page, with no weight beside the class
+        // `expanded` reads the layer the button opens, wherever it sits in the page, with no weight beside the class; where buttons of one class open several, each is told by its own
         v === 'expanded'
           ? (c, _k, _p, opens) =>
-              `:where(:root:has(#${domId(opens!).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}`
+              [...(opens ?? [])]
+                .map(
+                  id =>
+                    `:where(:root:has(#${domId(id).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}${opens!.size > 1 ? `:where([commandfor="${domId(id)}"])` : ''}`,
+                )
+                .join(',')
           : (c, k, p) => stateSel(v, c, k, p),
         c => summaryOf(v, c),
       )
@@ -2870,6 +2894,7 @@ export function prepareStyles(
   }
   return {
     sheet: emit,
+    anchors,
     classOf,
     appearByClass: new Map(
       [...appearing].flatMap(([vh, ids]) =>

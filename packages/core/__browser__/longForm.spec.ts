@@ -65,3 +65,39 @@ for (const rtl of [false, true])
     assert.equal(ink.Plans, table)
     assert.equal(quote, 0)
   })
+
+test('header cells follow the alignment of their table, as the cells under them do', async t => {
+  const aligns = [undefined, 'center', 'end']
+  const doc = siteWith(
+    aligns.map((textAlign, i) => ({
+      ...node(`t${i}`, 'table', [row(`h${i}`, 'Plan'), row(`b${i}`, 'Basic')]),
+      props: { header: true, caption: 'Plans' },
+      ...(textAlign && { style: { base: { textAlign } } }),
+    })) as Node[],
+  )
+  const page = compilePage(doc, 'home', { registry: sampleRegistry() })
+  assert.ok(page.ok, JSON.stringify(page))
+  const server = createServer((_req, res) =>
+    res.setHeader('content-type', 'text/html').end(page.html),
+  )
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  const b = await openBrowser()
+  assert.ok(b.ok)
+  t.after(async () => {
+    await b.browser.close()
+    server.close()
+    server.closeAllConnections()
+  })
+  const p = await b.browser.newPage()
+  await p.unblock()
+  const { port } = server.address() as AddressInfo
+  assert.ok((await p.goto(`http://127.0.0.1:${port}/`, 15000)).ok)
+  const got = await p.evaluate<string[][]>(
+    `[...document.querySelectorAll('table')].map(t=>['th','td','caption'].map(s=>getComputedStyle(t.querySelector(s)).textAlign))`,
+  )
+  for (const [th, td, caption] of got) {
+    assert.equal(th, td)
+    assert.equal(caption, td)
+  }
+  assert.equal(new Set(got.map(g => g[0])).size, 3)
+})

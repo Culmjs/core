@@ -6,6 +6,8 @@ export type Origin = {
   file: string
   path: JsonPath
   form: 'node' | 'short' | 'in-short' | 'use' | 'in-piece'
+  /** For a part a block brought in, which no file of the site holds: the block, and the plug-in it is from. */
+  block?: string
   /** the id is in the file */
   written: boolean
   /** The node is in a file of an approved package: which one, and the version approved. */
@@ -15,7 +17,13 @@ type Spot = { file: string; line: number; column: number }
 export type SourceMap = {
   origin(tree: TreeRef, id: string): Origin | undefined
   locate(tree: TreeRef, id: string, field?: string): Spot | undefined
-  locateProblem<P extends Problem>(p: P): P & Partial<Omit<Spot, never>>
+  /** `tree` is the tree the problem was found in, where the caller knows it: two pieces may each hold a part of one id. */
+  locateProblem<P extends Problem>(
+    p: P,
+    tree?: TreeRef,
+    /** For an id used more than twice: which of its refusals in this tree this is, from 0. */
+    nth?: number,
+  ): P & Partial<Omit<Spot, never>>
   pageFile(pageId: string): string | undefined
   pieceFile(componentId: string): string | undefined
   /** `shop/price-table` for the piece file of that component of a package, undefined for any other file. */
@@ -62,6 +70,8 @@ export type Recorded = {
   /** piece file of a package component -> how a `use` names it */
   refs?: Map<string, string>
   shaders?: ShaderFiles[]
+  /** Every node of a tree that was written with one id, in order: `origins` holds the last. */
+  uses?: Map<string, Origin[]>
   at(file: string, path: JsonPath): Place | undefined
 }
 
@@ -133,10 +143,23 @@ export function makeSourceMap(r: Recorded): SourceMap {
     pageFile: id => r.pages.get(id),
     pieceFile: id => r.pieces.get(id),
     packageRef: file => r.refs?.get(file),
-    locateProblem(p) {
+    locateProblem(p, owner, nth) {
       if (p.nodeId !== undefined) {
         const candidates = treesOf(p.nodeId)
-        const hint = hintedTree(p.path)
+        const hint = owner ? { tree: owner, rest: p.path } : hintedTree(p.path)
+        // a component's settings and looks are beside its tree in the piece file
+        const own = /^(props|variants)\.(\d.*)$/.exec(p.path ?? '')
+        if (own && owner && typeof owner !== 'string' && 'component' in owner) {
+          const file = r.pieces.get(owner.component)
+          if (file)
+            return {
+              ...p,
+              ...spot(file, [
+                own[1] === 'props' ? 'settings' : 'variants',
+                ...steps(own[2]!),
+              ]),
+            }
+        }
         const tree =
           (hint && candidates.find(c => treeKey(c) === treeKey(hint.tree))) ??
           candidates[0]
@@ -152,7 +175,37 @@ export function makeSourceMap(r: Recorded): SourceMap {
             p.nodeId,
             rawField?.startsWith('parts.') ? undefined : rawField,
           )
-        return where ? { ...p, ...where } : p
+        if (!where) return p
+        // two nodes with one id: the problem is at the second, and says where the first is
+        if (p.path === 'id' && tree && / is already used /.test(p.message)) {
+          // in the order validation reads them; a component's ids are its own
+          const order = [
+            'header',
+            'footer',
+            ...[...r.pages.keys()].map(k => `page:${k}`),
+          ]
+          const key = treeKey(tree)
+          const firstTree = order.includes(key)
+            ? order.find(k => r.uses?.has(`${k}|${p.nodeId}`))
+            : key
+          const here = r.uses?.get(`${key}|${p.nodeId}`) ?? []
+          const first = r.uses?.get(`${firstTree}|${p.nodeId}`)?.[0]
+          const it = here[(nth ?? 0) + (firstTree === key ? 1 : 0)]
+          if (first && it) {
+            const at = spot(first.file, first.path)
+            return {
+              ...p,
+              ...spot(it.file, it.path),
+              message: `${p.message} The first is at ${at.file}:${at.line}.`,
+            }
+          }
+        }
+        const block = tree && origin(tree, p.nodeId)?.block
+        return {
+          ...p,
+          ...where,
+          ...(block ? { message: `In ${block}: ${p.message}` } : {}),
+        }
       }
       const segs = p.path?.split('.') ?? []
       if (segs[0] === 'customEffects' && segs[1] !== undefined) {

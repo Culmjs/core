@@ -200,7 +200,9 @@ export function checkSiteStyles(
     // A site shadow may use a site colour, never another shadow (a list holds none either): an empty list of shadows makes any `{ style }` layer a missing one.
     if (ok !== undefined && !missingRefs({ shadow: ok } as Decl, known).length)
       return [{ id: s.id, name: s.name, value: ok as SiteShadowValue }]
-    problems.push(`styles.shadows "${s.id}" has a value that is not allowed`)
+    problems.push(
+      `styles.shadows "${s.id}" has a value that is not allowed: a shadow is a list of 1 to 4 layers, each { "x", "y", "blur", "spread", "color" }, with a colour the site has`,
+    )
     return []
   })
   const text = list('text').flatMap(t => {

@@ -927,7 +927,7 @@ test('setProps name on an icon fetches; setProps name on a field does not', asyn
   assert.deepEqual(await svgs(b.dir), ['lucide/a2.svg'])
 })
 
-test('a dropped connection after LICENSE leaves LICENSE and no svg; the retry writes the svg', async () => {
+test('a connection dropped after the licence was read leaves nothing; the retry writes LICENSE and the svg', async () => {
   const { dir, doc, o } = await site()
   fake.fail('/iconify/lucide.json', 'drop')
   const ops = [addIcon('i1', { name: 'lucide:camera' })]
@@ -936,9 +936,7 @@ test('a dropped connection after LICENSE leaves LICENSE and no svg; the retry wr
   assert.equal(r.problems[0]!.code, 'FETCH_FAILED')
   assert.ok(r.problems[0]!.message.includes('lucide:camera'))
   assert.deepEqual(await svgs(dir), [])
-  assert.ok(
-    (await readdir(join(dir, 'assets/icons/lucide'))).includes('LICENSE'),
-  )
+  await assert.rejects(readdir(join(dir, 'assets/icons/lucide')))
   assert.deepEqual(Object.keys((await readHeld(dir)).icons), [])
   fake.heal()
   assert.ok((await fetchFor(dir, doc, ops, o)).ok)

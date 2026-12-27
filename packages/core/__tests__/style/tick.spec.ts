@@ -275,7 +275,8 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
       JSON.stringify(mark),
     )
   // the colour names its forms as a border's does, the alpha and the mix with them
-  const SENTENCE = `style.base.mark has a value that is not allowed; it takes {"color"?:${COLOUR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio, switch or range field, or a select with an icon, for example {"color":"bg","size":14}`
+  const REFUSED =
+    /^style\.base\.mark(\.\w+)? has a (value that is not allowed|key it does not take: "extra"); it takes /
   for (const mark of [
     {},
     { size: 3 },
@@ -287,11 +288,16 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
     5,
     [],
   ])
-    assert.deepEqual(
-      checkStyle('field', { base: { mark } }).problems,
-      [SENTENCE],
+    assert.match(
+      checkStyle('field', { base: { mark } }).problems.join('|'),
+      REFUSED,
       JSON.stringify(mark),
     )
+  assert.ok(
+    checkStyle('field', { base: { mark: { color: 7 } } }).problems[0]!.endsWith(
+      COLOUR_FORMS,
+    ),
+  )
   for (const kind of ['box', 'text', 'button'])
     assert.deepEqual(
       checkStyle(kind, { base: { mark: { size: 8 } } }).problems,
@@ -354,7 +360,7 @@ test('the dark state layers and the disabled layer take a mark colour and refuse
   // a shape that is wrong is the shape's own refusal
   assert.match(
     checkStyle('field', { darkHover: { mark: { size: 99 } } }).problems[0]!,
-    /^style\.darkHover\.mark has a value that is not allowed/,
+    /^style\.darkHover\.mark\.size has a value that is not allowed/,
   )
 })
 
@@ -371,7 +377,8 @@ test('input takes a width and a height of whole pixels beside its colours, and a
       [],
       JSON.stringify(input),
     )
-  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:4 to 640 (to 96 on a checkbox, radio, switch or range),"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240,"weight"?:100 to 900}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
+  const REFUSED =
+    /^style\.base\.input(\.\w+)? has a (value that is not allowed|key it does not take: "extra"); it takes /
   for (const input of [
     { width: 3 },
     { width: 641 },
@@ -380,9 +387,9 @@ test('input takes a width and a height of whole pixels beside its colours, and a
     { width: '16' },
     { weight: 16 },
   ])
-    assert.deepEqual(
-      checkStyle('field', { base: { input } }).problems,
-      [SENTENCE],
+    assert.match(
+      checkStyle('field', { base: { input } }).problems.join('|'),
+      REFUSED,
       JSON.stringify(input),
     )
   assert.equal(
@@ -1348,6 +1355,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   for (const [name, written] of Object.entries(now)) {
     // recorded again in beta.11, when a select got a box of its own and the class names after it moved on by one: with that rule off, the hashes of adfa0969 still held
     // and again when a placeholder got a quiet colour and a radio group's legend its gap: those two rules are the only new ones
+    // and again when a rule stopped repeating an equal declaration: those are the only lines gone
     // beta.10: a form's trap takes no focus; beta.11: the invalid look of an answer the page marks wrong
     const text = written
       .replaceAll('true" inert>', 'true">')
@@ -1374,30 +1382,13 @@ const surfaceOf = (props: Record<string, unknown>) =>
     }),
   )
 
-test('a surface refuses a switch under surface.switch, in its own words, and a checkbox and a radio still under surface.control', () => {
-  assert.deepEqual(found(surfaceOf({ input: 'switch' })), [
-    ['POLICY_VIOLATION', 'surface.switch', 'f'],
-  ])
-  assert.deepEqual(
-    validateSite(
-      surfaceOf({ input: 'switch' }),
-      surfaceRegistry(),
-      PROFILE,
-    ).map(p => p.message),
-    ['A surface cannot have a switch field.'],
-  )
+test('a surface takes a switch, a checkbox and a radio', () => {
   for (const props of [
+    { input: 'switch' },
     { input: 'checkbox' },
     { input: 'radio', options: OPTS },
   ])
-    assert.deepEqual(found(surfaceOf(props)), [
-      ['POLICY_VIOLATION', 'surface.control', 'f'],
-    ])
-  // appearance and mark need no rule of their own: they only apply to fields a surface refuses
-  assert.deepEqual(
-    found(surfaceOf({ input: 'checkbox' })).map(x => x[1]),
-    ['surface.control'],
-  )
+    assert.deepEqual(found(surfaceOf(props)), [])
   // a text field takes gap on a surface
   assert.deepEqual(
     found(
@@ -1416,18 +1407,19 @@ test('a surface refuses a switch under surface.switch, in its own words, and a c
   )
 })
 
-test('a surface that is a switch is not drawn by compileSurface once refused', () => {
+test('compileSurface draws a switch', () => {
   const r = compileSurface(surfaceOf({ input: 'switch' }), {
     registry: surfaceRegistry(),
     profile: PROFILE,
     links: { page: s => s, file: () => '' },
   })
-  assert.equal(r.ok, false)
+  assert.ok(r.ok)
+  assert.match(JSON.stringify(r.tree), /"type":"checkbox","role":"switch"/)
 })
 
 // ---- what a post and a tool make of a switch
 
-test('a switch is a tick control to the checks of shared post names and of a tool: it posts under one name and a tool cannot fill it', () => {
+test('a switch is a tick control to the checks of shared post names and of a tool: it posts under one name and is a boolean to a tool', () => {
   const tool = { name: 'send', description: 'Send it.' }
   const mail = field({ name: 'email', label: 'Email' })
   const a = { ...field({ input: 'switch', post: 'same' }), id: 'a' }
@@ -1443,12 +1435,9 @@ test('a switch is a tick control to the checks of shared post names and of a too
     [],
   )
   const withTool = siteWith([{ ...formOf(mail, a), tool }])
-  assert.deepEqual(
-    problems(withTool).map(x => x[2]),
-    ['A tool cannot fill a checkbox or radio field; a visitor fills it'].map(
-      () => problems(withTool)[0]![2],
-    ),
+  assert.deepEqual(problems(withTool), [])
+  assert.equal(
+    toolPlans(withTool, reg, 'home')[0]!.input.properties.same!.type,
+    'boolean',
   )
-  assert.ok(problems(withTool).length > 0)
-  assert.deepEqual(toolPlans(withTool, reg, 'home').length, 0)
 })

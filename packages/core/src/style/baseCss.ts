@@ -20,6 +20,7 @@ export const BASE_GROUPS = [
   'label',
   'table',
   'quote',
+  'picture',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -56,9 +57,14 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   [':where(.s-site) :where(p,figure){margin:0}'],
   [':where(.s-site) :where(blockquote){margin:0}', 'quote'],
-  // the browser centres both, and the words under them start at the side
-  [':where(.s-site) :where(th,caption){text-align:start}', 'table'],
+  // the browser centres both; they follow the table, as the cells under them do
+  [':where(.s-site) :where(th,caption){text-align:inherit}', 'table'],
   [':where(.s-site) :where(img,video,iframe){max-width:100%}'],
+  // A size read from the file holds a picture's place: its height still follows its width, and a column still stretches it.
+  [
+    ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}',
+    'picture',
+  ],
   [
     ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:anywhere}',
   ],

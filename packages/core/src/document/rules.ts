@@ -20,6 +20,33 @@ export const isNum = (v: unknown, lo: number, hi: number): v is number =>
 export const oneOf = (v: unknown, list: readonly string[]): v is string =>
   typeof v === 'string' && list.includes(v)
 
+/**
+ * A text a person can trust on a screen: every control, direction, zero-width and other character that is not shown is written as
+ * `\u{hex}`, a line break too. A zero-width non-joiner between two letters of the Arabic script stays, since Persian spells with it.
+ */
+export const shown = (text: string): string =>
+  text
+    .split(/(?<=\p{scx=Arabic})\u200c(?=\p{scx=Arabic})/u)
+    .map(part =>
+      part.replace(
+        /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu,
+        c => `\\u{${c.codePointAt(0)!.toString(16)}}`,
+      ),
+    )
+    .join('\u200c')
+
+/** What a refusal may choose from, in words: each in quotes and cut at 40 characters, the first 24, then how many more. */
+export const choices = (all: Iterable<unknown>): string => {
+  const xs = [...all]
+  const said = xs.slice(0, 24).map(
+    x =>
+      // cut before too, so a long value is not escaped whole
+      `"${shown((typeof x === 'object' ? JSON.stringify(x) : String(x)).slice(0, 40)).slice(0, 40)}"`,
+  )
+  if (xs.length > 24) said.push(`and ${xs.length - 24} more`)
+  return said.join(', ') || 'none'
+}
+
 /** Field names that must never be read from or written to by a path from outside. */
 export const UNSAFE_FIELDS: readonly string[] = [
   '__proto__',

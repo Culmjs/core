@@ -20,7 +20,7 @@ import {
 
 const ok: PageStats = {
   bytes: 1,
-  styleBytes: 16_000,
+  styleBytes: 40_000,
   scriptBytes: { base: 10_000, states: 6_193 },
   elements: 2_000,
   depth: 12,
@@ -49,9 +49,9 @@ test("Culm's own scripts are reported and not capped: 30,000 B of shared scripts
   )
 })
 
-test('the page content ceilings still refuse: css 16,000, elements 2,000, depth', () => {
+test('the page content ceilings still refuse: css 40,000, elements 2,000, depth', () => {
   for (const [more, key] of [
-    [{ styleBytes: 16_001 }, 'css'],
+    [{ styleBytes: 40_001 }, 'css'],
     [{ elements: 2_001 }, 'elements'],
     [{ depth: 13 }, 'depth'],
   ] as [Partial<PageStats>, string][]) {
@@ -163,21 +163,24 @@ test('a site can raise the CSS ceiling, and only that ceiling', () => {
     ['elements'],
   )
   // with no setting the default stands
-  assert.equal(checkBudgets({ ...ok, styleBytes: 16_001 }, {}).length, 1)
-  assert.equal(checkBudgets({ ...ok, styleBytes: 16_001 }, undefined).length, 1)
+  assert.equal(checkBudgets({ ...ok, styleBytes: 40_001 }, {}).length, 1)
+  assert.equal(checkBudgets({ ...ok, styleBytes: 40_001 }, undefined).length, 1)
 })
 
 test('styleExempt is excluded from both the CSS comparison and the reported measured bytes', () => {
   assert.deepEqual(
-    checkBudgets({ ...ok, styleBytes: 16_624, styleExempt: 624 }),
+    checkBudgets({ ...ok, styleBytes: 40_624, styleExempt: 624 }),
     [],
   )
-  const over = checkBudgets({ ...ok, styleBytes: 16_625, styleExempt: 624 })
+  const over = checkBudgets({ ...ok, styleBytes: 40_625, styleExempt: 624 })
   assert.equal(over.length, 1)
   assert.equal(over[0]!.path, 'css')
-  assert.equal(over[0]!.measured, 16_001)
-  assert.equal(over[0]!.limit, 16_000)
-  assert.equal(over[0]!.message, 'css is 16001, the ceiling is 16000')
+  assert.equal(over[0]!.measured, 40_001)
+  assert.equal(over[0]!.limit, 40_000)
+  assert.match(
+    over[0]!.message,
+    /^css is 40001, the ceiling is 40000: .*limits\.css in culm\.json/,
+  )
 })
 
 test('css: false removes the CSS ceiling and no other', () => {

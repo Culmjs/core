@@ -58,7 +58,8 @@ test('one entry per data-id, and the root', () => {
   assert.deepEqual(entry(e, ''), {
     tag: 'div',
     attrs: { class: 's-site s-scheme-auto s-site--live' },
-    content: [{ tag: 'main', attrs: {}, content: [{ id: 'homeroot' }] }],
+    // the page around a surface has the `main`
+    content: [{ tag: 'div', attrs: {}, content: [{ id: 'homeroot' }] }],
   })
 })
 

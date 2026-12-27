@@ -12,7 +12,13 @@ import {
 import { dropSamples } from '../document/samples.ts'
 import { resolveHas } from '../document/has.ts'
 import { nodeCanShow } from '../document/visibility.ts'
-import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
+import {
+  choices,
+  frameOriginOk,
+  isObj,
+  originOk,
+  urlOk,
+} from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
   builtPage,
@@ -92,6 +98,7 @@ import {
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
+import { nameAnchors } from './anchor.ts'
 import { baseGroups } from './baseGroups.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
@@ -102,6 +109,7 @@ import {
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
+import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { TOOLS_CSS } from './stylesRules.ts'
 import { motionCss } from './motion.ts'
@@ -137,6 +145,9 @@ export type CompileOptions = {
   /** Confirmed local media pathnames. A missing poster keeps the authored background.
    * Without an inventory, posters use the checked local Links.file result. */
   availableMedia?: ReadonlySet<string>
+  /** The size of each picture file, by the address the page names it with, and the `srcset` of one with smaller copies. A published
+   * page then holds a picture's place while it loads and offers the copies. Core opens no file: the tools read these from the headers. */
+  pictures?: ReadonlyMap<string, Picture>
   lang?: string
   fontBase?: string
   /** The fonts the site's folder holds (`up:<name>`), read by the tools; core opens no file. */
@@ -527,6 +538,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
     mode: o.mode === 'edit' ? ('edit' as const) : ('live' as const),
     ids: o.mode === 'measure',
     availableMedia: o.availableMedia,
+    pictures: o.pictures,
     links: {
       // wrapped, not spread: a class instance keeps its prototype methods and their `this`
       page: (slug: string) => (L ? L.page(slug) : slug),
@@ -721,6 +733,10 @@ export function siteElement(
     lang: p.lang,
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
+    ...(p.pictures ? { pictures: p.pictures } : {}),
+    ...(mode === 'live' && !p.surface
+      ? { picturePlans: planPictures(root, header, footer, p.ids, doc.values) }
+      : {}),
     ...(missingMedia ? { missingMedia } : {}),
     ...(barred ? { barred } : {}),
     ...(formTo ? { formTo } : {}),
@@ -738,15 +754,22 @@ export function siteElement(
     ...marks,
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
-    el(tag, { class: cls }, [toElements(tree, holds ? { ...ctx, holds } : ctx)])
-  // A published page whose header has a menu (not only a language switch) opens with a link past it, to the page's own content.
-  const menu = (w: Node): boolean =>
-    nodeCanShow(w) &&
-    (w.kind === 'menu'
-      ? w.props?.which !== 'languages'
-      : (w.children ?? []).some(menu))
+    el(tag, { class: cls }, [
+      toElements(tree, holds ? { ...ctx, holds, header: true } : ctx),
+    ])
+  // A published page whose header has a menu (not only a language switch), or two links or more, opens with a link past it, to the page's own content.
+  const ways = (w: Node): number =>
+    !nodeCanShow(w)
+      ? 0
+      : w.kind === 'menu'
+        ? w.props?.which === 'languages'
+          ? 0
+          : 2
+        : (w.kind === 'button' && (w.props?.link || w.bind?.link) ? 1 : 0) +
+          (w.children ?? []).reduce((n, c) => n + ways(c), 0) *
+            (w.repeat ? 2 : 1)
   const skip =
-    mode === 'live' && !p.surface && shows(header, mode) && menu(header)
+    mode === 'live' && !p.surface && shows(header, mode) && ways(header) > 1
   return el(
     'div',
     {
@@ -758,7 +781,10 @@ export function siteElement(
       skip &&
         el('a', { class: 's-skip', href: '#main' }, [labelOf(ctx, 'skip')]),
       shows(header, mode) && strip('header', 's-header', header, true),
-      el('main', skip ? { id: 'main' } : {}, [toElements(root, ctx)]),
+      // a surface is a part of someone's page, which has a `main` of its own
+      el(p.surface ? 'div' : 'main', skip ? { id: 'main' } : {}, [
+        toElements(root, ctx),
+      ]),
       shows(footer, mode) && strip('footer', 's-footer', footer),
     ],
   )
@@ -779,7 +805,7 @@ export function compilePage(
         problems: [
           {
             code: 'INVALID_DOCUMENT',
-            message: `There is no page "${pageId}".`,
+            message: `There is no page "${pageId.slice(0, 40)}". Name a page by its id: ${choices(projected.pages.map(p => p.id))}.`,
             path: 'pages',
           },
         ],
@@ -865,6 +891,7 @@ export function build(
     formTo,
     parts,
   )
+  nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address
   if (barred.length && mode === 'live') return { ok: false, problems: barred }
   // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of
@@ -911,7 +938,8 @@ export function build(
           options.registry.gpu,
         )
       : undefined
-  const tools = plans && lowerTools(site, plans)
+  const tools =
+    plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
   if (keep) keep.tree = site
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly
@@ -1185,13 +1213,17 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code` or `label`: only what the page itself writes carries their classes)
+  // (not `skip`, `code`, `label` or `picture`: only what the page itself writes carries their classes)
   const base = (every: boolean) =>
     baseCss(
       new Set([
         ...(every
           ? BASE_GROUPS.filter(
-              g => g !== 'skip' && g !== 'code' && g !== 'label',
+              g =>
+                g !== 'skip' &&
+                g !== 'code' &&
+                g !== 'label' &&
+                g !== 'picture',
             )
           : []),
         ...baseGroups(site),

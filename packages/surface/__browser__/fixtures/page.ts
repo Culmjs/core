@@ -37,6 +37,7 @@ export type Product = {
   throws(patch: unknown, host?: string): Promise<string | undefined>
   events(): Promise<(SurfaceEvent & { host: string })[]>
   /** The shadow root of `host` as data: elements as `[namespace, localName, sorted [name, value][], children]`, text as itself; `ignore` names attributes left out. */
+  /** What the shadow root holds, without the line that says changes aloud (a11y.spec.ts). */
   dom(host?: string, ignore?: string[]): Promise<unknown>
   /** The same shape for `writeHtml(tree)` parsed by a `template` in the page: Chrome's own parser, for comparison only. */
   parsed(html: string, ignore?: string[]): Promise<unknown>
@@ -128,7 +129,7 @@ window.views = {}
     events: () => page.evaluate('window.events'),
     dom: (host = 'host', ignore = []) =>
       page.evaluate(`(() => { ${WALK}
-        return [...document.querySelector('[data-host]#' + ${JSON.stringify(host)}).shadowRoot.childNodes].map(c => walk(c, ${lit(ignore)})) })()`),
+        return [...document.querySelector('[data-host]#' + ${JSON.stringify(host)}).shadowRoot.childNodes].filter(c => c.role !== 'status').map(c => walk(c, ${lit(ignore)})) })()`),
     parsed: (html, ignore = []) =>
       page.evaluate(`(() => { ${WALK}
         const t = document.createElement('template')

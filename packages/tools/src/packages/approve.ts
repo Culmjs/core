@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
 import { withFolderLock } from '../folder/store.ts'
+import { shown } from '@culmjs/core/internal/projection'
 import type { Located } from '../folder/plugins.ts'
 import {
   fileHashes,
@@ -59,15 +60,13 @@ export const visible = (text: string): string =>
 
 /**
  * One line of what an author or a lock wrote, for the screen: cut to `n` characters, and every character that cannot be shown (a control,
- * a direction mark, a zero-width character, a tag character, a soft hyphen, a variation selector) or would end the line (a line break, a tab) as `\u{hex}`. Nothing is dropped or turned into a space,
+ * a direction mark, a zero-width character other than U+200C in a Persian word, a tag character, a soft hyphen, a variation selector) or would end the line (a line break, a tab) as `\u{hex}`. Nothing is dropped or turned into a space,
  * so the person sees that something is there and what it is.
  */
 export const line = (v: unknown, n: number): string => {
   const chars = [...String(v)]
   // cut first, then escape: an escape is never split, and a cut always says so
-  return `${visible(chars.slice(0, n).join(''))
-    .replace(/\n/g, '\\u{a}')
-    .replace(/\t/g, '\\u{9}')}${chars.length > n ? '…(cut)' : ''}`
+  return `${shown(chars.slice(0, n).join(''))}${chars.length > n ? '…(cut)' : ''}`
 }
 
 /** The facts of a package as lines for a person. What the author wrote is shown on one line each. */
