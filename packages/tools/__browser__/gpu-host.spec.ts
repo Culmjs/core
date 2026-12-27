@@ -1058,8 +1058,8 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 248 more, 3,205 to 3,453 B, in Task 2.7; the page's timeline grew 5,121 to 5,848 B (727) in Task 1.46
   // and 223 more in beta.11: STATES_SCRIPT keeps `aria-pressed` at what the state is
   // and 112 more from motion in beta.11: the page's timeline 5,848 to 5,963 B, the host 9,513 to 9,510 B
-  // and 254 more: STATES_SCRIPT follows a button with `pressed`
-  assert.equal(host + inline, 20984)
+  // and 271 more: STATES_SCRIPT follows a button with `pressed`
+  assert.equal(host + inline, 21001)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),
