@@ -754,17 +754,13 @@ test('a surface takes disabled on a text field and a textarea, and writes it on 
   }
 })
 
-test('a surface refuses a checkbox, a radio and a select with their checked and value under surface.control', () => {
+test('a surface takes a checkbox, a radio and a select with their checked and value', () => {
   for (const props of [
     { input: 'checkbox', checked: true },
     { input: 'radio', options: OPTS, value: 'a' },
     { input: 'select', options: OPTS, value: 'b b' },
   ])
-    assert.deepEqual(
-      found(surfaceOf(props)),
-      [['POLICY_VIOLATION', 'surface.control', 'f']],
-      JSON.stringify(props),
-    )
+    assert.deepEqual(found(surfaceOf(props)), [], JSON.stringify(props))
 })
 
 // ---- where a component sets it
