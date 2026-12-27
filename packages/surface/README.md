@@ -83,7 +83,7 @@ Options of `createSurface`:
 - `data`: the rows for lists and other sources.
 - `links`: the `Links` that turn a file id into an address.
 - `icons`: the site's icons.
-- `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. An `up:` font that is used and not here, or that cannot be read, is refused at `fonts.<slug>`.
+- `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. One that is used and cannot be read is refused at `fonts.<slug>`. An `up:` font that is used and not here draws as the system's, with no problem reported.
 - `fontBase`: the address that font files load from.
 
 `apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
@@ -113,7 +113,7 @@ How a patch gets from the server to `view.patch` is the product's own transport.
 
 - If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
 - `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it.
-- `view.reset(node, row?)` empties a form after it is sent. [The mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount) says what a patch keeps, where the focus goes and what is read out.
+- [The mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount) says what a patch keeps, how to empty a sent field, where the focus goes and what is read out.
 - `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
 
 Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-patch), [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).

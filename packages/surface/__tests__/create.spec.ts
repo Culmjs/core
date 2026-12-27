@@ -1020,14 +1020,9 @@ test('every ceiling refusal carries measured and limit', () => {
   assert.deepEqual([ops.path, ops.measured, ops.limit], ['ops', 201, 200])
 })
 
-test('a font that is used and not given, or given and not readable, is refused and named', () => {
+test('a font that is used and given but not readable is refused and named; one not given draws in the system font, as before', () => {
   const look = { ...structuredClone(LOOK), headingFont: 'up:brand' }
-  const [lost] = problems(create({ look }))
-  assert.deepEqual(
-    [lost!.code, lost!.path],
-    ['INVALID_DOCUMENT', 'fonts.brand'],
-  )
-  assert.match(lost!.message, /"up:brand" is used but not given/)
+  assert.ok(create({ look }).ok)
   const brand = {
     family: 'Brand',
     kind: 'serif',
@@ -1038,6 +1033,8 @@ test('a font that is used and not given, or given and not readable, is refused a
   const [wrong] = problems(create({ look, fonts: { brand } }))
   assert.equal(wrong!.path, 'fonts.brand')
   assert.match(wrong!.message, /each file named by weight/)
+  // one that nothing uses is let be
+  assert.ok(create({ fonts: { brand } }).ok)
   brand.files[0]!.file = '400.woff2'
   const r = create({ look, fonts: { brand } })
   assert.ok(r.ok)

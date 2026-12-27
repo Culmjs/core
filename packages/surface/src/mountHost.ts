@@ -37,6 +37,11 @@ const wordsOf = (e: PatchElement | undefined): string =>
         .map(c => (typeof c === 'string' ? c : 'tag' in c ? wordsOf(c) : ''))
         .join('')
         .trim()
+/** What a patch says a control starts with: a text field given an empty value is told apart from one given none, so that one patch can empty it. */
+const givenOf = (x: Element) =>
+  x.localName === 'input' && attr(x, 'type') !== 'checkbox'
+    ? attr(x, 'value')
+    : valueOf(x, true)
 const setValue = (x: Element, v: string | boolean) => {
   const c = x as HTMLInputElement
   if (x.localName === 'fieldset')
@@ -316,9 +321,7 @@ export function mountSurface(
   }
 
   const draw = (next: Map<string, PatchElement>) => {
-    const was = controls(root).map(
-      x => [x, valueOf(x), valueOf(x, true)] as const,
-    )
+    const was = controls(root).map(x => [x, valueOf(x), givenOf(x)] as const)
     for (const [id, x] of els)
       if (!next.has(id)) {
         x.remove()
@@ -367,8 +370,7 @@ export function mountSurface(
       setRoot(...whole)
     paint()
     for (const [x, v, start] of was) {
-      const now = valueOf(x, true)
-      if (taken.has(x) && now !== start) setValue(x, now)
+      if (taken.has(x) && givenOf(x) !== start) setValue(x, valueOf(x, true))
       // the choices were written again: the person's pick stays while it is still one of them
       else if (
         v !== start &&
@@ -463,16 +465,6 @@ export function mountSurface(
       // the script asks `closest` only while it sets up; no override stays on an element the page can see
       for (const e of hooked) delete (e as { closest?: unknown }).closest
       return true
-    },
-    reset(node, row) {
-      for (const [id, x] of els) {
-        const at = nodeOf(id)
-        if (id && at.node === node && at.row === row)
-          for (const c of controls(x)) {
-            setValue(c, valueOf(c, true))
-            taken.add(c)
-          }
-      }
     },
     setScheme(to) {
       scheme = to

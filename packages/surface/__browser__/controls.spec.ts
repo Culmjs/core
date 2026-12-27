@@ -145,32 +145,6 @@ test('once a field is sent, a new starting value replaces it; text typed since i
   assert.equal(await read(`at('item').value`), 'next')
 })
 
-test('view.reset puts a form, or one field, back to what it starts with', async () => {
-  await shown(
-    field('item', { input: 'text', value: 'start' }),
-    field('done', { input: 'checkbox', checked: true }),
-    field('room', { input: 'radio', options: options('a', 'b') }),
-  )
-  const now = () =>
-    read(
-      `[at('item').value, at('done').checked, window.root.querySelectorAll('[data-id=room] :checked').length]`,
-    )
-  const change = async () => {
-    await type('item', 'typed')
-    await run(`at('done').checked = false; at('room', '[value=b]').click()`)
-    assert.deepEqual(await now(), ['typed', false, 1])
-  }
-  await change()
-  await run(`window.views.host.reset('room')`)
-  assert.deepEqual(await now(), ['typed', false, 0])
-  await run(
-    `window.views.host.reset('nobody'); window.views.host.reset('f', 'row')`,
-  )
-  assert.deepEqual(await now(), ['typed', false, 0])
-  await run(`window.views.host.reset('f')`)
-  assert.deepEqual(await now(), ['start', true, 0])
-})
-
 test('a patch that writes the choices again keeps the choice the person made, while it is still there', async () => {
   const s = await shown(
     field('size', { input: 'select', options: options('a', 'b') }),
@@ -207,4 +181,35 @@ test('one patch empties a sent field by drawing it under another id, with the sa
     ).patch,
   )
   assert.deepEqual(await submit(), { item: '' })
+})
+
+test('one patch empties a sent field that started with no value, each time it is sent', async () => {
+  const s = await shown(field('item', { input: 'text' }))
+  for (const value of ['', null, '']) {
+    await type('item', 'milk')
+    await run(`at('item').focus()`)
+    assert.deepEqual(await submit(), { item: 'milk' })
+    await set(s, 'item', { value })
+    assert.deepEqual(
+      await read(
+        `[at('item').value, window.root.activeElement === at('item')]`,
+      ),
+      ['', true],
+    )
+  }
+})
+
+test('text typed after the submit is never replaced, and its focus and caret stay', async () => {
+  const s = await shown(field('item', { input: 'text' }))
+  await type('item', 'milk')
+  await submit()
+  await type('item', 'next one')
+  await run(`at('item').focus(); at('item').setSelectionRange(2, 4)`)
+  for (const value of ['', 'tea', null]) await set(s, 'item', { value })
+  assert.deepEqual(
+    await read(
+      `[at('item').value, at('item').selectionStart, at('item').selectionEnd, window.root.activeElement === at('item')]`,
+    ),
+    ['next one', 2, 4, true],
+  )
 })
