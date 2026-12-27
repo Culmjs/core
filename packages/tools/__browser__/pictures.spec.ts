@@ -12,6 +12,7 @@ import {
   type Node,
 } from '@culmjs/core'
 import { node, siteWith, text } from '../../core/__tests__/kit.ts'
+import { WIDTH_LAYERS } from '../../core/src/document/layers.ts'
 import { PICTURE_FILES } from '../__tests__/fixtures/pictures.ts'
 import { openBrowser } from '../src/measure/browser.ts'
 import { MIME, mediaPictures } from '../src/shared.ts'
@@ -90,14 +91,14 @@ async function browserOf(t: TestContext) {
     server.closeAllConnections()
   })
   const { port } = server.address() as AddressInfo
-  return async (width: number, page: string, serve = files) => {
+  return async (width: number, page: string, serve = files, ratio = 1) => {
     html = page
     asked = []
     held = []
     files = serve
     const p = await b.browser.newPage()
     await p.unblock()
-    await p.setViewport(width, 800)
+    await p.setViewport(width, 800, ratio)
     const release = () => {
       held?.forEach(f => f())
       held = undefined
@@ -211,6 +212,14 @@ const PARENTS: Record<string, Parent> = {
       ),
       { style: { phone: { direction: 'row' } } },
     ),
+  // a box is a column at a width where one of its children has an order
+  ...Object.fromEntries(
+    WIDTH_LAYERS.map((l): [string, Parent] => [
+      `order ${l}`,
+      (id, [a, b, words]) =>
+        node(id, 'box', [a!, b!, { ...words!, style: { [l]: { order: -1 } } }]),
+    ]),
+  ),
 }
 
 /** Every picture in the parent, each beside one of another shape and beside words. */
@@ -259,8 +268,14 @@ async function boxes({ p, go, release }: Opened) {
   return { before, after: await p.evaluate<string[]>(BOXES) }
 }
 
-for (const width of [390, 1280])
-  test(`a size read from the file moves no loaded picture, at ${width} px`, async t => {
+for (const [width, ratio] of [
+  [390, 1],
+  [390, 2],
+  [390, 3],
+  [1280, 1],
+  [1280, 2],
+] as const)
+  test(`a size read from the file moves no loaded picture, at ${width} px and ${ratio} pixels for each`, async t => {
     const open = await browserOf(t)
     const wrong: string[] = []
     let compared = 0
@@ -269,7 +284,7 @@ for (const width of [390, 1280])
         const seen: { html: string; at: string }[][] = []
         for (const known of [undefined, pictures]) {
           const html = compiled(cases(parent, w, h), { pictures: known })
-          const s = await open(width, eager(html))
+          const s = await open(width, eager(html), undefined, ratio)
           await boxes(s)
           seen.push(await s.p.evaluate(SECTIONS))
           await s.p.close()
@@ -392,6 +407,39 @@ test('a phone loads the small copy of a picture, and one far below only when it 
 /** The pictures in the window that are not drawn, by `alt`. */
 const BLANK = `[...document.images].filter(i => { const r = i.getBoundingClientRect(); return i.checkVisibility() && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight && !(i.complete && i.naturalWidth) }).map(i => i.alt)`
 const settle = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+test('the copy a screen gets has the pixels it can show, and the original where the copy has too few', async t => {
+  const open = await browserOf(t)
+  const html = compiled(
+    [
+      node('a', 'column', [
+        styled(node('p', 'image'), {
+          props: { assetId: '1200x800.png', alt: 'A' },
+        }),
+      ]),
+    ],
+    { pictures },
+  )
+  // `[window, pixels for each CSS pixel]`: the copy has 600 pixels, which 390 at 1 and 280 at 2 (560) do not pass
+  for (const [width, ratio, file] of [
+    [390, 1, '1200x800-600w'],
+    [390, 2, '1200x800'],
+    [280, 2, '1200x800-600w'],
+    [390, 3, '1200x800'],
+    [700, 2, '1200x800'],
+    [1280, 1, '1200x800'],
+    [1280, 2, '1200x800'],
+  ] as const) {
+    const s = await open(width, html, undefined, ratio)
+    s.release()
+    assert.ok((await s.go()).ok)
+    assert.equal(await s.p.evaluate(LOADED), 0)
+    // the driver for Safari sets no ratio
+    if ((await s.p.evaluate('devicePixelRatio')) === ratio)
+      assert.deepEqual(s.asked, [`/assets/${file}.png`], `${width} at ${ratio}`)
+    await s.p.close()
+  }
+})
 
 test('a dialog, a scrolled row and a pinned track show their pictures the moment a visitor gets there', async t => {
   const open = await browserOf(t)

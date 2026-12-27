@@ -1,8 +1,9 @@
 import type { Decl, FlowSlot, Node, SiteDocument } from '../document/index.ts'
-import { declsOf } from '../document/layers.ts'
+import { declsOf, WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
 import type { Frame, Step } from '../document/motion.ts'
 import { find, orderedChildren, walk } from '../document/tree.ts'
-import { shownOn, styleHidden } from '../document/visibility.ts'
+import { shownOn } from '../document/visibility.ts'
+import { WIDTHS } from '../layout/display.ts'
 
 /** What is known of a picture file: its size, and the `srcset` of the file with the smaller copies kept beside it. */
 export type Picture = { width: number; height: number; srcset?: string }
@@ -14,6 +15,8 @@ export type PicturePlan = {
    * browser. `near`: every other picture, when it comes near the window.
    */
   load: 'now' | 'last' | 'near'
+  /** Hidden until a state changes, as in a tab that is closed at first: it opens where the visitor looks. */
+  closed: boolean
   /**
    * How the file's size is written, so that it holds the picture's place and moves nothing once the picture is there: `sized` keeps the
    * `width` attribute, `stretched` lets the column set the width (the attribute would stop it), and undefined writes no size.
@@ -23,10 +26,9 @@ export type PicturePlan = {
   steady: boolean
 }
 
-const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
-/** The ways a page opens: each layout in the light and the dark scheme. */
-const VIEWS = LAYOUTS.flatMap(layout =>
-  [false, true].map(dark => ({ layout, dark })),
+/** The ways a page opens: at each width a style can change, in the light and the dark scheme. */
+const VIEWS = WIDTHS.flatMap(width =>
+  [false, true].map(dark => ({ width, dark })),
 )
 type View = (typeof VIEWS)[number]
 
@@ -44,22 +46,25 @@ const openingOf = (w: Node, above: Opening): Opening =>
 /** Whether a block is drawn in this view as the page opens: not in a layer or a `details`, and not hidden there by a layer of its style. */
 function showsAtOnce(
   w: Node,
-  { layout, dark }: View,
+  { width, dark }: View,
   opening: Opening,
 ): boolean {
   if (
     w.props?.layer !== undefined ||
     w.kind === 'details' ||
-    !shownOn(w, layout)
+    // the widths between a tablet and a phone follow the tablet's `hide`
+    !shownOn(w, width === 'desktop' || width === 'phone' ? width : 'tablet')
   )
     return false
   const st = w.style
-  let hidden = styleHidden({ base: st?.base, dark: st?.dark }, 'desktop', dark)
+  let hidden = (dark ? st?.dark?.hidden : undefined) ?? st?.base?.hidden
   for (const x of st?.when ?? [])
     if (opening.has(`${x.state}=${x.is}`))
       hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl.hidden ?? hidden
-  // the width layers are written last, over what the state says
-  return !styleHidden({ ...st, base: { hidden }, dark: undefined }, layout)
+  // the width layers are written last, over what the state says, and the narrowest that says wins
+  for (const l of WIDTHS.slice(1, WIDTHS.indexOf(width) + 1))
+    hidden = st?.[l as WidthLayer]?.hidden ?? hidden
+  return hidden !== true
 }
 
 const EAGER_IN_SECTION = 4
@@ -137,12 +142,12 @@ function stretches(w: Node, p: Node): boolean | undefined {
   return p.style?.base?.align && !said.includes('stretch') ? false : undefined
 }
 
-/** A block or a grid that leaves a picture its own width. A box is a column where one of its children has an order there. */
+/** A block or a grid that leaves a picture its own width. A box is a column at a width where one of its children has an order. */
 const leavesWidth = (p: Node): boolean =>
   p.kind === 'table-cell' ||
   (p.kind === 'box' &&
-    !p.children?.some(
-      c => c.style?.md?.order !== undefined || c.style?.sm?.order !== undefined,
+    !p.children?.some(c =>
+      WIDTH_LAYERS.some(l => c.style?.[l]?.order !== undefined),
     )) ||
   (p.kind === 'grid' && !declsOf(p.style).some(d => d.align))
 
@@ -222,11 +227,18 @@ export function planPictures(
     steady: boolean,
     last: boolean,
     clipped: boolean,
+    closed: boolean,
+    above: Opening,
   ) => {
+    const opening = openingOf(w, above)
+    closed ||=
+      !!w.style?.when?.some(x => x.decl.hidden !== undefined) &&
+      !VIEWS.every(view => showsAtOnce(w, view, opening))
     last ||= clipped && moved.has(w)
     if (w.kind === 'image')
       plans.set(w, {
         load: measured || now.has(w) ? 'now' : last ? 'last' : 'near',
+        closed,
         fit: fitOf(w, p),
         steady,
       })
@@ -236,10 +248,10 @@ export function planPictures(
       decls.some(d => d.overflow === 'scroll-x' || d.overflow === 'scroll-y')
     clipped ||= decls.some(d => d.overflow === 'clip' || d.clip)
     for (const c of w.children ?? [])
-      visit(c, w, steady && steadyIn(c, w), last, clipped)
+      visit(c, w, steady && steadyIn(c, w), last, clipped, closed, opening)
   }
   for (const tree of [header, root, footer])
-    visit(tree, undefined, true, false, false)
+    visit(tree, undefined, true, false, false, false, openingOf(header, site))
   return plans
 }
 
@@ -269,10 +281,17 @@ export function pictureAttrs(
   const decls = declsOf(w.style)
   const widths = decls.flatMap(d => (d.width === undefined ? [] : [d.width]))
   const based = w.style?.base?.width !== undefined
+  const heights = decls.flatMap(d => (d.height === undefined ? [] : [d.height]))
+  // a height in the page's own units, which no file changes
+  const tall =
+    (height !== undefined || w.style?.base?.height !== undefined) &&
+    heights.every(v => typeof v === 'object' && v.unit !== '%')
   // a picture whose width is given moves nothing when `sizes` changes its natural one; any other needs a steady container
   const given =
-    (fit === 'sized' || own || based) &&
+    (fit === 'sized' || width !== undefined || tall || based) &&
     widths.every(v => typeof v === 'object' && v.unit === 'px')
+  const shaped =
+    (width !== undefined || based) && w.style?.base?.aspect !== undefined
   const copies =
     file?.srcset &&
     // these draw it by its natural width, which `sizes` changes
@@ -305,7 +324,12 @@ export function pictureAttrs(
       ...(file && copies
         ? { srcset: file.srcset!, sizes: `min(100vw, ${drawn}px)` }
         : {}),
-      ...LOADING[plan.load],
+      // with no room kept for it, the tab would open flat and jump
+      ...LOADING[
+        plan.load === 'near' && plan.closed && !fit && !tall && !shaped
+          ? 'last'
+          : plan.load
+      ],
     },
     mark: fit && FIT_CLASS[fit],
   }

@@ -7,6 +7,7 @@ import {
   type Node,
   type SiteDocument,
 } from '../../src/index.ts'
+import { WIDTH_LAYERS } from '../../src/document/layers.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 const links = { page: (s: string) => s, file: (id: string) => `/assets/${id}` }
@@ -116,6 +117,7 @@ test('a picture hidden everywhere, or by the first value of a state, folded or i
   for (const h of hidden) {
     const page = html(
       tabs(siteWith([node('s', 'column', [h, image('shown')])])),
+      { pictures },
     )
     assert.deepEqual(atOnce(page), ['shown'], h.id)
     assert.equal(loading(page, 'near').length, h.id === 'e' ? 0 : 1, h.id)
@@ -144,6 +146,16 @@ test('a picture the page opens with is among the first: shown by the first value
     [
       image('a', {
         style: { base: { hidden: true }, phone: { hidden: false } },
+      }),
+    ],
+    // only from 640 to 767 px
+    [
+      image('a', {
+        style: {
+          base: { hidden: true },
+          md: { hidden: false },
+          sm: { hidden: true },
+        },
       }),
     ],
   ]
@@ -354,5 +366,83 @@ test('no size is written for a picture with padding or a border and no width of 
   assert.doesNotMatch(
     html(siteWith([stretching]), { pictures }),
     / width="1600"|srcset/,
+  )
+})
+
+test('a picture in a tab that is closed at first is not lazy where nothing keeps its room', () => {
+  const how = (more: Partial<Node>) => {
+    const page = html(
+      tabs(
+        siteWith([
+          node('s', 'column', [image('top')]),
+          {
+            ...node('panel', 'column', [image('x', more)]),
+            style: {
+              base: { hidden: true },
+              when: [{ state: 'tab', is: 'two', decl: { hidden: false } }],
+            },
+          },
+        ]),
+      ),
+      { pictures },
+    )
+    return (['now', 'last', 'near'] as const).find(k =>
+      loading(page, k).includes('x'),
+    )
+  }
+  const svg = { assetId: 'a.svg', alt: 'x' }
+  const px = (n: number) => ({ n, unit: 'px' as const })
+  assert.equal(how({}), 'near')
+  assert.equal(how({ props: { ...svg, width: 40, height: 40 } }), 'near')
+  assert.equal(how({ props: svg, style: { base: { height: px(40) } } }), 'near')
+  assert.equal(
+    how({ props: svg, style: { base: { width: px(40), aspect: 1 } } }),
+    'near',
+  )
+  assert.equal(how({ props: svg }), 'last')
+  assert.equal(how({ props: { ...svg, width: 40 } }), 'last')
+  // the author's width takes the place of the size in the file
+  assert.equal(
+    how({ props: { assetId: 'a.jpg', alt: 'x', width: 40 } }),
+    'last',
+  )
+})
+
+test('a box whose child has an order at a width is a column there and a block elsewhere, so a picture in it has no size', () => {
+  const beside = (layer: 'base' | (typeof WIDTH_LAYERS)[number]) =>
+    html(
+      siteWith([
+        node('b', 'box', [
+          image('x'),
+          { ...text('t', 'Words'), style: { [layer]: { order: -1 } } },
+        ]),
+      ]),
+      { pictures },
+    )
+  assert.match(beside('base'), /class="[^"]*s-pic"/)
+  for (const l of WIDTH_LAYERS)
+    assert.doesNotMatch(beside(l), / width="1600"/, l)
+})
+
+test('no copies for a picture whose height the style gives as a part of its block', () => {
+  const props = { assetId: 'a.jpg', height: 200 }
+  assert.match(tag(props), /srcset/)
+  assert.doesNotMatch(
+    html(
+      siteWith([
+        node('tb', 'table', [
+          node('tr', 'table-row', [
+            node('td', 'table-cell', [
+              image('x', {
+                props: { ...props, alt: 'x' },
+                style: { base: { height: { n: 50, unit: '%' } } },
+              }),
+            ]),
+          ]),
+        ]),
+      ]),
+      { pictures },
+    ),
+    /srcset/,
   )
 })
