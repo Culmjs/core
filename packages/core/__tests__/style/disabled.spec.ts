@@ -161,7 +161,7 @@ test('value is the text a text input starts with: accepted on text, email, searc
   // a message shows a long answer back
   assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5000) }), [])
   assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5001) }), [
-    ['props.value', 'Its value is not text or a number, or is too long.'],
+    ['props.value', 'Its value has 5001 characters; it takes 5000 at most.'],
   ])
   assert.deepEqual(said({ value: '' }), [])
 })
@@ -820,7 +820,7 @@ test("an override and a variant patch with a key that is not paint, in darkHover
           [
             [
               'root',
-              'variants',
+              'variants.0',
               `A look's change to "go" has a style that is not allowed: Its ${NOT(layer, key)}.`,
             ],
           ],

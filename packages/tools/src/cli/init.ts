@@ -99,7 +99,10 @@ export async function init(
     /** @internal A test edits `file` here, or throws to fail the init after it. */
     afterWrite?: (file: string) => Promise<void>
   } = {},
-): Promise<{ ok: true; files: string[] } | { ok: false; problems: Problem[] }> {
+): Promise<
+  | { ok: true; files: string[]; notice?: string }
+  | { ok: false; problems: Problem[] }
+> {
   const target = resolve(dir)
   let found: string[] = []
   try {
@@ -108,7 +111,12 @@ export async function init(
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT')
       return refuse(`${target} cannot be used as a folder for a new site.`)
   }
-  if (found.length) {
+  // what `npm install` of Culm leaves in an empty folder
+  const others = found.filter(
+    f => !['package.json', 'package-lock.json', 'node_modules'].includes(f),
+  )
+  const kept = found.includes('package.json')
+  if (others.length) {
     const shown = found.sort().slice(0, 5).join(', ')
     return refuse(
       `${target} is not empty (it holds ${shown}${found.length > 5 ? ', ...' : ''}). Run culm init in a new or empty folder.`,
@@ -194,25 +202,26 @@ export async function init(
         .toLowerCase()
         .replace(/[^a-z0-9._-]+/g, '-')
         .replace(/^[._-]+/, '') || 'my-site'
-    await put(
-      'package.json',
-      `${JSON.stringify(
-        {
-          name,
-          private: true,
-          type: 'module',
-          scripts: {
-            dev: 'culm dev',
-            build: 'culm build',
-            check: 'culm check',
-            mcp: 'culm mcp',
+    if (!kept)
+      await put(
+        'package.json',
+        `${JSON.stringify(
+          {
+            name,
+            private: true,
+            type: 'module',
+            scripts: {
+              dev: 'culm dev',
+              build: 'culm build',
+              check: 'culm check',
+              mcp: 'culm mcp',
+            },
+            dependencies,
           },
-          dependencies,
-        },
-        null,
-        2,
-      )}\n`,
-    )
+          null,
+          2,
+        )}\n`,
+      )
     await put('.gitignore', 'node_modules\ndist\n.dist-build-*\n.culm/\n')
     // an approval is of a package's bytes, so git must not convert its line endings on a checkout (core.autocrlf)
     await put('.gitattributes', 'packages/** -text\n')
@@ -222,8 +231,23 @@ export async function init(
     )
       .filter(e => e.isFile())
       .map(e => join(e.parentPath, e.name).slice(target.length + 1))
+      .filter(f => created.has(join(target, f)))
       .sort()
-    return { ok: true, files }
+    return {
+      ok: true,
+      files,
+      ...(kept
+        ? {
+            notice: `package.json was here and is as it was. It needs "type": "module" and the dependencies ${Object.entries(
+              dependencies,
+            )
+              .map(([n, v]) => `"${n}": "${v}"`)
+              .join(
+                ' and ',
+              )}; the commands are culm dev, culm build, culm check and culm mcp.`,
+          }
+        : {}),
+    }
   } catch (e) {
     for (const [path, text] of created) await unmake(path, now => now === text)
     for (const d of madeDirs.sort((a, b) => b.length - a.length))

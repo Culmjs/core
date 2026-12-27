@@ -12,6 +12,10 @@ import {
   TOOL_NAME,
 } from '@culmjs/core'
 import type { BlockDef, Decl, KindSpec, Registry } from '@culmjs/core'
+import {
+  PLACEMENT_EDGES,
+  PLACEMENT_MODES,
+} from '@culmjs/core/internal/projection'
 import { descriptorPattern } from '../shared.ts'
 import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
@@ -364,11 +368,55 @@ const styles: Schema = {
   },
 }
 
+const place: Record<string, Schema> = {
+  mode: { enum: [...PLACEMENT_MODES] },
+  x: { type: 'number', minimum: -2000, maximum: 2000 },
+  y: { type: 'number', minimum: -2000, maximum: 2000 },
+  from: { enum: [...PLACEMENT_EDGES] },
+}
+const cell: Record<string, Schema> = { x: num, y: num, w: num, h: num }
+/** The runs of a text. */
+const runs: Schema = {
+  type: 'array',
+  description:
+    'The words: [{ "text": "…" }], each with an optional link, bind or style; { "br": true } is a line break.',
+  items: {
+    type: 'object',
+    properties: {
+      text: str,
+      br: { const: true },
+      link: { type: 'object' },
+      bind: ref('ref'),
+      bindHref: ref('ref'),
+      style: { type: 'object' },
+      math: str,
+      dark: str,
+      code: { const: true },
+      lang: str,
+    },
+  },
+}
+
 // The node keys every kind shares. Open on purpose: the schema never refuses what validateSite accepts.
 const NODE_KEYS: Record<string, Schema> = {
   id: str,
   name: str,
-  slot: { type: 'object' },
+  slot: {
+    type: 'object',
+    description:
+      'Where the block sits in its parent: grow, basis and align in a row, column, list or form; cols and rows in a grid; x, y, w, h and z in a free area.',
+    properties: {
+      grow: { type: 'number', minimum: 0, maximum: 12 },
+      basis: ref('style.width'),
+      align: { enum: ['start', 'center', 'end', 'stretch'] },
+      cols: whole(1, 12),
+      rows: whole(1, 6),
+      ...cell,
+      z: num,
+      tablet: { type: 'object', properties: cell },
+      phone: { type: 'object', properties: cell },
+    },
+  },
   children: { type: 'array', items: ref('node') },
   repeat,
   bind: { type: 'object', additionalProperties: ref('ref') },
@@ -386,11 +434,36 @@ const NODE_KEYS: Record<string, Schema> = {
     additionalProperties: { type: 'string', minLength: 1, maxLength: 200 },
   },
   origin: { type: 'object' },
-  placement: { type: 'object' },
+  placement: {
+    type: 'object',
+    properties: {
+      ...place,
+      tablet: { type: 'object', properties: place },
+      phone: { type: 'object', properties: place },
+    },
+  },
   component: str,
   set: { type: 'object' },
   overrides: { type: 'object' },
-  state: { type: 'array' },
+  state: {
+    type: 'array',
+    description:
+      'The states the block holds, each with the values it may have and the one it starts at.',
+    items: {
+      type: 'object',
+      properties: {
+        name: str,
+        values: {
+          anyOf: [
+            { const: 'on-off' },
+            { type: 'array', items: str, minItems: 2, maxItems: 16 },
+          ],
+        },
+        initial: str,
+      },
+      required: ['name', 'values', 'initial'],
+    },
+  },
   on: { type: 'array', maxItems: 8, items: trigger },
   live: {
     type: 'object',
@@ -574,7 +647,10 @@ function kindDef(kind: string, spec: KindSpec): Schema {
       props: {
         type: 'object',
         properties: Object.fromEntries(
-          Object.entries(spec.props).map(([k, f]) => [k, propSchema(f)]),
+          Object.entries(spec.props).map(([k, f]) => [
+            k,
+            kind === 'text' && k === 'runs' ? runs : propSchema(f),
+          ]),
         ),
       },
       style: {

@@ -1,3 +1,4 @@
+import { KINDS } from '../../src/document/kinds.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Layout, Node, SiteDocument } from '../../src/document/index.ts'
@@ -4121,4 +4122,46 @@ test('accept never covers text under 3:1, a target under 24 px or a page that do
   assert.ok(failsCheck(one(bad, 'contrast')))
   assert.ok(failsCheck(one(bad, 'tap-target')))
   assert.ok(failsCheck(one(bad, 'invalid')))
+})
+
+test('a finding names a block nobody named by its words, else by its id, and a part of a component use by the component', () => {
+  const wide = (root: Node, id: string, more: Partial<SiteDocument> = {}) =>
+    one(
+      run([desk([nr(id, b(80, 0, 2000, 40))])], root, {
+        problems: [],
+        doc: docOf(root, more),
+        contrast: [
+          {
+            id,
+            scheme: 'light',
+            width: 1280,
+            ratio: 1.2,
+            large: false,
+            sampled: false,
+          },
+        ],
+      }),
+      'contrast',
+    ).message
+  const button = (name: string) =>
+    page(
+      w('button', 'go', undefined, { name, props: { label: 'Get started' } }),
+    )
+  assert.match(wide(button('Button'), 'go'), /Button "Get started"/)
+  assert.match(wide(button('Main action'), 'go'), /Button "Main action"/)
+  const column = page(w('column', 'col', [], { name: KINDS.column.label }))
+  assert.match(wide(column, 'col'), /id "col"/)
+  const use = page(
+    w('instance', 'u1', undefined, { name: 'Component', component: 'c1' }),
+  )
+  const components = [
+    {
+      id: 'c1',
+      name: 'Doc link',
+      props: [],
+      variants: [],
+      root: w('column', 'top', []),
+    },
+  ] as never
+  assert.match(wide(use, 'u1', { components }), /"Doc link" \(id "u1"\)/)
 })

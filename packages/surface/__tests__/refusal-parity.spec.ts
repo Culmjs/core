@@ -61,6 +61,19 @@ const REWORDED: Record<string, Result> = Object.fromEntries(
     ]),
   ),
 )
+// a missing choice is refused with the choices
+REWORDED.embed = {
+  ...BASELINE.probes.embed!,
+  problems: BASELINE.probes.embed!.problems.map(p =>
+    (p as { path?: string }).path === 'props.provider'
+      ? {
+          ...(p as object),
+          message:
+            'Its provider is missing: it is one of "youtube", "vimeo", "loom", "spotify", "soundcloud", "bandcamp", "google-maps", "google-forms", "tally", "calendly".',
+        }
+      : p,
+  ),
+} as Result
 
 test('client.js refuses what it refused at d2ebe8d3, with the same problems', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-parity-'))

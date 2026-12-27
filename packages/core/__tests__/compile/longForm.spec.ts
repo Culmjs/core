@@ -41,7 +41,7 @@ test('a header row is the table’s head, and names its columns', () => {
     shape,
     '<table><thead><tr><th scope="col">Plan</th><th scope="col">Price</th></tr></thead><tbody><tr><td>Solo</td><td>9</td></tr></tbody></table>',
   )
-  assert.match(html, /:where\(th,caption\)\{text-align:start\}/)
+  assert.match(html, /:where\(th,caption\)\{text-align:inherit\}/)
   assert.match(md, /\| Plan \| Price \|\n\| --- \| --- \|\n\| Solo \| 9 \|/)
 })
 
@@ -59,7 +59,7 @@ test('rowHeader names each row by its first cell, and caption the table', () => 
 test('a table with neither is written as before', () => {
   const { shape, html } = page(table({}, rows()))
   assert.match(shape, /^<table><tbody><tr><td>Plan/)
-  assert.doesNotMatch(html, /<th|thead|text-align:start\}/)
+  assert.doesNotMatch(html, /<th|thead|text-align:inherit\}/)
 })
 
 test('a figure, its caption and a quote keep their tags', () => {

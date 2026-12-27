@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { shown as readable } from '@culmjs/core/internal/projection'
 import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -35,6 +37,7 @@ import { isObj } from '../shared.ts'
 import {
   countsText,
   findingLines,
+  foldLocated,
   formatLocated,
   pluginLines,
   printTools,
@@ -79,7 +82,9 @@ Commands:
   build                        write the compiled site to the output folder
   check [--chrome path] [--classes 1,2,3]
                                validate, then measure every page in Chrome
-                               (in a package folder: validate the package)
+                               (in a folder with culm-package.json: validate that
+                               package of data; a code plug-in is checked by a
+                               site that lists it)
   add <spec>                   copy a package, name@1.2.3 or git+https://…#<commit>,
                                into packages/ and wait for approval
   approve <name>               a person at a terminal approves a package that was added:
@@ -275,8 +280,13 @@ export { folderMcpOptions }
 
 export async function main(argv: string[], io: Io = {}): Promise<number> {
   const cwd = resolve(io.cwd ?? process.cwd())
-  const out = io.out ?? stdout
-  const err = io.err ?? stderr
+  // a line break is one Culm wrote: a value that may hold one goes through `readable` first
+  const plain = (write: (text: string) => void) => (text: string) =>
+    write(text.split('\n').map(readable).join('\n'))
+  const out = plain(io.out ?? stdout)
+  const err = plain(io.err ?? stderr)
+  const reason = (e: unknown) =>
+    readable(e instanceof Error ? e.message : String(e))
   for (const [given, stream] of [
     [io.out, process.stdout],
     [io.err, process.stderr],
@@ -288,7 +298,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return 2
   }
   const show = (problems: Located[]) =>
-    problems.forEach(p => err(`${formatLocated(p)}\n`))
+    foldLocated(problems).forEach(l => err(`${l}\n`))
 
   let parsed
   try {
@@ -315,7 +325,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       },
     })
   } catch (e) {
-    return usage(e instanceof Error ? e.message : String(e))
+    return usage(reason(e))
   }
   const { values, positionals } = parsed
   if (values.help) {
@@ -361,7 +371,9 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
   if (values.sections && values.full)
     return usage('Use --sections or --full, not both.')
   if (!command || !want)
-    return usage(command ? `Unknown command "${command}".` : undefined)
+    return usage(
+      command ? `Unknown command "${readable(command)}".` : undefined,
+    )
   const [minArgs, maxArgs] = Array.isArray(want.args)
     ? want.args
     : [want.args, want.args]
@@ -453,17 +465,19 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const r = await init(resolve(cwd, args[0]!), {
         from: values.from !== undefined ? resolve(cwd, values.from) : undefined,
       })
-      if (!r.ok) return (r.problems.forEach(p => err(`${p.message}\n`)), 1)
+      if (!r.ok)
+        return (r.problems.forEach(p => err(`${readable(p.message)}\n`)), 1)
       const dir = args[0]!
       const shown = /^[\w@%+=:,./-]+$/.test(dir)
         ? dir
         : `'${dir.replaceAll("'", `'\\''`)}'`
+      if (r.notice) out(`${r.notice}\n`)
       out(
-        `Wrote ${r.files.length} files to ${dir}\nNext: cd ${shown} && npm install && npm run dev\n`,
+        `Wrote ${r.files.length} files to ${readable(dir)}\nNext: ${r.notice ? `add what is missing to package.json, then cd ${readable(shown)} && npm install && npx culm dev` : `cd ${readable(shown)} && npm install && npm run dev`}\n`,
       )
       return 0
     } catch (e) {
-      err(`${e instanceof Error ? e.message : String(e)}\n`)
+      err(`${reason(e)}\n`)
       return 1
     }
   }
@@ -529,7 +543,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         }
         const parsedSpec = parsedFile.value
         if (!isObj(parsedSpec)) {
-          err(`${target} must be a JSON object.\n`)
+          err(`${readable(target!)} must be a JSON object.\n`)
           return 1
         }
         const fromFile: RenderInput =
@@ -572,12 +586,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       }
       for (const f of res.findings) err(`${formatLocated(f)}\n`)
       out(
-        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${countsText(res.findings)})\n`,
+        `Rendered ${readable(res.out ?? outPath)} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${countsText(res.findings)})\n`,
       )
       // advice, and a finding a plug-in allows or a node accepts, is printed and does not fail, as in `culm check`
       return res.findings.some(failsCheck) ? 1 : 0
     } catch (e) {
-      err(`${e instanceof Error ? e.message : String(e)}\n`)
+      err(`${reason(e)}\n`)
       return 1
     }
   }
@@ -604,7 +618,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       show([
         {
           code: 'INVALID_DOCUMENT',
-          message: 'culm.json is missing: this is not a Culm project folder.',
+          message: `culm.json is missing: this is not a Culm project folder.${
+            command === 'check' && existsSync(join(cwd, 'package.json'))
+              ? ` culm check covers a site folder and a package of data (${MANIFEST_FILE}). A code plug-in is checked by a site that lists it under plugins in its culm.json: run culm check there.`
+              : ''
+          }`,
           file: 'culm.json',
         },
       ])
@@ -696,7 +714,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         loaded.doc!.origins?.img !== undefined,
       )
       if (widened) err(`${widened}\n`)
-      out(`Built ${r.files.length} files to ${r.out}\n`)
+      out(`Built ${r.files.length} files to ${readable(r.out)}\n`)
       // only a host with a header file of its own is certain to send it; for an unset or other host `_headers` is written for any host that reads it
       const host = project.config.host
       out(
@@ -807,7 +825,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       ))
         err(`${l}\n`)
       for (const i of report.incomplete)
-        err(`${i.page}: ${formatLocated(i.problem)}\n`)
+        err(`${readable(i.page)}: ${formatLocated(i.problem)}\n`)
       out(
         `Measured ${report.measured.length} cells: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
       )
@@ -850,7 +868,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     err(
       (e as NodeJS.ErrnoException).code === 'EADDRINUSE'
         ? `Port ${port ?? 4321} is in use by another program. Stop it, or pass --port with another number (0 takes a free one).\n`
-        : `${e instanceof Error ? e.message : String(e)}\n`,
+        : `${reason(e)}\n`,
     )
     return 1
   }

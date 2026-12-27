@@ -400,7 +400,7 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
       check: 'invalid',
       nodes: [],
       at: ['1280'],
-      message: `css is ${n}, the ceiling is 16000`,
+      message: `css is ${n}, the ceiling is 16000: raise it with limits.css in culm.json (the limits option of a compile).`,
     },
   ])
   t.diagnostic(report.json.findings[0].message)

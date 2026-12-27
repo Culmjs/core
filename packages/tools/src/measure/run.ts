@@ -1,4 +1,4 @@
-import { builtPage, rowPages } from '@culmjs/core/data'
+import { builtPage, pageSource, rowPages } from '@culmjs/core/data'
 import { extname } from 'node:path'
 import {
   buildIdentity,
@@ -485,7 +485,8 @@ async function measureAll(input: MeasureInput): Promise<Report> {
     return dirs.includes(dir) ? [{ dir, lang }] : []
   }
   const pages =
-    input.pages ??
+    // the ids of a build: a page made from a row is measured as the page it comes from
+    (input.pages && [...new Set(input.pages.map(pageSource))]) ??
     doc.pages
       // a page made from each row is measured on its first; with no rows none is built
       .filter(

@@ -1,5 +1,10 @@
 import type { Page, Problem, SiteDocument } from '../document/index.ts'
-import { fillFields, imageBad, ROW_TEXTS } from '../document/each.ts'
+import {
+  fillFields,
+  imageBad,
+  MAX_JSON_LD,
+  ROW_TEXTS,
+} from '../document/each.ts'
 import { SLUG_RE, isObj } from '../document/rules.ts'
 import type { Row } from '../registry/index.ts'
 import { readRef, textOf, type Data } from './query.ts'
@@ -36,6 +41,8 @@ export function rowPages(
     if (p.each === undefined) taken.set(p.slug, `the page "${p.id}"`)
   const pages = doc.pages.flatMap((page): BuiltPage[] => {
     if (page.each === undefined) return [page]
+    // switched off, its rows are not read: they may be what is being put right
+    if (!page.on) return [page]
     const { each, ...rest } = page
     const given: unknown = Object.hasOwn(rows, each) ? rows[each] : []
     const list = (Array.isArray(given) ? given : []).filter(isObj)
@@ -67,7 +74,8 @@ export function rowPages(
           ),
         )
         // a row with no words for these leaves them out
-        if ((k === 'description' || k === 'image') && !texts[k]) delete texts[k]
+        if ((k === 'description' || k === 'image') && !String(texts[k]).trim())
+          delete texts[k]
       }
       const say = (key: string, message: string) =>
         bad(
@@ -93,6 +101,11 @@ export function rowPages(
         say(
           'image',
           'an image that is neither a file of the site nor an https address.',
+        )
+      if (JSON.stringify(made.jsonLd ?? '').length > MAX_JSON_LD)
+        say(
+          'jsonLd',
+          `structured data of over ${MAX_JSON_LD.toLocaleString('en')} characters.`,
         )
       return made
     })
