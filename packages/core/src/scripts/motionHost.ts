@@ -213,6 +213,8 @@ export function hostMotion(
           ;[groups, restore] = measureLayers(owner as HTMLElement, s.text!)
           const words = groups('words'),
             ok = marked(!!words.size)
+          // for the author, and `culm check`: this text stays whole at this width
+          owner.toggleAttribute('data-cm-refused', !ok)
           let w0 = owner.clientWidth
           watchSize(() => {
             if (w0 !== owner.clientWidth) re()

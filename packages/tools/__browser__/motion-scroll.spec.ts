@@ -26,7 +26,11 @@ const tall = (id: string, px: number, children: Node[] = []): Node => ({
 const tick = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r))))`
 const at = (id: string) => `document.querySelector('[data-id="${id}"]')`
 
-async function open(nodes: Node[], run: (p: Page) => Promise<void>) {
+async function open(
+  nodes: Node[],
+  run: (p: Page) => Promise<void>,
+  { css = '', reduced = false } = {},
+) {
   const c = compilePage(siteWith(nodes), 'home', {
     registry: sampleRegistry(),
     mode: 'measure',
@@ -34,14 +38,16 @@ async function open(nodes: Node[], run: (p: Page) => Promise<void>) {
   assert.ok(c.ok, JSON.stringify(c.problems))
   assert.deepEqual(c.problems, [])
   const server = createServer((_, res) =>
-    res.setHeader('content-type', 'text/html').end(c.html),
+    res
+      .setHeader('content-type', 'text/html')
+      .end(c.html.replace('</head>', () => `<style>${css}</style></head>`)),
   )
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
   const p = await browser.newPage()
   try {
     await p.unblock()
     await p.setViewport(1200, 800)
-    await p.setReducedMotion(false)
+    await p.setReducedMotion(reduced)
     const { port } = server.address() as AddressInfo
     assert.ok((await p.goto(`http://127.0.0.1:${port}`, 15000)).ok)
     await p.evaluate(tick)
@@ -249,4 +255,67 @@ test('steps with "previous" share a clock, in a pinned scene and beside split te
     await seek(650)
     assert.deepEqual(await read(), { self: 1, word: 0.75, mask: 'visible' })
   })
+})
+
+test('letters of a scaled text are split and stay where they were; a text that cannot be split says so', async () => {
+  const letters = (id: string, words: string, scale: number): Node => ({
+    ...text(id, words),
+    style: { base: { scale } },
+    motion: {
+      trigger: 'load',
+      steps: [
+        {
+          target: 'letters',
+          from: { opacity: 1 },
+          to: { opacity: 1 },
+          durationMs: 100,
+        },
+      ],
+    },
+  })
+  const nodes = [
+    letters('latin', 'Slack Water', 1.45),
+    letters('small', 'Slack Water', 0.5),
+    // joined letters are never taken apart
+    letters('joined', 'مرحبا', 1),
+  ]
+  const places = (id: string) => `(()=>{
+    const out=[],r=document.createRange(),w=document.createTreeWalker(${at(id)},4);
+    for(let n;(n=w.nextNode());)for(let i=0;i<n.data.length;i++)if(n.data[i].trim()){r.setStart(n,i);r.setEnd(n,i+1);const b=r.getBoundingClientRect();out.push(b.x,b.y)}
+    return out})()`
+  // a font that kerns strongly, so that every letter needs a margin of its own
+  const css = `[data-id]{font:120px/1.2 'Times New Roman'!important}`
+  const ids = ['latin', 'small'],
+    whole: Record<string, number[]> = {}
+  await open(
+    nodes,
+    async p => {
+      for (const id of ids) whole[id] = await p.evaluate<number[]>(places(id))
+    },
+    { css, reduced: true },
+  )
+  await open(
+    nodes,
+    async p => {
+      for (const id of ids) {
+        assert.equal(
+          await p.evaluate(`${at(id)}.querySelectorAll('.cm-run').length`),
+          1,
+          id,
+        )
+        const split = await p.evaluate<number[]>(places(id))
+        assert.equal(split.length, whole[id]!.length)
+        split.forEach((v, i) =>
+          assert.ok(Math.abs(v - whole[id]![i]!) <= 1.5, `${id} ${i}: ${v}`),
+        )
+      }
+      assert.deepEqual(
+        await p.evaluate(
+          `[...document.querySelectorAll('[data-cm-refused]')].map(e=>e.dataset.id)`,
+        ),
+        ['joined'],
+      )
+    },
+    { css },
+  )
 })
