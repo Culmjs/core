@@ -72,6 +72,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The first theme write says that it made the page background white.**
 - **A `POST` on its way says `sending`, not `loading`.** A look written for `loading` on a trigger that posts, or on a second send of a form, needs one for `sending`. A `POST` with no answer in a minute is an error, and can be sent again.
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
+- **Breaking for a script of your own: a field's `w-<id>` is on its control, not on its label.** A link to a field now puts the focus in it. `document.querySelector('#w-email').querySelector('input')` gives `null`: use the element itself.
 - **A button with a link takes the look's label font, letter case and tracking**, as a button without one did. On a site whose `labelFont` differs from its body font every link button changes its look and its width, and a full row of buttons may wrap. Give the button a `font` to keep the old one.
 - **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells follow the alignment of the table, as the cells under them do; the browser centred them.
 - **A donut with more than one series is refused.** Only the first was drawn.
@@ -111,7 +112,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A block with no `version` is refused when its plug-in registers.** Each insert was refused, with a reason that did not name it.
 - **A wrong field in a hidden step is shown.** Send did nothing at all: the browser cannot point at a field it does not draw. The form now opens every step, tab, popover or details around it and puts the focus in the field.
 - **A select is as tall as any field in Safari.** It was 23 px whatever its style said. Every select now draws its own box and arrow, so its look changes a little in the other browsers too. An author's background is drawn under the arrow, and an author's padding keeps the arrow's room.
-- **A link to a field puts the focus in it.** It landed on the label.
+- **A link to a field puts the focus in it.** It landed on the label. The field's id moved with it (see Changed).
+- **A page icon the site does not hold is reported** when a menu draws page icons. It was left out without a word.
 - **A message shows back up to 5,000 characters.** Its `value` stopped at 500.
 - **Two presses on Send write once.** The second press aborted the first request, which the server had already taken, and sent it again.
 - **A live list keeps its rows when a refresh fails.** One dropped connection emptied it. A 401 or a 403 still does.

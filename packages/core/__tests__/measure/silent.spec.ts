@@ -171,3 +171,19 @@ test('an icon name from the document stands in a command only when culm add icon
   )
   assert.match(of('truck; id'), /for example "lucide:camera"/)
 })
+
+test('a page icon the site does not hold is said when a menu draws page icons', () => {
+  const ask = (props: object, icons: object) => {
+    const doc = site(n('m', 'menu', props))
+    doc.pages[0]!.icon = 'lucide:truck'
+    return silentLosses(doc, undefined, undefined, icons).map(
+      p => `${p.path}: ${p.message}`,
+    )
+  }
+  assert.match(
+    ask({ icons: 'on' }, {})[0]!,
+    /^pages\.\w+\.icon: .*culm add icon lucide:truck/,
+  )
+  assert.deepEqual(ask({ icons: 'on' }, { 'lucide:truck': {} }), [])
+  assert.deepEqual(ask({}, {}), [])
+})

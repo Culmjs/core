@@ -1872,7 +1872,7 @@ test('stretched-button: 1120 px for a 12-character label at 1280 fires; at 390 n
   assert.equal(hit.class, 2)
   assert.equal(
     hit.fix,
-    'Set its slot align to start or center, or its width to fit, so it is as wide as its label (recipe buttons).',
+    'Set its slot align to start or center, or its width to fit, so it is as wide as its label.',
   )
   assert.equal(
     only(run([at(700, 700, 834)], root(btn())), 'stretched-button').length,
@@ -2014,7 +2014,7 @@ test('hero-bare: text ink 54% of the column with nothing on the right fires; a s
   assert.equal(hit.observed, '54%')
   assert.equal(
     hit.fix,
-    'Give the hero a visual on its empty side: an image, shapes placed on that side, or a split into two columns (recipe hero).',
+    'Give the hero a visual on its empty side: an image, shapes placed on that side, or a split into two columns.',
   )
   // a shape on the right: 300 x 104 is 4.06% of the 1280 x 600 section
   assert.deepEqual(
@@ -2225,7 +2225,7 @@ test('all-stacked: a page of stacked sections fires with nodes [root]; one split
   assert.equal(hit.observed, 2)
   assert.equal(
     hit.fix,
-    'Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).',
+    'Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.',
   )
   // one row with two items side by side clears
   const split = [

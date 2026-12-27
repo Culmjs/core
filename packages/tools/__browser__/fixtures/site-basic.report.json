@@ -80,7 +80,7 @@
       "assets": true,
       "observed": 3,
       "expected": "one section with two blocks side by side",
-      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.",
       "message": "All 3 sections of the page are one column on desktop; no two blocks sit side by side.",
       "key": "all-stacked|home|homeroot|1280|light|ltr",
       "advice": true
@@ -143,7 +143,7 @@
       "assets": true,
       "observed": 4,
       "expected": "one section with two blocks side by side",
-      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.",
       "message": "All 4 sections of the page are one column on desktop; no two blocks sit side by side.",
       "key": "all-stacked|menu|menuroot|1280|light|ltr",
       "advice": true
@@ -206,7 +206,7 @@
       "assets": true,
       "observed": 3,
       "expected": "one section with two blocks side by side",
-      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).",
+      "fix": "Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.",
       "message": "All 3 sections of the page are one column on desktop; no two blocks sit side by side.",
       "key": "all-stacked|about|aboutroot|1280|light|ltr",
       "advice": true

@@ -43,6 +43,20 @@ const textIn = (w: Node): string => {
   return out
 }
 
+/** Why an icon is not drawn, when its name is one Culm does not have or hold. */
+const iconLost = (icon: unknown, icons?: object): string | undefined => {
+  if (typeof icon !== 'string' || !icon) return undefined
+  const known = icon.includes(':')
+    ? (icons ?? (fetchable(icon) ? { [icon]: 0 } : {}))
+    : ICONS
+  if (Object.hasOwn(known, icon)) return undefined
+  return !icon.includes(':')
+    ? `Its icon ${quoted(icon)} is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${fetchable(`lucide:${icon}`) ? icon : 'camera'}", or a name from Culm's own icon table.`
+    : fetchable(icon)
+      ? `Its icon "${icon}" is not held in assets/icons, so no icon is drawn. Fetch it with culm add icon ${icon}.`
+      : `Its icon ${quoted(icon)} is not a valid <set>:<name> icon name, so no icon is drawn. Write one such as "lucide:camera".`
+}
+
 /**
  * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
  * be written before the one it links to). `data` is the rows and values the site is built with; without it, or with `values: null`, no value is judged. `links` is
@@ -98,32 +112,31 @@ export function silentLosses(
       walk(r, w => void (own &&= w.kind !== 'island' && w.kind !== 'embed'))
     if (own) plain.set(p.root, p.slug)
   }
+  let menuIcons = false
+  for (const { root } of trees(doc))
+    walk(
+      root,
+      w => void (menuIcons ||= w.kind === 'menu' && w.props?.icons === 'on'),
+    )
+  if (menuIcons)
+    for (const p of doc.pages) {
+      const lost = p.on && (p.inMenu || p.inFooter) && iconLost(p.icon, icons)
+      if (lost)
+        out.push({
+          code: 'INVALID_DOCUMENT',
+          message: lost,
+          path: `pages.${p.id}.icon`,
+        })
+    }
   for (const { root } of trees(doc))
     walk(root, w => {
       const say = (path: string, message: string) =>
         out.push({ code: 'INVALID_NODE', message, nodeId: w.id, path })
       const p = w.props ?? {}
       const at = w.kind === 'icon' ? 'name' : 'icon'
-      const icon = p[at]
-      if (
-        (w.kind === 'icon' || w.kind === 'button') &&
-        typeof icon === 'string' &&
-        icon &&
-        !Object.hasOwn(
-          icon.includes(':')
-            ? (icons ?? (fetchable(icon) ? { [icon]: 0 } : {}))
-            : ICONS,
-          icon,
-        )
-      )
-        say(
-          `props.${at}`,
-          !icon.includes(':')
-            ? `Its icon ${quoted(icon)} is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${fetchable(`lucide:${icon}`) ? icon : 'camera'}", or a name from Culm's own icon table.`
-            : fetchable(icon)
-              ? `Its icon "${icon}" is not held in assets/icons, so no icon is drawn. Fetch it with culm add icon ${icon}.`
-              : `Its icon ${quoted(icon)} is not a valid <set>:<name> icon name, so no icon is drawn. Write one such as "lucide:camera".`,
-        )
+      const lost =
+        (w.kind === 'icon' || w.kind === 'button') && iconLost(p[at], icons)
+      if (lost) say(`props.${at}`, lost)
       for (const [path, o] of objects({ props: p, on: w.on }, '')) {
         const url = 'url' in o ? o.url : undefined
         const here = plain.get(root)

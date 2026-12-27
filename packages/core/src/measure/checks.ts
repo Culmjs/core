@@ -241,17 +241,17 @@ export const FIX: Partial<Record<CheckId, string>> = {
   'unnamed-link':
     'Give the picture an alt, or the button or icon a label, that says where the link goes.',
   'stretched-button':
-    'Set its slot align to start or center, or its width to fit, so it is as wide as its label (recipe buttons).',
+    'Set its slot align to start or center, or its width to fit, so it is as wide as its label.',
   'header-edge':
     'Give it the side padding of the sections, or hold its content in a centred column with their max width.',
   'hero-bare':
-    'Give the hero a visual on its empty side: an image, shapes placed on that side, or a split into two columns (recipe hero).',
+    'Give the hero a visual on its empty side: an image, shapes placed on that side, or a split into two columns.',
   'orphan-heading':
     'Set balance on the heading, or change its max width or its words, so the last line holds more than one word.',
   'bleed-gutter':
     'Hold the content in an inner column of max width 1120, centred, or give the section at least 56 px of side padding.',
   'all-stacked':
-    'Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape (recipe split).',
+    'Set one section as two columns: a grid with the heading beside its text, or text beside an image or a shape.',
   'no-accent':
     'Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.',
   'chrome-as-inserted': 'Edit the block, or remove it.',

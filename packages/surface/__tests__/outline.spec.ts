@@ -705,7 +705,7 @@ test('unnamed nodes of two open streams, and of a stream and the host, never col
   const lines = [...a!.close().lines, ...b!.close().lines]
   const c = surface.stream({ spelling: 'outline' })
   c.write('Three\n')
-  assert.deepEqual(surface.apply([text('n5', 'host')]).problems ?? [], [])
+  assert.ok(surface.apply([text('n5', 'host')]).ok)
   lines.push(...c.write('Four\n').lines, ...c.close().lines)
   assert.ok(
     lines.every(x => x.ok),
