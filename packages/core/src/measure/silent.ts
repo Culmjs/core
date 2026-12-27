@@ -38,12 +38,13 @@ const textIn = (w: Node): string => {
 /**
  * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
  * be written before the one it links to). `data` is the rows and values the site is built with; without it no value is judged. `links` is
- * what the site is compiled with; without it no form is judged.
+ * what the site is compiled with; without it no form is judged. `icons` is the set icons the site holds; without it none is judged.
  */
 export function silentLosses(
   doc: SiteDocument,
   data?: Data,
   links?: Pick<Links, 'form'>,
+  icons?: object,
 ): Problem[] {
   const out: Problem[] = []
   // the pages as they are built, those made from rows among them
@@ -99,12 +100,16 @@ export function silentLosses(
         (w.kind === 'icon' || w.kind === 'button') &&
         typeof icon === 'string' &&
         icon &&
-        !icon.includes(':') &&
-        !Object.hasOwn(ICONS, icon)
+        !Object.hasOwn(
+          icon.includes(':') ? (icons ?? { [icon]: 0 }) : ICONS,
+          icon,
+        )
       )
         say(
           `props.${at}`,
-          `Its icon "${icon}" is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${icon}", or a name from Culm's own icon table.`,
+          icon.includes(':')
+            ? `Its icon "${icon}" is not held in assets/icons, so no icon is drawn. Fetch it with culm add icon ${icon}.`
+            : `Its icon "${icon}" is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${icon}", or a name from Culm's own icon table.`,
         )
       for (const [path, o] of objects({ props: p, on: w.on }, '')) {
         const url = 'url' in o ? o.url : undefined

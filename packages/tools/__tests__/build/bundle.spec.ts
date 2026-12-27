@@ -574,6 +574,7 @@ test('a catalogue font whose file is missing from fonts/ is a problem', async ()
   assert.ok(hit?.line)
   // Culm ships no font file, so the problem says where one comes from
   assert.ok(hit.message.includes('{ google: "Inter" }'), hit.message)
+  assert.ok(hit.message.includes('culm add font "Inter"'), hit.message)
   assert.ok(hit.message.includes('up:inter'), hit.message)
   assert.equal(await exists(join(dir, 'dist')), false)
   await mkdir(join(dir, 'fonts'))

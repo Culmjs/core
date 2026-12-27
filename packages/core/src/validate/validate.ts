@@ -343,7 +343,7 @@ export function checkDocument(
         (f.startsWith('cat:') && !Object.hasOwn(FONTS, f.slice(4)))
       )
         bad(
-          'A font must be a system, catalogue or held font (up:<name>); a folder site names a Google family as {google}.',
+          'A font must be a system, catalogue or held font (up:<name>). On a folder site, culm add font "<Family>" fetches a Google family, and so does setFonts with {google}; both then name it up:<name>.',
           `fonts.${i}`,
         )
     })

@@ -661,8 +661,13 @@ async function fetchSet(
     const icon = Object.hasOwn(data.icons as object, name)
       ? (data.icons as Record<string, unknown>)[name]
       : undefined
-    if (!icon && Object.hasOwn(aliases, name))
-      return bad(`${full} is an alias; name the icon it points at`)
+    if (!icon && Object.hasOwn(aliases, name)) {
+      const a = (aliases as Record<string, unknown>)[name]
+      const to = isObj(a) ? `${set}:${String(a.parent)}` : ''
+      return bad(
+        `${full} is an alias; name the icon it points at${ICON_NAME_RE.test(to) ? `, ${to}` : ''}`,
+      )
+    }
     if (!isObj(icon) || typeof icon.body !== 'string')
       return bad(`${full} is not in the set`)
     if (icon.rotate || icon.hFlip || icon.vFlip)
