@@ -63,18 +63,16 @@ const SUPPORT =
   '(position-area:block-end) and (position-try-fallbacks:flip-block) and (anchor-name:--a) and (position-anchor:--a)'
 const FLIPS =
   'position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline'
-const NAME = (id = 'p1') =>
-  `[commandfor="w-${id}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:--s-a-${id}}`
 /** The rule of one anchor layer: `props` is what follows the margin reset. */
-const rule = (margin: string, area: string, more = '', id = 'p1') =>
-  `.c2{position-anchor:--s-a-${id};margin:0${margin};position-area:${area};${FLIPS}${more}}`
+const rule = (margin: string, area: string, more = '') =>
+  `.c2{position-anchor:var(--s-a);margin:0${margin};position-area:${area};${FLIPS}${more}}`
 /** The rule of an anchor whose layer keeps its content's width, and the last position it is given: under the button, or over it for `top`. */
 const wide = (margin: string, area: string, gap = 0, more = '') => {
   const top = area.startsWith('block-start')
   const face = top ? 'margin-block-end' : 'margin-block-start'
   const last = `--s-${top ? 't' : 'b'}${gap || ''}`
   return (
-    `.c2{position-anchor:--s-a-p1;margin:0${margin};position-area:${area}${more};width:max-content;max-width:${gap ? `calc(100vw - ${gap}px)` : '100vw'};${FLIPS},${last},${last} flip-block}` +
+    `.c2{position-anchor:var(--s-a);margin:0${margin};position-area:${area}${more};width:max-content;max-width:${gap ? `calc(100vw - ${gap}px)` : '100vw'};${FLIPS},${last},${last} flip-block}` +
     `@position-try ${last}{position-area:${top ? 'block-start' : 'block-end'};margin:0${gap ? `;${face}:${gap}px` : ''};width:fit-content}`
   )
 }
@@ -230,7 +228,7 @@ test('every side and align writes its position-area, its flips and its gap on th
         assert.ok(
           r.includes(
             // above and below, centred, the room is the window's width: nothing to keep
-            `@supports ${SUPPORT}{${NAME()}${align === 'center' && (side === 'bottom' || side === 'top') ? rule(m, AREAS[side][align]) : wide(m, AREAS[side][align], gap)}}`,
+            `@supports ${SUPPORT}{${align === 'center' && (side === 'bottom' || side === 'top') ? rule(m, AREAS[side][align]) : wide(m, AREAS[side][align], gap)}}`,
           ),
           `${side} ${align} ${gap}: ${r}`,
         )
@@ -238,7 +236,7 @@ test('every side and align writes its position-area, its flips and its gap on th
   // an align left out is centre, a gap left out is 0
   assert.ok(
     anchored({ side: 'bottom' }).includes(
-      `@supports ${SUPPORT}{${NAME()}${rule('', 'block-end')}}`,
+      `@supports ${SUPPORT}{${rule('', 'block-end')}}`,
     ),
   )
 })
@@ -250,7 +248,7 @@ test("the whole sheet of one anchored layer, written in its place after the laye
       layer({ base: { anchor: { side: 'bottom', align: 'start', gap: 4 } } }),
     ),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:inline-flex;align-items:center;text-decoration:none}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
-      `@supports ${SUPPORT}{${NAME()}${wide(';margin-block-start:4px', 'block-end span-inline-end', 4)}}`,
+      `@supports ${SUPPORT}{${wide(';margin-block-start:4px', 'block-end span-inline-end', 4)}}`,
   )
 })
 
@@ -258,12 +256,12 @@ test('width button makes the layer as wide as its button and min-button at least
   const W = `@supports ${SUPPORT} and (width:anchor-size(width))`
   assert.ok(
     anchored({ side: 'bottom', width: 'button' }).includes(
-      `${W}{${NAME()}${rule('', 'block-end', ';width:anchor-size(width)')}}`,
+      `${W}{${rule('', 'block-end', ';width:anchor-size(width)')}}`,
     ),
   )
   assert.ok(
     anchored({ side: 'bottom', width: 'min-button' }).includes(
-      `${W}{${NAME()}${rule('', 'block-end', ';min-width:anchor-size(width)')}}`,
+      `${W}{${rule('', 'block-end', ';min-width:anchor-size(width)')}}`,
     ),
   )
 })
@@ -277,7 +275,7 @@ test('a tablet and a phone layer state the decl whole: a media block that writes
       tablet: { anchor: { side: 'start', gap: 2 } },
     }),
   )
-  const base = `@supports ${SUPPORT}{${NAME()}${wide(';margin-inline-start:8px', 'inline-end span-block-end', 8)}}`
+  const base = `@supports ${SUPPORT}{${wide(';margin-inline-start:8px', 'inline-end span-block-end', 8)}}`
   const tablet = `@media (max-width: 1024px){@supports ${SUPPORT}{${wide(';margin-inline-end:2px', 'inline-start', 2)}}}`
   const phone = `@media (max-width: 600px){@supports ${SUPPORT}{${wide('', 'block-end span-inline-end')}}}`
   assert.ok(r.includes(base), r)
@@ -286,13 +284,10 @@ test('a tablet and a phone layer state the decl whole: a media block that writes
   // base, then the width layers widest first, so the narrower wins
   assert.ok(r.indexOf(base) < r.indexOf(tablet), r)
   assert.ok(r.indexOf(tablet) < r.indexOf(phone), r)
-  // the opener's name is written once
-  assert.equal(r.split('anchor-name:--s-a-').length, 2, r)
 })
 
-test('a layer anchored on the phone only is centred wider, and gets its opener named all the same', () => {
+test('a layer anchored on the phone only is centred wider', () => {
   const r = rules(opener(), layer({ phone: { anchor: { side: 'bottom' } } }))
-  assert.ok(r.includes(NAME()), r)
   assert.ok(
     r.includes(
       `@media (max-width: 600px){@supports ${SUPPORT}{${rule('', 'block-end')}}}`,
@@ -339,7 +334,7 @@ test('a width layer that leaves the width out resets what a wider layer set, and
   )
   assert.ok(
     min.includes(
-      `@media (max-width: 1024px){@supports ${SUPPORT} and (width:anchor-size(width)){.c2{position-anchor:--s-a-p1;margin:0;position-area:inline-end;min-width:auto;width:anchor-size(width);max-width:none;${FLIPS}}}}`,
+      `@media (max-width: 1024px){@supports ${SUPPORT} and (width:anchor-size(width)){.c2{position-anchor:var(--s-a);margin:0;position-area:inline-end;min-width:auto;width:anchor-size(width);max-width:none;${FLIPS}}}}`,
     ),
     min,
   )
@@ -518,34 +513,81 @@ test('a width reset of a narrower anchor is not written after a width the layer 
   )
 })
 
-test("the anchor names its opener by the layer's own id, so two layers and a component used twice never share a name", () => {
-  const r = rules(
-    opener('b1', 'p1'),
-    layer({ base: { anchor: { side: 'bottom' } } }, {}, 'p1'),
-    opener('b2', 'p2'),
-    layer({ base: { anchor: { side: 'bottom' } } }, {}, 'p2'),
+/** The name each opener has and the name each layer is placed against, in page order. */
+const names = (nodes: Node[], mode: 'live' | 'edit' = 'live') => {
+  const r = compilePage(
+    put(...nodes.map(w => ({ ...w, slot: fs() }) as never)),
+    'home',
+    { registry: sampleRegistry(), mode },
   )
-  assert.ok(r.includes(NAME('p1')), r)
-  assert.ok(r.includes(NAME('p2')), r)
-  assert.ok(r.includes('anchor-name:--s-a-p1'), r)
-  assert.ok(r.includes('anchor-name:--s-a-p2'), r)
-  // an unrolled id has dots and a repeat a tilde: the name keeps them apart, and writes none
-  const nested = rules(
-    opener('i1.b', 'i1.p'),
-    layer({ base: { anchor: { side: 'bottom' } } }, {}, 'i1.p'),
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const all = (re: RegExp) => [...r.html.matchAll(re)].map(m => m[1])
+  return {
+    css: r.css,
+    openers: all(/<button[^>]* style="anchor-name:([^"]*)"/g),
+    layers: all(/<div[^>]* style="--s-a:([^"]*)"/g),
+  }
+}
+
+test('the opener and the layer hold the name of the layer on themselves, so layers of one look share a class and its rules', () => {
+  const A = { base: { anchor: { side: 'bottom' } } }
+  const rows = (count: number) =>
+    names(
+      Array.from({ length: count }, (_, i) => [
+        opener(`b${i}`, `p${i}`),
+        layer(A, {}, `p${i}`),
+      ]).flat(),
+    )
+  const [one, many] = [rows(1), rows(10)]
+  assert.deepEqual(one.openers, ['--s-a-p0'])
+  assert.deepEqual(one.layers, ['--s-a-p0'])
+  assert.deepEqual(
+    many.openers,
+    Array.from({ length: 10 }, (_, i) => `--s-a-p${i}`),
   )
-  assert.ok(
-    nested.includes(
-      '[commandfor="w-i1.p"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:--s-a-i1_p}',
+  assert.deepEqual(many.layers, many.openers)
+  const placed = (css: string) => css.split('position-anchor:var(').length - 1
+  assert.equal(placed(one.css), 1)
+  assert.equal(placed(many.css), 1)
+  // an anchor of a width layer alone is named too, and the editor, which draws a layer in place, names none
+  const phone = [opener(), layer({ phone: { anchor: { side: 'bottom' } } })]
+  assert.deepEqual(names(phone).layers, ['--s-a-p1'])
+  assert.deepEqual(names(phone).openers, ['--s-a-p1'])
+  assert.deepEqual(names(phone, 'edit').openers, [])
+  // a button that only hides the layer is no anchor
+  assert.deepEqual(
+    names([opener(), opener('b2', 'p1', 'hide-popover'), layer(A)]).openers,
+    ['--s-a-p1'],
+  )
+})
+
+test('a component used twice names each layer by its own unrolled id, with no dot in the name', () => {
+  const doc = withComps(
+    [using({ id: 'u1' }), using({ id: 'u2' })],
+    comp(
+      'card',
+      n('r', 'box', {
+        children: [
+          opener('b', 'p'),
+          layer({ base: { anchor: { side: 'bottom' } } }, {}, 'p'),
+        ],
+      }),
+      { props: [] },
     ),
-    nested,
   )
-  assert.ok(nested.includes('position-anchor:--s-a-i1_p'), nested)
-  const row = rules(
-    opener('b~2', 'p~2'),
-    layer({ base: { anchor: { side: 'bottom' } } }, {}, 'p~2'),
+  const r = compilePage(doc, 'home', {
+    registry: sampleRegistry(),
+    mode: 'live',
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const got = [...r.html.matchAll(/ style="anchor-name:([^"]*)"/g)].map(
+    m => m[1]!,
   )
-  assert.ok(row.includes('anchor-name:--s-a-p-2'), row)
+  assert.equal(new Set(got).size, 2)
+  for (const x of got) {
+    assert.match(x, /^--s-a-[\w-]+$/)
+    assert.ok(r.html.includes(`--s-a:${x}"`), x)
+  }
 })
 
 test('a document with no anchor writes nothing of it, and the editor writes none either', () => {
@@ -583,7 +625,7 @@ test('a layer with an anchor and a transition opening writes both, each as it do
   )
   const alone = rules(opener(), layer({ base: style, open }))
   // the anchor's part sits right after the layer's own rules and the hold of its transition, and takes nothing from them
-  const part = `@supports ${SUPPORT}{${NAME()}${rule(';margin-block-start:4px', 'block-end')}}`
+  const part = `@supports ${SUPPORT}{${rule(';margin-block-start:4px', 'block-end')}}`
   assert.ok(both.includes(part), both)
   assert.equal(both.replace(part, ''), alone)
   // the starting rule restates the keys the open look sets, and the anchor is none of them
@@ -1156,7 +1198,7 @@ test("a surface refuses the layer under surface.overlay, so an anchor never reac
 
 // --- the attribute the rule leans on
 
-test('the opener writes the commandfor and command the anchor rule selects it by', () => {
+test('the opener writes the commandfor and command its name is given by', () => {
   const r = compilePage(
     put(
       { ...opener('b1', 'p1'), slot: fs() } as never,
@@ -1178,7 +1220,6 @@ test('the opener writes the commandfor and command the anchor rule selects it by
     ),
     r.html,
   )
-  assert.ok(r.html.includes('anchor-name:--s-a-p1'), 'the sheet is in the page')
 })
 
 // --- wave 4 seam 2: md and sm take an anchor as tablet and phone do; atWidth and has still refuse it; a bgClip on an anchored layer is written
@@ -1209,10 +1250,9 @@ test('md and sm take an anchor as tablet and phone do: accepted, written in thei
   assert.ok(r.indexOf(tablet) < r.indexOf(md), r)
   assert.ok(r.indexOf(md) < r.indexOf(sm), r)
   assert.ok(r.indexOf(sm) < r.indexOf(phone), r)
-  // an md or sm anchor alone names its opener, and its own rule comes before it in the same media block
+  // the own rule of an md or sm anchor alone comes before it in the same media block
   const px = { n: 300, unit: 'px' }
   const alone = rules(opener(), layer({ sm: { anchor: a, padding: 4 } }))
-  assert.ok(alone.includes(NAME()), alone)
   assert.ok(
     alone.includes(
       `@media (max-width: 639px){:where(.s-site--live) .c2{padding:4px}${sup}{${rule('', 'block-end')}}}`,
@@ -1331,7 +1371,7 @@ test('a bgClip on an anchored layer is written in its own rule beside the anchor
   assert.ok(/\.c2\{[^}]*background-clip:padding-box[^}]*\}/.test(r), r)
   assert.ok(
     r.includes(
-      `@supports ${SUPPORT}{${NAME()}${rule(';margin-block-start:4px', 'block-end')}}`,
+      `@supports ${SUPPORT}{${rule(';margin-block-start:4px', 'block-end')}}`,
     ),
     r,
   )

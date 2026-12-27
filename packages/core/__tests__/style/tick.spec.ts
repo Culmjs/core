@@ -1348,6 +1348,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   for (const [name, written] of Object.entries(now)) {
     // recorded again in beta.11, when a select got a box of its own and the class names after it moved on by one: with that rule off, the hashes of adfa0969 still held
     // and again when a placeholder got a quiet colour and a radio group's legend its gap: those two rules are the only new ones
+    // and again when a rule stopped repeating an equal declaration: those are the only lines gone
     // beta.10: a form's trap takes no focus; beta.11: the invalid look of an answer the page marks wrong
     const text = written
       .replaceAll('true" inert>', 'true">')

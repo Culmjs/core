@@ -92,6 +92,7 @@ import {
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
+import { nameAnchors } from './anchor.ts'
 import { baseGroups } from './baseGroups.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
@@ -865,6 +866,7 @@ export function build(
     formTo,
     parts,
   )
+  nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address
   if (barred.length && mode === 'live') return { ok: false, problems: barred }
   // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of
