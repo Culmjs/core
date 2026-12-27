@@ -31,6 +31,7 @@ export type SiteOutline = {
   textRange?: { min: number; max: number; displayMax?: number }
   cache?: boolean | number
   dnsPrefetch?: boolean
+  url?: string
   required: number
   header: number
   footer: number
@@ -52,6 +53,9 @@ export type SiteOutline = {
         on: boolean
         cache?: boolean | number
         dnsPrefetch?: boolean
+        /** The page has a description of its own (`page` reads give the text). */
+        description?: true
+        notFound?: true
         nodes: number
       }
     | { component: string; name: string; uses: number }
@@ -276,9 +280,18 @@ function safe<A extends unknown[], R>(f: (...a: A) => R) {
 // ---- siteOutline
 
 /** The delivery settings a site or a page holds; one that is not set is left out. */
-const delivery = ({ cache, dnsPrefetch }: Record<string, unknown>) => ({
+const delivery = ({
+  cache,
+  dnsPrefetch,
+  url,
+  description,
+  notFound,
+}: Record<string, unknown>) => ({
   ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
   ...(typeof dnsPrefetch === 'boolean' ? { dnsPrefetch } : {}),
+  ...(typeof url === 'string' ? { url: cut(url, NAME) } : {}),
+  ...(typeof description === 'string' ? { description: true as const } : {}),
+  ...(notFound === true ? { notFound: true as const } : {}),
 })
 
 const names = (list: unknown) =>

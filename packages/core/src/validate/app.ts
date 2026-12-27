@@ -74,6 +74,83 @@ function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
   }
 }
 
+const MAX_JSON_LD = 20000
+/** The site's `url`, and what each page says of itself: `description`, `image`, `jsonLd` and `notFound`. */
+function checkAbout(doc: Record<string, unknown>, out: Problem[]) {
+  const add = (message: string, path: string) =>
+    void out.push({ code: 'INVALID_DOCUMENT', message, path })
+  const { url } = doc
+  if (url !== undefined) {
+    let origin: string | undefined
+    try {
+      const u = new URL(String(url))
+      if (u.protocol === 'https:') origin = u.origin
+    } catch {
+      // not an address: told below
+    }
+    if (typeof url !== 'string' || url !== origin)
+      add(
+        'url must be where the site is published, as "https://example.org": https, the host, and nothing after it.',
+        'url',
+      )
+  }
+  let missing = false
+  for (const [i, p] of (Array.isArray(doc.pages) ? doc.pages : []).entries()) {
+    if (!isObj(p)) continue
+    const at = `pages.${i}.`
+    const { description, image, jsonLd, titleOnly, notFound } = p
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' ||
+        !description.trim() ||
+        description.length > 300)
+    )
+      add(
+        'description must be text of 1 to 300 characters.',
+        `${at}description`,
+      )
+    if (
+      image !== undefined &&
+      (typeof image !== 'string' ||
+        !image ||
+        image.length > 2000 ||
+        (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(image) &&
+          !(image.startsWith('https://') && URL.canParse(image))))
+    )
+      add(
+        'image must name a file of the site, such as "share.png", or be an https address.',
+        `${at}image`,
+      )
+    if (jsonLd !== undefined) {
+      const list = Array.isArray(jsonLd) ? jsonLd : [jsonLd]
+      if (!list.length || list.length > 20 || !list.every(isObj))
+        add(
+          'jsonLd must be an object, or a list of 1 to 20 objects.',
+          `${at}jsonLd`,
+        )
+      else if (JSON.stringify(list).length > MAX_JSON_LD)
+        add(
+          `jsonLd holds at most ${MAX_JSON_LD.toLocaleString('en')} characters.`,
+          `${at}jsonLd`,
+        )
+    }
+    if (titleOnly !== undefined && titleOnly !== true)
+      add('titleOnly is true, or left out.', `${at}titleOnly`)
+    if (notFound !== undefined && notFound !== true)
+      add('notFound is true, or left out.', `${at}notFound`)
+    if (notFound === true && p.on === true) {
+      if (p.slug === '/')
+        add('The home page cannot be the not-found page.', `${at}notFound`)
+      else if (missing)
+        add(
+          'A site has one not-found page, and another page is it.',
+          `${at}notFound`,
+        )
+      missing = true
+    }
+  }
+}
+
 /** The problems of the `backends` and `origins` keys. `out` is the checker's list. */
 export function checkApp(
   doc: Record<string, unknown>,
@@ -86,6 +163,7 @@ export function checkApp(
   checkValues(doc, out)
   checkGrants(doc, out, registry)
   checkDelivery(doc, out)
+  checkAbout(doc, out)
   if (doc.navigation !== undefined && doc.navigation !== 'swap')
     add('INVALID_DOCUMENT', 'navigation must be "swap".', 'navigation')
   if (backends !== undefined) {

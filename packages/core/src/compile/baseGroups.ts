@@ -26,6 +26,8 @@ export function baseGroups(tree: HtmlNode | HtmlNode[]): Set<BaseGroup> {
     if (attrs?.['data-s-pattern'] !== undefined) used.add('pattern')
     if (tag === 'dialog' || attrs?.popover !== undefined) used.add('layer')
     if (tag === 'form') used.add('form')
+    if (tag === 'th' || tag === 'caption') used.add('table')
+    if (tag === 'blockquote') used.add('quote')
     if (typeof attrs?.class === 'string')
       for (const c of attrs.class.split(/\s+/)) {
         const g = Object.hasOwn(CLASS_GROUPS, c) ? CLASS_GROUPS[c] : undefined

@@ -48,6 +48,7 @@ const SITE_KEYS = [
   'navigation',
   'cache',
   'dnsPrefetch',
+  'url',
 ]
 
 /** What the loader recorded, as the lookups of {@link SourceMap}. `at` finds a place in a parsed file. */

@@ -709,7 +709,8 @@ export function fileEdits(
       | 'agents'
       | 'navigation'
       | 'cache'
-      | 'dnsPrefetch',
+      | 'dnsPrefetch'
+      | 'url',
   ) => {
     if (eq(before[k], after[k])) return
     const rv = rawAt(SITE, [k])
@@ -733,6 +734,7 @@ export function fileEdits(
     'navigation',
     'cache',
     'dnsPrefetch',
+    'url',
   ] as const)
     siteKey(k)
   if (!eq(before.styles, after.styles)) {

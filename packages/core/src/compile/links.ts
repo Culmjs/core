@@ -1,4 +1,4 @@
-import { sectionOf } from '../document/sections.ts'
+import { hasAddress, sectionOf } from '../document/sections.ts'
 import { type Link, type SiteDocument } from '../document/index.ts'
 import { urlOk } from '../document/rules.ts'
 
@@ -91,7 +91,7 @@ export function href(
   const l: Link = typeof link === 'string' ? { url: link } : link
   const out =
     'page' in l
-      ? doc.pages.some(p => p.slug === l.page && p.on)
+      ? doc.pages.some(p => p.slug === l.page && hasAddress(p))
         ? links.page(l.page)
         : undefined
       : 'file' in l

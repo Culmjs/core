@@ -1026,6 +1026,7 @@ async function build(
     ...(site.dnsPrefetch !== undefined
       ? { dnsPrefetch: site.dnsPrefetch as SiteDocument['dnsPrefetch'] }
       : {}),
+    ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
   }
   for (const p of validateSite(doc, registry))
     problems.push(map.locateProblem(p))

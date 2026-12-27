@@ -800,6 +800,12 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         navigation: { const: 'swap' },
         cache,
         dnsPrefetch: { type: 'boolean' },
+        url: {
+          type: 'string',
+          pattern: '^https://[^/?#@\\s]+$',
+          description:
+            'Where the site is published, as "https://example.org". With it each page names its full address and the build writes sitemap.xml.',
+        },
         agents: {
           type: 'object',
           properties: { tools: { const: true } },
@@ -1048,6 +1054,41 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         navLabel: { type: 'string', minLength: 1, maxLength: 60 },
         cache,
         dnsPrefetch: { type: 'boolean' },
+        description: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 300,
+          description:
+            'What the page is about, for search engines and share cards.',
+        },
+        image: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 2000,
+          description:
+            "The picture of the page's share card: a file in assets/ or an https address.",
+        },
+        jsonLd: {
+          anyOf: [
+            { type: 'object' },
+            {
+              type: 'array',
+              minItems: 1,
+              maxItems: 20,
+              items: { type: 'object' },
+            },
+          ],
+        },
+        titleOnly: {
+          const: true,
+          description:
+            'The browser title is the page title alone, without the site name.',
+        },
+        notFound: {
+          const: true,
+          description:
+            'The page for an address the site does not have, written to 404.html.',
+        },
         root: ref('node'),
       },
       required: ['root'],

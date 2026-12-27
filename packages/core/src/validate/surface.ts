@@ -234,6 +234,16 @@ export function surfaceProblems(
   for (const k of ['cache', 'dnsPrefetch'] as const)
     if ((page?.[k] ?? doc[k]) !== undefined)
       refuse('document', `A surface cannot set ${k}.`)
+  if (doc.url !== undefined) refuse('document', 'A surface cannot set url.')
+  for (const k of [
+    'description',
+    'image',
+    'jsonLd',
+    'titleOnly',
+    'notFound',
+  ] as const)
+    if (page?.[k] !== undefined)
+      refuse('document', `A surface cannot set ${k}.`)
   // a piece is a component the host names; a surface never adds or removes one
   for (const c of doc.components)
     if (!own(c.id))

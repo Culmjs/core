@@ -757,7 +757,7 @@ test('a live table whose template row is omitted by showIf keeps its header row 
   const r = compile(withApp([table]))
   assert.match(
     r.html,
-    /<tbody><tr[^>]*><th[^>]*><p[^>]*>Name<\/p><\/th><\/tr><\/tbody>/,
+    /<thead><tr[^>]*><th[^>]*><p[^>]*>Name<\/p><\/th><\/tr><\/thead>/,
   )
   assert.doesNotMatch(r.html, /<template>/)
   assert.deepEqual(attr(r.html, 'data-l-max'), [])

@@ -219,7 +219,13 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         const t = tidy(inline(c))
         if (t) out.push(`${'#'.repeat(Number(h[1]))} ${t}`)
       } else if (c.tag === 'ul' || c.tag === 'ol') list(c, out)
-      else if (c.tag === 'table') {
+      else if (c.tag === 'blockquote') {
+        const t = blocks(kids(c), source(c)).join('\n\n')
+        if (t) out.push(t.replace(/^/gm, '> ').replace(/ +$/gm, ''))
+      } else if (c.tag === 'table') {
+        for (const k of kids(c))
+          if (isEl(k) && k.tag === 'caption')
+            out.push(...blocks([k], undefined))
         const t = table(c)
         if (t) out.push(t)
         // a live table keeps its row template in its tbody
@@ -228,7 +234,12 @@ function blocks(cs: Child[], src: string | undefined): string[] {
       } else if (c.tag === 'pre') {
         const t = rawText(c)
         if (t.trim()) out.push(fence(t))
-      } else if (c.tag === 'p' || c.tag === 'button' || c.tag === 'label') {
+      } else if (
+        c.tag === 'p' ||
+        c.tag === 'button' ||
+        c.tag === 'label' ||
+        c.tag === 'caption'
+      ) {
         const t = tidy(inline(c))
         if (t) out.push(t)
       } else out.push(...blocks(kids(c), source(c)))

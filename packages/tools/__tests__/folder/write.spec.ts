@@ -449,6 +449,48 @@ test('dnsPrefetch round-trips through setPage and setSite, false included, and n
   assert.ok(!('dnsPrefetch' in (await fileOf(gone.dir, 'site.json'))))
 })
 
+test('what a page says of itself round-trips through setPage, setSite and the files, and null removes it', async () => {
+  const about = {
+    description: 'What we bake',
+    image: 'share.png',
+    jsonLd: { '@context': 'https://schema.org', '@type': 'Menu' },
+    titleOnly: true as const,
+    notFound: true as const,
+  }
+  const keys = Object.keys(about)
+  const fileOf = async (dir: string, file: string) =>
+    parseFile(await read(dir, file)).value as Record<string, unknown>
+  const picked = (o: object) =>
+    Object.fromEntries(Object.entries(o).filter(([k]) => keys.includes(k)))
+  const set = await run([
+    { op: 'setPage', page: 'menu', ...about },
+    { op: 'setSite', url: 'https://example.org' },
+  ])
+  assert.deepEqual(picked(await fileOf(set.dir, 'pages/menu.json')), about)
+  assert.equal((await fileOf(set.dir, 'site.json')).url, 'https://example.org')
+  assert.equal(set.again.doc!.url, 'https://example.org')
+  assert.deepEqual(
+    picked(set.again.doc!.pages.find(p => p.id === 'menu')!),
+    about,
+  )
+  const gone = await run([
+    { op: 'setPage', page: 'menu', ...about },
+    {
+      op: 'setPage',
+      page: 'menu',
+      description: null,
+      image: null,
+      jsonLd: null,
+      titleOnly: null,
+      notFound: null,
+    },
+    { op: 'setSite', url: 'https://example.org' },
+    { op: 'setSite', url: null },
+  ])
+  assert.deepEqual(picked(await fileOf(gone.dir, 'pages/menu.json')), {})
+  assert.ok(!('url' in (await fileOf(gone.dir, 'site.json'))))
+})
+
 test('navLabel round-trips through setPage, the file and a null that removes it', async () => {
   const fileOf = async (dir: string) =>
     parseFile(await read(dir, 'pages/menu.json')).value as { navLabel?: string }

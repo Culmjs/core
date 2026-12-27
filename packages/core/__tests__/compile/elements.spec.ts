@@ -79,7 +79,10 @@ test('a header table puts th in its first row', () => {
       ],
     },
   )
-  assert.equal(html(table), '<table><tbody><tr><th></th></tr></tbody></table>')
+  assert.equal(
+    html(table),
+    '<table><thead><tr><th scope="col"></th></tr></thead></table>',
+  )
   // a live header table with only its header row left never wraps <th> inside <template>
   const lone = html(
     n(
@@ -95,7 +98,7 @@ test('a header table puts th in its first row', () => {
       },
     ),
   )
-  assert.match(lone, /<tbody><tr><th><\/th><\/tr><\/tbody>/)
+  assert.match(lone, /<thead><tr><th scope="col"><\/th><\/tr><\/thead>/)
   assert.doesNotMatch(lone, /<template>/)
 })
 

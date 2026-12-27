@@ -5,6 +5,7 @@ import type {
   SurfaceProfile,
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
+import { hasAddress } from '../document/sections.ts'
 import { find, walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import type { SiteChecks } from '../validate/common.ts'
@@ -179,9 +180,9 @@ function pageLinks(n: unknown): string[] {
   }
   return out
 }
-/** `id slug` of every page link in the document, in document order, with whether a page that is on has the slug (the rule of `href`). */
+/** `id slug` of every page link in the document, in document order, with whether a page is at the slug (the rule of `href`). */
 function linkRows(doc: SiteDocument) {
-  const live = new Set(doc.pages.filter(p => p.on).map(p => p.slug))
+  const live = new Set(doc.pages.filter(hasAddress).map(p => p.slug))
   const rows: { id: string; slug: string; live: boolean }[] = []
   const addLink = (id: string, l: unknown) => {
     if (isObj(l) && typeof l.page === 'string')

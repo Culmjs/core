@@ -242,6 +242,9 @@ export function nativeCommand(
   }
 }
 
+/** What a table's row or cell names: its column, its row, or nothing. */
+export type Head = 'col' | 'row' | undefined
+
 /** Everything a kind's builder needs. */
 export type Build = {
   w: Node
@@ -249,7 +252,7 @@ export type Build = {
   ctx: Inner
   parent: Kind | null
   grand: Kind | null
-  head: boolean
+  head: Head
   /** The attributes every node's element carries. */
   attrs: Attrs
   /** The class every node's element carries, with extras joined. */
@@ -264,7 +267,7 @@ export type Build = {
 
 /** Every tag a core container can produce. A tag from a prop outside this set becomes a div. */
 export const TAGS = new Set(
-  'div section article aside nav dialog li ul ol table tr td th h1 h2 h3 h4 h5 h6 p span pre'.split(
+  'div section article aside figure figcaption blockquote nav dialog li ul ol table tr td th h1 h2 h3 h4 h5 h6 p span pre'.split(
     ' ',
   ),
 )

@@ -4,7 +4,7 @@ import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
-import { idsOn, sectionOf } from '../document/sections.ts'
+import { hasAddress, idsOn, sectionOf } from '../document/sections.ts'
 import { walk } from '../document/tree.ts'
 import { shownOn } from '../document/visibility.ts'
 import { trees } from '../ops/trees.ts'
@@ -45,8 +45,17 @@ export function silentLosses(
   links?: Pick<Links, 'form'>,
 ): Problem[] {
   const out: Problem[] = []
-  const open = new Set(doc.pages.filter(p => p.on).map(p => p.slug))
+  const open = new Set(doc.pages.filter(hasAddress).map(p => p.slug))
   const values = data?.values ?? {}
+  if (doc.url === undefined)
+    for (const p of doc.pages)
+      if (p.on && p.image !== undefined && !p.image.startsWith('https://'))
+        out.push({
+          code: 'INVALID_DOCUMENT',
+          message:
+            'Its image is a file of the site, and a share card needs its full address: set url in site.json to where the site is published, such as "https://example.org".',
+          path: `pages.${p.id}.image`,
+        })
   // an island or an embed may write ids of its own
   const plain = new Map<Node, string>()
   for (const p of doc.pages) {

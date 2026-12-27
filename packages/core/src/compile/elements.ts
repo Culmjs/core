@@ -43,6 +43,7 @@ import {
   type ElementCtx,
   type Inner,
   type Props,
+  type Head,
 } from './elementsBase.ts'
 import { formElement } from './elementsForm.ts'
 import { islandElement } from './islands.ts'
@@ -332,13 +333,13 @@ function ghost(c: Node, parent: Kind): HtmlNode | null {
   )
 }
 
-/** `head` is true for the first row of a table with a header, and for that row's cells. */
+/** `head` is `col` for the first row of a table with a header and for that row's cells, and `row` for the rows of a table whose rows have one and for the first cell of each. */
 function build(
   w: Node,
   ctx: Inner,
   parent: Kind | null,
   grand: Kind | null,
-  head: boolean,
+  head: Head,
 ): HtmlNode | null {
   const element = draw(w, ctx, parent, grand, head)
   if (element) {
@@ -367,7 +368,7 @@ function draw(
   ctx: Inner,
   parent: Kind | null,
   grand: Kind | null,
-  head: boolean,
+  head: Head,
 ): HtmlNode | null {
   const { mode, classOf } = ctx
   if (w.kind === 'instance') return null
@@ -494,8 +495,14 @@ function draw(
           w.kind,
           parent,
           w.kind === 'table'
-            ? !!p.header && c === children[0]
-            : w.kind === 'table-row' && head,
+            ? p.header && c === children[0]
+              ? 'col'
+              : p.rowHeader
+                ? 'row'
+                : undefined
+            : w.kind === 'table-row' && (head === 'col' || c === children[0])
+              ? head
+              : undefined,
         )
         return [
           e && c === rowTemplate ? el('template', {}, [e]) : e,
@@ -540,7 +547,22 @@ function draw(
       // a list inside a repeated row that has nothing in it draws nothing; only a table of its own shows the placeholder
       if (!children.length)
         return w.id.includes('~') ? null : b.note('Nothing to show yet.')
-      return el('table', attrs, [el('tbody', {}, kids())])
+      {
+        const rows = kids()
+        // the header row may be hidden: only a row whose cells name columns is the table's head
+        const first = rows[0]?.children?.[0]
+        const top =
+          typeof first === 'object' && first.attrs?.scope === 'col'
+            ? rows.splice(0, 1)
+            : []
+        return el('table', attrs, [
+          typeof p.caption === 'string' && p.caption
+            ? el('caption', {}, [p.caption])
+            : null,
+          top.length ? el('thead', {}, top) : null,
+          rows.length ? el('tbody', {}, rows) : null,
+        ])
+      }
     case 'list': {
       if (!children.length)
         return w.id.includes('~') ? null : b.note('Nothing to show yet.')
@@ -680,6 +702,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     {
       ...attrs,
       ...lp,
+      scope: tag === 'th' ? head : undefined,
       colspan:
         w.kind === 'table-cell' && typeof p.span === 'number'
           ? p.span
@@ -723,5 +746,5 @@ export function toElements(
     },
     tabs: tabInfo(node, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
   }
-  return build(node, inner, parent, null, false)
+  return build(node, inner, parent, null, undefined)
 }

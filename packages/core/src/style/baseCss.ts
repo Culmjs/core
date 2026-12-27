@@ -18,6 +18,8 @@ export const BASE_GROUPS = [
   'help',
   'code',
   'label',
+  'table',
+  'quote',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -53,6 +55,9 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
     ':where(.s-site) :where(h1,h2,h3,h4,h5,h6){font-family:var(--s-head);margin:0}',
   ],
   [':where(.s-site) :where(p,figure){margin:0}'],
+  [':where(.s-site) :where(blockquote){margin:0}', 'quote'],
+  // the browser centres both, and the words under them start at the side
+  [':where(.s-site) :where(th,caption){text-align:start}', 'table'],
   [':where(.s-site) :where(img,video,iframe){max-width:100%}'],
   [
     ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:anywhere}',

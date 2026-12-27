@@ -1,3 +1,4 @@
+import { pageUrl, sitemap } from './pageHead.ts'
 import { sectionsAsked } from '../document/sections.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
 import { llmsIndex, twinPath } from './llms.ts'
@@ -16,6 +17,7 @@ import {
   checkedInput,
   type CompiledPage,
   type CompileOptions,
+  resolve,
 } from './page.ts'
 
 export type Manifest = {
@@ -135,6 +137,8 @@ export function compileSite(
     const key = `${p.code} ${p.nodeId} ${p.message}`
     return !said.has(key) && !!said.add(key)
   }
+  const urls: string[] = []
+  const { links } = resolve(doc, options)
   const asked = sectionsAsked(doc, options.data?.rows)
   for (const page of doc.pages) {
     if (!page.on) continue
@@ -165,15 +169,23 @@ export function compileSite(
     r.embeds.forEach(e => embeds.add(e))
     r.formTo.forEach(f => formTo.add(f))
     // a slug is a validated site path, so distinct slugs are distinct files
-    const path =
-      page.slug === '/' ? 'index.html' : `${page.slug.slice(1)}/index.html`
+    const path = page.notFound
+      ? '404.html'
+      : page.slug === '/'
+        ? 'index.html'
+        : `${page.slug.slice(1)}/index.html`
+    const full = page.notFound ? undefined : pageUrl(doc, page, links)
+    if (full) urls.push(full)
     files.push({ path, content: r.html })
-    if (twin !== undefined) twins.push({ path: twinPath(path), content: twin })
-    titled.push({ title: page.title, path })
+    if (!page.notFound) {
+      if (twin !== undefined)
+        twins.push({ path: twinPath(path), content: twin })
+      titled.push({ title: page.title, path })
+    }
     manifest.pages.push({ id: page.id, path })
     const kept = page.cache ?? doc.cache
     // a folder's index.html is served at the address with the slash; a slug holds only a-z, 0-9 and dashes, so no host reads a character of it as a pattern
-    if (kept !== undefined)
+    if (kept !== undefined && !page.notFound)
       cache.push({
         path: page.slug === '/' ? '/' : `${page.slug}/`,
         value: cacheControl(kept),
@@ -236,6 +248,7 @@ export function compileSite(
       path: '_headers',
       content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n${cache.map(c => `${c.path}\n  Cache-Control: ${c.value}\n`).join('')}`,
     })
+    if (urls.length) files.push({ path: 'sitemap.xml', content: sitemap(urls) })
     if (more?.llms) {
       files.push(...twins)
       files.push({

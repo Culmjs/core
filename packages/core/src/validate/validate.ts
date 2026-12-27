@@ -56,6 +56,7 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   navigation: true,
   cache: true,
   dnsPrefetch: true,
+  url: true,
   agents: true,
 })
 export const PAGE_KEYS = fieldsOf<Page>({
@@ -66,6 +67,11 @@ export const PAGE_KEYS = fieldsOf<Page>({
   navLabel: true,
   cache: true,
   dnsPrefetch: true,
+  description: true,
+  image: true,
+  jsonLd: true,
+  titleOnly: true,
+  notFound: true,
   on: true,
   inMenu: true,
   inFooter: true,

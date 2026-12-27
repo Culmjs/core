@@ -360,7 +360,7 @@ function byHand(): Node[] {
       children: [word('gw', [{ text: 'g' }])],
     }),
     n('tb', 'table', {
-      props: { header: true },
+      props: { header: true, rowHeader: true, caption: 'Plans' },
       children: [
         n('tr1', 'table-row', {
           children: [n('tc1', 'table-cell', { children: [] })],

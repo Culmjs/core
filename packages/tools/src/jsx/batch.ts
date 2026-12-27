@@ -825,7 +825,7 @@ export function buildRequest(
       case 'site':
         if (opts.convert) {
           const asked = { ...(isObj(edit.value) ? edit.value : {}), ...edit }
-          const elsewhere = ['cache', 'dnsPrefetch'].filter(k =>
+          const elsewhere = ['cache', 'dnsPrefetch', 'url'].filter(k =>
             Object.hasOwn(asked, k),
           )
           for (const k of elsewhere)
@@ -915,6 +915,11 @@ export function buildRequest(
             'navLabel',
             'cache',
             'dnsPrefetch',
+            'description',
+            'image',
+            'jsonLd',
+            'titleOnly',
+            'notFound',
           ],
           path,
         )
@@ -942,6 +947,11 @@ export function buildRequest(
             'navLabel',
             'cache',
             'dnsPrefetch',
+            'description',
+            'image',
+            'jsonLd',
+            'titleOnly',
+            'notFound',
           ],
           path,
         )

@@ -1,3 +1,4 @@
+import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { idsOn, sectionsAsked } from '../document/sections.ts'
 import {
@@ -1036,6 +1037,7 @@ export function build(
       : prefetch
         ? linkedHosts(site, [
             p.links.page(page.slug),
+            doc.url,
             options.alternates?.find(a => a.code === p.lang)?.href,
             ...(options.head ?? [])
               .filter(t => t.attrs?.rel === 'canonical')
@@ -1050,6 +1052,13 @@ export function build(
               attrs: { 'http-equiv': 'x-dns-prefetch-control', content: 'off' },
             },
           ]
+  if (!shareImage(doc, page, p.links, p.availableMedia).known)
+    missingMedia.set('share image', {
+      code: 'INVALID_DOCUMENT',
+      message: `The file "${page.image}" is not among the site's files. A file name matches letter for letter: capitals and accents count.`,
+      path: 'image',
+    })
+  const about = pageTags(doc, page, p.links, options.head, p.availableMedia)
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -1059,6 +1068,7 @@ export function build(
           8 +
             Number(!!favicon) +
             dns.length +
+            about.length +
             siteCount +
             exemptElements +
             (gpu ? countElements(gpu.element) : 0) +
@@ -1268,12 +1278,16 @@ export function build(
           },
           {
             tag: 'title',
-            children: [options.title ?? `${page.title} · ${doc.name}`],
+            children: [
+              options.title ??
+                (page.titleOnly ? page.title : `${page.title} · ${doc.name}`),
+            ],
           },
           ...(favicon
             ? [{ tag: 'link', attrs: { rel: 'icon', href: favicon } }]
             : []),
           ...dns,
+          ...about,
           ...(options.head ?? []),
           // Culm's own, after the host's tags, in every mode
           ...(options.alternates ?? []).map(a => ({

@@ -167,7 +167,19 @@ A page may also hold `"navLabel"`, 1 to 60 characters with no space at either en
 
 A page may hold `"cache"`, and `site.json` may hold it for every page that does not: `false`, `true` or a whole number of seconds from 1 to 31536000. The page's value wins; with neither, nothing is written and the host decides. `"cache": false` on the site with `"cache": 600` on one page keeps that page for ten minutes and no other. What each value sends, what each host does with it and what it cannot do is in [app/policy.md](app/policy.md#how-long-a-browser-keeps-a-page). `setPage` and `setSite` take it, and `null` removes it.
 
-`"dnsPrefetch"` goes in the same two places and is `true` or `false`: `true` names the outside hosts a page links to, so a browser looks up their addresses before a click, and `false` tells the browser to look none up. See [app/policy.md](app/policy.md#looking-up-linked-hosts-early) for what `true` tells others about your visitors.
+What a page says of itself to a search engine, and to a service that shows a link to it, is five more keys:
+
+| Key           | What it does                                                                                                                                                                                               |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description` | 1 to 300 characters: the page's description, and the text of its share card                                                                                                                                |
+| `image`       | The picture of the share card: a file in `assets/`, or an `https:` address. A file needs `url` in `site.json`, because the card is read from outside the site; a build says so when it is missing          |
+| `jsonLd`      | Structured data ([schema.org](https://schema.org)): an object, or a list of up to 20, each written as one JSON-LD script                                                                                   |
+| `titleOnly`   | `true`: the browser title is `title` alone, without the name of the site after it                                                                                                                          |
+| `notFound`    | `true` on one page: the build writes it to `404.html`, which hosts serve for an address the site does not have. Its `slug` is no longer an address, and it is not in the sitemap. `culm dev` serves it too |
+
+`"url": "https://example.org"` in `site.json` is where the site is published: `https`, the host, and nothing after it. With it each page names its full address (`<link rel="canonical">`), and the build writes `sitemap.xml` with every page that is on. A tag of the same name in `head` of `culm.json` is used instead of the page's.
+
+`"dnsPrefetch"` goes in the same two places as `"cache"` and is `true` or `false`: `true` names the outside hosts a page links to, so a browser looks up their addresses before a click, and `false` tells the browser to look none up. See [app/policy.md](app/policy.md#looking-up-linked-hosts-early) for what `true` tells others about your visitors.
 
 File names are free. When `addPage` creates a page file, it names it from the slug with each `/` after the first replaced by `-` (`/a/b` becomes `a-b.json`), and `home.json` for `/`. A name already taken gets `-2`.
 

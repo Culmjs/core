@@ -78,9 +78,23 @@ const PAGE_FIELDS = {
   navLabel: isStr,
   cache: isCache,
   dnsPrefetch: isBool,
+  description: isStr,
+  image: isStr,
+  jsonLd: (v: unknown) => isObj(v) || Array.isArray(v),
+  titleOnly: (v: unknown) => v === true,
+  notFound: (v: unknown) => v === true,
 }
 /** The page settings `null` takes away. */
-const CLEARED = ['navLabel', 'cache', 'dnsPrefetch'] as const
+const CLEARED = [
+  'navLabel',
+  'cache',
+  'dnsPrefetch',
+  'description',
+  'image',
+  'jsonLd',
+  'titleOnly',
+  'notFound',
+] as const
 
 export const addPage: OpFn<'addPage'> = (doc, _registry, op) => {
   const o = op as unknown as Fields
@@ -89,6 +103,8 @@ export const addPage: OpFn<'addPage'> = (doc, _registry, op) => {
       return bad(`${k} must be a string.`, { path: k })
   const wrong = checkTypes(o, PAGE_FIELDS)
   if (wrong) return wrong
+  const unsafe = checkSafe(o, undefined, ['jsonLd'])
+  if (unsafe) return unsafe
   let id = o.page
   if (id === undefined) {
     const used = new Set(doc.pages.map(p => p.id))
@@ -118,11 +134,9 @@ export const addPage: OpFn<'addPage'> = (doc, _registry, op) => {
     on: (o.on as boolean | undefined) ?? true,
     inMenu: (o.inMenu as boolean | undefined) ?? false,
     inFooter: (o.inFooter as boolean | undefined) ?? false,
-    ...(o.navLabel === undefined ? {} : { navLabel: o.navLabel as string }),
-    ...(o.cache === undefined ? {} : { cache: o.cache as Page['cache'] }),
-    ...(o.dnsPrefetch === undefined
-      ? {}
-      : { dnsPrefetch: o.dnsPrefetch as boolean }),
+    ...Object.fromEntries(
+      CLEARED.flatMap(k => (o[k] === undefined ? [] : [[k, o[k]]])),
+    ),
     root: { id: rootId, kind: 'column', name: 'Page', slot: {} },
   }
   const pages = doc.pages.slice()
@@ -153,11 +167,13 @@ export const setPage: OpFn<'setPage'> = (doc, _registry, op) => {
     return bad(`Give at least one of ${Object.keys(PAGE_FIELDS).join(', ')}.`)
   const wrong = checkTypes(o, {
     ...PAGE_FIELDS,
-    navLabel: v => v === null || isStr(v),
-    cache: v => v === null || isCache(v),
-    dnsPrefetch: v => v === null || isBool(v),
+    ...Object.fromEntries(
+      CLEARED.map(k => [k, (v: unknown) => v === null || PAGE_FIELDS[k](v)]),
+    ),
   })
   if (wrong) return wrong
+  const unsafe = checkSafe(o, undefined, ['jsonLd'])
+  if (unsafe) return unsafe
   const next = { ...page }
   for (const k of given) (next as Fields)[k] = o[k]
   for (const k of CLEARED) if (o[k] === null) delete next[k]
@@ -187,10 +203,11 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     o.centreMaxWidth === undefined &&
     o.navigation === undefined &&
     o.cache === undefined &&
-    o.dnsPrefetch === undefined
+    o.dnsPrefetch === undefined &&
+    o.url === undefined
   )
     return bad(
-      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, or any of them.',
+      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, url, or any of them.',
     )
   const wrong = checkTypes(o, {
     name: isStr,
@@ -199,6 +216,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     navigation: v => v === null || v === 'swap',
     cache: v => v === null || isCache(v),
     dnsPrefetch: v => v === null || isBool(v),
+    url: v => v === null || isStr(v),
   })
   if (wrong) return wrong
   const unsafe = checkSafe(o, undefined, ['languages'])
@@ -211,7 +229,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   else if (o.centreMaxWidth !== undefined) next.centreMaxWidth = true
   if (o.navigation === null) delete next.navigation
   else if (o.navigation !== undefined) next.navigation = o.navigation
-  for (const k of ['cache', 'dnsPrefetch'])
+  for (const k of ['cache', 'dnsPrefetch', 'url'])
     if (o[k] === null) delete next[k]
     else if (o[k] !== undefined) next[k] = o[k]
   return done(next as SiteDocument)

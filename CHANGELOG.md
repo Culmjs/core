@@ -24,6 +24,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A grid takes `rowGap` and `align`.**
 - **A run of a text takes `code: true`**, for code among words: `<code>` in the page, backticks in the Markdown copy, and `<code>` in written JSX and HTML.
 - **A donut takes `colors`**, one for each slice.
+- **A page takes `description`, `image` and `jsonLd`**, written in its head as a description, a share card and structured data. A folder site could only put the same tags on every page.
+- **`url` in `site.json`** says where the site is published. Each page then names its full address, and the build writes `sitemap.xml`.
+- **`notFound: true` on a page** writes it to `404.html`, which hosts serve for an address the site does not have. `culm dev` serves it too.
+- **`titleOnly: true` on a page** leaves the site's name out of the browser title.
+- **A table takes `rowHeader` and `caption`.**
+- **`as` on a box or column takes `figure`, `figcaption` and `blockquote`**, and written HTML may use the three tags. A quote is a quote in the Markdown copy.
 
 ### Changed
 
@@ -37,6 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The first theme write says that it made the page background white.**
 - **A `POST` on its way says `sending`, not `loading`.** A look written for `loading` on a trigger that posts, or on a second send of a form, needs one for `sending`. A `POST` with no answer in a minute is an error, and can be sent again.
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
+- **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells start at the side, as the cells under them do; the browser centred them.
 - **A donut with more than one series is refused.** Only the first was drawn.
 - **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
 - **List markers sit inside the list's own box**, unless the list sets a padding. They hung outside it and were cut off at the edge of a phone.

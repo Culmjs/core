@@ -438,7 +438,7 @@ export function describeSurface(
       if (
         r.type === 'select' &&
         options &&
-        options.length <= 6 &&
+        options.length <= 7 &&
         !left(r.key, keys, k)
       )
         choices.push(`- ${k}.${r.key}: ${options.join(', ')}`)

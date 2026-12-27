@@ -2,6 +2,10 @@ import { isObj } from './rules.ts'
 import { walk } from './tree.ts'
 import type { Node, SiteDocument } from './types.ts'
 
+/** Whether a page is at its slug: it is on, and is not the page for an address the site does not have. */
+export const hasAddress = (p: { on?: unknown; notFound?: unknown }): boolean =>
+  p.on === true && p.notFound !== true
+
 /** The page and the part of it an address names (`/guide#signing`), when the page is one of the site's that is on. `#top`, a filter (`#tag=living`), an address Culm answers itself (`#culm-consent`), a link within the page and an address elsewhere name none. `w-signing`, the id the page writes, means the block `signing`. */
 export function sectionOf(
   url: unknown,
@@ -11,7 +15,7 @@ export function sectionOf(
     typeof url === 'string' && /^(\/(?!\/)[^#?]*)(\?[^#]*)?#([^=]+)$/.exec(url)
   if (!m || m[3] === 'top' || m[3]!.startsWith('culm-')) return undefined
   const slug = m[1]!.replace(/\/+$/, '') || '/'
-  if (!pages.some(p => p.on && p.slug === slug)) return undefined
+  if (!pages.some(p => hasAddress(p) && p.slug === slug)) return undefined
   return {
     slug,
     id: m[3]!.replace(/^w-/, ''),
@@ -30,7 +34,7 @@ export function idsOn(
   slug: string,
 ): Map<string, 'block' | 'anchor'> {
   const ids = new Map<string, 'block' | 'anchor'>()
-  const page = doc.pages.find(p => p.on && p.slug === slug)
+  const page = doc.pages.find(p => hasAddress(p) && p.slug === slug)
   for (const root of [page?.root, doc.header, doc.footer])
     if (root)
       walk(root as Node, w => {

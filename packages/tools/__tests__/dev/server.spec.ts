@@ -463,6 +463,33 @@ test('"/menu", "/menu/", "/menu?x=1" serve the menu page; a nested slug "/a/b" i
   })
 })
 
+test('an unknown address gets the not-found page with 404, and sitemap.xml is served', async () => {
+  await withDev(
+    async ({ dir, dev }) => {
+      const lost = await fetch(`${dev.url}/nope`)
+      assert.equal(lost.status, 404)
+      assert.match(lost.headers.get('content-type')!, /^text\/html/)
+      const html = await lost.text()
+      assert.match(html, /name="robots" content="noindex"/)
+      assert.ok(html.includes(CLIENT_MARKER))
+      // its own slug is an address like any other that is not there
+      assert.equal((await fetch(`${dev.url}/menu`)).status, 404)
+      const map = await fetch(`${dev.url}/sitemap.xml`)
+      assert.equal(map.status, 200)
+      assert.match(map.headers.get('content-type')!, /^application\/xml/)
+      assert.match(await map.text(), /<loc>https:\/\/example\.org\/<\/loc>/)
+      const built = await buildSite(await openProject(dir))
+      assert.ok(built.ok)
+      assert.ok(built.files.includes('404.html'))
+      assert.ok(!built.files.includes('menu/index.html'))
+    },
+    async dir => {
+      await edit(dir, 'pages/menu.json', ['notFound'], true)
+      await edit(dir, 'site.json', ['url'], 'https://example.org')
+    },
+  )
+})
+
 test('a symbolic link in assets/ that leaves the project is 404', async () => {
   const outside = await mkdtemp(join(tmpdir(), 'culm-outside-'))
   await writeFile(join(outside, 'secret.txt'), 'SECRET')

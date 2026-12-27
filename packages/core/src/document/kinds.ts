@@ -232,7 +232,15 @@ const said: PropField = {
   unlisted: true,
 }
 const ANY = { min: 0, max: Infinity }
-const AS = ['div', 'section', 'article', 'aside']
+const AS = [
+  'div',
+  'section',
+  'article',
+  'aside',
+  'figure',
+  'figcaption',
+  'blockquote',
+]
 /** A link on a container: the block is drawn as one `a`, takes the `focus` layer and the `outline` decl, and holds no control or link of its own (validate/linked.ts). */
 const linkOn: PropField = {
   type: 'link',
@@ -534,7 +542,12 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     tag: () => 'table',
     display: () => 'table',
     inner: ['tbody'],
-    props: { header: { type: 'switch' } },
+    // `rowHeader`: the first cell of each row names the row. `caption` is the table's own name, drawn above it.
+    props: {
+      header: { type: 'switch' },
+      rowHeader: { type: 'switch' },
+      caption: { type: 'text', maxLength: 200 },
+    },
     styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
     bindable: [],
     label: 'Table',

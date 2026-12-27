@@ -509,6 +509,9 @@ export function htmlElements(
           'section',
           'article',
           'aside',
+          'figure',
+          'figcaption',
+          'blockquote',
           'main',
           'div',
           'nav',
@@ -558,7 +561,17 @@ export function htmlElements(
           delete d.display
         }
       }
-      if (['section', 'article', 'aside'].includes(n) && kind === 'Column')
+      if (
+        [
+          'section',
+          'article',
+          'aside',
+          'figure',
+          'figcaption',
+          'blockquote',
+        ].includes(n) &&
+        kind === 'Column'
+      )
         p.as = n
       if (n === 'nav' && kind === 'Row') p.as = n
       if (kind === 'List') p.marker = n === 'ol' ? 'decimal' : 'disc'

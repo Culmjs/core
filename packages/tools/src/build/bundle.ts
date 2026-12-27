@@ -233,6 +233,8 @@ export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
         '_fonts',
         '_culm',
         '_headers',
+        'sitemap.xml',
+        '404.html',
         'vercel.json',
         'firebase.json',
         '.nojekyll',
@@ -280,7 +282,7 @@ export function cacheProblems(
       ),
     )
   const rules = doc.pages.filter(
-    p => p.on && (p.cache ?? doc.cache) !== undefined,
+    p => p.on && !p.notFound && (p.cache ?? doc.cache) !== undefined,
   ).length
   return host === 'cloudflare' && rules >= CLOUDFLARE_RULES
     ? [
@@ -342,7 +344,7 @@ export function hostFiles(
 const wantedFonts = (files: { path: string; content: string }[]) =>
   new Set(
     files
-      .filter(f => f.path.endsWith('index.html'))
+      .filter(f => /(^|\/)(index|404)\.html$/.test(f.path))
       .flatMap(f =>
         [
           ...(

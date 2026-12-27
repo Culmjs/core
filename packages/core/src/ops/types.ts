@@ -1,4 +1,5 @@
 import type {
+  Page,
   Agents,
   Backend,
   Code,
@@ -126,6 +127,11 @@ export type Op =
       navLabel?: string
       cache?: boolean | number
       dnsPrefetch?: boolean
+      description?: string
+      image?: string
+      jsonLd?: Page['jsonLd']
+      titleOnly?: true
+      notFound?: true
     }
   | { op: 'removePage'; page: string }
   | {
@@ -137,10 +143,15 @@ export type Op =
       inMenu?: boolean
       inFooter?: boolean
       icon?: string
-      /** `null` takes this one and the two below away. */
+      /** `null` takes this one and those below away. */
       navLabel?: string | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
+      description?: string | null
+      image?: string | null
+      jsonLd?: Page['jsonLd'] | null
+      titleOnly?: true | null
+      notFound?: true | null
     }
   | { op: 'movePage'; page: string; index: number }
   | {
@@ -151,6 +162,7 @@ export type Op =
       navigation?: 'swap' | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
+      url?: string | null
     }
   | { op: 'setLook'; look: Look }
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }

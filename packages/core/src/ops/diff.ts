@@ -198,9 +198,21 @@ const PAGE_FIELDS = [
   'navLabel',
   'cache',
   'dnsPrefetch',
+  'description',
+  'image',
+  'jsonLd',
+  'titleOnly',
+  'notFound',
 ]
 /** The page fields no menu shows, so only the page itself changes. */
-const OWN_FIELDS = ['cache', 'dnsPrefetch']
+const OWN_FIELDS = [
+  'cache',
+  'dnsPrefetch',
+  'description',
+  'image',
+  'jsonLd',
+  'titleOnly',
+]
 const COMPONENT_FIELDS = ['name', 'props', 'variants']
 
 /** Each id once, first one wins. */
@@ -279,6 +291,7 @@ export function diffAll(
     'navigation',
     'cache',
     'dnsPrefetch',
+    'url',
     'agents',
   ])
     if (!same(da[k], db[k])) site.push(k)
@@ -400,7 +413,8 @@ export function diffAll(
     !same(da.grants, db.grants) ||
     !same(da.navigation, db.navigation) ||
     !same(da.cache, db.cache) ||
-    !same(da.dnsPrefetch, db.dnsPrefetch)
+    !same(da.dnsPrefetch, db.dnsPrefetch) ||
+    !same(da.url, db.url)
   const pages = [...B.pages.values()]
     .filter(
       p =>

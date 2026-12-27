@@ -30,6 +30,8 @@ import {
 import { CLIENT_SCRIPT } from './client.ts'
 
 const PAUSE_MS = 50
+/** The key of the page for an unknown address: no request path is empty. */
+const NOT_FOUND = ''
 const clientHash = `'sha256-${createHash('sha256').update(CLIENT_SCRIPT).digest('base64')}'`
 
 /** The site's policy with what the dev client needs: its own script, and `fetch` to this server for its event stream. */
@@ -180,7 +182,9 @@ export async function startDev(
               return [
                 path === 'index.html'
                   ? '/'
-                  : `/${path.slice(0, -'/index.html'.length)}`,
+                  : path === '404.html'
+                    ? NOT_FOUND
+                    : `/${path.slice(0, -'/index.html'.length)}`,
                 html,
               ]
             }),
@@ -321,14 +325,20 @@ export async function startDev(
         })
         .end(js)
     }
-    if (path === '/llms.txt' || path.endsWith('.md')) {
+    if (
+      path === '/llms.txt' ||
+      path === '/sitemap.xml' ||
+      path.endsWith('.md')
+    ) {
       const text = assets.get(path.slice(1))
       if (text !== undefined)
         return void res
           .writeHead(200, {
             'content-type': path.endsWith('.md')
               ? 'text/markdown; charset=utf-8'
-              : MIME['.txt']!,
+              : path.endsWith('.xml')
+                ? 'application/xml; charset=utf-8'
+                : MIME['.txt']!,
             'content-security-policy': assetPolicy,
             'cache-control': 'no-cache',
             'x-content-type-options': 'nosniff',
@@ -367,7 +377,16 @@ export async function startDev(
               : `<!doctype html>${policyMeta(policy)}<title>Culm</title><body>No pages yet.</body>`,
           ),
         )
-    end(res, 404)
+    const lost = pages.get(NOT_FOUND)
+    if (lost === undefined) return end(res, 404)
+    res
+      .writeHead(404, {
+        'content-type': MIME['.html']!,
+        'content-security-policy': policy,
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-cache',
+      })
+      .end(page(lost))
   })
 
   await new Promise<void>((ok, bad) => {

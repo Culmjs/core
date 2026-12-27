@@ -1039,6 +1039,16 @@ export type Page = {
   cache?: boolean | number
   /** `true` names the outside hosts the page links to, so a browser looks them up before a click; `false` tells it to look none up. The site's `dnsPrefetch` when unset. */
   dnsPrefetch?: boolean
+  /** What the page is about, 1 to 300 characters: its `description` for a search engine and on a share card. */
+  description?: string
+  /** The picture of the page's share card: a file of the site, or an `https:` address. A file needs the site's `url`. */
+  image?: string
+  /** Structured data (schema.org), each object written as one JSON-LD script. */
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[]
+  /** The browser's title is the page's `title` alone, without the name of the site after it. */
+  titleOnly?: true
+  /** The page a host serves for an address the site does not have, written to `404.html`. */
+  notFound?: true
   on: boolean
   inMenu: boolean
   inFooter: boolean
@@ -1106,5 +1116,7 @@ export type SiteDocument = {
   cache?: boolean | number
   /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */
   dnsPrefetch?: boolean
+  /** Where the site is published, as `https://example.org`: with it each page names its full address and the build writes `sitemap.xml`. */
+  url?: string
   agents?: Agents
 }
