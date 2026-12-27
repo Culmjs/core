@@ -27,9 +27,17 @@ export type NodeRaw = {
     /** the left and right edge of the letters, in page coordinates */
     x0?: number
     x1?: number
+    /** each line as drawn, in page coordinates: x, y, width, height */
+    rects?: [number, number, number, number][]
     size: number
     weight: number
   }
+  /** a shape's label drawn smallest, in px after the drawing is scaled */
+  smallLabel?: { size: number; said: string }
+  /** a shape's label that passes the side of its drawing, which cuts it, and by how many px */
+  cutLabel?: { by: number; said: string }
+  /** px of its letters that a clipping block around the layer it is in cuts off */
+  cut?: number
   tap?: { w: number; h: number }
 }
 
@@ -61,7 +69,12 @@ export type ContrastRaw = {
   ratio: number
   large: boolean
   sampled: boolean
+  /** the words, when the block holds several texts of its own: a shape's label */
+  said?: string
 }
+
+/** A text that a block placed with `position: absolute` is painted over, as the browser's hit test says. */
+export type CoveredRaw = { id: string; by: string; width: number }
 
 export type Profile = {
   version: number
@@ -92,6 +105,10 @@ export type Finding = Cell & {
   fix?: string
   /** the plug-in whose exception covers this finding: a block it ships, still as inserted, may break this rule. Reported, and not counted toward failure. */
   allowedBy?: string
+  /** a finding about the design: reported, and not counted toward failure */
+  advice?: true
+  /** the reason a node gives in `accept` for keeping what this finding names. Reported, and not counted toward failure. */
+  accepted?: string
   message: string
   key: string
 }

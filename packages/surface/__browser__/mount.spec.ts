@@ -1726,3 +1726,94 @@ test('after destroy, or after a takeover, the old listeners report nothing', asy
   assert.equal(await p.page.evaluate('window.second.length'), 3)
 })
 const lit = (v: unknown) => `JSON.parse(${JSON.stringify(JSON.stringify(v))})`
+
+test('an element cloned from a <template> mounts before it is in the page, and one of another page is refused in words', async () => {
+  await p.load()
+  const snapshot = JSON.stringify(make().snapshot())
+  const drawn = await p.page.evaluate<string[]>(`(() => {
+    const snapshot = JSON.parse(${JSON.stringify(snapshot)})
+    const template = document.createElement('template')
+    template.innerHTML = '<section><div></div></section>'
+    const draw = (el, top) => {
+      const view = mountSurface(el, { onAction() {} })
+      view.patch(snapshot)
+      document.body.append(top)
+      const color = getComputedStyle(el.shadowRoot.querySelector('[data-id]')).display
+      return el.shadowRoot.querySelectorAll('[data-id]').length + ' ' + color + ' ' + el.isConnected
+    }
+    const one = template.content.firstElementChild.cloneNode(true)
+    const whole = template.content.cloneNode(true)
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    const other = frame.contentDocument.createElement('div')
+    frame.contentDocument.body.append(other)
+    const said = el => { try { mountSurface(el, { onAction() {} }); return 'mounted' } catch (e) { return e.message } }
+    return [
+      draw(one.firstElementChild, one),
+      draw(whole.querySelector('div'), whole),
+      said(other),
+      String(other.shadowRoot),
+      said(template.content.querySelector('div')),
+    ]
+  })()`)
+  // one still inside the template: an engine lets it be moved or not, and never answers with its own error
+  assert.match(drawn[4]!, /^mounted$|belongs to another document/)
+  assert.match(drawn[0]!, /^[1-9]\d* flex true$/)
+  assert.equal(drawn[1], drawn[0])
+  assert.match(drawn[2]!, /belongs to another document/)
+  assert.equal(drawn[3], 'null')
+})
+
+test("a tab's current layer shows while its panel is open", async () => {
+  const tab = (v: string) =>
+    n(v, 'button', {
+      props: { label: v, tabs: 'tab' },
+      on: [{ on: 'click', do: { set: 'tab', to: v } }],
+      style: {
+        base: { color: '#112233' },
+        current: { color: '#cc0000' },
+      },
+    })
+  const panel = (v: string) =>
+    n(`p${v}`, 'box', {
+      props: { tabs: 'panel' },
+      style: {
+        base: { hidden: true },
+        when: [{ state: 'tab', is: v, decl: { hidden: false } }],
+      },
+      children: [t(`t${v}`)],
+    })
+  const s = make()
+  ok(
+    s.apply([
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: n('h', 'column', {
+          state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+          children: [
+            n('l', 'row', {
+              props: { tabs: 'list' },
+              children: [tab('a'), tab('b')],
+            }),
+            panel('a'),
+            panel('b'),
+          ],
+        }),
+      },
+    ]),
+  )
+  await p.load()
+  await p.mount()
+  assert.equal(await p.send(s.snapshot()), true)
+  const colours = () =>
+    p.page.evaluate<string[]>(
+      `['a','b'].map(id => getComputedStyle(window.root.querySelector('[data-id="' + id + '"]')).color)`,
+    )
+  const [on, off] = ['rgb(204, 0, 0)', 'rgb(17, 34, 51)']
+  assert.deepEqual(await colours(), [on, off])
+  await p.page.evaluate(`window.root.querySelector('[data-id="b"]').click()`)
+  assert.deepEqual(await colours(), [off, on])
+})

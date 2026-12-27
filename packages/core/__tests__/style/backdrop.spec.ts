@@ -999,7 +999,7 @@ test('a surface takes maxHeight as it takes maxWidth, and refuses a dialog with 
     refused.map(x => x[1]).filter(x => x === 'surface.overlay'),
     ['surface.overlay'],
   )
-  // a backdrop on a block that is no dialog is refused on a surface by the same sentence as on a site
+  // a backdrop on a block that is no dialog is told to go: a surface refuses the dialog a site's sentence offers
   const plain = validateSite(
     surfaceDoc(
       n('b', 'box', {
@@ -1012,7 +1012,13 @@ test('a surface takes maxHeight as it takes maxWidth, and refuses a dialog with 
     surfaceRegistry(),
     PROFILE,
   ).map(p => [p.nodeId, p.path, p.message])
-  assert.deepEqual(plain, [['b', 'style.base.backdrop', DIALOG_ONLY]])
+  assert.deepEqual(plain, [
+    [
+      'b',
+      'style.base.backdrop',
+      'A surface opens no layer, so backdrop does nothing here. Remove backdrop.',
+    ],
+  ])
 })
 
 test('the attribute spelled in lower case is no setting of a block: the prop is closedBy, as labelledBy is, and the answer names it', () => {

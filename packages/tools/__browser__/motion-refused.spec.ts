@@ -81,11 +81,11 @@ test('culm check names each region that stays flat, with the reason and the bloc
     ]),
   ])
   assert.deepEqual(
-    found.map(f => [f.nodes, f.observed, f.class]),
+    found.map(f => [f.nodes, f.observed, f.class, f.advice]),
     [
-      [['round'], 'around', 2],
-      [['badged'], 'inside badge', 2],
-      [['split'], 'inside d', 2],
+      [['round'], 'around', 2, true],
+      [['badged'], 'inside badge', 2, true],
+      [['split'], 'inside d', 2, true],
     ],
   )
   assert.match(

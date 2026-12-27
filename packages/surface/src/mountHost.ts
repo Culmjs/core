@@ -72,6 +72,15 @@ export function mountSurface(
   options: MountOptions,
 ): SurfaceView {
   const doc = document
+  // an element cloned from a <template> belongs to the template's own document, whose style sheets are not this page's
+  if (el.ownerDocument !== doc) {
+    const top = el.getRootNode({ composed: true })
+    if (top.nodeType !== 9) doc.adoptNode(top)
+    if (el.ownerDocument !== doc)
+      throw new Error(
+        'mountSurface: the element belongs to another document. Mount one of this page, or a copy from document.importNode(template.content, true).',
+      )
+  }
   const style = el.style
   views.get(el)?.destroy() // a second mount takes the element over
   const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' })

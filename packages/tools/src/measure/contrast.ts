@@ -1,4 +1,8 @@
-import { THRESHOLDS, type ContrastRaw } from '@culmjs/core/measure'
+import {
+  THRESHOLDS,
+  type ContrastRaw,
+  type CoveredRaw,
+} from '@culmjs/core/measure'
 import type { Page } from './browser.ts'
 import { decodePng } from './png.ts'
 
@@ -19,14 +23,23 @@ type Item = {
   size: number
   weight: number
   rect: Rect
+  /** The words of a shape's label: one block may hold many. */
+  said?: string
 }
+
+/** A text, a control or a picture, and the block out of the flow that is over it. */
+type Cover = { id: string; by: string }
 
 /**
  * Runs in the page, ported from the old engine's `measureDocument` (its contrast half): each rendered text node, found by walking down the page half a window at a
  * time and looking at the middle half of the window, since a hit test works only on screen. The stack of elements under the text's middle gives the colour layers
  * behind it; a picture or a gradient behind it means the colour is sampled from pixels instead, as does a clip to the text unless the clip shows a linear gradient whose stops it can read (the lowest contrast between its stops is then judged). Self-contained: it is sent to the page as source text.
  */
-function textItems(): Item[] {
+function textItems(
+  textCover: number,
+  pictureCover: number,
+  controlCover: number,
+): (Item | Cover)[] {
   const doc = document
   const win = window
   // pointer-events: none would hide an element from the hit test.
@@ -159,7 +172,26 @@ function textItems(): Item[] {
     }
     return rr - l > 0.5 && b - t > 0.5 ? new DOMRect(l, t, rr - l, b - t) : null
   }
-  const rectsOf = (t: Text, el: Element) => {
+  /** `t` null: the placeholder of the empty control `el`, on the first line of its box. */
+  const rectsOf = (t: Text | null, el: Element) => {
+    if (!t) {
+      const s = win.getComputedStyle(el)
+      const c = el.getBoundingClientRect()
+      const [top, side, end] = [
+        s.paddingTop,
+        s.paddingLeft,
+        s.paddingRight,
+      ].map(parseFloat) as [number, number, number]
+      const h = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2
+      const line = new DOMRect(
+        c.left + side,
+        el.tagName === 'TEXTAREA' ? c.top + top : c.top + (c.height - h) / 2,
+        c.width - side - end,
+        h,
+      )
+      const r = visiblePart(el, line)
+      return r ? [r] : []
+    }
     range.selectNodeContents(t)
     return Array.from(range.getClientRects())
       .map(r => visiblePart(el, r))
@@ -168,7 +200,9 @@ function textItems(): Item[] {
       )
   }
 
-  const pending: { t: Text; el: Element; mid: number }[] = []
+  // with `c`, a control or a picture to look for under the block `c`, asked at `mid`
+  const pending: { t: Text | null; el: Element; mid: number; c?: Element }[] =
+    []
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const t = n as Text
@@ -196,12 +230,166 @@ function textItems(): Item[] {
       })
   }
 
+  for (const el of doc.querySelectorAll<HTMLInputElement>(
+    'input[placeholder],textarea[placeholder]',
+  )) {
+    if (
+      !el.placeholder.trim() ||
+      el.value ||
+      !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    )
+      continue
+    const [r] = rectsOf(null, el)
+    if (r)
+      pending.push({ t: null, el, mid: r.top + win.scrollY + r.height / 2 })
+  }
+
   const items: Item[] = []
+  const covered: Cover[] = []
+  /** The node a block is, for every row of a list alike. */
+  const nodeOf = (e: Element) =>
+    (e.closest('[data-id]')?.getAttribute('data-id') || '').replace(
+      /~[^.~]+/g,
+      '',
+    )
+  const lifted = [...doc.querySelectorAll('[data-id]')].filter(
+    e => win.getComputedStyle(e).position === 'absolute',
+  )
+  /** How solid the fill or the picture is that `e` paints at a point that hits it, as part of `block`: 0 to 1. A gradient counts as its clearest stop: over words it is a glow. */
+  const solid = (e: Element, block: Element) => {
+    const s = win.getComputedStyle(e)
+    const drawn = (e as SVGElement).ownerSVGElement
+      ? s.fill !== 'none' && !e.closest('text')
+        ? (parseColor(s.fill)?.[3] ?? 1)
+        : 0
+      : (MEDIA.has(e.tagName.toUpperCase()) && e.localName !== 'svg') ||
+          s.backgroundImage.includes('url(')
+        ? 1
+        : Math.max(
+            parseColor(s.backgroundColor)?.[3] ?? 0,
+            Math.min(
+              ...(stopsOf(s.backgroundImage) ?? [[0, 0, 0, 0]]).map(q => q[3]!),
+            ),
+          )
+    let o = drawn
+    for (let x: Element | null = e; x; x = x.parentElement) {
+      o *= parseFloat(win.getComputedStyle(x).opacity)
+      if (x === block) break
+    }
+    return o
+  }
+  /** The blocks out of the flow that are painted over a line of this text, asked at the middle of what the two share. */
+  const findCovers = (el: Element, rects: DOMRect[]) => {
+    for (const c of lifted) {
+      if (c.contains(el) || el.contains(c)) continue
+      const b = c.getBoundingClientRect()
+      const hit = rects.some(q => {
+        const l = Math.max(b.left, q.left)
+        const r = Math.min(b.right, q.right)
+        const t = Math.max(b.top, q.top)
+        const e = Math.min(b.bottom, q.bottom)
+        if (r - l <= 1 || e - t <= textCover * q.height) return false
+        for (const x of doc.elementsFromPoint((l + r) / 2, (t + e) / 2)) {
+          if (x === el || el.contains(x)) return false
+          if (c.contains(x) && solid(x, c) > 0.5) return true
+        }
+        return false
+      })
+      if (hit) covered.push({ id: nodeOf(el), by: nodeOf(c) })
+    }
+  }
+  const CONTROL = 'a,button,input,select,textarea,summary'
+  /** Whether a visitor presses `el` itself: a control, or a linked picture, whose `a` takes no part in the layout. */
+  const pressed = (el: Element, c: Element) => {
+    const a = el.closest(CONTROL)
+    return a === el || (!!a && !a.hasAttribute('data-id') && !a.contains(c))
+  }
+  /** Where a control, a picture or a drawing is asked for under a block out of the flow, and whether another control there leaves enough of it to press; null when that is not enough to hide it. A control is asked at its middle, or at the middle of a large part. */
+  const shared = (
+    el: Element,
+    c: Element,
+  ): { at: DOMRect; beside: boolean } | null => {
+    const all = el.getBoundingClientRect()
+    const q = visiblePart(el, all)
+    if (!q) return null
+    const b = c.getBoundingClientRect()
+    const l = Math.max(b.left, q.left)
+    const r = Math.min(b.right, q.right)
+    const t = Math.max(b.top, q.top)
+    const e = Math.min(b.bottom, q.bottom)
+    if (r - l <= 1 || e - t <= 1) return null
+    const part = ((r - l) * (e - t)) / (q.width * q.height)
+    const control = pressed(el, c)
+    const x = q.left + q.width / 2
+    const y = q.top + q.height / 2
+    if (control && x > l && x < r && y > t && y < e)
+      return {
+        at: q,
+        beside: !el.matches(CONTROL) && part <= pictureCover,
+      }
+    return part > (control ? controlCover : pictureCover)
+      ? {
+          at: new DOMRect(l, t, r - l, e - t),
+          beside: control && part <= pictureCover,
+        }
+      : null
+  }
+  /** Whether a click lands on `e`, by its own pointer-events. */
+  const takes = (e: Element) => {
+    style.disabled = true
+    const own = win.getComputedStyle(e).pointerEvents
+    style.disabled = false
+    return own !== 'none'
+  }
+  if (lifted.length)
+    for (const el of doc.querySelectorAll(`${CONTROL},img,video,canvas,svg`)) {
+      if (
+        !el.closest('[data-id]') ||
+        !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      )
+        continue
+      for (const c of lifted) {
+        if (c.contains(el) || el.contains(c)) continue
+        const r = shared(el, c)?.at
+        if (r)
+          pending.push({
+            t: null,
+            el,
+            c,
+            mid: r.top + win.scrollY + r.height / 2,
+          })
+      }
+    }
+  /** Whether the block `c` takes the clicks of a control, or hides it, or hides a picture behind something solid. */
+  const isCovered = (el: Element, c: Element) => {
+    const s = shared(el, c)
+    if (!s) return false
+    const control = pressed(el, c)
+    for (const x of doc.elementsFromPoint(
+      s.at.left + s.at.width / 2,
+      s.at.top + s.at.height / 2,
+    )) {
+      if (x === el || el.contains(x)) return false
+      // a play button on a linked poster, a send button in the end of its field: the rest of both can be pressed
+      if (s.beside && c.contains(x.closest(CONTROL))) return false
+      if (
+        c.contains(x) &&
+        (control ? takes(x) || solid(x, c) > 0.5 : solid(x, c) > 0.9)
+      )
+        return true
+    }
+    return false
+  }
   const fades = new Map<Element, number>()
   const done = new Set<number>()
   const run = (i: number) => {
     const p = pending[i]!
     done.add(i)
+    if (p.c) {
+      if (isCovered(p.el, p.c))
+        covered.push({ id: nodeOf(p.el), by: nodeOf(p.c) })
+      return
+    }
     let el = p.el
     while (win.getComputedStyle(el).display === 'contents' && el.parentElement)
       el = el.parentElement
@@ -210,7 +398,8 @@ function textItems(): Item[] {
     // The boxes are read again: they were measured at another scroll position.
     const rects = rectsOf(p.t, el)
     if (!rects.length) return
-    const cs = win.getComputedStyle(el)
+    if (p.t) findCovers(el, rects)
+    const cs = win.getComputedStyle(el, p.t ? null : '::placeholder')
     const cx = Math.min(
       win.innerWidth - 1,
       Math.max(0, rects[0]!.left + rects[0]!.width / 2),
@@ -218,6 +407,18 @@ function textItems(): Item[] {
     const cy = rects[0]!.top + rects[0]!.height / 2
     const stack =
       cy >= 0 && cy < win.innerHeight ? doc.elementsFromPoint(cx, cy) : []
+    // A cell covers its row and its row group, so the hit test leaves out the two that paint behind it.
+    for (let k = stack.length - 1; k >= 0; k--)
+      if (/^T[DH]$/.test(stack[k]!.tagName)) {
+        const behind: Element[] = []
+        for (
+          let e = stack[k]!.parentElement;
+          e && /^(TR|THEAD|TBODY|TFOOT)$/.test(e.tagName);
+          e = e.parentElement
+        )
+          if (!stack.includes(e)) behind.push(e)
+        stack.splice(k + 1, 0, ...behind)
+      }
     // The text's own element (or something inside it) must be at that point; an ancestor alone means the text is clipped away.
     const at = stack.findIndex(e => e === el || el.contains(e))
     if (at < 0) return
@@ -294,7 +495,7 @@ function textItems(): Item[] {
         if (c[3] >= 0.999) opaque = true
       }
     }
-    let opacity = 1
+    let opacity = p.t ? 1 : parseFloat(cs.opacity)
     for (let e: Element | null = el; e; e = e.parentElement)
       opacity *= parseFloat(win.getComputedStyle(e).opacity)
     if (!sampled && !opaque)
@@ -315,13 +516,13 @@ function textItems(): Item[] {
     }
     const a = fgc[3] * opacity
     const common = {
-      id: (el.closest('[data-id]')?.getAttribute('data-id') || '').replace(
-        /~[^.~]+/g,
-        '',
-      ),
+      id: nodeOf(el),
       alpha: a,
       size: parseFloat(cs.fontSize),
       weight: parseInt(cs.fontWeight, 10) || 400,
+      ...(isSvg && {
+        said: (p.t?.nodeValue || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+      }),
       rect: [
         l + win.scrollX,
         t + win.scrollY,
@@ -384,7 +585,18 @@ function textItems(): Item[] {
                 q.bottom - q.height / 3 + win.scrollY,
               ] as Rect,
           )
-        : [common.rect]
+        : isSvg
+          ? // from the top of the capitals to the line they stand on: a mark above or below a label is not behind it
+            // and from the middle of its first letter to that of its last: a ring round a label touches the ends of its box
+            [
+              [
+                l + (r - l) / 18,
+                t + (b - t) / 5,
+                r - (r - l) / 18,
+                b - (b - t) / 5,
+              ].map((v, k) => v + (k % 2 ? win.scrollY : win.scrollX)) as Rect,
+            ]
+          : [common.rect]
       // its own gradient, and the colour under it, are hidden when the backdrop is sampled
       if (painter) painter.setAttribute('data-culm-tf', inBox ? 'box' : '')
       for (const rect of boxes)
@@ -450,11 +662,11 @@ function textItems(): Item[] {
     }
   win.scrollTo({ left: sx0, top: sy0, behavior: 'instant' })
   style.remove()
-  return items
+  return [...items, ...covered]
 }
 
 const HIDE_TEXT =
-  '[data-culm-tf=""]{background-image:none!important;background-color:transparent!important}[data-culm-tf=box]{background-size:0 0,cover!important}*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
+  '[data-culm-tf=""]{background-image:none!important;background-color:transparent!important}[data-culm-tf=box]{background-size:0 0,cover!important}*,*::before,*::after,*::placeholder{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
 /** Chrome's screenshots stop being reliable far below this. */
 const MAX_HEIGHT = 16000
 
@@ -540,17 +752,19 @@ async function pixelsUnder(
   }
 }
 
-/** The worst contrast of the text of each block (by its node id) in this colour scheme at this window width. The page is left as it was found. */
+/** The worst contrast of the text of each block (by its node id) in this colour scheme at this window width, and the texts something is painted over. The page is left as it was found. */
 export async function contrastOf(
   page: Page,
   scheme: 'light' | 'dark',
   width: number,
-): Promise<ContrastRaw[]> {
+): Promise<{ contrast: ContrastRaw[]; covered: CoveredRaw[] }> {
   // Under tsx, esbuild's keepNames makes a serialised function call __name; the page has to have it.
   await page.evaluate('window.__name=(f)=>f')
-  const items = (await page.evaluate<Item[]>(`(${textItems})()`)).filter(
-    i => i.id,
+  const read = await page.evaluate<(Item | Cover)[]>(
+    `(${textItems})(${THRESHOLDS.textCover},${THRESHOLDS.pictureCover},${THRESHOLDS.controlCover})`,
   )
+  const items = read.filter((i): i is Item => !('by' in i) && !!i.id)
+  const covered = read.filter(i => 'by' in i)
   const sampled = items.filter(i => i.bg === null)
   const faded = sampled.filter(i => i.groups?.length)
   let pixels: string[][]
@@ -578,6 +792,9 @@ export async function contrastOf(
       .catch(() => {})
   }
   const worst = new Map<string, ContrastRaw & { need: number }>()
+  /** Under 3:1 comes first, whatever the text needs: no block may accept it, so it must not hide behind one that may be. */
+  const rank = (ratio: number, need: number) =>
+    ratio / need - (ratio < THRESHOLDS.contrastLarge ? 1 : 0)
   for (const i of items) {
     const px = i.bg === null ? pixels[sampled.indexOf(i)]! : null
     const ratio = px
@@ -607,7 +824,7 @@ export async function contrastOf(
       (i.size >= THRESHOLDS.largeBoldPx && i.weight >= 700)
     const need = large ? THRESHOLDS.contrastLarge : THRESHOLDS.contrastBody
     const prev = worst.get(i.id)
-    if (!prev || ratio / need < prev.ratio / prev.need)
+    if (!prev || rank(ratio, need) < rank(prev.ratio, prev.need))
       worst.set(i.id, {
         id: i.id,
         scheme,
@@ -615,15 +832,18 @@ export async function contrastOf(
         ratio,
         large,
         sampled: !!px,
+        ...(i.said ? { said: i.said } : {}),
         need,
       })
   }
-  return Array.from(worst.values(), w => ({
+  const contrast = Array.from(worst.values(), w => ({
     id: w.id,
     scheme: w.scheme,
     width: w.width,
     ratio: w.ratio,
     large: w.large,
     sampled: w.sampled,
+    ...(w.said ? { said: w.said } : {}),
   }))
+  return { contrast, covered: covered.map(c => ({ ...c, width })) }
 }

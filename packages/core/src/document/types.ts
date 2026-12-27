@@ -3,6 +3,7 @@ import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
 
+/** One of `LOOK_FAMILIES`, which `@culmjs/core` exports; any other name is refused. */
 export type LookFamily = string
 
 export type Look = {
@@ -994,6 +995,8 @@ export type Node = {
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.
    */
   required?: boolean
+  /** Findings of `culm check` this block keeps on purpose, by check, each with the reason: `{ "gradient-text": "The wordmark is a gradient." }`. Never written to the page. */
+  accept?: Partial<Record<CheckId, string>>
   /** Runtime surfaces only. */
   action?: SurfaceAction
 }

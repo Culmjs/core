@@ -1,5 +1,7 @@
 import {
   BAND_REFUSED,
+  CHECK_IDS,
+  NEVER_ACCEPTED,
   DARK_STATE_STYLES,
   DISABLED_STYLES,
   DECL_SCHEMAS,
@@ -423,6 +425,15 @@ const NODE_KEYS: Record<string, Schema> = {
   showIfAny: { type: 'array', minItems: 1, maxItems: 8, items: ref('ref') },
   hide: { type: 'object' },
   locked: { type: 'boolean' },
+  accept: {
+    description:
+      'Findings of culm check this block keeps on purpose, by name, each with the reason. The page does not show it.',
+    type: 'object',
+    propertyNames: {
+      enum: CHECK_IDS.filter(x => !NEVER_ACCEPTED[x]),
+    },
+    additionalProperties: { type: 'string', minLength: 1, maxLength: 200 },
+  },
   origin: { type: 'object' },
   placement: {
     type: 'object',

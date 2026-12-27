@@ -172,6 +172,13 @@ function checkParts(plugin: string, b: BlockDef): void {
   for (const l of Array.isArray(b.looks) ? b.looks : []) {
     const lacks = treeLacks(l?.tree)
     if (lacks) refuse(`a look "${l?.id}" in which ${lacks}. ${TREE_NEEDS}`)
+    if (isObj(l?.tree))
+      walk(l.tree, n => {
+        if (n.accept !== undefined)
+          refuse(
+            `a look "${l.id}" whose "${n.id}" accepts findings, which only a site may; name the rule in the plug-in's allow.`,
+          )
+      })
     if (l?.optional === undefined) continue
     if (
       !Array.isArray(l.optional) ||

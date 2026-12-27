@@ -2,21 +2,32 @@
 import { whenDecls } from '../document/layers.ts'
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
-  Code,
   Node,
   Problem,
   SiteDocument,
   SurfaceProfile,
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
-import { isObj } from '../document/rules.ts'
+import { choices, isObj } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
+import { kindSpec } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
+import {
+  ANCHOR_ONLY,
+  anchorsOf,
+  BACKDROP_ONLY,
+  CLOSEDBY_ONLY,
+  EXPANDED_ONLY,
+} from './opening.ts'
 import { unrollEnv, unrollInstances } from './unroll.ts'
+
+/** What `unitHover` is refused with on a text no motion splits. */
+export const UNIT_HOVER =
+  'A per-unit hover needs a motion that splits this text into letters or words.'
 
 /** What is around a node. */
 type Around = {
@@ -187,12 +198,108 @@ export function appKeyProblems(doc: Obj): Problem[] {
   return out
 }
 
-/** A length written in `vh`, at any depth: every authored size is an object with a `unit`, and no field takes CSS as text. */
-const usesVh = (v: unknown, depth = 0): boolean =>
-  typeof v === 'object' &&
-  v !== null &&
-  depth <= MAX_DEPTH &&
-  ((v as Obj).unit === 'vh' || Object.values(v).some(x => usesVh(x, depth + 1)))
+/** The path of a length written in `vh`, at any depth: every authored size is an object with a `unit`, and no field takes CSS as text. */
+const vhPath = (v: unknown, path = '', depth = 0): string | undefined => {
+  if (typeof v !== 'object' || v === null || depth > MAX_DEPTH) return undefined
+  if ((v as Obj).unit === 'vh') return path
+  for (const [k, x] of Object.entries(v)) {
+    const hit = vhPath(x, path ? `${path}.${k}` : k, depth + 1)
+    if (hit !== undefined) return hit
+  }
+  return undefined
+}
+
+/** The kinds a node of this surface can be: those its profile lists that exist, without the two a surface always refuses. */
+function kindsOf(registry: Registry, profile: SurfaceProfile): string[] {
+  const kinds = profile.kinds.filter(
+    k =>
+      !['embed', 'island', 'instance'].includes(k) &&
+      kindSpec(k, registry.kinds()),
+  )
+  if (profile.pieces?.length) kinds.push('instance')
+  return [...new Set(kinds)].slice(0, 50)
+}
+
+/** The tree's own refusals whose way out a surface refuses too (a layer to open, a motion): the rule, and what the setting needs. */
+const NO_WAY_OUT = new Map<string, readonly [string, string]>([
+  ...[EXPANDED_ONLY, ANCHOR_ONLY, BACKDROP_ONLY, CLOSEDBY_ONLY].map(
+    m => [m, ['overlay', 'opens no layer']] as const,
+  ),
+  [UNIT_HOVER, ['motion', 'has no motion']] as const,
+])
+
+/** Core's advice on a setting this surface refuses as a whole, beside that refusal. */
+const MOOT =
+  /not a popover or dialog|the site has not declared|has no live setting|toggle-popover|command and its target go together|container with track around it/
+/** Whether a problem of the tree's own checks has nothing left to say beside the surface's refusals of the same node. */
+export const isMoot = (p: Problem, own: readonly Problem[]) =>
+  own.some(
+    o =>
+      o.nodeId !== undefined &&
+      o.nodeId === p.nodeId &&
+      // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
+      (o.path === 'kind'
+        ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
+        : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
+          MOOT.test(p.message)),
+  )
+
+/** The list of choices in a sentence without those a surface refuses. */
+const without = (message: string, names: readonly string[]) =>
+  names.reduce(
+    (m, x) => m.replace(`, "${x}"`, '').replace(`"${x}", `, ''),
+    message,
+  )
+
+/** A problem of the tree's own checks as a surface says it: it offers nothing this surface refuses (a layer, a `vh`, a site value). */
+export function onSurface(
+  found: Problem,
+  registry: Registry,
+  profile: SurfaceProfile,
+): Problem {
+  const p = {
+    ...found,
+    message: found.message
+      .replace(/"vh"\|/g, '')
+      .replace(/vh and vw/g, 'vw')
+      .replace(
+        'Use a when layer on site.<name> with hidden instead.',
+        'Use a field of the row, or a when layer on a state with hidden.',
+      ),
+  }
+  const way = NO_WAY_OUT.get(p.message)
+  if (way) {
+    const key = p.path?.split('.').pop()
+    return {
+      ...p,
+      code: 'POLICY_VIOLATION',
+      rule: `surface.${way[0]}`,
+      message: `A surface ${way[1]}, so ${key} does nothing here. Remove ${key}.`,
+    }
+  }
+  if (p.path === 'props.input')
+    return { ...p, message: without(p.message, ['password']) }
+  if (p.path?.startsWith('bind.'))
+    return { ...p, message: without(p.message, ['src', 'tag']) }
+  if (!p.allowed || p.path !== 'kind') return p
+  const kinds = kindsOf(registry, profile)
+  if (p.code === 'UNKNOWN_KIND') return { ...p, allowed: kinds }
+  const allowed = p.allowed.filter(k => kinds.includes(k))
+  const message = p.message.replace(
+    choices(p.allowed),
+    allowed.length ? choices(allowed) : 'no kind this surface has',
+  )
+  return {
+    ...p,
+    message: allowed.includes('box')
+      ? message
+      : message.replace(/: put the [^.]* in a box\.$/, '.'),
+    allowed,
+  }
+}
+
+/** How many places of one node are told for one sentence. */
+const MAX_PLACES = 5
 
 /** What a generated panel inside another product's page must not hold. */
 export function surfaceProblems(
@@ -201,23 +308,32 @@ export function surfaceProblems(
   profile: SurfaceProfile,
 ): Problem[] {
   const out: Problem[] = []
-  const seen = new Set<string>()
+  /** The places one sentence holds for in one node (a rule may have several, each its own fault): the first few are told, the last of them says how many more there are. */
+  const seen = new Map<string, { at: Set<string>; last: Problem }>()
   const { depth } = registry.limits
   const refuse = (
     rule: string,
     message: string,
     nodeId?: string,
-    code: Code = 'POLICY_VIOLATION',
+    more: Partial<Problem> = {},
   ) => {
-    const key = `${rule} ${nodeId ?? ''}`
-    if (seen.has(key)) return
-    seen.add(key)
-    out.push({
-      code,
+    const key = `${rule} ${nodeId ?? ''} ${more.path === undefined ? '' : message}`
+    const path = more.path ?? ''
+    const told = seen.get(key)
+    if (told && (told.at.has(path) || told.at.size >= MAX_PLACES))
+      return void told.at.add(path)
+    const last: Problem = {
+      code: 'POLICY_VIOLATION',
       message,
       rule: `surface.${rule}`,
       ...(nodeId === undefined ? {} : { nodeId }),
-    })
+      ...more,
+    }
+    out.push(last)
+    if (told) {
+      told.at.add(path)
+      told.last = last
+    } else seen.set(key, { at: new Set([path]), last })
   }
 
   // a string would match by substring
@@ -274,7 +390,7 @@ export function surfaceProblems(
 
   // `vh` would size against the product's window
   const noHeight =
-    'A surface has no set height, so nothing in it is sized in vh.'
+    'A surface has no set height, so nothing in it is sized in vh. Use px, or leave the size out.'
 
   const keyed = (repeat: unknown) =>
     isObj(repeat) &&
@@ -282,23 +398,59 @@ export function surfaceProblems(
     repeat.group === undefined &&
     !!registry.source(repeat.source)?.key
 
+  const kinds = kindsOf(registry, profile)
   const check = (w: Obj, around: Around) => {
     const id = idOf(w)
-    const no = (rule: string, what: string) =>
-      refuse(rule, `A surface cannot have ${what}.`, id)
+    /** What it cannot have, where, and what to do: unless `fix` says more, take away the setting the path ends in. */
+    const no = (
+      rule: string,
+      what: string,
+      path: string,
+      fix = `Remove ${path.split('.').pop()}.`,
+      allowed?: string[],
+    ) =>
+      refuse(rule, `A surface cannot have ${what}. ${fix}`, id, {
+        path,
+        ...(allowed && { allowed: [...allowed] }),
+      })
     const { kind } = w
-    if (kind === 'island') no('island', 'an island')
-    else if (kind === 'embed') no('embed', 'an embed')
+    const OTHER = 'Use one of the allowed kinds.'
+    if (kind === 'island') no('island', 'an island', 'kind', OTHER, kinds)
+    else if (kind === 'embed')
+      no(
+        'embed',
+        'an embed',
+        'kind',
+        'Link to its address, or use one of the allowed kinds.',
+        kinds,
+      )
     else if (kind === 'instance') {
       if (!own(w.component as string))
-        no('piece', 'a piece its profile does not name')
+        no(
+          'piece',
+          'a piece its profile does not name',
+          'component',
+          profile.pieces?.length
+            ? 'Use one of the allowed pieces.'
+            : 'It names none, so remove this node.',
+          Array.isArray(profile.pieces) ? profile.pieces.slice(0, 50) : [],
+        )
     } else if (!profile.kinds.includes(kind as string))
-      no('kind', 'a kind its profile does not list')
-    if (w.tool !== undefined || w.acts !== undefined) no('tool', 'tools')
-    if (w.live !== undefined) no('backend', 'live data')
+      no('kind', 'a kind its profile does not list', 'kind', OTHER, kinds)
+    if (w.tool !== undefined || w.acts !== undefined)
+      no('tool', 'tools', w.tool !== undefined ? 'tool' : 'acts')
+    if (w.live !== undefined) no('backend', 'live data', 'live')
     // the children are visited on their own
-    if (usesVh({ ...w, children: undefined })) refuse('height', noHeight, id)
-    if (w.motion !== undefined) no('motion', 'motion')
+    const vh = vhPath({ ...w, children: undefined })
+    if (vh !== undefined) refuse('height', noHeight, id, { path: vh })
+    if (w.motion !== undefined)
+      no(
+        'motion',
+        'motion',
+        'motion',
+        'Remove motion; the styles animate and transition work here.',
+      )
+    if (w.accept !== undefined) no('accept', 'accepted findings', 'accept')
     if (
       w.required === true &&
       (around.repeat || around.conditional || conditional(w))
@@ -307,29 +459,50 @@ export function surfaceProblems(
         'required',
         'A required node cannot be in repeated rows or under a show condition.',
         id,
+        { path: 'required' },
       )
 
     const p = isObj(w.props) ? w.props : {}
+    /** The first of these props that is set, as a path, and all of them, for the sentence. */
+    const setOf = (keys: string[], more: string[] = []) => {
+      const set = keys.filter(k => p[k] !== undefined)
+      return set.length
+        ? {
+            path: `props.${set[0]}`,
+            fix: `Remove ${[...set, ...more].join(' and ')}.`,
+          }
+        : undefined
+    }
     if (w.action !== undefined) {
       if (!actionOk(w.action))
         refuse(
           'action',
           'An action is a name and a plain-text description, and nothing else.',
           id,
-          'INVALID_DOCUMENT',
+          { code: 'INVALID_DOCUMENT', path: 'action' },
         )
       else if (kind !== 'form' && kind !== 'button')
-        refuse('action', 'Only a form or a button can have an action.', id)
+        refuse('action', 'Only a form or a button can have an action.', id, {
+          path: 'action',
+        })
     }
     if (around.actionForm && isField(w) && !nameOk(p.key))
-      refuse('fieldKey', 'A field of a form with an action needs a key.', id)
+      refuse('fieldKey', 'A field of a form with an action needs a key.', id, {
+        path: 'props.key',
+      })
     if (kind === 'form' && around.forms)
-      refuse('nestedForm', 'A form cannot be inside another form.', id)
+      refuse(
+        'nestedForm',
+        'A form cannot be inside another form. Move it outside the form.',
+        id,
+        { path: 'kind' },
+      )
     if (kind === 'form' && w.action !== undefined && !hasSubmit(w, depth))
       refuse(
         'submit',
         'A form with an action needs a button with no action, trigger or link, and not of type "button", outside repeated rows and show conditions.',
         id,
+        { path: 'children' },
       )
     if (
       kind === 'button' &&
@@ -340,6 +513,7 @@ export function surfaceProblems(
         'buttonAction',
         'A button in a form with an action, or with a link, cannot have its own action.',
         id,
+        { path: 'action' },
       )
     if (w.repeat !== undefined) {
       const template = templateOf(w)
@@ -351,6 +525,7 @@ export function surfaceProblems(
           'formRepeat',
           'A form with an action cannot repeat its fields or submit buttons.',
           id,
+          { path: 'repeat' },
         )
       if (
         holds(template, depth, interactive) &&
@@ -360,6 +535,7 @@ export function surfaceProblems(
           'rowKey',
           'Rows that can be used need a top-level, ungrouped repeat over a source with a key.',
           id,
+          { path: 'repeat' },
         )
     }
     // the compiler writes a submit button only in a form with an action, so anywhere else the setting does nothing
@@ -373,16 +549,29 @@ export function surfaceProblems(
         'submit',
         'A surface submits only a form with an action, so type "submit" does nothing here. Give the form an action, or remove type.',
         id,
+        { path: 'props.type' },
       )
-    const runs = objects(p.runs)
+    /** Where a run holds one of these keys. */
+    const inRun = (key: string) => {
+      const i = Array.isArray(p.runs)
+        ? p.runs.findIndex(r => isObj(r) && r[key] !== undefined)
+        : -1
+      return i < 0 ? undefined : `props.runs.${i}.${key}`
+    }
     if (kind === 'field' && p.input === 'password')
-      no('password', 'a password field')
+      no(
+        'password',
+        'a password field',
+        'props.input',
+        'Remove the field: a password is asked for on a page of the product.',
+      )
     // a surface posts nothing, so a post name has nowhere to go
     if (kind === 'field' && p.post !== undefined)
       refuse(
         'post',
         "A surface does not post its fields, so a field's post name does nothing here. Remove post.",
         id,
+        { path: 'props.post' },
       )
     // a surface's mount takes no `dir` (surface/describe.ts leaves it out), so a text's direction would do nothing
     if (kind === 'text' && p.dir !== undefined)
@@ -390,84 +579,155 @@ export function surfaceProblems(
         'dir',
         "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
         id,
+        { path: 'props.dir' },
       )
-    if (
-      (kind === 'text' || kind === 'button') &&
-      (p.lang !== undefined || runs.some(r => r.lang !== undefined))
-    )
-      refuse(
-        'lang',
-        "A surface does not write a text's language, so lang does nothing here. Remove lang.",
-        id,
-      )
+    if (kind === 'text' || kind === 'button') {
+      const path = p.lang !== undefined ? 'props.lang' : inRun('lang')
+      if (path)
+        refuse(
+          'lang',
+          "A surface does not write a text's language, so lang does nothing here. Remove lang.",
+          id,
+          { path },
+        )
+    }
     if (kind === 'text' && p.anchor !== undefined)
       refuse(
         'anchor',
         'A surface is not a page of its own address, so a heading there has no anchor. Remove anchor.',
         id,
+        { path: 'props.anchor' },
       )
     // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
     if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
-      refuse('toggle', TOGGLE, id)
-    if (runs.some(r => r.math !== undefined)) no('math', 'math')
-    if (
-      p.src !== undefined ||
-      (isObj(w.bind) && w.bind.src !== undefined) ||
-      notAsset(p.assetId) ||
-      notAsset(p.poster) ||
-      [p.link, p.viewAll, ...runs.map(r => r.link)].some(badFile)
-    )
-      no('src', 'an image or file address')
-    if (
-      p.layer !== undefined ||
-      p.opens !== undefined ||
-      p.command !== undefined ||
-      (kind === 'button' && p.openOn !== undefined)
-    )
-      no('overlay', 'a layer or a command that opens one')
+      refuse('toggle', TOGGLE, id, { path: 'props.toggle' })
+    const math = inRun('math')
+    if (math) no('math', 'math', math, 'Write it as text.')
+    const file = [
+      p.src !== undefined && 'props.src',
+      isObj(w.bind) && w.bind.src !== undefined && 'bind.src',
+      notAsset(p.assetId) && 'props.assetId',
+      notAsset(p.poster) && 'props.poster',
+      badFile(p.link) && 'props.link.file',
+      badFile(p.viewAll) && 'props.viewAll.file',
+      ...(Array.isArray(p.runs) ? p.runs : []).map(
+        (r, i) => isObj(r) && badFile(r.link) && `props.runs.${i}.link.file`,
+      ),
+    ].find(x => typeof x === 'string')
+    const FILE =
+      'Name a file the product supplies by its plain id (an image takes it as assetId), or leave it out.'
+    if (file) no('src', 'an image or file address', file, FILE)
+    const LAYER = ['layer', 'opens', 'command']
+    if (kind === 'button') LAYER.push('openOn')
+    // what is left behind without the layer is refused next, so it is named with it
+    const layer =
+      setOf(LAYER) &&
+      setOf(
+        [...LAYER, 'closedBy'],
+        [
+          ...(isObj(w.style) && w.style.expanded !== undefined
+            ? ['style.expanded']
+            : []),
+          ...(isObj(w.style) &&
+          isObj(w.style.base) &&
+          w.style.base.backdrop !== undefined
+            ? ['style.base.backdrop']
+            : []),
+          ...anchorsOf(w).map(l => `style.${l}.anchor`),
+        ],
+      )
+    if (layer)
+      no(
+        'overlay',
+        'a layer or a command that opens one',
+        layer.path,
+        `${layer.fix} To show and hide a block, let a click toggle a state.`,
+      )
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
-      no('cursor', 'a pattern that follows the pointer')
+      no('cursor', 'a pattern that follows the pointer', 'props.pattern.cursor')
     // the arrow keys are the base script's, which a surface does not run; a plug-in kind keeps its own `keys`
     if (
       ['box', 'row', 'column', 'list'].includes(kind as string) &&
       p.keys !== undefined
     )
-      no('trigger', 'a setting that moves focus with the arrow keys')
+      no(
+        'trigger',
+        'a setting that moves focus with the arrow keys',
+        'props.keys',
+      )
     // a surface runs no pointer or list-tools script, so these would do nothing
-    if (
-      [p.tag, p.chunk, p.showFirst, p.done, p.busy].some(
-        v => v !== undefined,
-      ) ||
-      (isObj(w.bind) && w.bind.tag !== undefined)
-    )
-      no('trigger', 'a list, clipboard, scheme or progress setting')
+    const tools = setOf(['tag', 'chunk', 'showFirst', 'done', 'busy'])
+    const TOOLS = 'a list, clipboard, scheme or progress setting'
+    if (tools) no('trigger', TOOLS, tools.path, tools.fix)
+    else if (isObj(w.bind) && w.bind.tag !== undefined)
+      no('trigger', TOOLS, 'bind.tag')
 
-    for (const t of objects(w.on)) {
-      if (t.on !== 'click') no('trigger', 'a trigger other than a click')
+    const CLICK =
+      'A click can set, toggle or step a state, scroll to a node or go to a link.'
+    for (const [i, t] of (Array.isArray(w.on) ? w.on : []).entries()) {
+      if (!isObj(t)) continue
+      if (t.on !== 'click')
+        no(
+          'trigger',
+          'a trigger other than a click',
+          `on.${i}.on`,
+          'Write "click", or remove the trigger.',
+        )
       if (!isObj(t.do)) continue
-      if ('value' in t.do || 'clear' in t.do || 'load' in t.do)
-        no('trigger', 'an action on values or live data')
-      if (badFile(t.do.goTo)) no('src', 'an image or file address')
-      if ('open' in t.do || 'close' in t.do)
-        no('overlay', 'a trigger that opens or closes a layer')
+      const does = (test: (k: string) => boolean) => {
+        const k = Object.keys(t.do as Obj).find(test)
+        return k && `on.${i}.do.${k}`
+      }
+      const value = does(k => ['value', 'clear', 'load'].includes(k))
+      if (value) no('trigger', 'an action on values or live data', value, CLICK)
+      if (badFile(t.do.goTo))
+        no('src', 'an image or file address', `on.${i}.do.goTo.file`, FILE)
+      const opens = does(k => k === 'open' || k === 'close')
+      if (opens)
+        no('overlay', 'a trigger that opens or closes a layer', opens, CLICK)
       // the list tools are a page script of their own, which a surface does not run
-      if (Object.keys(t.do).some(isListTool))
-        no('trigger', 'a list, clipboard, scheme or progress action')
+      const tool = does(isListTool)
+      if (tool)
+        no(
+          'trigger',
+          'a list, clipboard, scheme or progress action',
+          tool,
+          CLICK,
+        )
     }
 
-    let cursor = p.track !== undefined
+    const CURSOR = 'a block that follows the pointer'
+    if (p.track !== undefined) no('cursor', CURSOR, 'props.track')
     if (isObj(w.style))
       for (const [layer, v] of Object.entries(w.style))
-        for (const decl of layer === 'when'
-          ? objects(v).flatMap(x => whenDecls(x).map(([, d]) => d))
+        for (const [at, decl] of layer === 'when'
+          ? objects(v).flatMap((x, i) =>
+              whenDecls(x).map(([k, d]) => [`when.${i}.${k}`, d] as const),
+            )
           : layer === 'atWidth' || layer === 'has'
-            ? objects(v).map(x => x.decl)
-            : [v]) {
-          if (followsPointer(decl)) cursor = true
-          if (pinned(decl)) no('overlay', 'a pinned or fixed block')
-          if (scrolls(decl)) no('trigger', 'a style that reacts to scrolling')
+            ? objects(v).map((x, i) => [`${layer}.${i}.decl`, x.decl] as const)
+            : [[layer, v] as const]) {
+          if (!isObj(decl)) continue
+          const path = `style.${at}`
+          if (followsPointer(decl))
+            no(
+              'cursor',
+              CURSOR,
+              `${path}.${decl.follow !== undefined ? 'follow' : 'spotlight'}`,
+            )
+          if (pinned(decl))
+            no(
+              'overlay',
+              'a pinned or fixed block',
+              `${path}.${decl.pin !== undefined ? 'pin' : 'position'}`,
+            )
+          if (scrolls(decl))
+            no(
+              'trigger',
+              'a style that reacts to scrolling',
+              `${path}.appearAfter`,
+            )
         }
-    if (cursor) no('cursor', 'a block that follows the pointer')
   }
   eachNode(doc, depth, check)
   // an instance's overrides and settings are not stored nodes: check what it draws
@@ -475,6 +735,11 @@ export function surfaceProblems(
     const env = unrollEnv(doc, registry.kinds(), registry.styles())
     for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
       visit(unrollInstances(root, doc.components, env), depth, check)
+  }
+  for (const { at, last } of seen.values()) {
+    const more = at.size - MAX_PLACES
+    if (more > 0)
+      last.message += ` The same is wrong in ${more} more ${more === 1 ? 'place' : 'places'} of this block.`
   }
   return out
 }

@@ -14,6 +14,7 @@ import {
   type SiteStyles,
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
+import { tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
@@ -100,6 +101,7 @@ import {
   MARKERS,
   ON_CONTROL,
   PRESSED_SEL,
+  SELECTED_SEL,
   PSEUDO,
   STATE_SEL,
   TF,
@@ -390,7 +392,8 @@ export function prepareStyles(
       r: Record<Variant, string>
       inline?: Partial<Record<Variant, string>>
       extra?: Extra
-      pressed?: boolean
+      /** The current layer's selector tail, on a control that marks its own state. */
+      marked?: string
       /** The ids of the layers the class's buttons open, for its `expanded` layer. */
       opens: Set<string>
       /** A details' summary rule of each layer, written right after the layer's own rule. */
@@ -460,7 +463,7 @@ export function prepareStyles(
     kind: CompileKind,
     rules: Rules,
     extra?: Extra,
-    pressed = false,
+    marked?: string,
     sum?: Record<Variant, string>,
     opens?: string,
   ) => {
@@ -476,7 +479,7 @@ export function prepareStyles(
       ...VARIANTS.map(v => r[v]),
       extra?.key ?? '',
       // only a class that has a current layer differs by it
-      pressed && !!r.current,
+      marked !== undefined && !!r.current && marked,
       ...(sum ? [sum] : []),
     ])
     let e = classes.get(key)
@@ -486,7 +489,7 @@ export function prepareStyles(
         kind,
         r,
         extra,
-        pressed: pressed && !!r.current,
+        marked: r.current ? marked : undefined,
         sum,
         opens: new Set(),
       }
@@ -722,7 +725,14 @@ export function prepareStyles(
         }
       }
       const wd = w.style?.base?.width
-      if (typeof wd === 'object' && wd.unit === 'px')
+      // in a row that scrolls sideways a share of the width would shrink to fit, and the row never scroll
+      if (
+        typeof wd === 'object' &&
+        (wd.unit === 'px' ||
+          (p.kind === 'row' &&
+            p.style?.base?.direction !== 'column' &&
+            p.style?.base?.overflow === 'scroll-x'))
+      )
         r.base.push('flex-shrink:0')
       if (lone(ctx.centre, w, p))
         // a lone block with a max width in a row sits in the middle of the row's main axis (a header's inner row)
@@ -1966,8 +1976,14 @@ export function prepareStyles(
             : w.kind,
       r,
       extra,
-      // a filter or scheme button the tools script marks aria-pressed
-      w.kind === 'button' && (schemes || !!w.on?.some(t => 'filter' in t.do)),
+      // a filter or scheme button the tools script marks aria-pressed, a tab the states script marks aria-selected
+      w.kind !== 'button'
+        ? undefined
+        : schemes || w.on?.some(t => 'filter' in t.do)
+          ? PRESSED_SEL
+          : tabsOf(w) === 'tab'
+            ? SELECTED_SEL
+            : undefined,
       VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
       opens,
     )
@@ -2509,7 +2525,7 @@ export function prepareStyles(
       sel: (
         c: string,
         kind: CompileKind,
-        pressed?: boolean,
+        marked?: string,
         opens?: ReadonlySet<string>,
       ) => string,
       summary?: (c: string) => string,
@@ -2519,7 +2535,7 @@ export function prepareStyles(
           ? [
               {
                 cls: e.cls,
-                tmpl: `${sel('\0', e.kind, e.pressed, e.opens)}${PSEUDO[e.kind] ?? ''}`,
+                tmpl: `${sel('\0', e.kind, e.marked, e.opens)}${PSEUDO[e.kind] ?? ''}`,
                 body: (inline?.has(e.cls) && e.inline?.[v]) || e.r[v],
               },
             ]
@@ -2535,7 +2551,7 @@ export function prepareStyles(
             body: x.css,
             at: [`@container s-q (min-width:${x.min}px)`],
           })),
-        ...openItems(e.cls, sel('\0', e.kind, e.pressed), e.extra?.openAt?.[v]),
+        ...openItems(e.cls, sel('\0', e.kind, e.marked), e.extra?.openAt?.[v]),
         v === 'base' ||
         v === 'tablet' ||
         v === 'md' ||
@@ -2587,13 +2603,13 @@ export function prepareStyles(
       v: Variant,
       c: string,
       k: CompileKind,
-      pressed?: boolean,
+      marked?: string,
     ) =>
       v === 'current' && k === 'menu'
         ? // the link rule `.c a{color:inherit}` weighs (0,1,1): the current layer must weigh more, not follow it
           `.${c} a[aria-current="page"]`
-        : v === 'current' && pressed
-          ? `.${c}${PRESSED_SEL}`
+        : v === 'current' && marked
+          ? `.${c}${marked}`
           : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
             (v === 'checked' || v === 'invalid') &&
               (k === 'field-row' || k === 'field-group')

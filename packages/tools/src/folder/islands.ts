@@ -1,4 +1,4 @@
-import { transformSync } from 'esbuild'
+import { buildSync, transformSync, type BuildFailure } from 'esbuild'
 import { ISLAND_NAME, islandProblems } from '@culmjs/core'
 import type { IslandDef, Problem } from '@culmjs/core'
 import { isObj } from '../shared.ts'
@@ -58,16 +58,84 @@ export function minifyModule(text: string): string {
   }
 }
 
+/** Whether the module looks at whether there is a `require`, or passes it on. esbuild renames only the real ones, so words in a comment or a string do not count. */
+const guardsRequire = (text: string) =>
+  /\b__culm_require\b(?!\()|\btypeof __culm_module\b|\.require\b/.test(
+    transformSync(text, {
+      target: 'esnext',
+      legalComments: 'none',
+      define: {
+        require: '__culm_require',
+        module: '__culm_module',
+        exports: '__culm_module',
+      },
+    }).code,
+  )
+
+/** Whether what follows `before` on a printed line runs as soon as the module does: the line starts a statement of the module itself, with no condition, function or open bracket on the way. In doubt, no. */
+const runsFirst = (before: string) =>
+  /^[\w$(]/.test(before) &&
+  !/\?|&&|\|\||=>|\b(function|class|if|else|for|while|switch|try|do)\b/.test(
+    before,
+  ) &&
+  !/[{[]/.test(before.replace(/\{[^{}]*\}|\[[^[\]]*\]/g, ''))
+
+/**
+ * The modules this text asks for by a bare name (`lit`), which no browser can find; none when the text does not parse.
+ * `fails` is the first that is sure to fail: an import, or a `require()` the module runs first thing. `may` is every one of them, for when none is.
+ */
+export function bareImports(text: string): { fails?: string; may: string[] } {
+  if (!/\b(import|export|require)\b/.test(text)) return { may: [] }
+  try {
+    buildSync({
+      // printed again, so only a statement of the module itself starts its line
+      stdin: {
+        contents: transformSync(text, {
+          target: 'esnext',
+          legalComments: 'none',
+        }).code,
+        loader: 'js',
+      },
+      bundle: true,
+      external: ['./*', '../*', '/*'],
+      format: 'esm',
+      target: 'esnext',
+      write: false,
+      logLevel: 'silent',
+      logLimit: 0,
+    })
+    return { may: [] }
+  } catch (e) {
+    // esbuild lets by an import() whose failure the module catches
+    const found = ((e as Partial<BuildFailure>).errors ?? []).flatMap(x => {
+      const name = /^Could not resolve "(.*)"$/.exec(x.text)?.[1]
+      if (!name || /^(?!node:)[a-z][a-z0-9+.-]*:/i.test(name)) return []
+      const { lineText = '', column = 0 } = x.location ?? {}
+      return [{ name, before: lineText.slice(0, column) }]
+    })
+    const guarded = found.length > 0 && guardsRequire(text)
+    const fails = found.find(
+      ({ before }) =>
+        !/\brequire\($/.test(before) || (!guarded && runsFirst(before)),
+    )
+    return {
+      ...(fails && { fails: fails.name }),
+      may: [...new Set(found.map(x => x.name))],
+    }
+  }
+}
+
 /**
  * The islands of a folder: `islands/<name>.js` is the module and `islands/<name>.json` what the page needs to know of it
  * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`, `acts` when it has them). A file of a pair that is missing, a
  * descriptor that is wrong and a module over its budget are each a problem located at the file. The module is held minified, and its budget counts
- * the minified bytes. Its own text is never judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
+ * the minified bytes. Of its own text only an import by a bare name is judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
  */
 export function loadIslands(
   files: ReadonlyMap<string, string>,
   read: Read,
   problems: Located[],
+  notices?: Located[],
 ): IslandDef[] {
   const names = new Set<string>()
   for (const f of files.keys())
@@ -97,6 +165,22 @@ export function loadIslands(
     }
     if (!files.has(json)) {
       report(js, `${js} needs its descriptor, ${json}, beside it.`)
+      continue
+    }
+    const bare = bareImports(files.get(js)!)
+    if (bare.fails === undefined && bare.may.length)
+      notices?.push({
+        code: 'UNSUPPORTED_CAPABILITY',
+        message: `${js} may call ${bare.may.map(x => `require("${x.slice(0, 60)}")`).join(', ')}, which a browser does not have. If it runs there, bundle the module into this one file.`,
+        file: js,
+        line: 1,
+        column: 1,
+      })
+    if (bare.fails !== undefined) {
+      report(
+        js,
+        `${js} imports "${bare.fails.slice(0, 60)}" by name, which a browser cannot find. Bundle the module into this one file, for example with esbuild --bundle --format=esm.`,
+      )
       continue
     }
     const before = problems.length

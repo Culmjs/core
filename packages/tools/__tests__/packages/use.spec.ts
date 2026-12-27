@@ -187,6 +187,25 @@ test('mismatch_fails: a file added, a file removed, a dot file, a folder of its 
   }
 })
 
+test('a component of a package accepts no finding for the site: what it wrote is left out, and check says so', async () => {
+  const files = await fixtureFiles()
+  const piece = JSON.parse(files.get('price-table.json')!)
+  piece.root.accept = { contrast: 'The author likes it faint.' }
+  files.set('price-table.json', JSON.stringify(piece))
+  const dir = await withShop(files)
+  await bindShop(dir)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const p = await openProject(dir)
+  assert.deepEqual(p.loaded.problems, [])
+  assert.equal(shopComponent(p).root.accept, undefined)
+  const r = await run(['check'], dir)
+  assert.match(
+    r.err,
+    /price-table\.json:.*The package "shop" accepts findings of culm check on .*; only the site may/,
+  )
+})
+
 test('use_expands: after approval the component compiles; its nodes carry origin with the package name and version; its settings apply', async () => {
   const dir = await approvedShop()
   const p = await openProject(dir)

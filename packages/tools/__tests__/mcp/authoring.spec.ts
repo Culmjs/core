@@ -27,7 +27,8 @@ const closers: (() => Promise<void>)[] = []
 after(async () => {
   for (const c of closers) await c()
 })
-const fakeBrowser = () => {
+/** `past`: how many px wider than its window every page is. */
+const fakeBrowser = (past = 0) => {
   const page = {
     close: async () => {},
     blocked: [] as string[],
@@ -45,7 +46,8 @@ const fakeBrowser = () => {
     screenshot: async () => new Uint8Array(),
     evaluate: async (expr: string) => {
       const m = /\)\(document, window, (\d+)\)$/.exec(expr)
-      if (m) return { width: +m[1]!, docWidth: +m[1]!, nodes: [], wide: [] }
+      if (m)
+        return { width: +m[1]!, docWidth: +m[1]! + past, nodes: [], wide: [] }
       return expr.includes('fonts.ready') ? true : []
     },
   }
@@ -78,17 +80,19 @@ async function connect(
   seen: unknown[][] = [],
   jsonOps = false,
   sections = false,
+  kids: Node[] = [],
+  past = 0,
 ) {
   const registry = createRegistry()
-  const store = memoryStore({
-    s: { ...emptySite('Ada', LOOK), styles: STYLES },
-  })
+  const doc: SiteDocument = { ...emptySite('Ada', LOOK), styles: STYLES }
+  doc.pages[0]!.root.children = kids
+  const store = memoryStore({ s: doc })
   const server = createMcpServer({
     store,
     registry,
     site: 's',
     data,
-    browser: fakeBrowser() as never,
+    browser: fakeBrowser(past) as never,
     fetch: fakeFetch(seen) as never,
     jsonOps,
     sections,
@@ -699,6 +703,38 @@ test('sections: a receipt names at most 3 issues, one per check, and moreIssues 
   assert.equal(r.json.moreIssues, true)
   assert.equal(r.json.measurement, 'complete')
   assert.ok(!('findings' in r.json))
+})
+
+test('sections: a receipt puts defects before advice, marks advice, and leaves out what a block accepts', async () => {
+  const kept = {
+    id: 'e',
+    kind: 'text',
+    name: 'E',
+    slot: { grow: 0, align: 'stretch' },
+    props: { level: 'p', runs: [{ text: '🚀' }] },
+    accept: { 'emoji-icon': 'The mark of the team.' },
+  } as Node
+  const { call } = await connect([], false, true, [kept], 40)
+  const r = await call('write', {
+    baseRevision: 0,
+    jsx:
+      '<Page path="/"><Text id="e">🚀</Text><Text id="g" style={{shadow:{x:0,y:0,blur:60,spread:0,color:"#0ff"}}}>Glow</Text>' +
+      '<Shape id="s1" geometry={{type:"rect"}} fill="#ff0000"/></Page>',
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.deepEqual(
+    r.json.issues.map((i: { check: string; advice?: true }) => [
+      i.check,
+      i.advice,
+    ]),
+    [
+      ['raw-colour', undefined],
+      // found last, and wider than the window
+      ['h-scroll', undefined],
+      ['no-accent', true],
+    ],
+  )
+  assert.equal(r.json.accepted, 1)
 })
 
 test('sections: a clean write has no issues, no moreIssues, and no measuredRevision when measured at its own revision', async () => {

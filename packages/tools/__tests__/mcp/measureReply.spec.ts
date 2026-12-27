@@ -162,6 +162,24 @@ test('distinct messages at one cell stay paired with their matching messages acr
   )
 })
 
+test('advice and an accepted finding keep their mark, and the reply counts the accepted rows apart', () => {
+  const r = measureReply(
+    report([
+      finding(1280, 'light', { advice: true }),
+      finding(1280, 'light', { nodes: ['z'], accepted: 'On purpose.' }),
+      finding(834, 'light', { nodes: ['z'], accepted: 'On purpose.' }),
+    ]),
+  ) as { accepted?: number; findings: { advice?: true; accepted?: string }[] }
+  assert.deepEqual(
+    r.findings.map(f => [f.advice, f.accepted]),
+    [
+      [true, undefined],
+      [undefined, 'On purpose.'],
+    ],
+  )
+  assert.equal(r.accepted, 1)
+})
+
 test('a finding an exception allows keeps allowedBy, and the reply counts the allowed rows apart; with none, nothing is added', () => {
   const allowed = finding(390, 'light', {
     check: 'tap-target',
@@ -224,4 +242,16 @@ test('the reply carries the report plugins when there are some, and no plugins k
   const plugins = [{ name: 'taste', version: 2 }]
   assert.deepEqual(measureReply({ ...report(all), plugins }).plugins, plugins)
   assert.equal('plugins' in measureReply(report(all)), false)
+})
+
+test('a row for several cells has the message of the worst, and no message hides a character', () => {
+  const at = (width: number, observed: number, message: string) =>
+    finding(width, 'light', { observed, message })
+  const [row] = compactFindings([
+    at(1280, 4, 'A at 4:1'),
+    at(834, 1.2, 'B\u001b[31m\u202e at 1.2:1'),
+    at(390, 3, 'C at 3:1'),
+  ])
+  assert.deepEqual(row!.at, ['1280', '834', '390'])
+  assert.equal(row!.message, 'B [31m at 1.2:1')
 })

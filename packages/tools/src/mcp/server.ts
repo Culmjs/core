@@ -50,13 +50,14 @@ import { rowPages } from '@culmjs/core/data'
 import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
-import { measureReply } from './measureReply.ts'
+import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
 import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
+import { checkNotices } from '../folder/load.ts'
 import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
 import {
@@ -82,7 +83,7 @@ import {
   type TrackerOptions,
 } from '../folder/trackers.ts'
 import { checkSpec, forAgent, type Added } from '../packages/add.ts'
-import { agentFacts } from '../packages/facts.ts'
+import { agentFacts, short } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { renderImage, SIZE_PRESETS } from '../render/render.ts'
 
@@ -1669,11 +1670,12 @@ export function createMcpServer(o: McpOptions): Server {
           classes: [1, 2],
         })
         const m = JSON.parse(mr.content[0]!.text) as Obj
-        // a finding a plug-in allows is not an issue to repair: the receipt counts it apart
+        // a finding a plug-in allows or a node accepts is not an issue to repair: the receipt counts it apart
         // and a page over a limit is said in `warning`
         const findings = ((m.findings ?? []) as Obj[]).filter(
           f =>
             !f.allowedBy &&
+            f.accepted === undefined &&
             !(
               f.check === 'invalid' &&
               over!.some(
@@ -1683,6 +1685,8 @@ export function createMcpServer(o: McpOptions): Server {
               )
             ),
         )
+        // advice waits behind what is broken: three rows are all the receipt shows
+        findings.sort((a, b) => +!!a.advice - +!!b.advice)
         const issues: Obj[] = []
         for (const f of findings) {
           if (issues.some(i => i.check === f.check)) continue
@@ -1692,6 +1696,7 @@ export function createMcpServer(o: McpOptions): Server {
             node: (f.nodes as string[])?.[0],
             at: (f.at as string[])?.[0],
             fix: String(f.fix ?? f.message).slice(0, 220),
+            ...(f.advice ? { advice: true } : {}),
           })
           if (issues.length === 3) break
         }
@@ -1704,6 +1709,7 @@ export function createMcpServer(o: McpOptions): Server {
           roots: sum.roots ?? [],
           issues,
           ...(m.allowed ? { allowed: m.allowed } : {}),
+          ...(m.accepted ? { accepted: m.accepted } : {}),
           ...(findings.length > issues.length || m.cut
             ? { moreIssues: true }
             : {}),
@@ -1762,6 +1768,7 @@ export function createMcpServer(o: McpOptions): Server {
               return jsx.length ? { ...f, jsx } : f
             }),
             ...(m.allowed ? { allowed: m.allowed } : {}),
+            ...(m.accepted ? { accepted: m.accepted } : {}),
             incomplete: m.incomplete,
             blocked: m.blocked,
             ...(m.cursor ? { cursor: m.cursor } : {}),
@@ -2006,11 +2013,14 @@ export function createMcpServer(o: McpOptions): Server {
         ) as Obj & {
           findings: Obj[]
           allowed?: number
+          accepted?: number
           fixed?: Obj[]
           notCompared?: 'limits'
           incomplete: Obj[]
           blocked: unknown[]
         }
+        // what `culm check` says beside its findings
+        const left = s ? checkNotices(s.project.loaded) : []
         last = {
           key,
           meta: {
@@ -2021,7 +2031,9 @@ export function createMcpServer(o: McpOptions): Server {
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
             ...(x.allowed ? { allowed: x.allowed } : {}),
+            ...(x.accepted ? { accepted: x.accepted } : {}),
             ...(x.notCompared ? { notCompared: x.notCompared } : {}),
+            ...(left.length ? { warning: warningText(left) } : {}),
           },
           rows: [
             ...x.findings.map(finding => ({ finding })),
@@ -2206,14 +2218,25 @@ export function createMcpServer(o: McpOptions): Server {
               return {
                 check: g.check,
                 nodes: g.nodes,
-                message: g.message,
+                message: said(g),
                 ...(g.fix ? { fix: g.fix } : {}),
                 ...(g.allowedBy ? { allowedBy: g.allowedBy } : {}),
+                ...(g.advice ? { advice: g.advice } : {}),
+                ...(g.accepted !== undefined
+                  ? { accepted: short(g.accepted, 200) }
+                  : {}),
               }
             }),
-            // counted apart, and only when a plug-in allows some, as `measure` does
+            // counted apart, and only when there are some, as `measure` does
             ...(res.findings.some(f => f.allowedBy)
               ? { allowed: res.findings.filter(f => f.allowedBy).length }
+              : {}),
+            ...(res.findings.some(f => !f.allowedBy && f.accepted !== undefined)
+              ? {
+                  accepted: res.findings.filter(
+                    f => !f.allowedBy && f.accepted !== undefined,
+                  ).length,
+                }
               : {}),
           },
           ['findings'],

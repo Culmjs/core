@@ -15,8 +15,14 @@ import { ID_RE } from '../document/kinds.ts'
 import { textBad } from '../document/tools.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
+import { onlyScheme } from '../document/scheme.ts'
 import { type Registry } from '../registry/index.ts'
-import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
+import {
+  FONTS,
+  LOOK_FAMILIES,
+  checkLook,
+  checkSiteStyles,
+} from '../style/index.ts'
 import { missingRefs } from '../style/decl.ts'
 import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'
@@ -33,6 +39,8 @@ import { checkTrees } from './tree.ts'
 import {
   appKeyProblems,
   siteActionProblems,
+  isMoot,
+  onSurface,
   surfaceProblems,
 } from './surface.ts'
 import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
@@ -391,12 +399,10 @@ export function checkDocument(
           `look.${fk}`,
         )
     }
-    // a site that is light for everyone never draws its dark colours, unless a trigger can change the scheme
-    const neverDark = (m: string) =>
-      m.startsWith('In dark,') &&
-      look.dark === 'light' &&
-      !JSON.stringify(doc).includes('"scheme":')
-    for (const m of checkLook(look as Look)) if (!neverDark(m)) bad(m, 'look')
+    for (const m of checkLook(look as Look, onlyScheme(doc) !== 'light')) {
+      bad(m, 'look')
+      if (m.startsWith('The family ')) out.at(-1)!.allowed = [...LOOK_FAMILIES]
+    }
     // the shape holds (checkLook said so): each id it sets must be one a plug-in of this site declares
     const set = (look as Look).styles
     if (set && lookStylesOk(set)) {
@@ -511,14 +517,22 @@ export function checkDocument(
   )
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return
-  // On a surface, its refusals lead the tree's own problems.
-  if (surface)
-    out.splice(
-      firstTree,
-      0,
-      ...surfaceProblems(doc as unknown as SiteDocument, registry, surface),
+  // On a surface, its refusals lead the tree's own problems, which offer nothing the surface refuses.
+  if (surface) {
+    const own = surfaceProblems(
+      doc as unknown as SiteDocument,
+      registry,
+      surface,
     )
-  else out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
+    out.push(
+      ...own,
+      ...out
+        .splice(firstTree)
+        .filter(p => !isMoot(p, own))
+        .map(p => onSurface(p, registry, surface)),
+    )
+  } else
+    out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))

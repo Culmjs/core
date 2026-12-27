@@ -120,10 +120,13 @@ export function insertBlock(
       `Block "${blockId}" gives a tree in which ${lacks}. ${TREE_NEEDS}`,
     )
   const tree = look.optional?.length ? without(whole, look.optional) : whole
+  const root = blockIds(rootId, tree)
+  // `onInsert` is the plug-in's code: only a site accepts a finding
+  walk(root, n => void delete n.accept)
   return {
     ok: true,
     root: {
-      ...blockIds(rootId, tree),
+      ...root,
       origin: { block: block.id, version: block.version, look: lookId },
     },
   }
@@ -334,8 +337,11 @@ export function applySetting(
       next = applyAction(next, a, a.do === 'set' ? runs : plain, siblings)
   }
   // Changing the words of a text is writing in it, whichever action wrote them: a sample becomes the owner's (`sample: false`) and the block's own wording (`chrome`) becomes theirs.
+  // Nor does a setting accept a finding: what the site accepted stays, and nothing is added.
   walk(next, n => {
     const was = find(before, n.id)
+    if (was?.accept) n.accept = was.accept
+    else delete n.accept
     if (
       was &&
       n.props &&
@@ -472,6 +478,8 @@ export function isAsInserted(
   const b: Node = JSON.parse(JSON.stringify(base))
   // Where the block sits is not how it looks: placing it in a column, row, grid or free area gives its root that parent's slot.
   b.slot = a.slot
+  // Nor is a finding the site accepts: the page is the same with it.
+  walk(a, n => void delete n.accept)
   // Validate each setting's current values against its bounds/options on the unmodified trees before dropping any paths.
   const toDrop = new Set<string>()
   for (const s of block.settings)

@@ -238,7 +238,6 @@ const rows: Row[] = [
   ['value', clicked({ value: 'x', from: 'y' }), 'surface.trigger', 'x'],
   ['clear', clicked({ clear: 'x' }), 'surface.trigger', 'x'],
   ['load', clicked({ load: 'x' }), 'surface.trigger', 'x'],
-  ['two causes', clicked({ clear: 'x' }, 'hover'), 'surface.trigger', 'x'],
   [
     'src',
     one('image', { props: { src: 'https://x.org/a.png' } }),
@@ -383,6 +382,7 @@ const rows: Row[] = [
     'x',
   ],
   ['tag', one('box', { props: { tag: 'ai' } }), 'surface.trigger', 'x'],
+  ['accept', one('box', { accept: { overlap: 'why' } }), 'surface.accept', 'x'],
   ['chunk', one('list', { props: { chunk: 3 } }), 'surface.trigger', 'x'],
   [
     'showFirst',
@@ -404,12 +404,25 @@ test('a surface refuses what a generated panel must not hold', () => {
   for (const [label, doc, rule, nodeId, registry] of rows) {
     const got = validateSite(doc, registry ?? surfaceRegistry(), PROFILE)
     const hits = got.filter(p => p.rule === rule && p.nodeId === nodeId)
-    assert.deepEqual(
-      hits.map(p => p.code),
-      ['POLICY_VIOLATION'],
+    // one for each place that breaks the rule
+    assert.ok(
+      hits.length > 0 &&
+        hits.every(p => p.code === 'POLICY_VIOLATION') &&
+        new Set(hits.map(p => p.path)).size === hits.length,
       `${label}: ${JSON.stringify(got)}`,
     )
   }
+})
+
+test('two causes under one rule are both told, each at its own path', () => {
+  assert.deepEqual(
+    validateSite(
+      clicked({ clear: 'x' }, 'hover'),
+      surfaceRegistry(),
+      PROFILE,
+    ).flatMap(p => (p.rule === 'surface.trigger' ? [p.path] : [])),
+    ['on.0.on', 'on.0.do.clear'],
+  )
 })
 
 test('a text with a direction on a surface gives one problem that says to remove it', () => {

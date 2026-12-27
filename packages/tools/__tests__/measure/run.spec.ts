@@ -145,6 +145,21 @@ test('skippedStates lists the non-initial states of the page, header, footer and
   ])
 })
 
+test('skippedStates names the site values a page shows, hides or restyles a block by', async () => {
+  const p = await openProject(await copyFixture('site-basic'))
+  const doc = structuredClone(p.loaded.doc!)
+  const root = doc.pages.find(x => x.id === 'home')!.root
+  root.style = {
+    when: [{ state: 'site.signed', is: 'yes', decl: { hidden: false } }],
+  }
+  root.showIf = { from: 'value', field: 'plan' }
+  assert.deepEqual(skippedStates(doc, 'home').sort(), [
+    'value:plan',
+    'value:signed=yes',
+  ])
+  assert.deepEqual(skippedStates(doc, 'about'), [])
+})
+
 test('ids names the pages a broken run was asked for, else the readable page ids, else one empty id', () => {
   const doc = { pages: [{ id: 'a' }, { id: 5 }, { id: 'b' }] } as never
   assert.deepEqual(ids({ pages: ['x'], doc } as never), ['x'])
