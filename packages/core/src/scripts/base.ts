@@ -83,7 +83,7 @@ e.preventDefault();a[f].focus({focusVisible:true})
  * Listeners on the document, put there once (see `KEYS_SOURCE`), before the ones of the page's own controls.
  * A browser cannot point at a wrong field that does not show, and then does nothing at all: before it tries, the first wrong field is shown: from the
  * outermost block that hides it inwards, a dialog, a popover or a details opens, and a state takes the first value some control around it (a step, a tab, a
- * toggle) gives it that shows the block. The states script does the write (`_P`), so every control stays in step.
+ * toggle) gives it that shows the block, or the one it had before the first press (a form with no way back names it nowhere). The states script does the write (`_P`), so every control stays in step.
  * A button with `data-valid` acts only when the fields of its form that show are right.
  */
 export const FORM_SOURCE = `;document._A||(document._A=1,(function(){
@@ -93,7 +93,7 @@ turn=t=>d._P&&[...d.querySelectorAll("[data-s-on]")].some(b=>b.getAttribute("dat
 var p=s.split(":"),k="data-s-"+p[2],h=/^(set|toggle|step)$/.test(p[1])&&b.closest("["+k+"]"),was;
 if(!h||!h.contains(t))return;
 was=h.getAttribute(k);
-if((p[1]=="set"?[p[3]]:p[1]=="toggle"?["on","off"]:p[3].split(".").slice(1)).some(v=>(d._P(h,k,v),shows(t))))return 1;
+if((p[1]=="set"?[p[3]]:p[1]=="toggle"?["on","off"]:p[3].split(".").slice(1)).concat((h._first||{})[k]||[]).some(v=>(d._P(h,k,v),shows(t))))return 1;
 d._P(h,k,was)
 })),
 show=t=>{
@@ -113,6 +113,8 @@ var t=e.target;
 if(t.form&&t.setCustomValidity)(t.type=="radio"&&t.name?[...t.form.querySelectorAll("[type=radio]")].filter(x=>x.name==t.name):[t]).map(x=>x.setCustomValidity(""))
 }));
 on("click",e=>{
+var o=e.target.closest&&e.target.closest("[data-s-on]");
+if(o)o.getAttribute("data-s-on").split(" ").map(s=>{var k="data-s-"+s.split(":")[2],h=o.closest("["+k+"]");if(h){h._first=h._first||{};h._first[k]=h._first[k]||h.getAttribute(k)}});
 var b=e.target.closest&&e.target.closest("[data-valid]"),f=b&&b.closest("form");
 if(f&&![...f.querySelectorAll("input,select,textarea")].every(x=>!shows(x)||x.reportValidity())){e.preventDefault();e.stopImmediatePropagation()}
 })

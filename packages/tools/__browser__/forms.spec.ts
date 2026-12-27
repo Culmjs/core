@@ -37,12 +37,15 @@ const step = `document.querySelector('form').getAttribute('data-s-step')`
 const focused = `document.activeElement.name||document.activeElement.tagName`
 
 test('Send with an empty field in a hidden step opens its step and puts the focus there', async t => {
-  const p = await open(t, [steps()])
-  await p.evaluate(press('Next'))
-  assert.equal(await p.evaluate(step), 'two')
-  await p.evaluate(press('Send'))
-  assert.equal(await p.evaluate(step), 'one')
-  assert.equal(await p.evaluate(focused), 'who')
+  // with no way back, no button names the first step
+  for (const form of [steps(), steps(undefined, 'one way')]) {
+    const p = await open(t, [form])
+    await p.evaluate(press('Next'))
+    assert.equal(await p.evaluate(step), 'two')
+    await p.evaluate(press('Send'))
+    assert.equal(await p.evaluate(step), 'one')
+    assert.equal(await p.evaluate(focused), 'who')
+  }
 })
 
 test('a step with `valid` stays while a field that shows is wrong, and moves once it is right', async t => {

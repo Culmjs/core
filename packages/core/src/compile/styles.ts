@@ -252,6 +252,10 @@ function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
   )
 }
 
+/** Whether a block lays its children side by side: a row, or a column whose base says so. */
+const isRow = (w: Node): boolean =>
+  (w.style?.base?.direction ?? w.kind) === 'row'
+
 /** A row that stacks on a phone by itself: no nav, no direction of its own there, and not under `centreMaxWidth`. */
 const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
   w.kind === 'row' &&
@@ -706,11 +710,7 @@ export function prepareStyles(
           `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : '0%'}`,
         )
       // a row that folds to a column has no width left to share: a child sizes by its content or its height, not from 0 or from a basis that was a width
-      if (
-        (basis || (ctx.centre && grow)) &&
-        p.kind === 'row' &&
-        p.style?.base?.direction !== 'column'
-      ) {
+      if ((basis || (ctx.centre && grow)) && isRow(p)) {
         let folded = false
         for (const v of WIDTH_LAYERS) {
           const to =
@@ -727,10 +727,7 @@ export function prepareStyles(
       const wd = w.style?.base?.width
       if (typeof wd === 'object') {
         // in a row that scrolls sideways a share of the width would shrink to fit, and the row never scroll
-        const rail =
-          p.kind === 'row' &&
-          p.style?.base?.direction !== 'column' &&
-          p.style?.base?.overflow === 'scroll-x'
+        const rail = isRow(p) && p.style?.base?.overflow === 'scroll-x'
         if (wd.unit === 'px' || rail) r.base.push('flex-shrink:0')
         // with nothing to shrink it, a `fit` basis would draw the block as wide as its longest line, not its width
         if (wd.unit !== 'px' && rail && f.basis === 'fit')
@@ -1309,11 +1306,7 @@ export function prepareStyles(
       })
     const whens = whenRules(keysOf, true, isCode ? 'code' : w.kind)
     // a row that a state folds takes the basis from its blocks, as one a width folds does
-    if (
-      p?.kind === 'row' &&
-      p.style?.base?.direction !== 'column' &&
-      (w.slot as FlowSlot).basis
-    )
+    if (p && isRow(p) && (w.slot as FlowSlot).basis)
       for (const x of Array.isArray(p.style?.when) ? p.style.when : []) {
         const where = x?.decl?.direction === 'column' && whenAt(x)
         if (where)

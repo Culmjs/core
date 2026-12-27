@@ -336,13 +336,17 @@ test('a basis is a width, so a row that folds to a column drops it', async t => 
     ...node(id, 'box', [text(`${id}t`, 'x')]),
     slot: { grow: 1, basis: px(300) },
   })
-  for (const centreMaxWidth of [true, false]) {
+  for (const [kind, centreMaxWidth] of [
+    ['row', true],
+    ['row', false],
+    ['column', true],
+  ] as const) {
     const r = await open(
       t,
       [
         styled(
-          node('rw', 'row', [kid('a'), kid('b')]),
-          {},
+          node('rw', kind, [kid('a'), kid('b')]),
+          kind === 'row' ? {} : { direction: 'row' },
           {
             phone: { direction: 'column' },
           },
