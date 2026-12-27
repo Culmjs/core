@@ -51,6 +51,10 @@ test('what a page would leave out without a word is said, with the block and the
       /^style\.base\.textColumns: .*box/,
     ],
     [
+      n('s', 'text', words('Wide'), { style: { base: { spanColumns: true } } }),
+      /^style\.base\.spanColumns: .*no textColumns/,
+    ],
+    [
       n('p', 'text', words('سلام دنیا'), {
         motion: {
           trigger: 'enter-view',
@@ -186,4 +190,25 @@ test('a page icon the site does not hold is said when a menu draws page icons', 
   )
   assert.deepEqual(ask({ icons: 'on' }, { 'lucide:truck': {} }), [])
   assert.deepEqual(ask({}, {}), [])
+})
+
+test('spanColumns is said to do nothing only where no block around it has columns', () => {
+  const wide = n('w', 'text', words('Wide'), {
+    style: { base: { spanColumns: true } },
+  })
+  const columns = { style: { base: { textColumns: 2 } } }
+  const lost = (outer: Node) => silentLosses(site(outer)).map(p => p.nodeId)
+  assert.deepEqual(
+    lost(n('b', 'box', {}, { ...columns, children: [wide] })),
+    [],
+  )
+  const inner = n('i', 'box', {}, { children: [wide] })
+  assert.deepEqual(
+    lost(n('b', 'box', {}, { ...columns, children: [inner] })),
+    [],
+  )
+  const flex = n('i', 'column', {}, { children: [wide] })
+  assert.deepEqual(lost(n('b', 'box', {}, { ...columns, children: [flex] })), [
+    'w',
+  ])
 })

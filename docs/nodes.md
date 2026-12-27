@@ -58,18 +58,25 @@ The words of a `text` are `runs`, each a piece with its own style or link:
 }
 ```
 
-A run's `style` takes `weight` (100 to 900 in hundreds), `italic`, `underline`, `strike`, `upper`, `smallCaps`, `color`, `size`, `font`, `letterSpacing`, `bg`, `radius`, `baseline` (`super` or `sub`), `underlineColor`, `underlineOffset` and `nowrap`. `{ "br": true }`, a run of its own, starts a new line. Beside `text`, a run may have `link`, `bind`, `bindHref`, `code` and `lang`. A run with `math`, plain MathML, has no `text`.
+A run's `style` takes `weight` (100 to 900 in hundreds), `italic`, `underline`, `strike`, `upper`, `smallCaps`, `figures`, `color`, `size`, `font`, `letterSpacing`, `bg`, `radius`, `baseline` (`super` or `sub`), `underlineColor`, `underlineOffset` and `nowrap`. `{ "br": true }`, a run of its own, starts a new line. Beside `text`, a run may have `link`, `bind`, `bindHref`, `code` and `lang`. A run with `math`, plain MathML, has no `text`.
 
 Some styles for a printed page, in `style.base` of a text:
 
 | Style         | Does                                                                               |
 | ------------- | ---------------------------------------------------------------------------------- |
 | `textColumns` | Sets the text in 1 to 4 columns                                                    |
+| `hyphens`     | `"auto"` divides long words at the end of a line, and evens the last lines         |
+| `indent`      | Sets the first line in, 0 to 8 em                                                  |
+| `figures`     | `"tabular"` makes every digit equally wide, for numbers that stand in columns      |
 | `balance`     | Makes the lines of a heading about as long as each other                           |
 | `clampLines`  | Cuts the text after 1 to 10 lines                                                  |
 | `fitWidth`    | Makes one line as wide as the block                                                |
 | `smallCaps`   | Small capitals                                                                     |
 | `float`       | `start` or `end`: the block goes to that side and the text after it runs around it |
+
+`textColumns` also takes the gap between the columns and a line in it: `{ "count": 3, "gap": 32, "rule": { "width": 1, "color": "line" } }`. A narrower layer that gives only a number, `"phone": { "textColumns": 1 }`, changes the count and keeps the rest. A block inside the columns takes `"spanColumns": true` to go across all of them, as a heading does, and `"keepWhole": true` to stay in one.
+
+`hyphens`, `indent` and `figures` on a box or a column hold for every text in it. Words are divided by the rules of the page's language, or of the text's own `lang`. No browser has rules for Persian or Arabic, so nothing changes there.
 
 A link is one of these, in a run, a button, an icon, an image or a block:
 

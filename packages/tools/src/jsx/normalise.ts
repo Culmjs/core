@@ -936,7 +936,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
     case 'wrap':
       return v === 'wrap' ? true : v === 'nowrap' ? false : undefined
     case 'overflow':
-      return v === 'hidden' ? 'clip' : undefined
+      return v === 'hidden' ? 'clip' : v === 'auto' ? 'scroll' : undefined
     case 'direction':
       return v === 'row-reverse' || v === 'column-reverse'
         ? x.lose(

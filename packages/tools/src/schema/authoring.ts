@@ -154,6 +154,7 @@ const RUN_STYLES = [
   'radius',
   'strike',
   'baseline',
+  'figures',
   'smallCaps',
   'underlineColor',
   'underlineOffset',

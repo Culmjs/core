@@ -204,6 +204,7 @@ export const RUN_STYLE = [
   'radius',
   'strike',
   'baseline',
+  'figures',
   'smallCaps',
   'underlineColor',
   'underlineOffset',
@@ -2265,9 +2266,14 @@ export function listBad(
         )
     }
     if (r.style !== undefined) {
-      if (!isObj(r.style) || !only(r.style, RUN_STYLE))
+      if (!isObj(r.style))
         return bad(
-          `has a run style with a key a run does not take. It takes ${choices(RUN_STYLE)}.`,
+          `has a run style that is not an object. It takes ${choices(RUN_STYLE)}.`,
+        )
+      const odd = Object.keys(r.style).find(k => !RUN_STYLE.includes(k))
+      if (odd !== undefined)
+        return bad(
+          `has a run style with a key a run does not take: ${shown(odd.slice(0, 40)).slice(0, 40)}. It takes ${choices(RUN_STYLE)}.`,
         )
       const [wrong] = checkStyle('text', { base: r.style }, c.styles).problems
       if (wrong)

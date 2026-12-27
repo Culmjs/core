@@ -351,6 +351,8 @@ export type Decl = Partial<{
   underlineColor: Color
   underlineOffset: number
   baseline: 'super' | 'sub'
+  // `tabular`: every digit as wide as the next, so numbers stand in columns.
+  figures: 'tabular' | 'normal'
   smallCaps: boolean
   nowrap: boolean
   textShadow: { x: number; y: number; blur: number; color: Color }
@@ -380,7 +382,8 @@ export type Decl = Partial<{
   float: 'start' | 'end'
   sticky: 'top'
   pin: 'top' | 'bottom'
-  overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y'
+  // `scroll`: both ways.
+  overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y' | 'scroll'
   snap: boolean
   // A scrolling block (any kind that takes `overflow`). The scrollbar is hidden (`none`) or thin.
   scrollbar: 'none' | 'thin'
@@ -429,7 +432,16 @@ export type Decl = Partial<{
   // Appears only once the page has scrolled this many viewport heights (10 to 400), where the browser supports scroll-driven animation; elsewhere, and for reduced motion, always shown.
   appearAfter: number
   fluidSize: { min: number; max: number; vw?: number }
-  textColumns: number
+  // A number keeps the gap and the rule of an earlier layer.
+  textColumns: number | { count: number; gap?: Space; rule?: SideBorder }
+  // A block inside text columns that is not split between two of them (or two sheets of paper).
+  keepWhole: true
+  // A block inside text columns that goes across all of them.
+  spanColumns: true
+  // The first line set in, in em.
+  indent: number
+  // `auto` divides long words at a line's end by the rules of the text's language, where the browser has them (none has any for Persian or Arabic), and evens the last lines.
+  hyphens: 'auto' | 'manual'
   clampLines: number
   balance: boolean
   transition: {
@@ -689,6 +701,7 @@ export type Run = {
     | 'radius'
     | 'strike'
     | 'baseline'
+    | 'figures'
     | 'smallCaps'
     | 'underlineColor'
     | 'underlineOffset'

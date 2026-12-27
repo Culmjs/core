@@ -34,6 +34,10 @@ function* objects(v: unknown, path: string): Generator<[string, object]> {
       yield* objects(x, path ? `${path}.${k}` : k)
   }
 }
+/** Whether the words in a block run through columns, at some width or in some state. */
+const columned = (w: Node) =>
+  !FLEX.includes(w.kind) &&
+  declPaths(w.style).some(([, d]) => d.textColumns !== undefined)
 const textIn = (w: Node): string => {
   let out = ''
   walk(w, x => {
@@ -128,8 +132,12 @@ export function silentLosses(
           path: `pages.${p.id}.icon`,
         })
     }
-  for (const { root } of trees(doc))
-    walk(root, w => {
+  /** Each block's parent; a component's top block has one only where it is used. */
+  const above = new Map<Node, Node | null>()
+  for (const { tree, root } of trees(doc))
+    walk(root, (w, parent) => {
+      if (parent || typeof tree === 'string' || 'page' in tree)
+        above.set(w, parent)
       const say = (path: string, message: string) =>
         out.push({ code: 'INVALID_NODE', message, nodeId: w.id, path })
       const p = w.props ?? {}
@@ -199,6 +207,17 @@ export function silentLosses(
               `${path}.textColumns`,
               `textColumns does nothing on a ${w.kind}, which lays out its children itself. Put the text in a box and set textColumns there.`,
             )
+      const spans = declPaths(w.style).find(([, d]) => d.spanColumns)
+      if (spans) {
+        // columns reach the blocks inside plain boxes; a row, a column, a list or a grid lays out its own
+        let up = above.get(w)
+        while (up?.kind === 'box' && !columned(up)) up = above.get(up)
+        if (up !== undefined && (!up || !columned(up)))
+          say(
+            `${spans[0]}.spanColumns`,
+            'spanColumns does nothing here: the block around it has no textColumns.',
+          )
+      }
       const m = w.motion
       if (
         m &&

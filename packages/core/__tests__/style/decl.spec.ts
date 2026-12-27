@@ -1172,3 +1172,52 @@ test('colorCss and shadowText guard prototype lookups, and shadow arrays reject 
     1,
   )
 })
+
+test('the plain type keys write their CSS, and a later count keeps the gap and the rule', () => {
+  assert.equal(
+    declCss(
+      {
+        figures: 'tabular',
+        indent: 1.5,
+        hyphens: 'auto',
+        balance: true,
+        keepWhole: true,
+        spanColumns: true,
+      },
+      ctx,
+    ),
+    'font-variant-numeric:tabular-nums;break-inside:avoid;column-span:all;text-indent:1.5em;-webkit-hyphens:auto;hyphens:auto;text-wrap:pretty;text-wrap:balance',
+  )
+  assert.equal(
+    declCss(
+      {
+        textColumns: {
+          count: 3,
+          gap: { step: 'l' },
+          rule: { width: 1, color: 'line' },
+        },
+      },
+      ctx,
+    ),
+    'column-count:3;column-gap:var(--s-space-l);column-rule:1px solid var(--s-line)',
+  )
+  assert.equal(declCss({ textColumns: 1 }, ctx, true), 'column-count:1')
+})
+
+test('a wrong part of textColumns is named, and the keys are refused where a kind has no text', () => {
+  const said = (base: unknown, kind = 'box') =>
+    checkStyle(kind as 'box', { base }).problems.join(' ')
+  assert.match(
+    said({ textColumns: { count: 2, space: 4 } }),
+    /textColumns has a key it does not take: "space"; it takes "count", "gap", "rule"/,
+  )
+  assert.match(said({ textColumns: { gap: 4 } }), /textColumns needs "count"/)
+  assert.match(said({ textColumns: { count: 5 } }), /textColumns\.count/)
+  assert.match(
+    said({ textColumns: { count: 2, rule: { width: 1 } } }),
+    /textColumns\.rule/,
+  )
+  assert.match(said({ keepWhole: false }), /keepWhole/)
+  assert.match(said({ indent: 9 }), /indent/)
+  assert.match(said({ hyphens: 'auto' }, 'image'), /hyphens does not apply/)
+})

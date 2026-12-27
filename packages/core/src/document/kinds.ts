@@ -51,6 +51,8 @@ export const STYLE_GROUPS: Record<
     'overscroll',
     'edgeFade',
     'opacity',
+    'keepWhole',
+    'spanColumns',
   ],
   PAINT: [
     'bg',
@@ -84,13 +86,21 @@ export const STYLE_GROUPS: Record<
     'underlineColor',
     'underlineOffset',
     'baseline',
+    'figures',
     'smallCaps',
     'nowrap',
     'textShadow',
     'label',
   ],
   // Kept apart from TYPE so a run's own style (a span inside text) can't carry them.
-  TYPE_MORE: ['fluidSize', 'textColumns', 'clampLines', 'balance'],
+  TYPE_MORE: [
+    'fluidSize',
+    'textColumns',
+    'clampLines',
+    'balance',
+    'indent',
+    'hyphens',
+  ],
   // Lettering effects, for a text and a button only (not for the containers that hold TYPE_MORE).
   TEXT_FX: ['textStroke', 'textFill', 'fitWidth'],
   // Surface effects, for the layout containers only; `queryWidth` makes the container the blocks inside ask about with `atWidth`.

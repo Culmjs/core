@@ -3275,3 +3275,40 @@ test('a table row takes a transition, in a plain table and in a table that repea
   for (const i of rowIds)
     assert.ok(css.includes(`.${classOf.get(i)!}{${MOVE(150)}}`), i)
 })
+
+test('under centreMaxWidth a text keeps its own `hyphens: manual` until the page uses hyphens, which a container then hands down', () => {
+  const css = (base: object) =>
+    compileStyles(
+      {
+        id: 'b',
+        kind: 'box',
+        name: 'b',
+        slot: {},
+        style: { base },
+        children: [txt('t')],
+      } as Node,
+      { ...ctx(), centre: true },
+    ).css
+  assert.match(css({ padding: 4 }), /word-break:normal;hyphens:manual\}/)
+  assert.match(css({ hyphens: 'auto' }), /word-break:normal\}/)
+})
+
+test('a block that scrolls both ways is a scroller wherever one is asked for', () => {
+  const { css, classOf } = compileStyles(
+    {
+      id: 'm',
+      kind: 'menu',
+      name: 'm',
+      slot: {},
+      props: { which: 'menu' },
+      style: { base: { overflow: 'scroll' } },
+    } as Node,
+    ctx(),
+  )
+  assert.match(
+    css,
+    new RegExp(
+      `\\.${classOf.get('m')}\\{[^}]*overflow:auto;overscroll-behavior:contain;flex-wrap:nowrap`,
+    ),
+  )
+})

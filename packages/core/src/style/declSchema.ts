@@ -265,6 +265,7 @@ export const DECL_SCHEMAS = {
   underlineColor: color,
   underlineOffset: num(0, 20),
   baseline: word('baseline'),
+  figures: word('figures'),
   smallCaps: bool,
   nowrap: bool,
   textShadow: obj({
@@ -353,7 +354,16 @@ export const DECL_SCHEMAS = {
     'min',
     'max',
   ]),
-  textColumns: num(1, 4),
+  textColumns: any(
+    num(1, 4),
+    obj({ count: num(1, 4), gap: any(...space(0, 200)), rule: sideBorder }, [
+      'count',
+    ]),
+  ),
+  keepWhole: { const: true },
+  spanColumns: { const: true },
+  indent: num(0, 8),
+  hyphens: word('hyphens'),
   clampLines: num(1, 10),
   balance: bool,
   grain: num(0, 1),

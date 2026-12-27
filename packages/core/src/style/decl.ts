@@ -296,6 +296,13 @@ const flag = (css: string) => ({
   check: bool,
   css: (v: boolean) => (v ? css : ''),
 })
+/** A key that is on or absent: a layer cannot take it back. */
+const only1 = (css: string) => ({
+  forms: 'true',
+  example: true,
+  check: (v: unknown) => (v === true ? v : undefined),
+  css: () => css,
+})
 const map = <T extends string>(name: string, values: Record<T, string>) => ({
   forms: `one of ${Object.keys(values).join(', ')}`,
   example: Object.keys(values)[0],
@@ -507,7 +514,11 @@ const SIDE_PROPS = [
   'borderBottom',
   'borderLeft',
 ] as const
-const sideBorder = (side: string): Prop => ({
+type Line = { width: number; style?: string; color: C }
+const lineCss = (v: Line) =>
+  `${v.width}px ${v.style ?? 'solid'} ${colorCss(v.color)}`
+/** One line: a side's border, or the rule between text columns. */
+const LINE = {
   forms: `{"width":0 to 64,"color":${COLOR_FORMS},"style"?:"solid"|"dashed"|"dotted"|"double"}`,
   example: { width: 1, color: 'line' },
   check: (v: unknown) => {
@@ -527,8 +538,10 @@ const sideBorder = (side: string): Prop => ({
       color: c,
     }
   },
-  css: (v: { width: number; style?: string; color: C }) =>
-    `border-${side}:${v.width}px ${v.style ?? 'solid'} ${colorCss(v.color)}`,
+}
+const sideBorder = (side: string): Prop => ({
+  ...LINE,
+  css: (v: Line) => `border-${side}:${lineCss(v)}`,
 })
 
 /** The words of an `anchor` (compile/anchor.ts writes each): the side of the opener, where along it, and what the layer's width follows. */
@@ -1103,6 +1116,10 @@ export const PROPS = {
   },
   underlineOffset: px('text-underline-offset', 0, 20, 4),
   baseline: map('vertical-align', { super: 'super', sub: 'sub' }),
+  figures: map('font-variant-numeric', {
+    tabular: 'tabular-nums',
+    normal: 'normal',
+  }),
   smallCaps: flag('font-variant-caps:small-caps'),
   // Keeps a chip, a date or a figure on one line.
   nowrap: flag('white-space:nowrap'),
@@ -1240,15 +1257,17 @@ export const PROPS = {
       `position:fixed;inset:auto;${v}:0;left:0;right:0;margin:0;width:auto;max-width:none;z-index:50`,
   },
   overflow: {
-    forms: 'one of visible, clip, scroll-x, scroll-y',
+    forms: 'one of visible, clip, scroll-x, scroll-y, scroll',
     example: 'clip',
-    check: oneOf('visible', 'clip', 'scroll-x', 'scroll-y'),
+    check: oneOf('visible', 'clip', 'scroll-x', 'scroll-y', 'scroll'),
     css: (v: string) =>
       v === 'scroll-x'
         ? 'overflow-x:auto'
         : v === 'scroll-y'
           ? 'overflow-y:auto;overscroll-behavior:contain'
-          : `overflow:${v}`,
+          : v === 'scroll'
+            ? 'overflow:auto;overscroll-behavior:contain'
+            : `overflow:${v}`,
   },
   snap: flag('scroll-snap-type:x mandatory'),
   scrollbar: map('scrollbar-width', { none: 'none', thin: 'thin' }),
@@ -1586,18 +1605,57 @@ export const PROPS = {
         ? `font-size:clamp(${v.min}px, calc(${v.min}px + (${v.max} - ${v.min}) * ((100vw - 390px) / 890)), ${v.max}px)`
         : `font-size:clamp(${v.min}px,${v.vw}vw,${v.max}px)`,
   },
+  // A later layer that gives the number alone changes the count and keeps the gap and the rule.
   textColumns: {
-    forms: 'a whole number from 1 to 4',
-    example: 2,
-    check: (v: unknown) => int(v, 1, 4),
-    css: (v: number) => `column-count:${v}`,
+    forms:
+      'a whole number from 1 to 4, or {"count":1 to 4,"gap"?:the forms of gap,"rule"?:{"width":0 to 64,"color":<colour>,"style"?:"solid"|"dashed"|"dotted"|"double"}}',
+    example: { count: 2, gap: 32, rule: { width: 1, color: 'line' } },
+    check: (v: unknown) => {
+      if (!isObj(v)) return int(v, 1, 4)
+      if (!only(v, ['count', 'gap', 'rule'])) return undefined
+      const [count, gap, rule] = [
+        int(v.count, 1, 4),
+        space(200)(v.gap),
+        LINE.check(v.rule),
+      ]
+      return count === undefined ||
+        (v.gap !== undefined && gap === undefined) ||
+        (v.rule !== undefined && rule === undefined)
+        ? undefined
+        : {
+            count,
+            ...(gap !== undefined && { gap }),
+            ...(rule !== undefined && { rule }),
+          }
+    },
+    css: (v: number | { count: number; gap?: SpaceV; rule?: Line }) =>
+      typeof v === 'number'
+        ? `column-count:${v}`
+        : `column-count:${v.count}${v.gap === undefined ? '' : `;column-gap:${spaceCss(v.gap)}`}${v.rule ? `;column-rule:${lineCss(v.rule)}` : ''}`,
   },
+  // For a block inside text columns: it stays in one column, or goes across all of them.
+  keepWhole: only1('break-inside:avoid'),
+  spanColumns: only1('column-span:all'),
   clampLines: {
     forms: 'a whole number from 1 to 10',
     example: 3,
     check: (v: unknown) => int(v, 1, 10),
     css: (v: number) =>
       `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${v};overflow:hidden`,
+  },
+  indent: {
+    forms: 'a number from 0 to 8, in em, for the first line',
+    example: 1.5,
+    check: (v: unknown) => num(v, 0, 8),
+    css: (v: number) => `text-indent:${v}em`,
+  },
+  // Before `balance`, whose `text-wrap` wins on a heading that sets both.
+  hyphens: {
+    forms: 'one of auto, manual',
+    example: 'auto',
+    check: oneOf('auto', 'manual'),
+    css: (v: 'auto' | 'manual') =>
+      `-webkit-hyphens:${v};hyphens:${v};text-wrap:${v === 'auto' ? 'pretty' : 'wrap'}`,
   },
   balance: flag('text-wrap:balance'),
   // Only the strength is written here; compile.ts draws the noise in one shared rule per page (a ::before under the content).

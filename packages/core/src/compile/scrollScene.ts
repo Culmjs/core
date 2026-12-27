@@ -1,6 +1,6 @@
 import type { Decl, Look, Node } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
-import { declsOf, whenDecls } from '../document/layers.ts'
+import { declsOf, scrollsBy, whenDecls } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { interactiveLayers, layoutDisplays, WIDTHS } from '../layout/display.ts'
 import type { HtmlNode } from './html.ts'
@@ -12,7 +12,7 @@ const overflow = (d?: Decl) =>
     ? true
     : d?.overflow === undefined
       ? undefined
-      : d.overflow === 'scroll-x' || d.overflow === 'scroll-y'
+      : scrollsBy(d)
 const scrollingLayer = (el: HtmlNode | undefined) =>
   el?.tag === 'dialog' || el?.attrs?.popover !== undefined
 

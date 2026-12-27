@@ -62,6 +62,10 @@ export const declPaths = (s: Style | undefined): [string, Decl][] =>
 export const declsOf = (s: Style | undefined): Decl[] =>
   declPaths(s).map(([, d]) => d)
 
+/** Whether a declaration makes its block scroll, some way. */
+export const scrollsBy = (d: Decl | undefined): boolean =>
+  !!d?.overflow?.startsWith('scroll')
+
 /** The light state layers in the order the compiler writes them, after `base`. */
 export const LIGHT_STATES = [
   'hover',

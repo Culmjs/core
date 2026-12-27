@@ -26,6 +26,7 @@ import {
   specFor,
 } from '../document/kinds.ts'
 import {
+  scrollsBy,
   whenDecls,
   WIDTH_LAYERS,
   type WhenPart,
@@ -266,7 +267,9 @@ const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
 
 /** Whether a block, or one inside it, scrolls sideways. A code text does by itself; under `centreMaxWidth` containment already keeps its line out of the track. */
 const scrolls = (w: Node, centre: boolean | undefined): boolean =>
-  declsOf(w.style ?? {}).some(d => d.overflow === 'scroll-x') ||
+  declsOf(w.style ?? {}).some(
+    d => d.overflow === 'scroll-x' || d.overflow === 'scroll',
+  ) ||
   (!centre && w.kind === 'text' && w.props?.level === 'code') ||
   !!w.children?.some(c => scrolls(c, centre))
 
@@ -418,6 +421,7 @@ export function prepareStyles(
     boxed: string[] = [],
     fitted: string[] = []
   let edgeFaded = false
+  let hyphenated = false
   // blocks that appear after scrolling, a pinned footer, any tooltip, and any link back to the top of the page: also shared rules
   const appearing = new Map<number, string[]>(),
     revealed: string[] = [],
@@ -790,7 +794,7 @@ export function prepareStyles(
     // a stop does nothing until its scroller snaps, so a parent that snaps in an entry needs no rule of that entry here; one that scrolls in base is the scroller, or an outer one would stop at them
     if (
       !p?.style?.base?.snap &&
-      ['scroll-x', 'scroll-y'].includes(p?.style?.base?.overflow ?? '') &&
+      scrollsBy(p?.style?.base) &&
       [p?.style?.when, p?.style?.atWidth].some(
         l =>
           Array.isArray(l) && l.some(x => whenDecls(x).some(([, d]) => d.snap)),
@@ -958,7 +962,9 @@ export function prepareStyles(
       const ta = w.kind === 'button' ? d?.textAlign : undefined
       return [
         // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
-        w.kind === 'menu' && d?.overflow === 'scroll-x' && 'flex-wrap:nowrap',
+        w.kind === 'menu' &&
+          (d?.overflow === 'scroll-x' || d?.overflow === 'scroll') &&
+          'flex-wrap:nowrap',
         // a field in a row has its words centred on its control; back to a column, the label stretches again
         w.kind === 'field' &&
           d?.direction &&
@@ -1992,6 +1998,7 @@ export function prepareStyles(
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (decls.some(d => d.edgeFade)) edgeFaded = true
+    if (decls.some(d => d.hyphens)) hyphenated = true
     if (st.base?.textFill) (hasBox ? boxed : filled).push(w.id)
     if (ctx.mode === 'live') {
       if (st.base?.appearAfter !== undefined)
@@ -2702,8 +2709,8 @@ export function prepareStyles(
     )
     // A word is never split across lines: `anywhere` and `break-word` break "Permissions" in a narrow track, so the word stays whole and a word too wide for its box overflows (the overflow and off-screen checks report it).
     if (ctx.centre)
-      css +=
-        ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:normal;word-break:normal;hyphens:manual}'
+      // `manual` is what a text has anyway: written on the text itself it would keep a container's `hyphens` from it
+      css += `:where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:normal;word-break:normal${hyphenated ? '' : ';hyphens:manual'}}`
     if (tablet) css += `@media (max-width: 1024px){${tablet}}`
     // md and sm end below Tailwind's `md:` and `sm:` (768 and 640 px): 767 and 639, a whole number as the surface's width answer reads (`forLayout`).
     for (const [v, width] of [

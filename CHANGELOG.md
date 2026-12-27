@@ -36,6 +36,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A row, column, box or image takes its link from data** (`bind.link`), in a list from a data file and in a live list, so a card links to the page of its row.
 - **A table takes `rowHeader` and `caption`.**
 - **`as` on a box or column takes `figure`, `figcaption` and `blockquote`**, and written HTML may use the three tags. A quote is a quote in the Markdown copy.
+- **`textColumns` takes a gap and a line between the columns**: `{ "count": 3, "gap": 32, "rule": { "width": 1, "color": "line" } }`. A block inside takes `spanColumns` to go across them, or `keepWhole` to stay in one.
+- **`hyphens: "auto"`** divides long words at the end of a line, on a text or on a block for every text in it. No browser does it for Persian or Arabic.
+- **`indent`** sets the first line of a paragraph in, and **`figures: "tabular"`** makes digits equally wide.
+- **`overflow: "scroll"`** scrolls a block both ways.
 - A site whose look is `light`, with no trigger that changes the scheme, is not refused for its dark contrast.
 - A block in `blocks/` may use the text styles of `site.json`.
 - The receipt of `addPage` holds the id of the page's root.
@@ -76,6 +80,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Breaking for a script of your own: a field's `w-<id>` is on its control, not on its label.** A link to a field now puts the focus in it. `document.querySelector('#w-email').querySelector('input')` gives `null`: use the element itself.
 - **A button with a link takes the look's label font, letter case and tracking**, as a button without one did. On a site whose `labelFont` differs from its body font every link button changes its look and its width, and a full row of buttons may wrap. Give the button a `font` to keep the old one.
 - **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells follow the alignment of the table, as the cells under them do; the browser centred them.
+- A run's style with a key a run does not take is refused with the name of that key.
 - **A donut with more than one series is refused.** Only the first was drawn.
 - **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
 - **List markers sit inside the list's own box**, unless the list sets a padding. They hung outside it and were cut off at the edge of a phone.

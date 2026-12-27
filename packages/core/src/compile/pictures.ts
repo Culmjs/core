@@ -1,5 +1,5 @@
 import type { Decl, FlowSlot, Node, SiteDocument } from '../document/index.ts'
-import { declsOf, WIDTH_LAYERS } from '../document/layers.ts'
+import { declsOf, scrollsBy, WIDTH_LAYERS } from '../document/layers.ts'
 import type { Frame, Step } from '../document/motion.ts'
 import { hiddenEverywhere } from '../document/names.ts'
 import { find, orderedChildren, walk } from '../document/tree.ts'
@@ -263,9 +263,7 @@ export function planPictures(
         steady,
       })
     const decls = declsOf(w.style)
-    last ||=
-      w.props?.layer !== undefined ||
-      decls.some(d => d.overflow === 'scroll-x' || d.overflow === 'scroll-y')
+    last ||= w.props?.layer !== undefined || decls.some(scrollsBy)
     clipped ||= decls.some(d => d.overflow === 'clip' || d.clip)
     for (const c of w.children ?? [])
       visit(c, w, steady && steadyIn(c, w), last, clipped, closed, opening)
