@@ -2525,6 +2525,19 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       const m = shapeShadowProblem(c, pr)
       if (m) say(m, 'props.shadow')
     }
+    if (w.kind === 'text' && pr.visuallyHidden === true) {
+      const runs = (Array.isArray(pr.runs) ? pr.runs : []).filter(isObj)
+      if (
+        runs.some(r => r.link !== undefined || r.bindHref !== undefined) ||
+        (isObj(w.bind) && w.bind.link !== undefined)
+      )
+        say(
+          'A keyboard would land on a link nobody sees: show the text.',
+          'props.visuallyHidden',
+        )
+      if (w.motion !== undefined)
+        say('Nobody sees this text move: remove the motion.', 'motion')
+    }
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }

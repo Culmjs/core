@@ -597,6 +597,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       // a heading's own address on the page (`/guide#old-history`), written as given
       anchor: { type: 'text', maxLength: 64, unlisted: true },
       lang,
+      // words for a screen reader only (the class `s-vh`): validate/tree.ts refuses a link in them, and a motion
+      visuallyHidden: { type: 'switch', unlisted: true },
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },

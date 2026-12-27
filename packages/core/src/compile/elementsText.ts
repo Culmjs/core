@@ -210,6 +210,10 @@ export function textElement(b: Build): HtmlNode | null {
         safe,
         {
           ...attrs,
+          class:
+            [attrs.class, p.visuallyHidden === true && 's-vh']
+              .filter(Boolean)
+              .join(' ') || undefined,
           id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
           lang: langAttr(p.lang, ctx),
