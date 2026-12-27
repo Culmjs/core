@@ -191,6 +191,10 @@ test('an island with a require() it guards builds with a warning; one it runs fi
     `let q\nif (typeof require === 'function')\nq = require('jquery')\n${use}`,
     `let q\nif (globalThis.process) q = require('jquery')\n${use}`,
     `function q() {\nreturn require('jquery')\n}\n${use}`,
+    `const q = globalThis.process && require('jquery')\n${use}`,
+    `const { q = require('jquery') } = globalThis\n${use}`,
+    `globalThis.process && setTimeout(() => {\n}, require('jquery'))\nconst q = 1\n${use}`,
+    `globalThis.require ??= () => 1\nconst q = require('jquery')\n${use}`,
   ]) {
     const [problems, notices] = await load(js)
     assert.deepEqual(problems, [], js)
@@ -200,6 +204,15 @@ test('an island with a require() it guards builds with a warning; one it runs fi
   for (const js of [
     `const q = require('jquery')\n${use}`,
     `require('jquery');const q = 1\n${use}`,
+    `export default require('jquery')`,
+    `export const q = require('jquery')\n${use}`,
+    `const p = 1, q = require('jquery')\n${use}`,
+    `let q\nq = require('jquery')\n${use}`,
+    `const q = String(require('jquery'))\n${use}`,
+    `const { q = 1 } = require('jquery')\n${use}`,
+    // words about a guard are none
+    `// a require? yes: typeof require\n/*! we require: jquery */\nconst q = require('jquery')\n${use}`,
+    `const p = 'typeof require, require: it'\nconst q = require('jquery')\n${use}`,
     // a guarded one does not hide an import that fails
     `import z from 'jquery'\nconst q = typeof require === 'function' ? require('fs') : z\n${use}`,
   ]) {
@@ -207,6 +220,21 @@ test('an island with a require() it guards builds with a warning; one it runs fi
     assert.match(problems!.join(), /imports "jquery" by name/, js)
     assert.deepEqual(notices, [], js)
   }
+})
+
+test('the warning of a require() names every module, once', async () => {
+  const { loaded } = await openProject(
+    await withIsland(
+      `(function (f) { typeof exports === 'object' ? f(require('jquery'), require('jquery')) : f() })(() => {})\nconst l = require('lit')\nexport default el => { el.textContent = l }`,
+    ),
+  )
+  assert.deepEqual(loaded.problems, [])
+  assert.match(
+    checkNotices(loaded)
+      .map(n => n.message)
+      .join(),
+    /may call require\("jquery"\), require\("lit"\), which/,
+  )
 })
 
 test('a descriptor that is wrong is a located problem at its field, and the island is not registered', async () => {
