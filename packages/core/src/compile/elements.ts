@@ -64,8 +64,14 @@ const EVENTS = new Set([
 ])
 
 /** The nodes a trigger points at, by id, across every tree given. They get a DOM id so the script and the browser can find them. */
-export function triggerTargets(...trees: Node[]): Map<string, Node> {
-  const ids = new Set<string>()
+export const triggerTargets = (...trees: Node[]): Map<string, Node> =>
+  pageTargets(trees)
+/** `triggerTargets` with the parts of the page (`asked`) that other pages link to. */
+export function pageTargets(
+  trees: Node[],
+  asked: Iterable<string> = [],
+): Map<string, Node> {
+  const ids = new Set<string>(asked)
   const found = new Map<string, Node>()
   for (const t of trees)
     walk(t, w => {

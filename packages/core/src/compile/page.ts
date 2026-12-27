@@ -1,3 +1,5 @@
+import { SAFE_ID, domId } from './elementsBase.ts'
+import { idsOn, sectionsAsked } from '../document/sections.ts'
 import {
   walk,
   type Node,
@@ -82,7 +84,7 @@ import { el, labelOf, refusable } from './elementsBase.ts'
 import {
   stateAttrs,
   toElements,
-  triggerTargets,
+  pageTargets,
   type ElementCtx,
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
@@ -657,14 +659,30 @@ export function siteElement(
   missingMedia?: Map<string, Problem>,
   barred?: Problem[],
   formTo?: Set<string>,
+  /** The parts of each page that links from other pages name (`sectionsAsked`). */
+  asked?: ReadonlyMap<string, ReadonlySet<string>>,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
+  const known = new Map<string, ReturnType<typeof idsOn>>()
+  const idsAt = (slug: string) => {
+    const ids = known.get(slug) ?? idsOn(doc, slug)
+    known.set(slug, ids)
+    return ids
+  }
   const ctx: ElementCtx = {
     classOf: p.classOf,
     rendered,
     doc,
-    links: p.links,
+    links: {
+      ...p.links,
+      section: (slug, id) =>
+        idsAt(slug).get(id) === 'anchor'
+          ? id
+          : SAFE_ID.test(id) && (id.includes('.') || idsAt(slug).has(id))
+            ? domId(id)
+            : undefined,
+    },
     ...(p.alternates ? { alternates: p.alternates } : {}),
     lang: p.lang,
     ...(p.fonts ? { fonts: p.fonts } : {}),
@@ -682,7 +700,7 @@ export function siteElement(
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
-    targets: triggerTargets(header, root, footer),
+    targets: pageTargets([header, root, footer], asked?.get(page.slug)),
     ...marks,
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
@@ -755,6 +773,7 @@ export function build(
     }
   >,
   keep?: { tree?: HtmlNode },
+  parts = sectionsAsked(doc, options.data?.rows),
 ): CompiledPage {
   const p = prepare(doc, [page.root, doc.header, doc.footer], options)
   const { mode } = p
@@ -797,6 +816,7 @@ export function build(
     missingMedia,
     barred,
     formTo,
+    parts,
   )
   // the editor still opens the page: it is told, and the form has no address
   if (barred.length && mode === 'live') return { ok: false, problems: barred }

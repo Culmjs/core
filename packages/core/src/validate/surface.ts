@@ -390,6 +390,12 @@ export function surfaceProblems(
         "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
         id,
       )
+    if (kind === 'text' && p.anchor !== undefined)
+      refuse(
+        'anchor',
+        'A surface is not a page of its own address, so a heading there has no anchor. Remove anchor.',
+        id,
+      )
     // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
     if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
       refuse('toggle', TOGGLE, id)

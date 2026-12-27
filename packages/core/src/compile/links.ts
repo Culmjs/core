@@ -1,3 +1,4 @@
+import { sectionOf } from '../document/sections.ts'
 import { type Link, type SiteDocument } from '../document/index.ts'
 import { urlOk } from '../document/rules.ts'
 
@@ -10,6 +11,8 @@ export type Links = {
   /** The address `form()` gives is a sign-in service that expects a password: every one, or as judged for a form's id. Without it a page whose static form would post a password there is refused. */
   passwords?: boolean | ((id: string) => boolean)
   fragment?(id: string): string
+  /** The id the page at `slug` gives its part `id`, for a link from another page; undefined when it has no such part. */
+  section?(slug: string, id: string): string | undefined
 }
 
 /** Why a password may not be posted to the address a host gave for its forms; undefined where it may. */
@@ -68,6 +71,17 @@ export function knownMedia(
   }
 }
 
+/** An address of a part of one of the site's pages, with the id that page writes; any other address as it is. */
+function sectionUrl(
+  url: string,
+  doc: Pick<SiteDocument, 'pages'>,
+  links: Links,
+): string {
+  const s = links.section && sectionOf(url, doc.pages)
+  const id = s && links.section!(s.slug, s.id)
+  return s && id ? `${s.path}#${id}` : url
+}
+
 /** The address a Link points at, or undefined when its target is missing, off, or unsafe. */
 export function href(
   link: Link | string,
@@ -88,7 +102,7 @@ export function href(
             ? `mailto:${l.url}` // a bare address is an email link
             : l.url?.startsWith('#') && links.fragment
               ? `#${links.fragment(l.url.slice(1))}`
-              : l.url
+              : sectionUrl(l.url, doc, links)
   return out !== undefined && urlOk(out) ? out : undefined
 }
 

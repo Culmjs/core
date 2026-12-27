@@ -1,3 +1,4 @@
+import { sectionsAsked } from '../document/sections.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
 import { llmsIndex, twinPath } from './llms.ts'
 import { writeMarkdown } from './markdown.ts'
@@ -134,13 +135,14 @@ export function compileSite(
     const key = `${p.code} ${p.nodeId} ${p.message}`
     return !said.has(key) && !!said.add(key)
   }
+  const asked = sectionsAsked(doc, options.data?.rows)
   for (const page of doc.pages) {
     if (!page.on) continue
     let r: CompiledPage
     const keep: { tree?: HtmlNode } | undefined = more?.llms ? {} : undefined
     let twin: string | undefined
     try {
-      r = build(doc, page, live, effects, hashes, wasmModules, keep)
+      r = build(doc, page, live, effects, hashes, wasmModules, keep, asked)
       // inside the try: a twin that cannot be written is this page's problem, like any other page failure
       if (keep?.tree) twin = writeMarkdown(keep.tree, { title: page.title })
     } catch (e) {

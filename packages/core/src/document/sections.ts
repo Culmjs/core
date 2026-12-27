@@ -1,0 +1,67 @@
+import { isObj } from './rules.ts'
+import { walk } from './tree.ts'
+import type { Node, SiteDocument } from './types.ts'
+
+/** The page and the part of it an address names (`/guide#signing`), when the page is one of the site's that is on. `#top`, a filter (`#tag=living`), an address Culm answers itself (`#culm-consent`), a link within the page and an address elsewhere name none. `w-signing`, the id the page writes, means the block `signing`. */
+export function sectionOf(
+  url: unknown,
+  pages: SiteDocument['pages'],
+): { slug: string; id: string; path: string } | undefined {
+  const m =
+    typeof url === 'string' && /^(\/(?!\/)[^#?]*)(\?[^#]*)?#([^=]+)$/.exec(url)
+  if (!m || m[3] === 'top' || m[3]!.startsWith('culm-')) return undefined
+  const slug = m[1]!.replace(/\/+$/, '') || '/'
+  if (!pages.some(p => p.on && p.slug === slug)) return undefined
+  return {
+    slug,
+    id: m[3]!.replace(/^w-/, ''),
+    path: m[1]! + (m[2] ?? ''),
+  }
+}
+
+/** A heading's own address: lower-case letters, digits and single dashes. A page writes a block's id as `w-<id>`, so none starts with `w-`. */
+export const ANCHOR_RE = /^(?!w-|culm-|top$)[a-z0-9]+(?:-[a-z0-9]+)*$/
+export const isHeading = (level: unknown): boolean =>
+  typeof level === 'string' && /^h[1-6]$/.test(level)
+
+/** What a link may name on a page: the ids of its blocks (`block`) and the addresses of its headings (`anchor`), the header's and the footer's with them. */
+export function idsOn(
+  doc: Pick<SiteDocument, 'pages' | 'header' | 'footer'>,
+  slug: string,
+): Map<string, 'block' | 'anchor'> {
+  const ids = new Map<string, 'block' | 'anchor'>()
+  const page = doc.pages.find(p => p.on && p.slug === slug)
+  for (const root of [page?.root, doc.header, doc.footer])
+    if (root)
+      walk(root as Node, w => {
+        ids.set(w.id, 'block')
+        // an instance may set the address of a heading inside its component
+        for (const p of [
+          w.props,
+          ...Object.values(w.overrides ?? {}).map(o => o?.props),
+        ])
+          if (typeof p?.anchor === 'string') ids.set(p.anchor, 'anchor')
+      })
+  return ids
+}
+
+/** For each page, the parts of it that some page of the site links to by the page's address: that page gives them an id. `rows` is the data a link may come from. */
+export function sectionsAsked(
+  doc: SiteDocument,
+  rows?: unknown,
+): Map<string, Set<string>> {
+  const asked = new Map<string, Set<string>>()
+  const read = (v: unknown): void => {
+    if (typeof v === 'string') {
+      const s = v.includes('#') ? sectionOf(v, doc.pages) : undefined
+      if (!s) return
+      const ids = asked.get(s.slug)
+      if (ids) ids.add(s.id)
+      else asked.set(s.slug, new Set([s.id]))
+    } else if (Array.isArray(v)) v.forEach(read)
+    else if (isObj(v)) Object.values(v).forEach(read)
+  }
+  read([doc.pages.map(p => p.root), doc.header, doc.footer, doc.components])
+  read(rows)
+  return asked
+}

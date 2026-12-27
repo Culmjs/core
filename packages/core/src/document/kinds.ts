@@ -575,6 +575,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       disabled,
       // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
       dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
+      // a heading's own address on the page (`/guide#old-history`), written as given
+      anchor: { type: 'text', maxLength: 64, unlisted: true },
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },

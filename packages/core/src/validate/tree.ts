@@ -435,6 +435,7 @@ export function checkTrees(
   checkLinked(c, trees, composed, components)
   checkDisabled(c, trees, composed, components)
   c.site?.checkComposedRows?.(c, trees, composed)
+  c.site?.checkHeadingAnchors?.(c, trees, composed)
   checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from

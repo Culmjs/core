@@ -4,6 +4,7 @@ import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
+import { idsOn, sectionOf } from '../document/sections.ts'
 import { walk } from '../document/tree.ts'
 import { shownOn } from '../document/visibility.ts'
 import { trees } from '../ops/trees.ts'
@@ -46,6 +47,14 @@ export function silentLosses(
   const out: Problem[] = []
   const open = new Set(doc.pages.filter(p => p.on).map(p => p.slug))
   const values = data?.values ?? {}
+  // an island or an embed may write ids of its own
+  const plain = new Map<Node, string>()
+  for (const p of doc.pages) {
+    let own = p.on
+    for (const r of [p.root, doc.header, doc.footer])
+      walk(r, w => void (own &&= w.kind !== 'island' && w.kind !== 'embed'))
+    if (own) plain.set(p.root, p.slug)
+  }
   for (const { root } of trees(doc))
     walk(root, w => {
       const say = (path: string, message: string) =>
@@ -64,6 +73,20 @@ export function silentLosses(
           `props.${at}`,
           `Its icon "${icon}" is not one Culm has, so no icon is drawn. Use a set's name, for example "lucide:${icon}", or a name from Culm's own icon table.`,
         )
+      for (const [path, o] of objects({ props: p, on: w.on }, '')) {
+        const url = 'url' in o ? o.url : undefined
+        const here = plain.get(root)
+        const s =
+          typeof url === 'string' && url[0] === '#' && here !== undefined
+            ? sectionOf(here + url, doc.pages)
+            : sectionOf(url, doc.pages)
+        // a part of a component's use has a dot in its id and is known only once the page is drawn
+        if (s && !s.id.includes('.') && !idsOn(doc, s.slug).has(s.id))
+          say(
+            path,
+            `It links to "${s.id}" on the page "${s.slug}", and that page has no block with that id and no heading with that anchor, so the link leads to no place on it.`,
+          )
+      }
       for (const [path, o] of objects(p, 'props'))
         if (
           'page' in o &&

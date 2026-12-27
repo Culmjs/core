@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **In a menubar, a side arrow inside an open menu opens the next button's menu.** In any open menu that holds only `keys` items, Tab closes it and goes on from its button.
 - **On a right-to-left page `move` and a motion's `xPx` and `xPercent` go the other way**, as margins, borders and shadows already did. A block with an `inset` left or right keeps them as written, so does a motion that moves such a block, and so does a `pointer-x` motion. A site that wrote the opposite sign by hand for such a page takes the sign out, or adds `physical: true` to the `move` or the motion.
 - `inset` and `fade` take `start` and `end`, which follow the reading direction. One `inset` takes `start` and `end`, or `left` and `right`, not both. The docs list what a right-to-left page turns around and what it keeps.
+- **A link to a part of another page lands.** `/guide#signing` gives the block `signing` its id on that page; before, only a link on the page itself did. A heading takes `anchor`, an address of its own that is written as given (`/guide#old-history`), once on each page. A link to a part that is not there is named by `culm build`, `culm check` and a write reply.
 
 ### Fixed
 

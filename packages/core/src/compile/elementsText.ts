@@ -1,3 +1,4 @@
+import { ANCHOR_RE, isHeading } from '../document/sections.ts'
 import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
 import { COMMANDS } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
@@ -179,12 +180,19 @@ export function textElement(b: Build): HtmlNode | null {
   switch (w.kind) {
     case 'text': {
       const body = runs(b)
+      // the heading's own address is its id; one that has an id already (a layer it names, a link to the block) holds a mark with it
+      const anchor =
+        !ctx.surface && isHeading(p.level) && ANCHOR_RE.test(str(p.anchor))
+          ? str(p.anchor)
+          : undefined
+      if (anchor && attrs.id) body.unshift(el('span', { id: anchor }))
       const tag = kindSpec('text')!.tag(parent, w, grand)
       const safe = TAGS.has(tag) ? tag : 'div'
       return el(
         safe,
         {
           ...attrs,
+          id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
           // a site's own: a surface refuses a text's `dir` (`surface.dir`), so the guard only keeps a client from writing it
           dir:
