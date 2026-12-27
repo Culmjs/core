@@ -159,7 +159,7 @@ An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). A
 
 `{op:"limits", css: 60000}` moves the CSS ceiling of a folder site by writing `limits.css` into `culm.json`. It is not a document edit: it changes the project file, so the site's pages stay as they were, and `culm.json`'s comments and other keys are kept. The compact `write` lists it only when the server can write `culm.json` (a folder server run by `culm mcp`; a hosted server answers `UNSUPPORTED_CAPABILITY` and does not list it). `--full` has no such op.
 
-A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json` says otherwise, `elements`, `depth`, `appScripts`) is kept, and its reply says so in `warning` (`warnings` in the JSX write of `--full`), with or without a browser: `culm build` refuses that page.
+A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json` says otherwise, `elements`, `depth`, `appScripts`) is kept, and its reply says so in `warning` (`warnings` in the JSX write of `--full`), with or without a browser: `culm build` refuses that page. The pages written come first; past three pages the rest are only named. The `limits` op says it too when it lowers the ceiling below what a page has.
 
 - It is the only op of its write. With any other op in the batch the write is refused with `INVALID_OPERATION` (`limits is written alone: it changes culm.json, not the site.`) and nothing is written.
 - `css` is a whole number of 1 or more. `css: false`, and any other key (`depth`, `appScripts`), are refused with `POLICY_VIOLATION`, rule `limits`: removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to `culm.json`.
@@ -170,7 +170,7 @@ A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json
 
 #### What the default profile does not write
 
-Text presets, data files, assets and the favicon are not part of the compact `write`. A `theme` with `text`, an operation only `--full` has and a tool of another profile are refused with the name of the profile that serves them. Files under `data/` and `assets/`, and `favicon` in `culm.json`, are written in the folder; fonts and icons are also fetched by `culm add font` and `culm add icon` ([folder-sites.md](folder-sites.md)). After a hand edit, call `describe` before the next write.
+Text presets, data files, assets and the favicon are not part of the compact `write`. A `theme` with `text`, an operation only `--full` has and a tool of another profile are refused with the name of the profile that serves them. `setBackends`, `setOrigins`, `setGrants` and `setAgents` are a person's change, and the refusal says so. Files under `data/` and `assets/`, and `favicon` in `culm.json`, are written in the folder; fonts and icons are also fetched by `culm add font` and `culm add icon` ([folder-sites.md](folder-sites.md)). After a hand edit, call `describe` before the next write.
 
 #### Measure and read on a write
 

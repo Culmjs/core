@@ -28,6 +28,11 @@ async function hold(
     : r.problems.map(p => ({ ...p, op: undefined, path: undefined }))
 }
 
+const heldFont = async (dir: string, slug: string) => {
+  const { fonts } = await readHeld(dir)
+  return Object.hasOwn(fonts, slug) ? fonts[slug] : undefined
+}
+
 /** `culm add font`: a Google family into fonts/<name>, with its licence. */
 export async function addFont(
   project: Project,
@@ -38,7 +43,7 @@ export async function addFont(
 ): Promise<Added> {
   const google = family.replace(/^google:/, '')
   const slug = fontSlug(google)
-  const before = (await readHeld(project.dir)).fonts[slug]
+  const before = await heldFont(project.dir, slug)
   const problems = await hold(
     project,
     [
@@ -58,10 +63,10 @@ export async function addFont(
     o,
   )
   if (problems.length) return { ok: false, problems }
-  const font = (await readHeld(project.dir)).fonts[slug]
+  const font = await heldFont(project.dir, slug)
   if (!font)
     return bad(
-      `fonts/${slug} was fetched and cannot be read back; delete that folder and run this again.`,
+      `fonts/${slug} was fetched and cannot be read back: look at its font.json and at the files that names.`,
     )
   const faces = [
     ...new Set(
@@ -71,9 +76,20 @@ export async function addFont(
       ),
     ),
   ].join(', ')
+  const lacks = (weights ?? '400,700')
+    .split(',')
+    .map(Number)
+    .filter(
+      w =>
+        !font.files.some(f => {
+          const [lo, hi = lo] = [f.weight].flat() as [number, number?]
+          return f.style !== 'italic' && lo <= w && w <= hi
+        }),
+    )
+  const same = JSON.stringify(before?.files) === JSON.stringify(font.files)
   return {
     ok: true,
-    said: `${before?.files.length === font.files.length ? `fonts/${slug} already holds` : `Added to fonts/${slug}:`} ${font.family} ${faces} (${font.licence}).\nTo use it, put "up:${slug}" in "fonts" in site.json and name it in the look ("headingFont" or "bodyFont") or in a style's "font".\n`,
+    said: `${same ? `fonts/${slug} already holds` : `Added to fonts/${slug}:`} ${font.family} ${faces} (${font.licence}).\n${lacks.length ? `${font.family} has no ${lacks.join(', ')}: a text of that weight is drawn with the nearest one here.\n` : ''}To use it, put "up:${slug}" in "fonts" in site.json and name it in the look ("headingFont" or "bodyFont") or in a style's "font".\n`,
   }
 }
 

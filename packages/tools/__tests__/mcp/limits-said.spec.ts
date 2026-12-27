@@ -125,3 +125,91 @@ test('what a profile does not do is refused with the name of the one that does i
   )
   assert.match(await said(compact, 'describe', { look: 'x' }), /No plug-in/)
 })
+
+test("an operation that is a person's in every profile is not sent to another profile", async () => {
+  const { call, revision } = await open({ jsonOps: true }, 40_000)
+  for (const op of ['setBackends', 'setOrigins', 'setGrants', 'setAgents']) {
+    const r = await call('write', { baseRevision: revision, ops: [{ op }] })
+    assert.equal(r.error, true)
+    assert.match(
+      r.json.problems[0].message,
+      new RegExp(`^${op} is a person's change to the project`),
+    )
+    assert.doesNotMatch(r.json.problems[0].message, /serves/)
+  }
+})
+
+test('a page over a limit is said once in the sections receipt', async () => {
+  const { call, revision } = await open(wrote.sections.more, 1000)
+  const r = await call('write', {
+    baseRevision: revision,
+    ...wrote.sections.args,
+  })
+  assert.match(r.json.warning, SAYS)
+  assert.doesNotMatch(JSON.stringify(r.json.issues), /the ceiling is/)
+})
+
+test('the pages written come first and past three pages the rest are only named', async () => {
+  const { dir, call, revision } = await open({ jsonOps: true }, 1000)
+  const add = await call('write', {
+    baseRevision: revision,
+    ops: ['a', 'b', 'zed'].map(page => ({
+      op: 'addPage',
+      page,
+      slug: `/${page}`,
+      title: page,
+    })),
+  })
+  assert.equal(add.error, false, JSON.stringify(add.json))
+  const r = await call('write', {
+    baseRevision: add.json.revision,
+    page: 'zed',
+    ops: [
+      {
+        op: 'insert',
+        node: {
+          kind: 'text',
+          id: 'zt',
+          props: { level: 'p', runs: [{ text: 'z' }] },
+        },
+      },
+    ],
+  })
+  assert.equal(r.error, false, JSON.stringify(r.json))
+  assert.match(r.json.warning, /^The page "zed" is over a limit/)
+  assert.equal(r.json.warning.split('does not build').length - 1, 3)
+  assert.match(r.json.warning, /3 more pages are over a limit: "/)
+  assert.ok(dir)
+})
+
+test('the limits op says which pages a lower ceiling leaves over it', async () => {
+  const { call, revision } = await open({ jsonOps: true }, 40_000)
+  const set = (baseRevision: number, css: number) =>
+    call('write', { baseRevision, ops: [{ op: 'limits', css }] })
+  const low = await set(revision, 1000)
+  assert.equal(low.error, false, JSON.stringify(low.json))
+  assert.match(low.json.warning, SAYS)
+  const high = await set(low.json.revision, 50_000)
+  assert.equal(high.json.warning, undefined, JSON.stringify(high.json))
+})
+
+test('one write compiles the site once for its warning', async () => {
+  for (const { more, tool, args } of Object.values(wrote)) {
+    const dir = await copyFixture('site-basic')
+    const options = await folderMcpOptions(dir, await openProject(dir))
+    let read = 0
+    const { held } = options
+    // the warning is the one reader of `held` a folder with a snapshot has: it asks once for each compile
+    Object.assign(options, {
+      browser: noBrowser,
+      ...more,
+      held: async () => (read++, held!()),
+    })
+    const call = await connectClient(createMcpServer(options))
+    const { revision } = (await call('describe')).json
+    read = 0
+    const r = await call(tool, { baseRevision: revision, ...args })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+    assert.equal(read, 1, tool)
+  }
+})

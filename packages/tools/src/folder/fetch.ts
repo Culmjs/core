@@ -472,14 +472,22 @@ async function store(
       if ((await plain(to)) !== true)
         refuse(`fonts/${g.slug} is not a plain folder`)
       const has = new Set(await readdir(to))
-      if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
-      for (const [name, bytes] of g.woff2)
-        if (!has.has(name)) await put(join(to, name), bytes)
       const now = checkSiteFont(
         await readFile(join(to, 'font.json'), 'utf8')
           .then(t => JSON.parse(t) as unknown)
           .catch(() => undefined),
       )
+      // a file a person made or linked is theirs to change
+      if (
+        has.has('font.json') &&
+        (!now || !(await lstat(join(to, 'font.json'))).isFile())
+      )
+        refuse(
+          `fonts/${g.slug}/font.json is there and is ${now ? 'a link' : 'not a font this can read'}: correct it or delete it, then do this again`,
+        )
+      if (!has.has('LICENSE')) await put(join(to, 'LICENSE'), g.licence)
+      for (const [name, bytes] of g.woff2)
+        if (!has.has(name)) await put(join(to, name), bytes)
       const held = now?.files ?? []
       // one spelling of "no range" for both comparisons below
       const range = (f: SiteFont['files'][number]) => f.range || ''
@@ -732,7 +740,17 @@ async function storeIcons(
 ): Promise<void> {
   for (const i of icons) {
     onIcon?.(i)
-    await writeAtomic(join(await iconDir(dir, i.set), `${i.name}.svg`), i.svg)
+    const at = join(await iconDir(dir, i.set), `${i.name}.svg`)
+    const there = await lstat(at).catch(() => undefined)
+    if (!there) await writeAtomic(at, i.svg)
+    // two writes at once may store one icon; any other file, or a link, is a person's
+    else if (
+      !there.isFile() ||
+      (await readFile(at, 'utf8').catch(() => '')) !== i.svg
+    )
+      refuse(
+        `assets/icons/${i.set}/${i.name}.svg is there and is not the set's own drawing, so it was kept: use it if Culm can draw it, or move or delete it and do this again`,
+      )
   }
 }
 
@@ -963,7 +981,14 @@ export async function fetchFor(
           for (const i of w.italic ? [0, 1] : [0])
             asked.set(`${i},${wt}`, [i as 0 | 1, wt])
       const ask = (ps: Pair[]) =>
-        fetchFamily(ws[0]!.family, ps, held[slug], need, hosts, get)
+        fetchFamily(
+          ws[0]!.family,
+          ps,
+          Object.hasOwn(held, slug) ? held[slug] : undefined,
+          need,
+          hosts,
+          get,
+        )
       try {
         let g: Fetched | undefined
         try {
