@@ -2,7 +2,11 @@
 
 [EA IRIS](https://github.com/electronicarts/IRIS/tree/d96978ac1107f3463b77f69a9c1b1ec5d45291a0) is the independent analyzer used for this release decision on macOS. PEAT did not run. The original achromatic checks are retained below.
 
-## Production host `c3f76b6df86ca585`
+## Production host `4fd37ff8ee5de17d` (beta.11)
+
+The beta.11 host `4fd37ff8ee5de17dddfa34ac6883f93936df65cb0af4f23339f350706a67afaa` keeps the worker `38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348`, which holds the limiter. All four 180-frame captures were recorded and analyzed again. Every captured frame has the same PNG hash as for `host-c3f76b6df86ca585`, and all four IRIS frame reports are byte-identical. The AVI hashes differ because the clips were written with FFmpeg 9.1 instead of 9.0.2. IRIS was built again from the same commit and settings with OpenCV 4.12.0, FFmpeg 7.1.1, spdlog 1.17.0 (its bundled fmt) and nlohmann/json 3.12.0; the executable SHA-256 is `f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7`. Both controls fail and both limited clips pass all 180 frames on both channels. See [summary.json](evidence/iris/host-4fd37ff8ee5de17d/summary.json) and [capture metadata](evidence/task-7/host-4fd37ff8ee5de17d/).
+
+## Earlier host `c3f76b6df86ca585`
 
 The production checked host `c3f76b6df86ca58552cee72159cac104fd83e25c9e7747c516d36695b9c7f06a` (worker `38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348`, 9,513 host bytes including WASM `field-v1` support) regenerated all four 180-frame offline captures with byte-identical AVI `clipSha256` hashes to `host-2844a4b873444f70` (`a132dfcbb8b292ab...`, `f872ca2cba925b72...`, `3aa0e7444f3363bc...`, `bd0d25e0770d332f...`). See [summary.json](evidence/iris/host-c3f76b6df86ca585/summary.json) and [Task 7 metadata](evidence/task-7/host-c3f76b6df86ca585/).
 
