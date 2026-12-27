@@ -135,7 +135,7 @@ test('source and installed defaults deploy the same SRI host: contours and limit
   assert.ok(b.ok)
   t.after(() => b.browser.close())
   for (const [resolveDir, conditions] of [
-    [root, ['source']],
+    [root, ['@culmjs/source']],
     [app, []],
   ] as const) {
     const code = (

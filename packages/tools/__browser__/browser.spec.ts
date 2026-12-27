@@ -1,12 +1,17 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readdirSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { openBrowser, type Browser } from '../src/measure/browser.ts'
 import { decodePng } from '../src/measure/png.ts'
 import { BASE_SCRIPT, STATES_SCRIPT } from '@culmjs/core/scripts'
+
+// a temporary folder of this file's own: other programs start Chrome too, and their profiles are not ours to count
+const own = mkdtempSync(join(tmpdir(), 'culm-browser-'))
+process.env.TMPDIR = own
 
 const left = (what = 'culm-chrome-') => {
   const dirs = readdirSync(tmpdir()).filter(d => d.startsWith(what))
@@ -37,6 +42,7 @@ before(async () => {
 after(async () => {
   await browser?.close()
   server?.close()
+  rmSync(own, { recursive: true, force: true })
 })
 
 const HTML = (body: string) => ({
@@ -503,11 +509,13 @@ test('a second answer replaces the first, and a call after Chrome has gone fails
   assert.ok(Date.now() - t < 2000)
 })
 
-test('closing leaves no Chrome and no profile folder', async () => {
+test('closing leaves no Chrome and no profile folder', async t => {
   // only the profile this run creates: another run's folder, or the shared browser's, is not this test's to judge
   const before = left().dirs
   const o = await openBrowser()
   assert.ok(o.ok)
+  // a check that fails here must not leave a Chrome that keeps the file from ending
+  t.after(() => o.browser.close())
   const mine = left().dirs.filter(d => !before.includes(d))
   assert.equal(mine.length, 1, JSON.stringify(mine))
   await o.browser.close()
