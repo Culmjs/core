@@ -45,6 +45,7 @@ import {
   type SiteStore,
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
+import { rowPages } from '@culmjs/core/data'
 import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
@@ -1417,14 +1418,36 @@ export function createMcpServer(o: McpOptions): Server {
           : []
       /** What was converted, then what this write asks for and the page leaves out: what was so before is not said again. */
       // shortcut: a live list cut short is known only once a page is compiled, so `culm build` says that one
+      // a page made from each row is judged by its rows: the folder is read for them only when the site has such a page
+      const made =
+        doc.pages.some(p => p.each !== undefined) ||
+        b.ops.some(op => 'each' in op && typeof op.each === 'string')
+      const read = made
+        ? await o.snapshot?.({ revision: h.revision, doc })
+        : undefined
+      const rows = !made
+        ? undefined
+        : read
+          ? 'problems' in read
+            ? undefined
+            : read.data.rows
+          : o.data.rows
+      const lost = (site: SiteDocument) => [
+        // a site value nobody supplies is for the build to say
+        ...silentLosses(site, rows && { rows, values: null }),
+        ...(rows ? rowPages(site, rows).problems : []),
+      ]
       const warned = (committed?: SiteDocument) => {
         const key = (p: Problem) => `${p.nodeId} ${p.path} ${p.message}`
-        const before = new Set(silentLosses(doc).map(key))
+        const before = new Set(lost(doc).map(key))
         return [
           ...b.warnings,
-          ...(committed ? silentLosses(committed) : [])
+          ...(committed ? lost(committed) : [])
             .filter(p => !before.has(key(p)))
-            .map(p => ({ ...p, message: `"${p.nodeId}": ${p.message}` })),
+            .map(p => ({
+              ...p,
+              message: `"${p.nodeId ?? p.path}": ${p.message}`,
+            })),
         ]
       }
       const ordered: OrderedWrite | undefined = identity

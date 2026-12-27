@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`lang` on a text, a button or a run** marks words in another language, so a screen reader reads them in it. Written JSX and HTML take `<span lang="fa">`.
 - **`titleOnly: true` on a page** leaves the site's name out of the browser title.
 - **`each` on a page builds one page for every row of a data source.** Its address, title, description, image and structured data name fields of the row (`"/articles/{slug}"`), and its blocks read the row as a list's do. An article was written twice, in its page and in the row its card came from.
+- **A write to a site with a page made from each row is judged by its rows.** It names an address no page can have and a link to a page that is not there.
 - **`features.feed` in `culm.json` writes `feed.xml`**, one item for each row of a data source, and every page names it in its head.
 - **A row, column, box or image takes its link from data** (`bind.link`), in a list from a data file and in a live list, so a card links to the page of its row.
 - **A table takes `rowHeader` and `caption`.**
@@ -48,7 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The first theme write says that it made the page background white.**
 - **A `POST` on its way says `sending`, not `loading`.** A look written for `loading` on a trigger that posts, or on a second send of a form, needs one for `sending`. A `POST` with no answer in a minute is an error, and can be sent again.
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
-- **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells start at the side, as the cells under them do; the browser centred them.
+- **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells follow the alignment of the table, as the cells under them do; the browser centred them.
 - **A donut with more than one series is refused.** Only the first was drawn.
 - **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
 - **List markers sit inside the list's own box**, unless the list sets a padding. They hung outside it and were cut off at the edge of a phone.
