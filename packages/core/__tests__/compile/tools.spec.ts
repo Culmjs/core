@@ -756,7 +756,7 @@ test('an element with several acts keeps the names its table lists', () => {
   assert.equal(writeHtml(none), '<div><div></div></div>')
 })
 
-test('only a tool that returns text carries x in the table', () => {
+test('only a tool that returns text carries x in the table: the words of the spam trap', () => {
   const lazy = { kind: 'trigger', class: 'read', live: true } as const
   const out = lowerTools(tree(marked('a b'), marked(undefined, 'a b')), [
     plan('a', { ...lazy, fire: 'go', returns: 'text' }),
@@ -765,11 +765,16 @@ test('only a tool that returns text carries x in the table', () => {
   assert.deepEqual(
     read(out).map(e => [e.n, e.x]),
     [
-      ['a', 1],
+      ['a', 'Leave this empty'],
       ['b', undefined],
     ],
   )
-  assert.equal(out!.node.raw!.content.split('"x":1').length, 2)
+  const one = [plan('a', { ...lazy, fire: 'go', returns: 'text' })]
+  const root = () => tree(marked('a'), marked(undefined, 'a'))
+  assert.equal(
+    read(lowerTools(root(), one, 'Laisser vide'))[0]!.x,
+    'Laisser vide',
+  )
 })
 
 test("an act input's enum and bounds reach the table", () => {

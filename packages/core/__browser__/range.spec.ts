@@ -268,6 +268,11 @@ test('what a tool is told about a range or a number is what the browser takes: n
     { step: 0.25, max: 1 },
     { input: 'number', step: 10, value: '5' },
     { input: 'number', step: 10, value: '20' },
+    // no step is a step of 1 to a browser
+    { input: 'number' },
+    { input: 'number', min: 1, max: 32 },
+    { input: 'number', min: 0.5 },
+    { input: 'number', min: 0.5, step: 0.5 },
   ]
   for (const props of cases) {
     const v0 = { name: 'name', label: 'v', post: 'v', input: 'range' }

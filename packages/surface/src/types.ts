@@ -23,7 +23,7 @@ export type SurfaceEvent =
       node: string
       row?: string
       action: string
-      input: Record<string, string | number>
+      input: Record<string, string | number | boolean>
     }
   | { kind: 'press'; node: string; row?: string; action: string }
   | { kind: 'goTo'; href: string }

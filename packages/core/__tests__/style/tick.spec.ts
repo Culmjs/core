@@ -1382,30 +1382,13 @@ const surfaceOf = (props: Record<string, unknown>) =>
     }),
   )
 
-test('a surface refuses a switch under surface.switch, in its own words, and a checkbox and a radio still under surface.control', () => {
-  assert.deepEqual(found(surfaceOf({ input: 'switch' })), [
-    ['POLICY_VIOLATION', 'surface.switch', 'f'],
-  ])
-  assert.deepEqual(
-    validateSite(
-      surfaceOf({ input: 'switch' }),
-      surfaceRegistry(),
-      PROFILE,
-    ).map(p => p.message),
-    ['A surface cannot have a switch field.'],
-  )
+test('a surface takes a switch, a checkbox and a radio', () => {
   for (const props of [
+    { input: 'switch' },
     { input: 'checkbox' },
     { input: 'radio', options: OPTS },
   ])
-    assert.deepEqual(found(surfaceOf(props)), [
-      ['POLICY_VIOLATION', 'surface.control', 'f'],
-    ])
-  // appearance and mark need no rule of their own: they only apply to fields a surface refuses
-  assert.deepEqual(
-    found(surfaceOf({ input: 'checkbox' })).map(x => x[1]),
-    ['surface.control'],
-  )
+    assert.deepEqual(found(surfaceOf(props)), [])
   // a text field takes gap on a surface
   assert.deepEqual(
     found(
@@ -1424,18 +1407,19 @@ test('a surface refuses a switch under surface.switch, in its own words, and a c
   )
 })
 
-test('a surface that is a switch is not drawn by compileSurface once refused', () => {
+test('compileSurface draws a switch', () => {
   const r = compileSurface(surfaceOf({ input: 'switch' }), {
     registry: surfaceRegistry(),
     profile: PROFILE,
     links: { page: s => s, file: () => '' },
   })
-  assert.equal(r.ok, false)
+  assert.ok(r.ok)
+  assert.match(JSON.stringify(r.tree), /"type":"checkbox","role":"switch"/)
 })
 
 // ---- what a post and a tool make of a switch
 
-test('a switch is a tick control to the checks of shared post names and of a tool: it posts under one name and a tool cannot fill it', () => {
+test('a switch is a tick control to the checks of shared post names and of a tool: it posts under one name and is a boolean to a tool', () => {
   const tool = { name: 'send', description: 'Send it.' }
   const mail = field({ name: 'email', label: 'Email' })
   const a = { ...field({ input: 'switch', post: 'same' }), id: 'a' }
@@ -1451,12 +1435,9 @@ test('a switch is a tick control to the checks of shared post names and of a too
     [],
   )
   const withTool = siteWith([{ ...formOf(mail, a), tool }])
-  assert.deepEqual(
-    problems(withTool).map(x => x[2]),
-    ['A tool cannot fill a checkbox or radio field; a visitor fills it'].map(
-      () => problems(withTool)[0]![2],
-    ),
+  assert.deepEqual(problems(withTool), [])
+  assert.equal(
+    toolPlans(withTool, reg, 'home')[0]!.input.properties.same!.type,
+    'boolean',
   )
-  assert.ok(problems(withTool).length > 0)
-  assert.deepEqual(toolPlans(withTool, reg, 'home').length, 0)
 })

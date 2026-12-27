@@ -52,7 +52,7 @@ import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
 import { measureReply } from './measureReply.ts'
 import { createHash } from 'node:crypto'
-import { canonicalJson, choices } from '@culmjs/core/internal/projection'
+import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
@@ -107,6 +107,8 @@ export type McpOptions = {
   locate?<P extends Problem>(p: P): P
   /** Folder sites: the file of a page, for a finding whose node cannot be placed. */
   pageFile?(page: string): string | undefined
+  /** Folder sites: the file of a component. */
+  pieceFile?(component: string): string | undefined
   /** Folder sites: fetches what a batch names (a Google family) into the folder and returns the batch with it written as `up:<name>`. Absent: nothing is fetched. */
   fetch?(
     ops: unknown[],
@@ -459,7 +461,6 @@ const TOOLS = [
     : { readOnlyHint: false },
 }))
 
-/** Whole replies only: one text item of JSON, `cut` set, never over READ_CAP. A refusal is `{ problems }` with `isError`. */
 /** The warnings of a write, each whole, up to about 2,000 characters; then how many more there are. */
 export const warningText = (ws: { message: string }[]) => {
   let out = ''
@@ -471,25 +472,9 @@ export const warningText = (ws: { message: string }[]) => {
   return out
 }
 
-/**
- * A reply as it is sent: the characters a reader does not see (direction, zero-width, C1) as `\uXXXX`, so the parsed value is the same.
- * U+200C stays, since Persian spells with it.
- */
-// shortcut: READ_CAP is held before this, so a reply full of such characters is up to six times over; count them there if it matters
-const sent = (r: Result): Result => ({
-  ...r,
-  content: r.content.map(c => ({
-    ...c,
-    text: c.text.replace(/(?!\u200c)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, x =>
-      [...Array(x.length).keys()]
-        .map(i => `\\u${x.charCodeAt(i).toString(16).padStart(4, '0')}`)
-        .join(''),
-    ),
-  })),
-})
-
+/** Whole replies only: one text item of JSON, `cut` set, never over READ_CAP. A refusal is `{ problems }` with `isError`. */
 function reply(body: Obj): Result {
-  const text = JSON.stringify({ cut: false, ...body })
+  const text = json({ cut: false, ...body })
   if (text.length <= READ_CAP) return { content: [{ type: 'text', text }] }
   return refuse([
     {
@@ -511,7 +496,7 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
       problems: problems.slice(0, n),
       ...(n < problems.length ? { more: problems.length - n } : {}),
     }
-    let text = JSON.stringify(body)
+    let text = json(body)
     if (n <= 1 && text.length > READ_CAP) {
       // One oversized diagnostic (e.g. an invalid setting name) or oversized extra metadata.
       // Shorten fields, never slice the serialized JSON in the middle of a string, and always terminate.
@@ -522,13 +507,13 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
           if (typeof v === 'string') summary[key] = v.slice(0, 160)
           else if (typeof v === 'number') summary[key] = v
         }
-      text = JSON.stringify({
+      text = json({
         ...body,
         problems: first ? [summary] : [],
         cut: true,
       })
       if (text.length > READ_CAP)
-        text = JSON.stringify({
+        text = json({
           problems: first
             ? [
                 {
@@ -556,7 +541,7 @@ function fit(body: Obj, lists: string[], inOrder = false): Obj {
   let cut = false
   const n = (k: string) =>
     Array.isArray(o[k]) ? (o[k] as unknown[]).length : 0
-  while (JSON.stringify({ cut, ...o }).length > READ_CAP) {
+  while (json({ cut, ...o }).length > READ_CAP) {
     const k = inOrder
       ? (lists.find(n) ?? lists[0]!)
       : lists.reduce((a, b) => (n(b) > n(a) ? b : a))
@@ -599,7 +584,7 @@ function pageOf<R>(
       ...(cut ? { cursor: `${revision}:${from + k}:${tag}` } : {}),
     }
   }
-  const fits = (k: number) => JSON.stringify(one(k)).length <= READ_CAP
+  const fits = (k: number) => json(one(k)).length <= READ_CAP
   let hi = rows.length - from
   if (fits(hi)) return one(hi)
   let lo = 1
@@ -829,10 +814,11 @@ export function createMcpServer(o: McpOptions): Server {
       p.message,
     )
     if (!m) return p
+    const c = /\bin (?:the )?component "([^"]+)"/.exec(p.message)?.[1]
     const { file } = (locate?.(p) ?? p) as { file?: string }
     return {
       ...p,
-      message: `${m[1]} Do not release it yourself: a person can allow that by editing ${m[1]!.startsWith('The part ') ? 'the file of the component that holds it' : (file ?? 'the site')}: ${m[2] ?? 'remove "required": true from it, or write "required": false on a form or a field.'}`,
+      message: `${m[1]} Do not release it yourself: a person can allow that by editing ${(c && o.pieceFile?.(c)) ?? file ?? 'the site'}: ${m[2] ?? 'remove "required": true from it, or write "required": false on a form or a field.'}`,
     }
   }
   const drafts = writeDrafts()
@@ -1004,7 +990,7 @@ export function createMcpServer(o: McpOptions): Server {
             ? isObj(body.limits) && Number.isInteger(body.limits.css)
             : Array.isArray(body.sections))
         )
-          return { content: [{ type: 'text', text: receipt.text }] }
+          return { content: [{ type: 'text', text: json(body) }] }
       }
     } catch {
       /* A damaged store receipt is not an MCP response. */
@@ -2394,7 +2380,7 @@ export function createMcpServer(o: McpOptions): Server {
         const one = compactHit(view!, h, w.full)
         // a subtree too large to share the reply is left to find
         nodes.push(
-          JSON.stringify(one).length > 2500
+          json(one).length > 2500
             ? { ...compactHit(view!, h, false), cut: true }
             : one,
         )
@@ -2438,7 +2424,7 @@ export function createMcpServer(o: McpOptions): Server {
       }
     }
     for (;;) {
-      if (JSON.stringify(shape()).length <= READ_CAP) break
+      if (json(shape()).length <= READ_CAP) break
       const left = Object.keys(kept).filter(k => kept[k]!.length)
       const k = left.includes('read')
         ? 'read'
@@ -2448,7 +2434,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (!k) break
       kept[k] = kept[k]!.slice(0, Math.floor(kept[k]!.length * 0.8))
     }
-    const text = JSON.stringify(shape())
+    const text = json(shape())
     // never an error for a write that is committed
     return text.length <= READ_CAP
       ? { content: [{ type: 'text', text }] }
@@ -2637,15 +2623,13 @@ export function createMcpServer(o: McpOptions): Server {
       const { name, arguments: args } = req.params
       const run = Object.hasOwn(tools, name) ? tools[name] : undefined
       if (!run || (profile && !profile.includes(name)))
-        return sent(
-          fail([
-            bad(
-              run && name !== 'add_package'
-                ? `The tool "${name}" is not in this profile; ${sectionTools.includes(name) ? 'culm mcp without --sections' : 'culm mcp --full'} serves it.`
-                : `There is no tool "${name}".`,
-            ),
-          ]),
-        )
+        return fail([
+          bad(
+            run && name !== 'add_package'
+              ? `The tool "${name}" is not in this profile; ${sectionTools.includes(name) ? 'culm mcp without --sections' : 'culm mcp --full'} serves it.`
+              : `There is no tool "${name}".`,
+          ),
+        ])
       try {
         // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile. Two reads of one revision keep the first finisher's stamp; a stale stamp only makes a later write ask for a read
         const call: { before: typeof lastRead; head?: Head } = {
@@ -2659,10 +2643,10 @@ export function createMcpServer(o: McpOptions): Server {
             (lastRead !== undefined && lastRead.n < call.head.revision))
         )
           lastRead = readOf(call.head)
-        return sent(r)
+        return r
       } catch (e) {
         // a store that throws, a browser that dies: a refusal, never a protocol error
-        return sent(fail([bad(`The tool "${name}" failed: ${why(e)}`)]))
+        return fail([bad(`The tool "${name}" failed: ${why(e)}`)])
       }
     },
   )

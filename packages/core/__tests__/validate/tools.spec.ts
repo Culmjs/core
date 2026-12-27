@@ -171,33 +171,246 @@ test('a password in the form is a policy violation, on whichever node carries th
   assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
 })
 
-test('a checkbox or radio in the form refuses the tool with its own message, not the password one; a select and a number keep their choices and bounds', () => {
-  for (const input of ['checkbox', 'radio'])
-    for (const kids of [
-      [
-        field('c', {
-          input,
-          label: 'Agree',
-          ...(input === 'radio'
-            ? { options: [{ value: 'a', label: 'A' }] }
-            : {}),
-        }),
-        press('peek'),
-      ],
-    ]) {
-      const doc = site([x, form('f', kids, { tool: tool('go') })])
-      const got = validateSite(doc, reg).filter(p => p.nodeId === 'f')
-      assert.deepEqual(
-        got.map(p => [p.code, p.message]),
+const agree = (props: Record<string, unknown> = {}) =>
+  field('c', { key: 'c', input: 'checkbox', label: 'Agree', ...props })
+const told = (doc: SiteDocument) =>
+  validateSite(doc, reg).map(p => `${p.nodeId} ${p.path} ${p.message}`)
+
+test('an optional checkbox and switch are a boolean and a radio is one of its values; in a form that waits the radio is not required', () => {
+  const rooms = [
+    { value: 'bar', label: 'The bar' },
+    { value: 'hall', label: 'hall' },
+  ]
+  const doc = (confirm?: 'visitor') =>
+    site([
+      x,
+      form(
+        'f',
         [
-          [
-            'INVALID_NODE',
-            'A tool cannot fill a checkbox or radio field; a visitor fills it (field "Agree", id "c").',
-          ],
+          agree(),
+          field('s', {
+            name: 'subject',
+            input: 'switch',
+            label: 'News',
+            checked: true,
+          }),
+          field('r', {
+            name: 'message',
+            input: 'radio',
+            label: 'Room',
+            required: true,
+            value: 'hall',
+            options: rooms,
+          }),
+          press('peek'),
         ],
-        input,
+        { tool: { ...tool('go'), ...(confirm && { confirm }) } },
+      ),
+    ])
+  assert.deepEqual(found(doc()), [])
+  const input = toolsOf(doc(), reg, 'home')[0]!.input
+  assert.deepEqual(input, {
+    type: 'object',
+    properties: {
+      name: { type: 'boolean', description: 'Agree', default: false },
+      subject: { type: 'boolean', description: 'News', default: true },
+      message: {
+        type: 'string',
+        // a label that is the value is not said twice
+        description: 'Room (bar = The bar)',
+        enum: ['bar', 'hall'],
+        default: 'hall',
+      },
+    },
+    required: ['message'],
+  })
+  assert.deepEqual(found(doc('visitor')), [])
+  const waits = toolsOf(doc('visitor'), reg, 'home')[0]!.input
+  assert.equal(waits.required, undefined)
+  assert.equal(
+    waits.properties.message!.description,
+    'Room (bar = The bar) Left out, the visitor chooses.',
+  )
+  // a disabled one is no parameter
+  const off = doc()
+  walk(off.pages[0]!.root, n => {
+    if (n.kind === 'field') n.props!.disabled = true
+  })
+  assert.deepEqual(toolsOf(off, reg, 'home')[0]!.input.properties, {})
+})
+
+test('a required checkbox or switch is the visitor’s: the form must wait, and its tool names the box and has no parameter for it', () => {
+  const live = { source: 'read', load: 'submit', send: { c: { field: 'c' } } }
+  for (const part of ['checkbox', 'switch'])
+    for (const kind of [{}, { live }] as Partial<Node>[]) {
+      const doc = (confirm: object, props = {}) =>
+        site([
+          form(
+            'f',
+            [
+              agree({ input: part, required: true, ...props }),
+              field('m', { key: 'm', name: 'email', label: 'Mail' }),
+            ],
+            { ...kind, tool: { ...tool('go'), ...confirm } },
+          ),
+        ])
+      const said = told(doc({}))
+      assert.equal(said.length, 1)
+      assert.match(
+        said[0]!,
+        /^f tool .*required checkbox or switch.*confirm: "visitor".*\(field "Agree", id "c"\)\.$/,
       )
+      assert.deepEqual(toolsOf(doc({}), reg, 'home'), [])
+
+      // the label, also when a description stands in for it elsewhere
+      const waits = doc({ confirm: 'visitor' }, { description: 'Tick this.' })
+      assert.deepEqual(found(waits), [])
+      const { input } = toolsOf(waits, reg, 'home')[0]!
+      assert.equal(
+        input.description,
+        'Only the visitor can set, on the page: "Agree".',
+      )
+      assert.ok(!JSON.stringify(input.properties).includes('boolean'))
+      assert.equal(input.required, undefined)
+      // a disabled one asks nothing
+      assert.deepEqual(found(doc({}, { disabled: true })), [])
     }
+})
+
+test('a trigger-loaded tool whose form holds a required checkbox is refused: it cannot wait', () => {
+  const inside = form('f', [
+    agree({ required: true }),
+    lazy(),
+    button('go', { on: [loads] }),
+  ])
+  assert.match(
+    told(site([inside])).join(),
+    /^out tool .*\(field "Agree", id "c"\)\.$/,
+  )
+  const by = form('f', [agree({ required: true }), button('b')], {
+    on: [{ on: 'submit', do: { load: 'out' } }],
+  })
+  assert.match(
+    told(site([lazy(), by])).join(),
+    /^out tool .*\(field "Agree", id "c"\)\.$/,
+  )
+  // a plain click on a button of another form does not ask the form
+  const apart = form('f', [
+    agree({ required: true }),
+    button('go', { on: [loads], props: { label: 'go', type: 'button' } }),
+  ])
+  assert.deepEqual(found(site([lazy(), apart])), [])
+})
+
+test('a live form with a required field outside send builds and says the visitor sets it; a radio is refused unless the form waits or it starts with a value', () => {
+  const doc = (props: object, confirm = {}) =>
+    site([
+      form(
+        'f',
+        [
+          field('m', { key: 'm', label: 'Mail' }),
+          field('n', { key: 'n', label: 'Name', required: true, ...props }),
+        ],
+        {
+          tool: { ...tool('go'), ...confirm },
+          live: { source: 'read', load: 'submit', send: { m: { field: 'm' } } },
+        },
+      ),
+    ])
+  const says = (d: SiteDocument) =>
+    toolsOf(d, reg, 'home')[0]!.input.description
+  const options = [{ value: 'a', label: 'A' }]
+  for (const props of [{}, { input: 'select', options }, { input: 'number' }]) {
+    assert.deepEqual(found(doc(props)), [], JSON.stringify(props))
+    assert.equal(
+      says(doc(props)),
+      'Only the visitor can set, on the page: "Name".',
+    )
+  }
+  // one with no words of its own still builds
+  for (const confirm of [{}, { confirm: 'visitor' }]) {
+    assert.deepEqual(told(doc({ label: '' }, confirm)), [])
+    assert.equal(says(doc({ label: '' }, confirm)), undefined)
+  }
+  const radio = { input: 'radio', options }
+  assert.match(
+    told(doc(radio)).join(),
+    /^f tool .*add it to live\.send.*confirm: "visitor".*\(field "Name", id "n"\)\.$/,
+  )
+  for (const props of [
+    { value: 'x' },
+    { ...radio, value: 'a' },
+    { required: false },
+    { disabled: true },
+    { input: 'range' },
+  ])
+    assert.deepEqual(found(doc(props)), [], JSON.stringify(props))
+  const waits = doc(radio, { confirm: 'visitor' })
+  assert.deepEqual(found(waits), [])
+  assert.equal(says(waits), 'Only the visitor can set, on the page: "Name".')
+})
+
+test('a subject says the length the browser holds a visitor to', () => {
+  const doc = site([
+    form('f', [field('s', { name: 'subject', label: 'Subject' })], {
+      tool: tool('go'),
+    }),
+  ])
+  assert.equal(
+    toolsOf(doc, reg, 'home')[0]!.input.properties.subject!.maxLength,
+    200,
+  )
+})
+
+test('a select says the words of its choices and their groups, and a field the value it starts with and an address its format', () => {
+  const doc = site([
+    x,
+    form(
+      'f',
+      [
+        field('s', {
+          input: 'select',
+          label: 'Table',
+          value: 'b',
+          options: [
+            { value: 'a', label: 'The counter', group: 'Lamp Room' },
+            { value: 'b', label: 'b' },
+          ],
+        }),
+        field('e', { name: 'email', label: 'Email' }),
+        field('n', {
+          name: 'subject',
+          input: 'number',
+          label: 'Guests',
+          min: 1,
+          value: '2',
+        }),
+        field('m', { name: 'message', input: 'email', label: 'Copy to' }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(doc), [])
+  assert.deepEqual(toolsOf(doc, reg, 'home')[0]!.input.properties, {
+    name: {
+      type: 'string',
+      description: 'Table (a = Lamp Room: The counter)',
+      enum: ['', 'a', 'b'],
+      default: 'b',
+    },
+    email: { type: 'string', description: 'Email', format: 'email' },
+    subject: {
+      type: 'number',
+      description: 'Guests',
+      minimum: 1,
+      multipleOf: 1,
+      default: 2,
+    },
+    message: { type: 'string', description: 'Copy to', format: 'email' },
+  })
+})
+
+test('a password still refuses the tool; a select and a number keep their choices and bounds', () => {
   // a password beside a checkbox still says password
   const both = site([
     x,
@@ -260,6 +473,7 @@ test('a checkbox or radio in the form refuses the tool with its own message, not
     description: 'Count',
     minimum: 1,
     maximum: 9,
+    multipleOf: 1,
   })
   assert.deepEqual(Object.keys(input.properties.name!), [
     'type',
@@ -340,11 +554,13 @@ test('a number or a date with a step and a value but no min counts its steps fro
   assert.deepEqual(p.name, {
     type: 'number',
     description: 'A (steps of 10 from 5)',
+    default: 5,
   })
   assert.deepEqual(p.email, {
     type: 'number',
     description: 'B',
     multipleOf: 10,
+    default: 20,
   })
   assert.equal(p.message!.description, 'C (every 7 days from 2026-01-05)')
 })
@@ -779,47 +995,35 @@ test('confirm on a tool that is not a form’s is refused', () => {
   )
 })
 
-test('returns: "text" is for a trigger-loaded read tool whose node is not a form', () => {
+test('returns: "text" is for a live form that sends at once and for a trigger-loaded node', () => {
   const opted = { ...tool('a'), returns: 'text' as const }
   const fire = button('g', { on: [loads] })
-  const plain = site([lazy({ tool: tool('a') }), fire])
-  const doc = site([lazy({ tool: opted }), fire])
-  assert.deepEqual(found(doc), [])
-  const [before] = toolsOf(plain, reg, 'home')
-  assert.ok(!('returns' in before!))
-  assert.deepEqual(toolsOf(doc, reg, 'home'), [{ ...before!, returns: 'text' }])
-
-  const sends = (x: Partial<SiteDocument>) =>
-    site([lazy({ tool: opted }), fire], x)
+  const liveForm = (load: 'submit' | 'trigger', t: Node['tool'] = opted) =>
+    form('f', [], { tool: t, live: { source: 'read', load } })
+  const press2 = button('g', { on: [{ on: 'click', do: { load: 'f' } }] })
+  const post = {
+    liveSources: [
+      { name: 'read', backend: 'api', path: '/r', method: 'POST' as const },
+    ],
+  }
+  for (const make of [
+    (t: Node['tool']) => site([lazy({ tool: t }), fire]),
+    (t: Node['tool']) => site([lazy({ tool: t }), fire], post),
+    (t: Node['tool']) => site([liveForm('submit', t)]),
+    (t: Node['tool']) => site([liveForm('submit', t)], post),
+    (t: Node['tool']) => site([liveForm('trigger', t), press2]),
+  ]) {
+    assert.deepEqual(found(make(opted)), [])
+    const [before] = toolsOf(make(tool('a')), reg, 'home')
+    assert.ok(!('returns' in before!))
+    assert.deepEqual(toolsOf(make(opted), reg, 'home'), [
+      { ...before!, returns: 'text' },
+    ])
+  }
   const cases: [SiteDocument, string][] = [
     [site([x, press('b', { tool: opted })]), 'b'],
-    [
-      site([
-        form('f', [], {
-          tool: opted,
-          live: { source: 'read', load: 'submit' },
-        }),
-      ]),
-      'f',
-    ],
-    [
-      site([
-        form('f', [], {
-          tool: opted,
-          live: { source: 'read', load: 'trigger' },
-        }),
-        button('g', { on: [{ on: 'click', do: { load: 'f' } }] }),
-      ]),
-      'f',
-    ],
-    [
-      sends({
-        liveSources: [
-          { name: 'read', backend: 'api', path: '/r', method: 'POST' },
-        ],
-      }),
-      'out',
-    ],
+    [site([form('f', [], { tool: opted })]), 'f'],
+    [site([liveForm('submit', { ...opted, confirm: 'visitor' })]), 'f'],
     [
       site([lazy({ tool: { ...tool('a'), returns: 'html' as never } }), fire]),
       'out',
@@ -829,14 +1033,14 @@ test('returns: "text" is for a trigger-loaded read tool whose node is not a form
     assert.deepEqual(
       validateSite(doc, reg)
         .filter(p => p.nodeId === id)
-        .map(p => [
-          p.code,
-          p.message.startsWith(
-            'Only a trigger-loaded read tool whose node is not a form can return text',
-          ),
-          p.path?.endsWith('tool.returns'),
-        ]),
-      [['INVALID_NODE', true, true]],
+        .map(p => [p.code, p.message, p.path?.endsWith('tool.returns')]),
+      [
+        [
+          'INVALID_NODE',
+          'Its returns can only be "text", on a live form without confirm or on a node a trigger loads: remove it.',
+          true,
+        ],
+      ],
       JSON.stringify(doc.pages[0]!.root),
     )
 })
@@ -1128,28 +1332,4 @@ test('an act number without bounds and a text input carry neither key', () => {
       },
     },
   )
-})
-
-test('a read tool that returns text and keeps a value is told that the store is what makes it a send', () => {
-  const doc = site(
-    [
-      lazy({
-        tool: { ...tool('a'), returns: 'text' },
-        live: {
-          source: 'read',
-          load: 'trigger',
-          then: [{ store: 'signed', field: 'signed' }],
-        } as never,
-      }),
-      button('g', { on: [loads] }),
-    ],
-    {
-      values: [
-        { name: 'signed', type: 'text', initial: '', keep: 'tab' },
-      ] as never,
-    },
-  )
-  const said = validateSite(doc, reg).find(p => p.path?.endsWith('returns'))
-  assert.ok(said, JSON.stringify(validateSite(doc, reg)))
-  assert.match(said.message, /"store".*Remove the store, or remove returns/)
 })

@@ -187,13 +187,13 @@ export function checkShown(
       })
       continue
     }
-    /** The component master that writes the hiding `rel` the unrolled node `h` shows, when the master part itself carries it. */
-    const writtenIn = (h: Node, rel: string) => {
-      const l = locate(h.id)
+    /** The component master that holds the unrolled node `id`, and the node there; `inner` follows a use to the top block of its own master. */
+    const master = (id: string, inner: (use: Node) => boolean) => {
+      const l = locate(id)
       const inst = own.get(l.top)
       const rest = l.rest ? l.rest.split('.') : []
-      // a `hide` at a use's id comes from the use, an override or a look, never the master's own top block (the unroll leaves that one out)
-      if (!rest.length && rel.startsWith('hide.')) return undefined
+      if (!rest.length && inst?.kind === 'instance' && !inner(inst))
+        return undefined
       let c =
         inst?.kind === 'instance'
           ? byId.get(inst.component as string)
@@ -206,19 +206,26 @@ export function checkShown(
         }
         x = c && x && find(c.root, seg)
       }
-      // the root of a nested use is the inner master's root, but its own `hide` is written on the use
-      if (x?.kind === 'instance' && !rel.startsWith('hide.')) {
+      if (x?.kind === 'instance' && inner(x)) {
         c = byId.get(x.component as string)
         x = c?.root
       }
-      return c && x && hiddenPath(x) === rel ? { c, x } : undefined
+      return c && x ? { c, x } : undefined
+    }
+    /** The component master that writes the hiding `rel` the unrolled node `h` shows, when the master part itself carries it. */
+    const writtenIn = (h: Node, rel: string) => {
+      // the top block of a use is its master's, but a `hide` there is the use's own, an override's or a look's (the unroll leaves the master's out)
+      const m = master(h.id, () => !rel.startsWith('hide.'))
+      return m && hiddenPath(m.x) === rel ? m : undefined
     }
     /** How the owner lets a node that must stay be hidden. */
     const release = (n: Node, up: readonly Node[]) => {
       const form = [...up].reverse().find(a => a.kind === 'form')
+      const m = master(n.id, use => use.required !== true)
+      const at = m ? ` in the component "${m.c.id}"` : ''
       return n.required === true || (n.kind !== 'form' && n.kind !== 'field')
-        ? ' To allow that, remove "required": true from it.'
-        : ` To allow that, write "required": false on ${n.kind === 'form' ? 'the form' : form ? `the field or on its form${locate(form.id).rest ? `, the part "${locate(form.id).rest}",` : ` "${form.id}"`}` : 'the field'} itself, beside its kind and not in props.`
+        ? ' To allow that, remove "required": true from it' + at + '.'
+        : ` To allow that, write "required": false on ${n.kind === 'form' ? 'the form' : form ? `the field or on its form${locate(form.id).rest ? `, the part "${locate(form.id).rest}",` : ` "${form.id}"`}` : 'the field'} itself, beside its kind and not in props${at}.`
     }
     const what = (n: Node) => {
       const l = locate(n.id)

@@ -544,7 +544,7 @@ test('FRAME_SOURCE handles MCP Apps handshake, resize dedup, source guard, isErr
     const sent: any[] = []
     const listeners: ((e: any) => void)[] = []
     const scrollW = 400
-    let scrollH = 200
+    let scrollH = 0
     Object.defineProperty(doc.documentElement, 'scrollWidth', {
       get: () => scrollW,
     })
@@ -596,8 +596,11 @@ test('FRAME_SOURCE handles MCP Apps handshake, resize dedup, source guard, isErr
     dispatch(fakeWindow, { jsonrpc: '2.0', id: 'p2', method: 'ping' })
     assert.equal(sent.length, 1)
 
-    // 3. Complete handshake -> initialized + initial size-changed
+    // 3. Complete handshake -> initialized, and size-changed once something has a height
     dispatch(fakeParent, { jsonrpc: '2.0', id: initId, result: {} })
+    assert.equal(sent.length, 2, 'no height of 0 is sent')
+    scrollH = 200
+    roCallback!()
     assert.equal(sent[1].method, 'ui/notifications/initialized')
     assert.deepEqual(sent[2], {
       jsonrpc: '2.0',
@@ -628,7 +631,8 @@ test('FRAME_SOURCE handles MCP Apps handshake, resize dedup, source guard, isErr
       method: 'ui/notifications/tool-result',
       params: { structuredContent: validSnap },
     })
-    assert.equal(rootDiv.shadowRoot!.childNodes.length, 1)
+    // the surface, and the line that says its changes
+    assert.equal(rootDiv.shadowRoot!.childNodes.length, 2)
 
     // 6. ping and unknown host method
     dispatch(fakeParent, { jsonrpc: '2.0', id: 'p3', method: 'ping' })
