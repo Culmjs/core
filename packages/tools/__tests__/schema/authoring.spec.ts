@@ -2201,3 +2201,12 @@ test('slot, placement, state and runs are typed in the authoring schema: a wrong
       path,
     )
 })
+
+test('the schema says that a row stacks on a phone, and how to keep it', () => {
+  const defs = authoringSchema(createRegistry()).$defs as Record<
+    string,
+    { description: string }
+  >
+  assert.match(defs['kind.row']!.description, /600 px.*"phone"/)
+  assert.equal(defs['kind.column']!.description, 'Stack')
+})

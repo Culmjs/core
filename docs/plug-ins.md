@@ -161,7 +161,7 @@ Give the fields and the rows in `data/loaves.json`:
 }
 ```
 
-Then place the block on a page. This one starts at the second loaf:
+Then place the block on a page, and add the file, `"bread.json"`, to the `pages` list of `site.json`. This page starts at the second loaf:
 
 ```json file=pages/bread.json
 {

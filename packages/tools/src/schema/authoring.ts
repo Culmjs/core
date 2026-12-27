@@ -833,7 +833,10 @@ function kindDef(kind: string, spec: KindSpec): Schema {
     ]),
   ]
   return {
-    description: spec.label,
+    description:
+      kind === 'row'
+        ? `${spec.label}. At 600 px and narrower it becomes a column: write "phone": { "direction": "row" } in style to keep it a row. A nav or a breadcrumb wraps instead, and a site with centreMaxWidth keeps its rows.`
+        : spec.label,
     type: 'object',
     properties: {
       kind: { const: kind },
