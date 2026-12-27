@@ -1186,10 +1186,10 @@ test('a document that uses none of the new forms compiles byte for byte as it di
     const r = compiled(nodes, mode)
     return createHash('sha256').update(`${r.css}\n${r.html}`).digest('hex')
   }
-  // taken at the base this task started from (885a89b7)
+  // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and nothing else in it did
   assert.equal(
     sha('live'),
-    'ccfe9ef1dbb5931bb4e33eaeea2daa526fb6560d7bf0c44c3406c481555247a6',
+    'ada0b054dd32e5e3631c72232bc1ad20d1d645158f1c47deddbad182d9652e42',
   )
   assert.equal(
     sha('edit'),
