@@ -323,7 +323,9 @@ export function hostMotion(
         return (parts && on(doc, 'visibilitychange', drive), void play())
       let intersecting: boolean | undefined,
         active = tr === 'enter-view' || tr === 'load',
-        wake: ((e: Event) => boolean) | undefined
+        wake: ((e: Event) => boolean) | undefined,
+        // where a pinned block's top was when the page was last drawn
+        seen = 1
       function syncView(ev?: IntersectionObserverEntry[] | Event) {
         if (scope.aborted) return
         if (ev)
@@ -339,6 +341,7 @@ export function hostMotion(
           const r = rect(owner),
             h = w.innerHeight
           setT(owner)
+          seen = r.top
           const pass = (dy: number) => unit((h - r.top + dy) / (h + r.height)),
             prog = pass(0),
             [from, to] = s.range || [0, 1]
@@ -446,17 +449,21 @@ export function hostMotion(
             e => {
               const rs = e.type[0] === 'r'
               if (pin && rs && animations.length) {
-                // The room a pin holds is measured without it, and taking it away scrolls the page: put the visitor back where they were.
-                const edge = () => {
+                // The room a pin holds is measured without it, taking it away scrolls the page, and a text above may have wrapped again: put the visitor back where they were.
+                const inside = seen <= 0 && seen >= -pin,
+                  edge = () => {
                     const r = rect(owner)
-                    return r.top < -pin ? r.bottom : r.top
+                    return !inside && r.top < -pin ? r.bottom : r.top
                   },
-                  was = edge()
+                  was = inside ? seen : edge()
                 // the browser's own scroll anchoring would follow a block that a pin moves
-                ;(owner as HTMLElement).style.overflowAnchor = 'none'
+                const anchor = (v: string) =>
+                  ((owner as HTMLElement).style.overflowAnchor = v)
+                anchor('none')
                 stop()
                 play()
                 w.scrollBy(0, edge() - was)
+                anchor('')
               }
               if (
                 visible ||

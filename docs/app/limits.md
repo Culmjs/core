@@ -561,7 +561,7 @@ A split text keeps its kerning, so the timeline host grew by 320 bytes: `TIMELIN
 
 ## 0.0.1-beta.11: the timeline script
 
-A scroll range, steps that run together, a resize that keeps the visitor's place in a pinned scene, split letters on a scaled text and the mark of a refused split: `TIMELINE_SCRIPT` from 8,375 to 8,640 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,848 to 5,953. Neither counts in `appScripts`.
+A scroll range, steps that run together, a resize that keeps the visitor's place in a pinned scene, split letters on a scaled text and the mark of a refused split: `TIMELINE_SCRIPT` from 8,375 to 8,694 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,848 to 5,958. Neither counts in `appScripts`.
 
 ## 0.0.1-beta.10: the timeline script
 

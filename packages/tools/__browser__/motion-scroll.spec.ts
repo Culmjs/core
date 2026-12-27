@@ -142,6 +142,62 @@ test('a pinned scene keeps the visitor where they are through a resize', async (
   })
 })
 
+test('a pinned scene keeps its place when the text above it wraps again', async () => {
+  const words = 'Words that wrap on a narrow window. '
+  const scene = (id: string): Node => ({
+    ...node(id, 'box', [
+      {
+        ...node(id + 'stage', 'column', [text(id + 'words', words.repeat(9))]),
+        style: { base: { minHeight: { n: 100, unit: 'vh' } } },
+      },
+    ]),
+    style: { base: { width: 'fill' } },
+    motion: {
+      trigger: 'scroll',
+      pinPx: 2000,
+      steps: [{ ...fade(id + 'words') }],
+    },
+  })
+  await open(
+    [
+      text('above', words.repeat(130)),
+      scene('one'),
+      scene('two'),
+      tall('rest', 2000),
+    ],
+    async p => {
+      const top = (id: string) =>
+        p.evaluate<number>(`${at(id)}.getBoundingClientRect().top`)
+      for (const id of ['one', 'two']) {
+        await p.setViewport(1200, 800)
+        await p.evaluate(tick)
+        await p.evaluate(`scrollBy(0,${await top(id)}+700)`)
+        await p.evaluate(tick)
+        for (const [w, h] of [
+          [420, 800],
+          [844, 390],
+          [390, 844],
+          [1200, 800],
+        ] as const) {
+          await p.setViewport(w, h)
+          await p.evaluate(tick)
+          await p.evaluate(tick)
+          const now = await top(id)
+          assert.ok(Math.abs(now + 700) <= 1, `${id} ${w}x${h}: ${now}`)
+          // the browser may anchor to what is in the scene again
+          assert.equal(await p.evaluate(`${at(id)}.style.overflowAnchor`), '')
+        }
+      }
+      // a visitor's own scroll between two resizes counts
+      await p.evaluate('scrollBy(0,-300)')
+      await p.evaluate(tick)
+      await p.setViewport(500, 800)
+      await p.evaluate(tick)
+      assert.ok(Math.abs((await top('two')) + 400) <= 1)
+    },
+  )
+})
+
 const fade = (id: string) => ({
   target: { id },
   from: { opacity: 0 },
