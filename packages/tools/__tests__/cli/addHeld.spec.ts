@@ -127,6 +127,50 @@ test('culm add font and icon refuse with a reason, exit 1, and write nothing', a
   assert.deepEqual(await ls(dir, 'assets/icons/lucide'), ['LICENSE'])
 })
 
+test('a hostile font or icon name is refused before anything is asked for or written, and is shown escaped', async () => {
+  const dir = await copyFixture('site-basic')
+  fake.hits.length = 0
+  for (const name of [
+    'Lato"; id; "',
+    'Lato$(id)',
+    '../../Lato',
+    'google:../Lato',
+    'Lato\n',
+    'Lato&family=Lora',
+    'L'.repeat(65),
+  ]) {
+    const r = await run(dir, 'add', 'font', name)
+    assert.equal(r.code, 1, name)
+    assert.match(r.err, /google must be a family name/)
+    assert.ok(!r.err.includes(name))
+  }
+  for (const name of [
+    'a:b; id',
+    'lucide:../../x',
+    '../x:y',
+    'lucide:camera\n',
+    'a:\u001b[2J',
+    `a:${'b'.repeat(500)}`,
+  ]) {
+    const r = await run(dir, 'add', 'icon', 'lucide:camera', name)
+    assert.equal(r.code, 1, name)
+    assert.match(r.err, /is not an icon name/)
+    assert.ok(r.err.length < 300)
+    assert.doesNotMatch(r.err.trimEnd(), /[\x00-\x1f]/)
+  }
+  assert.deepEqual(fake.hits, [])
+  assert.deepEqual(await ls(dir, 'fonts'), [])
+  // in site.json: the build refuses it, and no message holds it
+  const site = join(dir, 'site.json')
+  await writeFile(
+    site,
+    (await readFile(site, 'utf8')).replace('"sys:serif"', '"up:x; id"'),
+  )
+  const built = await run(dir, 'build')
+  assert.equal(built.code, 1)
+  assert.doesNotMatch(built.err, /; id/)
+})
+
 test('culm add font and icon: wrong usage is exit 2', async () => {
   const dir = await copyFixture('site-basic')
   for (const [args, why] of [

@@ -3,6 +3,7 @@ import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
+import { line } from '../packages/approve.ts'
 
 type Added = { ok: true; said: string } | { ok: false; problems: Located[] }
 
@@ -86,7 +87,7 @@ export async function addIcons(
   const wrong = names.find(n => n.length > 80 || !ICON_NAME_RE.test(n))
   if (wrong !== undefined)
     return bad(
-      `"${wrong.slice(0, 80)}" is not an icon name; write <set>:<name>, such as lucide:camera (the sets are listed at icon-sets.iconify.design).`,
+      `"${line(wrong, 80)}" is not an icon name; write <set>:<name>, such as lucide:camera (the sets are listed at icon-sets.iconify.design).`,
     )
   const problems = await hold(
     project,

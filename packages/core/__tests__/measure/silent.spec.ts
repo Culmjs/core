@@ -127,3 +127,34 @@ test('a static form with no address is said only where the links are known', () 
   assert.match(ask(n('h', 'form'))[0]!, /"Contact"/)
   assert.deepEqual(ask(live), [])
 })
+
+test('an icon name from the document stands in a command only when culm add icon takes it, and is escaped and cut otherwise', () => {
+  const of = (name: string) =>
+    silentLosses(site(n('i', 'icon', { name })), undefined, undefined, {}).map(
+      p => p.message,
+    )[0]!
+  assert.match(
+    of('lucide:camera'),
+    /Fetch it with culm add icon lucide:camera\.$/,
+  )
+  for (const name of [
+    'a:b; id',
+    'a:$(id)',
+    'a:b`id`',
+    'a:b\nid',
+    'a:b" && id "',
+    `a:${'b'.repeat(80)}`,
+    'A:b',
+    'a:b:c',
+  ]) {
+    const m = of(name)
+    assert.match(m, /is not a valid <set>:<name> icon name/, name)
+    assert.doesNotMatch(m, /culm add icon/, name)
+  }
+  const m = of(`a:\u001b[2J\u009b\u202e\n${'x'.repeat(5000)}`)
+  assert.ok(m.length < 250, `${m.length}`)
+  assert.doesNotMatch(m, /[\x00-\x1f\x7f-\x9f\u202e]/)
+  assert.ok(m.includes(String.raw`"a:\u001b[2J\u{9b}\u{202e}\nx`), m)
+  // a name with no set is no part of the name that is suggested either
+  assert.match(of('truck; id'), /for example "lucide:camera"/)
+})
