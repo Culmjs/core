@@ -7,7 +7,12 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
-import { LIGHT_STATES, WIDTH_LAYERS, whenDecls } from '../document/layers.ts'
+import {
+  LIGHT_STATES,
+  WIDTH_LAYERS,
+  declsOf,
+  whenDecls,
+} from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
@@ -580,10 +585,27 @@ export const TIP_CSS =
 export const swap4 = <T>(v: T, order: number[]): T =>
   Array.isArray(v) && v.length === 4 ? (order.map(i => v[i]) as T) : v
 export const neg = (x: number) => (x ? -x : 0)
-/** A declaration set with its physical sides turned around, for a right-to-left page. */
-export function mirror<D extends Decl | undefined>(d: D): D {
+/** Whether an `inset` left or right, in any layer, holds the block to a side of the glass: what moves it sideways then counts from that side in both directions. */
+export const heldAside = (s: Node['style']): boolean =>
+  declsOf(s ?? {}).some(
+    d => d.inset?.left !== undefined || d.inset?.right !== undefined,
+  )
+/** A declaration set with its physical sides turned around, for a right-to-left page. `held`: the block's `move` stays as written (`heldAside`). */
+export function mirror<D extends Decl | undefined>(d: D, held = false): D {
   if (!d) return d
   const o: Decl = { ...d }
+  if (o.move && !held && !o.move.physical) {
+    const { x } = o.move
+    o.move = {
+      ...o.move,
+      x:
+        typeof x === 'object'
+          ? { ...x, n: neg(x.n) }
+          : typeof x === 'number'
+            ? neg(x)
+            : x,
+    } as Decl['move']
+  }
   if (o.padding !== undefined) o.padding = swap4(o.padding, [0, 3, 2, 1])
   if (o.margin !== undefined) o.margin = swap4(o.margin, [0, 3, 2, 1])
   if (o.radius !== undefined) {
@@ -638,7 +660,30 @@ export function mirror<D extends Decl | undefined>(d: D): D {
     }
   return o as D
 }
-export const mirrorStyle = (s: Node['style']): Node['style'] =>
+/** A declaration set with the `start` and `end` of its `inset` and `fade` as the left or right they are on this page. */
+const sided = (d: Decl, rtl: boolean): Decl => {
+  const [start, end] = rtl
+    ? (['right', 'left'] as const)
+    : (['left', 'right'] as const)
+  const o: Decl = { ...d }
+  if (o.inset?.start !== undefined || o.inset?.end !== undefined) {
+    const { start: s, end: e, ...rest } = o.inset
+    o.inset = {
+      ...rest,
+      ...(s !== undefined && { [start]: s }),
+      ...(e !== undefined && { [end]: e }),
+    }
+  }
+  if (o.fade === 'start') o.fade = start
+  else if (o.fade === 'end') o.fade = end
+  return o
+}
+/** The style a page writes: every layer turned around on a right-to-left page (`mirror`), and `start` and `end` as sides. */
+export const pageStyle = (s: Node['style'], rtl: boolean): Node['style'] => {
+  const held = heldAside(s)
+  return mapLayers(s, d => sided(rtl ? mirror(d, held) : d, rtl))
+}
+const mapLayers = (s: Node['style'], turn: (d: Decl) => Decl): Node['style'] =>
   s &&
   Object.fromEntries(
     Object.entries(s).map(([k, v]) => [
@@ -646,15 +691,15 @@ export const mirrorStyle = (s: Node['style']): Node['style'] =>
       (k === 'when' || k === 'atWidth' || k === 'has') && Array.isArray(v)
         ? v.map(x => ({
             ...x,
-            decl: mirror(x.decl),
+            ...(x.decl && { decl: turn(x.decl) }),
             ...Object.fromEntries(
               k === 'when'
-                ? whenDecls(x).map(([part, d]) => [part, mirror(d)])
+                ? whenDecls(x).map(([part, d]) => [part, turn(d)])
                 : [],
             ),
           }))
         : typeof v === 'object'
-          ? mirror(v as Decl)
+          ? turn(v as Decl)
           : v,
     ]),
   )

@@ -53,6 +53,8 @@ export type StepMotion = Program & {
   scrollFallback?: 'timeline'
   /** After the last step ends, the steps run again from the start. `load` and `enter-view` only; it always runs on the timeline host. */
   repeat?: 'loop'
+  /** Keep `xPx` and `xPercent` as written on a right-to-left page, where they are turned around. */
+  physical?: true
 }
 
 export type GpuMotion = {

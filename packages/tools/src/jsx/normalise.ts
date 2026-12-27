@@ -670,7 +670,10 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       else if (isObj(v)) {
         const o: Obj = {}
         for (const [s, t] of Object.entries(v))
-          o[s] = SIDES.includes(s) ? (side(t) ?? t) : t
+          o[s] =
+            SIDES.includes(s) || s === 'start' || s === 'end'
+              ? (side(t) ?? t)
+              : t
         return o
       }
       const f = list && four(list.map(side))

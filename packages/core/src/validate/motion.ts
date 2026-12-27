@@ -48,6 +48,7 @@ const common = {
   pinPx: true,
   scrollFallback: true,
   repeat: true,
+  physical: true,
 } as const
 const sequenceKeys = fieldsOf<Extract<Motion, { steps: Step[] }>>({
   ...common,
@@ -124,6 +125,8 @@ export function checkMotion(c: Ctx, e: Entry): void {
       'Only a scroll trigger can use the timeline fallback.',
       'motion.scrollFallback',
     )
+  if (m.physical !== undefined && m.physical !== true)
+    say('A motion takes physical: true, or leaves it out.', 'motion.physical')
   if (
     m.repeat !== undefined &&
     (m.repeat !== 'loop' || !oneOf(tr, ['load', 'enter-view']))

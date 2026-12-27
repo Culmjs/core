@@ -22,6 +22,7 @@ import type { Scene } from '../scripts/motionHost.ts'
 import { textRules } from '../scripts/motionText.ts'
 import { prepareTracks, type BoundStep } from './motionTracks.ts'
 import { directPath } from './elementsShape.ts'
+import { heldAside, neg } from './stylesRules.ts'
 import { prepareCompound, drawTracks } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
@@ -595,6 +596,22 @@ function writeTracks(
   return `@media (prefers-reduced-motion:no-preference){${channels}${opacity}${rules.join('')}${joined.join('')}}`
 }
 
+/** A step with its sideways values turned around, unless its target is held to a side by an `inset`. */
+function aside(s: Step, w: Node): Step {
+  const t = s.target
+  const on =
+    t === 'children'
+      ? (w.children ?? [])
+      : [typeof t === 'object' ? find(w, t.id) : w]
+  if (on.some(n => heldAside(n?.style))) return s
+  const flip = (f: Frame): Frame => ({
+    ...f,
+    ...(f.xPx !== undefined && { xPx: neg(f.xPx) }),
+    ...(f.xPercent !== undefined && { xPercent: neg(f.xPercent) }),
+  })
+  return { ...s, from: flip(s.from), to: flip(s.to) }
+}
+
 /** Emit only after the real builders have chosen their elements. A table's tbody, a
  * button's glyph, or a group's mask are not authored children and never match by accident. */
 export function motionCss(
@@ -609,6 +626,8 @@ export function motionCss(
     inlineRestores: ReadonlySet<string>
     classOf: ReadonlyMap<string, string>
     scheme: Look['dark']
+    /** A right-to-left page turns the sideways part of a motion around, as it does a `move`. */
+    rtl?: boolean
   },
 ) {
   const tracks: Track[] = [],
@@ -648,10 +667,16 @@ export function motionCss(
         m.trigger === 'hover' ? linkAbove(chain, depth, rendered) : undefined
       // The fallback buys a host even when native CSS is available. Defer only
       // its execution to the host; a host-only program has no CSS branch.
-      const { tier, steps } = lowerMotion(
+      const lowered = lowerMotion(
         m.scrollFallback ? { ...m, scrollFallback: undefined } : m,
         registry,
       )
+      const { tier } = lowered
+      // `pointer-x` follows the pointer across the glass, whichever way the page reads
+      const steps =
+        style.rtl && !m.physical && m.trigger !== 'pointer-x'
+          ? lowered.steps.map(s => aside(s, w))
+          : lowered.steps
       const state = bindState(m, chain, depth, header, site, rendered)
       const hostOnly = tier === 2 || (m.trigger === 'press' && !cssPress(owner))
       if (lk && (hostOnly || m.scrollFallback)) {

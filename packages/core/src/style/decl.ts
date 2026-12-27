@@ -328,6 +328,8 @@ const only = (o: Record<string, unknown>, keys: string[]) =>
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
 const pxs = (...xs: number[]) => xs.map(x => `${x}px`).join(' ')
 export const SIDES = ['top', 'right', 'bottom', 'left']
+/** The sides an `inset` takes: `start` and `end` are written as left or right for the page's direction (`sided`) before any rule is. */
+export const INSET_SIDES = [...SIDES, 'start', 'end']
 /** A signed length for an offset: px, %, ch, vh or vw, never fit or fill. */
 export const OFFSET_RANGE = {
   px: [-2000, 2000],
@@ -397,6 +399,9 @@ const FADES = {
   bottom: 'to top',
   left: 'to right',
   right: 'to left',
+  // a page writes these as left or right (`sided`)
+  start: 'to right',
+  end: 'to left',
 }
 const CLIPS = {
   circle: 'clip-path:circle(50%)',
@@ -1269,13 +1274,18 @@ export const PROPS = {
   }),
   inset: {
     forms:
-      '{"top"?,"right"?,"bottom"?,"left"?}, each {"n":number,"unit":"px"|"%"|"ch"|"vh"|"vw"} from -2000 to 2000 px (% and vh and vw -100 to 100)',
+      '{"top"?,"right"?,"bottom"?,"left"?} or, following the reading direction, {"top"?,"bottom"?,"start"?,"end"?}, each {"n":number,"unit":"px"|"%"|"ch"|"vh"|"vw"} from -2000 to 2000 px (% and vh and vw -100 to 100)',
     example: { top: { n: 0, unit: 'px' } },
     check: (v: unknown) => {
-      if (!isObj(v) || !Object.keys(v).length || !only(v, SIDES))
+      if (!isObj(v) || !Object.keys(v).length || !only(v, INSET_SIDES))
+        return undefined
+      if (
+        (v.start !== undefined || v.end !== undefined) &&
+        (v.left !== undefined || v.right !== undefined)
+      )
         return undefined
       const out: Record<string, OffsetV> = {}
-      for (const k of SIDES) {
+      for (const k of INSET_SIDES) {
         if (v[k] === undefined) continue
         const o = offset(v[k])
         if (o === undefined) return undefined
@@ -1284,8 +1294,11 @@ export const PROPS = {
       return Object.keys(out).length ? out : undefined
     },
     css: (v: Record<string, OffsetV>) =>
-      SIDES.filter(k => v[k])
-        .map(k => `${k}:${offsetCss(v[k])}`)
+      INSET_SIDES.filter(k => v[k])
+        .map(
+          k =>
+            `${SIDES.includes(k) ? k : `inset-inline-${k}`}:${offsetCss(v[k])}`,
+        )
         .join(';'),
   },
   // compile.ts adds this to the z-index it already writes for Free slots and front/behind blocks.
@@ -1298,12 +1311,19 @@ export const PROPS = {
   // The four transform parts are written together as one `transform` by declCss.
   move: {
     forms:
-      '{"x":{"n":number,"unit":"px"|"%"|"ch"|"vh"|"vw"},"y":{"n":number,"unit":"px"|"%"|"ch"|"vh"|"vw"}}',
+      '{"x":{"n":number,"unit":"px"|"%"|"ch"|"vh"|"vw"},"y":{"n":number,"unit":"px"|"%"|"ch"|"vh"|"vw"},"physical"?:true} (x is turned around on a right-to-left page; physical keeps it)',
     example: { x: { n: 10, unit: 'px' }, y: { n: 0, unit: 'px' } },
     check: (v: unknown) => {
-      if (!isObj(v) || !only(v, ['x', 'y'])) return undefined
+      if (
+        !isObj(v) ||
+        !only(v, ['x', 'y', 'physical']) ||
+        (v.physical !== undefined && v.physical !== true)
+      )
+        return undefined
       const [x, y] = [offset(v.x), offset(v.y)]
-      return x === undefined || y === undefined ? undefined : { x, y }
+      return x === undefined || y === undefined
+        ? undefined
+        : { x, y, ...(v.physical && { physical: true as const }) }
     },
     css: (v: { x: OffsetV; y: OffsetV }) =>
       `transform:translate(${offsetCss(v.x)},${offsetCss(v.y)})`,
@@ -1447,9 +1467,9 @@ export const PROPS = {
     css: (v: keyof typeof CLIPS) => CLIPS[v],
   },
   fade: {
-    forms: 'one of top, right, bottom, left',
+    forms: 'one of top, right, bottom, left, start, end',
     example: 'bottom',
-    check: oneOf('top', 'right', 'bottom', 'left'),
+    check: oneOf('top', 'right', 'bottom', 'left', 'start', 'end'),
     css: (v: keyof typeof FADES) => {
       const g = `linear-gradient(${FADES[v]}, transparent, #000 45%)`
       return `-webkit-mask-image:${g};mask-image:${g}`

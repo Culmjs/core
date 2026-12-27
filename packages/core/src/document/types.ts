@@ -391,9 +391,11 @@ export type Decl = Partial<{
   edgeFade: boolean
   hidden: boolean
   position: 'relative' | 'absolute' | 'fixed' | 'sticky'
-  inset: Edges<Size>
+  /** `start` and `end` follow the reading direction; `left` and `right` do not. One inset takes one pair or the other. */
+  inset: Edges<Size> & { start?: Size; end?: Size }
   z: number
-  move: { x: Size; y: Size }
+  /** On a right-to-left page `x` is turned around, unless the block has an `inset` left or right, or `physical` is set. */
+  move: { x: Size; y: Size; physical?: true }
   rotate: number
   scale: number
   skew: { x: number; y: number }
@@ -413,7 +415,8 @@ export type Decl = Partial<{
   backdropBlur: number
   blend: Blend
   clip: 'circle' | 'pill' | 'arch' | 'blob'
-  fade: Edge
+  /** `start` and `end` follow the reading direction. */
+  fade: Edge | 'start' | 'end'
   // A fade of the block's own pixels: `edge` is the side that melts away ("radial": the whole rim), over `strength` percent (5 to 100) of the block. Wins over `fade`.
   mask: { edge: Edge | 'radial'; strength: number }
   // Cut corners (clip-path): `chamfer` slants them, `notch` bites a square out. `size` in px; `corners` (absent: all four) from tl, tr, br, bl.

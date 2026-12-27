@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { compileStyles } from '../../src/compile/styles.ts'
-import { mirrorStyle } from '../../src/compile/stylesRules.ts'
+import { pageStyle } from '../../src/compile/stylesRules.ts'
 import type { Look } from '../../src/document/index.ts'
 import { validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument, SiteStyles } from '../../src/index.ts'
@@ -1093,10 +1093,13 @@ test('has follows the unrolled tree: the parts of an instance are siblings of ea
 })
 
 test('a has entry of a right-to-left site is mirrored as every other layer is, and so is an atWidth one', () => {
-  const m = mirrorStyle({
-    atWidth: [{ min: 200, decl: { gradient: { at: 'left' } } }],
-    has: [{ child: 'text', decl: { gradient: { at: 'left' } } }],
-  } as never) as never as {
+  const m = pageStyle(
+    {
+      atWidth: [{ min: 200, decl: { gradient: { at: 'left' } } }],
+      has: [{ child: 'text', decl: { gradient: { at: 'left' } } }],
+    } as never,
+    true,
+  ) as never as {
     atWidth: { decl: { gradient: { at: string } } }[]
     has: { decl: { gradient: { at: string } } }[]
   }

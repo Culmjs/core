@@ -228,7 +228,10 @@ function hides(
     if (at === 'native' || edge !== 'top') return false
   }
   // a fade takes the sides it ends at
-  const gone = k === 'edgeFade' ? ['left', 'right'] : [edge]
+  const gone =
+    k === 'edgeFade' || edge === 'start' || edge === 'end'
+      ? ['left', 'right']
+      : [edge]
   return !border || sides.every(x => gone.includes(x))
 }
 

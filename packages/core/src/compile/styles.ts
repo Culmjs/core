@@ -121,7 +121,7 @@ import {
   unitHoverRules,
   markerRules,
   mirror,
-  mirrorStyle,
+  pageStyle,
   n,
   fin,
   posInt,
@@ -500,7 +500,7 @@ export function prepareStyles(
         ctx.kinds,
         link,
       ).style ?? {}
-    const st = (rtl ? mirrorStyle(checked) : checked) ?? {}
+    const st = pageStyle(checked, rtl) ?? {}
     // a disabled block, field or button answers no pointer: no hover or press look (`answers`), no lifting letters and no hand
     if (isOff(w) || (w.kind === 'field' && props.disabled === true)) {
       offKinds.add(

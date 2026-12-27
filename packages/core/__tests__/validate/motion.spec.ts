@@ -160,6 +160,7 @@ test('frames have matching, nonempty, finite properties with bounded units', () 
 
 test('closed objects and exclusive program branches; unresolved effects never pass', () => {
   refused(raw({ ...motion(step()), repeat: 'forever' }), 'motion.repeat')
+  refused(raw({ ...motion(step()), physical: false }), 'motion.physical')
   refused(
     raw({ trigger: 'load', steps: [{ ...step(), css: 'color:red' }] }),
     'motion.steps.0.css',
