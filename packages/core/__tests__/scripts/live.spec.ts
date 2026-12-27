@@ -563,6 +563,30 @@ test('by_never_below_zero', () => {
   assert.equal(r.html.getAttribute('data-v-n'), '0')
 })
 
+test('a value change never sends a write again', async () => {
+  const calls = async (source: string) => {
+    const box = new El('div', {
+      'data-l': JSON.stringify({
+        source,
+        load: 'trigger',
+        send: { q: { value: 'q' } },
+      }),
+    })
+    box.attrs.set('id', 'w-box')
+    const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+    const r = rig({ config: cfg(), html: [box, go] })
+    r.culm().set('q', 'a')
+    go.fire('click')
+    r.calls[0]!.ok({})
+    await flush()
+    r.culm().set('q', 'b')
+    await r.tick(1000)
+    return r.calls.length
+  }
+  assert.equal(await calls('save'), 1)
+  assert.equal(await calls('items'), 2)
+})
+
 test('value_change_reloads_once_after_300ms', async () => {
   const ul = list({
     source: 'items',

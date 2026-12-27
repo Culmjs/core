@@ -78,15 +78,20 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       /* storage refused: the value stays in memory */
     }
     mirror(n)
-    // a live node that sends this value asks again, once, 300 ms after the last change (a form waits for its own submit)
+    // a live node that sends this value asks again, once, 300 ms after the last change (a form waits for its own submit, and a write for a press)
     ;(L = L.filter(e => cm(e))).forEach(
       e =>
         e._a &&
         e._c.load != 'submit' &&
+        !writes(e) &&
         e._s!.includes(n) &&
         (w.clearTimeout(e._t), (e._t = w.setTimeout(() => run(e), 300))),
     )
   }
+
+  /** Whether it is a write a visitor starts: a `POST` of a form or a trigger. */
+  const writes = (e: H) =>
+    /^[st]/.test(e._c.load) && own(C.s, e._c.source)?.[2] == 'POST'
 
   const read = (f: Element | null, k: string, noPass?: 1): J => {
     // a radio group is read from its chosen radio; a checkbox gives true or false; a disabled control is left out, as a form leaves it out of a post
@@ -153,7 +158,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     w.clearTimeout(e._t)
     e._a?.abort()
     if (!here) return
-    e._L = /^[st]/.test(c.load) && own(C.s, c.source)?.[2] == 'POST'
+    e._L = writes(e)
     const me = (e._a = new AbortController())
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
