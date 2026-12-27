@@ -136,3 +136,81 @@ test('the names of a state do not matter, and a click that also clears another s
     },
   )
 })
+
+test('a pressed toggle turns on and off, and Escape does not undo it', async () => {
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('row', 'row', [
+          {
+            ...node('ack', 'button'),
+            props: { label: 'Acknowledge', pressed: false },
+            style: { base: {}, current: { bg: '#112233' } },
+            on: [{ on: 'click', do: { toggle: 'ack' } }],
+          },
+        ]),
+        state: [{ name: 'ack', values: 'on-off', initial: 'off' }],
+      },
+    ],
+    {},
+    async p => {
+      const now = () =>
+        p.evaluate(
+          `(b => [b.getAttribute('aria-pressed'), b.getAttribute('aria-expanded'), getComputedStyle(b).backgroundColor === 'rgb(17, 34, 51)'])(document.querySelector('main button'))`,
+        )
+      const key = async (k: 'Enter' | 'Escape') => {
+        await p.key(k, true)
+        await p.key(k, false)
+      }
+      assert.deepEqual(await now(), ['false', null, false])
+      await p.evaluate(`document.querySelector('main button').focus()`)
+      await key('Enter')
+      assert.deepEqual(await now(), ['true', null, true])
+      await key('Escape')
+      assert.deepEqual(await now(), ['true', null, true])
+      await key('Enter')
+      assert.deepEqual(await now(), ['false', null, false])
+    },
+  )
+})
+
+test('pressed buttons that set a site value follow it: a click, a clear, and a value kept from the last visit', async () => {
+  const to = (id: string, v: string): Node => ({
+    ...node(id.toLowerCase(), 'button'),
+    props: { label: id, pressed: false },
+    on: [{ on: 'click', do: { value: 'status', to: v } }],
+  })
+  await openDoc(
+    browser,
+    [
+      to('All', 'all'),
+      to('Late', 'late: 1'),
+      {
+        ...node('reset', 'button'),
+        props: { label: 'Reset' },
+        on: [{ on: 'click', do: { clear: 'status' } }],
+      },
+    ],
+    {
+      site: {
+        values: [{ name: 'status', type: 'text', initial: 'all', keep: 'tab' }],
+      },
+    },
+    async p => {
+      const click = (w: string) =>
+        p.evaluate(
+          `[...document.querySelectorAll('main button')].find(b => b.textContent === '${w}').click()`,
+        )
+      const start = { All: 'true', Late: 'false', Reset: null }
+      const late = { All: 'false', Late: 'true', Reset: null }
+      assert.deepEqual(await p.evaluate(read), start)
+      await click('Late')
+      assert.deepEqual(await p.evaluate(read), late)
+      assert.ok((await p.goto('https://site.culm.invalid/', 15000)).ok)
+      assert.deepEqual(await p.evaluate(read), late)
+      await click('Reset')
+      assert.deepEqual(await p.evaluate(read), start)
+    },
+  )
+})

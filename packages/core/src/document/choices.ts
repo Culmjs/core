@@ -5,7 +5,23 @@ import { isObj } from './rules.ts'
 import { tabsOf } from './tabs.ts'
 import { walk } from './tree.ts'
 
-/** The state and value a button's click sets: the first, as the states script reads it. None for one that says something else of itself. */
+const clicks = (w: Node) =>
+  (Array.isArray(w.on) ? w.on : []).flatMap(t =>
+    isObj(t) && t.on === 'click' && isObj(t.do)
+      ? [t.do as Record<string, unknown>]
+      : [],
+  )
+
+/** The state a button's click sets or toggles, the first, as the states script reads it, and the value on which the button is pressed. */
+function follows(w: Node): { state: string; to: string } | undefined {
+  const d = clicks(w).find(x => 'set' in x || 'toggle' in x)
+  if (typeof d?.toggle === 'string') return { state: d.toggle, to: 'on' }
+  return typeof d?.set === 'string' && typeof d.to === 'string'
+    ? { state: d.set, to: d.to }
+    : undefined
+}
+
+/** The state and value a button's click sets. None for one that says something else of itself. */
 function picks(w: Node): { state: string; to: string } | undefined {
   if (
     w.kind !== 'button' ||
@@ -15,17 +31,9 @@ function picks(w: Node): { state: string; to: string } | undefined {
     w.props?.command !== undefined
   )
     return undefined
-  const all = (Array.isArray(w.on) ? w.on : []).flatMap(t =>
-    isObj(t) && t.on === 'click' && isObj(t.do)
-      ? [t.do as Record<string, unknown>]
-      : [],
-  )
-  if (all.some(d => 'toggle' in d || 'filter' in d || 'scheme' in d))
-    return undefined
-  const d = all.find(x => 'set' in x)
-  return typeof d?.set === 'string' && typeof d.to === 'string'
-    ? { state: d.set, to: d.to }
-    : undefined
+  return clicks(w).some(d => 'toggle' in d || 'filter' in d || 'scheme' in d)
+    ? undefined
+    : follows(w)
 }
 
 /** The values of a state on which a layer of the block hides it (`true`) or shows it (`false`). */
@@ -43,6 +51,7 @@ const seenOn = (w: Node, state: string): { is: unknown; hidden: unknown }[] =>
  * side that each set the same state, one to every value it takes. The value it starts on may have none, as when nothing is chosen yet, and
  * a disabled button that sets nothing stands for a value that is sold out. "Pressed" would be false of a lone button, of the Back and Next
  * of a step, of buttons the state itself hides, and of those that each open a panel, so nothing is said of these.
+ * A button with `pressed` that sets or toggles a state is there too, whatever is beside it.
  */
 export function choiceInfo(root: Node): Map<string, boolean> {
   const out = new Map<string, boolean>()
@@ -58,6 +67,9 @@ export function choiceInfo(root: Node): Map<string, boolean> {
     return a
   }
   for (const [w] of parents) {
+    const own = w.props?.pressed === undefined ? undefined : follows(w)
+    const at = own && holderOf(w, own.state)
+    if (own && at) out.set(w.id, own.to === stateOf(at, own.state)!.initial)
     const groups = new Map<string, { w: Node; to: string }[]>()
     for (const c of w.children ?? []) {
       const s = picks(c)

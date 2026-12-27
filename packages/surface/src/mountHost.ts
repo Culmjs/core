@@ -293,6 +293,8 @@ export function mountSurface(
     ))
       if ((!own(was, n) || was[n] !== v) && !runtime(x, n, was))
         x.setAttribute(nm(n, svg), v)
+    // a toggle that a patch gave `pressed`: the states script's older mark goes
+    if (now['aria-pressed']) x.removeAttribute('aria-expanded')
     applied.set(x, now)
   }
   // a radio or an option of another value is another choice: kept, the person's pick would pass to it

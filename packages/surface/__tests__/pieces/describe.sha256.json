@@ -1,10 +1,10 @@
 {
-  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption; beta.11: a field takes select, checkbox, radio, switch and range, with options (shown by one example), min, max, step and checked; beta.11: the writing rules no longer say that tabs and a page link are refused, and the link example is /about",
+  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption; beta.11: a field takes select, checkbox, radio, switch and range, with options (shown by one example), min, max, step and checked; beta.11: the writing rules no longer say that tabs and a page link are refused, and the link example is /about; beta.11: a button takes pressed",
   "of": "describeSurface(registry(), P, { spelling })",
   "length": {
-    "core": 4831,
-    "outline": 5776
+    "core": 4840,
+    "outline": 5785
   },
-  "core": "27e017dd3b21f578a605abc097b7fbe45b8b268e146ed9760e109da079a6b1c6",
-  "outline": "ae7cdca88e7701fdfd48c43588fd3a8b7cfaba913e4399da5fbf7df15420b8a3"
+  "core": "36c7ee0ef3b341c0b8b8437292ceb4c41c3144d07520b4001b1430d11b4f20d5",
+  "outline": "f96b33dabf7770fd4f04f13136e7e45d7e458d542e56c503ce17711a0fd6d0d4"
 }

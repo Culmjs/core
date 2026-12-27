@@ -1,6 +1,11 @@
 // Compiles a document of one page, opens it in Chrome and reads computed values, for the specs that only need that.
 import assert from 'node:assert/strict'
-import { compilePage, validateSite, type Node } from '../src/index.ts'
+import {
+  compilePage,
+  validateSite,
+  type Node,
+  type SiteDocument,
+} from '../src/index.ts'
 import { sampleRegistry, siteWith } from '../__tests__/kit.ts'
 import type { Browser, Page } from '../../tools/src/measure/browser.ts'
 
@@ -10,6 +15,7 @@ export type Opening = {
   scheme?: 'light' | 'dark'
   forced?: boolean
   centre?: boolean
+  site?: Partial<SiteDocument>
 }
 
 export async function openDoc(
@@ -18,7 +24,10 @@ export async function openDoc(
   o: Opening,
   run: (p: Page) => Promise<void>,
 ) {
-  const doc = siteWith(nodes, o.centre ? { centreMaxWidth: true } : {})
+  const doc = siteWith(nodes, {
+    ...o.site,
+    ...(o.centre ? { centreMaxWidth: true } : {}),
+  })
   const registry = sampleRegistry()
   assert.deepEqual(validateSite(doc, registry), [])
   const r = compilePage(doc, 'home', { registry, mode: 'live' })

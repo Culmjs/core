@@ -571,3 +571,66 @@ test('a password is never carried over', async () => {
   await change(s, move('aq', 'side'))
   assert.equal(await value('aq'), '')
 })
+
+test('a pressed toggle on a surface: a click turns it, Escape and a patch of something else leave it', async () => {
+  const s = await shown([
+    {
+      id: 'col',
+      kind: 'column',
+      state: [{ name: 'ack', values: 'on-off', initial: 'off' }],
+      children: [
+        {
+          id: 'ack',
+          kind: 'button',
+          props: { label: 'Acknowledge' },
+          on: [{ on: 'click', do: { toggle: 'ack' } }],
+        },
+      ],
+    },
+    text('t', 'Hi'),
+  ])
+  const now = () =>
+    read(
+      `(b => [b.getAttribute('aria-pressed'), b.getAttribute('aria-expanded')])(window.root.querySelector('[data-id=ack]'))`,
+    )
+  const key = async (k: 'Enter' | 'Escape') => {
+    await p.page.key(k, true)
+    await p.page.key(k, false)
+  }
+  assert.deepEqual(await now(), [null, 'false'])
+  await change(s, { op: 'setProps', id: 'ack', props: { pressed: false } })
+  assert.deepEqual(await now(), ['false', null])
+  await read(`window.root.querySelector('[data-id=ack]').focus()`)
+  await key('Enter')
+  assert.deepEqual(await now(), ['true', null])
+  await key('Escape')
+  assert.deepEqual(await now(), ['true', null])
+  await change(s, {
+    op: 'setProps',
+    id: 't',
+    props: { runs: [{ text: 'New' }] },
+  })
+  assert.deepEqual(await now(), ['true', null])
+  assert.deepEqual(p.page.errors, [])
+})
+
+test('a choice the server holds: a patch presses the same button', async () => {
+  const s = await shown([
+    {
+      id: 'eggs',
+      kind: 'button',
+      props: { label: 'Eggs', pressed: false },
+      action: { name: 'got', description: 'Got it' },
+    },
+  ])
+  await read(`window.was = window.root.querySelector('[data-id=eggs]')`)
+  const now = () =>
+    read(
+      `[window.was === window.root.querySelector('[data-id=eggs]'), window.was.getAttribute('aria-pressed')]`,
+    )
+  assert.deepEqual(await now(), [true, 'false'])
+  await change(s, { op: 'setProps', id: 'eggs', props: { pressed: true } })
+  assert.deepEqual(await now(), [true, 'true'])
+  await change(s, { op: 'setProps', id: 'eggs', props: { pressed: false } })
+  assert.deepEqual(await now(), [true, 'false'])
+})

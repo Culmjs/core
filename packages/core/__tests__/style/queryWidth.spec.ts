@@ -1189,7 +1189,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and nothing else in it did
   assert.equal(
     sha('live'),
-    'ada0b054dd32e5e3631c72232bc1ad20d1d645158f1c47deddbad182d9652e42',
+    'b996c79cb4a2eb6711b33e37e8fd2ec95768dc0155fa0a797df2b0831a58afc4',
   )
   assert.equal(
     sha('edit'),

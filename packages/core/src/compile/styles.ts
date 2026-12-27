@@ -1978,10 +1978,12 @@ export function prepareStyles(
             : w.kind,
       r,
       extra,
-      // a filter or scheme button the tools script marks aria-pressed, a tab the states script marks aria-selected
+      // a filter or scheme button the tools script marks aria-pressed, a button with `pressed`, a tab the states script marks aria-selected
       w.kind !== 'button'
         ? undefined
-        : schemes || w.on?.some(t => 'filter' in t.do)
+        : schemes ||
+            props.pressed !== undefined ||
+            w.on?.some(t => 'filter' in t.do)
           ? PRESSED_SEL
           : tabsOf(w) === 'tab'
             ? SELECTED_SEL

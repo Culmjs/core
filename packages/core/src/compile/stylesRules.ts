@@ -218,7 +218,7 @@ export const STATE_SEL: readonly [Variant, string][] = LIGHT_STATES.map(v => [
   v,
   STATE_TAIL[v],
 ])
-/** The current layer of a filter or scheme button: it also shows while the button is pressed (the tools script sets `aria-pressed`). */
+/** The current layer of a filter or scheme button and of one with `pressed`: it also shows while the button is pressed (`aria-pressed`). */
 export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
 /** The current layer of a tab: it also shows while the tab's panel is the open one (the states script sets `aria-selected`). */
 export const SELECTED_SEL =

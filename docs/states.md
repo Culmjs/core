@@ -59,6 +59,8 @@ A [motion](motion.md) may also start on a state.
 
 Buttons side by side that `set` one state, one button for each of its values, are a choice, and a screen reader hears which one is chosen (`aria-pressed`). You write nothing for it. The [overview](overview.md#nodes) says when buttons are not such a choice.
 
+A button that `toggle`s a state says that it opens something (`aria-expanded`), and Escape turns the state off again. For a button that is simply on or off, write `"pressed": true` or `false` in its `props`: it then says whether it is pressed, and Escape leaves it alone. Its `current` layer is its look while it is on.
+
 ## Tabs
 
 A set of tabs is a state, a list with one button for each value, and one panel for each value. The three `tabs` words tell a screen reader what the parts are, and give the arrow keys their work.

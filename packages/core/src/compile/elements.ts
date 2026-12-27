@@ -266,6 +266,21 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   }
   if (closesAlso(w, ctx))
     entries.push(`click:close:${domId(w.props!.opens as string)}`)
+  // a pressed button that sets a site value and no state: `click:value:<name>:<text>` tells the states script which value it follows
+  if (
+    w.props?.pressed !== undefined &&
+    !entries.some(x => /^click:(set|toggle):/.test(x))
+  ) {
+    const [, name, to] =
+      own.map(x => /^click:value:([^:]+):to:(.*)/.exec(x)).find(x => x) ?? []
+    if (name) {
+      entries.push(`click:value:${name}:${to}`)
+      const v = ctx.doc.values?.find(x => x.name === name)
+      out['aria-pressed'] = String(
+        encodeURIComponent(String(v?.initial)) === to,
+      )
+    }
+  }
   if (entries.length) out['data-s-on'] = entries.join(' ')
   if (own.length) out['data-l-on'] = own.join(' ')
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
@@ -393,6 +408,10 @@ function draw(
       (ctx.targets?.has(w.id) || ctx.stableIds) && SAFE_ID.test(w.id)
         ? domId(w.id)
         : undefined,
+    ...(w.kind === 'button' &&
+      p.pressed !== undefined && {
+        'aria-pressed': String(p.pressed === true),
+      }),
     ...dataAttrs(w, ctx),
     // the Markdown twin leaves out a node the style hides on every layout, as the page loads (not `data-s-`: that prefix is a state's and loads the states script)
     'data-tw-hidden':

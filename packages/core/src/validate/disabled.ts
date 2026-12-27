@@ -1,5 +1,5 @@
 import type { Component, Node } from '../document/index.ts'
-import { isOff } from '../document/kinds.ts'
+import { isOff, openedBy } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { tabInfo, tabsOf } from '../document/tabs.ts'
 import { walk } from '../document/tree.ts'
@@ -16,9 +16,12 @@ export const closesBar = (w: Node): boolean =>
   isObj(w.props) &&
   (w.props.command === 'hide-popover' || w.props.command === 'toggle-popover')
 
-/** A node, or the patch of a look or an instance, that sets `disabled`. */
+/** A node, or the patch of a look or an instance, that sets `disabled` or `pressed`. */
 const sets = (o: unknown) =>
-  isObj(o) && isObj(o.props) && o.props.disabled !== undefined
+  isObj(o) &&
+  ((isObj(o.props) &&
+    (o.props.disabled !== undefined || o.props.pressed !== undefined)) ||
+    (isObj(o.bind) && o.bind.pressed !== undefined))
 
 const isLink = (w: Node) =>
   w.props?.link !== undefined ||
@@ -93,7 +96,21 @@ export function checkBarOff(
     say(OPEN_BAR, 'props.open')
 }
 
-/** `disabled` on a text, a block or a button, judged on what a component use composes: none is a link, a tab is not the selected one, and a block holds nothing that still works. */
+/** Why a button cannot have `pressed`: it already says something else of itself. */
+function pressedProblem(w: Node): string | undefined {
+  const does = (k: string) => w.on?.some(t => k in t.do)
+  if (isLink(w))
+    return 'A link goes to a place and is not on or off: remove pressed, or remove the link.'
+  if (tabsOf(w) === 'tab')
+    return 'A tab is marked by its panel being open, not as pressed: remove pressed.'
+  if (openedBy(w).length)
+    return 'A button that opens a popover or a dialog says whether that is open, not whether it is pressed: remove pressed.'
+  return does('filter') || does('scheme')
+    ? 'A filter or scheme button is already marked while it is the chosen one: remove pressed.'
+    : undefined
+}
+
+/** `disabled` on a text, a block or a button, and `pressed` on a button, judged on what a component use composes: none is a link, a tab is not the selected one, and a block holds nothing that still works. */
 export function checkDisabled(
   c: Ctx,
   trees: Tree[],
@@ -112,6 +129,14 @@ export function checkDisabled(
       tabs = undefined
     }
     c.site?.checkBarOff?.(c, root, w, say)
+    const at =
+      w.kind !== 'button'
+        ? undefined
+        : w.props?.pressed !== undefined
+          ? 'props.pressed'
+          : w.bind?.pressed && 'bind.pressed'
+    const bad = at && pressedProblem(w)
+    if (bad) say(bad, at)
     if (!isOff(w)) return
     if (isLink(w))
       say(

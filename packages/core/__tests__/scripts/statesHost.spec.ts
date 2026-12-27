@@ -446,6 +446,21 @@ test('a toggle sets aria-expanded; Escape closes it and returns the focus to its
   assert.deepEqual(btn.calls, ['focus'])
 })
 
+test('a pressed toggle says aria-pressed, is no disclosure, and Escape leaves its state', () => {
+  const holder = new El(undefined, { 'data-s-ack': 'off' })
+  const btn = new El(holder, {
+    'data-s-on': 'click:toggle:ack',
+    'aria-pressed': 'false',
+  })
+  run([btn])
+  btn.fire('click')
+  assert.equal(btn.getAttribute('aria-pressed'), 'true')
+  assert.equal(btn.getAttribute('aria-expanded'), null)
+  holder.fire('keydown', { key: 'Escape' })
+  assert.equal(holder.getAttribute('data-s-ack'), 'on')
+  assert.equal(btn.getAttribute('aria-pressed'), 'true')
+})
+
 test('a goTo trigger does not stop the triggers after it', () => {
   const holder = new El(undefined, { 'data-s-tab': 'a' })
   const link = new El(holder, { 'data-s-on': 'click:goTo:%2Fabout%3Fa%3D1' })

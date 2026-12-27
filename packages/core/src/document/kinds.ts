@@ -677,6 +677,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       iconAfter: { type: 'switch' },
       // marks the button as the open page (aria-current="page"), which its `current` layer dresses
       current: { type: 'switch' },
+      pressed: {
+        type: 'switch',
+        hint: 'a button that is on or off (aria-pressed), with the current layer as its look while on; it follows the state its click sets or toggles, or the site value it sets',
+      },
       disabled,
       // `button`: a link-less button in a form does not submit it; `submit`: a button that closes a dialog (`command: "close"`) in a form also submits it
       type: {
@@ -706,7 +710,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'colorScheme',
     ],
     states: ['pressed', 'focus', 'current', 'expanded', 'disabled'],
-    bindable: ['label', 'link', 'tag'],
+    bindable: ['label', 'link', 'tag', 'pressed'],
     label: 'Button',
     icon: 'mouse-pointer',
   }),

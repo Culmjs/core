@@ -81,6 +81,7 @@ const SETTINGS: [string, Obj][] = [
   ['list', { keys: 'arrows' }],
   ['text', { runs: [{ text: 'a' }], disabled: true, dir: 'rtl' }],
   ['button', { label: 'B', current: true, link: { page: '/' } }],
+  ['button', { label: 'B', pressed: true }],
   ['button', { label: 'B', type: 'submit' }],
   ['button', { label: 'X', opens: 'd', command: 'close' }],
   ['column', { layer: 'dialog', labelledBy: 't', closedBy: 'none' }],

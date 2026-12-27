@@ -178,12 +178,20 @@ export function checkData(
       for (const [k, r] of Object.entries(w.bind)) {
         if (!bindAllowed(c, w, spec, k))
           say(bindBad(c, w, spec, k), `bind.${k}`)
-        else if (
-          ref(r, `Its binding for "${k}"`, `bind.${k}`) &&
+        else if (ref(r, `Its binding for "${k}"`, `bind.${k}`)) {
           // a use's show-or-hide property becomes the part's show condition; a secret is already refused above
-          bindsShow(c, w, k)
-        )
-          noValue(r, `Its binding for "${k}"`, `bind.${k}`)
+          if (bindsShow(c, w, k))
+            noValue(r, `Its binding for "${k}"`, `bind.${k}`)
+          else if (
+            w.kind === 'button' &&
+            k === 'pressed' &&
+            !['boolean', 'site'].includes(lookup(r, e.items) as string)
+          )
+            say(
+              'Its binding for "pressed" needs a field that is true or false.',
+              'bind.pressed',
+            )
+        }
       }
   }
   if (w.showIf !== undefined)

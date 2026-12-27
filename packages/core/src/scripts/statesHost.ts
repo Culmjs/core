@@ -6,6 +6,7 @@ export type StatesDoc = {
   querySelectorAll(s: string): Elements
   getElementById(id: string): Element | null
   activeElement?: Element | null
+  documentElement?: Element
   /** Set by a run without a signal, so a second run on the page does nothing. */
   _r?: 1
   /** The one state write: the live script calls it for a `show` reply so every control on the holder follows. */
@@ -20,6 +21,9 @@ export type StatesWin = {
     visibility?: string
   }
   HTMLFormElement?: unknown
+  MutationObserver?: new (cb: () => void) => {
+    observe(e: Element, o: { attributes: boolean }): void
+  }
   IntersectionObserver?: new (
     cb: (es: { target: Element; isIntersecting: boolean }[]) => void,
   ) => { observe(e: Element): void; unobserve(e: Element): void }
@@ -94,19 +98,23 @@ export function hostStates(
       sa(t, TI, -1)
     },
     stop = (m: Stops) => m.forEach(b => sa(b[1], TI, 0))
-  // a button written with `aria-pressed` is a choice of the first state its click sets; a filter or scheme button's is the tools script's
+  // a button written with `aria-pressed` follows the first state its click sets or toggles, and this says whether that is `n`; a filter or scheme button's is the tools script's
   const press = (t: Element, n: string, v: string | null) => {
     const e = ' ' + ga(t, A) + ' ',
-      z = ' click:set:'
-    if (
-      ga(t, 'aria-pressed') &&
-      e.split(z)[1]?.startsWith(n + ':') &&
-      !/ click:(filter|scheme):/.test(e)
+      m =
+        ga(t, 'aria-pressed') &&
+        !/ click:(filter|scheme):/.test(e) &&
+        / click:(set|toggle):([^ :]+)/.exec(e)
+    if (!m || m[2] != n) return
+    sa(
+      t,
+      'aria-pressed',
+      m[1] == 'set' ? e.includes(m[0] + ':' + v + ' ') : v == 'on',
     )
-      sa(t, 'aria-pressed', e.includes(z + n + ':' + v + ' '))
+    return 1
   }
   // The one state write. It sets the holder's attribute, then makes every control of that holder (not of a nested holder of the same name)
-  // say so: a toggle control its `aria-expanded`, a button written with `aria-pressed` that, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected or the selected one is not).
+  // say so: a button written with `aria-pressed` that, any other toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected or the selected one is not).
   const put = (d._P = (h, k, v) => {
     const lists: Stops = new Map(),
       n = k.slice(O.length),
@@ -114,9 +122,8 @@ export function hostStates(
         const e = ' ' + ga(t, A) + ' ',
           z = ' click:set:' + n + ':'
         if (cl(t, '[' + k + ']') != h) return
-        if (e.includes(' click:toggle:' + n + ' '))
+        if (!press(t, n, v) && e.includes(' click:toggle:' + n + ' '))
           sa(t, 'aria-expanded', v == 'on')
-        press(t, n, v)
         if (ga(t, 'role') == 'tab' && e.includes(z)) {
           const x = e.includes(z + v + ' ')
           track(lists, t, x)
@@ -190,9 +197,23 @@ export function hostStates(
                     t.catch(() => 0))
           }
         }
-        // a button that a surface's patch drew says what the state is now
-        if (h && v == 'set') press(el, a, ga(h, k))
-        if (h && v == 'toggle' && ev == 'click') {
+        // a pressed button that sets a site value: the live script mirrors each on the page root
+        if (v == 'value') {
+          const r = d.documentElement!,
+            see = () => {
+              const c = ga(r, 'data-v-' + a)
+              if (c != null) sa(el, 'aria-pressed', c == decodeURIComponent(x))
+            }
+          see()
+          new w.MutationObserver!(see).observe(r, { attributes: true })
+        }
+        // a button that a surface's patch drew says what the state is now; one that is pressed opens nothing, so Escape leaves it
+        else if (
+          h &&
+          !press(el, a, ga(h, k)) &&
+          v == 'toggle' &&
+          ev == 'click'
+        ) {
           sa(el, 'aria-expanded', ga(h, k) == 'on')
           let m = esc.get(h)
           if (!m) {
