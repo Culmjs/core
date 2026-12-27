@@ -174,18 +174,18 @@ type NodeLine = {
   bare: string[]
 }
 
-/** A bare word after `|`: a style that is on or off is missing its `=true`; any other word is most often text. */
-const afterBar = (word: string) => {
-  const reason = 'after | every word is key=value'
-  const schema = Object.hasOwn(DECL_SCHEMAS, word)
+/** A style that is on or off. */
+const takesTrue = (style: string) => {
+  const schema = Object.hasOwn(DECL_SCHEMAS, style)
     ? (DECL_SCHEMAS as Record<string, { type?: unknown; const?: unknown }>)[
-        word
+        style
       ]
     : undefined
   return schema?.type === 'boolean' || schema?.const === true
-    ? `${reason}: write ${word}=true`
-    : reason
 }
+/** A bare word after `|`: a style that is on or off is missing its `=true`; any other word is most often text. */
+const afterBar = (word: string) =>
+  `after | every word is key=value${takesTrue(word) ? `: write ${word}=true` : ''}`
 const isSetting = (kind: string, key: string) =>
   Object.hasOwn(KINDS, kind) &&
   Object.hasOwn(KINDS[kind as keyof typeof KINDS].props, key)
@@ -342,12 +342,15 @@ function opLine(t: string): Rec | undefined {
 /** What core says to write in JSON, as this spelling writes it; `style` is what comes before a style there. */
 const inOutline = (message: string, style: string) =>
   message
-    .replace(/set style\.base\.(\w+)\./, `write ${style}$1=<value>.`)
     .replace(
-      /it goes beside style, in the node's slot: "slot":(.+)\.$/,
+      /It is a style: set style\.base\.(\w+)\./,
+      `It is a style: write ${style}$1=<value>.`,
+    )
+    .replace(
+      /it goes beside style, in the node's slot: "slot":([^.]+)\./,
       "it goes in the node's slot, on the line that adds the node: $slot=$1.",
     )
-    .replace('"runs":[', 'runs=[')
+    .replace('Bind a run instead: "runs":[', 'Bind a run instead: runs=[')
 
 /** A top-level node and the lines indented below it, sent as one add when it ends. */
 type Group = {
@@ -497,13 +500,18 @@ export function openOutline(
         )
           p.message += QUOTE_HINT
         // so is a word that is no setting of its kind; said once, on the first
-        const word = item?.bare.find(b => p.path === `props.${b}`)
+        const word = item?.bare.find(
+          // core cuts a long name
+          b => p.path === `props.${b.slice(0, 40)}`,
+        )
         if (word !== undefined)
-          p.message = p.message.replace('=<value>.', '=true.')
+          p.message = p.message.replace(/\| (\w+)=<value>\./, (all, style) =>
+            takesTrue(style as string) ? `| ${style}=true.` : all,
+          )
         if (
           word !== undefined &&
           !hinted &&
-          !p.message.includes(' It is a style: ') &&
+          !/ It is a style: write \| \w+=true\./.test(p.message) &&
           !isSetting(item!.node.kind, word)
         ) {
           p.message += QUOTE_HINT

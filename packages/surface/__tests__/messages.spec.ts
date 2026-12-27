@@ -513,6 +513,65 @@ test('a refusal stays small, however many places are wrong', () => {
   assert.ok(JSON.stringify(all).length < 40_000)
 })
 
+test('one problem stays small too, whichever field holds the long text', () => {
+  const small = (r: object, name: string) =>
+    assert.ok(JSON.stringify(r).length < 32_000, name)
+  for (const long of ['x'.repeat(400_000), '\u0007'.repeat(100_000)]) {
+    const s = make()
+    const at = { parent: 'homeroot', index: 0 }
+    const ops = [
+      { op: 'setText', id: long, text: 'a' },
+      { op: 'setProps', id: long, props: {} },
+      { op: 'setStyle', id: 'homeroot', layer: long, decl: {} },
+      { op: 'remove', id: long },
+      { op: 'move', id: long, ...at },
+      { op: 'add', parent: long, index: 0, node: T('t') },
+      { op: 'add', ...at, node: { id: long, kind: 'text' } },
+      { op: 'add', ...at, node: { id: 'x', kind: long } },
+      { op: 'insertBlock', ...at, id: 'b', block: long, look: 'default' },
+      { op: 'insertBlock', ...at, id: 'b', block: 'note', look: long },
+      { op: 'setBlockSetting', id: long, key: 'a', value: 1 },
+      { op: long },
+    ]
+    for (const op of ops) {
+      const r = s.apply([op as never])
+      assert.equal(r.ok, false, op.op.slice(0, 20))
+      small(r, op.op.slice(0, 20))
+      small(lines(`${JSON.stringify(op)}\n`).problems, 'a line of JSON')
+    }
+  }
+})
+
+test('a bare word is told =true only for a style that takes it, and of quotes where it may be text', () => {
+  const told = (line: string) => said(lines(line).problems)
+  for (const [line, style] of [
+    ['column.c padding\n text Hi\n', 'padding'],
+    ['text.t size matters\n', 'size'],
+    ['row.a gap\n text Hi\n', 'gap'],
+  ] as const) {
+    assert.match(told(line), new RegExp(`write \\| ${style}=<value>\\.`))
+    assert.doesNotMatch(told(line), /=true/)
+    assert.match(told(line), /goes in "quotes"/)
+  }
+  assert.match(told('row.a wrap\n text Hi\n'), /write \| wrap=true\./)
+  // a word core cuts is still known as the bare one
+  assert.match(told(`text.t ${'w'.repeat(50)}\n`), /goes in "quotes"/)
+})
+
+test('the outline form is told on the last problem too, and only for core words', () => {
+  const rows = Array.from({ length: 60 }, () => ' text | grow=1 Hi\n').join('')
+  const p = lines(`row.a\n${rows}`).problems
+  assert.match(p.at(-1)!.message, /more problems are not listed/)
+  for (const x of p) assert.match(x.message, /\$slot=\{"grow":1\}\./)
+  // a name that reads like core's advice is told as it was written
+  const name = 'set style.base.evil.'
+  assert.match(
+    said(lines(`text.t $props={"${name}":1}\n`).problems) +
+      said(lines(`text.t $style={"${name}":{}} Hi\n`).problems),
+    /set style\.base\.evil/,
+  )
+})
+
 test('a long name is cut wherever it is told', () => {
   const long = 'x'.repeat(20_000)
   for (const node of [

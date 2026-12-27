@@ -79,8 +79,9 @@ const refused = (problems: Problem[]) => {
     const copy = {
       ...p,
       message: p.message.slice(0, 2000),
+      ...(p.nodeId !== undefined && { nodeId: p.nodeId.slice(0, 200) }),
       ...(p.path !== undefined && { path: p.path.slice(0, 200) }),
-      ...(p.allowed && { allowed: [...p.allowed] }),
+      ...(p.allowed && { allowed: p.allowed.slice(0, 200) }),
     }
     size += JSON.stringify(copy).length
     if (out.length && (out.length === MAX_PROBLEMS || size > MAX_ANSWER_CHARS))
