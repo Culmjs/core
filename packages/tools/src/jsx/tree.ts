@@ -657,6 +657,8 @@ function update(
   w: Want,
   out: Entry[],
   errs: JsxError[],
+  /** Its parent changes kind, so the slot is written again whatever it was. */
+  reslot = false,
 ) {
   const at = { tree, id: o.id }
   const push = (op: Obj) => out.push({ op: { ...op, ...at }, want: w })
@@ -684,6 +686,7 @@ function update(
   )
   const x = o as unknown as Obj
   const slot =
+    (reslot && w.extras.slot) ||
     canon(o.slot ?? {}) !== canon(w.extras.slot ?? {})
       ? { slot: w.extras.slot ?? {} }
       : {}
@@ -712,6 +715,24 @@ function update(
   }
   if (w.keep !== undefined && w.keep !== o.required)
     push({ op: 'setRequired', required: w.keep })
+}
+
+/** The operations that put a want of another kind in the place of `o`, which keeps its id. What it holds is written by the operations after them. */
+function swap(tree: unknown, o: Node, w: Want, out: Entry[], errs: JsxError[]) {
+  const at = { tree, id: o.id }
+  for (const k of FIXED_LISTS)
+    if (o.style?.[k]?.length && !w.layers[k])
+      errs.push(new JsxError(listSaid(k), w.at, w.path))
+  // released first: a block that must stay cannot change its kind
+  if (w.keep === false && o.required !== false)
+    out.push({ op: { op: 'setRequired', required: false, ...at }, want: w })
+  const node = toNew(w, false)
+  delete node.id
+  delete node.required
+  node.slot ??= {}
+  out.push({ op: { op: 'replace', ...at, node }, want: w })
+  if (w.keep || (w.keep === false && ['form', 'field'].includes(w.kind)))
+    out.push({ op: { op: 'setRequired', required: w.keep, ...at }, want: w })
 }
 
 /** The first words of a want's own text, or of the first text below it: what its readable id is made of. */
@@ -752,8 +773,8 @@ type Renamed = { from: string; want: Want }[]
 
 /**
  * The operations that make the children of `root` into `wants`.
- * A want that names an existing node of the tree by `id` (same kind) keeps that node, wherever it was: it is moved under its new
- * parent when that differs, and only what differs in it is changed. Every other want is added, with a fresh id when it names none
+ * A want that names an existing node of the tree by `id` keeps that node, wherever it was: it is moved under its new
+ * parent when that differs, and only what differs in it is changed, or the block is replaced when its kind differs. Every other want is added, with a fresh id when it names none
  * or one it cannot have, except a dotted id `partSaid` refuses (an optional part of a block), which is an error at the want. Nodes nothing names are removed, last; so a required node can be re-parented into a new layout.
  */
 export function reconcile(
@@ -805,6 +826,33 @@ export function reconcile(
     }
   }
   walkW(wants)
+  // a want of another kind takes the place of the block with its id, once every block of the same kind has its own
+  const swapped = new Set<Want>()
+  const swaps = (ws: Want[]) => {
+    for (const w of ws) {
+      const m = w.id === undefined ? undefined : old.get(w.id)
+      if (m && !claimed.has(w) && m.id !== root.id && !taken.has(m.id)) {
+        claimed.set(w, m)
+        taken.add(m.id)
+        swapped.add(w)
+      }
+      swaps(w.children)
+    }
+  }
+  swaps(wants)
+  // a leaf cannot hold, even for a moment, what the write moves out of the block it replaces: it is a new block
+  for (let again = true; again;) {
+    again = false
+    const holds = (n: Node): boolean =>
+      (n.children ?? []).some(c => taken.has(c.id) || holds(c))
+    for (const w of swapped)
+      if (KINDS[w.kind as 'text']?.role === 'leaf' && holds(claimed.get(w)!)) {
+        taken.delete(w.id!)
+        claimed.delete(w)
+        swapped.delete(w)
+        again = true
+      }
+  }
   const hasClaimed = (w: Want): boolean =>
     w.children.some(c => claimed.has(c) || hasClaimed(c))
   const kept = new Set(taken)
@@ -902,6 +950,8 @@ export function reconcile(
     }
     return l
   }
+  // the blocks whose kind changes: what stays in them may have been given another slot
+  const reslotted = new Set<string>()
   const place = (parent: string, ws: Want[]) => {
     const list = listOf(parent)
     const stay = new Set(ws.flatMap(w => (claimed.has(w) ? [w.id!] : [])))
@@ -938,7 +988,9 @@ export function reconcile(
             want: w,
           })
         }
-        update(tree, m, w, entries, errs)
+        if (swapped.has(w)) swap(tree, m, w, entries, errs)
+        else update(tree, m, w, entries, errs, reslotted.has(parent))
+        if (swapped.has(w)) reslotted.add(m.id)
         place(m.id, w.children)
       }
       prev = w.id

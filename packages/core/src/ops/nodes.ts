@@ -9,10 +9,11 @@ import {
   move as moveNode,
   parentOf,
   remove as removeNode,
-  replace,
+  replace as replaceNode,
   slotFor,
   walk,
 } from '../document/tree.ts'
+import { an } from '../validate/tree.ts'
 import type { Layout, Node, SiteDocument } from '../document/index.ts'
 import type { Registry } from '../registry/index.ts'
 import { nextIds } from './ids.ts'
@@ -125,7 +126,7 @@ function edit(
   if (isRefusal(n)) return n
   return {
     ok: true,
-    doc: withRoot(doc, t.tree, replace(t.root, t.node.id, n)),
+    doc: withRoot(doc, t.tree, replaceNode(t.root, t.node.id, n)),
     created: [],
     changed: [ref(t.tree, t.node.id)],
   }
@@ -168,25 +169,19 @@ export function usedIds(doc: SiteDocument, tree: TreeRef, root: Node) {
 
 // ---- add
 
-export const add: OpFn<'add'> = (doc, registry, op) => {
-  const o = op as unknown as Fields
-  const root = treeRoot(doc, o)
-  if (isRefusal(root)) return root
-  const parent = typeof o.parent === 'string' ? find(root, o.parent) : undefined
-  if (!parent)
-    return bad(`No parent "${String(o.parent)}".`, {
-      nodeId: typeof o.parent === 'string' ? o.parent : undefined,
-      path: 'parent',
-    })
-  if (!indexOk(o.index, parent.children?.length ?? 0))
-    return badIndex(parent.id, parent.children?.length ?? 0)
-  if (!isObj(o.node))
-    return bad('The node must be an object.', { path: 'node' })
-  const unsafe = checkSafe(o, undefined, ['node'], safeTreeDepth(registry))
-  if (unsafe) return unsafe
-
-  const used = usedIds(doc, o.tree as TreeRef, root)
-
+/**
+ * The node an operation carries, checked for its shape, with an id, a slot and a name at every level, and its ids in document order.
+ * `used`: the ids it may not take. `held`: the nodes a `replace` takes away, whose ids are free again; it cannot say `required`.
+ */
+function newNode(
+  doc: SiteDocument,
+  registry: Registry,
+  tree: TreeRef,
+  raw: Fields,
+  parentKind: Node['kind'],
+  used: ReadonlySet<string>,
+  held?: ReadonlyMap<string, Node>,
+): { node: Node; ids: string[] } | Refusal {
   // Shape and given ids, in document order.
   const given = new Set<string>()
   let missing = 0
@@ -211,6 +206,13 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
       )
       return
     }
+    if (held && isObj(n) && Object.hasOwn(n, 'required')) {
+      problem = bad(
+        'A replacement cannot set required: a block that keeps its id and kind keeps its mark.',
+        { path: `${at}.required` },
+      )
+      return
+    }
     if (!isObj(n) || typeof n.kind !== 'string') {
       problem = bad('A node needs a kind.', { path: at })
       return
@@ -229,7 +231,7 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
       return
     }
     if (n.id === undefined) missing++
-    else if (typeof n.id !== 'string' || !ID_RE.test(n.id))
+    else if (typeof n.id !== 'string' || !(ID_RE.test(n.id) || held?.has(n.id)))
       problem = badId(n.id, `${at}.id`)
     else if (used.has(n.id) || given.has(n.id))
       problem = bad(`The id "${n.id}" is already used.`, {
@@ -241,10 +243,10 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
       check(c, `${at}.children.${i}`),
     )
   }
-  check(o.node)
+  check(raw)
   if (problem) return problem
 
-  const fresh = nextIds(doc, o.tree as TreeRef, missing + given.size)
+  const fresh = nextIds(doc, tree, missing + given.size)
     .filter(id => !given.has(id))
     .slice(0, missing)
   const ids: string[] = []
@@ -260,24 +262,52 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
       id,
       kind,
       slot,
-      name:
-        typeof n.name === 'string'
-          ? n.name
-          : (kindSpec(kind, registry.kinds())?.label ?? kind),
+      name: typeof n.name === 'string' ? n.name : labelOf(kind, registry),
     }
     if (Array.isArray(n.children))
       out.children = n.children.map(c => build(c as Fields, kind))
     return out as Node
   }
-  const node = build(o.node, parent.kind)
+  return { node: build(raw, parentKind), ids }
+}
+
+const labelOf = (kind: string, registry: Registry) =>
+  kindSpec(kind, registry.kinds())?.label ?? kind
+
+export const add: OpFn<'add'> = (doc, registry, op) => {
+  const o = op as unknown as Fields
+  const root = treeRoot(doc, o)
+  if (isRefusal(root)) return root
+  const parent = typeof o.parent === 'string' ? find(root, o.parent) : undefined
+  if (!parent)
+    return bad(`No parent "${String(o.parent)}".`, {
+      nodeId: typeof o.parent === 'string' ? o.parent : undefined,
+      path: 'parent',
+    })
+  if (!indexOk(o.index, parent.children?.length ?? 0))
+    return badIndex(parent.id, parent.children?.length ?? 0)
+  if (!isObj(o.node))
+    return bad('The node must be an object.', { path: 'node' })
+  const unsafe = checkSafe(o, undefined, ['node'], safeTreeDepth(registry))
+  if (unsafe) return unsafe
+
+  const made = newNode(
+    doc,
+    registry,
+    o.tree as TreeRef,
+    o.node,
+    parent.kind,
+    usedIds(doc, o.tree as TreeRef, root),
+  )
+  if (isRefusal(made)) return made
   return {
     ok: true,
     doc: withRoot(
       doc,
       o.tree as TreeRef,
-      insert(root, parent.id, o.index, node),
+      insert(root, parent.id, o.index, made.node),
     ),
-    created: ids.map(id => ref(o.tree as TreeRef, id)),
+    created: made.ids.map(id => ref(o.tree as TreeRef, id)),
     changed: [ref(o.tree as TreeRef, parent.id)],
   }
 }
@@ -295,12 +325,30 @@ export function lostRequired(
   return requiredRefs(before, explicitOnly).find(r => !kept.has(key(r)))
 }
 
-/** The refusal for a change that would lose a node that was required. */
-export const requiredRefusal = (lost: NodeRef) =>
+/** The refusal for a batch that changes a `required` mark of a surface. */
+export const markRefusal = (id: string) =>
   refuse(
     'POLICY_VIOLATION',
-    `"${lost.id}" must stay in the site${typeof lost.tree === 'object' && 'component' in lost.tree ? ` (in component "${lost.tree.component}")` : ''}. Release it first: the op setRequired with required: false, or keep={false} on it in JSX.`,
-    { nodeId: lost.id, rule: 'required' },
+    `A surface batch cannot set "required" on "${id}".`,
+    { nodeId: id, rule: 'surface.required' },
+  )
+
+/** The refusal for a change that would lose a node that was required. A surface, which has no operation that releases one, gives its document after the change. */
+export const requiredRefusal = (lost: NodeRef, surface?: SiteDocument) =>
+  surface
+    ? find(rootOf(surface, lost.tree)!, lost.id)
+      ? markRefusal(lost.id)
+      : keepRefusal(lost.id)
+    : refuse(
+        'POLICY_VIOLATION',
+        `"${lost.id}" must stay in the site${typeof lost.tree === 'object' && 'component' in lost.tree ? ` (in component "${lost.tree.component}")` : ''}. Release it first: the op setRequired with required: false, or keep={false} on it in JSX.`,
+        { nodeId: lost.id, rule: 'required' },
+      )
+const keepRefusal = (id: string) =>
+  refuse(
+    'POLICY_VIOLATION',
+    `"${id}" must stay on this surface. Keep a block with this id and kind.`,
+    { nodeId: id, rule: 'surface.required' },
   )
 
 /** Provenance marks: only inserting a block writes them. */
@@ -314,13 +362,87 @@ export const remove: OpFn<'remove'> = (doc, _registry, op, ctx) => {
   const parent = parentOf(t.root, t.node.id)!
   const result = withRoot(doc, t.tree, removeNode(t.root, t.node.id))
   const lost = lostRequired(doc, result, ctx?.surface)
-  if (lost) return requiredRefusal(lost)
+  if (lost) return requiredRefusal(lost, ctx?.surface ? result : undefined)
   return {
     ok: true,
     doc: result,
     created: [],
     changed: [ref(t.tree, parent.id)],
   }
+}
+
+// ---- replace
+
+/** Another block in the place of `id`, under the same id. Its children, its slot and its name stay unless the new node gives them. */
+export const replace: OpFn<'replace'> = (doc, registry, op, ctx) => {
+  const o = op as unknown as Fields
+  const t = at(doc, o)
+  if (isRefusal(t)) return t
+  const was = t.node
+  const id = was.id
+  const given = o.node
+  if (!isObj(given))
+    return bad('The node must be an object.', { nodeId: id, path: 'node' })
+  const unsafe = checkSafe(o, id, ['node'], safeTreeDepth(registry))
+  if (unsafe) return unsafe
+  if (given.id !== undefined && given.id !== id)
+    return bad(`The block keeps its id "${id}": leave the id of node out.`, {
+      nodeId: id,
+      path: 'node.id',
+    })
+  const kids = given.children === undefined ? (was.children ?? []) : []
+  const used = usedIds(doc, t.tree, t.root)
+  const held = new Map<string, Node>()
+  walk(kids.length ? { ...was, children: [] } : was, w => {
+    used.delete(w.id)
+    held.set(w.id, w)
+  })
+  const made = newNode(
+    doc,
+    registry,
+    t.tree,
+    {
+      ...given,
+      id,
+      slot: given.slot ?? was.slot,
+      // the word for its old kind is no name of its own
+      name:
+        given.name ??
+        (was.name === labelOf(was.kind, registry) ? undefined : was.name),
+    },
+    was.kind,
+    used,
+    held,
+  )
+  if (isRefusal(made)) return made
+  const { node } = made
+  const spec = kindSpec(node.kind, registry.kinds())
+  if (
+    spec?.role === 'leaf' &&
+    !kids.every(c => spec.children?.kinds?.includes(c.kind))
+  )
+    return bad(
+      `${an(spec.label).replace('a', 'A')} cannot hold the ${kids.length === 1 ? 'block' : `${kids.length} blocks`} in "${id}". Give "children": [] to drop ${kids.length === 1 ? 'it' : 'them'}.`,
+      { nodeId: id, path: 'node.children' },
+    )
+  walk(node, w => {
+    const old = held.get(w.id)
+    if (old?.required !== undefined && old.kind === w.kind)
+      w.required = old.required
+  })
+  if (kids.length) {
+    // a row and a column place their children alike; under any other kind a child starts with the slot of a new one
+    const slots = [was, node].map(p => Object.keys(slotFor(p.kind, was)).join())
+    node.children = kids.map(c =>
+      slots[0] === slots[1] ? c : { ...c, slot: slotFor(node.kind, c) },
+    )
+  }
+  const result = withRoot(doc, t.tree, replaceNode(t.root, id, node))
+  const lost = lostRequired(doc, result, ctx?.surface)
+  if (lost) return ctx?.surface ? keepRefusal(lost.id) : requiredRefusal(lost)
+  const ids: NodeRef[] = []
+  walk(node, w => ids.push(ref(t.tree, w.id)))
+  return { ok: true, doc: result, created: ids, changed: [] }
 }
 
 // ---- move
@@ -352,7 +474,7 @@ export const move: OpFn<'move'> = (doc, _registry, op) => {
   if (unsafe) return unsafe
   let root = moveNode(t.root, id, parent.id, o.index)
   if (o.slot !== undefined)
-    root = replace(root, id, {
+    root = replaceNode(root, id, {
       ...find(root, id)!,
       slot: o.slot as Node['slot'],
     })

@@ -6,6 +6,7 @@ import {
   compileSite,
   createRegistry,
   emptySite,
+  find,
   fontSlug,
   type Data,
 } from '@culmjs/core'
@@ -437,7 +438,8 @@ test('a header written as a left sidebar, with its menu moved into a new layout,
   }
   walk(doc.header)
   assert.ok(ids.includes('hd.nav'), ids.join())
-  assert.ok(!ids.includes('hd.bar'))
+  // the row the menu was in is the column that has its id now
+  assert.equal(find(doc.header, 'hd.bar')?.kind, 'column')
   const compiled = compileSite(doc, {
     registry,
     data,

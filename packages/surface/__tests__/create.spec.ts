@@ -452,7 +452,10 @@ test('a batch cannot set or lose the required mark', () => {
     ),
   })
   const lost = refusal(surface, [remove('fm')])
-  assert.deepEqual([lost.code, lost.rule], ['POLICY_VIOLATION', 'required'])
+  assert.deepEqual(
+    [lost.code, lost.rule],
+    ['POLICY_VIOLATION', 'surface.required'],
+  )
   accepted(surface, [remove('f2')])
 })
 

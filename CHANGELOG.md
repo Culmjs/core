@@ -60,9 +60,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - MCP: `describe` takes the examples `tabs` and `dialog`.
 - `culm check` reports `motion-refused` as advice: a shader region or a split text that stays static, with the reason.
 - A scroll motion takes `startPercent` and `endPercent`; a step takes `with: "previous"` to start with the one before it.
+- **The operation `replace` puts another kind of block in the place of one**, under the same id, in one write: a column becomes a row, a text a button, a block a use of a piece. Its children stay unless new ones are given.
 
 ### Changed
 
+- **A block written as another kind keeps its id when blocks in it are kept.** A page write that turned a column into a row stored the row under a new id, and every link, trigger and button that named the old one broke.
+- **On a surface, removing a marked block is refused with rule `surface.required`**, was `required`, and says what to keep. The old sentence named an operation a surface does not have.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
 - **A CSS value read only in part is refused.** `border: "1px solid var(--brand)"` became the line colour, `flex: "1 1 300px"` lost its basis, `row-reverse` became `row`, and a fifth shadow was dropped, each with a note or none. `thin`, `medium`, `thick`, `oblique` and `line-through` are now carried over, and `border: "none"` or `shadow: "none"` in a layer or a patch takes the border or shadow away.
 - **`style` and a style written as an attribute add up.** `<Column gap={24} style={{ padding: 8 }}>` lost the gap. A key given twice is refused.

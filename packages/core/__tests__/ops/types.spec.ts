@@ -14,6 +14,7 @@ const ops: { [K in Op['op']]: Extract<Op, { op: K }> } = {
     node: { kind: 'box', children: [{ kind: 'text' }] },
   },
   remove: { op: 'remove', tree: t, id: 'a' },
+  replace: { op: 'replace', tree: t, id: 'a', node: { kind: 'row' } },
   move: { op: 'move', tree: t, id: 'a', parent: 'b', index: 1, slot: {} },
   setProps: {
     op: 'setProps',
@@ -136,8 +137,8 @@ const seesSetAction: Allow = op =>
   op.op === 'setAction' ? undefined : undefined
 void seesSetAction
 
-test('the 37 operations', () => {
+test('the 38 operations', () => {
   const names = Object.values(ops).map(o => o.op)
-  assert.equal(new Set(names).size, 37)
+  assert.equal(new Set(names).size, 38)
   assert.deepEqual(names, Object.keys(ops))
 })

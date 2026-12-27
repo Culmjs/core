@@ -140,7 +140,7 @@ export const setBlockSetting: OpFn<'setBlockSetting'> = (
   // A setting function is plug-in code and can return any subtree: nothing required may be lost to it.
   const result = withRoot(doc, t.tree, replace(t.root, t.node.id, r.root))
   const lost = lostRequired(doc, result, ctx?.surface)
-  if (lost) return requiredRefusal(lost)
+  if (lost) return requiredRefusal(lost, ctx?.surface ? result : undefined)
   return {
     ok: true,
     doc: result,
@@ -243,7 +243,7 @@ export const updateBlock: OpFn<'updateBlock'> = (doc, registry, op, ctx) => {
 
   const result = withRoot(doc, t.tree, replace(t.root, id, placed))
   const lost = lostRequired(doc, result, ctx?.surface)
-  if (lost) return requiredRefusal(lost)
+  if (lost) return requiredRefusal(lost, ctx?.surface ? result : undefined)
   const before = new Set(idsOf(old))
   return {
     ok: true,

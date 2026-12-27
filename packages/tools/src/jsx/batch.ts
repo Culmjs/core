@@ -52,6 +52,7 @@ const opsMessage = (
   const names = [
     'insert',
     'update',
+    'replace',
     'move',
     'remove',
     'theme',
@@ -841,6 +842,61 @@ export function buildRequest(
               : 'Insert takes one custom JSON node with optional children.',
           )
         add({ page, append: true, json: edit.node }, path)
+        break
+      }
+      case 'replace': {
+        fields(edit, ['op', 'id', 'node'], path)
+        const r = root()
+        const old = r && typeof edit.id === 'string' && find(r, edit.id)
+        if (!old)
+          return void error(
+            `${path}.id`,
+            `No node "${String(edit.id)}" on "${page}". Use find for its id.`,
+          )
+        const { node } = edit
+        if (
+          !isObj(node) ||
+          (node.use === undefined &&
+            ['site', 'header', 'footer', 'page', 'instance'].includes(
+              String(node.kind ?? node.type).toLowerCase(),
+            ))
+        )
+          return void error(
+            `${path}.node`,
+            'Replace takes the one block that comes in its place: {op:"replace",id,node:{kind:"row"}}. Without children, those of the block stay.',
+          )
+        if (node.id !== undefined && node.id !== old.id)
+          return void error(
+            `${path}.node.id`,
+            `The block keeps its id "${old.id}": leave the id of node out.`,
+          )
+        if (node.use === undefined) {
+          add({ page, replace: { id: old.id }, json: node }, path)
+          break
+        }
+        // a use of a piece: only what it holds is written as other blocks are
+        fields(
+          node,
+          ['use', 'id', 'name', 'slot', 'set', 'overrides', 'children'],
+          `${path}.node`,
+        )
+        const { use, set, overrides, ...json } = node
+        add(
+          {
+            page,
+            json: { ...json, kind: 'column' },
+            replace: {
+              id: old.id,
+              use: {
+                kind: 'instance',
+                component: use,
+                ...(set !== undefined && { set }),
+                ...(overrides !== undefined && { overrides }),
+              },
+            },
+          },
+          path,
+        )
         break
       }
       case 'site':

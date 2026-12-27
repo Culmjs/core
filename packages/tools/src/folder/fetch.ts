@@ -562,9 +562,9 @@ function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
   }
   ops.forEach((op, i) => {
     if (!isObj(op)) return
-    if (op.op === 'add')
+    if (op.op === 'add' || op.op === 'replace')
       walk(op.node, n => {
-        note(n.id, n.kind)
+        note(n.id ?? op.id, n.kind)
         take(n.kind, n.props, i)
       })
     else if (op.op === 'setProps' && typeof op.id === 'string')

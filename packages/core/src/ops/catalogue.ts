@@ -767,6 +767,16 @@ export const OPERATIONS: readonly Entry[] = [
   ),
   entry('remove', { tree, id }, { op: 'remove', tree: T, id: 'bt' }),
   entry(
+    'replace',
+    { tree, id, node: [NODE, false] },
+    {
+      op: 'replace',
+      tree: T,
+      id: 'sub',
+      node: { kind: 'button', props: { label: 'Label' } },
+    },
+  ),
+  entry(
     'move',
     {
       tree,

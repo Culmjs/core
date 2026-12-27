@@ -496,7 +496,7 @@ export function checkTrees(
   return doc
 }
 
-const an = (label: string) =>
+export const an = (label: string) =>
   `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label.toLowerCase()}`
 const textStyleBad = (c: Ctx, id: unknown) =>
   `Its text style ${choices([id])} is not one this site has: ${choices(c.styles.text.map(x => x.id))}.`

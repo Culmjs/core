@@ -56,6 +56,8 @@ type Nullable<T> = { [K in keyof T]?: T[K] | null }
 export type Op =
   | { op: 'add'; tree: TreeRef; parent: string; index: number; node: NewNode }
   | ({ op: 'remove' } & At)
+  /** `node` takes the place of the block and its id. Without `children` in it, the block's own stay. */
+  | ({ op: 'replace'; node: Omit<NewNode, 'required'> } & At)
   | ({ op: 'move'; parent: string; index: number; slot?: Slot } & At)
   | ({
       op: 'setProps'

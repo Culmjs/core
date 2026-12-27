@@ -81,6 +81,7 @@ export const MAX_REQUEST_CHARS = 1_000_000
 const TABLE: { [K in Op['op']]: OpFn<K> } = {
   add: nodes.add,
   remove: nodes.remove,
+  replace: nodes.replace,
   move: nodes.move,
   setProps: nodes.setProps,
   setText: nodes.setText,
@@ -131,7 +132,7 @@ const SURFACE_TABLE = {
 } satisfies Record<SurfaceOp['op'], unknown>
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [
-  'add', 'remove', 'move', 'setProps', 'setText', 'setStyle', 'setHidden', 'setSlot', 'setRequired',
+  'add', 'remove', 'replace', 'move', 'setProps', 'setText', 'setStyle', 'setHidden', 'setSlot', 'setRequired',
   'bindData', 'setStates', 'setMotion',
   'insertBlock', 'setBlockSetting', 'updateBlock',
   'makeComponent', 'setInstance', 'detach', 'removeComponent',
@@ -367,15 +368,7 @@ function runOps(
       // In a surface only the product marks: no value may differ from the input document's. A node that is gone is `lostRequired`'s.
       const marked =
         given && requiredValues(work).find(([k, , v]) => given.get(k) !== v)
-      if (marked)
-        return fail(
-          refuse(
-            'POLICY_VIOLATION',
-            `A surface batch cannot set "required" on "${marked[1]}".`,
-            { nodeId: marked[1], rule: 'surface.required' },
-          ).problems,
-          i,
-        )
+      if (marked) return fail(nodes.markRefusal(marked[1]).problems, i)
       for (const c of [...r.created, ...r.changed]) {
         last.set(refKey(c.tree, c.id), i)
         lastById.set(c.id, i)
