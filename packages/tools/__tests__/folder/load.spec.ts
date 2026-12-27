@@ -774,3 +774,73 @@ test('a site.json whose "name" is not text, or whose "look" is not an object, is
     [],
   )
 })
+
+test('a key of the wrong shape is a problem at the key, never dropped', async () => {
+  const PIECE = 'pieces/visit-card.json'
+  type Json = Record<string, unknown>
+  const cases: [string, (file: Json) => Json, string, unknown, string][] = [
+    [
+      PIECE,
+      f => f,
+      'settings',
+      {},
+      '"settings" must be a list of the settings a use may give.',
+    ],
+    [
+      PIECE,
+      f => f,
+      'variants',
+      {},
+      '"variants" must be a list of what each choice changes.',
+    ],
+    [PIECE, f => f, 'name', 4, '"name" must be text.'],
+    [PIECE, f => f.root as Json, 'name', 4, '"name" must be text.'],
+    [PIECE, f => f.root as Json, 'slot', 'x', '"slot" must be an object.'],
+    [
+      'pages/about.json',
+      f => (f.root = { block: 'hero' }) as Json,
+      'look',
+      4,
+      '"look" must be text: the id of a look of the block.',
+    ],
+    ['site.json', f => f, 'fonts', {}, '"fonts" must be a list of fonts.'],
+    ['site.json', f => f, 'styles', [], '"styles" must be an object.'],
+    [
+      'site.json',
+      f => f,
+      'languages',
+      'fa',
+      '"languages" must be a list of languages.',
+    ],
+    [
+      'site.json',
+      f => f,
+      'centreMaxWidth',
+      'yes',
+      '"centreMaxWidth" must be true or false.',
+    ],
+  ]
+  for (const [name, at, key, value, message] of cases)
+    for (const wrong of [value, null]) {
+      const file = structuredClone(parseFile(text(name)).value) as Json
+      at(file)[key] = wrong
+      const l = await load({ [name]: JSON.stringify(file, null, 2) })
+      const label = `${name} ${key} ${JSON.stringify(wrong)}`
+      assert.deepEqual(
+        l.problems.map(p => [p.code, p.message, p.file, p.line !== undefined]),
+        [['INVALID_DOCUMENT', message, name, true]],
+        label,
+      )
+      assert.equal(l.doc, undefined, label)
+    }
+  // false is the default written out
+  const site = parseFile(text('site.json')).value as Json
+  assert.deepEqual(
+    (
+      await load({
+        'site.json': JSON.stringify({ ...site, centreMaxWidth: false }),
+      })
+    ).problems,
+    [],
+  )
+})
