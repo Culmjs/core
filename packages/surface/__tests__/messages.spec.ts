@@ -487,8 +487,16 @@ test('a refusal stays small, however many places are wrong', () => {
   })
   const p = add(on(5000))
   assert.ok(JSON.stringify(p).length < 40_000)
-  for (const rule of ['surface.trigger', 'surface.overlay'])
-    assert.equal(p.filter(x => x.rule === rule).length, 5, rule)
+  for (const fault of [/other than a click/, /on values/, /opens or closes/])
+    assert.equal(p.filter(x => fault.test(x.message)).length, 5, `${fault}`)
+  // many places of one fault do not hide another fault of the same rule
+  const style = { base: { appearAfter: 100, pin: 'top' } }
+  const both = add({ ...on(6), style })
+  for (const path of ['style.base.appearAfter', 'style.base.pin'])
+    assert.ok(
+      both.some(x => x.path === path),
+      path,
+    )
   assert.match(
     p.filter(x => x.rule === 'surface.overlay').at(-1)!.message,
     /The same is wrong in 4995 more places of this block\./,
@@ -603,24 +611,26 @@ test('a wrong outer is told of outer, not to go into a list it is in', () => {
 })
 
 test('a block outside the profile is refused with its place and the blocks there are', () => {
-  const insert = (blocks: string[]) => {
+  const insert = (blocks: string[], block = 'note') => {
     const r = make({ profile: { ...P, blocks } }).apply([
       {
         op: 'insertBlock',
         parent: 'homeroot',
         index: 0,
-        block: 'note',
+        block,
         look: 'default',
         id: 'b',
       } as never,
     ])
-    return (r.ok ? [] : r.problems).find(p => p.rule === 'surface.block')
+    return (r.ok ? [] : r.problems)[0]
   }
   const p = insert(['other'])
   assert.equal(p?.path, 'origin.block')
   assert.match(p.message, /Use one of the allowed blocks\.$/)
   assert.deepEqual(p.allowed, ['other'])
   assert.match(insert([])!.message, /remove this node\.$/)
+  // a block that does not exist is not answered with one the profile refuses
+  assert.deepEqual(insert(['note'], 'nope')?.allowed, ['note'])
 })
 
 test('a node whose kind is refused is not told to complete that kind', () => {

@@ -508,7 +508,18 @@ export function createSurface(
           undefined,
           profile,
         )
-        if (!planned.ok) return refused(planned.problems)
+        if (!planned.ok)
+          return refused(
+            planned.problems.map(p =>
+              // core offers every block there is; this surface takes those of its profile
+              p.code === 'UNKNOWN_BLOCK' && p.message.startsWith('No block ')
+                ? {
+                    ...p,
+                    allowed: p.allowed?.filter(b => profile.blocks.includes(b)),
+                  }
+                : p,
+            ),
+          )
         // a piece is never held: the product passes it again
         const doc = { ...planned.doc, components: [] }
         const next = draw(doc, held.rows)

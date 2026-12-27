@@ -268,7 +268,7 @@ export function onSurface(
   }
 }
 
-/** How many places of one node are told for one rule. */
+/** How many places of one node are told for one sentence. */
 const MAX_PLACES = 5
 
 /** What a generated panel inside another product's page must not hold. */
@@ -278,7 +278,7 @@ export function surfaceProblems(
   profile: SurfaceProfile,
 ): Problem[] {
   const out: Problem[] = []
-  /** The places a rule is broken in one node: the first few are told, the last of them says how many more there are. */
+  /** The places one sentence holds for in one node (a rule may have several, each its own fault): the first few are told, the last of them says how many more there are. */
   const seen = new Map<string, { at: Set<string>; last: Problem }>()
   const { depth } = registry.limits
   const refuse = (
@@ -287,7 +287,7 @@ export function surfaceProblems(
     nodeId?: string,
     more: Partial<Problem> = {},
   ) => {
-    const key = `${rule} ${nodeId ?? ''}`
+    const key = `${rule} ${nodeId ?? ''} ${more.path === undefined ? '' : message}`
     const path = more.path ?? ''
     const told = seen.get(key)
     if (told && (told.at.has(path) || told.at.size >= MAX_PLACES))
