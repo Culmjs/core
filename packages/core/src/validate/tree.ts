@@ -992,7 +992,7 @@ export function slotBad(
           k => !['x', 'y', 'w', 'h', 'z', 'tablet', 'phone'].includes(k),
         )
       )
-        return `has a slot key a free layout does not take: ${choices(keys)}. It takes "x", "y", "w", "h", "z", "tablet" and "phone".`
+        return `has a slot key a free layout does not take: ${choices(keys.filter(k => !['x', 'y', 'w', 'h', 'z', 'tablet', 'phone'].includes(k)))}. It takes "x", "y", "w", "h", "z", "tablet" and "phone".`
       const { tablet, phone, ...desktop } = s
       return (
         boxBad(desktop, cols) ??
@@ -2402,7 +2402,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     for (const [k, f] of Object.entries(spec.props))
       if (f.required && pr[k] === undefined)
         say(
-          `Its ${k} is missing: write props.${k}${f.options ? `, one of ${choices(f.options)}` : ''}.`,
+          `Its ${k} is missing${f.options ? `: it is one of ${choices(f.options)}` : ''}.`,
           `props.${k}`,
         )
     if (w.kind === 'shape') {

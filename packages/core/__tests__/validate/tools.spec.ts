@@ -1129,3 +1129,27 @@ test('an act number without bounds and a text input carry neither key', () => {
     },
   )
 })
+
+test('a read tool that returns text and keeps a value is told that the store is what makes it a send', () => {
+  const doc = site(
+    [
+      lazy({
+        tool: { ...tool('a'), returns: 'text' },
+        live: {
+          source: 'read',
+          load: 'trigger',
+          then: [{ store: 'signed', field: 'signed' }],
+        } as never,
+      }),
+      button('g', { on: [loads] }),
+    ],
+    {
+      values: [
+        { name: 'signed', type: 'text', initial: '', keep: 'tab' },
+      ] as never,
+    },
+  )
+  const said = validateSite(doc, reg).find(p => p.path?.endsWith('returns'))
+  assert.ok(said, JSON.stringify(validateSite(doc, reg)))
+  assert.match(said.message, /"store".*Remove the store, or remove returns/)
+})
