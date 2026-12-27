@@ -36,6 +36,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A row, column, box or image takes its link from data** (`bind.link`), in a list from a data file and in a live list, so a card links to the page of its row.
 - **A table takes `rowHeader` and `caption`.**
 - **`as` on a box or column takes `figure`, `figcaption` and `blockquote`**, and written HTML may use the three tags. A quote is a quote in the Markdown copy.
+- A site whose look is `light`, with no trigger that changes the scheme, is not refused for its dark contrast.
+- A block in `blocks/` may use the text styles of `site.json`.
+- The receipt of `addPage` holds the id of the page's root.
+- `culm.schema.json` types `slot`, `placement`, `state` and the runs of a text.
 
 ### Changed
 
@@ -60,6 +64,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **On a right-to-left page `move` and a motion's `xPx` and `xPercent` go the other way**, as margins, borders and shadows already did. A block with an `inset` left or right keeps them as written, so does a motion that moves such a block, and so does a `pointer-x` motion. A site that wrote the opposite sign by hand for such a page takes the sign out, or adds `physical: true` to the `move` or the motion.
 - `inset` and `fade` take `start` and `end`, which follow the reading direction. One `inset` takes `start` and `end`, or `left` and `right`, not both. The docs list what a right-to-left page turns around and what it keeps.
 - **A link to a part of another page lands.** `/guide#signing` gives the block `signing` its id on that page; before, only a link on the page itself did. A heading takes `anchor`, an address of its own that is written as given (`/guide#old-history`), once on each page. A link to a part that is not there is named by `culm build`, `culm check` and a write reply.
+- A problem in a piece is reported in that piece's file, also when another piece has a part with the same id. A setting or look of a component has the path `props.<n>` or `variants.<n>` (was `props`, `variants`), and a style value the path of the key inside it.
+- A refusal over MCP says that a person releases required content in the file, and MCP replies write direction, zero-width and control characters as `\uXXXX`.
+- The heading of a new site is not required content.
 
 ### Fixed
 
@@ -97,6 +104,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The numbers beside a chart are drawn whole**, and the slices of a donut and the series of a chart differ on a site with no accent colour.
 - **A blurred mark fades out.** It ended in a square.
 - **An island that fails lets go of the height kept for it**, and its fallback comes back whole.
+- A refusal names the wrong key and the keys, choices or limit it takes; a colour's forms are printed at most once.
+- An id used more than once is reported at each later use, with the file and line of the first.
+- A page over `appScripts` or `depth`, and a layout nested too deep, name the key of `culm.json` that raises the limit.
+- `culm check` prints equal problems once, with their lines and the number of pages, and names a block by its words, its piece or its id.
+- A form in a dialog or popover that fades in with `transition.opening` to an opacity of 1, and that no other layer dims, is no longer refused as hidden.
+- The command line writes control, direction and zero-width characters in everything it prints as `\u{hex}`, and so does the overlay of `culm dev`. A Persian word with U+200C prints as written.
+- `culm init` accepts a folder that holds only `package.json`, `package-lock.json` and `node_modules`.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

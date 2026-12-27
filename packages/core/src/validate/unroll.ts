@@ -13,7 +13,7 @@ import {
   type SiteDocument,
   type SiteStyles,
 } from '../document/index.ts'
-import { DEPTH_GUARD, MAX_ROWS } from '../document/kinds.ts'
+import { DEPTH_GUARD, KINDS, MAX_ROWS } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import {
   BIND_KEY,
@@ -259,7 +259,8 @@ export function unrollInstances(
       }
     }
     const out = blockIds(inst.id, nested)
-    out.name = inst.name
+    // a use its author did not name is called what its component is
+    out.name = inst.name === KINDS.instance.label ? c.name : inst.name
     // The use's own states join the top part's (a name the master already holds stays the master's); its triggers replace the master's.
     if (Array.isArray(inst.state) && inst.state.length)
       out.state = [

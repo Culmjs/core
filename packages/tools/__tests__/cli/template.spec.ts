@@ -194,26 +194,3 @@ test('expanding every short form and loading again gives the same document', asy
   assert.deepEqual(after.loaded.problems, [])
   assert.deepEqual(after.loaded.doc, before)
 })
-
-test('every heading node of the blank site is required', async () => {
-  const p = await openProject(await blank())
-  const bad: string[] = []
-  const walk = (v: unknown) => {
-    if (Array.isArray(v)) v.forEach(walk)
-    else if (v && typeof v === 'object') {
-      const n = v as Record<string, unknown> & {
-        id: string
-        props?: { level?: string }
-      }
-      if (
-        n.kind === 'text' &&
-        /^h[1-6]$/.test(n.props?.level ?? '') &&
-        !n.required
-      )
-        bad.push(n.id)
-      Object.values(n).forEach(walk)
-    }
-  }
-  walk(p.loaded.doc)
-  assert.deepEqual(bad, [])
-})

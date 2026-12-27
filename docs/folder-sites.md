@@ -181,6 +181,8 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 }
 ```
 
+A page file that leaves out `on`, `inMenu` or `inFooter` is on, in the header menu and not in the footer: write `"inMenu": false` on a page the menu should not list. The `addPage` operation is the other way round: without `inMenu` the page is in no menu.
+
 A page may also hold `"navLabel"`, 1 to 60 characters with no space at either end. Its menu entries (header and footer) show it in place of `title`; the `<title>`, breadcrumbs and `llms.txt` keep `title`.
 
 A page may hold `"cache"`, and `site.json` may hold it for every page that does not: `false`, `true` or a whole number of seconds from 1 to 31536000. The page's value wins; with neither, nothing is written and the host decides. `"cache": false` on the site with `"cache": 600` on one page keeps that page for ten minutes and no other. What each value sends, what each host does with it and what it cannot do is in [app/policy.md](app/policy.md#how-long-a-browser-keeps-a-page). `setPage` and `setSite` take it, and `null` removes it.

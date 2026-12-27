@@ -110,11 +110,9 @@ test('opening is one optional key of a transition: true, and nothing else', () =
     '{"what":"colour"|"transform"|"opacity"|"size"|"all","ms":0 to 2000,"ease":"smooth"|"out"|"in-out"|"spring"|"linear"|"sine"|"ease","delay"?:0 to 2000,"opening"?:true}'
   assert.equal(PROPS.transition.forms, forms)
   for (const bad of [false, 1, 'yes', null, {}, [true]])
-    assert.deepEqual(
-      check(MS('all', { opening: bad })),
-      [
-        `style.base.transition has a value that is not allowed; it takes ${hint('transition')}`,
-      ],
+    assert.match(
+      check(MS('all', { opening: bad })).join('|'),
+      /^style\.base\.transition\.opening has a value that is not allowed; it takes true$/,
       JSON.stringify(bad),
     )
   assert.ok(hint('transition').includes('"opening"?:true'))
@@ -985,7 +983,7 @@ test("a look's patch that puts opening in a layer but base is refused at the com
   assert.deepEqual(ps, [
     [
       'root',
-      'variants',
+      'variants.0',
       'A look\'s change to "plain" has a style that is not allowed: Its transition opening applies on the base layer only: move it to base.',
     ],
   ])

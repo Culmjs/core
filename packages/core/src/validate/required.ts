@@ -213,6 +213,13 @@ export function checkShown(
       }
       return c && x && hiddenPath(x) === rel ? { c, x } : undefined
     }
+    /** How the owner lets a node that must stay be hidden. */
+    const release = (n: Node, up: readonly Node[]) => {
+      const form = [...up].reverse().find(a => a.kind === 'form')
+      return n.required === true || (n.kind !== 'form' && n.kind !== 'field')
+        ? ' To allow that, remove "required": true from it.'
+        : ` To allow that, write "required": false on ${n.kind === 'form' ? 'the form' : form ? `the field or on its form${locate(form.id).rest ? `, the part "${locate(form.id).rest}",` : ` "${form.id}"`}` : 'the field'} itself, beside its kind and not in props.`
+    }
     const what = (n: Node) => {
       const l = locate(n.id)
       return l.rest ? `The part "${l.rest}" of "${l.top}"` : 'This block'
@@ -249,8 +256,8 @@ export function checkShown(
                   m
                     ? ` The hiding is written in the component itself (components.${m.c.id}, the part "${m.x.id}", ${rel}), so changing it there fixes every use.`
                     : ''
-                }`
-              : `${what(n)} must stay on the page, but it is inside the closed details "${by.id}". Open it on load with props.open, or foldOn "never", or keep it outside the details.`,
+                }${release(n, up)}`
+              : `${what(n)} must stay on the page, but it is inside the closed details "${by.id}". Open it on load with props.open, or foldOn "never", or keep it outside the details.${release(n, up)}`,
             place(locate(n.id), by === n ? rel : undefined),
           ),
         )
@@ -273,7 +280,7 @@ export function checkShown(
         sizes,
         policy(
           'textRange',
-          `A text size of ${s.size} is outside the site's range of ${range!.min} to ${range!.max}.`,
+          `The text style "${doc.styles?.text[Number(s.path.split('.')[2])]?.id ?? '?'}" has a text size of ${s.size}, outside the site's range of ${range!.min} to ${range!.max} (styles.textRange).`,
           { path: s.path, allowed },
         ),
       )
