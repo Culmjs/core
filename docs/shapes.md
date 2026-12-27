@@ -1,0 +1,152 @@
+# Charts and shapes
+
+A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a path. It becomes SVG in the page, with no script. This page lists every geometry and its keys. The JSON on it is built by a test.
+
+## Charts
+
+```json node
+{
+  "id": "output",
+  "kind": "shape",
+  "props": {
+    "label": "Loaves baked: 280 in the first quarter, 910 in the last",
+    "geometry": {
+      "type": "chart",
+      "chart": "bar",
+      "labels": ["Q1", "Q2", "Q3", "Q4"],
+      "series": [
+        { "name": "Rye", "values": [120, 210, 260, 400], "color": "brand" },
+        { "name": "Wheat", "values": [160, 250, 360, 510], "color": "muted" }
+      ],
+      "legend": true
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+| `chart` | Draws                                                           |
+| ------- | --------------------------------------------------------------- |
+| `bar`   | A bar for each value. Several series stand side by side         |
+| `line`  | A line through the values of each series                        |
+| `area`  | A line with the space under it filled                           |
+| `spark` | A small line with no axis and no grid, to stand beside a number |
+| `donut` | A ring with a slice for each value of its one series            |
+
+| Key      | Value                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `series` | 1 to 8 of `{ "values", "name"?, "color"? }`. `values` holds 1 to 64 numbers, `name` at most 40 characters                            |
+| `labels` | The words under the values, in order: at most 64 of at most 40 characters. For a donut, the names of the slices. A spark prints none |
+| `legend` | `true` prints the names of the series above the chart. A donut prints its `labels` beside the ring without it                        |
+| `grid`   | `false` leaves out the lines and the numbers of the axis                                                                             |
+| `colors` | For a donut only: a colour for each slice, as many as there are values                                                               |
+| `view`   | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
+
+The axis starts at 0, or below it when a value is negative.
+
+```json node
+{
+  "id": "shares",
+  "kind": "shape",
+  "props": {
+    "label": "Rye 60%, wheat 30%, spelt 10%",
+    "geometry": {
+      "type": "chart",
+      "chart": "donut",
+      "labels": ["Rye", "Wheat", "Spelt"],
+      "series": [{ "values": [60, 30, 10] }],
+      "colors": ["brand", "ink", "muted"]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+Give a chart a `label` that says what it shows: it is what a screen reader reads. The values are fixed in the page. A chart cannot be bound to a data source, so put its numbers in when you write the page.
+
+## Diagrams
+
+```json node
+{
+  "id": "steps",
+  "kind": "shape",
+  "props": {
+    "label": "Flour and water become dough, and dough becomes bread",
+    "geometry": {
+      "type": "diagram",
+      "dir": "LR",
+      "nodes": [
+        { "id": "mix", "label": "Mix", "sub": "flour, water" },
+        { "id": "rest", "label": "Rest", "sub": "a day" },
+        { "id": "bake", "label": "Bake", "fill": "accentSoft" }
+      ],
+      "edges": [
+        ["mix", "rest"],
+        ["rest", "bake", "250 degrees"]
+      ]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+`dir` is `LR` (left to right) or `TB` (top to bottom). There are at most 32 `nodes` and 64 `edges`. An edge is the id it starts from, the id it goes to, and a label if you want one. `col` and `row`, whole numbers from 0, place a node by hand.
+
+## Every geometry
+
+| `type`     | Keys                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------ |
+| `rect`     | `radius` (a number, or four)                                                                                       |
+| `ellipse`  |                                                                                                                    |
+| `polygon`  | `sides` (3 to 12), `rotate`                                                                                        |
+| `star`     | `points` (3 to 24), `inner` (0.1 to 0.95), `rotate`                                                                |
+| `line`     | `from` and `to`, each `[x, y]` from 0 to 100                                                                       |
+| `blob`     | `seed` (a whole number), `smooth` (0 to 1), `points` (3 to 12)                                                     |
+| `path`     | `d`, SVG path data of at most 8,000 characters                                                                     |
+| `curve`    | `points` (2 to 128 of `[x, y]`), `closed`, `tension` (0 to 1)                                                      |
+| `arc`      | `start` and `end` in degrees, `cx`, `cy`, `r`, `inner`                                                             |
+| `wave`     | `amp`, `freq`, `y`, `phase`, `closeBottom`                                                                         |
+| `contours` | `seed`, `bands` (2 to 24), `scale` (0.25 to 4)                                                                     |
+| `stamp`    | `text` (at most 120 characters, set on a ring), `center`, `rings` (1 or 2), `teeth` (8 to 64), `rotate`            |
+| `group`    | `combine` (`layer`, `union` or `subtract`). Its `children` are shapes, each with a `slot` of `x`, `y`, `w` and `h` |
+| `scene`    | None. It draws the `marks` of the shape                                                                            |
+| `chart`    | See [Charts](#charts)                                                                                              |
+| `diagram`  | See [Diagrams](#diagrams)                                                                                          |
+
+All but `polygon`, `star` and `blob` also take `view`, `[width, height]` from 1 to 10,000: the size of the drawing's own units, and its proportion.
+
+Beside `geometry`, a shape takes these in `props`:
+
+| Key      | Value                                                                                                                         |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `fill`   | A colour, `"currentColor"`, `"none"`, `{ "from", "to", "angle"? }`, or `{ "stops": [{ "color", "at", "alpha"? }], "angle"? }` |
+| `stroke` | `{ "color", "width", "dash"? }`. The width is 0 to 200, and `dash` is `[on, off]`                                             |
+| `label`  | What a screen reader reads. A shape with none is decoration                                                                   |
+| `fit`    | `contain`, `cover` or `stretch`: how the drawing sits in a box of another proportion                                          |
+| `marks`  | A list of small figures, see [Marks](#marks)                                                                                  |
+
+### Marks
+
+A mark is one figure, in the units of the `view`: `rect` (`[x, y, w, h, radius?]`), `circle` (`[cx, cy, r]`), `ellipse` (`[cx, cy, rx, ry]`), `line` (`[x1, y1, x2, y2]`), `curve`, `arc`, `wave`, `grid` (`{ "cols", "rows" }`), `path` or `label`. Each takes its own `fill`, `stroke`, `opacity`, `blur` and `rotate`. `repeat` draws it `count` times, each one `step` further.
+
+```json node
+{
+  "id": "window",
+  "kind": "shape",
+  "props": {
+    "geometry": { "type": "scene", "view": [200, 80] },
+    "marks": [
+      { "rect": [0, 0, 200, 80, 8], "fill": "accentSoft" },
+      {
+        "circle": [20, 40, 8],
+        "fill": "brand",
+        "repeat": { "count": 6, "step": [32, 0] }
+      },
+      { "label": "Six loaves", "at": [100, 70], "anchor": "middle", "size": 11 }
+    ]
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+In an MCP `write`, `chart`, `diagram`, `contours`, `stamp`, `wave`, `curve` and `arc` may stand on the node itself: `{ "kind": "shape", "chart": { "chart": "bar", "series": [...] } }`. A file wants the long form of this page.

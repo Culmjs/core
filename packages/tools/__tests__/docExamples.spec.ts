@@ -1,5 +1,6 @@
 // Every fenced example of the docs is run by the real code. The word after the language says how:
 //   json, jsonc, js, css, glsl   file=<path>   a file of a site; the files of one page of the docs make one site, and a path met again starts the next site
+//                                add=<path>    keys put over the ones that file of the site holds, for a part of site.json
 //                                node          a node of a page
 //                                write         the arguments of the MCP tool `write`, sent in order; `baseRevision: 0` starts on a new site
 //                                output        what Culm answers: read as JSON, not run
@@ -94,7 +95,7 @@ const all = (
 
 const RUN: Record<string, RegExp> = {
   json: /^(?:file=\S+|node|write|output)$/,
-  jsonc: /^(?:file=\S+|node|write|output)$/,
+  jsonc: /^(?:(?:file|add)=\S+|node|write|output)$/,
   js: /^file=\S+$/,
   css: /^file=\S+$/,
   glsl: /^file=\S+$/,
@@ -131,7 +132,10 @@ const read = (e: Example) => {
 }
 
 /** The site `culm init` writes, with `files` over it, built. A page file is listed in site.json unless the example brings its own. */
-async function buildWith(files: { path: string; text: string }[], at: string) {
+async function buildWith(
+  files: { path: string; text: string; add?: boolean }[],
+  at: string,
+) {
   const dir = await temp()
   assert.ok((await init(dir)).ok)
   // a plug-in of an example imports @culmjs/core as an installed one does
@@ -142,7 +146,14 @@ async function buildWith(files: { path: string; text: string }[], at: string) {
   )
   for (const f of files) {
     await mkdir(dirname(join(dir, f.path)), { recursive: true })
-    await writeFile(join(dir, f.path), f.text)
+    const text = f.add
+      ? JSON.stringify({
+          ...(parseFile(await readFile(join(dir, f.path), 'utf8'), 1)
+            .value as object),
+          ...(parseFile(f.text, 1).value as object),
+        })
+      : f.text
+    await writeFile(join(dir, f.path), text)
   }
   const read = async () =>
     parseFile(await readFile(join(dir, 'site.json'), 'utf8'), 1).value as {
@@ -151,7 +162,7 @@ async function buildWith(files: { path: string; text: string }[], at: string) {
   const pages = files.flatMap(
     f => /^pages\/(.+\.json)$/.exec(f.path)?.slice(1) ?? [],
   )
-  if (!files.some(f => f.path === 'site.json'))
+  if (!files.some(f => f.path === 'site.json' && !f.add))
     await writeFile(
       join(dir, 'site.json'),
       JSON.stringify({
@@ -191,14 +202,20 @@ async function buildWith(files: { path: string; text: string }[], at: string) {
 test('the site files of each page of the docs build as one site', async () => {
   for (const doc of docs) {
     const sites: Example[][] = []
-    for (const e of all.filter(e => e.doc === doc && /^file=/.test(e.how))) {
+    for (const e of all.filter(
+      e => e.doc === doc && /^(?:file|add)=/.test(e.how),
+    )) {
       const site = sites.at(-1)
       if (!site || site.some(x => x.how === e.how)) sites.push([e])
       else site.push(e)
     }
     for (const site of sites)
       await buildWith(
-        site.map(e => ({ path: e.how.slice('file='.length), text: e.text })),
+        site.map(e => ({
+          path: e.how.replace(/^\w+=/, ''),
+          text: e.text,
+          add: e.how.startsWith('add='),
+        })),
         site.map(e => e.at).join(', '),
       )
   }

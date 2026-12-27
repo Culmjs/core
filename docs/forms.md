@@ -1,0 +1,187 @@
+# Forms
+
+A form posts in one of two ways.
+
+- **A static form** posts to an address as every HTML form does, and the visitor leaves the page for the answer. It works with scripts off.
+- **A live form** sends its fields to a web service from the page, and the page shows the answer.
+
+The files on this page are built by a test. The server that takes the answers is yours: Culm builds files and runs nothing.
+
+## A static form
+
+```jsonc file=culm.json
+{
+  "out": "dist",
+  // the formId of a form, and where it posts
+  "forms": { "Order": "https://forms.example.org/order" },
+}
+```
+
+```jsonc file=pages/order.json
+{
+  "id": "order",
+  "title": "Order",
+  "slug": "/order",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "id": "orderform",
+        "kind": "form",
+        "props": { "formId": "Order" },
+        "style": { "base": { "gap": 16 } },
+        "children": [
+          {
+            "id": "email",
+            "kind": "field",
+            "props": {
+              "name": "email",
+              "input": "email",
+              "label": "Email",
+              "required": true,
+              "hint": "We write once, when your bread is ready.",
+              "autocomplete": "email",
+            },
+          },
+          {
+            "id": "loaf",
+            "kind": "field",
+            "props": {
+              "input": "select",
+              "post": "loaf",
+              "label": "Bread",
+              "placeholder": "Choose one",
+              "required": true,
+              "options": [
+                { "value": "rye", "label": "Rye" },
+                { "value": "wheat", "label": "Wheat" },
+              ],
+            },
+          },
+          {
+            "id": "count",
+            "kind": "field",
+            "props": {
+              "input": "number",
+              "post": "count",
+              "label": "How many",
+              "min": 1,
+              "max": 12,
+            },
+          },
+          { "id": "send", "kind": "button", "props": { "label": "Order" } },
+        ],
+      },
+    ],
+  },
+}
+```
+
+- `formId` is a name you choose. A form with none is `Contact`.
+- The address is `https:`, a path of the site such as `/send`, or `http://localhost` for a test. A form with no address posts to its own page, which a file host does not answer. `culm build` and `culm check` name such a form.
+- The request is a `POST` with the fields, `form` (the `formId`) and `website`, a field no visitor sees. Drop a request where `website` is filled: a robot did it.
+- A field posts under its `post` name. With none, it posts as `email`, `message`, `subject` or `name`, by its `name` setting. Give each field a `post` name when a form has more than those four.
+
+To show what was wrong after a post, let the server answer with a page that says so. Culm has no page of its own for it. `validate: "server"` on the form turns the checks of the browser off, and `error` on a field prints a sentence under it. See [the notes on `state` and `on`](overview.md#nodes).
+
+## A live form
+
+This form sends an address to a service, shows a thank-you when it is taken, and shows the service's own sentence when it is not. Put these keys in `site.json`:
+
+```jsonc add=site.json
+{
+  "backends": [{ "name": "api", "url": "https://api.example.org" }],
+  "liveSources": [
+    {
+      "name": "signup",
+      "backend": "api",
+      "path": "/signup",
+      "method": "POST",
+    },
+  ],
+  "values": [{ "name": "why", "type": "text", "initial": "", "keep": "view" }],
+}
+```
+
+```jsonc file=pages/news.json
+{
+  "id": "news",
+  "title": "News",
+  "slug": "/news",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "id": "signup",
+        "kind": "form",
+        "state": [{ "name": "sent", "values": "on-off", "initial": "off" }],
+        "live": {
+          "source": "signup",
+          "load": "submit",
+          "send": { "email": { "field": "email" } },
+          "then": [{ "show": "sent", "is": "on" }, { "clear": "why" }],
+          "else": [{ "store": "why", "field": "error" }],
+        },
+        "children": [
+          {
+            "id": "address",
+            "kind": "field",
+            "props": {
+              "key": "email",
+              "input": "email",
+              "label": "Email",
+              "required": true,
+            },
+          },
+          { "id": "join", "kind": "button", "props": { "label": "Join" } },
+          {
+            "id": "thanks",
+            "kind": "text",
+            "props": { "runs": [{ "text": "Thank you. We will write." }] },
+            "style": {
+              "base": { "hidden": true },
+              "when": [
+                { "state": "sent", "is": "on", "decl": { "hidden": false } },
+              ],
+            },
+          },
+          {
+            "id": "refused",
+            "kind": "text",
+            "props": {
+              "runs": [
+                { "text": "", "bind": { "from": "value", "field": "why" } },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  },
+}
+```
+
+- A field takes a `key`, and `send` names it: `{ "email": { "field": "email" } }` posts `{"email": "…"}` as JSON.
+- `then` runs after an answer from 200 to 299. `else` runs after any other. The service sends its reason as JSON, here `{"error": "That address is not valid."}`, and the page writes it as text.
+- The service must answer from its own address with the CORS headers a browser asks for, unless it is on the site's own address.
+
+Everything a live form can do, and what it refuses, is in [live-data.md](app/live-data.md).
+
+## Fields
+
+| `input`                              | The visitor gives                 | More settings                                            |
+| ------------------------------------ | --------------------------------- | -------------------------------------------------------- |
+| `text` (or none)                     | A line of text                    | `placeholder`, `value`, `autocomplete`                   |
+| `email`, `tel`, `search`, `password` | The same, with the right keyboard | The same. A `password` takes no `value`                  |
+| `number`, `range`                    | A number                          | `min`, `max`, `step`, `value`                            |
+| `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD`, `step` in days, `value` |
+| `select`, `radio`                    | One of a list                     | `options`, `value`                                       |
+| `checkbox`, `switch`                 | Yes or no                         | `checked`                                                |
+
+A field with `"name": "message"` and no `input` is a box of several lines, and `rows` says how many.
+
+Every field takes `label`, `required`, `disabled`, `hint` and `error`. A `hint` and an `error` are texts of at most 200 characters, printed under the field and read out with it. An `error` also marks the field as wrong, and `style.invalid` is how it then looks. The words a browser says of an empty or a wrong field can be set for each language, with `missing` and `wrong` in its [labels](folder-sites.md#sitejson).
+
+There is no field for a file.
+
+A form in steps is a [state](states.md) with one block for each step. A button that moves it with `{ "step": …, "valid": true }` does so only when the fields that show are right.
