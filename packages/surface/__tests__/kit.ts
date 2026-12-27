@@ -643,6 +643,13 @@ export const HOSTILE_PATCHES: {
     patch: holding({ a: el('input', { type, name: 'r-a' }) }),
     reason: /attribute that is not allowed: name/,
   })),
+  ...['password', 'file', 'hidden', 'image', 'submit', 'reset', 'TEXT', ''].map(
+    type => ({
+      name: `input type ${type}`,
+      patch: holding({ a: el('input', { type }) }),
+      reason: /value that is not allowed: type/,
+    }),
+  ),
   {
     name: 'name on a select',
     patch: holding({ a: el('select', { name: 'r-a' }) }),

@@ -7,7 +7,6 @@ const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
 const views = new WeakMap<Element, SurfaceView>()
 const SVG = 'http://www.w3.org/2000/svg'
-type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 /** What a person can change: a radio group is its fieldset. */
 const CONTROLS = 'input:not([type=radio]),textarea,select,fieldset'
 const radios = (x: Element) =>
@@ -133,6 +132,7 @@ export function mountSurface(
       status.style.setProperty(n, v)
   }
   const said = new Set<string>()
+  let spoken = new Map<string, string>() // what was last read of each
   let timer: ReturnType<typeof setTimeout> | undefined
   const announce = (next: Map<string, PatchElement>) => {
     if (!status) return
@@ -143,19 +143,29 @@ export function mountSurface(
     if (!said.size) return
     clearTimeout(timer)
     timer = setTimeout(() => {
-      const text = [...held]
-        .filter(([id]) => {
-          const x = els.get(id)
-          return (
-            said.has(id) &&
-            x?.checkVisibility() &&
-            !x.closest('[aria-hidden=true]')
-          )
-        })
-        .map(([, e]) => wordsOf(e))
-        .join(' ')
+      const text = [...held].flatMap(([id, e]) => {
+        const x = els.get(id)
+        if (
+          !said.has(id) ||
+          !x?.checkVisibility() ||
+          x.closest('[aria-hidden=true]')
+        )
+          return []
+        const words = wordsOf(e)
+        const was = spoken.get(id)
+        spoken.set(id, words)
+        // a text that grew is read on from its last whole word
+        return was && words.startsWith(was)
+          ? words.slice(
+              /\s/.test(words[was.length] ?? '')
+                ? was.length + 1
+                : was.search(/\S*$/),
+            )
+          : words
+      })
+      spoken = new Map([...spoken].filter(([id]) => held.has(id)))
       said.clear()
-      status.textContent = text.slice(0, MAX_SPOKEN)
+      status.textContent = text.join(' ').slice(0, MAX_SPOKEN)
       timer = setTimeout(() => (status.textContent = ''), SPOKEN)
     }, QUIET)
   }
@@ -178,34 +188,37 @@ export function mountSurface(
         x.isConnected && !x.matches(':disabled') && x.checkVisibility()
       const first = trail[0]?.[0]
       if (!first || (root.activeElement === first && usable(first))) return
-      for (const [i, [x, id]] of trail.entries()) {
-        const y = x.isConnected ? x : id === null ? undefined : els.get(id)
-        if (!y) continue
-        // a control is drawn again inside its field
-        const again =
-          key &&
-          [...y.querySelectorAll('[data-key]')].find(
-            c => attr(c, 'data-key') === key,
-          )
-        for (const to of [again, y] as (HTMLElement | undefined)[]) {
-          if (!to || !usable(to)) continue
+      const now = trail.map(([x, id]) =>
+        x.isConnected ? x : id === null ? undefined : els.get(id),
+      )
+      // a control drawn again is looked for in its own form only: another row's or form's may have the same key
+      const again =
+        key &&
+        [
+          ...(now[
+            trail.findIndex(([x]) => x.localName === 'form')
+          ]?.querySelectorAll('[data-key]') ?? []),
+        ].find(
+          c =>
+            attr(c, 'data-key') === key &&
+            (attr(c, 'type') !== 'radio' ||
+              attr(c, 'value') === attr(first, 'value')),
+        )
+      now.splice(1, 0, again || undefined)
+      for (const [i, y] of now.entries()) {
+        if (!y || !usable(y)) continue
+        const to = y as HTMLElement
+        to.focus({ preventScroll: true })
+        if (root.activeElement !== to && i > 1 && !attr(to, 'tabindex')) {
+          to.setAttribute('tabindex', '-1')
+          to.addEventListener('blur', () => to.removeAttribute('tabindex'), {
+            once: true,
+          })
           to.focus({ preventScroll: true })
-          if (
-            root.activeElement !== to &&
-            to === y &&
-            i &&
-            !attr(to, 'tabindex')
-          ) {
-            to.setAttribute('tabindex', '-1')
-            to.addEventListener('blur', () => to.removeAttribute('tabindex'), {
-              once: true,
-            })
-            to.focus({ preventScroll: true })
-          }
-          if (root.activeElement !== to) continue
-          stand = i && to === y ? to : undefined
-          return
         }
+        if (root.activeElement !== to) continue
+        stand = i > 1 ? to : undefined
+        return
       }
     }
   }
@@ -242,7 +255,10 @@ export function mountSurface(
   ) => {
     for (const n in was)
       if (own(was, n) && !own(now, n)) x.removeAttribute(nm(n, svg))
-    for (const [n, v] of Object.entries(now))
+    // `type` last: a range finds its middle between bounds it already has
+    for (const [n, v] of Object.entries(now).sort(
+      ([a], [b]) => +(a === 'type') - +(b === 'type'),
+    ))
       if ((!own(was, n) || was[n] !== v) && !runtime(x, n, was))
         x.setAttribute(nm(n, svg), v)
     applied.set(x, now)
@@ -515,7 +531,7 @@ export function mountSurface(
     for (const i of form.querySelectorAll('[data-key]'))
       if (
         /^(input|textarea|select)$/.test(i.localName) &&
-        !(i as Control).disabled &&
+        !i.matches(':disabled') &&
         i.checkVisibility()
       ) {
         const type = attr(i, 'type')
@@ -597,6 +613,8 @@ const ONLY: Readonly<Record<string, string>> = {
 }
 /** The name of a radio group, as the compiler writes it: never the name of something a form or the document has. */
 const GROUP = /^(r-.+|_\d+)$/
+/** The types of input the compiler writes: never a password, a file or a hidden one. */
+const INPUT = /^(text|email|search|tel|number|date|range|checkbox|radio)$/
 /** A bound or a step: a number, a day, or `any`. */
 const BOUND = /^(any|-?\d*\.?\d+(e[+-]?\d+)?|\d{4}-\d\d-\d\d)$/i
 /** The attributes that hold an address. */
@@ -655,6 +673,7 @@ function checkElement(e: unknown): void {
     if (
       (name === 'id' && !(v as string).includes('-')) ||
       (name === 'name' && e.tag === 'input' && !GROUP.test(v as string)) ||
+      (name === 'type' && e.tag === 'input' && !INPUT.test(v as string)) ||
       (name === 'aria-pressed' && !/^(true|false)$/.test(v as string)) ||
       (/^(min|max|step)$/.test(name) && !BOUND.test(v as string)) ||
       (own(ONLY, name) && v !== ONLY[name])

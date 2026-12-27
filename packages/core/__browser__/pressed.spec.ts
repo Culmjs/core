@@ -81,3 +81,58 @@ test('a segmented switch announces the chosen button; a choice with no start, an
     },
   )
 })
+
+test('the names of a state do not matter, and a click that also clears another state leaves the choice said', async () => {
+  const two = (id: string, state: string): Node => ({
+    ...set(id, state, id.toLowerCase()),
+    on: [
+      { on: 'click', do: { set: state, to: id.toLowerCase() } },
+      { on: 'click', do: { set: 'size', to: 'none' } },
+    ],
+  })
+  await openDoc(
+    browser,
+    [
+      held(
+        'filter',
+        ['all', 'open'],
+        set('All', 'filter', 'all'),
+        set('Open', 'filter', 'open'),
+      ),
+      held(
+        'scheme',
+        ['warm', 'cold'],
+        set('Warm', 'scheme', 'warm'),
+        set('Cold', 'scheme', 'cold'),
+      ),
+      {
+        ...held(
+          'colour',
+          ['rust', 'moss'],
+          two('Rust', 'colour'),
+          two('Moss', 'colour'),
+          set('S', 'size', 's'),
+        ),
+        state: [
+          { name: 'colour', values: ['rust', 'moss'], initial: 'rust' },
+          { name: 'size', values: ['none', 's'], initial: 'none' },
+        ],
+      },
+    ],
+    {},
+    async p => {
+      await p.evaluate(
+        `for (const w of ['Open', 'Cold', 'Moss', 'S']) [...document.querySelectorAll('main button')].find(b => b.textContent === w).click()`,
+      )
+      assert.deepEqual(await p.evaluate(read), {
+        All: 'false',
+        Open: 'true',
+        Warm: 'false',
+        Cold: 'true',
+        Rust: 'false',
+        Moss: 'true',
+        S: null,
+      })
+    },
+  )
+})

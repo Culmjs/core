@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { LOOK } from '../../core/__tests__/kit.ts'
-import { home, make } from '../__tests__/kit.ts'
+import { home, make, rows } from '../__tests__/kit.ts'
 import type { Surface } from '../src/index.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
 
@@ -248,4 +248,161 @@ test('the chosen one of two buttons stays pressed through a patch of something e
     props: { runs: [{ text: 'New' }] },
   })
   assert.deepEqual(await pressed(), ['false', 'true'])
+})
+
+test('a choice drawn by a later patch says what is chosen now', async () => {
+  const choice = (id: string) => ({
+    id,
+    kind: 'button',
+    props: { label: id },
+    on: [{ on: 'click', do: { set: 'm', to: id[0] } }],
+  })
+  const s = await shown([
+    {
+      id: 'col',
+      kind: 'column',
+      state: [{ name: 'm', values: ['x', 'y', 'z'], initial: 'x' }],
+      children: [choice('x'), choice('y'), choice('z')],
+    },
+  ])
+  await read(`window.root.querySelector('[data-id=y]').click()`)
+  await change(
+    s,
+    { op: 'remove', id: 'y' },
+    { op: 'add', parent: 'col', index: 1, node: choice('y2') },
+  )
+  assert.deepEqual(
+    await read(
+      `[...window.root.querySelectorAll('button')].map(b => b.getAttribute('aria-pressed'))`,
+    ),
+    ['false', 'true', 'false'],
+  )
+})
+
+const form = (id: string) => ({
+  id,
+  kind: 'form',
+  action: { name: 'save', description: 'Save' },
+  children: [
+    {
+      id: id + 'q',
+      kind: 'field',
+      props: { name: 'name', label: 'Q', key: 'qty' },
+    },
+    { id: id + 'go', kind: 'button', props: { label: 'Go' } },
+  ],
+})
+test('the focus never moves into the same field of another form', async () => {
+  const s = await shown([form('a'), form('b')])
+  await read(`window.root.querySelector('[data-id=bq] input').focus()`)
+  await change(s, { op: 'remove', id: 'b' })
+  assert.equal(
+    await read(`window.root.activeElement?.closest('form') ?? null`),
+    null,
+  )
+})
+
+test('the focus never moves into the same field of another row', async () => {
+  const s = make()
+  const rowsOf = (...ids: string[]) =>
+    rows(...ids.map(i => [i, i] as [string, string]))
+  ok(s.setData(rowsOf('1', '2', '3')))
+  ok(
+    s.apply([
+      {
+        op: 'add',
+        tree: home,
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'l',
+          kind: 'list',
+          repeat: { source: 'tasks' },
+          children: [{ id: 'c', kind: 'column', children: [form('r')] }],
+        },
+      },
+    ] as never),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await read(`window.root.querySelectorAll('input')[1].focus()`)
+  await p.send(ok(s.setData(rowsOf('1', '3'))).patch)
+  assert.equal(await read(`window.root.querySelectorAll('input').length`), 2)
+  assert.equal(
+    await read(`window.root.activeElement?.localName === 'input'`),
+    false,
+  )
+})
+
+test('the focus stays on the same radio when the choices are written again', async () => {
+  const opts = (...v: string[]) => ({
+    options: v.map(value => ({ value, label: value })),
+  })
+  const f = form('a')
+  Object.assign(f.children[0]!.props, {
+    input: 'radio',
+    ...opts('a', 'b', 'c'),
+  })
+  const s = await shown([f])
+  await read(
+    `{ const c = window.root.querySelector('[value=c]'); c.click(); c.focus() }`,
+  )
+  await change(s, { op: 'setProps', id: 'aq', props: opts('x', 'a', 'b', 'c') })
+  assert.deepEqual(
+    await read(
+      `[window.root.activeElement?.value, window.root.querySelector(':checked')?.value]`,
+    ),
+    ['c', 'c'],
+  )
+})
+
+test('a text that grows is read on from where it was, and one that changes is read whole', async () => {
+  const s = await shown([text('a', 'Start')])
+  const say = async (words: string) => {
+    await change(s, {
+      op: 'setProps',
+      id: 'a',
+      props: { runs: [{ text: words }] },
+    })
+    await later()
+    return status()
+  }
+  const long = 'word '.repeat(120).trim()
+  assert.equal(await say('One two'), 'One two')
+  assert.equal(await say('One two three'), 'three')
+  assert.equal(await say('One two threefold'), 'threefold')
+  assert.equal((await say(long)).length, 500)
+  assert.equal(await say(long + ' last'), 'last')
+  assert.equal(await say('Done'), 'Done')
+})
+
+test('in a frame that is not in use, a patch takes no focus from the page around it', async () => {
+  const s = make()
+  ok(
+    s.apply([
+      { op: 'add', tree: home, parent: 'homeroot', index: 0, node: form('a') },
+    ] as never),
+  )
+  await p.load()
+  await p.page.evaluate(`new Promise(done => {
+    document.body.insertAdjacentHTML('beforeend', '<iframe id=in></iframe>')
+    const f = document.getElementById('in')
+    f.onload = () => {
+      const w = f.contentWindow
+      const el = w.document.getElementById('host')
+      window.views.host = w.mountSurface(el, { onAction() {} })
+      window.root = el.shadowRoot
+      done()
+    }
+    f.src = '/page-inner'
+  })`)
+  await p.send(s.snapshot())
+  await read(`window.root.querySelector('input').focus()`)
+  const inUse = `document.getElementById('in').contentDocument.hasFocus()`
+  assert.equal(await read(inUse), true)
+  await read(`window.focus()`)
+  assert.equal(await read(inUse), false)
+  await change(s, { op: 'remove', id: 'aq' })
+  assert.equal(await read(inUse), false)
 })

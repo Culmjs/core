@@ -213,3 +213,20 @@ test('text typed after the submit is never replaced, and its focus and caret sta
     ['next one', 2, 4, true],
   )
 })
+
+test('a range with no value starts in the middle, as on a page', async () => {
+  await shown(
+    field('a', { input: 'range', min: 0, max: 10 }),
+    field('b', { input: 'range', min: 200, max: 400 }),
+  )
+  assert.deepEqual(await submit(), { a: 5, b: 300 })
+})
+
+test('a control inside a disabled fieldset is not sent', async () => {
+  await shown(
+    field('a', { input: 'text' }),
+    field('b', { input: 'radio', options: options('x'), value: 'x' }),
+  )
+  await run(`window.root.querySelector('fieldset').disabled = true`)
+  assert.deepEqual(await submit(), { a: '' })
+})
