@@ -389,10 +389,8 @@ test('the kind and choice lines leave out what a surface refuses, and the surfac
     for (const w of ['date', 'select', 'checkbox', 'radio', 'switch', 'range'])
       assert.ok(input.includes(w), `${w}: ${input}`)
     for (const w of ['options', 'min', 'max', 'step', 'checked'])
-      assert.match(fieldLine, new RegExp(`[ ,]${w}(,|$)`))
-    assert.ok(
-      r.text.includes(`- field.options: ${JSON.stringify(OPTIONS_EXAMPLE)}`),
-    )
+      assert.match(fieldLine, new RegExp(`[ ,]${w}([ ,]|$)`))
+    assert.ok(r.text.includes(`options ${JSON.stringify(OPTIONS_EXAMPLE)}`))
   }
   assert.ok(
     await refused({
@@ -747,9 +745,7 @@ test('a text over 6,000 characters drops the data line first, then the styles li
 
 test('the options line of the outline text can be written as it stands', () => {
   const line = `options=${JSON.stringify(OPTIONS_EXAMPLE)}`
-  assert.ok(
-    outlineText().text.includes(line.replace('options=', 'field.options: ')),
-  )
+  assert.ok(outlineText().text.includes(line.replace('=', ' ')))
   const s = make().stream({ spelling: 'outline' })
   const out = [
     ...s.write(

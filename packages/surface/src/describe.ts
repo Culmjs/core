@@ -409,7 +409,12 @@ export function describeSurface(
       const keys = l.slice(at + 2).split(', ')
       const kept = keys.filter(k => !left(k, keys, l.split('(')[0]!))
       return kept.length
-        ? `${l.slice(0, at)}: ${kept.join(', ')}`
+        ? `${l.slice(0, at)}: ${kept
+            // the shape of a choice, where the setting is named: a model cannot guess it
+            .map(k =>
+              k === 'options' ? `${k} ${JSON.stringify(OPTIONS_EXAMPLE)}` : k,
+            )
+            .join(', ')}`
         : l.slice(0, at)
     })
   // the settings that take one of a few values: a model cannot guess these (a field's name, a button's choices)
@@ -434,8 +439,6 @@ export function describeSurface(
       )
         choices.push(`- ${k}.${r.key}: ${options.join(', ')}`)
     }
-    if (k === 'field' && keys.includes('options'))
-      choices.push(`- field.options: ${JSON.stringify(OPTIONS_EXAMPLE)}`)
   }
   const list = allRows(registry, { what: 'blocks' })
   if ('problems' in list) return { ok: false, problems: list.problems }
