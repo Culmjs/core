@@ -445,9 +445,10 @@ export function checkDocument(
   }
   if (
     doc.centreMaxWidth !== undefined &&
+    doc.centreMaxWidth !== 'all' &&
     typeof doc.centreMaxWidth !== 'boolean'
   )
-    bad('centreMaxWidth must be true or false.', 'centreMaxWidth')
+    bad('centreMaxWidth must be true, false or "all".', 'centreMaxWidth')
   const agents = doc.agents
   if (
     agents !== undefined &&

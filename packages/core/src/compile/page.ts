@@ -611,7 +611,7 @@ export function prepare(
   })
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
-    centre: doc.centreMaxWidth === true,
+    centre: doc.centreMaxWidth,
     mode: r.mode,
     still: r.ids && !surface,
     styles: doc.styles,

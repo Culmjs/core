@@ -818,7 +818,7 @@ test('a key of the wrong shape is a problem at the key, never dropped', async ()
       f => f,
       'centreMaxWidth',
       'yes',
-      '"centreMaxWidth" must be true or false.',
+      '"centreMaxWidth" must be true, false or "all".',
     ],
   ]
   for (const [name, at, key, value, message] of cases)

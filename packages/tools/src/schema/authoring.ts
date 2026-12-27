@@ -991,7 +991,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         look,
         styles,
         fonts: { type: 'array', items: str },
-        centreMaxWidth: { type: 'boolean' },
+        centreMaxWidth: { enum: [true, false, 'all'] },
         languages: {
           type: 'array',
           items: {

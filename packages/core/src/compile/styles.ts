@@ -231,11 +231,16 @@ const CENTRED = new Set<string>([
   'form',
   'list',
 ])
-/** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
-function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
+/** The site's `centreMaxWidth`: `true` centres the containers, `all` every kind. */
+export type Centre = boolean | 'all'
+const centres = (on: Centre | undefined, w: Node) =>
+  on === 'all' || (!!on && CENTRED.has(w.kind))
+/** The kinds that are centred at their own width; any other is as wide as its parent up to its max width. */
+const OWN_WIDTH = new Set<string>(['image', 'button', 'icon'])
+/** `centreMaxWidth`: a block with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
+function centred(on: Centre | undefined, w: Node, p: Node | null): boolean {
   if (
-    !on ||
-    !CENTRED.has(w.kind) ||
+    !centres(on, w) ||
     (w.style?.base?.maxWidth ?? 'none') === 'none' ||
     // its place is its button's
     ANCHORED.some(l => w.style?.[l]?.anchor)
@@ -258,7 +263,7 @@ const isRow = (w: Node): boolean =>
   (w.style?.base?.direction ?? w.kind) === 'row'
 
 /** A row that stacks on a phone by itself: no nav, no direction of its own there, and not under `centreMaxWidth`. */
-const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
+const foldsAlone = (w: Node, centre: Centre | undefined): boolean =>
   w.kind === 'row' &&
   !centre &&
   w.props?.as !== 'nav' &&
@@ -266,7 +271,7 @@ const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
   !(['md', 'sm', 'phone'] as const).some(v => w.style?.[v]?.direction)
 
 /** Whether a block, or one inside it, scrolls sideways. A code text does by itself; under `centreMaxWidth` containment already keeps its line out of the track. */
-const scrolls = (w: Node, centre: boolean | undefined): boolean =>
+const scrolls = (w: Node, centre: Centre | undefined): boolean =>
   declsOf(w.style ?? {}).some(
     d => d.overflow === 'scroll-x' || d.overflow === 'scroll',
   ) ||
@@ -308,10 +313,10 @@ const dropsFloor = (st: NonNullable<Node['style']>, v: Variant): boolean =>
   ).some(l => st[l]?.minHeight !== undefined)
 
 /** `centreMaxWidth`: the only child of a row that has a max width and no slot align or grow of its own sits in the middle of the row. */
-function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
-  if (!on || p?.kind !== 'row' || p.children?.length !== 1) return false
-  if (!CENTRED.has(w.kind) || (w.style?.base?.maxWidth ?? 'none') === 'none')
+function lone(on: Centre | undefined, w: Node, p: Node | null): boolean {
+  if (!centres(on, w) || p?.kind !== 'row' || p.children?.length !== 1)
     return false
+  if ((w.style?.base?.maxWidth ?? 'none') === 'none') return false
   const s = w.slot as { align?: unknown; grow?: unknown }
   return (
     (s.align === undefined || s.align === 'stretch') &&
@@ -341,7 +346,7 @@ export function prepareStyles(
   ctx: {
     look: Look
     /** The site's `centreMaxWidth`: a block with a max width and no slot align of its own centres in its parent. */
-    centre?: boolean
+    centre?: Centre
     mode: 'edit' | 'live'
     /** Live output that holds still: a measured site page (a surface plays its own). */
     still?: boolean
@@ -743,7 +748,7 @@ export function prepareStyles(
       if (centred(ctx.centre, w, p))
         // a web block is as wide as its parent up to its max width, so the width is the parent's unless one is set
         r.base.push(
-          w.style?.base?.width === undefined
+          w.style?.base?.width === undefined && !OWN_WIDTH.has(w.kind)
             ? 'align-self:center;width:100%'
             : 'align-self:center',
         )
@@ -760,7 +765,7 @@ export function prepareStyles(
         )
       )
         r.base.push(`align-self:${f.align}`)
-    } else if (ctx.centre && p?.kind === 'box' && centred(true, w, null)) {
+    } else if (p?.kind === 'box' && centred(ctx.centre, w, null)) {
       // a block parent: the same as `margin-inline:auto`
       r.base.push('margin-inline:auto')
     } else if (p?.kind === 'grid') {

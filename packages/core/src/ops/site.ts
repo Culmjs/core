@@ -218,7 +218,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   const wrong = checkTypes(o, {
     name: isStr,
     languages: Array.isArray,
-    centreMaxWidth: isBool,
+    centreMaxWidth: v => v === 'all' || isBool(v),
     navigation: v => v === null || v === 'swap',
     cache: v => v === null || isCache(v),
     dnsPrefetch: v => v === null || isBool(v),
@@ -232,7 +232,8 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   if (o.languages !== undefined) next.languages = o.languages
   // off is the key left out, as a folder or JSX site reads it back
   if (o.centreMaxWidth === false) delete next.centreMaxWidth
-  else if (o.centreMaxWidth !== undefined) next.centreMaxWidth = true
+  else if (o.centreMaxWidth !== undefined)
+    next.centreMaxWidth = o.centreMaxWidth
   if (o.navigation === null) delete next.navigation
   else if (o.navigation !== undefined) next.navigation = o.navigation
   for (const k of ['cache', 'dnsPrefetch', 'url'])

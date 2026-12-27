@@ -998,7 +998,7 @@ export const OPERATIONS: readonly Entry[] = [
     {
       name: ['string', true],
       languages: ['list', true],
-      centreMaxWidth: ['boolean', true],
+      centreMaxWidth: ['boolean|string', true],
       navigation: ['string', true],
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],

@@ -480,4 +480,11 @@ test('setSite with centreMaxWidth false leaves the site as one that never set it
     ok(run('setSite', on, { centreMaxWidth: false })).doc,
     base(),
   )
+  assert.equal(
+    ok(run('setSite', on, { centreMaxWidth: 'all' })).doc!.centreMaxWidth,
+    'all',
+  )
+  invalid(run('setSite', on, { centreMaxWidth: 'some' }), {
+    path: 'centreMaxWidth',
+  })
 })

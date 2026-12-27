@@ -164,7 +164,7 @@ export type Op =
       op: 'setSite'
       name?: string
       languages?: Language[]
-      centreMaxWidth?: boolean
+      centreMaxWidth?: boolean | 'all'
       navigation?: 'swap' | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null

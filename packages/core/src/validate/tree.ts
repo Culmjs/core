@@ -352,7 +352,7 @@ export function checkTrees(
   const c: Ctx = {
     reg,
     site,
-    centre: doc.centreMaxWidth === true,
+    centre: !!doc.centreMaxWidth,
     effects: new Map(),
     gpuSettings,
     kinds: reg.kinds(),

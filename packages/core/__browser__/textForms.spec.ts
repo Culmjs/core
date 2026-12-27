@@ -3,7 +3,11 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { Node } from '../src/index.ts'
 import { node, text } from '../__tests__/kit.ts'
-import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
+import {
+  openBrowser,
+  type Browser,
+  type Page,
+} from '../../tools/src/measure/browser.ts'
 import { box, css, openDoc } from './openDoc.ts'
 
 let browser: Browser
@@ -119,3 +123,69 @@ test('a Persian and an Arabic list count in their own digits', () =>
         assert.ok(Math.abs(a - b) < 1, `${m} ${a} ${b}`)
     },
   ))
+
+const row = (id: string): Node =>
+  node(id, 'table-row', [
+    node(`${id}c`, 'table-cell', [text(`${id}t`, 'Cell')]),
+  ])
+/** The left edge and the width of what a selector finds first. */
+const edges = (p: Page, sels: string[]) =>
+  p.evaluate<Record<string, number[]>>(
+    `Object.fromEntries(${JSON.stringify(sels)}.map(s => { const r = document.querySelector('.s-site ' + s).getBoundingClientRect(); return [s, [r.x, r.width]] }))`,
+  )
+for (const centre of [true, 'all'] as const)
+  test(`centreMaxWidth ${centre}: ${centre === 'all' ? 'a text, a table, a details and a button are centred as a box is' : 'only the box is centred'}`, () =>
+    openDoc(
+      browser,
+      [
+        node('c', 'column', [
+          styled(text('t', 'Words'), { maxWidth: px(600) }),
+          styled(node('tb', 'table', [row('r')]), { maxWidth: px(600) }),
+          styled(
+            {
+              ...node('d', 'details', [text('dt', 'Inside')]),
+              props: { summary: 'More' },
+            },
+            { maxWidth: px(600) },
+          ),
+          styled(
+            {
+              ...node('b', 'button'),
+              props: { label: 'Go', link: { url: '#' } },
+            },
+            { maxWidth: px(600), width: px(200) },
+          ),
+          styled(node('x', 'box', [text('xt', 'Box')]), { maxWidth: px(600) }),
+        ]),
+        // a box lays its blocks out down the page: the same words sit in its middle
+        node('o', 'box', [
+          styled(
+            {
+              ...text('h', 'Head'),
+              props: { level: 'h2', runs: [{ text: 'Head' }] },
+            },
+            { maxWidth: px(600) },
+          ),
+        ]),
+      ],
+      { centre },
+      async p => {
+        const got = await edges(p, [
+          'p',
+          'table',
+          'details',
+          'a',
+          'h2',
+          'div:has(>p:only-child)',
+        ])
+        const at = (s: string, x: number, w: number) =>
+          assert.deepEqual(got[s], [x, w], s)
+        at('div:has(>p:only-child)', 300, 600)
+        if (centre === 'all') {
+          for (const s of ['p', 'table', 'details', 'h2']) at(s, 300, 600)
+          at('a', 500, 200)
+        } else
+          for (const s of ['p', 'table', 'details', 'a', 'h2'])
+            assert.equal(got[s]![0], 0, s)
+      },
+    ))

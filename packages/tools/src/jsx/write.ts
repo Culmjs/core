@@ -845,9 +845,7 @@ export function buildWrite(
   }
   // the site centres a block with a max width, as a web page does
   const pre: Obj[] = [
-    ...(doc.centreMaxWidth === true
-      ? []
-      : [{ op: 'setSite', centreMaxWidth: true }]),
+    ...(doc.centreMaxWidth ? [] : [{ op: 'setSite', centreMaxWidth: true }]),
     ...(base !== doc && !site.some(o => o.op === 'setLook')
       ? [{ op: 'setLook', look: base.look }]
       : []),

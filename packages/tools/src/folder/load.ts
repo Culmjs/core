@@ -889,9 +889,10 @@ async function build(
     bad('"languages" must be a list of languages.', 'site.json', ['languages'])
   if (
     site.centreMaxWidth !== undefined &&
+    site.centreMaxWidth !== 'all' &&
     typeof site.centreMaxWidth !== 'boolean'
   )
-    bad('"centreMaxWidth" must be true or false.', 'site.json', [
+    bad('"centreMaxWidth" must be true, false or "all".', 'site.json', [
       'centreMaxWidth',
     ])
   const listed = new Set<string>()
@@ -1055,7 +1056,9 @@ async function build(
     ...(isObj(site.styles)
       ? { styles: { ...defaultSiteStyles(look), ...site.styles } }
       : {}),
-    ...(site.centreMaxWidth === true ? { centreMaxWidth: true } : {}),
+    ...(site.centreMaxWidth === true || site.centreMaxWidth === 'all'
+      ? { centreMaxWidth: site.centreMaxWidth }
+      : {}),
     ...(Array.isArray(site.languages)
       ? { languages: site.languages as SiteDocument['languages'] }
       : {}),

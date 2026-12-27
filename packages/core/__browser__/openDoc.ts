@@ -14,7 +14,7 @@ export type Opening = {
   width?: number
   scheme?: 'light' | 'dark'
   forced?: boolean
-  centre?: boolean
+  centre?: SiteDocument['centreMaxWidth']
   site?: Partial<SiteDocument>
 }
 
@@ -26,7 +26,7 @@ export async function openDoc(
 ) {
   const doc = siteWith(nodes, {
     ...o.site,
-    ...(o.centre ? { centreMaxWidth: true } : {}),
+    ...(o.centre ? { centreMaxWidth: o.centre } : {}),
   })
   const registry = sampleRegistry()
   assert.deepEqual(validateSite(doc, registry), [])
