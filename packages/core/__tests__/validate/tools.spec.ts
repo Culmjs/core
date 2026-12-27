@@ -296,7 +296,7 @@ test('a trigger-loaded tool whose form holds a required checkbox is refused: it 
   assert.deepEqual(found(site([lazy(), apart])), [])
 })
 
-test('a live form with a required field no call can fill is refused by the field, unless it waits or the field starts with a value', () => {
+test('a live form with a required field outside send builds and says the visitor sets it; a radio is refused unless the form waits or it starts with a value', () => {
   const doc = (props: object, confirm = {}) =>
     site([
       form(
@@ -311,23 +311,37 @@ test('a live form with a required field no call can fill is refused by the field
         },
       ),
     ])
+  const says = (d: SiteDocument) =>
+    toolsOf(d, reg, 'home')[0]!.input.description
+  const options = [{ value: 'a', label: 'A' }]
+  for (const props of [{}, { input: 'select', options }, { input: 'number' }]) {
+    assert.deepEqual(found(doc(props)), [], JSON.stringify(props))
+    assert.equal(
+      says(doc(props)),
+      'Only the visitor can set, on the page: "Name".',
+    )
+  }
+  // one with no words of its own still builds
+  for (const confirm of [{}, { confirm: 'visitor' }]) {
+    assert.deepEqual(told(doc({ label: '' }, confirm)), [])
+    assert.equal(says(doc({ label: '' }, confirm)), undefined)
+  }
+  const radio = { input: 'radio', options }
   assert.match(
-    told(doc({})).join(),
+    told(doc(radio)).join(),
     /^f tool .*add it to live\.send.*confirm: "visitor".*\(field "n"\)\.$/,
   )
   for (const props of [
     { value: 'x' },
+    { ...radio, value: 'a' },
     { required: false },
     { disabled: true },
     { input: 'range' },
   ])
     assert.deepEqual(found(doc(props)), [], JSON.stringify(props))
-  const waits = doc({}, { confirm: 'visitor' })
+  const waits = doc(radio, { confirm: 'visitor' })
   assert.deepEqual(found(waits), [])
-  assert.equal(
-    toolsOf(waits, reg, 'home')[0]!.input.description,
-    'Only the visitor can set, on the page: "Name".',
-  )
+  assert.equal(says(waits), 'Only the visitor can set, on the page: "Name".')
 })
 
 test('a subject says the length the browser holds a visitor to', () => {

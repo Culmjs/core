@@ -23,12 +23,12 @@ import type { Registry } from '../registry/index.ts'
 import { islandProblems, runsIn, type IslandAct } from '../registry/island.ts'
 import { unrollEnv, unrollInstances, type Budget } from './unroll.ts'
 
+/** `left`: the required fields that are no parameter, which the visitor must set before the form can go. */
 export type Origin =
   | {
       kind: 'liveForm' | 'staticForm'
       form: Node
       fields: Node[]
-      /** What the visitor must set before the form can go: only a form that waits for them has any. */
       left: Node[]
     }
   | {
@@ -36,6 +36,7 @@ export type Origin =
       node: Node
       fire: Node
       fields: Node[]
+      left: Node[]
       class: 'read' | 'send'
     }
   | { kind: 'clickTrigger'; node: Node }
@@ -65,7 +66,7 @@ export type Reason =
   | 'undescribed'
   /** A required checkbox or switch `field` is the visitor's to set, and the form does not wait for them. */
   | 'consent'
-  /** A required `field` with no starting value is no parameter, so every call would be refused. */
+  /** A required radio `field` with no starting value is no parameter, and the form does not wait for the visitor. */
   | 'unfillable'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
@@ -465,6 +466,7 @@ function originOf(
       node,
       fire,
       fields: read,
+      left: [],
       class:
         source && (source.method ?? 'GET') === 'GET' && quiet ? 'read' : 'send',
     }
@@ -489,17 +491,18 @@ function originOf(
   const left = enabled
     .map(s => s.node)
     .filter(n => consents(n) || (startsEmpty(n) && !filled.includes(n)))
-  if ('left' in origin && node.tool?.confirm === 'visitor') {
-    const field = left.find(n => !describe(n))
-    if (field) return { reason: 'undescribed', field }
-    return { origin: { ...origin, left } }
+  const judged = { origin: { ...origin, left } }
+  if (kind !== 'triggerLoaded' && node.tool?.confirm === 'visitor') {
+    const field = left.find(n => consents(n) && !describe(n))
+    return field ? { reason: 'undescribed', field } : judged
   }
   const consent = asks.find(
     s => s.node.props?.disabled !== true && consents(s.node),
   )?.node
   if (consent) return { reason: 'consent', field: consent }
-  if (left[0]) return { reason: 'unfillable', field: left[0] }
-  return { origin }
+  // the visitor may have filled any other field before the call
+  const radio = left.find(n => n.props?.input === 'radio')
+  return radio ? { reason: 'unfillable', field: radio } : judged
 }
 
 /** Whether a click doing `d` only changes the page. */
@@ -565,7 +568,9 @@ type Param = {
 function schema(params: Param[], left: Node[] = []): JsonSchema {
   const required = params.filter(p => p.required).map(p => p.name)
   // the label is what the visitor reads; a tick box's `description` may not say what is agreed to
-  const words = left.map(n => `"${String(n.props!.label || describe(n))}"`)
+  const words = left
+    .filter(describe)
+    .map(n => `"${String(n.props!.label || describe(n))}"`)
   return {
     type: 'object',
     ...(words.length && {
