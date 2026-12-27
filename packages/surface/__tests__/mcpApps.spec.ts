@@ -45,3 +45,50 @@ test('the resource origin must be a bare https origin: it goes into the host pol
       origin,
     ])
 })
+
+test('a server on this machine may use http while it is developed, and nothing that only looks like it', () => {
+  for (const origin of [
+    'http://localhost',
+    'http://localhost:4800',
+    'http://127.0.0.1',
+    'http://127.0.0.1:6190',
+  ])
+    assert.deepEqual(mcpAppsResource({ origin })._meta.ui.csp.resourceDomains, [
+      origin,
+    ])
+  for (const origin of [
+    'http://localhost.evil.example',
+    'http://localhost.evil.example:4800',
+    'http://127.0.0.1.evil.example',
+    'http://localhost@evil.example',
+    'http://localhost:80@evil.example',
+    'http://evil.example#localhost',
+    'http://evil-localhost',
+    'http://*.localhost',
+    'http://localhost.',
+    'http://LOCALHOST',
+    'http://127.0.0.2',
+    'http://127x0.0.1',
+    'http://127.1',
+    'http://2130706433',
+    'http://0.0.0.0',
+    'http://[::1]',
+    'http://localhost/',
+    'http://localhost:4800/a',
+    'http://localhost:',
+    'http://localhost:65536',
+    'http://localhost:4800; script-src *',
+    'http://localhost\n',
+    ' http://localhost',
+    'ws://localhost',
+    'http://example.com',
+  ])
+    assert.throws(() => mcpAppsResource({ origin }), TypeError, origin)
+  // the refusal says it, and does not repeat a long value whole
+  assert.throws(
+    () => mcpAppsResource({ origin: 'http://' + 'x'.repeat(9000) }),
+    (e: Error) =>
+      /localhost\[:port\]/.test(e.message) && e.message.length < 400,
+  )
+  assert.throws(() => mcpAppsResource(undefined as never), TypeError)
+})
