@@ -1,0 +1,416 @@
+// Task 8.4 on surfaces: a refusal names the key, where it is and what to write, and never sends the writer to a second refusal.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { KINDS } from '@culmjs/core'
+import type { Problem, SurfaceProfile } from '@culmjs/core'
+import { LOOK } from '../../core/__tests__/kit.ts'
+import { createSurface as clientSurface } from '../src/client.ts'
+import { describeSurface } from '../src/index.ts'
+import { make, P, registry } from './kit.ts'
+
+type Node = Record<string, unknown>
+const T = (id: string, more: object = {}): Node => ({
+  id,
+  kind: 'text',
+  props: { runs: [{ text: id }] },
+  ...more,
+})
+/** What a surface says of a node added to an empty page. */
+const add = (node: Node, profile: Partial<SurfaceProfile> = {}): Problem[] => {
+  const r = make({ profile: { ...P, ...profile } }).apply([
+    { op: 'add', parent: 'homeroot', index: 0, node } as never,
+  ])
+  return r.ok ? [] : r.problems
+}
+const lines = (source: string, more: Parameters<typeof make>[0] = {}) => {
+  const surface = make(more)
+  const s = surface.stream({ spelling: 'outline' })
+  const all = [...s.write(source).lines, ...s.close().lines]
+  return {
+    document: JSON.stringify(surface.state().document),
+    problems: all.flatMap(l => (l.ok ? [] : l.problems)),
+    ok: all.every(l => l.ok),
+  }
+}
+const said = (p: Problem[]) => p.map(x => x.message).join('\n')
+const fresh = (profile: Partial<SurfaceProfile>, look = LOOK) =>
+  clientSurface({ registry: registry(), profile: { ...P, ...profile }, look })
+
+test('an unknown kind and a kind outside the profile list the kinds of the profile, and never one a surface always refuses', () => {
+  const kinds = ['column', 'text', 'embed', 'island']
+  for (const kind of ['chart', 'menu']) {
+    const p = add({ id: 'x', kind }, { kinds }).filter(x => x.path === 'kind')
+    assert.ok(p.length)
+    for (const x of p) assert.deepEqual(x.allowed, ['column', 'text'], kind)
+  }
+  // a kind that does not exist is refused as one, before its text
+  const line = lines('chart.flow type=bar Jul\n').problems
+  assert.ok(line.some(x => x.code === 'UNKNOWN_KIND' && x.allowed?.length))
+  assert.doesNotMatch(said(line), /takes no text/)
+})
+
+test('a text on a kind that takes none says where the words go, and that line passes', () => {
+  assert.match(
+    said(lines('column.a Hello\n').problems),
+    /a column takes no text: write the words on a line of their own below it, one space deeper/,
+  )
+  assert.ok(lines('column.a\n Hello\n').ok)
+  assert.match(said(lines('divider Hello\n').problems), /remove the words/)
+})
+
+test('indents say one space a level, and a tab is named', () => {
+  assert.match(
+    said(lines('column.a\n  text Hi\n').problems),
+    /indented by 2 spaces, and the most here is 1: write one space for each level/,
+  )
+  assert.match(said(lines(' text Hi\n').problems), /starts with no space/)
+  const tab = lines('column.a\n\ttext Hi\n\ttext Ho\nBye\n')
+  assert.equal(tab.problems.length, 1)
+  assert.match(said(tab.problems), /not tabs/)
+  assert.doesNotMatch(tab.document, /"a"/)
+})
+
+test('text without quotes is told of the quotes', () => {
+  const p = lines('text invoice overdue\n').problems
+  assert.match(p[0]!.message, /goes in "quotes"/)
+  assert.equal(
+    p.filter(x => /goes in "quotes"/.test(x.message)).length,
+    1,
+    'said once',
+  )
+})
+
+test('text may start with any currency sign', () => {
+  for (const words of ['£1,240.50 overdue', '€12', '¥900', '$5']) {
+    const r = lines(`column.a\n text ${words}\n ${words}\n${words}\n`)
+    assert.ok(r.ok, said(r.problems))
+    assert.equal(r.document.split(words).length, 4, words)
+  }
+  // a $key= is still a node field
+  assert.match(lines('text $name=Sum Hi\n').document, /"name":"Sum"/)
+})
+
+test('a bare style after | says to write =true, and any other word is told of the quotes', () => {
+  const p = said(lines('row.a | wrap\n').problems)
+  assert.match(p, /write wrap=true/)
+  assert.doesNotMatch(p, /quotes/)
+  assert.ok(lines('row.a | wrap=true\n').ok)
+  assert.match(said(lines('row.a | gap=4 total\n').problems), /quotes/)
+})
+
+test('a CSS name says the style it stands for, only when the kind takes it', () => {
+  const style = (kind: string, decl: object) =>
+    said(add({ id: 'x', kind, style: { base: decl } }))
+  assert.match(style('column', { background: 'brand' }), /write bg/)
+  assert.match(style('row', { justifyContent: 'center' }), /write justify/)
+  assert.match(style('text', { fontSize: 14 }), /write size/)
+  assert.doesNotMatch(style('text', { justifyContent: 'center' }), /write/)
+  assert.match(style('text', { grow: 1 }), /"slot":\{"grow":1\}/)
+  assert.match(
+    said(add({ id: 'x', kind: 'column', props: { padding: 8 } })),
+    /style\.base\.padding/,
+  )
+})
+
+test('a wrong field names the field and the fields there are', () => {
+  const list = (run: object, more: object = {}) =>
+    add({
+      id: 'l',
+      kind: 'list',
+      repeat: { source: 'tasks' },
+      children: [
+        {
+          id: 'b',
+          kind: 'box',
+          children: [
+            { id: 't', kind: 'text', props: { runs: [run] }, ...more },
+          ],
+        },
+      ],
+    })
+  const field = (f: string) => ({ from: 'item', field: f })
+  assert.match(
+    said(list({ text: '', bind: field('titel') })),
+    /"titel".*id, title/,
+  )
+  assert.match(
+    said(list({ text: '' }, { showIf: field('done') })),
+    /"done".*id, title/,
+  )
+  assert.match(
+    said(list({ text: 'x' }, { bind: { runs: field('title') } })),
+    /"bind":\{"from":"item","field":"title"\}/,
+  )
+  // the fix it names passes
+  assert.deepEqual(list({ text: '', bind: field('title') }), [])
+  assert.match(
+    said(
+      add({
+        id: 'x',
+        kind: 'text',
+        props: { runs: [{ text: '', bind: field('title') }] },
+      }),
+    ),
+    /no row here/,
+  )
+})
+
+test('a wrong shape says the keys and the bounds of its type', () => {
+  const shape = (geometry: object, marks?: unknown[]) =>
+    said(add({ id: 's', kind: 'shape', props: { geometry, marks } }))
+  assert.match(
+    shape({ type: 'chart', chart: 'pie', series: [{ values: [1] }] }),
+    /"donut"/,
+  )
+  assert.match(
+    shape({ type: 'scene' }, [{ wave: { amp: 5, freq: 1, phase: 200 } }]),
+    /phase\? -100 to 100/,
+  )
+})
+
+test('an index says how many children there are, and an id what an id is', () => {
+  const s = make()
+  const at = (index: number, id = 'x') => {
+    const r = s.apply([
+      { op: 'add', parent: 'homeroot', index, node: T(id) } as never,
+    ])
+    return r.ok ? '' : said(r.problems)
+  }
+  assert.equal(at(0, 'a'), '')
+  assert.match(at(7), /from 0 to 1/)
+  assert.match(
+    at(0, 'it-eggs'),
+    /"it-eggs".*1 to 20 lower-case letters or digits/,
+  )
+  assert.ok(at(0, 'a-'.repeat(5000)).length < 200)
+})
+
+test('a list that cannot hold a text says what it holds, of the kinds the profile has', () => {
+  const p = add(
+    { id: 'l', kind: 'list', children: [T('t')] },
+    { kinds: ['column', 'list', 'text', 'box'] },
+  )
+  assert.deepEqual(
+    p.map(x => x.allowed),
+    [['box', 'column']],
+  )
+})
+
+test('a node past the depth of the profile is named', () => {
+  const deep = (left: number): Node =>
+    left
+      ? { id: `c${left}`, kind: 'column', children: [deep(left - 1)] }
+      : T('leaf')
+  const [p] = add(deep(8))
+  assert.equal(p?.code, 'RESOURCE_LIMIT_EXCEEDED')
+  assert.ok(p.nodeId)
+  assert.match(p.message, new RegExp(`"${p.nodeId}"`))
+})
+
+test('every boundary refusal has a path and says what to do', () => {
+  const click = (on: object) => ({
+    id: 'x',
+    kind: 'button',
+    props: { label: 'A' },
+    on: [on],
+  })
+  const cases: [Node, string, string][] = [
+    [
+      T('x', { motion: { effect: 'fade', trigger: 'enter' } }),
+      'surface.motion',
+      'motion',
+    ],
+    [{ id: 'x', kind: 'embed' }, 'surface.embed', 'kind'],
+    [{ id: 'x', kind: 'island' }, 'surface.island', 'kind'],
+    [{ id: 'x', kind: 'menu' }, 'surface.kind', 'kind'],
+    [
+      T('x', { style: { base: { height: { n: 50, unit: 'vh' } } } }),
+      'surface.height',
+      'style.base.height',
+    ],
+    [
+      T('x', { style: { phone: { pin: 'top' } } }),
+      'surface.overlay',
+      'style.phone.pin',
+    ],
+    [
+      { id: 'x', kind: 'box', props: { layer: 'dialog' } },
+      'surface.overlay',
+      'props.layer',
+    ],
+    [
+      {
+        id: 'x',
+        kind: 'button',
+        props: { label: 'A', command: 'show-modal', opens: 'y' },
+      },
+      'surface.overlay',
+      'props.opens',
+    ],
+    [
+      click({ on: 'hover', do: { set: 's', to: 'a' } }),
+      'surface.trigger',
+      'on.0.on',
+    ],
+    [
+      click({ on: 'click', do: { open: 'y' } }),
+      'surface.overlay',
+      'on.0.do.open',
+    ],
+    [
+      click({ on: 'click', do: { scheme: 'dark' } }),
+      'surface.trigger',
+      'on.0.do.scheme',
+    ],
+    [
+      { id: 'x', kind: 'row', props: { keys: 'arrows' } },
+      'surface.trigger',
+      'props.keys',
+    ],
+    [
+      { id: 'x', kind: 'image', props: { src: '/a.png', alt: '' } },
+      'surface.src',
+      'props.src',
+    ],
+  ]
+  for (const [node, rule, path] of cases) {
+    const p = add(node).find(x => x.rule === rule)
+    assert.ok(p, rule)
+    assert.equal(p.path, path, rule)
+    assert.equal(p.nodeId, 'x', rule)
+    assert.match(p.message, /\. \S.*\.$/, `${rule}: ${p.message}`)
+  }
+  // two settings of one refusal are both named: removing one is not refused for the other
+  assert.match(
+    said(
+      add({
+        id: 'x',
+        kind: 'button',
+        props: { label: 'A', command: 'show-modal', opens: 'y' },
+      }),
+    ),
+    /Remove opens and command\./,
+  )
+  const range = add({
+    id: 'f',
+    kind: 'form',
+    children: [
+      { id: 'x', kind: 'field', props: { label: 'A', input: 'range' } },
+    ],
+  }).find(x => x.rule === 'surface.control')
+  assert.match(range!.message, /a range field/)
+  assert.equal(range!.path, 'props.input')
+})
+
+test('a setting of a layer is told to go, not to open a layer', () => {
+  const cases: [Node, string][] = [
+    [
+      {
+        id: 'x',
+        kind: 'button',
+        props: { label: 'A' },
+        style: { expanded: { color: 'brand' } },
+      },
+      'style.expanded',
+    ],
+    [
+      { id: 'x', kind: 'box', style: { base: { anchor: { side: 'top' } } } },
+      'style.base.anchor',
+    ],
+    [
+      { id: 'x', kind: 'box', style: { base: { backdrop: 'none' } } },
+      'style.base.backdrop',
+    ],
+    [{ id: 'x', kind: 'box', props: { closedBy: 'any' } }, 'props.closedBy'],
+  ]
+  for (const [node, path] of cases) {
+    const p = add(node)
+    assert.deepEqual(
+      p.map(x => [x.rule, x.path]),
+      [['surface.overlay', path]],
+    )
+    assert.match(p[0]!.message, /^A surface opens no layer.* Remove \w+\.$/)
+    assert.doesNotMatch(p[0]!.message, /dialog|popover/)
+  }
+})
+
+test('what a layer leaves behind is named with it, so one repair is enough', () => {
+  const bare = { id: 'd', kind: 'box', children: [] }
+  const p = add({
+    ...bare,
+    props: { layer: 'dialog', closedBy: 'any' },
+    style: { base: { backdrop: 'none' } },
+  })
+  assert.equal(p.length, 1)
+  assert.match(
+    p[0]!.message,
+    /Remove layer and closedBy and style\.base\.backdrop\./,
+  )
+  assert.deepEqual(add(bare), [])
+})
+
+test('the units and the way out of a site that a surface refuses are not offered', () => {
+  for (const decl of [{ minWidth: 92 }, { inset: 1 }, { move: 1 }]) {
+    const m = said(add({ id: 'x', kind: 'column', style: { base: decl } }))
+    assert.match(m, /"px"/)
+    assert.doesNotMatch(m, /vh/)
+  }
+  assert.doesNotMatch(
+    said(add(T('x', { showIf: { from: 'value', field: 'y' } }))),
+    /site\./,
+  )
+  const heading = said(lines('# Hi | color=brand\n').problems)
+  assert.match(heading, /write h1 in place of the #/)
+  assert.ok(lines('h1 | color=brand Hi\n').ok)
+})
+
+test('apply fills in the one tree a surface has, as a stream does', () => {
+  const s = make()
+  const ops = [
+    { op: 'add' as const, parent: 'homeroot', index: 0, node: T('t') as never },
+    { op: 'setText' as const, id: 't', text: 'a' },
+  ]
+  const before = structuredClone(ops)
+  const r = s.apply(ops)
+  assert.ok(r.ok, JSON.stringify(r))
+  assert.deepEqual(ops, before, "the caller's ops are not written to")
+  const wrong = s.apply([
+    { op: 'setText', tree: { page: 'about' }, id: 't', text: 'b' },
+  ])
+  assert.equal(wrong.ok, false)
+})
+
+test('a profile that names an unknown kind, or a table without its rows, is refused where it is', () => {
+  const at = (kinds: string[]) => {
+    const r = fresh({ kinds })
+    const d = describeSurface(registry(), { ...P, kinds })
+    const p = r.ok ? [] : r.problems
+    assert.deepEqual(d.ok ? [] : d.problems, p)
+    return p
+  }
+  const [bad] = at(['column', 'text', 'tabel'])
+  assert.equal(bad?.path, 'profile.kinds.2')
+  assert.match(bad.message, /"tabel"/)
+  assert.ok(bad.allowed?.includes('table') && !bad.allowed.includes('embed'))
+  assert.match(said(at(['column', 'table'])), /table-row and table-cell/)
+  assert.match(said(at(['column', 'table', 'table-row'])), /table-cell/)
+  assert.deepEqual(at(['column', 'table', 'table-row', 'table-cell']), [])
+  // a list of every kind there is stays right
+  assert.deepEqual(fresh({ kinds: Object.keys(KINDS) }).ok, true)
+})
+
+test('a look that is refused says the family and the contrast it needs', () => {
+  const look = (more: object) => {
+    const r = fresh({}, { ...LOOK, ...more } as typeof LOOK)
+    return r.ok ? [] : r.problems
+  }
+  const near = look({ family: 'notebook' })
+  assert.match(said(near), /Write "Notebook"\./)
+  assert.ok(near[0]!.allowed?.includes('Minimal'))
+  assert.ok(said(look({ family: 'x'.repeat(5000) })).length < 300)
+  assert.match(
+    said(look({ brand: '#e4412b', bg: '#fffaf0' })),
+    /#e4412b on #fffaf0 is 3\.\d+ to 1, and it needs 4\.5/,
+  )
+  assert.match(said(look({ headingWeight: 950 })), /100 to 900/)
+})

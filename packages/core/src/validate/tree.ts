@@ -44,6 +44,7 @@ import {
   checkSize,
   checkStyle,
   declsOf,
+  styleNamed,
 } from '../style/decl.ts'
 import { declPaths, whenDecls, WIDTH_LAYERS } from '../document/layers.ts'
 import { isFontRef } from '../style/fonts.ts'
@@ -94,7 +95,8 @@ import {
   tagProblems,
   type StateScope,
 } from './states.ts'
-import { checkData, refsFor, rowOf } from './data.ts'
+import { checkData, refsFor, rowOf, RUN_BIND } from './data.ts'
+import { UNIT_HOVER } from './surface.ts'
 import {
   appScope,
   checkComposedLive,
@@ -1083,12 +1085,39 @@ const pair = (v: unknown, lo: number, hi: number): v is [number, number] =>
 /** A size in drawing units (1 to 10,000 each way). */
 const viewOk = (v: unknown) => v === undefined || pair(v, 1, 10000)
 
+/** What each geometry takes, for the refusal of one that is not right. */
+const GEOMETRY: Record<string, string> = {
+  rect: 'radius? (0 to 9999, or four of them), view?',
+  ellipse: 'view?',
+  polygon: 'sides (3 to 12), rotate? (-360 to 360)',
+  star: 'points (3 to 24), inner (0.1 to 0.95), rotate? (-360 to 360)',
+  line: 'from and to ([x, y], each 0 to 100), view?',
+  blob: 'seed (a whole number from 0), smooth? (0 to 1), points? (3 to 12)',
+  path: `d (SVG path data of at most ${SHAPE_LIMITS.path} characters), view?`,
+  group: 'view?, combine? ("layer", "union" or "subtract")',
+  scene: 'view?',
+  curve:
+    'points (2 to 128 of [x, y]), closed? (true or false), tension? (0 to 1), view?',
+  arc: 'start and end (-720 to 720), cx?, cy?, r? (0.5 to 10000), inner? (0 to 10000), view?',
+  wave: 'amp (0 to 5000), freq (0.1 to 64), phase? (-100 to 100), y?, closeBottom? (true or false), view?',
+  chart:
+    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), view?',
+  diagram:
+    'nodes (1 to 32 of {"id", "label", "sub"?, "col"?, "row"?, "fill"?}), edges (at most 64 of [from id, to id, label?]), dir? ("LR" or "TB"), view?',
+  contours:
+    'seed (a whole number from 0), bands? (2 to 24), scale? (0.25 to 4), view?',
+  stamp:
+    'text (1 to 120 characters), center? (at most 40), rings? (1 or 2), teeth? (8 to 64), rotate? (-360 to 360), view?',
+}
+const wrongGeometry = (type: string) =>
+  `is not valid for its type. A ${type} takes ${GEOMETRY[type]}${GEOMETRY[type]!.includes('view?') ? '; view is [width, height]' : ''}.`
+
 /** The problem with a shape's geometry, or null. Each geometry names its own keys; any other is refused. */
 export function geometryBad(v: unknown): string | null {
   if (!isObj(v) || typeof v.type !== 'string')
     return 'is not a geometry with a type.'
   const keys = (...k: string[]) => only(v, ['type', ...k])
-  const ok = (good: boolean) => (good ? null : 'is not valid for its type.')
+  const ok = (good: boolean) => (good ? null : wrongGeometry(v.type as string))
   switch (v.type) {
     case 'rect':
       return ok(
@@ -1203,7 +1232,7 @@ export function geometryBad(v: unknown): string | null {
         (v.legend === undefined || typeof v.legend === 'boolean') &&
         viewOk(v.view)
       ))
-        return 'is not valid for its type.'
+        return wrongGeometry(v.type)
       if (v.chart === 'donut' && v.series.length > 1)
         return 'is a donut with more than one series, and a donut draws one: put every value in the first series, and its name in labels.'
       if (v.colors !== undefined) {
@@ -1240,7 +1269,7 @@ export function geometryBad(v: unknown): string | null {
         v.edges.length > 64 ||
         !viewOk(v.view)
       )
-        return 'is not valid for its type.'
+        return wrongGeometry(v.type)
       const ids = new Set<string>()
       for (const n of v.nodes) {
         if (
@@ -1256,7 +1285,7 @@ export function geometryBad(v: unknown): string | null {
           (n.col !== undefined && !isInt(n.col, 0, 31)) ||
           (n.row !== undefined && !isInt(n.row, 0, 31))
         )
-          return 'is not valid for its type.'
+          return wrongGeometry(v.type)
         if (n.fill !== undefined && checkColor(n.fill) === undefined)
           return 'names a diagram node fill colour that is not allowed.'
         ids.add(n.id)
@@ -1270,7 +1299,7 @@ export function geometryBad(v: unknown): string | null {
           typeof e[1] !== 'string' ||
           (e[2] !== undefined && !isStr(e[2], 40))
         )
-          return 'is not valid for its type.'
+          return wrongGeometry(v.type)
         if (!ids.has(e[0]) || !ids.has(e[1]))
           return `has an edge pointing at an unknown node; allowed: ${[...ids].join(', ')}.`
       }
@@ -1388,16 +1417,45 @@ const MARK_KEYS = [
   'repeat',
 ]
 
+/** What each key of a mark takes, for the refusal of one that is not right. */
+const MARK: Record<string, string> = {
+  rect: '[x, y, width, height, radius?]',
+  circle: '[cx, cy, r], with r above 0',
+  ellipse: '[cx, cy, rx, ry]',
+  line: '[x1, y1, x2, y2]',
+  curve: 'points (2 to 128 of [x, y]), closed? and tension? 0 to 1',
+  arc: 'cx, cy, r 0.5 to 10000, start and end -720 to 720, and inner? 0 to 10000',
+  wave: 'amp 0 to 5000, freq 0.1 to 64, phase? -100 to 100, y? and closeBottom?',
+  grid: 'cols and rows, each 1 to 64',
+  label: 'a text of at most 200 characters',
+  'at coordinate': '[x, y]',
+  anchor: '"start", "middle" or "end"',
+  'text size': 'a number from 4 to 400',
+  'font weight': 'a whole number from 100 to 900',
+  stroke: 'color, width 0 to 200 and dash? [on, off]',
+  opacity: 'a number from 0 to 1',
+  blur: 'a number from 0 to 40',
+  rotate: 'degrees from -360 to 360, or [degrees, x, y]',
+  repeat:
+    'count 2 to 64, step? [x, y], rotate?, scale? 0.1 to 4 and opacity? [from, to]',
+}
+const markBad = (i: number, key: string) =>
+  bad(`mark ${i} has an invalid ${key}. It takes ${MARK[key]}.`)
+
 function marksBad(c: Checks, v: unknown): Bad | null {
   if (!Array.isArray(v) || v.length > 64)
     return bad('must be a list of at most 64 marks.')
   for (let i = 0; i < v.length; i++) {
     const m = v[i]
     if (!isObj(m) || !only(m, MARK_KEYS))
-      return bad(`has an invalid mark at index ${i}.`)
+      return bad(
+        `has an invalid mark at index ${i}. A mark is one of ${MARK_SHAPES.join(', ')}, with ${MARK_KEYS.slice(MARK_SHAPES.length).join(', ')}.`,
+      )
     const kinds = MARK_SHAPES.filter(k => m[k] !== undefined)
     if (kinds.length !== 1)
-      return bad(`mark ${i} must name exactly one primitive or label.`)
+      return bad(
+        `mark ${i} must name exactly one primitive or label: ${MARK_SHAPES.join(', ')}.`,
+      )
     if (
       m.rect !== undefined &&
       (!Array.isArray(m.rect) ||
@@ -1405,7 +1463,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         m.rect.length > 5 ||
         !m.rect.every(x => isNum(x, -10000, 10000)))
     )
-      return bad(`mark ${i} has an invalid rect.`)
+      return markBad(i, 'rect')
     if (
       m.circle !== undefined &&
       (!Array.isArray(m.circle) ||
@@ -1413,21 +1471,21 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         !m.circle.every(x => isNum(x, -10000, 10000)) ||
         (m.circle[2] as number) <= 0)
     )
-      return bad(`mark ${i} has an invalid circle.`)
+      return markBad(i, 'circle')
     if (
       m.ellipse !== undefined &&
       (!Array.isArray(m.ellipse) ||
         m.ellipse.length !== 4 ||
         !m.ellipse.every(x => isNum(x, -10000, 10000)))
     )
-      return bad(`mark ${i} has an invalid ellipse.`)
+      return markBad(i, 'ellipse')
     if (
       m.line !== undefined &&
       (!Array.isArray(m.line) ||
         m.line.length !== 4 ||
         !m.line.every(x => isNum(x, -10000, 10000)))
     )
-      return bad(`mark ${i} has an invalid line.`)
+      return markBad(i, 'line')
     if (
       m.curve !== undefined &&
       (!isObj(m.curve) ||
@@ -1439,7 +1497,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         (m.curve.closed !== undefined && typeof m.curve.closed !== 'boolean') ||
         (m.curve.tension !== undefined && !isNum(m.curve.tension, 0, 1)))
     )
-      return bad(`mark ${i} has an invalid curve.`)
+      return markBad(i, 'curve')
     if (
       m.arc !== undefined &&
       (!isObj(m.arc) ||
@@ -1451,7 +1509,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         !isNum(m.arc.start, -720, 720) ||
         !isNum(m.arc.end, -720, 720))
     )
-      return bad(`mark ${i} has an invalid arc.`)
+      return markBad(i, 'arc')
     if (
       m.wave !== undefined &&
       (!isObj(m.wave) ||
@@ -1463,7 +1521,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         (m.wave.closeBottom !== undefined &&
           typeof m.wave.closeBottom !== 'boolean'))
     )
-      return bad(`mark ${i} has an invalid wave.`)
+      return markBad(i, 'wave')
     if (
       m.grid !== undefined &&
       (!isObj(m.grid) ||
@@ -1471,7 +1529,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         !isInt(m.grid.cols, 1, 64) ||
         !isInt(m.grid.rows, 1, 64))
     )
-      return bad(`mark ${i} has an invalid grid.`)
+      return markBad(i, 'grid')
     if (
       m.path !== undefined &&
       (typeof m.path !== 'string' ||
@@ -1480,15 +1538,15 @@ function marksBad(c: Checks, v: unknown): Bad | null {
     )
       return bad(`mark ${i} has invalid path data.`)
     if (m.label !== undefined && !isStr(m.label, 200))
-      return bad(`mark ${i} has an invalid label.`)
+      return markBad(i, 'label')
     if (m.at !== undefined && !pair(m.at, -10000, 10000))
-      return bad(`mark ${i} has an invalid at coordinate.`)
+      return markBad(i, 'at coordinate')
     if (m.anchor !== undefined && !oneOf(m.anchor, ['start', 'middle', 'end']))
-      return bad(`mark ${i} has an invalid anchor.`)
+      return markBad(i, 'anchor')
     if (m.size !== undefined && !isNum(m.size, 4, 400))
-      return bad(`mark ${i} has an invalid text size.`)
+      return markBad(i, 'text size')
     if (m.weight !== undefined && !isInt(m.weight, 100, 900))
-      return bad(`mark ${i} has an invalid font weight.`)
+      return markBad(i, 'font weight')
     if (
       m.font !== undefined &&
       (!isFontRef(m.font) ||
@@ -1508,11 +1566,10 @@ function marksBad(c: Checks, v: unknown): Bad | null {
       if (pb) return bad(`mark ${i} ${pb}`)
     }
     if (m.stroke !== undefined && strokeBad(c, m.stroke))
-      return bad(`mark ${i} has an invalid stroke.`)
+      return markBad(i, 'stroke')
     if (m.opacity !== undefined && !isNum(m.opacity, 0, 1))
-      return bad(`mark ${i} has an invalid opacity.`)
-    if (m.blur !== undefined && !isNum(m.blur, 0, 40))
-      return bad(`mark ${i} has an invalid blur.`)
+      return markBad(i, 'opacity')
+    if (m.blur !== undefined && !isNum(m.blur, 0, 40)) return markBad(i, 'blur')
     if (
       m.rotate !== undefined &&
       !isNum(m.rotate, -360, 360) &&
@@ -1522,7 +1579,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
         m.rotate.every(x => isNum(x, -10000, 10000))
       )
     )
-      return bad(`mark ${i} has an invalid rotate.`)
+      return markBad(i, 'rotate')
     if (m.repeat !== undefined) {
       const r = m.repeat
       if (
@@ -1540,7 +1597,7 @@ function marksBad(c: Checks, v: unknown): Bad | null {
             r.rotate.every(x => isNum(x, -10000, 10000))
           ))
       )
-        return bad(`mark ${i} has an invalid repeat.`)
+        return markBad(i, 'repeat')
     }
   }
   const expanded = expandMarks(v as never, [100, 100])
@@ -2142,10 +2199,12 @@ export function listBad(
       if (ref === undefined) continue
       const k = refs(ref)
       if (k === 'shape')
-        return bad('has a run bound to data in a way that is not allowed.')
+        return bad(
+          `has a run bound to data in a way that is not allowed. ${RUN_BIND}`,
+        )
       if (k === 'unknown')
         return bad(
-          'has a run bound to data that does not exist.',
+          `has a run bound to data that does not exist. ${refs.missing?.(ref) ?? ''}`.trimEnd(),
           'UNKNOWN_SOURCE',
         )
       if (k === 'secret')
@@ -2248,10 +2307,18 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       while (x && x.w.kind !== 'form') x = x.parent
       if (!x) say('A field has to be inside a form.')
     }
-    if (pspec.children?.kinds && !pspec.children.kinds.includes(akind))
+    if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
+      const [first, ...others] = pspec.children.kinds
+      // a table's row holds only cells: said here, so the next write is not refused for it
+      const inner = others.length
+        ? undefined
+        : specOf(c, first)?.children?.kinds
       say(
-        `A ${pspec.label.toLowerCase()} cannot hold a ${aspec.label.toLowerCase()}.`,
+        `A ${pspec.label.toLowerCase()} cannot hold a ${aspec.label.toLowerCase()}. Put it inside one of the kinds a ${pspec.label.toLowerCase()} holds${inner && first !== parent.kind ? `: a ${first}, which holds ${inner.join(', ')}` : ''}.`,
+        'kind',
       )
+      c.out.at(-1)!.allowed = pspec.children.kinds
+    }
   }
   const sp = slotBad(w, parent && (pspec ? parent : { ...parent, kind: 'box' }))
   if (sp) say(`It ${sp}`, 'slot')
@@ -2324,8 +2391,9 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         const near = Object.keys(spec.props).find(
           x => x.toLowerCase() === k.toLowerCase(),
         )
+        const style = styleNamed(k, spec.styles)
         say(
-          `It has a setting "${k}" that this kind does not have.${near ? ` Write "${near}".` : ''}`,
+          `It has a setting "${k}" that this kind does not have.${near ? ` Write "${near}".` : style ? ` It is a style: set style.base.${style}.` : ''}`,
           `props.${k}`,
         )
         continue
@@ -2750,10 +2818,5 @@ function unitHoverSplit(c: Ctx, e: Entry): void {
     !Array.isArray(steps) ||
     !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
   )
-    add(
-      c,
-      e.w,
-      'A per-unit hover needs a motion that splits this text into letters or words.',
-      'style.base.unitHover',
-    )
+    add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
 }

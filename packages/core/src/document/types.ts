@@ -3,6 +3,7 @@ import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
 
+/** One of `LOOK_FAMILIES`, which `@culmjs/core` exports; any other name is refused. */
 export type LookFamily = string
 
 export type Look = {

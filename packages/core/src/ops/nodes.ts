@@ -83,12 +83,21 @@ export function checkSafe(
 const treeRoot = (doc: SiteDocument, o: Fields): Node | Refusal =>
   rootOf(doc, o.tree as TreeRef) ?? bad('No such tree.', { path: 'tree' })
 
-/** The refusal for an index outside 0 to the number of children, about `nodeId`. */
-const badIndex = (nodeId: string) =>
-  bad('The index must be a whole number from 0 to the number of children.', {
-    nodeId,
-    path: 'index',
-  })
+/** The refusal for an id that is not one, at `path`. */
+export const badId = (id: unknown, path: string) => {
+  const nodeId = String(id).slice(0, 40)
+  return bad(
+    `"${nodeId}" is not a valid id: write 1 to 20 lower-case letters or digits.`,
+    { nodeId, path },
+  )
+}
+
+/** The refusal for an index outside 0 to `max`, the number of children, about `nodeId`. */
+export const badIndex = (nodeId: string, max: number) =>
+  bad(
+    `The index must be a whole number from 0 to ${max}, the number of children there.`,
+    { nodeId, path: 'index' },
+  )
 
 /** The tree and the node of an operation, or the refusal. Everything on `o` is untrusted. */
 export function at(doc: SiteDocument, o: Fields): Target | Refusal {
@@ -170,7 +179,7 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
       path: 'parent',
     })
   if (!indexOk(o.index, parent.children?.length ?? 0))
-    return badIndex(parent.id)
+    return badIndex(parent.id, parent.children?.length ?? 0)
   if (!isObj(o.node))
     return bad('The node must be an object.', { path: 'node' })
   const unsafe = checkSafe(o, undefined, ['node'], safeTreeDepth(registry))
@@ -221,10 +230,7 @@ export const add: OpFn<'add'> = (doc, registry, op) => {
     }
     if (n.id === undefined) missing++
     else if (typeof n.id !== 'string' || !ID_RE.test(n.id))
-      problem = bad(`"${String(n.id)}" is not a valid id.`, {
-        nodeId: String(n.id),
-        path: `${at}.id`,
-      })
+      problem = badId(n.id, `${at}.id`)
     else if (used.has(n.id) || given.has(n.id))
       problem = bad(`The id "${n.id}" is already used.`, {
         nodeId: n.id,
@@ -339,7 +345,7 @@ export const move: OpFn<'move'> = (doc, _registry, op) => {
       path: 'parent',
     })
   const siblings = parent.children?.filter(c => c.id !== id).length ?? 0
-  if (!indexOk(o.index, siblings)) return badIndex(id)
+  if (!indexOk(o.index, siblings)) return badIndex(id, siblings)
   if (o.slot !== undefined && !isObj(o.slot))
     return bad('The slot must be an object.', { nodeId: id, path: 'slot' })
   const unsafe = checkSafe(o, id, ['slot'])

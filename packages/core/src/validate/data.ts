@@ -67,18 +67,38 @@ export function lookup(
     : 'shape'
 }
 
-export const refsFor =
-  (items: readonly Schema[], values?: ReadonlyMap<string, SiteValue>): Refs =>
-  r => {
-    const t = lookup(r, items, values)
-    return t === 'shape'
-      ? 'shape'
-      : t === undefined
-        ? 'unknown'
-        : t === 'secret'
-          ? 'secret'
-          : 'ok'
-  }
+export const refsFor = (
+  items: readonly Schema[],
+  values?: ReadonlyMap<string, SiteValue>,
+): Refs =>
+  Object.assign(
+    (r: unknown) => {
+      const t = lookup(r, items, values)
+      return t === 'shape'
+        ? 'shape'
+        : t === undefined
+          ? 'unknown'
+          : t === 'secret'
+            ? 'secret'
+            : 'ok'
+    },
+    {
+      missing: (r: unknown) => {
+        const { from, field, outer } = r as Obj
+        if (from !== 'item')
+          return `The site has no value "${String(field).slice(0, 40)}".`
+        const row = items[(outer as number | undefined) ?? 0]
+        if (!row)
+          return `There is no row here to read "${String(field).slice(0, 40)}" from: put the node inside a list that repeats a source.`
+        const names = Object.keys(row)
+        return `The row has no field "${String(field).slice(0, 40)}"; it has ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}.`
+      },
+    },
+  )
+
+/** What a run that shows a field looks like, for the refusals of one that does not. */
+export const RUN_BIND =
+  'A run shows a field with {"text":"","bind":{"from":"item","field":"<field>"}}.'
 
 /** The row a repeat reads: a registered source's fields, or the collection of the enclosing row. With `grouped`, a group's own row. */
 export function rowOf(
@@ -137,7 +157,7 @@ export function checkData(
     if (k === 'shape') say(`${what} is not a reference to a field.`, path)
     else if (k === 'unknown')
       say(
-        `${what} points at a field that no source here provides.`,
+        `${what} points at a field that no source here provides. ${refs.missing?.(r) ?? ''}`.trimEnd(),
         path,
         'UNKNOWN_SOURCE',
       )
@@ -154,9 +174,19 @@ export function checkData(
     if (!isObj(w.bind)) say('Its data bindings are not an object.', 'bind')
     else
       for (const [k, r] of Object.entries(w.bind)) {
-        if (!bindAllowed(c, w, spec, k))
-          say(`Its binding for "${k}" is not allowed.`, `bind.${k}`)
-        else if (
+        if (!bindAllowed(c, w, spec, k)) {
+          const f = isObj(r) ? r.field : undefined
+          say(
+            `Its binding for "${k.slice(0, 40)}" is not allowed.${
+              w.kind !== 'text'
+                ? ''
+                : ` Bind a run instead: "runs":[{"text":"","bind":{"from":"item","field":"${typeof f === 'string' ? f.slice(0, 40) : '<field>'}"}}].`
+            }`,
+            `bind.${k}`,
+          )
+          const allowed = spec.bindable.filter(x => bindAllowed(c, w, spec, x))
+          if (allowed.length) c.out.at(-1)!.allowed = allowed
+        } else if (
           ref(r, `Its binding for "${k}"`, `bind.${k}`) &&
           // a use's show-or-hide property becomes the part's show condition; a secret is already refused above
           bindsShow(c, w, k)

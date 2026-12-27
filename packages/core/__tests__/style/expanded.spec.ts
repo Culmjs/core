@@ -126,9 +126,10 @@ test('the focus guard counts it as a later layer, and a surface, which has no la
     PROFILE,
   )
   assert.ok(
-    bad.some(p => p.message === NONE),
+    bad.some(p => p.rule === 'surface.overlay' && p.path === 'style.expanded'),
     JSON.stringify(bad),
   )
+  assert.ok(!bad.some(p => p.message === NONE))
 })
 
 test('in the editor, which draws a layer in place, nothing lights the button', () => {

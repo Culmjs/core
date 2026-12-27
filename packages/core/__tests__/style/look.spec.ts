@@ -439,7 +439,7 @@ test('checkLook reports a dark-palette failure that light does not have', () => 
     bg: '#ffffff',
   }
   assert.deepEqual(checkLook(boldMono), [
-    'In dark, the brand colour is too faint on the background.',
+    'In dark, the brand colour is too faint on the background: #7c7c7c on #16151b is 4.34 to 1, and it needs 4.5.',
   ])
 })
 

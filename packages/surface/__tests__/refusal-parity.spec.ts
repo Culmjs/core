@@ -62,6 +62,32 @@ const REWORDED: Record<string, Result> = Object.fromEntries(
   ),
 )
 
+type Said = { rule?: string; message: string; nodeId?: string; path?: string }
+const CONTROL =
+  'A surface cannot have a select, checkbox or radio field, or a field with a bound.'
+const UNIT_HOVER =
+  'A per-unit hover needs a motion that splits this text into letters or words.'
+/**
+ * Since beta.11 a `surface.*` refusal goes on after the sentence it had: it says what to do, and has a path. Two are reworded: a control
+ * is named, and a per-unit hover is no longer told to take the motion a surface refuses. Any other difference is returned as it is.
+ */
+const asBefore = (now: Said, was: Said | undefined): Said => {
+  if (!was || now.nodeId !== was.nodeId) return now
+  if (was.message === UNIT_HOVER && now.rule === 'surface.motion') return was
+  const same =
+    was.message === CONTROL
+      ? /^A surface cannot have a (\w+ field|field with a bound)\. ./.test(
+          now.message,
+        )
+      : now.message.startsWith(`${was.message} `)
+  return was.rule?.startsWith('surface.') &&
+    now.rule === was.rule &&
+    same &&
+    now.path
+    ? was
+    : now
+}
+
 test('client.js refuses what it refused at d2ebe8d3, with the same problems', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-parity-'))
   try {
@@ -87,7 +113,16 @@ test('client.js refuses what it refused at d2ebe8d3, with the same problems', as
           : was.problems.length - gone.length,
         name,
       )
-      assert.deepEqual(got[name], want, name)
+      assert.deepEqual(
+        {
+          ...got[name],
+          problems: got[name]!.problems.map((x, i) =>
+            asBefore(x as Said, want.problems[i] as Said | undefined),
+          ),
+        },
+        want,
+        name,
+      )
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })

@@ -6,7 +6,7 @@ import type {
   SurfaceOp,
   SurfaceProfile,
 } from '@culmjs/core'
-import { createSurface } from './create.ts'
+import { createSurface, kindProblems } from './create.ts'
 import { openOutline } from './outline.ts'
 import { STREAM_OPS } from './stream.ts'
 import type { StreamOptions } from './types.ts'
@@ -378,6 +378,7 @@ function outlineExamples(
       made.surface.stream(),
       made.surface.state,
       profile.blocks,
+      profile.kinds,
     )
     const results = [
       ...s.write(sections.flat().join('\n') + '\n').lines,
@@ -404,6 +405,8 @@ export function describeSurface(
 ):
   | { ok: true; text: string; version: number }
   | { ok: false; problems: Problem[] } {
+  const unknown = kindProblems(profile.kinds, registry)
+  if (unknown.length) return { ok: false, problems: unknown }
   const kinds = allRows(registry, { what: 'kinds' })
   if ('problems' in kinds) return { ok: false, problems: kinds.problems }
   const kindLines = kinds.rows

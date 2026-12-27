@@ -2019,6 +2019,28 @@ export const RESERVED = new Set([
 /** A state's name: the grammar, and not a reserved word. */
 export const stateNameOk = (v: unknown): v is string =>
   typeof v === 'string' && STATE_NAME.test(v) && !RESERVED.has(v)
+/** CSS names of styles that have another name here. */
+const CSS_NAMES: Record<string, string> = {
+  background: 'bg',
+  backgroundcolor: 'bg',
+  fontsize: 'size',
+  fontweight: 'weight',
+  fontfamily: 'font',
+  borderradius: 'radius',
+  boxshadow: 'shadow',
+  justifycontent: 'justify',
+  alignitems: 'align',
+  flexdirection: 'direction',
+  flexwrap: 'wrap',
+}
+/** The style of a kind that a name of another spelling (CSS, dashes, case) stands for. */
+export const styleNamed = (
+  name: string,
+  styles: readonly string[],
+): string | undefined => {
+  const k = name.replace(/-/g, '').toLowerCase()
+  return styles.find(x => x.toLowerCase() === (CSS_NAMES[k] ?? k))
+}
 /** With `styles`, a reference to a site colour or shadow it does not hold is a problem; without, only the shape is checked. `extraKinds` are the kinds a registry's plug-ins add. */
 export function checkStyle(
   kind: Kind,
@@ -2065,7 +2087,15 @@ export function checkStyle(
       // An undefined value is no value (JSON drops it), as a tree built in memory may hold one.
       if (v === undefined) continue
       if (!Object.hasOwn(PROPS, k))
-        problems.push(`${label}.${k} is not a style property`)
+        problems.push(
+          `${label}.${k} is not a style property${
+            styleNamed(k, spec.styles)
+              ? `; write ${styleNamed(k, spec.styles)}`
+              : ['grow', 'flexGrow', 'basis'].includes(k)
+                ? `; it goes beside style, in the node's slot: "slot":{"${k === 'basis' ? k : 'grow'}":1}`
+                : ''
+          }`,
+        )
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))

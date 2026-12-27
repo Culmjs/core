@@ -1,6 +1,6 @@
 // The outline spelling of a stream: an indented outline, one line per node, decoded line by line into the nine core ops and run
 // through the core stream, which keeps its own checks, counts and ceilings. Grammar: docs/app/generative-ui.md.
-import { find, walk } from '@culmjs/core'
+import { DECL_SCHEMAS, find, KINDS, walk } from '@culmjs/core'
 import type { Problem, SiteDocument } from '@culmjs/core'
 import { MAX_REQUEST_CHARS } from '@culmjs/core/internal/projection'
 import { CUT } from './stream.ts'
@@ -43,7 +43,6 @@ const QUOTE_REASONS = new Set([
   'text stands where settings go',
   'a node line starts with a lower-case kind, #, or text',
   'after | every word is key=value',
-  'this kind takes no text',
   'a removal is -id alone',
   'a setting name is not a letter followed by letters, digits, _ or -',
 ])
@@ -53,15 +52,19 @@ const IN_LINE = /(?:^| )(\| [a-z][\w-]*=)(?=\S)/
 const plainWords = (
   s: string,
   looks = IN_WORDS,
-  whole = 'put the whole text in "quotes"',
+  fix = 'move it before the text, or put the whole text in "quotes"',
 ) => {
   const m = looks.exec(s)
   if (m)
     throw new Error(
-      `settings, styles and actions come before the text, and "${m[1]}" stands after it: move it before the text, or ${whole}`,
+      `settings, styles and actions come before the text, and "${m[1]}" stands after it: ${fix}`,
     )
   return s
 }
+/** What starts a text without quotes: A to Z, a digit or a currency sign, unless it is the `$` of a `$key=` node field. */
+const BARE = /^(?:[A-Z0-9]|(?!\$[A-Za-z_][\w-]*=)\p{Sc})/u
+/** The indent of a line, tabs included so that a tabbed line is refused as part of its section. */
+const INDENT = /^[ \t]/
 const QUOTE_HINT =
   ' Text that does not start with A to Z, a digit or $ goes in "quotes".'
 const tooBig = (measured: number): Problem => ({
@@ -98,8 +101,7 @@ function tokens(t: string): Tok[] {
   for (;;) {
     while (t[i] === ' ') i++
     if (i >= n) return out
-    // `$` starts text too, unless it is a `$key=` node field
-    if (/^(?:[A-Z0-9]|\$(?![A-Za-z_][\w-]*=))/.test(t.slice(i))) {
+    if (BARE.test(t.slice(i))) {
       out.push({ text: plainWords(t.slice(i).trimEnd()) })
       return out
     }
@@ -168,10 +170,36 @@ type NodeLine = {
   style?: Rec
   action?: Rec
   place?: Place
+  /** The settings written as a bare word, which is most often text without its quotes. */
+  bare: string[]
 }
 
+/** A bare word after `|`: a style that is on or off is missing its `=true`; any other word is most often text. */
+const afterBar = (word: string) => {
+  const reason = 'after | every word is key=value'
+  const schema = Object.hasOwn(DECL_SCHEMAS, word)
+    ? (DECL_SCHEMAS as Record<string, { type?: unknown; const?: unknown }>)[
+        word
+      ]
+    : undefined
+  return schema?.type === 'boolean' || schema?.const === true
+    ? `${reason}: write ${word}=true`
+    : reason
+}
+const isSetting = (kind: string, key: string) =>
+  Object.hasOwn(KINDS, kind) &&
+  Object.hasOwn(KINDS[kind as keyof typeof KINDS].props, key)
+/** Where the words go that stand on the line of a kind with no text of its own. */
+const noText = (kind: string) =>
+  `a ${kind} takes no text: ${
+    Object.hasOwn(KINDS, kind) &&
+    KINDS[kind as keyof typeof KINDS].role === 'leaf'
+      ? 'remove the words'
+      : 'write the words on a line of their own below it, one space deeper'
+  }`
+
 /** A node line: `kind.id settings... !action ^place | style... Text`, `# Title`, or a line that is only text. */
-function nodeLine(t: string): NodeLine {
+function nodeLine(t: string, known: (kind: string) => boolean): NodeLine {
   const props = rec()
   let kind = 'text'
   let id: string | undefined
@@ -185,12 +213,12 @@ function nodeLine(t: string): NodeLine {
         text: plainWords(
           m[2]!.trim(),
           IN_WORDS,
-          `write h${m[1]!.length} "the whole text"`,
+          `write h${m[1]!.length} in place of the #, then it, then the text, or write h${m[1]!.length} "the whole text"`,
         ),
       },
     ]
     rest = ''
-  } else if (/^[A-Z0-9$]/.test(t)) {
+  } else if (/^[A-Z0-9\p{Sc}]/u.test(t)) {
     props.runs = [{ text: plainWords(t.trimEnd(), IN_LINE) }]
     rest = ''
   } else if (t[0] !== '"') {
@@ -205,7 +233,7 @@ function nodeLine(t: string): NodeLine {
       kind = 'text'
     }
   }
-  const out: NodeLine = { node: { kind } }
+  const out: NodeLine = { node: { kind }, bare: [] }
   const extra = rec()
   let text: string | undefined
   for (const tok of tokens(rest)) {
@@ -231,11 +259,14 @@ function nodeLine(t: string): NodeLine {
       if (out.style) throw new Error('a line has one |')
       out.style = rec()
     } else if (out.style) {
-      if (!('key' in tok)) throw new Error('after | every word is key=value')
+      if (!('key' in tok)) throw new Error(afterBar(name))
       out.style[keyOf(name)] = tok.value
     } else if ('word' in tok) {
       if (kind === 'text' && /^h[1-6]$/.test(name)) props.level = name
-      else props[keyOf(name)] = true
+      else {
+        props[keyOf(name)] = true
+        out.bare.push(name)
+      }
     } else if (name[0] === '$') {
       const k = keyOf(name.slice(1))
       if (['id', 'kind', 'props', 'children', '__proto__'].includes(k))
@@ -247,8 +278,9 @@ function nodeLine(t: string): NodeLine {
     throw new Error('| is followed by no key=value')
   if (text !== undefined) {
     const k = PRIMARY[kind]
-    if (!k) throw new Error('this kind takes no text')
-    props[k] = kind === 'text' ? [{ text }] : text
+    // a kind the surface does not have is refused as that, not for its text
+    if (!k && known(kind)) throw new Error(noText(kind))
+    if (k) props[k] = kind === 'text' ? [{ text }] : text
   }
   if (id !== undefined) out.node.id = id
   if (Object.keys(props).length) out.node.props = props
@@ -327,7 +359,9 @@ export function openOutline(
   core: SurfaceStream,
   state: () => { document: SiteDocument },
   blocks: readonly string[] = [],
+  kinds?: readonly string[],
 ): SurfaceStream {
+  const known = (kind: string) => !kinds || kinds.includes(kind)
   let buffer = ''
   let dropping = false
   /**
@@ -431,9 +465,11 @@ export function openOutline(
             } as Problem,
             x.line,
           )
-    if (r && !r.ok)
+    if (r && !r.ok) {
+      let hinted = false
       for (const p of r.problems) {
-        const at = g.items.find(x => x.node.id === p.nodeId)?.line
+        const item = g.items.find(x => x.node.id === p.nodeId)
+        const at = item?.line
         if (at !== undefined && at !== g.line) p.message += ` (line ${at})`
         // a kind that is not one is most often text written without its quotes
         if (
@@ -441,7 +477,18 @@ export function openOutline(
           (p.code === 'UNKNOWN_KIND' || p.rule === 'surface.kind')
         )
           p.message += QUOTE_HINT
+        // so is a word that is no setting of its kind; said once, on the first
+        const word = item?.bare.find(b => p.path === `props.${b}`)
+        if (
+          word !== undefined &&
+          !hinted &&
+          !isSetting(item!.node.kind, word)
+        ) {
+          p.message += QUOTE_HINT
+          hinted = true
+        }
       }
+    }
   }
 
   const named = (id: string | undefined) => {
@@ -455,7 +502,7 @@ export function openOutline(
     const t = text.slice(depth)
     if (skipping) {
       // every indented line belongs to the refused section; only a root line ends it
-      if (depth) return void written++
+      if (depth || t[0] === '\t') return void written++
       skipping = false
     }
     // an indented line is text, never an op or a block: a removal must not be reachable from inside a section
@@ -524,7 +571,11 @@ export function openOutline(
     }
     let n: NodeLine
     try {
-      n = nodeLine(t)
+      if (t[0] === '\t')
+        throw new Error(
+          'a line is indented with spaces, one for each level, not tabs',
+        )
+      n = nodeLine(t, known)
     } catch (e) {
       // a node line read is counted, refused or not, so later unnamed ids stay as the model counts them
       written++
@@ -547,7 +598,13 @@ export function openOutline(
     if (!group || n.place || (!over && depth > group.stack.length)) {
       // a node line read is counted, refused or not, so later unnamed ids stay as the model counts them
       written++
-      throw new Error('the line is indented under nothing')
+      throw new Error(
+        !group
+          ? 'the line is indented under nothing: a top-level line starts with no space'
+          : n.place
+            ? 'only a top-level line takes a ^place: a line below one goes inside it'
+            : `the line is indented by ${depth} spaces, and the most here is ${group.stack.length}: write one space for each level`,
+      )
     }
     n.node.id = named(n.node.id)
     if ((group.size += text.length) > MAX) return
@@ -564,9 +621,9 @@ export function openOutline(
     const at = ++line
     if (raw.length > MAX) {
       // an indented line of a section already dropped is dropped with it, as decode does with a short one
-      if (skipping && /^ /.test(text)) return void written++
+      if (skipping && INDENT.test(text)) return void written++
       // as for a line the decoder cannot read: below a section's first line it drops the section
-      if (/^ /.test(raw)) group = undefined
+      if (INDENT.test(raw)) group = undefined
       else flush()
       skipping = true
       // the core stream refuses it as too long
@@ -576,7 +633,7 @@ export function openOutline(
       decode(text, at)
     } catch (e) {
       // a section is applied whole or not at all: a bad line below its first drops it. A bad first line has no group yet
-      if (/^ /.test(text)) group = undefined
+      if (INDENT.test(text)) group = undefined
       else flush()
       skipping = true
       if (e instanceof Refusal) refuse(e.problem, at)

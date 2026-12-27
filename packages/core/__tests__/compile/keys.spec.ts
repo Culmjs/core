@@ -280,7 +280,7 @@ test('a surface refuses keys under surface.trigger, with a sentence, at its node
   assert.deepEqual(found(doc), [['POLICY_VIOLATION', 'surface.trigger', 'k']])
   assert.equal(
     validateSite(doc, surfaceRegistry(), PROFILE)[0]!.message,
-    'A surface cannot have a setting that moves focus with the arrow keys.',
+    'A surface cannot have a setting that moves focus with the arrow keys. Remove keys.',
   )
   // the same container without keys is fine, and a surface compile of the refused one writes nothing
   assert.deepEqual(

@@ -1384,7 +1384,9 @@ test('a surface refuses a switch under surface.switch, in its own words, and a c
       surfaceRegistry(),
       PROFILE,
     ).map(p => p.message),
-    ['A surface cannot have a switch field.'],
+    [
+      'A surface cannot have a switch field. Use a text or number field, or buttons with an action.',
+    ],
   )
   for (const props of [
     { input: 'checkbox' },
