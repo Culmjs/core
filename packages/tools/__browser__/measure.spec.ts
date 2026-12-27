@@ -196,10 +196,7 @@ test('a fixed-dark site with a scheme toggle is measured light too, and one with
     'dark:s-scheme-dark',
     'light:s-scheme-light',
   ])
-  assert.deepEqual(await seen(false), [
-    'dark:s-scheme-dark',
-    'light:s-scheme-dark',
-  ])
+  assert.deepEqual(await seen(false), ['dark:s-scheme-dark'])
 })
 
 test('a fixed-dark site measured light presses its Light button, as the tools script would', async () => {
@@ -816,7 +813,7 @@ const contrastIn = async (body: string) => {
     }))
     await page.setViewport(800, 600)
     await page.goto('https://site.culm.invalid/', 5000)
-    const raw = await contrastOf(page, 'light', 800)
+    const { contrast: raw } = await contrastOf(page, 'light', 800)
     return Object.fromEntries(
       raw.map(r => [r.id, Math.round(r.ratio * 10) / 10]),
     )

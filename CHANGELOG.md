@@ -53,6 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - In the outline spelling, bare text may start with any currency sign.
 - `mountSurface` takes an element cloned from a `<template>`.
 - `mcpAppsResource` takes `http://localhost` and `http://127.0.0.1`, with a port, for development.
+- New node key `accept`: a block keeps a named finding, with a reason.
+- New checks: `cut-label`, and as advice `small-label` and `cut-layer`. `contrast` reads placeholders and table row fills.
 
 ### Changed
 
@@ -92,6 +94,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A picture below the top of the page, or hidden as the page opens, now loads when it comes near the window (`loading="lazy"`). One in a dialog, a popover, a scrolling block or a moved track still loads with the page, at a low priority.
 - `createSurface` and `describeSurface` refuse a profile with an unknown kind, or with a kind listed without the kinds it holds (`table` needs `table-row` and `table-cell`).
 - A surface's refusal holds at most 50 problems and says how many it leaves out.
+- `culm check`: design findings are advice; they are printed and no longer make it exit 1.
+- `culm check` prints one line for a finding seen in many cells, and what it did not look at.
+- An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
 
 ### Fixed
 
@@ -151,6 +156,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A surface refusal names the setting, its `path` and what to do, and offers no kind, unit or setting a surface refuses.
 - A tab's `current` style layer shows while its panel is open.
 - A look refused for contrast gives both colours, the ratio and the ratio needed.
+- `culm check`: text wrapped round a picture, text columns, drop caps and `position: absolute` layers are no longer reported as overlaps, unless words are drawn over one another or an absolute block hides them.
+- `culm check`: `header-edge`, `bleed-gutter`, `hero-bare`, `orphan-heading`, `all-stacked`, `stretched-button` and `no-accent` no longer fire on the audited false alarms.
+- `culm check`: a site with one colour scheme is measured in that scheme only, and a light-only look is not refused for its dark palette.
+- A row with `overflow: "scroll-x"` no longer shrinks children of a vw or % width.
+- `culm check` finds a `position: absolute` block that covers a control, a picture or a drawing.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

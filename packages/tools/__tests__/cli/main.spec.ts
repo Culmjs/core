@@ -1750,6 +1750,68 @@ test('check: allowed findings are printed with the plug-in and do not fail the c
   assert.match(none.out, /1 findings, 0 not measured/)
 })
 
+test('check: advice and an accepted finding are printed and counted, and do not fail; one line stands for a finding seen in many cells', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const soft = await checkWith(dir, [
+    found({ check: 'no-accent', advice: true }),
+    found({ check: 'overlap', accepted: 'On\u202e purpose.' }),
+  ])
+  assert.equal(soft.code, 0, soft.err)
+  assert.match(soft.err, /no-accent Button is 36 x 36\. \(advice\)$/m)
+  // the reason is text of the site: what a terminal would act on is escaped
+  assert.match(
+    soft.err,
+    /overlap Button is 36 x 36\. \(accepted: On.* purpose\.\)$/m,
+  )
+  assert.doesNotMatch(soft.err, /\u202e/)
+  assert.match(soft.out, /2 findings \(1 accepted, 1 advice\)/)
+
+  const cells = [1280, 834].flatMap(width =>
+    ['light', 'dark'].map(theme => found({ width, theme })),
+  )
+  const many = await checkWith(dir, [
+    ...cells,
+    found({ width: 390, theme: 'light', nodes: ['b2'] }),
+  ])
+  assert.equal(many.code, 1)
+  const rows = many.err.split('\n').filter(l => l.includes('tap-target'))
+  assert.equal(rows.length, 2, many.err)
+  assert.match(rows[0]!, /\[at 1280, 1280 dark, 834, 834 dark\]$/)
+  assert.match(many.out, /5 findings, 0 not measured/)
+})
+
+test('check: a line that stands for several findings has the words of the worst one', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const at = { file: 'pages/home.json', line: 3, column: 1 }
+  const line = async (...rows: [string, number | string, string][]) => {
+    const r = await checkWith(
+      dir,
+      rows.map(([check, observed, message], i) =>
+        found({ check, observed, message, width: [1280, 834][i], ...at }),
+      ),
+    )
+    const lines = r.err.split('\n').filter(l => l.includes(rows[0]![0]))
+    assert.equal(lines.length, 1, r.err)
+    return lines[0]!
+  }
+  for (const [check, mild, bad] of [
+    ['contrast', 4, 1.2],
+    ['tap-target', '40 x 60', '60 x 20'],
+    ['overflow', 4, 90],
+  ] as const)
+    for (const rows of [
+      [
+        [check, mild, 'MILD'],
+        [check, bad, 'BAD'],
+      ],
+      [
+        [check, bad, 'BAD'],
+        [check, mild, 'MILD'],
+      ],
+    ] as [string, number | string, string][][])
+      assert.match(await line(...rows), /BAD.*\[at 1280, 834\]$/, check)
+})
+
 test('check says it, not the build, found an approved package changed after it was loaded, and what to do', async () => {
   const dir = await sample()
   // a plug-in that runs while the project loads edits an approved package's file, after that package was read

@@ -75,6 +75,10 @@ export type Loaded = {
   problems: Located[]
 }
 
+/** The notices of a load that belong beside the findings of a check: an `accept` of a package left out, and a `require()` of an island. */
+export const checkNotices = (l: Loaded): Located[] =>
+  l.notices.filter(n => n.path === 'accept' || n.file?.startsWith('islands/'))
+
 // ---------------------------------------------------------------- reading
 
 type Scan = {
@@ -467,6 +471,20 @@ async function build(
     stack.pop()
     if (!root) return undefined
     comp.root = root
+    // a package does not decide what this site's check lets pass
+    if (owner)
+      walk(root, n => {
+        if (n.accept === undefined) return
+        delete n.accept
+        say(
+          notices,
+          'POLICY_VIOLATION',
+          `The package "${owner.name}" accepts findings of culm check on "${n.id}"; only the site may, so they count.`,
+          rel,
+          ['root'],
+          { nodeId: n.id, path: 'accept' },
+        )
+      })
     if (owner) {
       const at = packageFile(rel)!
       const name = owner.manifest?.components.find(

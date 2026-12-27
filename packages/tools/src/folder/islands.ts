@@ -1,4 +1,4 @@
-import { transformSync } from 'esbuild'
+import { buildSync, transformSync, type BuildFailure } from 'esbuild'
 import { ISLAND_NAME, islandProblems } from '@culmjs/core'
 import type { IslandDef, Problem } from '@culmjs/core'
 import { isObj } from '../shared.ts'
@@ -59,15 +59,58 @@ export function minifyModule(text: string): string {
 }
 
 /**
+ * The first module this text imports by a bare name (`lit`), which no browser can find; undefined when there is none, or the text does not parse.
+ * `fails` is false for a `require()` that may never run: only one the module runs first thing, with no look at whether there is a `require`, is sure to fail.
+ */
+export function bareImport(
+  text: string,
+): { name: string; fails: boolean } | undefined {
+  if (!/\b(import|export|require)\b/.test(text)) return undefined
+  const guarded =
+    /\btypeof\s+(require|module|exports)\b|\brequire\s*[^\s(\w]/.test(text)
+  try {
+    buildSync({
+      // printed again, so only a statement of the module itself starts its line
+      stdin: {
+        contents: transformSync(text, { target: 'esnext' }).code,
+        loader: 'js',
+      },
+      bundle: true,
+      external: ['./*', '../*', '/*'],
+      format: 'esm',
+      target: 'esnext',
+      write: false,
+      logLevel: 'silent',
+      logLimit: 0,
+    })
+    return undefined
+  } catch (e) {
+    // esbuild lets by an import() whose failure the module catches
+    const found = ((e as Partial<BuildFailure>).errors ?? []).flatMap(x => {
+      const name = /^Could not resolve "(.*)"$/.exec(x.text)?.[1]
+      if (!name || /^(?!node:)[a-z][a-z0-9+.-]*:/i.test(name)) return []
+      const { lineText = '', column = 0 } = x.location ?? {}
+      const before = lineText.slice(0, column)
+      const fails =
+        !/\brequire\($/.test(before) ||
+        (!guarded && /^((const|let|var) [^=]+= )?require\($/.test(before))
+      return [{ name, fails }]
+    })
+    return found.find(x => x.fails) ?? found[0]
+  }
+}
+
+/**
  * The islands of a folder: `islands/<name>.js` is the module and `islands/<name>.json` what the page needs to know of it
  * (`budget`, `size`, `load`, and `settings`, `sources`, `persistent`, `keep`, `fetch`, `guide`, `acts` when it has them). A file of a pair that is missing, a
  * descriptor that is wrong and a module over its budget are each a problem located at the file. The module is held minified, and its budget counts
- * the minified bytes. Its own text is never judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
+ * the minified bytes. Of its own text only an import by a bare name is judged: a syntax error leaves it as it is, shows when the page mounts it, and the page keeps its fallback.
  */
 export function loadIslands(
   files: ReadonlyMap<string, string>,
   read: Read,
   problems: Located[],
+  notices?: Located[],
 ): IslandDef[] {
   const names = new Set<string>()
   for (const f of files.keys())
@@ -97,6 +140,22 @@ export function loadIslands(
     }
     if (!files.has(json)) {
       report(js, `${js} needs its descriptor, ${json}, beside it.`)
+      continue
+    }
+    const bare = bareImport(files.get(js)!)
+    if (bare && !bare.fails)
+      notices?.push({
+        code: 'UNSUPPORTED_CAPABILITY',
+        message: `${js} may call require("${bare.name.slice(0, 60)}"), which a browser does not have. If it runs there, bundle the module into this one file.`,
+        file: js,
+        line: 1,
+        column: 1,
+      })
+    if (bare?.fails) {
+      report(
+        js,
+        `${js} imports "${bare.name.slice(0, 60)}" by name, which a browser cannot find. Bundle the module into this one file, for example with esbuild --bundle --format=esm.`,
+      )
       continue
     }
     const before = problems.length

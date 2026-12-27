@@ -15,6 +15,7 @@ import { ID_RE } from '../document/kinds.ts'
 import { textBad } from '../document/tools.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
+import { onlyScheme } from '../document/scheme.ts'
 import { type Registry } from '../registry/index.ts'
 import {
   FONTS,
@@ -398,13 +399,7 @@ export function checkDocument(
           `look.${fk}`,
         )
     }
-    // a site that is light for everyone never draws its dark colours, unless a trigger can change the scheme
-    const neverDark = (m: string) =>
-      m.startsWith('In dark,') &&
-      look.dark === 'light' &&
-      !JSON.stringify(doc).includes('"scheme":')
-    for (const m of checkLook(look as Look)) {
-      if (neverDark(m)) continue
+    for (const m of checkLook(look as Look, onlyScheme(doc) !== 'light')) {
       bad(m, 'look')
       if (m.startsWith('The family ')) out.at(-1)!.allowed = [...LOOK_FAMILIES]
     }

@@ -13,7 +13,14 @@ import {
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
 import { edit as editJson } from '../cuj/kit.ts'
-import { approvedShop, bindShop, withShop, yes } from '../packages/shop.ts'
+import { fixtureFiles } from '../packages/kit.ts'
+import {
+  approvedShop,
+  bindShop,
+  useShop,
+  withShop,
+  yes,
+} from '../packages/shop.ts'
 import { approvePackage } from '../../src/packages/approve.ts'
 import { connectClient } from './serve.ts'
 
@@ -633,6 +640,23 @@ test('measure names the same build as build for a site that uses an approved pac
   assert.equal(b.error, false, JSON.stringify(b.json))
   assert.match(b.json.build, /^[0-9a-f]{64}$/)
   assert.equal(m.json.build, b.json.build)
+})
+
+test('measure warns, as culm check does, of an accept of a package that was left out', async () => {
+  const files = await fixtureFiles()
+  const piece = JSON.parse(files.get('price-table.json')!)
+  piece.root.accept = { contrast: 'The author likes it faint.' }
+  files.set('price-table.json', JSON.stringify(piece))
+  const dir = await withShop(files)
+  await bindShop(dir)
+  await useShop(dir)
+  assert.ok((await approvePackage(dir, 'shop', yes)).ok)
+  const m = await (await open(true, dir)).call('measure', { pages: ['about'] })
+  assert.match(m.json.warning, /"shop" accepts findings of culm check/)
+  const plain = await (
+    await open(true, await approvedShop())
+  ).call('measure', { pages: ['about'] })
+  assert.equal(plain.json.warning, undefined)
 })
 
 test('a package the site uses that is changed and approved again after the session began is refused, with a next step that fits in a write reply', async () => {

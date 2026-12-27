@@ -450,6 +450,7 @@ export function surfaceProblems(
         'motion',
         'Remove motion; the styles animate and transition work here.',
       )
+    if (w.accept !== undefined) no('accept', 'accepted findings', 'accept')
     if (
       w.required === true &&
       (around.repeat || around.conditional || conditional(w))

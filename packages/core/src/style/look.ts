@@ -656,8 +656,8 @@ const tokenTakes = (k: string): string =>
         headingTracking: 'a number from -0.1 to 0.3',
       }[k] ?? 'a six-digit hex colour, such as #1f2937')
 
-/** Problems with a look, in plain words; empty when it passes. Checks contrast in light and dark, and the family name. */
-export function checkLook(look: Look): string[] {
+/** Problems with a look, in plain words; empty when it passes. Checks contrast in light and dark, and the family name. `darkSeen` false: no visitor gets the dark scheme, so it is not judged. */
+export function checkLook(look: Look, darkSeen = true): string[] {
   const problems: string[] = []
   const colors = {
     brand: look.brand,
@@ -704,7 +704,7 @@ export function checkLook(look: Look): string[] {
     ['light', light],
     ['dark', dark],
   ] as const) {
-    if (name === 'dark' && dark === light) continue
+    if (name === 'dark' && (dark === light || !darkSeen)) continue
     faint(name, 'text colour', c.ink, c.bg)
     faint(name, 'brand colour', c.brand, c.bg)
     faint(name, 'muted text', mutedOf(c), c.bg)

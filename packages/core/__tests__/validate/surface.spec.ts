@@ -382,6 +382,7 @@ const rows: Row[] = [
     'x',
   ],
   ['tag', one('box', { props: { tag: 'ai' } }), 'surface.trigger', 'x'],
+  ['accept', one('box', { accept: { overlap: 'why' } }), 'surface.accept', 'x'],
   ['chunk', one('list', { props: { chunk: 3 } }), 'surface.trigger', 'x'],
   [
     'showFirst',

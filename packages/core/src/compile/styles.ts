@@ -725,7 +725,14 @@ export function prepareStyles(
         }
       }
       const wd = w.style?.base?.width
-      if (typeof wd === 'object' && wd.unit === 'px')
+      // in a row that scrolls sideways a share of the width would shrink to fit, and the row never scroll
+      if (
+        typeof wd === 'object' &&
+        (wd.unit === 'px' ||
+          (p.kind === 'row' &&
+            p.style?.base?.direction !== 'column' &&
+            p.style?.base?.overflow === 'scroll-x'))
+      )
         r.base.push('flex-shrink:0')
       if (lone(ctx.centre, w, p))
         // a lone block with a max width in a row sits in the middle of the row's main axis (a header's inner row)

@@ -764,7 +764,7 @@ export function reconcile(
   errs: JsxError[] = [],
   /** The refusal for a given dotted id that would be stored under a new id, or undefined when it may be. */
   partSaid?: (id: string) => string | undefined,
-): Plan & { renamed: Renamed } {
+): Plan & { renamed: Renamed; kept: Set<string> } {
   const old = new Map<string, Node>()
   const oldParent = new Map<string, string>()
   const index = (n: Node) => {
@@ -778,10 +778,23 @@ export function reconcile(
   // who keeps which node, and under which new parent
   const claimed = new Map<Want, Node>()
   const taken = new Set<string>()
+  const twins = (id: string, kind: string, ws: Want[] = wants): number =>
+    ws.reduce(
+      (n, w) =>
+        n + +(w.id === id && w.kind === kind) + twins(id, kind, w.children),
+      0,
+    )
   const walkW = (ws: Want[]) => {
     for (const w of ws) {
       const m = w.id === undefined ? undefined : old.get(w.id)
-      if (m && m.kind === w.kind && m.id !== root.id && !taken.has(m.id)) {
+      if (
+        m &&
+        m.kind === w.kind &&
+        m.id !== root.id &&
+        !taken.has(m.id) &&
+        // JSX cannot write `accept`: of two blocks written as one that accepts a finding, neither is sure to be it
+        !(m.accept && twins(m.id, m.kind) > 1)
+      ) {
         claimed.set(w, m)
         taken.add(m.id)
       }
@@ -864,7 +877,8 @@ export function reconcile(
         // a block's part is known to its setting by its dotted id only: a copy under a new id would be a stranger to it
         const said = w.id?.includes('.') ? partSaid?.(w.id) : undefined
         if (said) errs.push(new JsxError(said, w.at, w.path))
-        if (w.id !== undefined && !said) renamed.push({ from: w.id, want: w })
+        const from = w.id
+        if (from !== undefined && !said) renamed.push({ from, want: w })
         w.id = readable(w)
       }
       seen.add(w.id!)
@@ -902,8 +916,9 @@ export function reconcile(
         // a new block starts empty, also under an id a removed one had
         real.set(w.id!, [])
         const deep = !hasClaimed(w)
+        const node = toNew(w, deep)
         entries.push({
-          op: { op: 'add', tree, parent, index: to, node: toNew(w, deep) },
+          op: { op: 'add', tree, parent, index: to, node },
           want: w,
         })
         if (!deep) place(w.id!, w.children)
@@ -932,5 +947,5 @@ export function reconcile(
   place(root.id, wants)
   entries.push(...tail)
   const kinds = new Map([...old].map(([id, n]) => [id, n.kind]))
-  return { entries, byId, kinds, renamed }
+  return { entries, byId, kinds, renamed, kept }
 }

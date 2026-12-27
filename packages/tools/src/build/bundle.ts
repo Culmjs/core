@@ -808,7 +808,9 @@ export async function buildSite(
     manifest,
     policyDelivery: policyDelivery(project.config.host),
     notices: [
-      ...loaded.notices.filter(n => n.file === LOCK_FILE),
+      ...loaded.notices.filter(
+        n => n.file === LOCK_FILE || n.file?.startsWith('islands/'),
+      ),
       ...lossNotices(project, site),
       // a named host is not Cloudflare: that one refused above
       ...((!project.config.host || project.config.host === 'other') &&

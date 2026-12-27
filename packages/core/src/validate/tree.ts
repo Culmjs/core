@@ -1,3 +1,5 @@
+import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
+import type { CheckId } from '../document/checkIds.ts'
 import { LANG_RE } from '../document/languages.ts'
 import {
   KINDS,
@@ -145,6 +147,7 @@ export const NODE_KEYS = fieldsOf<Node>({
   acts: true,
   // only lets the key through; Task 6 checks its value and the rules
   required: true,
+  accept: true,
   // only lets the key through; validate/surface.ts judges it, and a site refuses it
   action: true,
 })
@@ -2310,6 +2313,41 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         'Only a form or a field can be marked not required; on any other kind the mark has no effect.',
         'required',
       )
+  }
+  if (w.accept !== undefined) {
+    const allowed = CHECK_IDS.filter(x => !NEVER_ACCEPTED[x])
+    if (w.kind === 'instance')
+      say(
+        'A component use accepts no findings; write accept on a part inside the component.',
+        'accept',
+      )
+    else if (!isObj(w.accept) || !Object.keys(w.accept).length)
+      say(
+        'Its accept must be an object of finding names, each with a reason, such as { "gradient-text": "The wordmark is a gradient." }.',
+        'accept',
+      )
+    else
+      for (const [k, v] of Object.entries(w.accept))
+        if (!(allowed as string[]).includes(k))
+          c.out.push({
+            code: 'INVALID_NODE',
+            message: Object.hasOwn(NEVER_ACCEPTED, k)
+              ? `Its accept names "${k}", which cannot be accepted: ${NEVER_ACCEPTED[k as CheckId]}.`
+              : `Its accept names "${k.slice(0, 40)}", which is not a finding of culm check.`,
+            nodeId: w.id,
+            path: 'accept',
+            allowed,
+          })
+        else if (
+          typeof v !== 'string' ||
+          !v.trim() ||
+          v.length > 200 ||
+          hasControl(v)
+        )
+          say(
+            `Its accept needs a reason for "${k}": one line of 1 to 200 characters.`,
+            `accept.${k}`,
+          )
   }
   const refs = refsFor(e.items, c.app.values)
   if (w.kind === 'instance') {

@@ -21,6 +21,9 @@ const made: string[] = []
 after(async () => {
   for (const d of made.splice(0)) await rm(d, { recursive: true, force: true })
 })
+// a temporary folder of this file's own: other programs start Chrome too, and their profiles are not ours to count
+process.env.TMPDIR = await mkdtemp(join(tmpdir(), 'culm-browser-'))
+made.push(process.env.TMPDIR)
 const empty = async () => {
   const d = await mkdtemp(join(tmpdir(), 'culm-find-'))
   made.push(d)

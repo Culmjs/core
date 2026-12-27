@@ -201,9 +201,12 @@ export const updateBlock: OpFn<'updateBlock'> = (doc, registry, op, ctx) => {
   // The place of the block stays: its slot, placement, visibility, show conditions, lock and name; `replace` keeps the position among siblings.
   // A `required` mark is a person's, not the look's: on every node that is in both subtrees, an explicit mark (true or false) wins over the new look's.
   // A `false` is carried only to a node that is still a form or a field (validation refuses it on any other kind, and the person never wrote it there); the node is then listed in the reset note, as any difference is.
+  // The findings a node accepts are a person's too.
   const marks = new Map<string, boolean>()
+  const accepts = new Map<string, Node['accept']>()
   walk(old, w => {
     if (w.required !== undefined) marks.set(w.id, w.required)
+    if (w.accept !== undefined) accepts.set(w.id, w.accept)
   })
   const mark = (n: Node): Node => ({
     ...n,
@@ -211,6 +214,7 @@ export const updateBlock: OpFn<'updateBlock'> = (doc, registry, op, ctx) => {
     (marks.get(n.id) || n.kind === 'form' || n.kind === 'field')
       ? { required: marks.get(n.id) }
       : {}),
+    ...(accepts.has(n.id) ? { accept: accepts.get(n.id) } : {}),
     ...(n.children ? { children: n.children.map(mark) } : {}),
   })
   const placed: Node = { ...mark(fresh), slot: old.slot }
