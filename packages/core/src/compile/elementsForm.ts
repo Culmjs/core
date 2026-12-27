@@ -334,6 +334,9 @@ function unname(
     }
 }
 
+/** The controls with no words of their own, which take no `dir`. */
+const NO_TEXT = ['checkbox', 'radio', 'switch', 'range']
+
 function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
   // a link or a trigger that points at the field lands on its control, which takes the focus (the first choice of a radio group)
   const { id: target, ...attrs } = all
@@ -389,6 +392,11 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
     required: p.required ? '' : undefined,
+    dir:
+      !NO_TEXT.includes(p.input as string) &&
+      (p.dir === 'ltr' || p.dir === 'rtl')
+        ? p.dir
+        : undefined,
     // the editor disables every control; `data-off` marks the one whose prop is on, which the `disabled` layer follows there
     disabled: ctx.mode === 'edit' || p.disabled === true ? '' : undefined,
     'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,

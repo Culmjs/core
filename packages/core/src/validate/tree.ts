@@ -2053,6 +2053,14 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         : 'Only a checkbox or a switch field takes checked. Remove checked, or make the input a checkbox or a switch.',
       'props.checked',
     )
+  if (
+    p.dir !== undefined &&
+    oneOf(p.input, ['checkbox', 'radio', 'switch', 'range'])
+  )
+    say(
+      'This control has no text of its own: set the direction on its block.',
+      'props.dir',
+    )
   if (typeof p.rows === 'number' && !isTextarea(p)) say(ROWS_ONLY, 'props.rows')
   checkTickStyle(w.style, p, say)
   checkFieldDirection(w.style, p, say)

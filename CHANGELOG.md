@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`store` in a reply takes a map**, `{ "store": { "eta": "arrives", "status": "status" } }`: one live node and one request keep a whole record, up to 32 values, as one of the 8 replies.
 - **A backend may be a path of the site**, `{ "name": "api", "url": "/api" }`, so one build works on every host.
 - **A text takes `visuallyHidden`**, for words only a screen reader says, on sites and surfaces.
+- **A field takes `dir`**, the direction of what is typed: a phone number in a page that runs from right to left.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.

@@ -183,6 +183,8 @@ A field with `"name": "message"`, and `text` or no `input`, is a box of several 
 
 Every field takes `label`, `required`, `disabled`, `hint` and `error`. A `hint` and an `error` are texts of at most 200 characters, printed under the field and read out with it. An `error` also marks the field as wrong, and `style.invalid` is how it then looks. The words a browser says of an empty or a wrong field can be set for each language, with `missing` and `wrong` in its [labels](folder-sites.md#sitejson).
 
+In a page that runs from right to left, `"dir": "ltr"` on a field sets the direction of what is typed, for a phone number or an email. A checkbox, a radio, a switch and a range have no text of their own and take none.
+
 There is no field for a file.
 
 A form in steps is a [state](states.md) with one block for each step. A button that moves it with `{ "step": …, "valid": true }` does so only when the fields that show are right.

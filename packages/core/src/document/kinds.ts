@@ -893,6 +893,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         maxLength: 5000,
         hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
+      // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
+      dir: { ...sel(['ltr', 'rtl']), unlisted: true },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
       rows: {
         type: 'number',

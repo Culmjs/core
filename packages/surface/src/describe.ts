@@ -82,7 +82,7 @@ const REFUSED = new Set([
   'tabs',
   'src',
 ])
-/** The settings of a `field` the text leaves out: a surface refuses `post` (`surface.post`), `autocomplete` is a site's only, and it takes the others (the text is full); a plug-in kind keeps its own of these names. */
+/** The settings of a `field` the text leaves out: a surface refuses `post` (`surface.post`), `autocomplete` is a site's only, `dir` is not taught, and it takes the others (the text is full); a plug-in kind keeps its own of these names. */
 const CONTROL = new Set([
   'post',
   'value',
@@ -90,6 +90,7 @@ const CONTROL = new Set([
   'hint',
   'error',
   'autocomplete',
+  'dir',
 ])
 /** The `field.input` choices the text leaves out: a surface refuses a password (`surface.password`), and takes `tel`. */
 const NO_INPUT = new Set(['password', 'tel'])

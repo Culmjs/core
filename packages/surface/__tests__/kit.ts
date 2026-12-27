@@ -342,7 +342,7 @@ function byHand(): Node[] {
           hint: 'As on your card',
           error: 'Too short',
         }),
-        field('f2', { name: 'email', input: 'email', key: 'two' }),
+        field('f2', { name: 'email', input: 'email', key: 'two', dir: 'ltr' }),
         field('f3', { name: 'subject', input: 'search', key: 'three' }),
         field('f4', { name: 'subject', input: 'number', key: 'four' }),
         field('f5', { name: 'message', key: 'five' }),
@@ -663,6 +663,7 @@ export const HOSTILE_PATCHES: {
       ['max', '1;2'],
       ['step', 'javascript:1'],
       ['aria-pressed', 'mixed'],
+      ['dir', 'auto'],
     ] as const
   ).map(([name, v]) => ({
     name: `${name} ${v}`,
