@@ -113,10 +113,13 @@ var t=e.target;
 if(t.form&&t.setCustomValidity)(t.type=="radio"&&t.name?[...t.form.querySelectorAll("[type=radio]")].filter(x=>x.name==t.name):[t]).map(x=>x.setCustomValidity(""))
 }));
 on("click",e=>{
-var o=e.target.closest&&e.target.closest("[data-s-on]");
-if(o)o.getAttribute("data-s-on").split(" ").map(s=>{var k="data-s-"+s.split(":")[2],h=o.closest("["+k+"]");if(h){h._first=h._first||{};h._first[k]=h._first[k]||h.getAttribute(k)}});
 var b=e.target.closest&&e.target.closest("[data-valid]"),f=b&&b.closest("form");
-if(f&&![...f.querySelectorAll("input,select,textarea")].every(x=>!shows(x)||x.reportValidity())){e.preventDefault();e.stopImmediatePropagation()}
+if(f&&![...f.querySelectorAll("input,select,textarea")].every(x=>!shows(x)||x.reportValidity()))return e.preventDefault(),e.stopImmediatePropagation();
+b=e.target.closest&&e.target.closest("[data-s-on]");
+if(b)b.getAttribute("data-s-on").split(" ").map(s=>{
+var p=s.split(":"),k="data-s-"+p[2],h=/^(set|toggle|step)$/.test(p[1])&&b.closest("["+k+"]");
+if(h){h._first=h._first||{};h._first[k]=h._first[k]||h.getAttribute(k)}
+})
 })
 })())`
 
