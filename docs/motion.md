@@ -4,7 +4,7 @@ A node may hold one `motion`: a trigger, and either a named `effect` or a list o
 
 This page is the reference for the grammar. The JSON on it is built by a test. For motion through MCP, see [mcp.md](mcp.md#motion-on-a-heading). For shaders, see [the GPU summary](gpu/exit.md).
 
-A visitor who asks for reduced motion sees the page still, in its finished state. So does a visitor with scripts off, `culm check` and the editor. A surface takes no motion.
+A visitor who asks for reduced motion sees the page still, in its finished state. With scripts off, a motion that CSS plays still plays and any other is in its finished state: [What it costs](#what-it-costs) says which is which. A surface takes no motion.
 
 ## A named effect
 

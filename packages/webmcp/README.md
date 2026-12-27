@@ -48,7 +48,7 @@ const answer = await modelContext.executeTool(tool, {
 JSON.parse(answer) // the result, or { ok: false, reason }
 ```
 
-The second argument is an object, not JSON text, and the answer is JSON text. It is `"undefined"` for a tool that returns nothing.
+The second argument is an object, not JSON text, and the answer is JSON text. A static form gives no answer: the page goes to where the form posts.
 
 ## What is listed
 

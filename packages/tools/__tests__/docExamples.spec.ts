@@ -404,11 +404,9 @@ test('a plug-in of the docs is registered, and its blocks are inserted and set',
   const plugins = all.filter(e => e.lang === 'ts' && e.how === 'plugin')
   assert.ok(plugins.length)
   for (const e of plugins) {
-    // in the tree of this package, so that its imports are found
-    const dir = await mkdtemp(
-      fileURLToPath(new URL('../.doc-plugin-', import.meta.url)),
-    )
-    dirs.push(dir)
+    const dir = await temp()
+    // so that its imports are found
+    await symlink(join(ROOT, 'node_modules'), join(dir, 'node_modules'))
     await writeFile(join(dir, 'plugin.ts'), e.text)
     const { default: plugin } = await import(join(dir, 'plugin.ts'))
     const registry = createRegistry()

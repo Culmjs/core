@@ -88,41 +88,108 @@ A linked run takes the brand colour and an underline. Give the run a `color` and
 
 A `list` or a `table` with `repeat` draws one child for each row. Inside it, `bind` puts a field of the row in a setting, and in a text the run has the `bind`:
 
-```json fragment
+```json file=data/loaves.json
 {
-  "id": "menu",
-  "kind": "list",
-  "repeat": {
-    "source": "menu",
-    "sort": { "field": "name", "dir": "asc" },
-    "max": 20
-  },
-  "children": [
-    {
-      "id": "item",
-      "kind": "column",
-      "bind": { "link": { "from": "item", "field": "page" } },
-      "children": [
-        {
-          "id": "photo",
-          "kind": "image",
-          "bind": {
-            "src": { "from": "item", "field": "photo" },
-            "alt": { "from": "item", "field": "name" }
-          }
+  "fields": { "name": "text", "price": "text", "photo": "text" },
+  "rows": [
+    { "name": "Rye", "price": "6", "photo": "https://example.org/rye.jpg" }
+  ]
+}
+```
+
+```json file=pages/loaves.json
+{
+  "id": "loaves",
+  "title": "Loaves",
+  "slug": "/loaves",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "id": "cards",
+        "kind": "list",
+        "repeat": {
+          "source": "loaves",
+          "sort": { "field": "name", "dir": "asc" },
+          "max": 20
         },
-        {
-          "id": "name",
-          "kind": "text",
-          "props": {
-            "runs": [
-              { "text": "", "bind": { "from": "item", "field": "name" } }
+        "children": [
+          {
+            "id": "card",
+            "kind": "column",
+            "children": [
+              {
+                "id": "photo",
+                "kind": "image",
+                "bind": {
+                  "src": { "from": "item", "field": "photo" },
+                  "alt": { "from": "item", "field": "name" }
+                }
+              },
+              {
+                "id": "name",
+                "kind": "text",
+                "props": {
+                  "runs": [
+                    { "text": "", "bind": { "from": "item", "field": "name" } }
+                  ]
+                }
+              }
             ]
           }
-        }
-      ]
-    }
-  ]
+        ]
+      },
+      {
+        "id": "prices",
+        "kind": "table",
+        "props": { "header": true, "caption": "Prices" },
+        "repeat": { "source": "loaves" },
+        "children": [
+          {
+            "id": "head",
+            "kind": "table-row",
+            "children": [
+              {
+                "id": "headcell",
+                "kind": "table-cell",
+                "children": [
+                  {
+                    "id": "headtext",
+                    "kind": "text",
+                    "props": { "runs": [{ "text": "Price" }] }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "row",
+            "kind": "table-row",
+            "children": [
+              {
+                "id": "cell",
+                "kind": "table-cell",
+                "children": [
+                  {
+                    "id": "price",
+                    "kind": "text",
+                    "props": {
+                      "runs": [
+                        {
+                          "text": "",
+                          "bind": { "from": "item", "field": "price" }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
 }
 ```
 
