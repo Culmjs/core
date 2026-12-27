@@ -127,6 +127,11 @@ test('pressed is refused on a button that says something else of itself', () => 
   assert.deepEqual(at(b('a', {}, click({ set: 'ack', to: 'on' }))), [])
 })
 
+test('a button with a broken trigger is a problem, not a throw', () => {
+  for (const on of [[null], [{ on: 'click' }], 'x', {}])
+    assert.ok(said([b('a', {}, { on })]).length, JSON.stringify(on))
+})
+
 test('a row decides it from a field that is true or false, and any other field is refused', () => {
   assert.deepEqual(pressed([row({ from: 'item', field: 'got' })]), [
     'true',
@@ -139,18 +144,32 @@ test('a row decides it from a field that is true or false, and any other field i
   )
 })
 
-test('a live list fills no pressed, so its row cannot bind one', () => {
-  const live = {
-    ...row({ from: 'item', field: 'got' }),
-    live: { source: 'items', load: 'view', rows: 'rows' },
-  } as Node
-  const doc = siteWith([live], {
-    backends: [{ name: 'api', url: 'https://api.example.com' }],
-    liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
-  } as object)
+test('a live list fills no pressed and wires no copy, so its row takes neither', () => {
+  const doc = (l: Node) =>
+    siteWith(
+      [
+        {
+          ...l,
+          live: { source: 'items', load: 'view', rows: 'rows' },
+        } as Node,
+      ],
+      {
+        ...values,
+        backends: [{ name: 'api', url: 'https://api.example.com' }],
+        liveSources: [{ name: 'items', backend: 'api', path: '/items' }],
+      } as object,
+    )
+  const at = (l: Node) => validateSite(doc(l), reg).map(p => [p.path, p.code])
+  assert.deepEqual(at(row({ from: 'item', field: 'got' })), [
+    ['bind.pressed', 'UNSUPPORTED_CAPABILITY'],
+  ])
+  const sets = b('late', {}, click({ value: 'status', to: 'late' }))
   assert.deepEqual(
-    validateSite(doc, reg).map(p => [p.path, p.code]),
-    [['bind.pressed', 'UNSUPPORTED_CAPABILITY']],
+    at({
+      ...node('l', 'list', [node('box', 'box', [sets])]),
+      repeat: { source: 'dishes' },
+    }),
+    [['props.pressed', 'UNSUPPORTED_CAPABILITY']],
   )
 })
 

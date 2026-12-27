@@ -161,7 +161,7 @@ A `button` takes `props.current`, a switch, as a `text` does: it writes `aria-cu
 A `button` takes `props.pressed`, a switch, for a button that is on or off: "Acknowledge" on an alert, a filter that stays on, an item that is ticked. It writes `aria-pressed="true"` or `"false"`, and with no `pressed` nothing is written. While it is true the button's `current` layer dresses it; the style layer named `pressed` is another thing, the look while the pointer holds the button down. What keeps it true:
 
 - **A click that sets or toggles a state.** The button is pressed while the state has the value it sets, or while the state it toggles is on (the first such action of its click counts). The page starts at what the state's `initial` says, whatever `pressed` says. A toggle without `pressed` is a disclosure: it says `aria-expanded`, and Escape turns the state off. With `pressed` it says `aria-pressed` alone, and Escape leaves the state as it is.
-- **A click that sets a site value to a fixed word**, and no state: `{ "value": "status", "to": "late" }`. The button is pressed while the value is that word, also after a `clear`, a reply that stores it, or a visit that kept it. Nothing is said of such a button without `pressed`, since a site value has no list of the values it takes.
+- **A click that sets a site value to a fixed word**, and no state: `{ "value": "status", "to": "late" }`. The button is pressed while the value is that word, also after a `clear`, a reply that stores it, or a visit that kept it. Nothing is said of such a button without `pressed`, since a site value has no list of the values it takes. In a row of a live list it is refused.
 - **A row**, with `bind: { "pressed": { "from": "item", "field": "<field>" } }` on a field that is true or false (any other type is refused at `bind.pressed`; a live list refuses the binding). A row with no value there is not pressed.
 - **You**, or on a surface a patch, in any other case.
 
@@ -566,7 +566,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | Script    | Size             | Included when                                                             |
 | --------- | ---------------- | ------------------------------------------------------------------------- |
 | base      | 304–10,424 bytes | always (includes open, mail, keys, hover, form and layer parts when used) |
-| states    | 3,857 bytes      | a node on the page uses states or triggers                                |
+| states    | 3,930 bytes      | a node on the page uses states or triggers                                |
 | timeline  | 5,963–8,754 B    | the rendered page needs the motion host                                   |
 | gpuLoader | 892 bytes        | the page renders GPU/WASM regions in main                                 |
 | gpuHost   | 9,510 bytes      | lazy `_culm/gpu.js` asset (loaded via SRI)                                |

@@ -98,7 +98,8 @@ export function checkBarOff(
 
 /** Why a button cannot have `pressed`: it already says something else of itself. */
 function pressedProblem(w: Node): string | undefined {
-  const does = (k: string) => w.on?.some(t => k in t.do)
+  const does = (k: string) =>
+    Array.isArray(w.on) && w.on.some(t => isObj(t) && isObj(t.do) && k in t.do)
   if (isLink(w))
     return 'A link goes to a place and is not on or off: remove pressed, or remove the link.'
   if (tabsOf(w) === 'tab')

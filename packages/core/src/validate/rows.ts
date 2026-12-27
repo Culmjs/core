@@ -270,6 +270,8 @@ const bindsTop = (c: Ctx, w: Node): boolean => {
 }
 const rowTrigger = (verb: string) =>
   `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
+const ROW_PRESSED =
+  'A live list copies its row after the page scripts have run, so a button in a row cannot follow the site value it sets. Remove pressed, or move the button outside the list.'
 const rowBind = (k: string) =>
   `This block binds "${k}" to a field of the row, but a live list fills only a button's label, the link of a button, an image, a row, a column or a box, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const valueBind = (k: string) =>
@@ -424,6 +426,12 @@ export function checkComposedRows(
               )
             )
               say(w, rowBind(k), `bind.${k}`, `row-bind.${k}`)
+          if (
+            w.props?.pressed !== undefined &&
+            Array.isArray(w.on) &&
+            w.on.some(x => isObj(x) && isObj(x.do) && 'value' in x.do)
+          )
+            say(w, ROW_PRESSED, 'props.pressed', 'row-pressed')
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
           if (Array.isArray(w.on))

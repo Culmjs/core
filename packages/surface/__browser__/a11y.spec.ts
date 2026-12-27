@@ -634,3 +634,26 @@ test('a choice the server holds: a patch presses the same button', async () => {
   await change(s, { op: 'setProps', id: 'eggs', props: { pressed: false } })
   assert.deepEqual(await now(), [true, 'false'])
 })
+
+test('a patch with a site value in a trigger draws, and does nothing', async () => {
+  const s = await shown([
+    { ...button('go'), props: { label: 'go', pressed: false } },
+  ])
+  const snap = JSON.parse(
+    JSON.stringify(s.snapshot()).replace(
+      '"aria-pressed":"false"',
+      '"aria-pressed":"false","data-s-on":"click:value:a:%"',
+    ),
+  )
+  await p.load()
+  await p.mount()
+  await p.send(snap)
+  assert.equal(
+    await read(
+      `window.root.querySelector('[data-s-on]').getAttribute('aria-pressed')`,
+    ),
+    'false',
+  )
+  await read(`window.views.host.destroy()`)
+  assert.deepEqual(p.page.errors, [])
+})

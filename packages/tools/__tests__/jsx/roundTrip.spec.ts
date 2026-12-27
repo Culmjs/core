@@ -59,6 +59,7 @@ const FORMS: [string, string, Obj, Obj?][] = [
   ),
   ['disabled text', 'text', { disabled: true }],
   ['disabled button', 'button', { label: 'B', disabled: true }],
+  ['pressed button', 'button', { label: 'B', pressed: true }],
   ['linked icon', 'icon', { name: 'star', link: url, label: 'L' }],
   ['details', 'details', { summary: 'S', marker: 'plus' }],
   ...['checkbox', 'switch', 'radio', 'range', 'select'].flatMap(

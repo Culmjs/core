@@ -23,6 +23,7 @@ export type StatesWin = {
   HTMLFormElement?: unknown
   MutationObserver?: new (cb: () => void) => {
     observe(e: Element, o: { attributes: boolean }): void
+    disconnect(): void
   }
   IntersectionObserver?: new (
     cb: (es: { target: Element; isIntersecting: boolean }[]) => void,
@@ -199,13 +200,19 @@ export function hostStates(
         }
         // a pressed button that sets a site value: the live script mirrors each on the page root
         if (v == 'value') {
-          const r = d.documentElement!,
-            see = () => {
+          const r = d.documentElement
+          // a surface has no page root and no value
+          if (!r) return
+          const see = () => {
               const c = ga(r, 'data-v-' + a)
-              if (c != null) sa(el, 'aria-pressed', c == decodeURIComponent(x))
-            }
+              // a page swapped out takes its buttons with it
+              if (!el.isConnected || signal?.aborted) m.disconnect()
+              else if (c != null)
+                sa(el, 'aria-pressed', c == decodeURIComponent(x))
+            },
+            m = new w.MutationObserver!(see)
+          m.observe(r, { attributes: true })
           see()
-          new w.MutationObserver!(see).observe(r, { attributes: true })
         }
         // a button that a surface's patch drew says what the state is now; one that is pressed opens nothing, so Escape leaves it
         else if (
