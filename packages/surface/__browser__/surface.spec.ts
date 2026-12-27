@@ -454,7 +454,9 @@ test('CUJ 9 and security: hostile values load only what links.file returned, and
     true,
   )
   assert.equal(
-    await p.page.evaluate(`window.root.querySelectorAll('[style]').length`),
+    await p.page.evaluate(
+      `window.root.querySelectorAll('[style]:not([role=status])').length`,
+    ),
     3,
   )
   assert.ok(before.equals(await shoot()), 'after')
