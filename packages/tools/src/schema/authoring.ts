@@ -128,6 +128,8 @@ const repeat: Schema = {
         'lower-roman',
         'upper-roman',
         'lower-alpha',
+        'persian',
+        'arabic-indic',
       ],
     },
   },

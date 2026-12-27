@@ -523,7 +523,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         m === 'decimal-leading-zero' ||
         m === 'lower-roman' ||
         m === 'upper-roman' ||
-        m === 'lower-alpha'
+        m === 'lower-alpha' ||
+        m === 'persian' ||
+        m === 'arabic-indic'
         ? 'ol'
         : 'ul'
     },
@@ -539,6 +541,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         'lower-roman',
         'upper-roman',
         'lower-alpha',
+        'persian',
+        'arabic-indic',
       ]),
       reversed: { type: 'switch' },
       start: { type: 'number', min: 1, max: 9999, int: true },

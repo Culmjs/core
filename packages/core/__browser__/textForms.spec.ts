@@ -84,3 +84,38 @@ test('overflow scroll pans both ways inside its box', () =>
       assert.deepEqual(got, [100, 120])
     },
   ))
+
+test('a Persian and an Arabic list count in their own digits', () =>
+  openDoc(
+    browser,
+    [
+      ...(['persian', 'arabic-indic'] as const).map(
+        (marker, i) =>
+          ({
+            ...node(`l${i}`, 'list', [
+              node(`r${i}`, 'box', [text(`t${i}`, `Item ${i}`)]),
+            ]),
+            props: { marker },
+          }) as Node,
+      ),
+    ],
+    {},
+    async p => {
+      // the width of the drawn number is that of the digit in the page's font
+      const drawn = await p.evaluate<[string, number, number][]>(
+        `[...document.querySelectorAll('ol')].map((ol, i) => {
+          const li = ol.firstElementChild, s = document.createElement('span')
+          const c = getComputedStyle(li, '::before')
+          s.style.cssText = 'position:absolute;white-space:pre'; s.textContent = ['۱.', '١.'][i]
+          li.append(s)
+          return [c.content.match(/persian|arabic-indic/)[0], parseFloat(c.width), s.getBoundingClientRect().width]
+        })`,
+      )
+      assert.deepEqual(
+        drawn.map(d => d[0]),
+        ['persian', 'arabic-indic'],
+      )
+      for (const [m, a, b] of drawn)
+        assert.ok(Math.abs(a - b) < 1, `${m} ${a} ${b}`)
+    },
+  ))

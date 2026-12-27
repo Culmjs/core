@@ -91,6 +91,8 @@ A linked run takes the brand colour and, outside a header or a `nav`, an underli
 
 **A mail address is not in the page as you wrote it.** The link has no address until the visitor presses it, moves the focus to it or types on it, and a link whose words are the address reads `hello [at] example.org` until then. This keeps the address from programs that collect them. With scripts off the link does nothing. No setting turns it off, so use words such as "Write to us" where the look matters. Only an address with a subject, `{ "url": "mailto:hello@example.org?subject=Order" }`, stands in the page as written.
 
+A `list` numbers or marks its items with `marker`: `none`, `disc`, `circle`, `square`, `decimal` (1.), `decimal-leading-zero` (01), `lower-roman`, `upper-roman`, `lower-alpha`, `persian` (۱.) or `arabic-indic` (١.). The digits do not follow the page's language by themselves.
+
 ## Values from a data source
 
 A `list` or a `table` with `repeat` draws one child for each row. Inside it, `bind` puts a field of the row in a setting, and in a text the run has the `bind`:

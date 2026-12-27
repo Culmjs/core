@@ -334,6 +334,8 @@ export const MARKERS = new Set<unknown>([
   'lower-roman',
   'upper-roman',
   'lower-alpha',
+  'persian',
+  'arabic-indic',
 ])
 export const markerRules =
   (

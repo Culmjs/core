@@ -747,6 +747,16 @@ test('bullet markers are scaled, counters are not', () => {
     compileStyles(list('decimal'), ctx()).css,
     /content:counter\(s[\w-]+,decimal\) "\. "/,
   )
+  for (const m of ['persian', 'arabic-indic']) {
+    assert.match(
+      compileStyles(list(m), ctx()).css,
+      new RegExp(`content:counter\\(s[\\w-]+,${m}\\) "\\. "`),
+    )
+    assert.equal(
+      KINDS.list.tag(null, { props: { marker: m } } as never, null),
+      'ol',
+    )
+  }
 })
 
 const compileFor = (w: Partial<Node>, mode: 'edit' | 'live' = 'live') => {

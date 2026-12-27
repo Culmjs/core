@@ -660,6 +660,8 @@ export type Repeat = {
     | 'lower-roman'
     | 'upper-roman'
     | 'lower-alpha'
+    | 'persian'
+    | 'arabic-indic'
 }
 
 export type Link =

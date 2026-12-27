@@ -27,6 +27,8 @@ export const MARKERS = [
   'lower-roman',
   'upper-roman',
   'lower-alpha',
+  'persian',
+  'arabic-indic',
 ]
 
 export const scalar = (t: unknown): t is 'text' | 'number' | 'boolean' =>
