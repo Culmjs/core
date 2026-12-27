@@ -60,6 +60,17 @@ The words of a `text` are `runs`, each a piece with its own style or link:
 
 A run's `style` takes `weight` (100 to 900 in hundreds), `italic`, `underline`, `strike`, `upper`, `smallCaps`, `color`, `size`, `font`, `letterSpacing`, `bg`, `radius`, `baseline` (`super` or `sub`), `underlineColor`, `underlineOffset` and `nowrap`. `{ "br": true }`, a run of its own, starts a new line. Beside `text`, a run may have `link`, `bind`, `bindHref`, `code`, `math` and `lang`.
 
+Some styles for a printed page, in `style.base` of a text:
+
+| Style         | Does                                                                               |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `textColumns` | Sets the text in 1 to 4 columns                                                    |
+| `balance`     | Makes the lines of a heading about as long as each other                           |
+| `clampLines`  | Cuts the text after 1 to 10 lines                                                  |
+| `fitWidth`    | Makes one line as wide as the block                                                |
+| `smallCaps`   | Small capitals                                                                     |
+| `float`       | `start` or `end`: the block goes to that side and the text after it runs around it |
+
 A link is one of these, in a run, a button, an icon, an image or a block:
 
 | Link                               | Goes to                                         |

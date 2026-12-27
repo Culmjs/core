@@ -37,11 +37,11 @@ Three keys do the work.
 
 **`state`** is a list of at most 8 states. The block that holds one, and everything inside that block, can read it and change it. Nothing outside can, so put the state on a block around both the button and what it changes.
 
-| Key       | Value                                                                 |
-| --------- | --------------------------------------------------------------------- |
-| `name`    | Lower-case letters, digits and `-`, at most 32                        |
-| `values`  | A list of such words, or `"on-off"` for the two values `on` and `off` |
-| `initial` | The value it has when the page loads                                  |
+| Key       | Value                                                                                                           |
+| --------- | --------------------------------------------------------------------------------------------------------------- |
+| `name`    | Lower-case letters, digits and `-`, at most 32. A few words are taken, such as `open`, and the build names them |
+| `values`  | A list of such words, or `"on-off"` for the two values `on` and `off`                                           |
+| `initial` | The value it has when the page loads                                                                            |
 
 **`on`** is a list of triggers. Each says when, in `on`, and what, in `do`.
 

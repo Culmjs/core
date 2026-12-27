@@ -63,9 +63,9 @@ const list = (
 })
 const any = (...anyOf: Schema[]): Schema => ({ anyOf })
 const bool: Schema = { type: 'boolean' }
-/** The words a `forms` text lists after "one of". */
+/** The words a `forms` text lists after "one of", up to the colon of a note. */
 const word = (k: keyof Decl): Schema =>
-  oneOf(PROPS[k].forms.slice('one of '.length).split(', '))
+  oneOf(PROPS[k].forms.slice('one of '.length).split(':')[0]!.split(', '))
 
 const colorRef = obj({ style: matches(STYLE_ID_RE) })
 const color = any(

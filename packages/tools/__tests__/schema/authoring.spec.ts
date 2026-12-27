@@ -9,7 +9,7 @@ import {
   LOOK_FAMILIES,
   validateSite,
 } from '@culmjs/core'
-import type { Plugin, Registry } from '@culmjs/core'
+import type { Node, Plugin, Registry } from '@culmjs/core'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import type { ErrorObject } from 'ajv/dist/2020.js'
 import { copyFixture } from '../fixtures.ts'
@@ -25,6 +25,11 @@ import {
 import { SCHEMES } from '../../../core/src/document/listTools.ts'
 import { LOOK_VOCAB } from '../../../core/src/style/look.ts'
 import { MARKERS } from '../../../core/src/validate/data.ts'
+import {
+  geometryBad,
+  RUN_KEYS,
+  RUN_STYLE,
+} from '../../../core/src/validate/tree.ts'
 import { EVENTS } from '../../../core/src/validate/states.ts'
 import { sampleBlocks } from '../fixtures/sample-blocks.ts'
 import { LOOK } from '../../../core/__tests__/kit.ts'
@@ -1992,4 +1997,89 @@ test('dnsPrefetch is true or false in the schema, on the site and on a page', ()
     assert.ok(ok({ name: 'x', dnsPrefetch: v }).ok, `${v}`)
   for (const v of ['on', 1, null])
     assert.ok(!ok({ name: 'x', dnsPrefetch: v }).ok, `${v}`)
+})
+
+test('a run, a link, a state, a slot, a placement, a hide, a geometry and a motion step have a shape, and the schema and the validator agree on each', () => {
+  const registry = createRegistry()
+  const ok = check(registry)
+  const text = (more: object, runs: unknown = [{ text: 'A' }]) => ({
+    id: 'a',
+    name: 'A',
+    slot: {},
+    kind: 'text',
+    props: { runs },
+    ...more,
+  })
+  const step = {
+    target: 'self',
+    from: { opacity: 0 },
+    to: { opacity: 1 },
+    durationMs: 200,
+  }
+  const moved = (more: object) =>
+    text({ motion: { trigger: 'load', steps: [{ ...step, ...more }] } })
+  const state = { name: 'menu', values: 'on-off', initial: 'off' }
+  const cases: [string, object, boolean][] = [
+    ['runs', text({}, [{ text: 'A' }, { br: true }, { text: 'B' }]), true],
+    ['runs', text({}, [{ text: 'A', br: true }]), false],
+    ['runs', text({}, [{ txt: 'A' }]), false],
+    ['runs', text({}, [{ text: 'A', style: { weight: 700 } }]), true],
+    ['runs', text({}, [{ text: 'A', style: { weight: 450 } }]), false],
+    ['runs', text({}, [{ text: 'A', style: { padding: 4 } }]), false],
+    ['link', text({}, [{ text: 'A', link: { page: '/' } }]), true],
+    [
+      'link',
+      text({}, [{ text: 'A', link: { page: '/', url: 'https://a.example' } }]),
+      false,
+    ],
+    ['style.weight', text({ style: { base: { weight: 450 } } }), false],
+    ['state', text({ state: [state] }), true],
+    ['state', text({ state: [{ ...state, values: ['one'] }] }), false],
+    ['state', text({ state: [{ ...state, initial: undefined }] }), false],
+    ['slot', text({ slot: { grow: 1, align: 'end' } }), true],
+    ['slot', text({ slot: { grow: 13 } }), false],
+    ['slot', text({ slot: { width: 1 } }), false],
+    ['placement', text({ placement: { mode: 'behind', x: 4 } }), true],
+    ['placement', text({ placement: { mode: 'over' } }), false],
+    ['hide', text({ hide: { phone: true } }), true],
+    ['hide', text({ hide: { phone: false } }), false],
+    ['motion', moved({ delayMs: 100, ease: 'ease-out' }), true],
+    ['motion', moved({ durationMs: 0 }), false],
+    ['motion', moved({ from: { x: 1 }, to: { x: 2 } }), false],
+    ['motion', moved({ target: 'parent' }), false],
+  ]
+  for (const [what, node, good] of cases) {
+    const label = `${what} ${JSON.stringify(node)}`
+    const doc = emptySite('T', LOOK)
+    doc.pages[0]!.root.children = [node as Node]
+    assert.equal(validateSite(doc, registry).length === 0, good, label)
+    const r = ok({
+      root: { kind: 'column', children: [JSON.parse(JSON.stringify(node))] },
+    })
+    assert.equal(r.ok, good, `${label} ${JSON.stringify(r.errors.at(-1))}`)
+  }
+  const { $defs } = authoringSchema(registry) as {
+    $defs: {
+      run: {
+        anyOf: { properties: Record<string, { properties?: object }> }[]
+      }
+      geometry: { properties: { type: { enum: string[] } } }
+    }
+  }
+  const run = $defs.run.anyOf[1]!.properties
+  assert.deepEqual(Object.keys(run).sort(), [...RUN_KEYS].sort())
+  assert.deepEqual(
+    Object.keys(run.style!.properties!).sort(),
+    [...RUN_STYLE].sort(),
+  )
+  for (const type of $defs.geometry.properties.type.enum)
+    assert.notEqual(
+      geometryBad({ type }),
+      'has a type that is not a shape geometry.',
+      type,
+    )
+  assert.equal(
+    geometryBad({ type: 'cube' }),
+    'has a type that is not a shape geometry.',
+  )
 })
