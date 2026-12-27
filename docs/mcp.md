@@ -157,7 +157,9 @@ An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). A
 
 #### The `limits` op
 
-`{op:"limits", css: 24000}` moves the CSS ceiling of a folder site by writing `limits.css` into `culm.json`. It is not a document edit: it changes the project file, so the site's pages stay as they were, and `culm.json`'s comments and other keys are kept. The compact `write` lists it only when the server can write `culm.json` (a folder server run by `culm mcp`; a hosted server answers `UNSUPPORTED_CAPABILITY` and does not list it). `--full` has no such op.
+`{op:"limits", css: 60000}` moves the CSS ceiling of a folder site by writing `limits.css` into `culm.json`. It is not a document edit: it changes the project file, so the site's pages stay as they were, and `culm.json`'s comments and other keys are kept. The compact `write` lists it only when the server can write `culm.json` (a folder server run by `culm mcp`; a hosted server answers `UNSUPPORTED_CAPABILITY` and does not list it). `--full` has no such op.
+
+A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json` says otherwise, `elements`, `depth`, `appScripts`) is kept, and its reply says so in `warning` (`warnings` in the JSX write of `--full`), with or without a browser: `culm build` refuses that page. The pages written come first; past three pages the rest are only named. The `limits` op says it too when it lowers the ceiling below what a page has.
 
 - It is the only op of its write. With any other op in the batch the write is refused with `INVALID_OPERATION` (`limits is written alone: it changes culm.json, not the site.`) and nothing is written.
 - `css` is a whole number of 1 or more. `css: false`, and any other key (`depth`, `appScripts`), are refused with `POLICY_VIOLATION`, rule `limits`: removing the CSS ceiling, and the depth and app-script ceilings, are a person's change to `culm.json`.
@@ -165,6 +167,10 @@ An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). A
 - The reply is `{ revision, limits: { css } }`. `culm.json` is covered by the history, so each op is recorded as the next revision and the reply names it; the next write sends that number, and an op sent from an earlier reply is `REVISION_CONFLICT`.
 - The store edits `culm.json` under its lock, from the file as it is then, so other keys a person saved stay. A hand save the agent did not read refuses the op with `REVISION_CONFLICT`, and a save of `culm.json` during the op refuses it with `SOURCE_CONFLICT`; nothing is written, and the save is kept. The file is checked again just before its rename, so only a save in the instant between that check and the rename is lost. A save after the rename is not refused: the op answers ok, the file keeps the save (the next read names it as a hand edit), and this server goes on using the ceiling it set until it is started again.
 - `measure` (and `render`) judge the head by the limits of its own `culm.json`, so a second client of the same folder sees the new ceiling on its next measure too, and `measure {since}` judges each revision by its own: a page the new ceiling puts over it is `new`, and one a later op raises it back is in `fixed`. `build` and `describe` (`ceilings.page.css`) on this server read the new ceiling at once, as does a hand edit of `limits.css`. A larger ceiling makes blocking CSS larger on every page that uses it (see [folder-sites.md](folder-sites.md)).
+
+#### What the default profile does not write
+
+Text presets, data files, assets and the favicon are not part of the compact `write`. A `theme` with `text`, an operation only `--full` has and a tool of another profile are refused with the name of the profile that serves them. `setBackends`, `setOrigins`, `setGrants` and `setAgents` are a person's change, and the refusal says so. Files under `data/` and `assets/`, and `favicon` in `culm.json`, are written in the folder; fonts and icons are also fetched by `culm add font` and `culm add icon` ([folder-sites.md](folder-sites.md)). After a hand edit, call `describe` before the next write.
 
 #### Measure and read on a write
 

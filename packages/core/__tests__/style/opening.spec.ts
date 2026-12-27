@@ -488,7 +488,7 @@ test("a block a state shows and hides: its starting rule is under the state's se
   assert.equal(
     rules(shown(true)),
     '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;flex-direction:column}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}' +
-      `.c1{opacity:0;display:none;transition-property:opacity;${TIMING};display:none}` +
+      `.c1{opacity:0;transition-property:opacity;${TIMING};display:none}` +
       '.c1{transition-property:opacity,display;transition-behavior:allow-discrete}' +
       ':where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:1}' +
       '@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){opacity:0}}' +
@@ -1346,7 +1346,7 @@ test('a field whose only shared key is a paint key has nothing to play: it is re
   // and the compile of a tick box with opening holds on its wrapper
   assert.equal(
     rules(tick),
-    '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;align-items:center;gap:.6em}.c2{flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}.c1{background-color:#ffffff;display:none;transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms;display:none}.c1{transition-property:opacity,display;transition-behavior:allow-discrete}.c2{transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#eeeeee}@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#ffffff}}@media (max-width: 600px){:where(.s-site--live) .c1{;display:none}}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){display:flex}@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
+    '.c0{display:grid;grid-auto-rows:minmax(24px,auto);position:relative;isolation:isolate}.c1{display:flex;align-items:center;gap:.6em}.c2{flex:none;box-sizing:border-box;width:1.25em;height:1.25em;margin:0;accent-color:var(--s-brand)}.c0{grid-template-columns:repeat(24,minmax(0,1fr))}.c1{background-color:#ffffff;transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms;display:none}.c1{transition-property:opacity,display;transition-behavior:allow-discrete}.c2{transition-property:opacity;transition-duration:200ms;transition-timing-function:cubic-bezier(0.4,0,0.2,1);transition-delay:0ms}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#eeeeee}@starting-style{:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){background-color:#ffffff}}@media (max-width: 600px){:where(.s-site--live) .c1{;display:none}}:where([data-s-e="on"]) .c1,.c1:where([data-s-e="on"]){display:flex}@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}',
   )
 })
 

@@ -346,7 +346,7 @@ export function checkDocument(
         (f.startsWith('cat:') && !Object.hasOwn(FONTS, f.slice(4)))
       )
         bad(
-          `The font ${typeof f === 'string' ? choices([f]) : 'here'} is not one of ${choices(['sys:sans', 'sys:serif', 'sys:mono'])}, a catalogue font (cat:<name>: ${Object.keys(FONTS).join(', ')}) or a held font (up:<name>); a folder site names a Google family as {google}.`,
+          `The font ${typeof f === 'string' ? choices([f]) : 'here'} is not one of ${choices(['sys:sans', 'sys:serif', 'sys:mono'])}, a catalogue font (cat:<name>: ${Object.keys(FONTS).join(', ')}) or a held font (up:<name>); on a folder site, culm add font "<Family>" fetches a Google family, and so does setFonts with {google}; both then name it up:<name>.`,
           `fonts.${i}`,
         )
     })

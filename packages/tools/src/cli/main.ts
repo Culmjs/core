@@ -47,6 +47,8 @@ import {
   toolsText,
 } from './print.ts'
 import { init } from './init.ts'
+import { addFont, addIcons } from './addHeld.ts'
+import type { FetchOptions } from '../folder/fetch.ts'
 import { addPackage, checkPackageFolder } from '../packages/add.ts'
 import {
   approvePackage,
@@ -66,6 +68,8 @@ export interface Io {
   measure?: typeof runMeasure
   /** Replaces Chrome for `culm render` (tests). */
   browser?: Browser
+  /** Replaces the hosts `culm add font` and `culm add icon` fetch from (tests). */
+  fetch?: FetchOptions
   /** The streams `culm approve` asks a person through; default: this process's standard input and output. A pipe is no terminal. */
   terminal?: {
     input: Readable & { isTTY?: boolean }
@@ -87,6 +91,10 @@ Commands:
                                site that lists it)
   add <spec>                   copy a package, name@1.2.3 or git+https://…#<commit>,
                                into packages/ and wait for approval
+  add font <family> [--weights 400,700] [--italic]
+                               fetch a Google font and its licence into fonts/
+  add icon <set:name> …        fetch Iconify icons, such as lucide:camera, and the
+                               licence of their set into assets/icons/
   approve <name>               a person at a terminal approves a package that was added:
                                it shows what the package is and asks for its name, typed
   agents on|off [--name text]  turn the site's declared tools on (a person at a terminal:
@@ -322,6 +330,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         transparent: { type: 'boolean' },
         dark: { type: 'boolean' },
         name: { type: 'string' },
+        weights: { type: 'string' },
+        italic: { type: 'boolean' },
       },
     })
   } catch (e) {
@@ -339,6 +349,10 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return 0
   }
   const [command, ...args] = positionals
+  const held =
+    command === 'add' && (args[0] === 'font' || args[0] === 'icon')
+      ? args[0]
+      : undefined
   const wants: Record<
     string,
     {
@@ -354,7 +368,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     dev: { args: 0, port: true },
     build: { args: 0 },
     check: { args: 0, chrome: true, classes: true },
-    add: { args: 1 },
+    add: { args: held ? [1, Infinity] : 1 },
     approve: { args: 1 },
     agents: { args: 1, name: true },
     expand: { args: 2 },
@@ -393,6 +407,14 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return usage(`culm ${command} has no --classes.`)
   if (values.name !== undefined && !(want.name && args[0] === 'on'))
     return usage('--name is for culm agents on.')
+  if ((values.weights !== undefined || values.italic) && held !== 'font')
+    return usage('--weights and --italic are for culm add font.')
+  if (held === 'font' && args.length !== 2)
+    return usage(
+      'culm add font takes one family; put a name of several words in quotes, as in culm add font "Roboto Slab".',
+    )
+  if (held === 'icon' && args.length < 2)
+    return usage('culm add icon takes one or more names, as in lucide:camera.')
   for (const flag of [
     'out',
     'id',
@@ -634,6 +656,23 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       out(`Serving ${s.url}\n`)
       await untilStopped()
       await s.close()
+      return 0
+    }
+
+    if (held) {
+      const project = await openProject(cwd)
+      const r =
+        held === 'font'
+          ? await addFont(
+              project,
+              args[1]!,
+              values.weights,
+              values.italic === true,
+              io.fetch,
+            )
+          : await addIcons(project, args.slice(1), io.fetch)
+      if (!r.ok) return (show(r.problems), 1)
+      out(r.said)
       return 0
     }
 

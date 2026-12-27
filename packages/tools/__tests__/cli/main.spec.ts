@@ -1459,8 +1459,8 @@ test('renderImage refuses case-folded blocked folders and honors limits.css', as
   assert.equal(noCssCap.ok, true, JSON.stringify(noCssCap))
   if (noCssCap.ok) assert.deepEqual(noCssCap.findings, [])
 
-  // a page over the default 16 KB CSS ceiling emits an invalid finding on renderImage and clears it when culm.json raises limits.css
-  const nodes = Array.from({ length: 700 }, (_, i) => {
+  // a page over the default CSS ceiling emits an invalid finding on renderImage and clears it when culm.json raises limits.css
+  const nodes = Array.from({ length: 1_400 }, (_, i) => {
     const c = (0x100000 + i * 997).toString(16).padStart(6, '0').slice(-6)
     return `{ "id": "heavy${i}", "kind": "text", "name": "Heavy", "props": { "level": "p", "runs": [{ "text": "x" }] }, "style": { "base": { "color": "#${c}" } } },`
   })

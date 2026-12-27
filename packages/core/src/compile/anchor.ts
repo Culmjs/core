@@ -1,4 +1,5 @@
 import type { Decl } from '../document/index.ts'
+import type { HtmlNode } from './html.ts'
 
 /** What a browser needs to place a layer against a named anchor and to flip it; where it lacks any, nothing is written and the layer opens centred, as without an `anchor`. */
 const SUPPORT =
@@ -48,6 +49,31 @@ type Layer = (typeof ANCHORED)[number]
 /** The custom name of a layer's anchor: its page-unique id, with the dots of an unrolled id and the tilde of a repeat made safe for a name (neither is in an id, so two ids never meet). */
 const nameOf = (id: string) =>
   `--s-a-${id.replace(/\./g, '_').replace(/~/g, '-')}`
+
+/**
+ * Writes an anchored layer's name on its own elements: on every button that opens it by `toggle-popover` or `show-popover` (validation leaves one),
+ * and on the layer as `--s-a`, which its rule reads. In no rule, so layers of one look share a class and its rules, however many rows have one.
+ */
+export function nameAnchors(
+  site: HtmlNode,
+  anchored: ReadonlyMap<string, string>,
+) {
+  const walk = (e: HtmlNode | string) => {
+    if (typeof e === 'string') return
+    const a = e.attrs
+    const own = a?.popover !== undefined && anchored.get(String(a.id))
+    const opens =
+      ['toggle-popover', 'show-popover'].includes(String(a?.command)) &&
+      anchored.get(String(a!.commandfor))
+    for (const css of [
+      own && `--s-a:${nameOf(own)}`,
+      opens && `anchor-name:${nameOf(opens)}`,
+    ])
+      if (css) a!.style = `${a!.style ? `${a!.style};` : ''}${css}`
+    e.children?.forEach(walk)
+  }
+  if (anchored.size) walk(site)
+}
 
 const CONTENT = ';width:max-content'
 /** The sides whose `position-area` alone is as wide as the window: there the room beside the button squeezes no layer. */
@@ -105,7 +131,6 @@ const contentWidth = (a: Anchors, fit: Fit | undefined) => {
 /** The one rule of one layer: all four margins, the area, the flips, and what the width follows (a wider layer's width is taken back first, unless an own width of this layer or a wider one sets it). */
 const rule = (
   cls: string,
-  id: string,
   a: Anchor,
   wider: readonly Anchor[],
   owned: readonly string[],
@@ -125,8 +150,7 @@ const rule = (
   const [side, ...ends] = AREAS[a.side]
   const align = a.align === 'start' ? ends[0] : a.align === 'end' ? ends[1] : ''
   return (
-    // first, where `shareRules` reads it: it is the one part that is the layer's own
-    `.${cls}{position-anchor:${nameOf(id)};margin:0${a.gap ? `;${FACING[a.side]}:${a.gap}px` : ''};` +
+    `.${cls}{position-anchor:var(--s-a);margin:0${a.gap ? `;${FACING[a.side]}:${a.gap}px` : ''};` +
     `position-area:${side}${align && ` ${align}`}${hold ? '' : `;${FLIPS}`}` +
     `${[...back, ...(own ? [`${own}:anchor-size(width)`] : [])].map(d => `;${d}`).join('')}${hold}}`
   )
@@ -135,19 +159,11 @@ const support = (a: Anchor | undefined) =>
   `@supports ${SUPPORT}${a?.width ? ` and ${SIZE}` : ''}`
 
 /**
- * What a popover layer with an `anchor` writes besides its own rule (docs/overview.md): the name of its opener, and its placement against it, under `@supports`.
+ * What a popover layer with an `anchor` writes besides its own rule (docs/overview.md): its placement against its opener, under `@supports`. `nameAnchors` says which that is.
  * `base` follows the layer's base rule; `tablet`, `md`, `sm` and `phone` follow that width layer's own rule inside its media query (the caller wraps it), so a narrower layer's anchor
  * beats a wider layer's own `width` and a wider layer's anchor loses to a narrower layer's own.
- * The opener is every button that opens the layer by `toggle-popover` or `show-popover` (validation leaves one), found by its `commandfor`, which the compiler writes beside the layer's DOM id.
  */
-export function anchorRules(
-  domId: string,
-  id: string,
-  a: Anchors,
-  own: OwnWidths = {},
-  fit?: Fit,
-) {
-  const name = `[commandfor="${domId}"]:is([command="toggle-popover"],[command="show-popover"]){anchor-name:${nameOf(id)}}`
+export function anchorRules(a: Anchors, own: OwnWidths = {}, fit?: Fit) {
   const widths = contentWidth(a, fit)
   const at = (layer: Width) => (cls: string) => {
     const x = a[layer]
@@ -159,7 +175,6 @@ export function anchorRules(
     const wider = [a.base, ...reach.slice(0, -1).map(l => a[l])]
     return `${support(x)}{${rule(
       cls,
-      id,
       x,
       wider.filter(y => y !== undefined),
       reach.flatMap(l => own[l] ?? []),
@@ -168,7 +183,6 @@ export function anchorRules(
   }
   return {
     key: JSON.stringify([
-      id,
       a.base,
       a.tablet,
       a.md,
@@ -178,7 +192,9 @@ export function anchorRules(
       [...widths],
     ]),
     base: (cls: string) =>
-      `${support(a.base)}{${name}${a.base ? rule(cls, id, a.base, [], [], widths.get('base')?.hold ?? '') + (widths.get('base')?.last ?? '') : ''}}`,
+      a.base
+        ? `${support(a.base)}{${rule(cls, a.base, [], [], widths.get('base')?.hold ?? '')}${widths.get('base')?.last ?? ''}}`
+        : '',
     tablet: at('tablet'),
     md: at('md'),
     sm: at('sm'),

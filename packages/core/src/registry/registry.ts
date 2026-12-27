@@ -15,6 +15,7 @@ import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { missingRefs, STYLE_ID_RE } from '../style/decl.ts'
 import { isFontRef } from '../style/fonts.ts'
 import { LOOK_KEYS } from '../style/look.ts'
+import { TREE_NEEDS, treeLacks } from './block.ts'
 import type { BlockDef, SettingFn } from './block.ts'
 import { checkDeclaration } from './declaration.ts'
 import type { Declaration } from './declaration.ts'
@@ -162,13 +163,15 @@ export type Registry = {
 const GUIDE_MAX = 500
 const FIX_MAX = 500
 
-/** An optional part is a node below its look's root; a choose option names only parts some look lists as optional. */
+/** Every node of a look is whole; an optional part is a node below its look's root; a choose option names only parts some look lists as optional. */
 function checkParts(plugin: string, b: BlockDef): void {
   const refuse = (why: string): never => {
     throw new Error(`Plug-in "${plugin}": its block "${b.id}" has ${why}`)
   }
   const listed = new Set<string>()
   for (const l of Array.isArray(b.looks) ? b.looks : []) {
+    const lacks = treeLacks(l?.tree)
+    if (lacks) refuse(`a look "${l?.id}" in which ${lacks}. ${TREE_NEEDS}`)
     if (isObj(l?.tree))
       walk(l.tree, n => {
         if (n.accept !== undefined)

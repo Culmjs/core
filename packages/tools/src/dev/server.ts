@@ -26,6 +26,7 @@ import {
   decodePathSegments,
   MIME,
   mediaAddresses,
+  mediaPictures,
   NO_SCRIPTS,
 } from '../shared.ts'
 import { CLIENT_SCRIPT } from './client.ts'
@@ -150,6 +151,7 @@ export async function startDev(
             data: loaded.data,
             links: project.links,
             availableMedia: mediaAddresses(files.hashes),
+            pictures: mediaPictures(files.hashes),
             fonts: project.held.fonts,
             icons: project.held.icons,
             ...(project.config.limits ? { limits: project.config.limits } : {}),

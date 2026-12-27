@@ -133,7 +133,7 @@ To restore a surface, do not replay its stream. Use `surface.snapshot()` for a n
 
 The text holds, in order:
 
-1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, a `field`'s `options`, `min`, `max` and `step` (a plug-in kind keeps its own settings of those names), and the `password`, `select`, `checkbox` and `radio` options of `field.input`. The Stage 9 figures were measured on version 1.
+1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, a `field`'s `post`, `value`, `icon`, `hint`, `error` and `autocomplete` (a plug-in kind keeps its own settings of those names), and the `password` and `tel` options of `field.input`. The Stage 9 figures were measured on version 1.
 2. The grammar: one op per line, a JSON object, one of the nine, with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
 3. The id rule: 1 to 20 lower-case letters or digits.
 4. The order rules (`ORDER_RULES`, exported), as above.

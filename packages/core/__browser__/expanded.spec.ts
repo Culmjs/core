@@ -157,3 +157,39 @@ test('a button that opens a popover or a dialog by a click trigger is lit while 
     },
   )
 })
+
+test('in rows with one look each button is lit by its own menu alone, which opens under it and not under another', async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => [
+    opener(`b${i}`, `m${i}`, 'toggle-popover'),
+    {
+      ...layer(`m${i}`, 'popover-auto'),
+      style: { base: { anchor: { side: 'bottom', align: 'start', gap: 4 } } },
+    } as Node,
+  ]).flat()
+  await openDoc(browser, rows, {}, async p => {
+    const lit = () =>
+      p.evaluate(
+        `[...document.querySelectorAll('button')].filter(b => getComputedStyle(b).backgroundColor === 'rgb(5, 5, 5)').map(b => b.textContent).join(' ')`,
+      )
+    // one class for the buttons and one for the menus
+    assert.equal(
+      await p.evaluate(
+        `new Set([...document.querySelectorAll('button,[popover]')].map(b => b.className)).size`,
+      ),
+      2,
+    )
+    for (const i of [0, 4, 9]) {
+      await click(p, `b${i}`)
+      assert.equal(await lit(), `b${i}`)
+      const b = await box(p, B(`b${i}`))
+      const m = await box(p, `document.getElementById('w-m${i}')`)
+      assert.deepEqual(
+        [Math.round(m.x - b.x), Math.round(m.y - b.y - b.height)],
+        [0, 4],
+        `m${i}`,
+      )
+      await escape(p)
+      assert.equal(await lit(), '')
+    }
+  })
+})

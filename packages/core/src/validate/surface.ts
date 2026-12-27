@@ -378,19 +378,7 @@ export function surfaceProblems(
     const runs = objects(p.runs)
     if (kind === 'field' && p.input === 'password')
       no('password', 'a password field')
-    // a switch is a checkbox with a track: `surface.control` keeps its frozen message, which does not name one
-    if (kind === 'field' && p.input === 'switch') no('switch', 'a switch field')
-    // the surface host draws no select, fieldset, option or slider, and takes no min, max or step
-    if (
-      kind === 'field' &&
-      (['select', 'checkbox', 'radio', 'range'].includes(p.input as string) ||
-        ['min', 'max', 'step'].some(k => p[k] !== undefined))
-    )
-      no(
-        'control',
-        'a select, checkbox or radio field, or a field with a bound',
-      )
-    // a surface posts nothing, so a post name has nowhere to go (its own rule: `surface.control` keeps its frozen message)
+    // a surface posts nothing, so a post name has nowhere to go
     if (kind === 'field' && p.post !== undefined)
       refuse(
         'post',

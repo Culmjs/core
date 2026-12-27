@@ -2,52 +2,52 @@
   "from": "adfa0969",
   "sections": {
     "centre=false live css": {
-      "length": 9801,
-      "sha256": "0818ee791c82ca899c2003320c95ba39150e04a61a655a389c4332578f76952c"
+      "length": 9623,
+      "sha256": "7003206d9b33ca488b7fea67127dac61a2fab10f50345c452d2c25ef21ba6a1a"
     },
     "centre=false live html": {
-      "length": 13135,
-      "sha256": "051ec767bf910dc8c1845eac1dea6bfd03570f12d4aa9303f3c36d5579c744ea"
+      "length": 12957,
+      "sha256": "a3b291d24c3a73d2516e29838ee539e6b34137acd9a6613743141ca39bdca1f5"
     },
     "centre=false edit css": {
-      "length": 10261,
-      "sha256": "1a7d77d17cdaa7b6adf64b848f5604afe4e80e31683b7180f7f7c7a417ff058a"
+      "length": 10083,
+      "sha256": "d6c7e7b5f1dfd1ba4dbf4bdd33d33fa814929ad7dc629e92ed5a1225f4fe0295"
     },
     "centre=false edit html": {
-      "length": 13474,
-      "sha256": "05482a327946fe12f6b887ae6ed3fe7347e30b652295d3ff7ad2d04b1eaa45a6"
+      "length": 13296,
+      "sha256": "81b81caf5367c2601623836f0653e486081ae4e4e3beb658b16714b78325841e"
     },
     "centre=false measure css": {
-      "length": 9801,
-      "sha256": "0818ee791c82ca899c2003320c95ba39150e04a61a655a389c4332578f76952c"
+      "length": 9623,
+      "sha256": "7003206d9b33ca488b7fea67127dac61a2fab10f50345c452d2c25ef21ba6a1a"
     },
     "centre=false measure html": {
-      "length": 13388,
-      "sha256": "c5eeed463f1d159c23058758a516ea9d38bd56c78e91ce893e01e20446bcb740"
+      "length": 13210,
+      "sha256": "360cb86fb829a9881ef7a8cf80c9c512955352871a59f0951c102a1ef80d48c3"
     },
     "centre=true live css": {
-      "length": 9915,
-      "sha256": "ac89225ee515c6ad5b5a774903f68b4820bc1714e321835cb179cc953d100f8f"
+      "length": 9737,
+      "sha256": "d3f1e463fade455ae3f6ecdf8510894c1413d99c091f4ac28536d4f63fcbbb23"
     },
     "centre=true live html": {
-      "length": 13249,
-      "sha256": "09fcb8e0dacfe01500a86b7ded60de9c4b06c2c10b5479fbf8057954b3b3c802"
+      "length": 13071,
+      "sha256": "bc3e088686f9a5d799d3dc74fa596c42990542e5b37d88fac3a9bfe2361216da"
     },
     "centre=true edit css": {
-      "length": 10375,
-      "sha256": "1a77b04b4d613bb565b78a78be27069bce74dfba8246c68671ac0053bbc5e725"
+      "length": 10197,
+      "sha256": "cb156f18658e126c50d89e58521e2292c4ae76ef3d484e3e5974eed49059721f"
     },
     "centre=true edit html": {
-      "length": 13588,
-      "sha256": "49b1f070af2e4dcf0bb6482c47717194986cd8e4df993139743982ec41023731"
+      "length": 13410,
+      "sha256": "15c6b8a0b0640f024f1975c501b2ff0aa1e1d2b8f3ffca17dd017f78c566bff9"
     },
     "centre=true measure css": {
-      "length": 9915,
-      "sha256": "ac89225ee515c6ad5b5a774903f68b4820bc1714e321835cb179cc953d100f8f"
+      "length": 9737,
+      "sha256": "d3f1e463fade455ae3f6ecdf8510894c1413d99c091f4ac28536d4f63fcbbb23"
     },
     "centre=true measure html": {
-      "length": 13502,
-      "sha256": "87fc5e84fd11924454a57e80bf55a493841d6cb516be789f0d5f83595c6a6720"
+      "length": 13324,
+      "sha256": "657601483e745010b72e20fa0d7aee98c4db77eb259afbb9198316afa269cbe2"
     }
   }
 }

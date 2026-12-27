@@ -289,7 +289,7 @@ test('a document that uses neither layer compiles as it did: the same tablet and
   ])
   assert.ok(
     css.endsWith(
-      '.c0{display:flex;flex-direction:column}.c1{display:flex}.c1{min-width:0;gap:6px}.c2{min-width:0;display:none;display:none}.c3{min-width:0;transform:rotate(3deg)}@media (max-width: 1024px){:where(.s-site--live) .c1{gap:8px}:where(.s-site--live) .c2{display:block}}@media (max-width: 600px){:where(.s-site--live) .c1{gap:4px;flex-direction:column}:where(.s-site--live) .c2{padding:3px;display:none;display:none}:where(.s-site--live) .c3{transform:rotate(3deg) scale(2)}}',
+      '.c0{display:flex;flex-direction:column}.c1{display:flex}.c1{min-width:0;gap:6px}.c2{min-width:0;display:none}.c3{min-width:0;transform:rotate(3deg)}@media (max-width: 1024px){:where(.s-site--live) .c1{gap:8px}:where(.s-site--live) .c2{display:block}}@media (max-width: 600px){:where(.s-site--live) .c1{gap:4px;flex-direction:column}:where(.s-site--live) .c2{padding:3px;display:none}:where(.s-site--live) .c3{transform:rotate(3deg) scale(2)}}',
     ),
     css,
   )

@@ -204,25 +204,6 @@ const rows: Row[] = [
     'surface.password',
     'x',
   ],
-  ...(
-    [
-      { input: 'select', options: [{ value: 'a', label: 'A' }] },
-      { input: 'checkbox' },
-      { input: 'radio', options: [{ value: 'a', label: 'A' }] },
-      { input: 'number', min: 1 },
-      { input: 'date', max: '2026-01-01' },
-      // a select with grouped options is a select: refused whole, so a surface never writes an optgroup
-      {
-        input: 'select',
-        options: [{ value: 'a', label: 'A', group: 'G' }],
-      },
-    ] as object[]
-  ).map((more, i): [string, ReturnType<typeof one>, string, string] => [
-    `control ${i}`,
-    one('field', { props: { name: 'name', label: 'C', ...more } }),
-    'surface.control',
-    'x',
-  ]),
   [
     'post',
     one('field', { props: { name: 'name', label: 'P', post: 'phone' } }),
@@ -1223,4 +1204,32 @@ test('a button outline is accepted on a surface and compiles the rule a site wri
     'style.base.outline',
     /does not belong in this layer/,
   )
+})
+
+test('a surface takes every control a site does but a password, and a bound', () => {
+  const options = [{ value: 'a', label: 'A', group: 'G' }]
+  for (const more of [
+    { input: 'select', options },
+    { input: 'checkbox', checked: true },
+    { input: 'switch' },
+    { input: 'radio', options: [{ value: 'a', label: 'A' }] },
+    { input: 'range', min: 8, max: 16, step: 4 },
+    { input: 'number', min: 1, step: 0.25 },
+    { input: 'date', max: '2026-01-01' },
+  ])
+    assert.deepEqual(
+      validateSite(
+        surfaceDoc(
+          n('f', 'form', {
+            children: [
+              n('x', 'field', { props: { name: 'name', label: 'C', ...more } }),
+            ],
+          }),
+        ),
+        surfaceRegistry(),
+        PROFILE,
+      ),
+      [],
+      JSON.stringify(more),
+    )
 })
