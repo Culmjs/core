@@ -57,7 +57,7 @@ The `on` of a trigger is `click`, `hover`, `enter-view`, `leave-view` or `submit
 
 A [motion](motion.md) may also start on a state.
 
-Two buttons side by side that each `set` the same state to a value of its own are a choice, and a screen reader hears which one is chosen (`aria-pressed`). You write nothing for it.
+Buttons side by side that `set` one state, one button for each of its values, are a choice, and a screen reader hears which one is chosen (`aria-pressed`). You write nothing for it. The [overview](overview.md#nodes) says when buttons are not such a choice.
 
 ## Tabs
 
