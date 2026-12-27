@@ -1183,6 +1183,10 @@ test('a border on the sides a fade ends at is no mark, and one on another side i
   for (const [decl, side, ok] of [
     [{ fade: 'bottom' }, 'borderBottom', false],
     [{ fade: 'bottom' }, 'borderLeft', true],
+    [{ fade: 'start' }, 'borderLeft', false],
+    [{ fade: 'start' }, 'borderRight', true],
+    [{ fade: 'end' }, 'borderLeft', true],
+    [{ fade: 'end' }, 'borderRight', false],
     [{ mask: { edge: 'top', strength: 100 } }, 'borderTop', false],
     [{ mask: { edge: 'top', strength: 100 } }, 'borderBottom', true],
     [{ overflow: 'scroll-x', edgeFade: true }, 'borderLeft', false],

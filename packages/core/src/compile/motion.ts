@@ -596,20 +596,23 @@ function writeTracks(
   return `@media (prefers-reduced-motion:no-preference){${channels}${opacity}${rules.join('')}${joined.join('')}}`
 }
 
-/** A step with its sideways values turned around, unless its target is held to a side by an `inset`. */
-function aside(s: Step, w: Node): Step {
-  const t = s.target
-  const on =
-    t === 'children'
-      ? (w.children ?? [])
-      : [typeof t === 'object' ? find(w, t.id) : w]
-  if (on.some(n => heldAside(n?.style))) return s
+/** The steps with their sideways values turned around. They turn as one, so that a step always starts where the last one ended: a block held to a side by an `inset` (`heldAside`) keeps the whole motion as written, when a step moves it sideways. */
+function aside(steps: Step[], w: Node): Step[] {
+  const held = steps.some(({ target: t, from, to }) => {
+    if (![from, to].some(f => f.xPx ?? f.xPercent)) return false
+    const on =
+      t === 'children'
+        ? (w.children ?? [])
+        : [typeof t === 'object' ? find(w, t.id) : w]
+    return on.some(n => heldAside(n?.style))
+  })
+  if (held) return steps
   const flip = (f: Frame): Frame => ({
     ...f,
     ...(f.xPx !== undefined && { xPx: neg(f.xPx) }),
     ...(f.xPercent !== undefined && { xPercent: neg(f.xPercent) }),
   })
-  return { ...s, from: flip(s.from), to: flip(s.to) }
+  return steps.map(s => ({ ...s, from: flip(s.from), to: flip(s.to) }))
 }
 
 /** Emit only after the real builders have chosen their elements. A table's tbody, a
@@ -675,7 +678,7 @@ export function motionCss(
       // `pointer-x` follows the pointer across the glass, whichever way the page reads
       const steps =
         style.rtl && !m.physical && m.trigger !== 'pointer-x'
-          ? lowered.steps.map(s => aside(s, w))
+          ? aside(lowered.steps, w)
           : lowered.steps
       const state = bindState(m, chain, depth, header, site, rendered)
       const hostOnly = tier === 2 || (m.trigger === 'press' && !cssPress(owner))

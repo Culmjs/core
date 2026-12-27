@@ -228,10 +228,9 @@ function hides(
     if (at === 'native' || edge !== 'top') return false
   }
   // a fade takes the sides it ends at
-  const gone =
-    k === 'edgeFade' || edge === 'start' || edge === 'end'
-      ? ['left', 'right']
-      : [edge]
+  // the borders of a page that reads right to left are turned around with `start` and `end`
+  const side = edge === 'start' ? 'left' : edge === 'end' ? 'right' : edge
+  const gone = k === 'edgeFade' ? ['left', 'right'] : [side]
   return !border || sides.every(x => gone.includes(x))
 }
 

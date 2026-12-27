@@ -236,3 +236,111 @@ test('a sheet at the end edge comes from outside the page on both kinds of page'
     )
   }
 })
+
+test('the steps of a motion turn together, and a block held by an inset keeps the motion as written', async t => {
+  const step = (target: unknown, from: object, to: object) => ({
+    target,
+    from,
+    to,
+    durationMs: 500,
+    ease: 'linear',
+  })
+  const frame = (steps: object[], held: object, more: object = {}): Node[] => {
+    const [f] = framed({})
+    const sibling = {
+      ...node('c', 'column', [text('v', 'C')]),
+      style: { base: { width: px(40), height: px(40), ...held } },
+    } as Node
+    return [
+      {
+        ...f!,
+        children: [...f!.children!, sibling],
+        motion: { trigger: 'load', steps, ...more },
+      } as Node,
+    ]
+  }
+  const lefts = async (nodes: Node[], rtl: boolean) => {
+    const { p, sides } = await open(t, nodes, rtl)
+    await p.evaluate(
+      `new Promise(ok=>{let n=0;const f=()=>document.getAnimations().length||n++>200?ok(0):requestAnimationFrame(f);f()})`,
+    )
+    const out: number[] = []
+    for (const at of [0, 499.9, 500.1, 999.9]) {
+      await p.evaluate(
+        `document.getAnimations().forEach(a=>{a.pause();a.currentTime=${at}})`,
+      )
+      out.push(Math.round((await sides())[0]))
+    }
+    return out.map(x => x - out[0]!)
+  }
+  const there = [
+    step({ id: 'b' }, { xPx: 0 }, { xPx: 100 }),
+    step('children', { xPx: 100 }, { xPx: 0 }),
+  ]
+  const inset = { position: 'relative', inset: { left: px(4) } }
+  assert.deepEqual(await lefts(frame(there, {}), true), [0, -100, -100, 0])
+  // no jump between the steps, whichever child the inset holds
+  assert.deepEqual(await lefts(frame(there, inset), true), [0, 100, 100, 0])
+  // a held block that only moves up and down holds nothing back
+  assert.deepEqual(
+    await lefts(
+      frame(
+        [
+          step({ id: 'b' }, { xPx: 0 }, { xPx: 100 }),
+          step({ id: 'c' }, { yPx: 9 }, { yPx: 0 }),
+        ],
+        inset,
+      ),
+      true,
+    ),
+    [0, -100, -100, -100],
+  )
+})
+
+test('an inset with left and right together turns its move, since the page picks the side', async t => {
+  const nodes = framed({
+    base: {
+      position: 'absolute',
+      inset: { left: px(0), right: px(0) },
+      move: { x: px(12), y: px(0) },
+    },
+  })
+  const [l, r] = await (await open(t, nodes, false)).sides()
+  assert.deepEqual([l, r], [12, 248])
+  assert.deepEqual(await (await open(t, nodes, true)).sides(), [r, l])
+})
+
+test('a pointer-x motion is the same page for page in both directions', () => {
+  const css = (rtl: boolean, trigger: string) => {
+    const page = compilePage(
+      siteWith(
+        framed(
+          {},
+          {
+            motion: {
+              trigger,
+              steps: [
+                {
+                  target: 'self',
+                  from: { xPx: 37 },
+                  to: { xPx: 0 },
+                  durationMs: 500,
+                },
+              ],
+            },
+          },
+        ),
+        {
+          languages: [{ code: rtl ? 'fa' : 'en', ...(rtl && { dir: 'rtl' }) }],
+        } as Partial<SiteDocument>,
+      ),
+      'home',
+      { registry: sampleRegistry() },
+    )
+    assert.ok(page.ok, JSON.stringify(!page.ok && page.problems))
+    return page.html + (page.assets ?? []).map(a => a.content).join('')
+  }
+  assert.ok(!css(true, 'pointer-x').includes('-37px'))
+  assert.ok(css(true, 'pointer-x').includes('37px'))
+  assert.ok(css(true, 'load').includes('-37px'))
+})

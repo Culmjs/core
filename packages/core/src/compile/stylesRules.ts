@@ -585,10 +585,10 @@ export const TIP_CSS =
 export const swap4 = <T>(v: T, order: number[]): T =>
   Array.isArray(v) && v.length === 4 ? (order.map(i => v[i]) as T) : v
 export const neg = (x: number) => (x ? -x : 0)
-/** Whether an `inset` left or right, in any layer, holds the block to a side of the glass: what moves it sideways then counts from that side in both directions. */
+/** Whether an `inset` left or right, in any layer, holds the block to a side of the glass: what moves it sideways then counts from that side in both directions. An inset with both holds it to neither: the page's direction picks the side of a block that does not fill the room between them. */
 export const heldAside = (s: Node['style']): boolean =>
   declsOf(s ?? {}).some(
-    d => d.inset?.left !== undefined || d.inset?.right !== undefined,
+    d => (d.inset?.left === undefined) !== (d.inset?.right === undefined),
   )
 /** A declaration set with its physical sides turned around, for a right-to-left page. `held`: the block's `move` stays as written (`heldAside`). */
 export function mirror<D extends Decl | undefined>(d: D, held = false): D {
