@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`links.form(id)` is asked for each form**, and `links.passwords` may be a function of the same id. One address was used for every form of a site.
 - **A reply in `else` may name a `status`**, so 401 can go to sign-in while other refusals say why; `0` is no answer. `{ store, field }` in `else` now reads the body of a refusal, which was thrown away, and always as text.
 - **`store` in a reply takes a map**, `{ "store": { "eta": "arrives", "status": "status" } }`: one live node and one request keep a whole record, up to 32 values, as one of the 8 replies.
+- **A backend may be a path of the site**, `{ "name": "api", "url": "/api" }`, so one build works on every host.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.

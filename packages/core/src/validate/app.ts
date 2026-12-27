@@ -275,7 +275,7 @@ export function checkApp(
         if (typeof b.url !== 'string' || !backendUrlOk(b.url))
           add(
             'POLICY_VIOLATION',
-            'A backend address is https://host[:port][/base], or http://localhost[:port], with no user name, query, fragment or wildcard.',
+            'A backend address is https://host[:port][/base], http://localhost[:port], or a path of this site such as /api, with no user name, query, fragment or wildcard.',
             `${at}.url`,
           )
         if (b.reports !== undefined && b.reports !== true)

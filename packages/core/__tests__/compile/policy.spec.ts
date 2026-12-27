@@ -125,6 +125,24 @@ test('policyHeader adds frame-ancestors, and a report-uri only when it has one',
   )
 })
 
+test("a backend on a path of the site opens 'self', and may take the reports", () => {
+  const site = compileSite(
+    twoPages([text('a', 'Home')], [text('b', 'About')], {
+      backends: [{ name: 'api', url: '/api', reports: true }],
+    }),
+    { registry },
+  )
+  assert.deepEqual(site.problems, [])
+  assert.match(site.policy, /connect-src 'self'; form-action 'self';/)
+  assert.ok(
+    site.files
+      .find(f => f.path === '_headers')!
+      .content.includes('; report-uri /api/csp-report\n'),
+  )
+  for (const reportUri of ['//x.com/r', '/r; script-src *'])
+    assert.doesNotMatch(policyHeader({ policy: '', reportUri }), /report-uri/)
+})
+
 test('every page of a compiled site carries site.policy first in its <meta>, and _headers carries the header form', () => {
   const doc = twoPages(
     [text('a', 'Home'), embed('youtube', 'dQw4w9WgXcQ')],

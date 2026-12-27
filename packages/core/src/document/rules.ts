@@ -110,9 +110,11 @@ export function frameOriginOk(url: string): boolean {
   }
 }
 
-/** A backend address: an origin, then an optional base path of plain segments (no trailing slash, query or fragment). */
+/** A backend address: an origin, then an optional base path of plain segments (no trailing slash, query or fragment), or such a path alone, for a backend on the site's own address. */
 export function backendUrlOk(url: string): boolean {
   if (typeof url !== 'string' || url.length > 200) return false
+  if (url.startsWith('/'))
+    return /^(?:\/(?!\.\.?(?:\/|$))[A-Za-z0-9._~-]+)+$/.test(url)
   try {
     const u = new URL(url)
     return (

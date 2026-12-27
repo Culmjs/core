@@ -31,7 +31,24 @@ test('http://localhost, with or without a port, is valid', () => {
   assert.deepEqual(validateSite(withBackend('http://localhost'), reg), [])
 })
 
+test('a path of the site is a backend address', () => {
+  for (const url of ['/api', '/api/v1.2', '/.api'])
+    assert.deepEqual(validateSite(withBackend(url), reg), [], url)
+})
+
 for (const url of [
+  '/',
+  '/api/',
+  '/api//v1',
+  '/a/../b',
+  '/./a',
+  '/..',
+  '/api?x=1',
+  '/api#f',
+  '/a b',
+  '/a;b',
+  '\\\\x.com',
+  '/' + 'a'.repeat(200),
   'https://u:p@x.com',
   'https://x.com/?a=1',
   'https://x.com/#f',
