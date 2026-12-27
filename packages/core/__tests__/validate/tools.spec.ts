@@ -138,7 +138,7 @@ test('a declaration with no single origin is refused, on its node', () => {
 test('a static form whose visible fields share a posted name is refused', () => {
   const fields = [field('a', { label: 'First' }), field('b', { label: 'Last' })]
   assert.deepEqual(found(site([form('f', fields, { tool: tool('f') })])), [
-    bad('f'),
+    bad('b'),
   ])
 })
 
@@ -146,7 +146,7 @@ test('a parameter with no description, label or placeholder is refused', () => {
   const doc = site([
     form('f', [field('a', { name: 'email' })], { tool: tool('f') }),
   ])
-  assert.deepEqual(found(doc), [bad('f')])
+  assert.deepEqual(found(doc), [bad('a')])
 })
 
 test('a password in the form is a policy violation, on whichever node carries the tool', () => {
@@ -192,7 +192,7 @@ test('a checkbox or radio in the form refuses the tool with its own message, not
         [
           [
             'INVALID_NODE',
-            'A tool cannot fill a checkbox or radio field; a visitor fills it (field "c").',
+            'A tool cannot fill a checkbox or radio field; a visitor fills it (field "Agree", id "c").',
           ],
         ],
         input,
@@ -434,7 +434,7 @@ test('a static form tool takes more than four fields when each has a post name',
     new Ajv2020({ strict: false }).compile(input as object)({ first: 'a' }),
     true,
   )
-  assert.deepEqual(found(posting(six.map(() => undefined))), [bad('f')])
+  assert.deepEqual(found(posting(six.map(() => undefined))), [bad('p1')])
 })
 
 test('two fields of one static form may not post under the same explicit post name', () => {
@@ -829,14 +829,14 @@ test('returns: "text" is for a trigger-loaded read tool whose node is not a form
     assert.deepEqual(
       validateSite(doc, reg)
         .filter(p => p.nodeId === id)
-        .map(p => [p.code, p.message, p.path?.endsWith('tool.returns')]),
-      [
-        [
-          'INVALID_NODE',
-          'Only a trigger-loaded read tool whose node is not a form can return text.',
-          true,
-        ],
-      ],
+        .map(p => [
+          p.code,
+          p.message.startsWith(
+            'Only a trigger-loaded read tool whose node is not a form can return text',
+          ),
+          p.path?.endsWith('tool.returns'),
+        ]),
+      [['INVALID_NODE', true, true]],
       JSON.stringify(doc.pages[0]!.root),
     )
 })
@@ -1084,7 +1084,7 @@ test('header and footer tools are validated even when the site has no pages, and
       tool: tool('f'),
     }),
   ])
-  assert.deepEqual(found(wsField), [bad('f')])
+  assert.deepEqual(found(wsField), [bad('a')])
 })
 
 // An act's input schema lists a select's values and a number's bounds.

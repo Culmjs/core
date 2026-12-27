@@ -1058,7 +1058,7 @@ test('a table row takes a transition and refuses a bad one at its own path', () 
   const [p] = checkStyle('table-row', {
     hover: { transition: { ...t, ms: 9000 } },
   }).problems
-  assert.match(p, /^style\.hover\.transition /)
+  assert.match(p, /^style\.hover\.transition\.ms .*0 to 2000$/)
 })
 
 test('a refused colour names the colours it can take', () => {

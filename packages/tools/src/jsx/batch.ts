@@ -36,7 +36,7 @@ export const dataOnly = (b: BlockDef) =>
   !b.onInsert && !b.settings.some(x => x.fn !== undefined)
 const CHROME_HINT = 'Pass page:"header" (or "footer") for that id.'
 /** The ops a write takes, as its schema lists them: the GPU and live ones only where they are offered. */
-const opsMessage = (live: boolean, gpu: boolean) => {
+const opsMessage = (live: boolean, gpu: boolean, limits: boolean) => {
   const names = [
     'insert',
     'update',
@@ -46,6 +46,8 @@ const opsMessage = (live: boolean, gpu: boolean) => {
     'addPage',
     'removePage',
     'setPage',
+    'site',
+    ...(limits ? ['limits'] : []),
     ...(gpu ? ['addCustomEffect'] : []),
     ...(live ? ['setValues', 'setLiveSources'] : []),
   ]
@@ -102,11 +104,17 @@ export function buildRequest(
     convert?: boolean
     live?: boolean
     gpu?: boolean
+    /** The write is offered `limits`, the op that moves `limits.css` of culm.json. */
+    limits?: boolean
     /** A folder site fetches Google families: a bare family name is written as `google:`. */
     fetchFonts?: boolean
   } = {},
 ): Built {
-  const OPS_MESSAGE = opsMessage(opts.live !== false, opts.gpu !== false)
+  const OPS_MESSAGE = opsMessage(
+    opts.live !== false,
+    opts.gpu !== false,
+    !!opts.limits,
+  )
   const hasSource =
     a.jsx !== undefined || a.json !== undefined || a.html !== undefined
   const ordered = a.ops !== undefined

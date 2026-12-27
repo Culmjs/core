@@ -38,6 +38,7 @@ import {
   packagesOf,
   type PackageState,
 } from '../packages/view.ts'
+import { ownerOf } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 import { islandFile, islandModule } from './islands.ts'
@@ -240,6 +241,7 @@ async function build(
   const pieceFiles = new Map<string, string>()
   const refs = new Map<string, string>()
   const shaders: ShaderFiles[] = []
+  const firsts = new Map<string, Origin>()
   const map = makeSourceMap({
     origins,
     trees,
@@ -247,12 +249,16 @@ async function build(
     pieces: pieceFiles,
     refs,
     shaders,
+    firsts,
     at: (file, path) => parse(file).at(path),
   })
   const record = (tree: TreeRef, id: string, o: Origin) => {
     const owner = pkgOf(o.file)
+    const at = `${treeKey(tree)}|${id}`
+    const before = origins.get(at)
+    if (before && !firsts.has(at)) firsts.set(at, before)
     origins.set(
-      `${treeKey(tree)}|${id}`,
+      at,
       owner
         ? { ...o, package: { name: owner.name, version: owner.version } }
         : o,
@@ -1028,8 +1034,18 @@ async function build(
       : {}),
     ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
   }
-  for (const p of validateSite(doc, registry))
-    problems.push(map.locateProblem(p))
+  const treeOf = new Map<Node, TreeRef>([
+    [doc.header, 'header'],
+    [doc.footer, 'footer'],
+    ...doc.pages.map(p => [p.root, { page: p.id }] as [Node, TreeRef]),
+    ...doc.components.map(
+      c => [c.root, { component: c.id }] as [Node, TreeRef],
+    ),
+  ])
+  for (const p of validateSite(doc, registry)) {
+    const root = ownerOf(p)
+    problems.push(map.locateProblem(p, root && treeOf.get(root)))
+  }
   return finish(doc, data)
 }
 

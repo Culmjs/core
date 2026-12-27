@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { access, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -32,6 +33,7 @@ import { locateFinding } from '../folder/locateFinding.ts'
 import { renderImage, type RenderInput } from '../render/render.ts'
 import { isObj } from '../shared.ts'
 import {
+  foldLocated,
   formatLocated,
   pluginLines,
   printTools,
@@ -76,7 +78,9 @@ Commands:
   build                        write the compiled site to the output folder
   check [--chrome path] [--classes 1,2,3]
                                validate, then measure every page in Chrome
-                               (in a package folder: validate the package)
+                               (in a folder with culm-package.json: validate that
+                               package of data; a code plug-in is checked by a
+                               site that lists it)
   add <spec>                   copy a package, name@1.2.3 or git+https://…#<commit>,
                                into packages/ and wait for approval
   approve <name>               a person at a terminal approves a package that was added:
@@ -285,7 +289,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return 2
   }
   const show = (problems: Located[]) =>
-    problems.forEach(p => err(`${formatLocated(p)}\n`))
+    foldLocated(problems).forEach(l => err(`${l}\n`))
 
   let parsed
   try {
@@ -455,6 +459,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const shown = /^[\w@%+=:,./-]+$/.test(dir)
         ? dir
         : `'${dir.replaceAll("'", `'\\''`)}'`
+      if (r.notice) out(`${r.notice}\n`)
       out(
         `Wrote ${r.files.length} files to ${dir}\nNext: cd ${shown} && npm install && npm run dev\n`,
       )
@@ -602,7 +607,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       show([
         {
           code: 'INVALID_DOCUMENT',
-          message: 'culm.json is missing: this is not a Culm project folder.',
+          message: `culm.json is missing: this is not a Culm project folder.${
+            command === 'check' && existsSync(join(cwd, 'package.json'))
+              ? ` culm check covers a site folder and a package of data (${MANIFEST_FILE}). A code plug-in is checked by a site that lists it under plugins in its culm.json: run culm check there.`
+              : ''
+          }`,
           file: 'culm.json',
         },
       ])
@@ -794,16 +803,16 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           assets: p => readAsset(cwd, p),
         }),
       )
-      for (const f of report.findings)
-        err(
-          `${formatLocated(
-            locateFinding(
-              f,
-              p => loaded.map.locateProblem(p) as typeof p,
-              id => loaded.map.pageFile(id),
-            ),
-          )}\n`,
-        )
+      for (const l of foldLocated(
+        report.findings.map(f =>
+          locateFinding(
+            f,
+            p => loaded.map.locateProblem(p) as typeof p,
+            id => loaded.map.pageFile(id),
+          ),
+        ),
+      ))
+        err(`${l}\n`)
       for (const i of report.incomplete)
         err(`${i.page}: ${formatLocated(i.problem)}\n`)
       const allowed = report.findings.filter(f => f.allowedBy).length

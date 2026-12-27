@@ -103,7 +103,10 @@ test('(a) with no limits, a 13-deep page is refused as in beta.2', () => {
   assert.deepEqual(validateSite(built(13), r), [])
   assert.deepEqual(depthRow(built(12), r), [])
   assert.deepEqual(depthRow(built(13), r), [
-    ['RESOURCE_LIMIT_EXCEEDED', 'depth is 13, the ceiling is 12'],
+    [
+      'RESOURCE_LIMIT_EXCEEDED',
+      'depth is 13, the ceiling is 12: nest fewer blocks; only the host raises it, with createRegistry({ limits: { depth } }).',
+    ],
   ])
 })
 
@@ -119,7 +122,10 @@ test('(b) with depth 17, a 17-deep page has no depth problem and an 18-deep one 
 
   assert.deepEqual(depthRow(built(17), r), [])
   assert.deepEqual(depthRow(built(18), r), [
-    ['RESOURCE_LIMIT_EXCEEDED', 'depth is 18, the ceiling is 17'],
+    [
+      'RESOURCE_LIMIT_EXCEEDED',
+      'depth is 18, the ceiling is 17: nest fewer blocks; only the host raises it, with createRegistry({ limits: { depth } }).',
+    ],
   ])
 })
 
@@ -208,7 +214,7 @@ test('(d) with appScripts 21000, island modules of 15,000 bytes pass; the defaul
       {
         code: 'RESOURCE_LIMIT_EXCEEDED',
         path: 'appScripts',
-        message: `appScripts is ${measured}, the ceiling is 12073`,
+        message: `appScripts is ${measured}, the ceiling is 12073: it counts the scripts and island modules the page loads, and only the host raises it, with createRegistry({ limits: { appScripts } }).`,
         measured,
         limit: 12_073,
       },
@@ -261,7 +267,12 @@ test('(f) compilePage and compileSite honour the registry limits', () => {
   assert.equal(site(plain(17), r).files.length > 0, true)
   assert.deepEqual(
     site(built(18), r).problems.map(p => [p.code, p.message]),
-    [['RESOURCE_LIMIT_EXCEEDED', 'depth is 18, the ceiling is 17']],
+    [
+      [
+        'RESOURCE_LIMIT_EXCEEDED',
+        'depth is 18, the ceiling is 17: nest fewer blocks; only the host raises it, with createRegistry({ limits: { depth } }).',
+      ],
+    ],
   )
   assert.deepEqual(
     site(plain(17), host()).problems.map(p => [p.code, p.message]),

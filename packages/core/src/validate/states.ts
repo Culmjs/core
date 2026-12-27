@@ -296,7 +296,7 @@ export function checkStates(
           !values.includes(s.initial)
         ) {
           say(
-            'A state it holds needs a name, 2 to 16 values and a starting value, all of 1 to 32 lowercase letters, digits and dashes.',
+            'A state it holds is { "name", "values", "initial" }: a name, "on-off" or 2 to 16 different values, and in "initial" the value it starts at, all of 1 to 32 lowercase letters, digits and dashes.',
             'state',
           )
           continue
@@ -498,7 +498,7 @@ export function triggerBad(
     case 'goTo':
       return only(d, ['goTo']) && !linkBad(d.goTo)
         ? null
-        : 'A trigger goes to a page or address that is not valid.'
+        : `A trigger's goTo ${linkBad(d.goTo) ?? 'has a key beside it that it does not take.'}`
     case 'open':
     case 'close': {
       const id = d[verb]

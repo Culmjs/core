@@ -5,7 +5,9 @@ import { pathToFileURL } from 'node:url'
 import {
   API_VERSION,
   checkRows,
+  checkSiteStyles,
   createRegistry,
+  defaultSiteStyles,
   emptySite,
   HOST_LIMITS,
   validateSite,
@@ -70,6 +72,19 @@ const SCALARS = ['text', 'number', 'boolean', 'list']
 const validType = (t: unknown): boolean =>
   SCALARS.includes(t as string) ||
   (isObj(t) && isObj(t.rows) && Object.values(t.rows).every(validType))
+
+/** The path of a node in a block's tree. */
+const partPath = (tree: Node, id: string): JsonPath | undefined => {
+  if (tree.id === id) return []
+  for (const [i, k] of (Array.isArray(tree.children)
+    ? tree.children
+    : []
+  ).entries()) {
+    const below = isObj(k) ? partPath(k, id) : undefined
+    if (below) return ['children', i, ...below]
+  }
+  return undefined
+}
 
 const SETTING_TYPES = [
   'number',
@@ -862,10 +877,11 @@ export async function loadPlugins(
     }
     const types = Object.entries(value.fields).filter(([, t]) => !validType(t))
     for (const [k] of types)
-      bad('INVALID_DOCUMENT', `Field "${k}" has an unknown type.`, [
-        'fields',
-        k,
-      ])
+      bad(
+        'INVALID_DOCUMENT',
+        `Field "${k}" has an unknown type: it is "text", "number", "boolean", "list" (of texts), or { "rows": { … } } with fields of its own. A picture or a link is "text".`,
+        ['fields', k],
+      )
     if (types.length) {
       lostSource = true
       continue
@@ -883,6 +899,17 @@ export async function loadPlugins(
     })
   }
   const blocks: BlockDef[] = []
+  const siteFile = files.has('site.json')
+    ? parseFile(files.get('site.json')!).value
+    : undefined
+  // styles that do not check are site.json's problem, told there
+  const siteStyles =
+    isObj(siteFile) && isObj(siteFile.styles)
+      ? checkSiteStyles(
+          { ...defaultSiteStyles(PLAIN), ...siteFile.styles },
+          new Set(registry.styles().colors.map(c => c.id)),
+        ).styles
+      : undefined
   const owner = new Map<string, string>()
   for (const file of names('blocks')) {
     const before = problems.length
@@ -947,8 +974,11 @@ export async function loadPlugins(
         }
         const doc = emptySite('x', PLAIN)
         doc.pages[0]!.root = l.tree as Node
+        // the block goes on the site's pages, so it may use the site's styles
+        if (siteStyles) doc.styles = siteStyles
         for (const p of validateSite(doc, withSources(registry, sources))) {
           if (lostSource && p.code === 'UNKNOWN_SOURCE') continue
+          const part = p.nodeId && partPath(l.tree as Node, p.nodeId)
           const rest = (p.path ?? '')
             .replace(/^pages\.0\.root\.?/, '')
             .split('.')
@@ -956,9 +986,19 @@ export async function loadPlugins(
           const path: JsonPath = [
             ...here,
             'tree',
+            ...(part || []),
             ...rest.map(x => (/^\d+$/.test(x) ? +x : x)),
           ]
-          bad(p.code, `${p.message}`, at(path) ? path : [...here, 'tree'])
+          let n = path.length
+          while (n > here.length + 1 && !at(path.slice(0, n))) n--
+          bad(
+            p.code,
+            `In block "${String(value.id).slice(0, 40)}": ${p.message.replace(
+              /^The top block of a page, header or footer cannot be `([^`]*)`\.$/,
+              'its top block cannot be `$1`, only a container such as a box or a column. Put it in one, or make it a component: a file in pieces/ may be a text alone.',
+            )}`,
+            path.slice(0, n),
+          )
         }
       }
     if (problems.length > before) continue

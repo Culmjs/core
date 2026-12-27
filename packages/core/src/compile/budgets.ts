@@ -18,6 +18,17 @@ export const BUDGETS = {
   depth: HOST_LIMITS.depth.from,
 } as const
 
+/** Where a ceiling is moved, or what lowers the figure. */
+const WAY: Record<string, string> = {
+  css: 'raise it with limits.css in culm.json (the limits option of a compile)',
+  appScripts:
+    'it counts the scripts and island modules the page loads, and only the host raises it, with createRegistry({ limits: { appScripts } })',
+  gpuShaderData: 'use fewer or shorter shaders on the page',
+  elements: 'put fewer blocks or repeated rows on the page',
+  depth:
+    'nest fewer blocks; only the host raises it, with createRegistry({ limits: { depth } })',
+}
+
 /** What a site may change about the ceilings. Only the CSS ceiling is a site's to move: a number raises or lowers it, `false` removes it. */
 export type Limits = { css?: number | false }
 
@@ -109,7 +120,7 @@ export function checkBudgets(
     .map(([key, n]) => ({
       code: 'RESOURCE_LIMIT_EXCEEDED',
       path: key,
-      message: `${key} is ${n}, the ceiling is ${ceiling(key)}`,
+      message: `${key} is ${n}, the ceiling is ${ceiling(key)}: ${WAY[key]}.`,
       measured: n,
       limit: ceiling(key),
     }))

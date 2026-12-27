@@ -1388,6 +1388,7 @@ export function createMcpServer(o: McpOptions): Server {
         convert: compact,
         live: !compact || (await withLive()),
         gpu,
+        limits: compact && !!o.setLimits,
         fetchFonts: !!o.fetch,
       })
       const at = { revision: h.revision, baseRevision: h.revision }
@@ -1413,7 +1414,7 @@ export function createMcpServer(o: McpOptions): Server {
         b.ops.some(op => op.op === 'addPage')
           ? (committed?.pages ?? [])
               .filter(p => !doc.pages.some(q => q.id === p.id))
-              .map(p => ({ id: p.id, slug: p.slug }))
+              .map(p => ({ id: p.id, slug: p.slug, root: p.root.id }))
           : []
       /** What was converted, then what this write asks for and the page leaves out: what was so before is not said again. */
       // shortcut: a live list cut short is known only once a page is compiled, so `culm build` says that one

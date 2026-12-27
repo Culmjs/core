@@ -42,6 +42,14 @@ const hiddenIn = (
     // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
     for (const [path, d] of declPaths(s)) {
       if (!off(d, field)) continue
+      // the closed look of a layer that fades in: its open look shows it again
+      if (
+        field === 'opacity' &&
+        path === 'style.base' &&
+        s?.base?.transition?.opening &&
+        s.open?.opacity
+      )
+        continue
       const m = /^style\.(\w+)(?:\[(\d+)\]\.(\w+))?$/.exec(path)!
       return {
         where: m[1]!,

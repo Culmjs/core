@@ -611,7 +611,7 @@ Read [docs/folder-sites.md](folder-sites.md) for the folder format, `.culm/` and
 
 `culm init` writes a blank site: `culm.json` with no plug-in, `site.json` with the default look, named styles, a header (site name and menu) and a footer (note and menu), and one page, `pages/home.json`, with a heading and one line under it. It registers no block. The data is `BLANK_SITE` in `packages/tools/src/cli/blank.ts`, and `packages/tools/__tests__/cli/blank.spec.ts` shows that it loads, compiles and passes the schema with no problem.
 
-Tokens: colours `ink #1c1917`, `canvas #fafaf9`, `brand #b45309`, `muted #57534e`, `line #e7e5e4`; text styles `eyebrow` 11, `body` 17, `lead` 20, `h3` 24, `h2` 32, `h1` 48. A new site sets `textRange` to 11–96px for regular text with `displayMax: 240` for H1/H2. Phone size, leading and tracking can be set independently. Spacing: `xs` 4, `s` 8, `m` 16, `l` 24, `xl` 40, `2xl` 64. Fonts are the system stacks only. The home heading is required content.
+Tokens: colours `ink #1c1917`, `canvas #fafaf9`, `brand #b45309`, `muted #57534e`, `line #e7e5e4`; text styles `eyebrow` 11, `body` 17, `lead` 20, `h3` 24, `h2` 32, `h1` 48. A new site sets `textRange` to 11–96px for regular text with `displayMax: 240` for H1/H2. Phone size, leading and tracking can be set independently. Spacing: `xs` 4, `s` 8, `m` 16, `l` 24, `xl` 40, `2xl` 64. Fonts are the system stacks only. Nothing on the home page is required content, so a first write may replace the whole page.
 
 ### First run
 

@@ -24,6 +24,33 @@ export function formatLocated(p: (Problem | Finding) & Where): string {
   )
 }
 
+/** Each of `all` as `formatLocated` prints it, the equal ones once: with the other lines of the file it is at, and the number of pages it is on. */
+export function foldLocated(
+  all: ((Problem | Finding) & Where & { page?: string })[],
+): string[] {
+  const groups = new Map<string, typeof all>()
+  for (const p of all) {
+    const key = formatLocated({ ...p, line: undefined, column: undefined })
+    groups.set(key, [...(groups.get(key) ?? []), p])
+  }
+  return [...groups.values()].map(same => {
+    const [first] = same as [(typeof all)[number]]
+    const pages = new Set(same.flatMap(p => p.page ?? [])).size
+    const lines = [...new Set(same.flatMap(p => p.line ?? []))].filter(
+      l => l !== first.line,
+    )
+    const more = [
+      ...(pages > 1 ? [`on ${pages} pages`] : []),
+      ...(lines.length
+        ? [
+            `also at line ${lines.slice(0, 12).join(', ')}${lines.length > 12 ? ` and ${lines.length - 12} more` : ''}`,
+          ]
+        : []),
+    ]
+    return `${formatLocated(first)}${more.length ? `\n  ${more.join('; ')}` : ''}`
+  })
+}
+
 /** A line for each listed code plug-in: what loaded and from where, or why it did not. */
 export const pluginLines = ({ loaded, refused }: PluginRecord): string[] => [
   // a path is not cut short in practice: a cut one would not say where the code is
