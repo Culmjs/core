@@ -5,7 +5,7 @@ import { madeFromRow } from '../document/each.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
-import { isObj } from '../document/rules.ts'
+import { isObj, shown } from '../document/rules.ts'
 import { hasAddress, idsOn, sectionOf } from '../document/sections.ts'
 import { walk } from '../document/tree.ts'
 import { shownOn } from '../document/visibility.ts'
@@ -18,12 +18,8 @@ const FLEX = ['row', 'column', 'list']
 const JOINED = /[\u0600-\u08ff\u1800-\u18af]/
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 
-/** A document's own text as a message may hold it: in quotes, cut, and each character that is not shown or moves the cursor as an escape. */
-const quoted = (s: string) =>
-  JSON.stringify(cut(s, 82)).replace(
-    /[\x7f-\x9f\u2028\u2029\p{Cf}\p{Default_Ignorable_Code_Point}]/gu,
-    c => `\\u{${c.codePointAt(0)!.toString(16)}}`,
-  )
+/** A document's own text as a message may hold it: in quotes, cut, and with every character that is not shown as an escape. */
+const quoted = (s: string) => `"${shown(cut(s, 82))}"`
 /** A name `culm add icon` takes: only such a one stands in a command somebody may run. */
 const fetchable = (name: string) => name.length <= 80 && ICON_NAME_RE.test(name)
 
@@ -48,12 +44,12 @@ const textIn = (w: Node): string => {
 
 /**
  * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
- * be written before the one it links to). `data` is the rows and values the site is built with; without it no value is judged. `links` is
+ * be written before the one it links to). `data` is the rows and values the site is built with; without it, or with `values: null`, no value is judged. `links` is
  * what the site is compiled with; without it no form is judged. `icons` is the set icons the site holds; without it none is judged.
  */
 export function silentLosses(
   doc: SiteDocument,
-  data?: Data,
+  data?: Pick<Data, 'rows'> & { values?: Data['values'] | null },
   links?: Pick<Links, 'form'>,
   icons?: object,
 ): Problem[] {
@@ -189,7 +185,7 @@ export function silentLosses(
           'motion',
           'Its motion moves letters, but the letters of this script join, so that text stays still. Use target: "words".',
         )
-      if (data) {
+      if (data && data.values !== null) {
         for (const [path, o] of objects({ ...w, children: undefined }, ''))
           if (
             'from' in o &&

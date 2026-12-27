@@ -154,7 +154,7 @@ test('an icon name from the document stands in a command only when culm add icon
   const m = of(`a:\u001b[2J\u009b\u202e\n${'x'.repeat(5000)}`)
   assert.ok(m.length < 250, `${m.length}`)
   assert.doesNotMatch(m, /[\x00-\x1f\x7f-\x9f\u202e]/)
-  assert.ok(m.includes(String.raw`"a:\u001b[2J\u{9b}\u{202e}\nx`), m)
+  assert.ok(m.includes(String.raw`"a:\u{1b}[2J\u{9b}\u{202e}\u{a}x`), m)
   // a name with no set is no part of the name that is suggested either
   assert.match(of('truck; id'), /for example "lucide:camera"/)
 })

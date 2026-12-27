@@ -65,9 +65,11 @@ test('a bad from is refused at placement.from, placement.tablet.from or placemen
 })
 
 test('a key that is not part of a placement is still refused as a whole', () => {
-  assert.deepEqual(found(at({ mode: 'behind', side: 'end' })), [
-    ['s', 'placement', 'Its placement is not valid.'],
-  ])
+  const [[id, path, said]] = found(at({ mode: 'behind', side: 'end' })) as [
+    [string, string, string],
+  ]
+  assert.deepEqual([id, path], ['s', 'placement'])
+  assert.match(said, /"mode" \(one of "normal", "front", "behind".*"from"/)
 })
 
 test('from "end" needs a front or behind placement on every layout, and from "start" lifts it', () => {

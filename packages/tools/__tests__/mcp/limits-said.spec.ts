@@ -35,7 +35,7 @@ async function open(more: object, css: number) {
 }
 
 const SAYS =
-  /The page "home" is over a limit and does not build: css is \d+, the ceiling is 1000; limits\.css in culm\.json changes it\./
+  /The page "home" is over a limit and does not build: css is \d+, the ceiling is 1000: raise it with limits\.css in culm\.json/
 
 const wrote = {
   compact: {

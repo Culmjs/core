@@ -137,7 +137,7 @@ test('rows is accepted from 1 to 20 on a message field, and a value outside it o
 
 test('rows on a field that is no textarea is refused at props.rows, with what to do', () => {
   const sentence =
-    'Only a message field drawn as a textarea takes rows. Remove rows, or make the field a message with no input but text.'
+    'Only a message field drawn as a textarea takes rows. Remove rows, or make it one: props.name "message", with no input but "text".'
   const cases: Record<string, unknown>[] = [
     { rows: 3 },
     { name: 'email', rows: 3 },

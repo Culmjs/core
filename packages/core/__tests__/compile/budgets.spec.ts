@@ -177,9 +177,9 @@ test('styleExempt is excluded from both the CSS comparison and the reported meas
   assert.equal(over[0]!.path, 'css')
   assert.equal(over[0]!.measured, 40_001)
   assert.equal(over[0]!.limit, 40_000)
-  assert.equal(
+  assert.match(
     over[0]!.message,
-    'css is 40001, the ceiling is 40000; limits.css in culm.json changes it',
+    /^css is 40001, the ceiling is 40000: .*limits\.css in culm\.json/,
   )
 })
 

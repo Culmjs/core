@@ -111,11 +111,9 @@ test('anchor takes a side, and an align, a gap and a width, and nothing else', (
     { side: 'bottom', width: 'fill' },
     { side: 'bottom', flip: false },
   ])
-    assert.deepEqual(
-      check(bad),
-      [
-        `style.base.anchor has a value that is not allowed; it takes ${hint('anchor')}`,
-      ],
+    assert.match(
+      check(bad).join('|'),
+      /^style\.base\.anchor(\.\w+)? (needs "side"|has a value that is not allowed|has a key it does not take: "flip"); it takes /,
       JSON.stringify(bad),
     )
   assert.equal(

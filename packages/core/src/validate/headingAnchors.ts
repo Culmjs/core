@@ -3,7 +3,7 @@ import { ANCHOR_RE, isHeading } from '../document/sections.ts'
 import { addComposed, type Ctx, type Tree } from './common.ts'
 
 const SHAPE =
-  'Its anchor must be 1 to 64 lower-case letters, digits and single dashes, such as "old-history", and not "top" or a word that starts with "w-" or "culm-".'
+  'Its anchor must be 1 to 64 lower-case letters, digits and single dashes, such as "old-history", and not "top", "main" or a word that starts with "w-" or "culm-".'
 
 /** A heading's `anchor`, judged on each page as it is drawn, with the header and the footer: it is an address, so it names one place there. */
 export function checkHeadingAnchors(

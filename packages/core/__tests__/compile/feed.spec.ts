@@ -116,3 +116,53 @@ test('an item whose page is not there is told, and the feed is written', () => {
   )
   assert.ok(r.xml)
 })
+
+test('a date is a real day, or a time with its zone: nothing is read loosely', () => {
+  for (const date of [
+    '2026-02-31',
+    '2026-13-01',
+    '05/06/2026',
+    '1',
+    'foo 12',
+    '2026-12-26 09:00',
+    '2026-12-26T09:00:00',
+    '2026-12-26T25:00Z',
+  ])
+    assert.deepEqual(
+      write([row('a', date)]).paths,
+      ['features.feed.date'],
+      date,
+    )
+  for (const date of ['2028-02-29', '2026-12-26T09:00Z'])
+    assert.deepEqual(write([row('a', date)]).paths, [], date)
+})
+
+test('a link that no address can be made of names its row, whatever the row holds', () => {
+  for (const link of [
+    'https://{title}',
+    'https://',
+    'https://[',
+    '/a\\{slug}',
+    '/a\u0001{slug}',
+  ]) {
+    const r = write([row('a')], { ...feed, link })
+    assert.deepEqual(r.paths, ['features.feed.link'], JSON.stringify(link))
+    assert.match(r.problems[0]!.message, /^Row 1 of "articles"/)
+  }
+})
+
+test('a page that is not there is told with a slash, a part or a query after it too', () => {
+  const told = (link: string) =>
+    write([row('a')], { ...feed, link }).notices?.length ?? 0
+  for (const end of ['/', '#x', '?q=1'])
+    assert.deepEqual(
+      [told(`/nope/{slug}${end}`), told(`/articles/{slug}${end}`)],
+      [1, 0],
+      end,
+    )
+})
+
+test('a character XML cannot hold is left out', () => {
+  const { xml } = write([row('a', '', { title: 'A\ufffe\uffffB' })])
+  assert.match(xml!, /<title>AB<\/title>/)
+})
