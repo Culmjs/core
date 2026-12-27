@@ -1,7 +1,7 @@
 import type { Binding, Region } from './gpuWorker.ts'
 
 type Box = [number, number, number, number]
-type Row = [HTMLElement, string, Binding, string, number?]
+type Row = [HTMLElement, string, Binding, string, number?, Box?]
 declare const WORKER_SOURCE: string
 
 const { min, max } = Math
@@ -203,10 +203,10 @@ export function hostGpu(
             (n !== el && paintedBg(s))))
       )
         return
-      for (const peer of p ? p.children : [])
+      // what lies beside main (a sticky header) is painted over the canvas, which stays in main's own layer
+      for (const peer of inside ? p!.children : [])
         if (peer !== n && peer !== canvas && cut(vis, bounds(peer))) return
     }
-    if (inside) return
     if (builtin)
       for (const n of el.querySelectorAll('*')) {
         const s = getComputedStyle(n)
@@ -331,20 +331,25 @@ export function hostGpu(
         const [x, y, R2, T] = [b[0], H - b[3], b[2], H - b[1]].map((v, k) =>
           (k < 2 ? Math.ceil : Math.floor)(sc(v, k)),
         )
+        const at = cut([x, y, R2, T], [0, 0, dw, dh])
         const ok =
           !forms.some(f => cut(f, vis)) &&
-          cut([x, y, R2, T], [0, 0, dw, dh]) &&
+          at &&
           backdrop(el, vis, b, mode === 2, live)
         if (!ok) return (hide(row), (blocked = 1))
         const clip = `M${b[0]} ${b[1]}H${b[2]}V${b[3]}H${b[0]}Z`
-        const shape = [W, H, x, y, R2, T] + clip,
-          full = shape + ';' + ok[0],
-          valid = row[3] === (live ? shape : full)
+        // The limiter reads back the window's own pixels. So a scroll keeps the drawing while it uncovers none that this region did not draw last; else it starts again, as a resize does.
+        const shape = W + ' ' + H,
+          full = shape + at + ok[0],
+          valid = live
+            ? row[3] === shape && cut(row[5]!, at) + '' == at + ''
+            : row[3] === full
         const show = valid && (live || !pending)
         el.toggleAttribute('data-gpu-painted', show)
         row[3] = pending ? (valid ? row[3] : '') : show ? shape : full
         if (show) path += clip
         active.push(id)
+        if (!pending) row[5] = at
         draws.push([x, y, R2 - x, T - y, i, ok[1], show])
       })
       if (!draws.length)

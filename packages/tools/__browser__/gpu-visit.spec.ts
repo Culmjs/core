@@ -94,3 +94,40 @@ test('a custom shader paints a band of any height at any window size', async () 
     }
   })
 })
+
+test('a shader stays while its region is scrolled away, under a sticky header too', async () => {
+  const bar: Node = {
+    ...node('bar', 'row', [text('brand', 'Reed Ledger')]),
+    style: { base: { height: px(60) } },
+  }
+  const hero = region('hero', { n: 100, unit: 'vh' })
+  // a shader paints only behind content a visitor can see, so this title stays clear of the header
+  hero.style!.base!.padding = [200, 0, 0, 0]
+  await visit(
+    [hero, region('rest', px(1200))],
+    async p => {
+      await wait(p, painted('hero'))
+      // from here on the scroll uncovers no pixel of the window that the hero did not hold
+      await p.evaluate(
+        `(scrollTo(0,60),new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))`,
+      )
+      await wait(p, painted('hero'))
+      await p.evaluate(
+        `window.lost=0;new MutationObserver(rs=>rs.map(r=>r.oldValue!==null&&lost++)).observe(${at('hero')},{attributes:true,attributeFilter:['data-gpu-painted'],attributeOldValue:true});scrollTo(0,70)`,
+      )
+      assert.ok(
+        await p.evaluate(
+          `document.querySelector('.s-header').getBoundingClientRect().bottom>${at('hero')}.getBoundingClientRect().top`,
+        ),
+      )
+      for (let i = 0; i < 12; i++) {
+        await p.evaluate(
+          `(scrollBy(0,5),new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))`,
+        )
+        assert.ok(await p.evaluate(painted('hero')))
+      }
+      assert.equal(await p.evaluate('lost'), 0)
+    },
+    [bar],
+  )
+})

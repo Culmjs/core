@@ -405,6 +405,45 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
     ),
   )
 })
+test('a scroll that uncovers nothing new keeps the drawing; one that does starts it again', async t => {
+  const { p, start, tick } = await setup(
+    t,
+    'vec4 shade(vec2 uv){return vec4(vec3(u_set_speed>0.0?1.0:0.2),1.0);}',
+  )
+  await p.setViewport(320, 520)
+  // the title stays in sight: a shader paints only behind content a visitor can see
+  await p.evaluate(
+    `owners[1].style.visibility='hidden';owners[0].querySelector('h1').style.marginTop='200px'`,
+  )
+  const at: Point[] = [[300, 180]]
+  const [fallback] = await samples(p, at)
+  await start()
+  let [v] = await samples(p, at)
+  // a frame the busy worker skips is no step for the limiter
+  for (let i = 0; i < 60 && v! <= 200; i++) {
+    await tick(10, 16)
+    ;[v] = await samples(p, at)
+  }
+  assert.ok(v! > 200, String(v))
+  // the region leaves by the top: every pixel it still covers was its own
+  for (const y of [40, 80, 120]) {
+    await p.evaluate(`scrollTo(0,${y})`)
+    for (let i = 0; i < 4; i++) {
+      await tick(1, 16)
+      assert.deepEqual(await p.evaluate(marked), [true, false])
+      const [now] = await samples(p, at)
+      assert.ok(Math.abs(now! - v!) <= 1, `${y}: ${v} ${now}`)
+      v = now
+    }
+  }
+  await p.evaluate('scrollTo(0,40)')
+  await tick(1, 16)
+  const [again] = await samples(p, at)
+  assert.ok(Math.abs(again! - fallback!) <= 1, `${fallback} ${again}`)
+  await tick(4, 16)
+  assert.deepEqual(await p.evaluate(marked), [true, false])
+  assert.equal(await p.evaluate('workerCount'), 1)
+})
 test('overlapping foreground layers stay static; a clipped background does not seed an opaque padding fringe', async t => {
   const { p, start, tick } = await setup(t, middle)
   await p.evaluate(
