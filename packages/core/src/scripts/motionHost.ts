@@ -443,7 +443,19 @@ export function hostMotion(
             'scroll resize',
             e => {
               const rs = e.type[0] === 'r'
-              if (pin && rs) stop()
+              if (pin && rs && animations.length) {
+                // The room a pin holds is measured without it, and taking it away scrolls the page: put the visitor back where they were.
+                const edge = () => {
+                    const r = rect(owner)
+                    return r.top < -pin ? r.bottom : r.top
+                  },
+                  was = edge()
+                // the browser's own scroll anchoring would follow a block that a pin moves
+                ;(owner as HTMLElement).style.overflowAnchor = 'none'
+                stop()
+                play()
+                w.scrollBy(0, edge() - was)
+              }
               if (
                 visible ||
                 intersecting ||
