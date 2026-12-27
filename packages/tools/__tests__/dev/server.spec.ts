@@ -490,6 +490,50 @@ test('an unknown address gets the not-found page with 404, and sitemap.xml is se
   )
 })
 
+test('feed.xml is built and served, every page names it, and a wrong one is refused in culm.json', async () => {
+  const feed = {
+    source: 'menu',
+    title: '{name}',
+    link: '/about',
+    description: '{text}',
+  }
+  await withDev(
+    async ({ dir, dev }) => {
+      const got = await fetch(`${dev.url}/feed.xml`)
+      assert.equal(got.status, 200)
+      assert.match(got.headers.get('content-type')!, /^application\/xml/)
+      assert.match(await got.text(), /<item><title>Sourdough<\/title>/)
+      const link =
+        '<link rel="alternate" type="application/rss+xml" href="/feed.xml">'
+      assert.ok((await get(dev, '/')).body.includes(link))
+      const built = await buildSite(await openProject(dir))
+      assert.ok(built.ok)
+      assert.ok(built.files.includes('feed.xml'))
+      assert.ok(
+        (await readFile(join(built.out, 'about/index.html'), 'utf8')).includes(
+          link,
+        ),
+      )
+      const said = async (value: unknown) => {
+        await edit(dir, 'culm.json', ['features', 'feed'], value)
+        const r = await buildSite(await openProject(dir))
+        return r.ok ? [] : r.problems.map(p => [p.file, p.message.slice(0, 40)])
+      }
+      assert.deepEqual(await said({ ...feed, title: '{nam}' }), [
+        ['culm.json', 'The feed names the field "nam", and "men'],
+      ])
+      for (const wrong of [true, { source: 'menu' }, { ...feed, max: '3' }])
+        assert.deepEqual(await said(wrong), [
+          ['culm.json', 'features.feed must be { "source", "title'],
+        ])
+    },
+    async dir => {
+      await edit(dir, 'culm.json', ['features'], { feed })
+      await edit(dir, 'site.json', ['url'], 'https://example.org')
+    },
+  )
+})
+
 test('a symbolic link in assets/ that leaves the project is 404', async () => {
   const outside = await mkdtemp(join(tmpdir(), 'culm-outside-'))
   await writeFile(join(outside, 'secret.txt'), 'SECRET')

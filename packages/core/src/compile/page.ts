@@ -14,8 +14,19 @@ import { resolveHas } from '../document/has.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
-import { expand, type Data } from '../data/index.ts'
-import { checkRows, type DataSource, type Registry } from '../registry/index.ts'
+import {
+  builtPage,
+  expand,
+  rowPages,
+  type BuiltPage,
+  type Data,
+} from '../data/index.ts'
+import {
+  checkRows,
+  type DataSource,
+  type Registry,
+  type Row,
+} from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
 import { BASE_GROUPS, SKIP_CSS, baseCss } from '../style/baseCss.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
@@ -239,16 +250,19 @@ export function checkedInputWith(
     isObj(data) && (isObj(data.rows) || Array.isArray(data.rows))
       ? data.rows
       : {}
+  const wrong = registry
+    .sources()
+    .flatMap(s =>
+      Object.hasOwn(rows, s.name) ? checkRows(s, rows[s.name], !!surface) : [],
+    )
+  // a page made from each row is those pages from here on
+  const made = wrong.length
+    ? { doc: checked.doc, problems: wrong }
+    : rowPages(checked.doc, rows as Data['rows'])
   return {
-    doc: checked.doc,
+    doc: made.doc,
     effects: checked.effects,
-    problems: registry
-      .sources()
-      .flatMap(s =>
-        Object.hasOwn(rows, s.name)
-          ? checkRows(s, rows[s.name], !!surface)
-          : [],
-      ),
+    problems: made.problems,
   }
 }
 
@@ -553,11 +567,13 @@ export function prepare(
   o: CompileOptions,
   prefix?: string,
   surface?: { sources: ReadonlyMap<string, DataSource> },
+  /** The row the page, the first of the roots, is made from. */
+  row?: Row,
 ) {
   const r = resolve(doc, o)
   const plugin = o.registry.styles()
   const styles = resolveStyles(stylesOf(doc), doc.look, plugin)
-  const done = roots.map(root =>
+  const done = roots.map((root, i) =>
     expand(root, {
       kinds: r.kinds,
       data: r.data,
@@ -568,6 +584,7 @@ export function prepare(
       // a published page keeps one template for a live list; the editor draws sample rows
       lower: r.mode === 'live',
       sources: surface?.sources,
+      row: i === 0 ? row : undefined,
     }),
   )
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
@@ -755,7 +772,7 @@ export function compilePage(
   try {
     const { doc: projected, effects, problems } = checkedInput(doc, options)
     if (problems.length) return { ok: false, problems }
-    const page = projected.pages.find(p => p.id === pageId)
+    const page = builtPage(projected.pages, pageId)
     if (!page)
       return {
         ok: false,
@@ -775,7 +792,7 @@ export function compilePage(
 
 export function build(
   doc: SiteDocument,
-  page: SiteDocument['pages'][number],
+  page: BuiltPage,
   options: CompileOptions,
   effects: ReadonlyMap<string, CheckedEffect> | undefined,
   siteHashes?: Set<string>,
@@ -798,7 +815,14 @@ export function build(
     lang: options.lang ?? page.lang,
     alternates: options.alternates ?? alternatesOf(doc, page, options),
   }
-  const p = prepare(doc, [page.root, doc.header, doc.footer], options)
+  const p = prepare(
+    doc,
+    [page.root, doc.header, doc.footer],
+    options,
+    undefined,
+    undefined,
+    page.row,
+  )
   const { mode } = p
   const mail = { used: false }
   let hasGpu = false,

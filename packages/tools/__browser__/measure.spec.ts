@@ -1186,3 +1186,28 @@ test('a page that says its language is measured in its own direction only', asyn
   assert.deepEqual(await seen(two), ['about rtl', 'home ltr'])
   assert.deepEqual(await seen(two, { directions: ['rtl'] }), ['about rtl'])
 })
+
+test('a page made from each row is measured on its first row, and one with no rows is not measured', async () => {
+  const made = clone()
+  const page = made.pages.find(p => p.id === 'about')!
+  Object.assign(page, {
+    each: 'menu',
+    slug: '/bread/{name}',
+    title: '{name}',
+    on: true,
+  })
+  const seen = async (rows: Data['rows'][string]) => {
+    const r = await runMeasure(
+      input({
+        doc: made,
+        data: { rows: { menu: rows } },
+        widths: [1280],
+        themes: ['light'],
+      }),
+    )
+    assert.deepEqual(r.incomplete, [])
+    return r.measured.filter(m => m.page === 'about').length
+  }
+  assert.equal(await seen([{ name: 'rye' }, { name: 'oat' }]), 1)
+  assert.equal(await seen([]), 0)
+})

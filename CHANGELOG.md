@@ -30,6 +30,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **One folder can hold a site in several languages.** A page takes `lang`, and is written in that language, its direction and its labels; `translationOf` names the page it translates, and the two name each other to search engines and in a `languages` menu. A header or footer menu lists the pages of its page's language, and a language takes a `name`. `culm check` measures such a page in its own direction only.
 - **`lang` on a text, a button or a run** marks words in another language, so a screen reader reads them in it. Written JSX and HTML take `<span lang="fa">`.
 - **`titleOnly: true` on a page** leaves the site's name out of the browser title.
+- **`each` on a page builds one page for every row of a data source.** Its address, title, description, image and structured data name fields of the row (`"/articles/{slug}"`), and its blocks read the row as a list's do. An article was written twice, in its page and in the row its card came from.
+- **`features.feed` in `culm.json` writes `feed.xml`**, one item for each row of a data source, and every page names it in its head.
 - **A row, column, box or image takes its link from data** (`bind.link`), in a list from a data file and in a live list, so a card links to the page of its row.
 - **A table takes `rowHeader` and `caption`.**
 - **`as` on a box or column takes `figure`, `figcaption` and `blockquote`**, and written HTML may use the three tags. A quote is a quote in the Markdown copy.

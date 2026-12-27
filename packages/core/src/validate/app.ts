@@ -1,3 +1,5 @@
+import { fieldsNamed, imageBad, ROW_TEXTS } from '../document/each.ts'
+import { scalar } from './data.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
 import {
   MAX_BACKENDS,
@@ -76,9 +78,16 @@ function checkDelivery(doc: Record<string, unknown>, out: Problem[]) {
 
 const MAX_JSON_LD = 20000
 /** The site's `url`, and what each page says of itself: `description`, `image`, `jsonLd` and `notFound`. */
-function checkAbout(doc: Record<string, unknown>, out: Problem[]) {
-  const add = (message: string, path: string) =>
-    void out.push({ code: 'INVALID_DOCUMENT', message, path })
+function checkAbout(
+  doc: Record<string, unknown>,
+  out: Problem[],
+  registry?: Registry,
+) {
+  const add = (
+    message: string,
+    path: string,
+    code: Problem['code'] = 'INVALID_DOCUMENT',
+  ) => void out.push({ code, message, path })
   const { url } = doc
   if (url !== undefined) {
     let origin: string | undefined
@@ -115,14 +124,7 @@ function checkAbout(doc: Record<string, unknown>, out: Problem[]) {
         'description must be text of 1 to 300 characters.',
         `${at}description`,
       )
-    if (
-      image !== undefined &&
-      (typeof image !== 'string' ||
-        !image ||
-        image.length > 2000 ||
-        (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(image) &&
-          !(image.startsWith('https://') && URL.canParse(image))))
-    )
+    if (image !== undefined && imageBad(image))
       add(
         'image must name a file of the site, such as "share.png", or be an https address.',
         `${at}image`,
@@ -140,7 +142,44 @@ function checkAbout(doc: Record<string, unknown>, out: Problem[]) {
           `${at}jsonLd`,
         )
     }
-    const { lang, translationOf } = p
+    const { lang, translationOf, each } = p
+    if (each !== undefined) {
+      const fields =
+        typeof each === 'string' ? registry?.source(each)?.fields : undefined
+      if (typeof each !== 'string' || (registry && !fields))
+        add(
+          `each must name a source of data, such as the "articles" of data/articles.json, and ${JSON.stringify(each)?.slice(0, 60)} is none.`,
+          `${at}each`,
+          'UNKNOWN_SOURCE',
+        )
+      if (typeof p.slug === 'string' && !fieldsNamed(p.slug).length)
+        add(
+          'The slug of a page made from each row must name a field of the row, as in "/articles/{slug}", so that each page has an address of its own.',
+          `${at}slug`,
+        )
+      for (const k of ROW_TEXTS)
+        for (const f of fields ? fieldsNamed(p[k]) : [])
+          if (!Object.hasOwn(fields!, f) || !scalar(fields![f]))
+            add(
+              `Its ${k} names the field "${f.slice(0, 40)}", and a row of "${String(each)}" has no text or number of that name. It has ${
+                Object.keys(fields!)
+                  .filter(x => scalar(fields![x]))
+                  .join(', ') || 'none'
+              }.`,
+              `${at}${k}`,
+              'UNKNOWN_SOURCE',
+            )
+      if (notFound !== undefined)
+        add(
+          'The not-found page is one page: it cannot be made from each row.',
+          `${at}notFound`,
+        )
+      if (translationOf !== undefined)
+        add(
+          'A page made from each row cannot be a translation of another: the rows of two sources are not paired.',
+          `${at}translationOf`,
+        )
+    }
     if (lang !== undefined && !codes.includes(lang))
       add(
         `lang must be the code of one of the site's languages${codes.length ? ` (${codes.join(', ')})` : ', and the site lists none: add it to languages in site.json'}.`,
@@ -149,9 +188,9 @@ function checkAbout(doc: Record<string, unknown>, out: Problem[]) {
     if (translationOf !== undefined) {
       const first = pages.find(x => x.id === translationOf)
       const key = `${String(translationOf)} ${String(spoken(p))}`
-      if (!first || first === p)
+      if (!first || first === p || first.each !== undefined)
         add(
-          'translationOf must be the id of another page of the site.',
+          'translationOf must be the id of another page of the site, and not of one made from each row.',
           `${at}translationOf`,
         )
       else if (first.translationOf !== undefined)
@@ -195,7 +234,7 @@ export function checkApp(
   checkValues(doc, out)
   checkGrants(doc, out, registry)
   checkDelivery(doc, out)
-  checkAbout(doc, out)
+  checkAbout(doc, out, registry)
   if (doc.navigation !== undefined && doc.navigation !== 'swap')
     add('INVALID_DOCUMENT', 'navigation must be "swap".', 'navigation')
   if (backends !== undefined) {

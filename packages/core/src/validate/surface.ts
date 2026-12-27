@@ -240,6 +240,7 @@ export function surfaceProblems(
     'image',
     'jsonLd',
     'titleOnly',
+    'each',
     'lang',
     'translationOf',
     'notFound',

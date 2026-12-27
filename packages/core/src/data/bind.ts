@@ -72,6 +72,13 @@ type Pass = {
   lost: Map<string, Set<string>>
 }
 
+/** Whether a reference reads the row a live list's script fills. */
+const fromLiveRow = (c: Pass, r: Ref | undefined) =>
+  c.row && r?.from === 'item' && !r.outer
+/** A reference as the rows at hand answer it: a live list's own row is not among them. */
+const held = (c: Pass, r: Ref | undefined): Ref | undefined =>
+  c.row && r?.from === 'item' && r.outer ? { ...r, outer: r.outer - 1 } : r
+
 function node(w: Node, c: Pass, depth: number): Node | null {
   if (depth > DEPTH_GUARD) return ((c.seen.over = true), null)
   const scope = { items: c.items, values: c.values, app: c.app }
@@ -79,10 +86,10 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   const conds = [w.showIf, ...(Array.isArray(w.showIfAny) ? w.showIfAny : [])]
     .filter((r): r is Ref => isObj(r) || Array.isArray(r))
     // a template has no row: a condition on one is the script's to judge for each
-    .filter(r => !(c.row && r.from === 'item'))
+    .filter(r => !fromLiveRow(c, r))
   if (
     c.seen.over ||
-    (conds.length && conds.every(r => hidden(readRef(r, scope))))
+    (conds.length && conds.every(r => hidden(readRef(held(c, r), scope))))
   )
     return null
   // Count each node as it is built, so nested repeats cannot grow past the limit before it is noticed.
@@ -100,14 +107,14 @@ function node(w: Node, c: Pass, depth: number): Node | null {
     for (const [k, ref] of Object.entries(w.bind)) {
       if (UNSAFE_FIELDS.includes(k) || k === 'runs') continue
       // a row template keeps the reference: the page's script fills the row
-      if (c.row && ref?.from === 'item') {
+      if (fromLiveRow(c, ref)) {
         ;(out.bind ??= {})[k] = ref
         // a label or summary that comes from data is never a sample, whatever mark the stored node carries
         if ((k === 'label' || k === 'summary') && out.props?.sample === true)
           out.props.sample = false
         continue
       }
-      const v = readRef(ref, scope)
+      const v = readRef(held(c, ref), scope)
       if (k === 'link') {
         const url = textOf(v)
         if (url || !out.props?.link) (out.props ??= {})[k] = { url } as never
@@ -136,16 +143,15 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       const { bind: b, bindHref: bh, ...rest } = run
       const r: Run = rest
       if (b) {
-        r.text = c.row && b.from === 'item' ? '' : textOf(readRef(b, scope))
+        r.text = fromLiveRow(c, b) ? '' : textOf(readRef(held(c, b), scope))
         r.fromData = true
         // published pages keep the reference as a mark: a row's field, or a site value, which the page's script writes
-        if (c.lower && (b.from === 'value' || (c.row && b.from === 'item')))
-          r.bind = b
+        if (c.lower && (b.from === 'value' || fromLiveRow(c, b))) r.bind = b
       }
       if (bh) {
-        if (c.row && bh.from === 'item') r.bindHref = bh
+        if (fromLiveRow(c, bh)) r.bindHref = bh
         else {
-          const url = readRef(bh, scope)
+          const url = readRef(held(c, bh), scope)
           if (typeof url === 'string' && url) r.link = { url }
         }
       }
@@ -231,6 +237,8 @@ export function expand(
     lower?: boolean
     /** A surface passes the registry's sources; without them every copy is named by position. */
     sources?: ReadonlyMap<string, DataSource>
+    /** The row a page is made from: what an item reference outside every list reads. */
+    row?: Row
   },
 ): {
   tree: Node
@@ -263,7 +271,7 @@ export function expand(
       ),
       lower: ctx.lower === true,
       row: false,
-      items: [],
+      items: ctx.row ? [ctx.row] : [],
       sources: ctx.sources,
       seen,
       lost,

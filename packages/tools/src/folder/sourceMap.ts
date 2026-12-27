@@ -170,6 +170,8 @@ export function makeSourceMap(r: Recorded): SourceMap {
       }
       if (SITE_KEYS.includes(segs[0] ?? ''))
         return { ...p, ...spot('site.json', steps(p.path!)) }
+      // the feed is asked for in culm.json
+      if (segs[0] === 'features') return { ...p, ...spot('culm.json', segs) }
       if (segs[0] === 'pages' && segs[1] !== undefined) {
         const file = /^\d+$/.test(segs[1])
           ? [...r.pages.values()][+segs[1]]

@@ -449,6 +449,34 @@ test('dnsPrefetch round-trips through setPage and setSite, false included, and n
   assert.ok(!('dnsPrefetch' in (await fileOf(gone.dir, 'site.json'))))
 })
 
+test('a page made from each row round-trips through setPage and the files, and null makes it one page again', async () => {
+  const set = await run([
+    {
+      op: 'setPage',
+      page: 'about',
+      each: 'menu',
+      slug: '/bread/{name}',
+      title: '{name}',
+    },
+  ])
+  const page = (d: SiteDocument) => d.pages.find(p => p.id === 'about')!
+  assert.deepEqual(set.again.problems, [])
+  assert.equal(page(set.again.doc!).each, 'menu')
+  assert.equal(page(set.again.doc!).slug, '/bread/{name}')
+  // the pages it is built into are never files
+  assert.deepEqual(Object.keys(set.edits.write), ['pages/about.json'])
+  const back = await run([
+    {
+      op: 'setPage',
+      page: 'about',
+      each: null,
+      slug: '/about',
+      title: 'About',
+    },
+  ])
+  assert.ok(!('each' in page(back.again.doc!)))
+})
+
 test('what a page says of itself round-trips through setPage, setSite and the files, and null removes it', async () => {
   const about = {
     description: 'What we bake',

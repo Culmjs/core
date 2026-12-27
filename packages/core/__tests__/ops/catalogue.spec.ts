@@ -865,15 +865,16 @@ test('catalogue never throws, whatever it is given', () => {
 const whole = (what: 'operations' | 'blocks', registry = kitRegistry()) =>
   ok(catalogue(registry, { what, site: liveSite() }))
 
-test('operations list: 37 strings and a legend, at most 3,000 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
+test('operations list: 37 strings and a legend, at most 3,100 characters; rows[0] is "add(tree:T, parent:string, index:number, node:N)"; no row has an example', () => {
   const r = whole('operations', kitRegistry({ gpu: { enabled: true } }))
   assert.equal(r.rows.length, 37)
   for (const row of r.rows) assert.equal(typeof row, 'string')
   assert.equal(r.rows[0], 'add(tree:T, parent:string, index:number, node:N)')
   assert.deepEqual(Object.keys(r.legend), ['T', 'N', 'L', 'U', 'V'])
+  // 3,100, was 3,000: the `each` of a page made from rows
   // 3,000, was 2,700: what a page says of itself (`description`, `image`, `jsonLd`, `titleOnly`, `notFound`) and the site's `url`, for the same reason as below
   // 2,700, was 2,500: addPage, setPage and setSite each name `cache` and `dnsPrefetch`, and a field left out would be hidden from agents
-  assert.ok(size(r) <= 3000, `${size(r)}`)
+  assert.ok(size(r) <= 3100, `${size(r)}`)
   assert.equal(JSON.stringify(r.rows).includes('example'), false)
 })
 

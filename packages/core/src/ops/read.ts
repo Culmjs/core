@@ -57,6 +57,7 @@ export type SiteOutline = {
         description?: true
         lang?: string
         translationOf?: string
+        each?: string
         notFound?: true
         nodes: number
       }
@@ -289,6 +290,7 @@ const delivery = ({
   description,
   lang,
   translationOf,
+  each,
   notFound,
 }: Record<string, unknown>) => ({
   ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
@@ -299,6 +301,7 @@ const delivery = ({
   ...(typeof translationOf === 'string'
     ? { translationOf: cut(translationOf, NAME) }
     : {}),
+  ...(typeof each === 'string' ? { each: cut(each, NAME) } : {}),
   ...(notFound === true ? { notFound: true as const } : {}),
 })
 

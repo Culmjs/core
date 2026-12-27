@@ -1,3 +1,4 @@
+import { builtPage } from '../data/index.ts'
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
 import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss } from '../style/fonts.ts'
@@ -131,7 +132,7 @@ export function compileSubtree(
     const { problems } = checked
     if (problems.length) return refused(problems)
     doc = checked.doc
-    const page = doc.pages.find(p => p.id === pageId)
+    const page = builtPage(doc.pages, pageId)
     if (!page)
       return refused([
         {
@@ -153,6 +154,8 @@ export function compileSubtree(
       [page.root, doc.header, doc.footer],
       { ...options, mode: 'edit' },
       nodeId,
+      undefined,
+      page.row,
     )
     const barred: Problem[] = []
     const site = siteElement(

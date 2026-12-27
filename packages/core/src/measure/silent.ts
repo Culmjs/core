@@ -1,5 +1,6 @@
 import type { Links } from '../compile/links.ts'
-import type { Data } from '../data/index.ts'
+import { pageSource, rowPages, type Data } from '../data/index.ts'
+import { madeFromRow } from '../document/each.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
@@ -45,20 +46,43 @@ export function silentLosses(
   links?: Pick<Links, 'form'>,
 ): Problem[] {
   const out: Problem[] = []
-  const open = new Set(doc.pages.filter(hasAddress).map(p => p.slug))
-  const values = data?.values ?? {}
-  if (doc.url === undefined)
+  // the pages as they are built, those made from rows among them
+  const built = rowPages(doc, data?.rows).doc.pages
+  const open = new Set(built.filter(hasAddress).map(p => p.slug))
+  const there = (slug: string) =>
+    open.has(slug) || (!data && madeFromRow(doc.pages, slug))
+  if (data)
     for (const p of doc.pages)
-      if (p.on && p.image !== undefined && !p.image.startsWith('https://'))
+      if (
+        p.on &&
+        p.each !== undefined &&
+        !built.some(b => b.id.startsWith(`${p.id}~`))
+      )
+        out.push({
+          code: 'INVALID_DOCUMENT',
+          message: `It is made from each row of "${p.each}", which has no rows, so no page is built.`,
+          path: `pages.${p.id}.each`,
+        })
+  const values = data?.values ?? {}
+  const imaged = new Set<string>()
+  if (doc.url === undefined)
+    for (const p of built)
+      if (
+        p.on &&
+        p.image !== undefined &&
+        !p.image.startsWith('https://') &&
+        !imaged.has(pageSource(p.id)) &&
+        imaged.add(pageSource(p.id))
+      )
         out.push({
           code: 'INVALID_DOCUMENT',
           message:
             'Its image is a file of the site, and a share card needs its full address: set url in site.json to where the site is published, such as "https://example.org".',
-          path: `pages.${p.id}.image`,
+          path: `pages.${pageSource(p.id)}.image`,
         })
   // an island or an embed may write ids of its own
   const plain = new Map<Node, string>()
-  for (const p of doc.pages) {
+  for (const p of built) {
     let own = p.on
     for (const r of [p.root, doc.header, doc.footer])
       walk(r, w => void (own &&= w.kind !== 'island' && w.kind !== 'embed'))
@@ -87,10 +111,14 @@ export function silentLosses(
         const here = plain.get(root)
         const s =
           typeof url === 'string' && url[0] === '#' && here !== undefined
-            ? sectionOf(here + url, doc.pages)
-            : sectionOf(url, doc.pages)
+            ? sectionOf(here + url, built)
+            : sectionOf(url, built)
         // a part of a component's use has a dot in its id and is known only once the page is drawn
-        if (s && !s.id.includes('.') && !idsOn(doc, s.slug).has(s.id))
+        if (
+          s &&
+          !s.id.includes('.') &&
+          !idsOn({ ...doc, pages: built }, s.slug).has(s.id)
+        )
           say(
             path,
             `It links to "${s.id}" on the page "${s.slug}", and that page has no block with that id and no heading with that anchor, so the link leads to no place on it.`,
@@ -101,7 +129,7 @@ export function silentLosses(
           'page' in o &&
           typeof o.page === 'string' &&
           /(^|\.)(link|viewAll)$/.test(path) &&
-          !open.has(o.page)
+          !there(o.page)
         )
           say(
             path,

@@ -157,7 +157,7 @@ export async function startDev(
               : {}),
             ...trackerOptions(project.config),
           },
-          project.config.features?.llms === true ? { llms: true } : undefined,
+          project.config.features,
         )
         found = [
           ...slugProblems(loaded.doc, loaded),
@@ -328,6 +328,7 @@ export async function startDev(
     if (
       path === '/llms.txt' ||
       path === '/sitemap.xml' ||
+      path === '/feed.xml' ||
       path.endsWith('.md')
     ) {
       const text = assets.get(path.slice(1))

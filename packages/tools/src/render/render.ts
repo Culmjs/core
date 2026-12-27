@@ -17,7 +17,9 @@ import {
   createRegistry,
   defaultSiteStyles,
   emptySite,
+  builtPage,
   expand,
+  rowPages,
   find,
   fontSlug,
   walk,
@@ -405,11 +407,8 @@ export function nodesWithin(
     ? withPluginStyles(baseStyles, registry.styles())
     : baseStyles
   const kinds = registry?.kinds()
-  for (const t of [
-    doc.pages.find(p => p.id === pageId)?.root,
-    doc.header,
-    doc.footer,
-  ]) {
+  const page = builtPage(rowPages(doc, data.rows).doc.pages, pageId)
+  for (const t of [page?.root, doc.header, doc.footer]) {
     if (!t) continue
     if (find(t, id.split(/[.~]/)[0]!)) held = true
     const { tree } = expand(t, {
@@ -419,6 +418,7 @@ export function nodesWithin(
       fonts: doc.fonts,
       styles,
       values: doc.values,
+      row: t === page?.root ? page?.row : undefined,
     })
     for (const x of [t, tree]) {
       const hit = find(x, id)
@@ -817,7 +817,8 @@ export async function renderImage(
     ownBrowser = true
   }
 
-  const slug = doc.pages.find(p => p.id === pageId)?.slug ?? '/'
+  const slug =
+    builtPage(rowPages(doc, env.data?.rows).doc.pages, pageId)?.slug ?? '/'
   let page: Page | undefined
   try {
     page = await browser.newPage()

@@ -1049,6 +1049,8 @@ export type Page = {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[]
   /** The browser's title is the page's `title` alone, without the name of the site after it. */
   titleOnly?: true
+  /** The data source this page is made from, one page for each row: `slug` (which must), `title`, `description`, `image` and `jsonLd` may name fields of the row (`/articles/{slug}`), and its blocks read the row as a list's do (`from: "item"`). No menu lists the pages. */
+  each?: string
   /** The language it is written in, a code of the site's `languages`; the first of them when unset. */
   lang?: string
   /** The id of the page it is a translation of: the two are named to search engines and in a `languages` menu as one page in two languages. */

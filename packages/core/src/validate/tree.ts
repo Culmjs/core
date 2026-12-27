@@ -70,6 +70,7 @@ import {
   type Obj,
   type Refs,
   type TCtx,
+  type Schema,
   type Tree,
   type Which,
 } from './common.ts'
@@ -229,6 +230,8 @@ export function collect(
   root: unknown,
   which: Which,
   comp?: Component,
+  /** The fields of the row a page is made from. */
+  row?: Schema,
 ): Tree | null {
   const say = (code: Code, message: string, nodeId?: string, path?: string) =>
     void c.out.push({
@@ -244,7 +247,12 @@ export function collect(
   const depth = c.reg.limits.depth
   const entries: Entry[] = []
   const stack: Entry[] = [
-    { w: root as unknown as Node, parent: null, depth: 1, items: [] },
+    {
+      w: root as unknown as Node,
+      parent: null,
+      depth: 1,
+      items: row ? [row] : [],
+    },
   ]
   while (stack.length) {
     const e = stack.pop()!
@@ -362,7 +370,13 @@ export function checkTrees(
   take(c.header ?? null)
   take(c.footer ?? null)
   for (const p of doc.pages) {
-    const t = collect(c, p.root, 'page')
+    const t = collect(
+      c,
+      p.root,
+      'page',
+      undefined,
+      typeof p.each === 'string' ? reg.source(p.each)?.fields : undefined,
+    )
     take(t)
     if (t) c.pages.push(t)
   }

@@ -875,7 +875,24 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         },
         features: {
           type: 'object',
-          properties: { gpu: { type: 'boolean' }, llms: { type: 'boolean' } },
+          properties: {
+            gpu: { type: 'boolean' },
+            llms: { type: 'boolean' },
+            feed: {
+              type: 'object',
+              description:
+                'Writes feed.xml, one item for each row of a data source; the texts name fields of the row, as in "/articles/{slug}".',
+              properties: {
+                source: str,
+                title: str,
+                link: str,
+                description: str,
+                date: str,
+              },
+              required: ['source', 'title', 'link'],
+              additionalProperties: false,
+            },
+          },
           additionalProperties: false,
         },
         // the ceilings a site may move: the CSS of a page, in bytes, or false for none; its nesting depth; its app scripts, in bytes
@@ -1079,6 +1096,11 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               items: { type: 'object' },
             },
           ],
+        },
+        each: {
+          type: 'string',
+          description:
+            'A data source: one page is built for each of its rows, and slug, title, description, image and jsonLd may name fields of the row, as in "/articles/{slug}".',
         },
         lang: {
           type: 'string',

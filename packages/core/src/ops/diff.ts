@@ -203,6 +203,7 @@ const PAGE_FIELDS = [
   'jsonLd',
   'lang',
   'translationOf',
+  'each',
   'titleOnly',
   'notFound',
 ]

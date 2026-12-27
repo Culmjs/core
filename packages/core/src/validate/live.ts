@@ -39,7 +39,8 @@ const LIST_ONLY = ['filter', 'exclude', 'sort', 'group', 'skip']
 export const appScope = (doc: SiteDocument): AppScope => ({
   values: new Map((doc.values ?? []).map(v => [v.name, v])),
   sources: new Map((doc.liveSources ?? []).map(s => [s.name, s])),
-  pages: new Set(doc.pages.map(p => p.id)),
+  // one made from each row is many pages, so nothing goes to it by its id
+  pages: new Set(doc.pages.filter(p => p.each === undefined).map(p => p.id)),
   swap: doc.navigation === 'swap',
 })
 

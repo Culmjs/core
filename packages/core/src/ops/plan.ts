@@ -1,3 +1,4 @@
+import { madeFromRow } from '../document/each.ts'
 import { canonicalJson } from '../document/hash.ts'
 import type {
   Problem,
@@ -182,7 +183,10 @@ function pageLinks(n: unknown): string[] {
 }
 /** `id slug` of every page link in the document, in document order, with whether a page is at the slug (the rule of `href`). */
 function linkRows(doc: SiteDocument) {
-  const live = new Set(doc.pages.filter(hasAddress).map(p => p.slug))
+  const open = new Set(doc.pages.filter(hasAddress).map(p => p.slug))
+  const live = {
+    has: (slug: string) => open.has(slug) || madeFromRow(doc.pages, slug),
+  }
   const rows: { id: string; slug: string; live: boolean }[] = []
   const addLink = (id: string, l: unknown) => {
     if (isObj(l) && typeof l.page === 'string')

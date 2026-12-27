@@ -1,3 +1,4 @@
+import { pageSource, rowPages } from '@culmjs/core/data'
 import {
   copyFile,
   lstat,
@@ -224,7 +225,7 @@ export function usedPackages(
 /** A page that is on may not take a path build writes. Shared with the dev server. */
 export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
   const problems: Located[] = []
-  for (const p of doc.pages) {
+  for (const p of rowPages(doc, loaded.data?.rows).doc.pages) {
     const top = p.slug.split('/')[1]
     if (
       p.on &&
@@ -234,6 +235,7 @@ export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
         '_culm',
         '_headers',
         'sitemap.xml',
+        'feed.xml',
         '404.html',
         'vercel.json',
         'firebase.json',
@@ -244,7 +246,7 @@ export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
       problems.push(
         loaded.map.locateProblem(
           bad(`The slug "${p.slug}" is a path the build writes ("${top}").`, {
-            path: `pages.${p.id}.slug`,
+            path: `pages.${pageSource(p.id)}.slug`,
           }),
         ),
       )
@@ -281,7 +283,7 @@ export function cacheProblems(
         path,
       ),
     )
-  const rules = doc.pages.filter(
+  const rules = rowPages(doc, loaded.data?.rows).doc.pages.filter(
     p => p.on && !p.notFound && (p.cache ?? doc.cache) !== undefined,
   ).length
   return host === 'cloudflare' && rules >= CLOUDFLARE_RULES
@@ -475,7 +477,7 @@ export type ShippedTools = {
 
 function shippedTools(
   doc: SiteDocument,
-  { registry, plugins }: Project,
+  { registry, plugins, loaded }: Project,
   { toolPages }: CompiledSite,
 ): ShippedTools {
   const script = registry.toolScript()
@@ -485,8 +487,8 @@ function shippedTools(
     doc.navigation === 'swap' ? toolPages.map(p => p.id) : [],
   )
   return {
-    pages: doc.pages
-      .filter(p => p.on)
+    pages: rowPages(doc, loaded.data?.rows)
+      .doc.pages.filter(p => p.on)
       .map(({ id }) => ({ id, fullLoad: full.has(id) })),
     ...(script && plugin && { script: { plugin, bytes: script.bytes } }),
     largestTable: Math.max(0, ...toolPages.map(p => p.tableBytes)),
@@ -584,17 +586,13 @@ export async function buildPreflight(
   const site = compileSite(
     doc,
     siteOptions(project, hashes, loaded.data),
-    project.config.features?.llms === true ? { llms: true } : undefined,
+    project.config.features,
   )
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
   problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   return { problems, site, hashes, media: files }
 }
 
-/**
- * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
- * empty or previously built destination can be replaced.
- */
 /** A language after the first that no page is in: its direction and its labels are used nowhere. */
 const unusedLanguages = (doc: SiteDocument): Problem[] =>
   (doc.languages ?? []).flatMap((l, i) =>
@@ -619,6 +617,10 @@ export const lossNotices = (
     ...(site.notices ?? []),
   ].map(p => loaded.map.locateProblem(p))
 
+/**
+ * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
+ * empty or previously built destination can be replaced.
+ */
 export async function buildSite(
   project: Project,
   out?: string,

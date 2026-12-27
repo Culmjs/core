@@ -1,3 +1,4 @@
+import { builtPage, rowPages } from '@culmjs/core/data'
 import { extname } from 'node:path'
 import {
   buildIdentity,
@@ -207,7 +208,8 @@ async function measurePage(
   blocked: string[]
 }> {
   const { doc, registry } = i
-  const node = doc.pages.find(p => p.id === pageId)
+  // a page made from each row is measured at the address of its first
+  const node = builtPage(rowPages(doc, i.data?.rows).doc.pages, pageId)
   const revision = i.revision
   // what plug-ins could not do: their probes and their checks
   const pluginIncomplete: Report['incomplete'] = []
@@ -468,7 +470,14 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       langs.find(l => l.code === lang)?.dir === 'rtl' ? 'rtl' : 'ltr'
     return dirs.includes(dir) ? [{ dir, lang }] : []
   }
-  const pages = input.pages ?? doc.pages.filter(p => p.on).map(p => p.id)
+  const pages =
+    input.pages ??
+    doc.pages
+      // a page made from each row is measured on its first; with no rows none is built
+      .filter(
+        p => p.on && (p.each === undefined || input.data?.rows[p.each]?.length),
+      )
+      .map(p => p.id)
   const classes = input.classes ?? [1, 2]
   let build = ''
   try {

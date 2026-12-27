@@ -1,3 +1,4 @@
+import { fillFields } from '../document/each.ts'
 import {
   CODES,
   SCHEMA_VERSION,
@@ -72,6 +73,7 @@ export const PAGE_KEYS = fieldsOf<Page>({
   image: true,
   jsonLd: true,
   titleOnly: true,
+  each: true,
   lang: true,
   translationOf: true,
   notFound: true,
@@ -276,7 +278,17 @@ export function checkDocument(
         )
       else if (ids.has(p.id)) bad('Two pages have the same id.', `${at}.id`)
       else ids.add(p.id)
-      if (!isStr(p.slug, 200) || !SLUG_RE.test(p.slug))
+      if (
+        !isStr(p.slug, 200) ||
+        !SLUG_RE.test(
+          p.each === undefined
+            ? p.slug
+            : fillFields(p.slug, () =>
+                // a field may hold the whole address
+                (p.slug as string).startsWith('{') ? '/x' : 'x',
+              ),
+        )
+      )
         bad(
           'A page slug is a path beginning with a slash, like / or /about/team, with no trailing slash.',
           `${at}.slug`,

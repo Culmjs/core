@@ -1,3 +1,5 @@
+import { pageSource } from '../data/index.ts'
+import { feedXml, FEED_PATH, type Feed } from './feed.ts'
 import { pageUrl, sitemap } from './pageHead.ts'
 import { sectionsAsked } from '../document/sections.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
@@ -74,7 +76,7 @@ const cacheControl = (c: boolean | number) =>
 export function compileSite(
   doc: SiteDocument,
   options: CompileOptions,
-  more?: { llms?: true },
+  more?: { llms?: true; feed?: Feed },
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
   const titled: { title: string; path: string }[] = []
@@ -132,9 +134,11 @@ export function compileSite(
   const shared = new Set<string>()
   for (const tree of [doc.header, doc.footer]) walk(tree, w => shared.add(w.id))
   const said = new Set<string>()
-  const once = (p: Problem) => {
-    if (p.nodeId === undefined || !shared.has(p.nodeId)) return true
-    const key = `${p.code} ${p.nodeId} ${p.message}`
+  // and pages made from the rows of one source say a problem they share once
+  const once = (id: string) => (p: Problem) => {
+    const both = p.nodeId !== undefined && shared.has(p.nodeId)
+    if (!both && pageSource(id) === id) return true
+    const key = `${both ? '' : pageSource(id)} ${p.code} ${p.nodeId} ${p.path} ${p.message}`
     return !said.has(key) && !!said.add(key)
   }
   const urls: string[] = []
@@ -156,12 +160,12 @@ export function compileSite(
       ...p,
       path:
         p.path === undefined
-          ? `pages.${page.id}`
-          : `pages.${page.id}.${p.path}`,
+          ? `pages.${pageSource(page.id)}`
+          : `pages.${pageSource(page.id)}.${p.path}`,
     })
-    problems.push(...r.problems.filter(once).map(at))
+    problems.push(...r.problems.filter(once(page.id)).map(at))
     if (!r.ok) continue
-    notices.push(...(r.notices ?? []).map(at))
+    notices.push(...(r.notices ?? []).filter(once(page.id)).map(at))
     worker ||= r.scripts.some(s => s.worker)
     wasm ||= !!r.gpu?.usesWasm
     fetchSelf ||= r.fetch === 'self'
@@ -239,6 +243,18 @@ export function compileSite(
     connect: beaconOf(options.analytics).connect,
     vendorOrigins: vended.origins,
   })
+  const feed =
+    more?.feed &&
+    feedXml(
+      doc,
+      more.feed,
+      options.data?.rows,
+      options.registry.source(more.feed.source)?.fields,
+    )
+  if (feed) {
+    problems.push(...feed.problems)
+    notices.push(...feed.notices)
+  }
   const reporter = doc.backends?.find(b => b.reports)
   const reportUri = reporter && `${reporter.url}/csp-report`
   if (files.length) {
@@ -249,6 +265,8 @@ export function compileSite(
       content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n${cache.map(c => `${c.path}\n  Cache-Control: ${c.value}\n`).join('')}`,
     })
     if (urls.length) files.push({ path: 'sitemap.xml', content: sitemap(urls) })
+    if (feed?.content !== undefined)
+      files.push({ path: FEED_PATH, content: feed.content })
     if (more?.llms) {
       files.push(...twins)
       files.push({

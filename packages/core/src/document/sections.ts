@@ -2,9 +2,12 @@ import { isObj } from './rules.ts'
 import { walk } from './tree.ts'
 import type { Node, SiteDocument } from './types.ts'
 
-/** Whether a page is at its slug: it is on, and is not the page for an address the site does not have. */
-export const hasAddress = (p: { on?: unknown; notFound?: unknown }): boolean =>
-  p.on === true && p.notFound !== true
+/** Whether a page is at its slug: it is on, and is neither the page for an address the site does not have nor one that is made into a page for each row. */
+export const hasAddress = (p: {
+  on?: unknown
+  notFound?: unknown
+  each?: unknown
+}): boolean => p.on === true && p.notFound !== true && p.each === undefined
 
 /** The page and the part of it an address names (`/guide#signing`), when the page is one of the site's that is on. `#top`, a filter (`#tag=living`), an address Culm answers itself (`#culm-consent`), a link within the page and an address elsewhere name none. `w-signing`, the id the page writes, means the block `signing`. */
 export function sectionOf(
@@ -65,7 +68,13 @@ export function sectionsAsked(
     } else if (Array.isArray(v)) v.forEach(read)
     else if (isObj(v)) Object.values(v).forEach(read)
   }
-  read([doc.pages.map(p => p.root), doc.header, doc.footer, doc.components])
+  // pages made from rows share one tree
+  read([
+    [...new Set(doc.pages.map(p => p.root))],
+    doc.header,
+    doc.footer,
+    doc.components,
+  ])
   read(rows)
   return asked
 }

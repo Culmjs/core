@@ -1,3 +1,4 @@
+import type { Feed } from '@culmjs/core/compile'
 import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -51,6 +52,18 @@ export const RESERVED = new RegExp(
   'i',
 )
 const NAME_RE = /^(@[a-z0-9._~-]+\/)?[a-z0-9._~-]+$/
+const FEED_TEXTS = ['source', 'title', 'link', 'description', 'date']
+/** What is wrong with `features.feed`, or undefined. */
+const feedWrong = (v: unknown): string | undefined =>
+  isObj(v) &&
+  Object.entries(v).every(
+    ([k, x]) =>
+      FEED_TEXTS.includes(k) && typeof x === 'string' && x && x.length <= 300,
+  ) &&
+  ['source', 'title', 'link'].every(k => v[k] !== undefined)
+    ? undefined
+    : 'features.feed must be { "source", "title", "link", "description"?, "date"? }: the name of a data source, and texts that name fields of its rows, as in { "source": "articles", "title": "{title}", "link": "/articles/{slug}", "date": "{date}" }.'
+
 /** One part of a plug-in's subpath: the characters of a package name, and no leading `.` (so no `.` or `..`). */
 const SUB_PART_RE = /^[a-z0-9_~-][a-z0-9._~-]*$/
 const SCALARS = ['text', 'number', 'boolean', 'list']
@@ -318,8 +331,8 @@ export type ProjectConfig = {
   packages?: Record<string, PackageConfig>
   /** A person's word that an agent may turn the site's declared tools on. */
   agents?: { mayTurnToolsOn?: boolean }
-  /** `llms`: write llms.txt. (`gpu` is read into the registry, not kept here.) */
-  features?: { llms?: boolean }
+  /** `llms`: write llms.txt. `feed`: write feed.xml. (`gpu` is read into the registry, not kept here.) */
+  features?: { llms?: true; feed?: Feed }
   /** The CSS ceiling of a page, when the site moves it: a whole number from 1, or `false` for none. */
   limits?: Limits
   /** The depth and app-script ceilings of a page, when the site raises them: they go to the registry. */
@@ -484,7 +497,7 @@ export async function loadPlugins(
           bad('INVALID_DOCUMENT', 'features must be an object.', ['features'])
         else {
           for (const key of Object.keys(features))
-            if (key !== 'gpu' && key !== 'llms')
+            if (!['gpu', 'llms', 'feed'].includes(key))
               bad('INVALID_DOCUMENT', 'Unknown feature.', ['features', key])
           if (features.llms === true) config.features = { llms: true }
           else if (features.llms !== undefined && features.llms !== false)
@@ -492,6 +505,15 @@ export async function loadPlugins(
               'features',
               'llms',
             ])
+          if (features.feed !== undefined) {
+            const wrong = feedWrong(features.feed)
+            if (wrong) bad('INVALID_DOCUMENT', wrong, ['features', 'feed'])
+            else
+              config.features = {
+                ...config.features,
+                feed: features.feed as Feed,
+              }
+          }
           if (features.gpu === true) gpu = true
           else if (features.gpu !== undefined && features.gpu !== false)
             bad('INVALID_DOCUMENT', 'features.gpu must be a boolean.', [

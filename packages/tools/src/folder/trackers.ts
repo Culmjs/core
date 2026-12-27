@@ -1,3 +1,4 @@
+import type { Feed } from '@culmjs/core/compile'
 import {
   VENDORS,
   type Analytics as PageViews,
@@ -53,8 +54,29 @@ export type TrackerOptions = { head?: HtmlNode[]; analytics?: Analytics }
  * The one place the analytics and head options of a folder site are made, from what culm.json says. Build, `culm dev`, measure
  * (`culm check`), the MCP server and render spread its result into their compile options, so none can differ from another.
  */
-export const trackerOptions = (c: TrackerOptions): TrackerOptions => ({
-  ...(c.head ? { head: c.head } : {}),
+export const trackerOptions = (
+  c: TrackerOptions & { features?: { feed?: Feed } },
+): TrackerOptions => ({
+  ...(c.head || c.features?.feed
+    ? {
+        head: [
+          ...(c.head ?? []),
+          // a reader finds the feed by this link
+          ...(c.features?.feed
+            ? [
+                {
+                  tag: 'link',
+                  attrs: {
+                    rel: 'alternate',
+                    type: 'application/rss+xml',
+                    href: '/feed.xml',
+                  },
+                },
+              ]
+            : []),
+        ],
+      }
+    : {}),
   ...(c.analytics ? { analytics: c.analytics } : {}),
 })
 
