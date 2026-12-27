@@ -106,10 +106,25 @@ function pressedProblem(w: Node): string | undefined {
     return 'A tab is marked by its panel being open, not as pressed: remove pressed.'
   if (openedBy(w).length)
     return 'A button that opens a popover or a dialog says whether that is open, not whether it is pressed: remove pressed.'
+  if (w.props?.current === true)
+    return 'A button is marked as the current page or as pressed, not both: remove pressed, or remove current.'
   return does('filter') || does('scheme')
     ? 'A filter or scheme button is already marked while it is the chosen one: remove pressed.'
     : undefined
 }
+
+/** Whether a click decides `pressed`, so that a row's field would be read and never used. */
+const clickDecides = (w: Node) =>
+  Array.isArray(w.on) &&
+  w.on.some(
+    t =>
+      isObj(t) &&
+      t.on === 'click' &&
+      isObj(t.do) &&
+      ('set' in t.do ||
+        'toggle' in t.do ||
+        ('value' in t.do && 'to' in t.do && !isObj(t.do.to))),
+  )
 
 /** `disabled` on a text, a block or a button, and `pressed` on a button, judged on what a component use composes: none is a link, a tab is not the selected one, and a block holds nothing that still works. */
 export function checkDisabled(
@@ -138,6 +153,11 @@ export function checkDisabled(
           : w.bind?.pressed && 'bind.pressed'
     const bad = at && pressedProblem(w)
     if (bad) say(bad, at)
+    else if (w.kind === 'button' && w.bind?.pressed && clickDecides(w))
+      say(
+        'The state or site value that its click sets decides whether it is pressed, so the field of the row is never used: remove the binding, or remove that click.',
+        'bind.pressed',
+      )
     if (!isOff(w)) return
     if (isLink(w))
       say(

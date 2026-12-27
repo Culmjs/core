@@ -1,4 +1,4 @@
-import type { Node } from './types.ts'
+import type { Node, StateDecl } from './types.ts'
 import { isOff } from './kinds.ts'
 import { whenDecls } from './layers.ts'
 import { isObj } from './rules.ts'
@@ -51,9 +51,12 @@ const seenOn = (w: Node, state: string): { is: unknown; hidden: unknown }[] =>
  * side that each set the same state, one to every value it takes. The value it starts on may have none, as when nothing is chosen yet, and
  * a disabled button that sets nothing stands for a value that is sold out. "Pressed" would be false of a lone button, of the Back and Next
  * of a step, of buttons the state itself hides, and of those that each open a panel, so nothing is said of these.
- * A button with `pressed` that sets or toggles a state is there too, whatever is beside it.
+ * A button with `pressed` that sets or toggles a state is there too, whatever is beside it, also when the header's root holds the state (`site`).
  */
-export function choiceInfo(root: Node): Map<string, boolean> {
+export function choiceInfo(
+  root: Node,
+  site: StateDecl[] = [],
+): Map<string, boolean> {
   const out = new Map<string, boolean>()
   const parents = new Map<Node, Node | null>()
   walk(root, (w, p) => void parents.set(w, p))
@@ -69,7 +72,10 @@ export function choiceInfo(root: Node): Map<string, boolean> {
   for (const [w] of parents) {
     const own = w.props?.pressed === undefined ? undefined : follows(w)
     const at = own && holderOf(w, own.state)
-    if (own && at) out.set(w.id, own.to === stateOf(at, own.state)!.initial)
+    const from = at
+      ? stateOf(at, own!.state)
+      : site.find(x => x.name === own?.state)
+    if (own && from) out.set(w.id, own.to === from.initial)
     const groups = new Map<string, { w: Node; to: string }[]>()
     for (const c of w.children ?? []) {
       const s = picks(c)

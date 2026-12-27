@@ -202,7 +202,7 @@ export function hostStates(
         if (v == 'value') {
           const r = d.documentElement
           // a surface has no page root and no value
-          if (!r) return
+          if (!r || !w.MutationObserver) return
           const see = () => {
               const c = ga(r, 'data-v-' + a)
               // a page swapped out takes its buttons with it
@@ -210,7 +210,7 @@ export function hostStates(
               else if (c != null)
                 sa(el, 'aria-pressed', c == decodeURIComponent(x))
             },
-            m = new w.MutationObserver!(see)
+            m = new w.MutationObserver(see)
           m.observe(r, { attributes: true })
           see()
         }

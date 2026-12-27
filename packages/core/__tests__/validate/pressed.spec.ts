@@ -194,6 +194,54 @@ test('the page starts at what the state or the site value is, whatever pressed s
   assert.ok(r.stats.scriptBytes.states)
 })
 
+test('a page and a footer button start at what a state of the header is', () => {
+  const b2 = (id: string, to: object, pressed = false) =>
+    b(id, { pressed }, click(to))
+  const three = (p: string) => [
+    b2(`${p}a`, { toggle: 'ack' }),
+    b2(`${p}b`, { set: 'ack', to: 'on' }),
+    b2(`${p}c`, { set: 'ack', to: 'off' }, true),
+  ]
+  const doc = siteWith(three('p'), values)
+  doc.header = {
+    ...doc.header,
+    children: [node('hx', 'divider')],
+    state: [{ name: 'ack', values: 'on-off', initial: 'on' }],
+  }
+  doc.footer = { ...doc.footer, children: three('f') }
+  assert.deepEqual(validateSite(doc, reg), [])
+  const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.deepEqual(
+    [...r.html.matchAll(/aria-pressed="(\w+)"/g)].map(m => m[1]),
+    ['true', 'true', 'false', 'true', 'true', 'false'],
+  )
+})
+
+test('a row cannot decide what a click decides, and current and pressed are not said together', () => {
+  const at = (...does: object[]) => {
+    const l = row({ from: 'item', field: 'got' })
+    Object.assign(l.children![0]!.children![0]!, click(...does))
+    return said([
+      {
+        ...node('h', 'column', [l]),
+        state: [{ name: 'ack', values: 'on-off', initial: 'off' }],
+      },
+    ]).map(x => x[0])
+  }
+  for (const d of [
+    { toggle: 'ack' },
+    { set: 'ack', to: 'on' },
+    { value: 'status', to: 'late' },
+  ])
+    assert.deepEqual(at(d), ['bind.pressed'], JSON.stringify(d))
+  assert.deepEqual(at({ goTo: { url: 'https://a.example' } }), [])
+  assert.deepEqual(
+    said([b('a', { current: true })]).map(x => x[0]),
+    ['props.pressed'],
+  )
+})
+
 test('the current layer dresses a pressed button', () => {
   const css = page([
     b('a', {}, { style: { base: {}, current: { bg: '#112233' } } }),

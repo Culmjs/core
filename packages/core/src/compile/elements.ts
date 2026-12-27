@@ -277,7 +277,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       entries.push(`click:value:${name}:${to}`)
       const v = ctx.doc.values?.find(x => x.name === name)
       out['aria-pressed'] = String(
-        encodeURIComponent(String(v?.initial)) === to,
+        String(v?.initial) === decodeURIComponent(to),
       )
     }
   }
@@ -770,7 +770,9 @@ export function toElements(
         targets.has(id) && id !== 'top' && SAFE_ID.test(id) ? domId(id) : id,
     },
     tabs: tabInfo(node, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
-    ...(ctx.mode === 'live' && { choices: choiceInfo(node) }),
+    ...(ctx.mode === 'live' && {
+      choices: choiceInfo(node, ctx.doc.header?.state),
+    }),
   }
   return build(node, inner, parent, null, undefined)
 }
