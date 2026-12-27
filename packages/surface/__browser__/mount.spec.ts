@@ -1750,8 +1750,11 @@ test('an element cloned from a <template> mounts before it is in the page, and o
       draw(whole.querySelector('div'), whole),
       said(other),
       String(other.shadowRoot),
+      said(template.content.querySelector('div')),
     ]
   })()`)
+  // one still inside the template: an engine lets it be moved or not, and never answers with its own error
+  assert.match(drawn[4]!, /^mounted$|belongs to another document/)
   assert.match(drawn[0]!, /^[1-9]\d* flex true$/)
   assert.equal(drawn[1], drawn[0])
   assert.match(drawn[2]!, /belongs to another document/)

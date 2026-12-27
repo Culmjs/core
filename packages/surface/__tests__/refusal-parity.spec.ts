@@ -20,6 +20,9 @@ const NO_RUN =
 const SPLIT = 'Only text can be split into lines, words or letters.'
 /** The site checker's own problems that no longer follow a surface's refusal, by probe. The `surface.*` problem stays. */
 const DROPPED: Record<string, string[]> = {
+  // a node whose kind has to change is not told to complete that kind
+  embed: ['Its provider is missing.', 'Its id is missing.'],
+  island: ['Its island is missing.'],
   'motion not an object': ['Motion must be an object.'],
   'motion with a bad trigger': ['This motion trigger is not valid.'],
   'tool on a button': [NO_RUN],

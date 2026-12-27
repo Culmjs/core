@@ -364,6 +364,76 @@ test('the units and the way out of a site that a surface refuses are not offered
   assert.ok(lines('h1 | color=brand Hi\n').ok)
 })
 
+test('what a refusal says to write is itself accepted', () => {
+  const kids = (id: string, kind: string, more: object = {}, own = {}) => ({
+    id,
+    kind,
+    ...more,
+    children: [T('t', own)],
+  })
+  const url = 'https://example.com/a'
+  const button = { id: 'b', kind: 'button', props: { label: 'A' } }
+  const state = [{ name: 'm', values: 'on-off', initial: 'off' }]
+  const form = (input: string) => ({
+    id: 'f',
+    kind: 'form',
+    children: [{ id: 'x', kind: 'field', props: { label: 'A', input } }],
+  })
+  const fixes: Record<string, Node> = {
+    'let a click toggle a state': {
+      ...button,
+      state,
+      on: [{ on: 'click', do: { toggle: 'm' } }],
+    },
+    'a when layer on a state with hidden': kids(
+      'x',
+      'box',
+      { state },
+      { style: { when: [{ state: 'm', is: 'on', decl: { hidden: true } }] } },
+    ),
+    'a field of the row': {
+      id: 'l',
+      kind: 'list',
+      repeat: { source: 'tasks' },
+      children: [
+        kids('x', 'box', {}, { showIf: { from: 'item', field: 'title' } }),
+      ],
+    },
+    'link to its address': { ...button, props: { label: 'A', link: { url } } },
+    'buttons with an action': {
+      ...button,
+      action: { name: 'pick', description: 'Pick it' },
+    },
+    'a text field': form('text'),
+    'a number field': form('number'),
+    'slot grow': kids('x', 'row', {}, { slot: { grow: 1 } }),
+    'write size': T('x', { style: { base: { size: 12 } } }),
+    'wrap=true': kids('x', 'row', { style: { base: { wrap: true } } }),
+    vw: kids('x', 'column', {
+      style: { base: { minWidth: { n: 50, unit: 'vw' } } },
+    }),
+  }
+  const all = Object.entries(fixes).map(([k, node]) => [k, add(node)])
+  assert.deepEqual(
+    all.filter(([, p]) => p!.length),
+    [],
+  )
+})
+
+test('a node whose kind is refused is not told to complete that kind', () => {
+  assert.deepEqual(
+    add({ id: 'e', kind: 'embed', props: {} }).map(p => p.rule),
+    ['surface.embed'],
+  )
+})
+
+test('a label on a form is not called a style: that style is how a label looks', () => {
+  assert.doesNotMatch(
+    said(add({ id: 'f', kind: 'form', props: { label: 'A' }, children: [] })),
+    /It is a style/,
+  )
+})
+
 test('apply fills in the one tree a surface has, as a stream does', () => {
   const s = make()
   const ops = [

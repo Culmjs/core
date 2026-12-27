@@ -514,12 +514,27 @@ export function checkDocument(
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return
   // On a surface, its refusals lead the tree's own problems, which offer nothing the surface refuses.
-  if (surface)
-    out.push(
-      ...surfaceProblems(doc as unknown as SiteDocument, registry, surface),
-      ...out.splice(firstTree).map(p => onSurface(p, registry, surface)),
+  if (surface) {
+    const own = surfaceProblems(
+      doc as unknown as SiteDocument,
+      registry,
+      surface,
     )
-  else out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
+    // a node whose kind has to change is not told to complete the settings of that kind
+    const wrongKind = new Set(
+      own.flatMap(p => (p.path === 'kind' && p.nodeId ? [p.nodeId] : [])),
+    )
+    out.push(
+      ...own,
+      ...out
+        .splice(firstTree)
+        .filter(
+          p => !(wrongKind.has(p.nodeId ?? '') && p.path?.startsWith('props.')),
+        )
+        .map(p => onSurface(p, registry, surface)),
+    )
+  } else
+    out.push(...siteActionProblems(doc as unknown as SiteDocument, registry))
   // The two checks below assume a well-formed tree.
   if (!out.length) {
     out.push(...checkShown(doc as unknown as SiteDocument, registry, !!surface))

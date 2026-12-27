@@ -2391,7 +2391,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         const near = Object.keys(spec.props).find(
           x => x.toLowerCase() === k.toLowerCase(),
         )
-        const style = styleNamed(k, spec.styles)
+        // a form's or field's `label` style is how a label looks, not its words
+        const style = k === 'label' ? undefined : styleNamed(k, spec.styles)
         say(
           `It has a setting "${k}" that this kind does not have.${near ? ` Write "${near}".` : style ? ` It is a style: set style.base.${style}.` : ''}`,
           `props.${k}`,
