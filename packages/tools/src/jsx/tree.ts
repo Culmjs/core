@@ -457,7 +457,9 @@ const marksOf = (runs: unknown[]): string | undefined => {
     }
     if (typeof r.text !== 'string' || r.text === '') return undefined
     if (
-      Object.keys(r).some(k => !['text', 'style', 'link', 'code'].includes(k))
+      Object.keys(r).some(
+        k => !['text', 'style', 'link', 'code', 'lang'].includes(k),
+      )
     )
       return undefined
     const style =
@@ -477,16 +479,19 @@ const marksOf = (runs: unknown[]): string | undefined => {
         !style &&
         !href &&
         !r.code &&
+        !r.lang &&
         prev &&
         !prev.style &&
         !prev.link &&
         !prev.code &&
+        !prev.lang &&
         'text' in prev
       )
     const word = plain ? r.text : `{${JSON.stringify(r.text)}}`
     if (r.code !== undefined && r.code !== true) return undefined
+    if (r.lang !== undefined && typeof r.lang !== 'string') return undefined
     const inner = r.code && href ? `<code>${word}</code>` : word
-    if (!style && !href && !r.code) {
+    if (!style && !href && !r.code && !r.lang) {
       out.push(word)
       continue
     }
@@ -495,6 +500,7 @@ const marksOf = (runs: unknown[]): string | undefined => {
     const tag = href ? 'a' : r.code ? 'code' : short ? short[1] : 'span'
     const at = [
       href ? `href=${JSON.stringify(href)}` : '',
+      r.lang ? `lang=${JSON.stringify(r.lang)}` : '',
       style && !short ? attr('style', style) : '',
     ].filter(Boolean)
     out.push(`<${tag}${at.map(x => ` ${x}`).join('')}>${inner}</${tag}>`)

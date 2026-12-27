@@ -12,6 +12,7 @@ import {
 } from '../document/index.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { textBad } from '../document/tools.ts'
+import { LANG_RE } from '../document/languages.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
@@ -71,6 +72,8 @@ export const PAGE_KEYS = fieldsOf<Page>({
   image: true,
   jsonLd: true,
   titleOnly: true,
+  lang: true,
+  translationOf: true,
   notFound: true,
   on: true,
   inMenu: true,
@@ -136,6 +139,7 @@ export const STYLE_ENTRY_KEYS = {
 
 export const LANGUAGE_KEYS = fieldsOf<Language>({
   code: true,
+  name: true,
   dir: true,
   labels: true,
 })
@@ -163,7 +167,6 @@ export const COMPONENT_KEYS = fieldsOf<Component>({
 })
 
 export const MAX_COMPONENTS = 100
-export const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/
 
 /** Checks a site document against the registry and returns every problem found. Never throws and never changes `doc`. With `surface`, the document is judged as a runtime surface. */
 export function validateSite(
@@ -444,9 +447,14 @@ export function checkDocument(
           Object.keys(l).some(k => !LANGUAGE_KEYS.has(k)) ||
           typeof l.code !== 'string' ||
           !LANG_RE.test(l.code) ||
+          (l.name !== undefined &&
+            (textBad(l.name) || (l.name as string).length > 40)) ||
           (l.dir !== undefined && l.dir !== 'rtl')
         )
-          bad('A language is a code, and may read right to left.', at)
+          bad(
+            'A language is a code, and may have a name of 1 to 40 characters and read right to left.',
+            at,
+          )
         else if (codes.has(l.code)) bad('A language is listed twice.', at)
         else {
           codes.add(l.code)

@@ -1,3 +1,4 @@
+import { LANG_RE } from '../document/languages.ts'
 import {
   KINDS,
   MAX_NODES,
@@ -178,6 +179,7 @@ export const RUN_KEYS = [
   'math',
   'dark',
   'code',
+  'lang',
 ]
 export const RUN_STYLE = [
   'weight',
@@ -2105,6 +2107,16 @@ export function listBad(
       return bad(
         'has a run whose code is not true, or that is in a code text or holds maths. Give code: true to a run of words, or leave it out.',
       )
+    if (
+      r.lang !== undefined &&
+      (typeof r.lang !== 'string' ||
+        !LANG_RE.test(r.lang) ||
+        code ||
+        r.math !== undefined)
+    )
+      return bad(
+        'has a run whose lang is not a language code such as "fa" or "en-GB", or that is in a code text or holds maths.',
+      )
     chars +=
       (typeof r.text === 'string' ? r.text.length : 0) +
       (typeof r.math === 'string' ? r.math.length : 0)
@@ -2315,6 +2327,15 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       // a details' summaryIcon has its own sentences (validate/summary.ts)
       if (p && !(w.kind === 'details' && k === 'summaryIcon'))
         say(`Its ${k} ${p.message}`, `props.${k}`, p.code)
+      else if (
+        k === 'lang' &&
+        (w.kind === 'text' || w.kind === 'button') &&
+        !LANG_RE.test(String(v))
+      )
+        say(
+          'Its lang must be a language code, such as "fa" or "en-GB".',
+          'props.lang',
+        )
     }
     for (const [k, f] of Object.entries(spec.props))
       if (f.required && pr[k] === undefined)

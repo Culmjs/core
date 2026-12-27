@@ -393,6 +393,7 @@ export function htmlElements(
     style: Record<string, unknown> = {},
     link?: Record<string, string>,
     code = false,
+    lang?: string,
   ): Part[] {
     return nodes.flatMap((c): Part[] => {
       if (!tag(c))
@@ -403,6 +404,7 @@ export function htmlElements(
                 ...(Object.keys(style).length ? { style } : {}),
                 ...(link ? { link } : {}),
                 ...(code ? { code: true } : {}),
+                ...(lang ? { lang } : {}),
               },
             ]
           : []
@@ -411,7 +413,7 @@ export function htmlElements(
         bad(`<${c.name}> cannot be placed inside paragraph text.`, loc(c))
         return []
       }
-      attrs(c, c.name === 'a' ? ['href'] : [])
+      attrs(c, c.name === 'a' ? ['href', 'lang'] : ['lang'])
       const s = styles(c)
       if (s.phone || s.tablet || s.hover || s.dark || c.attribs.id)
         bad(
@@ -423,6 +425,7 @@ export function htmlElements(
         { ...style, ...mark[c.name], ...s.style },
         c.name === 'a' && c.attribs.href ? anchor(c.attribs.href) : link,
         code || c.name === 'code',
+        c.attribs.lang || lang,
       )
     })
   }
@@ -469,7 +472,8 @@ export function htmlElements(
           n,
         )
       ) {
-        attrs(c, n === 'a' ? ['href'] : [])
+        attrs(c, n === 'a' ? ['href', 'lang'] : ['lang'])
+        if (c.attribs.lang) p.lang = c.attribs.lang
         for (const [l, d] of Object.entries(ls)) p[l] = layoutDecl(d)
         const el = element('Text', at, {
           ...p,

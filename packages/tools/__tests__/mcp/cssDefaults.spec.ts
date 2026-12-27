@@ -244,7 +244,7 @@ test('unsupported or misplaced text marks are refused with a source location', (
   }
   bad('<Text>a <div>b</div></Text>', /not a mark/)
   bad('<Text>a <a>b</a></Text>', /href/)
-  bad('<Text>a <b onclick="x">b</b></Text>', /takes style/)
+  bad('<Text>a <b onclick="x">b</b></Text>', /takes lang="..." and style/)
   bad('<Text>a <b><Row /></b></Text>', /holds words/)
   bad('<Text>a <b>b</Text>', /Expected <\/b>/)
   const b = buildWrite(site(), registry, {

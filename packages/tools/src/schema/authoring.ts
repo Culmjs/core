@@ -711,6 +711,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
             type: 'object',
             properties: {
               code: str,
+              name: { type: 'string', minLength: 1, maxLength: 40 },
               dir: { const: 'rtl' },
               labels: {
                 type: 'object',
@@ -1078,6 +1079,15 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               items: { type: 'object' },
             },
           ],
+        },
+        lang: {
+          type: 'string',
+          description:
+            "The language the page is written in: a code of the site's languages.",
+        },
+        translationOf: {
+          type: 'string',
+          description: 'The id of the page this one is a translation of.',
         },
         titleOnly: {
           const: true,

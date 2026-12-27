@@ -595,6 +595,19 @@ export async function buildPreflight(
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
  */
+/** A language after the first that no page is in: its direction and its labels are used nowhere. */
+const unusedLanguages = (doc: SiteDocument): Problem[] =>
+  (doc.languages ?? []).flatMap((l, i) =>
+    i === 0 || doc.pages.some(p => p.lang === l.code)
+      ? []
+      : [
+          bad(
+            `No page is in "${l.code}", so its direction and labels are not used. Give a page "lang": "${l.code}".`,
+            { path: `languages.${i}` },
+          ),
+        ],
+  )
+
 /** What the site asks for and its pages leave out or cut: said by a build and a check, and no reason to fail either. */
 export const lossNotices = (
   { loaded, links }: Project,
@@ -602,6 +615,7 @@ export const lossNotices = (
 ): Located[] =>
   [
     ...silentLosses(loaded.doc!, loaded.data, links),
+    ...unusedLanguages(loaded.doc!),
     ...(site.notices ?? []),
   ].map(p => loaded.map.locateProblem(p))
 

@@ -1164,3 +1164,25 @@ test('a textFill is judged by its stops: a dark one passes, a pale one raises co
   assert.equal(pale[0]!.observed, 1.3) // #ddd on white is 1.36:1, cut to one decimal
   assert.doesNotMatch(pale[0]!.message, /sampled/)
 })
+
+test('a page that says its language is measured in its own direction only', async () => {
+  const two = clone()
+  two.languages = [{ code: 'en' }, { code: 'fa', dir: 'rtl' }]
+  const seen = async (d: SiteDocument, over: Partial<MeasureInput> = {}) => {
+    const r = await runMeasure(
+      input({
+        doc: d,
+        pages: ['home', 'about'],
+        widths: [1280],
+        themes: ['light'],
+        ...over,
+      }),
+    )
+    assert.deepEqual(r.incomplete, [])
+    return r.measured.map(m => `${m.page} ${m.dir}`).sort()
+  }
+  assert.equal((await seen(two)).length, 4)
+  two.pages.find(p => p.id === 'about')!.lang = 'fa'
+  assert.deepEqual(await seen(two), ['about rtl', 'home ltr'])
+  assert.deepEqual(await seen(two, { directions: ['rtl'] }), ['about rtl'])
+})

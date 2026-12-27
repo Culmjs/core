@@ -1,3 +1,4 @@
+import { translations } from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { idsOn, sectionsAsked } from '../document/sections.ts'
@@ -488,6 +489,21 @@ const faviconHref = (o: CompileOptions) => {
 const isObjLimit = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/** The page in the site's other languages, from what each page says of itself. */
+function alternatesOf(
+  doc: SiteDocument,
+  page: SiteDocument['pages'][number],
+  o: CompileOptions,
+): Alternate[] | undefined {
+  const all = translations(doc, page).flatMap(
+    ({ code, name, page: { slug } }) => {
+      const href = o.links ? o.links.page(slug) : slug
+      return href !== undefined && urlOk(href) ? [{ code, href, name }] : []
+    },
+  )
+  return all.length > 1 ? all : undefined
+}
+
 /** Defaults and what follows from the document: a page is at its slug. */
 export function resolve(doc: SiteDocument, o: CompileOptions) {
   const L = o.links
@@ -776,6 +792,12 @@ export function build(
   keep?: { tree?: HtmlNode },
   parts = sectionsAsked(doc, options.data?.rows),
 ): CompiledPage {
+  // what the host says wins: one that keeps a document for each language knows its pages' languages
+  options = {
+    ...options,
+    lang: options.lang ?? page.lang,
+    alternates: options.alternates ?? alternatesOf(doc, page, options),
+  }
   const p = prepare(doc, [page.root, doc.header, doc.footer], options)
   const { mode } = p
   const mail = { used: false }
@@ -1292,7 +1314,12 @@ export function build(
           // Culm's own, after the host's tags, in every mode
           ...(options.alternates ?? []).map(a => ({
             tag: 'link',
-            attrs: { rel: 'alternate', hreflang: a.code, href: a.href },
+            attrs: {
+              rel: 'alternate',
+              hreflang: a.code,
+              // a search engine asks for the full address
+              href: doc.url ? new URL(a.href, doc.url).href : a.href,
+            },
           })),
           { tag: 'style', raw: { kind: 'style', content: css } },
         ],

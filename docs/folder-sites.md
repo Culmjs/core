@@ -128,6 +128,23 @@ A site that reads from a web service adds these keys, each described in [app/liv
 
 A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `skip` (the skip link's text), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
 
+One folder can hold pages in several languages:
+
+```jsonc
+// site.json
+"languages": [
+  { "code": "en", "name": "English" },
+  { "code": "fa", "name": "فارسی", "dir": "rtl", "labels": { "skip": "رفتن به متن" } }
+]
+// pages/fa-about.json
+"slug": "/fa/about", "lang": "fa", "translationOf": "about"
+```
+
+- `lang` on a page is a code of the list. The page is written in that language, its direction and its labels; a page with none is in the first language. `culm build` and `culm check` name a language no page is in.
+- `translationOf` is the `id` of the page it is a translation of. The two then name each other in their heads (`hreflang`, with full addresses when `site.json` has a `url`), and a menu with `which: "languages"` lists them by the `name` of each language.
+- Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, so words written in them are not translated.
+- `lang` on a text or a button, or on a run of a text (`{ "text": "سلام", "lang": "fa" }`, or `<span lang="fa">` in written JSX and HTML), says that these words are in another language, so a screen reader reads them in it.
+
 `"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
 
 `schemaVersion` is the schema version the files are written for. `culm init` writes the current one, 2, and a `site.json` without it is read as the current one. A higher number is refused with the advice to upgrade `@culmjs/tools`, so an older Culm never reads a newer folder as its own. Any other value is a problem at the key. No operation writes or changes it.

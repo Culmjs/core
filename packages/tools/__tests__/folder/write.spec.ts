@@ -454,15 +454,19 @@ test('what a page says of itself round-trips through setPage, setSite and the fi
     description: 'What we bake',
     image: 'share.png',
     jsonLd: { '@context': 'https://schema.org', '@type': 'Menu' },
+    lang: 'fa',
+    translationOf: 'about',
     titleOnly: true as const,
     notFound: true as const,
   }
+  const languages = [{ code: 'en' }, { code: 'fa', name: 'فارسی' }]
   const keys = Object.keys(about)
   const fileOf = async (dir: string, file: string) =>
     parseFile(await read(dir, file)).value as Record<string, unknown>
   const picked = (o: object) =>
     Object.fromEntries(Object.entries(o).filter(([k]) => keys.includes(k)))
   const set = await run([
+    { op: 'setSite', languages },
     { op: 'setPage', page: 'menu', ...about },
     { op: 'setSite', url: 'https://example.org' },
   ])
@@ -474,6 +478,7 @@ test('what a page says of itself round-trips through setPage, setSite and the fi
     about,
   )
   const gone = await run([
+    { op: 'setSite', languages },
     { op: 'setPage', page: 'menu', ...about },
     {
       op: 'setPage',
@@ -481,6 +486,8 @@ test('what a page says of itself round-trips through setPage, setSite and the fi
       description: null,
       image: null,
       jsonLd: null,
+      lang: null,
+      translationOf: null,
       titleOnly: null,
       notFound: null,
     },

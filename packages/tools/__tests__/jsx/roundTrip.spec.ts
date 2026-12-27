@@ -278,6 +278,29 @@ test('a null outline in an update clears the outline of a linked block', () => {
   assert.deepEqual(tree[0]!.style, { focus: { outline: null } })
 })
 
+test('words in another language are written from JSX and from HTML, and read back as the same marks', () => {
+  const runs = [
+    { text: 'He said ' },
+    { text: 'سلام', lang: 'fa' },
+    { text: ', ' },
+    { text: 'bold', style: { weight: 700 }, lang: 'de' },
+    { text: ' and ' },
+    { text: 'a link', lang: 'en-GB', link: url },
+  ]
+  const jsx =
+    'He said <span lang="fa">سلام</span>, <b lang="de">bold</b> and <a href="https://a.example/" lang="en-GB">a link</a>'
+  for (const source of [
+    { jsx: `<Text id="t" lang="en">${jsx}</Text>` },
+    { html: `<p id="t" lang="en">${jsx}</p>` },
+  ]) {
+    const [t] = written([], { parent: 'root', ...source }, false)
+    const n = t as unknown as Node
+    assert.deepEqual((n.props as Obj).runs, runs, JSON.stringify(source))
+    assert.equal((n.props as Obj).lang, 'en')
+    assert.ok(emit(n).includes(jsx), emit(n))
+  }
+})
+
 test('code among words is written from JSX and from HTML, and read back as the same marks', () => {
   const runs = [
     { text: 'Call ' },

@@ -670,6 +670,8 @@ export type Run = {
   math?: string
   /** Code among words: a `<code>` in the page, backticks in the Markdown twin. Not in a code text, whose runs are all code. */
   code?: true
+  /** The language of these words, where it is not the page's: a screen reader reads them in it. */
+  lang?: string
   /** The dark-mode `#rrggbb` of a code run; the light colour is `style.color`. */
   dark?: string
   style?: Pick<
@@ -1047,6 +1049,10 @@ export type Page = {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[]
   /** The browser's title is the page's `title` alone, without the name of the site after it. */
   titleOnly?: true
+  /** The language it is written in, a code of the site's `languages`; the first of them when unset. */
+  lang?: string
+  /** The id of the page it is a translation of: the two are named to search engines and in a `languages` menu as one page in two languages. */
+  translationOf?: string
   /** The page a host serves for an address the site does not have, written to `404.html`. */
   notFound?: true
   on: boolean
@@ -1057,6 +1063,8 @@ export type Page = {
 
 export type Language = {
   code: string
+  /** Its name in itself (`فارسی`), 1 to 40 characters, which a `languages` menu shows; the code when unset. */
+  name?: string
   dir?: 'rtl'
   /** The words a page in this language shows for its menus and links; a word left out stays English. */
   labels?: {

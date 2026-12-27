@@ -201,6 +201,8 @@ const PAGE_FIELDS = [
   'description',
   'image',
   'jsonLd',
+  'lang',
+  'translationOf',
   'titleOnly',
   'notFound',
 ]

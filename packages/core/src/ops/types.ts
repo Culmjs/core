@@ -130,6 +130,8 @@ export type Op =
       description?: string
       image?: string
       jsonLd?: Page['jsonLd']
+      lang?: string
+      translationOf?: string
       titleOnly?: true
       notFound?: true
     }
@@ -150,6 +152,8 @@ export type Op =
       description?: string | null
       image?: string | null
       jsonLd?: Page['jsonLd'] | null
+      lang?: string | null
+      translationOf?: string | null
       titleOnly?: true | null
       notFound?: true | null
     }

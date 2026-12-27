@@ -95,6 +95,12 @@ function checkAbout(doc: Record<string, unknown>, out: Problem[]) {
       )
   }
   let missing = false
+  const pages = (Array.isArray(doc.pages) ? doc.pages : []).filter(isObj)
+  const codes = (Array.isArray(doc.languages) ? doc.languages : []).flatMap(
+    (l: unknown) => (isObj(l) ? [l.code] : []),
+  )
+  const spoken = (p: Record<string, unknown>) => p.lang ?? codes[0]
+  const taken = new Set<string>()
   for (const [i, p] of (Array.isArray(doc.pages) ? doc.pages : []).entries()) {
     if (!isObj(p)) continue
     const at = `pages.${i}.`
@@ -133,6 +139,32 @@ function checkAbout(doc: Record<string, unknown>, out: Problem[]) {
           `jsonLd holds at most ${MAX_JSON_LD.toLocaleString('en')} characters.`,
           `${at}jsonLd`,
         )
+    }
+    const { lang, translationOf } = p
+    if (lang !== undefined && !codes.includes(lang))
+      add(
+        `lang must be the code of one of the site's languages${codes.length ? ` (${codes.join(', ')})` : ', and the site lists none: add it to languages in site.json'}.`,
+        `${at}lang`,
+      )
+    if (translationOf !== undefined) {
+      const first = pages.find(x => x.id === translationOf)
+      const key = `${String(translationOf)} ${String(spoken(p))}`
+      if (!first || first === p)
+        add(
+          'translationOf must be the id of another page of the site.',
+          `${at}translationOf`,
+        )
+      else if (first.translationOf !== undefined)
+        add(
+          `"${String(translationOf)}" is itself a translation: name the page it is a translation of, "${String(first.translationOf)}".`,
+          `${at}translationOf`,
+        )
+      else if (spoken(first) === spoken(p) || taken.has(key))
+        add(
+          `"${String(translationOf)}" has a page in this language already. Give this page the lang it is written in.`,
+          `${at}translationOf`,
+        )
+      taken.add(key)
     }
     if (titleOnly !== undefined && titleOnly !== true)
       add('titleOnly is true, or left out.', `${at}titleOnly`)

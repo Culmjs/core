@@ -240,6 +240,8 @@ export function surfaceProblems(
     'image',
     'jsonLd',
     'titleOnly',
+    'lang',
+    'translationOf',
     'notFound',
   ] as const)
     if (page?.[k] !== undefined)
@@ -398,6 +400,15 @@ export function surfaceProblems(
       refuse(
         'dir',
         "A surface does not write a text's direction, so dir does nothing here. Remove dir.",
+        id,
+      )
+    if (
+      (kind === 'text' || kind === 'button') &&
+      (p.lang !== undefined || runs.some(r => r.lang !== undefined))
+    )
+      refuse(
+        'lang',
+        "A surface does not write a text's language, so lang does nothing here. Remove lang.",
         id,
       )
     if (kind === 'text' && p.anchor !== undefined)

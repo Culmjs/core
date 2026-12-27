@@ -286,6 +286,9 @@ const LAYER_STYLES: (keyof Decl)[] = ['backdrop', 'anchor']
 const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
 
 /** A flow container: its tag comes from `as`, or `layer: dialog`, and a List's item is an `li`. */
+/** The language of its words, where it is not the page's. */
+const lang = { type: 'text', maxLength: 35, unlisted: true } as const
+
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
 
@@ -590,6 +593,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
       // a heading's own address on the page (`/guide#old-history`), written as given
       anchor: { type: 'text', maxLength: 64, unlisted: true },
+      lang,
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },
@@ -656,6 +660,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     props: {
       link: { type: 'link' },
       label: { type: 'text', maxLength: 120 },
+      lang,
       download: { type: 'switch' },
       opens: { type: 'id' },
       command: sel(COMMANDS),

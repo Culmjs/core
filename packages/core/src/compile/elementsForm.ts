@@ -1,6 +1,7 @@
 import { postedName, walk, type Link } from '../document/index.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
+import { langOf } from '../document/languages.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
 import {
@@ -143,9 +144,15 @@ function menu(b: Build): HtmlNode | null {
     )
   }
   const footer = p.which === 'footer'
+  const many = doc.pages.some(pg => pg.lang !== undefined)
   // href() also drops a page that is off or whose address is unsafe.
   const pages = doc.pages
-    .filter(pg => (footer ? pg.inFooter : pg.inMenu))
+    // a site whose pages say their language has a menu for each
+    .filter(
+      pg =>
+        (footer ? pg.inFooter : pg.inMenu) &&
+        (!many || langOf(doc, pg) === ctx.lang),
+    )
     .flatMap(pg => {
       const to = href({ page: pg.slug }, doc, links)
       return to === undefined ? [] : [{ pg, to }]

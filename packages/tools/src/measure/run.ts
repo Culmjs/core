@@ -458,6 +458,16 @@ async function measureAll(input: MeasureInput): Promise<Report> {
   const dirs = [...declared.keys()].filter(
     d => !input.directions || input.directions.includes(d),
   )
+  // a page that is in one language is drawn in its direction only; a site whose pages say none is measured in each it lists
+  const spoken = doc.pages.some(p => p.lang !== undefined)
+  const runsOf = (id: string) => {
+    const page = spoken && doc.pages.find(p => p.id === id)
+    if (!page) return dirs.map(dir => ({ dir, lang: declared.get(dir) }))
+    const lang = page.lang ?? langs[0]!.code
+    const dir: 'ltr' | 'rtl' =
+      langs.find(l => l.code === lang)?.dir === 'rtl' ? 'rtl' : 'ltr'
+    return dirs.includes(dir) ? [{ dir, lang }] : []
+  }
   const pages = input.pages ?? doc.pages.filter(p => p.on).map(p => p.id)
   const classes = input.classes ?? [1, 2]
   let build = ''
@@ -517,7 +527,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       }
       if (!browser) one.incomplete.push({ page, problem: none[0]! })
       else
-        for (const dir of dirs) {
+        for (const { dir, lang } of runsOf(page)) {
           const r = await measurePage(
             browser,
             input,
@@ -525,7 +535,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
             policy,
             page,
             dir,
-            declared.get(dir),
+            lang,
             widths,
             themes,
           )

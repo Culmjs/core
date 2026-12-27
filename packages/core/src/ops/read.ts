@@ -55,6 +55,8 @@ export type SiteOutline = {
         dnsPrefetch?: boolean
         /** The page has a description of its own (`page` reads give the text). */
         description?: true
+        lang?: string
+        translationOf?: string
         notFound?: true
         nodes: number
       }
@@ -285,12 +287,18 @@ const delivery = ({
   dnsPrefetch,
   url,
   description,
+  lang,
+  translationOf,
   notFound,
 }: Record<string, unknown>) => ({
   ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
   ...(typeof dnsPrefetch === 'boolean' ? { dnsPrefetch } : {}),
   ...(typeof url === 'string' ? { url: cut(url, NAME) } : {}),
   ...(typeof description === 'string' ? { description: true as const } : {}),
+  ...(typeof lang === 'string' ? { lang: cut(lang, NAME) } : {}),
+  ...(typeof translationOf === 'string'
+    ? { translationOf: cut(translationOf, NAME) }
+    : {}),
   ...(notFound === true ? { notFound: true as const } : {}),
 })
 

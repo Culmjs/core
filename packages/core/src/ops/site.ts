@@ -81,6 +81,8 @@ const PAGE_FIELDS = {
   description: isStr,
   image: isStr,
   jsonLd: (v: unknown) => isObj(v) || Array.isArray(v),
+  lang: isStr,
+  translationOf: isStr,
   titleOnly: (v: unknown) => v === true,
   notFound: (v: unknown) => v === true,
 }
@@ -92,6 +94,8 @@ const CLEARED = [
   'description',
   'image',
   'jsonLd',
+  'lang',
+  'translationOf',
   'titleOnly',
   'notFound',
 ] as const

@@ -236,6 +236,18 @@ const rows: Row[] = [
     'x',
   ],
   [
+    'lang on a text',
+    one('text', { props: { runs: [{ text: 'a' }], lang: 'fa' } }),
+    'surface.lang',
+    'x',
+  ],
+  [
+    'lang on a run',
+    one('text', { props: { runs: [{ text: 'a', lang: 'fa' }] } }),
+    'surface.lang',
+    'x',
+  ],
+  [
     'math',
     one('text', { props: { runs: [{ text: 'a' }, { math: '<math/>' }] } }),
     'surface.math',

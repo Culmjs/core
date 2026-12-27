@@ -2,6 +2,7 @@ import { ANCHOR_RE, isHeading } from '../document/sections.ts'
 import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
 import { COMMANDS } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
+import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
 import { codeRunKey } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
@@ -87,6 +88,10 @@ export function parseMath(src: string): HtmlNode[] | null {
   return open.length === 1 ? (root.children as HtmlNode[]) : null
 }
 
+/** The language of a text, a run or a button, where it says one; a surface writes none (`surface.lang`). */
+const langAttr = (v: unknown, ctx: Build['ctx']) =>
+  !ctx.surface && typeof v === 'string' && LANG_RE.test(v) ? v : undefined
+
 function runs(b: Build): (HtmlNode | string)[] {
   const { w, p, ctx } = b
   const list = Array.isArray(p.runs) ? (p.runs as Run[]) : []
@@ -121,7 +126,9 @@ function runs(b: Build): (HtmlNode | string)[] {
     const onLink = r.code === true ? { 'data-l-href': address } : mark
     const inLink = (t: string | null | undefined) =>
       r.code === true ? el('code', wordMark, [t]) : t
-    const marked = Object.values(mark).some(v => v !== undefined)
+    const lang = langAttr(r.lang, ctx)
+    const marked =
+      lang !== undefined || Object.values(mark).some(v => v !== undefined)
     // In the editor a run that came from a field is drawn as a chip; the live page has no mark.
     const cls =
       [
@@ -138,6 +145,7 @@ function runs(b: Build): (HtmlNode | string)[] {
         'a',
         {
           class: cls,
+          lang,
           ...a.props,
           ...(r.external ? { rel: 'noopener nofollow ugc' } : {}),
           ...onLink,
@@ -147,9 +155,11 @@ function runs(b: Build): (HtmlNode | string)[] {
     }
     // an address the script fills makes an `a` with no `href` yet
     if (mark['data-l-href'] !== undefined)
-      return el('a', { class: cls, ...onLink }, [inLink(words)])
+      return el('a', { class: cls, lang, ...onLink }, [inLink(words)])
     return cls || marked
-      ? el(r.code === true ? 'code' : 'span', { class: cls, ...mark }, [words])
+      ? el(r.code === true ? 'code' : 'span', { class: cls, lang, ...mark }, [
+          words,
+        ])
       : words
   })
   return out.filter((e): e is HtmlNode | string => e !== null)
@@ -194,6 +204,7 @@ export function textElement(b: Build): HtmlNode | null {
           ...attrs,
           id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
+          lang: langAttr(p.lang, ctx),
           // a site's own: a surface refuses a text's `dir` (`surface.dir`), so the guard only keeps a client from writing it
           dir:
             !ctx.surface &&
@@ -449,6 +460,7 @@ function button(b: Build): HtmlNode {
     ...(innerText !== undefined ? { 'data-l-text': undefined } : {}),
     // the key is added only when set, so a link to the open page keeps its attribute order
     ...(current ? { 'aria-current': current } : {}),
+    ...(p.lang === undefined ? {} : { lang: langAttr(p.lang, ctx) }),
   }
   // An icon sits before the label; with `iconOnly` the label stays for assistive technology only.
   const words: HtmlNode | string =
