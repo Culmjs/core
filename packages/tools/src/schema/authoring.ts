@@ -371,8 +371,10 @@ const pieceSetting: Schema = {
     },
     run: { type: 'integer', minimum: 0 },
     options: { type: 'array', items: str },
+    default: {},
   },
-  required: ['key', 'type'],
+  required: ['key', 'label', 'type'],
+  additionalProperties: false,
 }
 
 // a trigger's `do`: one shape for each action, as validation reads it
@@ -1381,6 +1383,9 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
             'The page for an address the site does not have, written to 404.html.',
         },
         root: ref('node'),
+        // a page has neither, so a piece that is wrong in one does not pass as a page
+        settings: false,
+        variants: false,
       },
       required: ['root'],
     },

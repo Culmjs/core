@@ -2083,3 +2083,76 @@ test('a run, a link, a state, a slot, a placement, a hide, a geometry and a moti
     'has a type that is not a shape geometry.',
   )
 })
+
+test('the settings and the looks of a piece have a shape, and the schema and the validator agree on each', () => {
+  const registry = createRegistry()
+  const ok = check(registry)
+  const line = {
+    key: 'note',
+    label: 'Note',
+    type: 'text',
+    part: 'line',
+    field: 'text',
+  }
+  const tone = {
+    key: 'tone',
+    label: 'Tone',
+    type: 'choice',
+    options: ['calm', 'loud'],
+  }
+  const root = {
+    id: 'card',
+    kind: 'column',
+    name: 'Card',
+    slot: {},
+    children: [
+      {
+        id: 'line',
+        kind: 'text',
+        name: 'Line',
+        slot: {},
+        props: { runs: [{ text: 'A' }] },
+      },
+    ],
+  }
+  const cases: [unknown[], unknown[], boolean][] = [
+    [[], [], true],
+    [[line], [], true],
+    [[{ ...line, default: 'Open today' }], [], true],
+    [[{ ...line, run: 0 }], [], true],
+    [[{ key: 'more', label: 'More', type: 'slot', part: 'card' }], [], true],
+    [
+      [{ ...tone, default: 'calm' }],
+      [
+        {
+          when: { tone: 'loud' },
+          patch: { card: { style: { base: { gap: 8 } } } },
+        },
+      ],
+      true,
+    ],
+    [[4], [], false],
+    [[{ ...line, type: 'switch' }], [], false],
+    [[{ ...line, field: 'summary' }], [], false],
+    [[{ ...line, run: -1 }], [], false],
+    [[{ ...line, label: undefined }], [], false],
+    [[{ ...line, hint: 'What to write' }], [], false],
+    [[tone], [{ x: 1 }], false],
+  ]
+  for (const [settings, variants, good] of cases) {
+    const file = JSON.parse(JSON.stringify({ settings, variants, root }))
+    const label = JSON.stringify([file.settings, file.variants])
+    const doc = emptySite('T', LOOK)
+    doc.components = [
+      {
+        id: 'visit',
+        name: 'Visit',
+        root: file.root,
+        props: file.settings,
+        variants: file.variants,
+      },
+    ]
+    assert.equal(validateSite(doc, registry).length === 0, good, label)
+    assert.equal(ok(file).ok, good, label)
+  }
+})
