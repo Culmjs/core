@@ -132,6 +132,18 @@ test('a shader stays while its region is scrolled away, under a sticky header to
   )
 })
 
+test('a stall at load leaves the shader on', async () => {
+  await visit([region('hero', px(500))], async (p, origin) => {
+    await wait(p, painted('hero'))
+    await p.evaluate(
+      `(async()=>{for(let i=0;i<14;i++)await new Promise(r=>requestAnimationFrame(()=>{const t=performance.now();while(performance.now()-t<45);r()}))})()`,
+    )
+    await wait(p, painted('hero'))
+    assert.ok((await p.goto(origin, 15000)).ok)
+    await wait(p, painted('hero'))
+  })
+})
+
 test('the back button brings the shader back', async t => {
   await visit([region('hero', px(500))], async (p, origin) => {
     await wait(p, painted('hero'))

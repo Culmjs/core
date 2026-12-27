@@ -941,9 +941,13 @@ test('two linked block heroes share one worker context behind the unchanged fore
             await p.setReducedMotion(true)
           }
         }
-        if (
-          ['acquire', 'stall', 'loss', 'post', 'slow', 'denied'].includes(mode)
-        )
+        // too slow at the lowest quality: the shader rests, and its worker waits
+        if (mode === 'slow' || mode === 'denied')
+          await wait(
+            p,
+            `obs.widths.at(-1)===160 && document.querySelector("canvas").hidden && ${active}===0${mode === 'slow' ? ` && localStorage['culm:slow']>Date.now()` : ''}`,
+          )
+        if (['acquire', 'stall', 'loss', 'post'].includes(mode))
           await wait(p, 'obs.terminated>0 && !document.querySelector("canvas")')
         await p.evaluate(paint)
         assert.equal(requests, 1)
@@ -971,13 +975,18 @@ test('two linked block heroes share one worker context behind the unchanged fore
       assert.deepEqual(p.errors, [])
       if (mode === 'slow') {
         assert.deepEqual(await p.evaluate('Object.keys(localStorage)'), [
-          'culm:slow:contours-v1',
+          'culm:slow',
         ])
         assert.ok(
           await p.evaluate(
             'obs.widths.lastIndexOf(320)>obs.widths.lastIndexOf(640) && obs.widths.lastIndexOf(640)>obs.widths.lastIndexOf(Math.max(...obs.widths))',
           ),
         )
+        const key = `localStorage['culm:slow']`
+        const left = await p.evaluate<number>(`${key}-Date.now()`)
+        assert.ok(left > 0 && left <= 10000, `${left} ms`)
+        // the next page waits as long as this one; the time is moved so that a slow test run cannot pass it
+        await p.evaluate(`void(${key}=Date.now()+60000)`)
         assert.ok((await p.goto(origin + '/far', 10000)).ok)
         await p.evaluate(probe('next'))
         await p.evaluate(scroll)
@@ -988,6 +997,12 @@ test('two linked block heroes share one worker context behind the unchanged fore
         await p.evaluate(paint)
         assert.equal(await p.evaluate('obs.workers'), 0)
         assert.deepEqual(await pixels(p), poster)
+        // earlier versions stored '1' for each effect, for good: it no longer counts
+        await p.evaluate(
+          `void(${key}='1',localStorage['culm:slow:contours-v1']='1')`,
+        )
+        assert.ok((await p.goto(origin, 10000)).ok)
+        await wait(p, `${active}===2`)
       }
     })
   }

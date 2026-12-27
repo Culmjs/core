@@ -298,7 +298,7 @@ test('foreground promotion preserves authored negative-z paint or leaves its own
     },
   )
 })
-test('continuous slow draws downshift through neighbour churn and remember only the continuous effect', async t => {
+test('continuous slow draws downshift through neighbour churn, then every shader rests and starts again', async t => {
   const { p, start, tick } = await setup(t, middle)
   const points: Point[] = [
     [42, 180],
@@ -310,7 +310,7 @@ test('continuous slow draws downshift through neighbour churn and remember only 
   assert.deepEqual(await p.evaluate(marked), [true, true])
   assert.equal(await p.evaluate('work.at(-1)'), 320)
   await p.evaluate(`window.slowStart=work.length`)
-  for (let group = 0; group < 6; group++) {
+  for (let group = 0; group < 8; group++) {
     // Four absent, four present. The intermittent effect is PRESENT on the
     // final slow opportunity but never participates for eight consecutively.
     await p.evaluate(`owners[1].style.marginTop='${group % 2 ? '0' : '900px'}'`)
@@ -321,31 +321,36 @@ test('continuous slow draws downshift through neighbour churn and remember only 
     await tick(4, 40)
   }
   const ids = await p.evaluate<number[][]>('members.slice(slowStart)')
-  assert.ok(ids.length >= 17 && ids.length <= 24, JSON.stringify(ids))
+  assert.ok(ids.length >= 25 && ids.length <= 32, JSON.stringify(ids))
   ids.forEach((r, i) =>
     assert.deepEqual(r, Math.floor(i / 4) % 2 ? [0, 1] : [0]),
   )
   const widths = await p.evaluate<number[]>(
     '[...new Set(work.slice(slowStart))]',
   )
-  assert.deepEqual(widths, [320, 160, 80])
+  assert.deepEqual(widths, [320, 160, 80, 40])
   assert.equal(
     await p.evaluate(
-      `document.querySelectorAll('canvas,[data-gpu-painted]').length`,
+      `document.querySelectorAll('canvas:not([hidden]),[data-gpu-painted]').length`,
     ),
     0,
   )
   assert.deepEqual(await samples(p, points), fallback)
-  const keys = await p.evaluate<string[]>(
-    `Object.keys(localStorage).filter(k=>k.startsWith('culm:slow:')&&localStorage[k]==='1')`,
+  assert.ok(await p.evaluate(`localStorage['culm:slow']>Date.now()`))
+  // it rests, and is never off for good: the same page tries again by itself, at the lowest quality
+  await p.evaluate(
+    `owners[1].style.marginTop='0';window.later=Date.now()+15000;Date.now=()=>later`,
   )
-  assert.equal(keys.length, 1)
-  assert.ok(keys[0].includes('"survey_contours"'), JSON.stringify(keys))
-  t.diagnostic(
-    JSON.stringify({ widths, draws: ids.length, flagged: 'survey_contours' }),
-  )
+  await p.evaluate(`new Promise(r=>setTimeout(r,600))`)
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+  assert.equal(await p.evaluate('work.at(-1)'), 40)
+  await tick(60, 16)
+  assert.equal(await p.evaluate('work.at(-1)'), 80)
+  assert.equal(await p.evaluate('workerCount'), 1)
+  t.diagnostic(JSON.stringify({ widths, draws: ids.length }))
 })
-test('disjoint drawable owners share the device clock but earn no persistent slow identity', async t => {
+test('disjoint drawable owners share the device clock and its rest', async t => {
   const { p, start, tick } = await setup(t, middle)
   const solo = (i: number) =>
     p.evaluate(
@@ -359,17 +364,17 @@ test('disjoint drawable owners share the device clock but earn no persistent slo
   }
   assert.deepEqual(await p.evaluate('[...new Set(work)]'), [80, 160, 320])
   await p.evaluate('window.slowStart=work.length')
-  for (let g = 0; g < 6; g++) {
+  for (let g = 0; g < 8; g++) {
     await solo(g % 2)
     await tick(4, 40)
   }
   assert.deepEqual(
     await p.evaluate('[...new Set(work.slice(slowStart))]'),
-    [320, 160, 80],
+    [320, 160, 80, 40],
   )
   assert.ok(
     await p.evaluate(
-      `draws.every(n=>n===1) && !document.querySelector('canvas') && !Object.keys(localStorage).some(k=>k.startsWith('culm:slow:'))`,
+      `draws.every(n=>n===1) && document.querySelector('canvas').hidden && localStorage['culm:slow']>Date.now()`,
     ),
   )
 })
@@ -377,7 +382,9 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
   const { p, start, tick } = await setup(t, middle)
   await p.evaluate(`owners[1].style.visibility='hidden'`)
   await start()
-  await tick(6, 40)
+  // the lowest quality, so that the next slow window ends in a rest
+  await tick(10, 40)
+  assert.equal(await p.evaluate('work.at(-1)'), 40)
   await p.evaluate(
     `Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))`,
   )
@@ -401,7 +408,7 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
   await tick(1, 40)
   assert.ok(
     await p.evaluate(
-      `!document.querySelector('canvas') && Object.keys(localStorage).length===1 && Object.keys(localStorage)[0].includes('"survey_contours"')`,
+      `document.querySelector('canvas').hidden && localStorage['culm:slow']>Date.now()`,
     ),
   )
 })
@@ -615,7 +622,7 @@ for (const wake of ['nested scroll', 'viewport growth'] as const)
       1,
     )
   })
-test('blocked patterned owners submit no empty frames and never share a neighbour’s slow flag', async t => {
+test('blocked patterned owners submit no empty frames', async t => {
   const { p, start, tick } = await setup(t, middle, true)
   await p.evaluate(`owners.forEach(e=>e.style.boxShadow='0 1px 2px #000')`)
   await start()
@@ -623,11 +630,11 @@ test('blocked patterned owners submit no empty frames and never share a neighbou
   assert.equal(await p.evaluate('workerCount'), 0)
   await p.evaluate(`owners[1].style.boxShadow='';`)
   await p.evaluate(`new Promise(r=>setTimeout(r,530))`)
-  await tick(10, 120)
+  await tick(18, 120)
   assert.ok(await p.evaluate('draws.length>0 && draws.every(n=>n===1)'))
   assert.ok(
     await p.evaluate(
-      `Object.keys(localStorage).length===1 && Object.keys(localStorage)[0].includes('other_survey') && !document.querySelector('canvas')`,
+      `localStorage['culm:slow']>Date.now() && document.querySelector('canvas').hidden`,
     ),
   )
 })
