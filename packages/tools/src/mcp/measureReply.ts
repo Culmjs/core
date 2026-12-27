@@ -1,4 +1,5 @@
 import type { Finding, Report, compareReports } from '@culmjs/core/measure'
+import { worse } from '../measure/worst.ts'
 import { short } from '../packages/facts.ts'
 
 /**
@@ -25,14 +26,18 @@ export type CompactFinding = {
   new?: true
 }
 
+/** A finding's message as an agent reads it: it may quote words of the page, so nothing in it is hidden. */
+export const said = (f: Pick<Finding, 'message'>) => short(f.message, 1000)
+
 type Located = Finding & { file?: string; line?: number }
 const cell = (f: Finding) =>
   `${f.width}${f.theme === 'dark' ? ' dark' : ''}${f.dir === 'rtl' ? ' rtl' : ''}`
 
-/** One row per page, check, set of nodes and exception (a cell an exception covers never hides one it does not); `at` lists the cells in the order they were found, the message is the first cell's. Findings that differ only in message stay separate rows. */
+/** One row per page, check, set of nodes and exception (a cell an exception covers never hides one it does not); `at` lists the cells in the order they were found, the message is that of the worst cell. Findings that differ only in message stay separate rows. */
 export function compactFindings(findings: Finding[]): CompactFinding[] {
   const groups = new Map<string, CompactFinding[]>()
   const out: CompactFinding[] = []
+  const worst = new Map<CompactFinding, Finding>()
   for (const f of findings as Located[]) {
     const nodes = [...f.nodes].sort()
     const key = JSON.stringify([
@@ -46,19 +51,22 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
     const at = cell(f)
     // merge across cells only; prefer matching the same message first so distinct messages at one cell stay separate across cells
     const row =
-      rows.find(r => !r.at.includes(at) && r.message === f.message) ??
+      rows.find(r => !r.at.includes(at) && r.message === said(f)) ??
       rows.find(r => !r.at.includes(at))
     if (row) {
       row.at.push(at)
+      const w = worse(worst.get(row)!, f)
+      worst.set(row, w)
+      row.message = said(w)
       continue
     }
-    if (rows.some(r => r.at.includes(at) && r.message === f.message)) continue
+    if (rows.some(r => r.at.includes(at) && r.message === said(f))) continue
     const made: CompactFinding = {
       page: f.page,
       check: f.check,
       nodes,
       at: [at],
-      message: f.message,
+      message: said(f),
       ...(f.fix !== undefined ? { fix: f.fix } : {}),
       ...(f.allowedBy !== undefined ? { allowedBy: f.allowedBy } : {}),
       ...(f.advice ? { advice: f.advice } : {}),
@@ -67,6 +75,7 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
       ...(f.line !== undefined ? { line: f.line } : {}),
     }
     rows.push(made)
+    worst.set(made, f)
     out.push(made)
   }
   return out

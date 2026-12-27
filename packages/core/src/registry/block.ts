@@ -96,10 +96,13 @@ export function insertBlock(
     )
   const whole = block.onInsert ? block.onInsert(lookId) : look.tree
   const tree = look.optional?.length ? without(whole, look.optional) : whole
+  const root = blockIds(rootId, tree)
+  // `onInsert` is the plug-in's code: only a site accepts a finding
+  walk(root, n => void delete n.accept)
   return {
     ok: true,
     root: {
-      ...blockIds(rootId, tree),
+      ...root,
       origin: { block: block.id, version: block.version, look: lookId },
     },
   }
@@ -310,8 +313,11 @@ export function applySetting(
       next = applyAction(next, a, a.do === 'set' ? runs : plain, siblings)
   }
   // Changing the words of a text is writing in it, whichever action wrote them: a sample becomes the owner's (`sample: false`) and the block's own wording (`chrome`) becomes theirs.
+  // Nor does a setting accept a finding: what the site accepted stays, and nothing is added.
   walk(next, n => {
     const was = find(before, n.id)
+    if (was?.accept) n.accept = was.accept
+    else delete n.accept
     if (
       was &&
       n.props &&

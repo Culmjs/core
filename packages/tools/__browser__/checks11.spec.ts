@@ -342,3 +342,141 @@ test('an accepted finding is reported with its reason, and the page is the same'
   assert.equal(f.length, 1)
   assert.equal(f[0]!.accepted, 'Only a stamp.')
 })
+
+const len = (n: number) => ({ n, unit: 'px' })
+/** A block taken out of the flow, at this place in the nearest block that holds one. */
+const over = (
+  id: string,
+  [left, top, width, height]: [number, number, number, number],
+  base: object = {},
+  kids: Node[] = [],
+) =>
+  n(
+    'box',
+    id,
+    {
+      position: 'absolute',
+      inset: { top: len(top), left: len(left) },
+      width: len(width),
+      height: len(height),
+      ...base,
+    },
+    kids,
+  )
+const holder = (...kids: Node[]) => [
+  n('box', 'cd', { position: 'relative', width: len(500) }, kids),
+]
+const YELLOW = { bg: '#ffd100' }
+
+test('a block over a control, a picture or a drawing is found: over a control when it takes the click, painted or not', async () => {
+  const seen = async (...kids: Node[]) =>
+    at(await measure(holder(...kids), WIDE), 'overlap')
+  const field = n('field', 'fd', {}, undefined, {
+    props: { name: 'email', label: 'Mail' },
+  })
+  const icon = n('button', 'bt', { size: 40 }, undefined, {
+    props: { label: '', icon: 'star', tip: 'Keep' },
+  })
+  const button = n('button', 'bt', { padding: [30, 30, 30, 30] }, undefined, {
+    props: { label: 'Go on' },
+  })
+  const all: [number, number, number, number] = [0, 0, 500, 300]
+  const form = n('form', 'fm', {}, [
+    field,
+    n('button', 'go', {}, undefined, { props: { label: 'Send' } }),
+  ])
+  assert.deepEqual(await seen(form, over('cv', all, YELLOW)), ['fm,cv 1280'])
+  assert.deepEqual(await seen(icon, over('cv', all, YELLOW)), ['bt,cv 1280'])
+  // nothing is drawn, and the button cannot be pressed
+  assert.deepEqual(await seen(button, over('cv', all)), ['bt,cv 1280'])
+  // the click lands beside
+  assert.deepEqual(await seen(button, over('cv', [0, 0, 12, 12], YELLOW)), [])
+
+  const art = scene(
+    'dr',
+    [500, 300],
+    [{ rect: [0, 0, 500, 300], fill: '#101c40' }],
+  )
+  assert.deepEqual(await seen(art, over('cv', all, YELLOW)), ['dr,cv 1280'])
+  // a badge on a picture, and a veil that lets it through
+  assert.deepEqual(await seen(art, over('cv', [10, 10, 90, 40], YELLOW)), [])
+  assert.deepEqual(
+    await seen(art, over('cv', all, { ...YELLOW, opacity: 0.6 })),
+    [],
+  )
+})
+
+test('words under a solid gradient, or under a bar over their upper part, are found; under a glow they are not', async () => {
+  const seen = async (rect: [number, number, number, number], base: object) =>
+    at(
+      await measure(
+        holder(words('tx', 'Words under the block'), over('cv', rect, base)),
+        WIDE,
+      ),
+      'overlap',
+    )
+  const gradient = (alpha: number) => ({
+    gradient: {
+      angle: 90,
+      stops: [
+        { color: 'brand', at: 0, alpha },
+        { color: 'ink', at: 100, alpha },
+      ],
+    },
+  })
+  assert.deepEqual(await seen([0, 0, 500, 60], gradient(1)), ['tx,cv 1280'])
+  assert.deepEqual(await seen([0, 0, 500, 60], gradient(0.2)), [])
+  assert.deepEqual(await seen([0, 0, 500, 11], YELLOW), ['tx,cv 1280'])
+  assert.deepEqual(await seen([0, 0, 500, 4], YELLOW), [])
+})
+
+test('the ring of words of a stamp is no small label; the ring round the words in its middle is not behind them', async () => {
+  const stamp = (size: number, center = 'VMS-70') => [
+    n('box', 'dk', { bg: '#14101c' }, [
+      n('shape', 'st', { width: len(size), height: len(size) }, undefined, {
+        props: {
+          geometry: {
+            type: 'stamp',
+            text: 'WAX CIRCUIT DETROIT · HALF-SPEED 180G · ',
+            center,
+            rings: 2,
+            teeth: 28,
+            rotate: -8,
+            view: [180, 180],
+          },
+          fill: '#ffe600',
+          stroke: { width: 1.6, color: '#a98bff' },
+        },
+      }),
+    ]),
+  ]
+  assert.deepEqual(at(await measure(stamp(90), WIDE), 'small-label'), [])
+  // the box of these words ends on the ring in the usual sans fonts
+  for (const c of ['VMS-70', 'VMS 70', 'VMSI70'])
+    assert.deepEqual(at(await measure(stamp(148, c), WIDE), 'contrast'), [], c)
+})
+
+test('a rail of layers cut at its end, and a word cropped by the window, are no cut layer', async () => {
+  const cards = [0, 180, 360].map((x, i) =>
+    over(`c${i}`, [x, 20, 160, 100], {}, [
+      words(`w${i}`, 'Quick view of it', { nowrap: true }),
+    ]),
+  )
+  const box = (kids: Node[], width: object) =>
+    n(
+      'box',
+      'cd',
+      { position: 'relative', overflow: 'clip', height: len(200), ...width },
+      kids,
+    )
+  const cut = async (...kids: Node[]) =>
+    at(await measure(kids, WIDE), 'cut-layer')
+  assert.deepEqual(await cut(box(cards, { width: len(420) })), [])
+  assert.deepEqual(await cut(box([cards[2]!], { width: len(420) })), [
+    'w2 1280',
+  ])
+  const big = over('bg', [900, 20, 900, 100], {}, [
+    words('bw', 'UNDERTOW', { size: 96, nowrap: true }),
+  ])
+  assert.deepEqual(await cut(box([big], { width: 'fill' })), [])
+})

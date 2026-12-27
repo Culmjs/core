@@ -786,7 +786,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         show(problems)
         return 1
       }
-      for (const n of lossNotices(project, site)) err(`${formatLocated(n)}\n`)
+      for (const n of [
+        ...lossNotices(project, site),
+        ...loaded.notices.filter(n => n.path === 'accept'),
+      ])
+        err(`${formatLocated(n)}\n`)
       printTools(loaded.doc!, project.registry, out)
       for (const n of toolNotices(
         loaded.doc!,

@@ -49,7 +49,7 @@ import { rowPages } from '@culmjs/core/data'
 import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
-import { measureReply } from './measureReply.ts'
+import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
@@ -1603,6 +1603,7 @@ export function createMcpServer(o: McpOptions): Server {
             node: (f.nodes as string[])?.[0],
             at: (f.at as string[])?.[0],
             fix: String(f.fix ?? f.message).slice(0, 220),
+            ...(f.advice ? { advice: true } : {}),
           })
           if (issues.length === 3) break
         }
@@ -2129,7 +2130,7 @@ export function createMcpServer(o: McpOptions): Server {
               return {
                 check: g.check,
                 nodes: g.nodes,
-                message: g.message,
+                message: said(g),
                 ...(g.fix ? { fix: g.fix } : {}),
                 ...(g.allowedBy ? { allowedBy: g.allowedBy } : {}),
                 ...(g.advice ? { advice: g.advice } : {}),
@@ -2138,9 +2139,16 @@ export function createMcpServer(o: McpOptions): Server {
                   : {}),
               }
             }),
-            // counted apart, and only when a plug-in allows some, as `measure` does
+            // counted apart, and only when there are some, as `measure` does
             ...(res.findings.some(f => f.allowedBy)
               ? { allowed: res.findings.filter(f => f.allowedBy).length }
+              : {}),
+            ...(res.findings.some(f => !f.allowedBy && f.accepted !== undefined)
+              ? {
+                  accepted: res.findings.filter(
+                    f => !f.allowedBy && f.accepted !== undefined,
+                  ).length,
+                }
               : {}),
           },
           ['findings'],

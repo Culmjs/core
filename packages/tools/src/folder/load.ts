@@ -467,6 +467,20 @@ async function build(
     stack.pop()
     if (!root) return undefined
     comp.root = root
+    // a package does not decide what this site's check lets pass
+    if (owner)
+      walk(root, n => {
+        if (n.accept === undefined) return
+        delete n.accept
+        say(
+          notices,
+          'POLICY_VIOLATION',
+          `The package "${owner.name}" accepts findings of culm check on "${n.id}"; only the site may, so they count.`,
+          rel,
+          ['root'],
+          { nodeId: n.id, path: 'accept' },
+        )
+      })
     if (owner) {
       const at = packageFile(rel)!
       const name = owner.manifest?.components.find(

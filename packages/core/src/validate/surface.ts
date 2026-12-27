@@ -299,6 +299,7 @@ export function surfaceProblems(
     // the children are visited on their own
     if (usesVh({ ...w, children: undefined })) refuse('height', noHeight, id)
     if (w.motion !== undefined) no('motion', 'motion')
+    if (w.accept !== undefined) no('accept', 'accepted findings')
     if (
       w.required === true &&
       (around.repeat || around.conditional || conditional(w))

@@ -27,7 +27,7 @@ type Item = {
   said?: string
 }
 
-/** A text, and the block out of the flow that is painted over it. */
+/** A text, a control or a picture, and the block out of the flow that is over it. */
 type Cover = { id: string; by: string }
 
 /**
@@ -35,7 +35,7 @@ type Cover = { id: string; by: string }
  * time and looking at the middle half of the window, since a hit test works only on screen. The stack of elements under the text's middle gives the colour layers
  * behind it; a picture or a gradient behind it means the colour is sampled from pixels instead, as does a clip to the text unless the clip shows a linear gradient whose stops it can read (the lowest contrast between its stops is then judged). Self-contained: it is sent to the page as source text.
  */
-function textItems(textOver: number): (Item | Cover)[] {
+function textItems(textCover: number, pictureCover: number): (Item | Cover)[] {
   const doc = document
   const win = window
   // pointer-events: none would hide an element from the hit test.
@@ -196,7 +196,9 @@ function textItems(textOver: number): (Item | Cover)[] {
       )
   }
 
-  const pending: { t: Text | null; el: Element; mid: number }[] = []
+  // with `c`, a control or a picture to look for under the block `c`, asked at `mid`
+  const pending: { t: Text | null; el: Element; mid: number; c?: Element }[] =
+    []
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const t = n as Text
@@ -249,7 +251,7 @@ function textItems(textOver: number): (Item | Cover)[] {
   const lifted = [...doc.querySelectorAll('[data-id]')].filter(
     e => win.getComputedStyle(e).position === 'absolute',
   )
-  /** Whether `e` paints a fill or a picture at a point that hits it, more solid than not, as part of `block`. A gradient is let by: over words it is a glow. */
+  /** How solid the fill or the picture is that `e` paints at a point that hits it, as part of `block`: 0 to 1. A gradient counts as its clearest stop: over words it is a glow. */
   const solid = (e: Element, block: Element) => {
     const s = win.getComputedStyle(e)
     const drawn = (e as SVGElement).ownerSVGElement
@@ -259,13 +261,18 @@ function textItems(textOver: number): (Item | Cover)[] {
       : (MEDIA.has(e.tagName.toUpperCase()) && e.localName !== 'svg') ||
           s.backgroundImage.includes('url(')
         ? 1
-        : (parseColor(s.backgroundColor)?.[3] ?? 0)
+        : Math.max(
+            parseColor(s.backgroundColor)?.[3] ?? 0,
+            Math.min(
+              ...(stopsOf(s.backgroundImage) ?? [[0, 0, 0, 0]]).map(q => q[3]!),
+            ),
+          )
     let o = drawn
     for (let x: Element | null = e; x; x = x.parentElement) {
       o *= parseFloat(win.getComputedStyle(x).opacity)
       if (x === block) break
     }
-    return o > 0.5
+    return o
   }
   /** The blocks out of the flow that are painted over a line of this text, asked at the middle of what the two share. */
   const findCovers = (el: Element, rects: DOMRect[]) => {
@@ -277,21 +284,91 @@ function textItems(textOver: number): (Item | Cover)[] {
         const r = Math.min(b.right, q.right)
         const t = Math.max(b.top, q.top)
         const e = Math.min(b.bottom, q.bottom)
-        if (r - l <= 1 || e - t <= textOver * q.height) return false
+        if (r - l <= 1 || e - t <= textCover * q.height) return false
         for (const x of doc.elementsFromPoint((l + r) / 2, (t + e) / 2)) {
           if (x === el || el.contains(x)) return false
-          if (c.contains(x) && solid(x, c)) return true
+          if (c.contains(x) && solid(x, c) > 0.5) return true
         }
         return false
       })
       if (hit) covered.push({ id: nodeOf(el), by: nodeOf(c) })
     }
   }
+  const CONTROL = 'a,button,input,select,textarea,summary'
+  /** What a control, a picture or a drawing shares with a block out of the flow; null when that is not enough to hide it. A control is asked at its middle. */
+  const shared = (el: Element, c: Element): DOMRect | null => {
+    const all = el.getBoundingClientRect()
+    const q = visiblePart(el, all)
+    if (!q) return null
+    const b = c.getBoundingClientRect()
+    const l = Math.max(b.left, q.left)
+    const r = Math.min(b.right, q.right)
+    const t = Math.max(b.top, q.top)
+    const e = Math.min(b.bottom, q.bottom)
+    if (r - l <= 1 || e - t <= 1) return null
+    if (el.matches(CONTROL)) {
+      const x = q.left + q.width / 2
+      const y = q.top + q.height / 2
+      return x > l && x < r && y > t && y < e ? q : null
+    }
+    return (r - l) * (e - t) > pictureCover * q.width * q.height
+      ? new DOMRect(l, t, r - l, e - t)
+      : null
+  }
+  /** Whether a click lands on `e`, by its own pointer-events. */
+  const takes = (e: Element) => {
+    style.disabled = true
+    const own = win.getComputedStyle(e).pointerEvents
+    style.disabled = false
+    return own !== 'none'
+  }
+  if (lifted.length)
+    for (const el of doc.querySelectorAll(`${CONTROL},img,video,canvas,svg`)) {
+      if (
+        !el.closest('[data-id]') ||
+        !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      )
+        continue
+      for (const c of lifted) {
+        if (c.contains(el) || el.contains(c)) continue
+        const r = shared(el, c)
+        if (r)
+          pending.push({
+            t: null,
+            el,
+            c,
+            mid: r.top + win.scrollY + r.height / 2,
+          })
+      }
+    }
+  /** Whether the block `c` takes the clicks of a control, or hides it, or hides a picture behind something solid. */
+  const isCovered = (el: Element, c: Element) => {
+    const r = shared(el, c)
+    if (!r) return false
+    const control = el.matches(CONTROL)
+    for (const x of doc.elementsFromPoint(
+      r.left + r.width / 2,
+      r.top + r.height / 2,
+    )) {
+      if (x === el || el.contains(x)) return false
+      if (
+        c.contains(x) &&
+        (control ? takes(x) || solid(x, c) > 0.5 : solid(x, c) > 0.9)
+      )
+        return true
+    }
+    return false
+  }
   const fades = new Map<Element, number>()
   const done = new Set<number>()
   const run = (i: number) => {
     const p = pending[i]!
     done.add(i)
+    if (p.c) {
+      if (isCovered(p.el, p.c))
+        covered.push({ id: nodeOf(p.el), by: nodeOf(p.c) })
+      return
+    }
     let el = p.el
     while (win.getComputedStyle(el).display === 'contents' && el.parentElement)
       el = el.parentElement
@@ -489,10 +566,14 @@ function textItems(textOver: number): (Item | Cover)[] {
           )
         : isSvg
           ? // from the top of the capitals to the line they stand on: a mark above or below a label is not behind it
+            // and from the middle of its first letter to that of its last: a ring round a label touches the ends of its box
             [
-              [l, t + (b - t) / 5, r, b - (b - t) / 5].map(
-                (v, k) => v + (k % 2 ? win.scrollY : win.scrollX),
-              ) as Rect,
+              [
+                l + (r - l) / 18,
+                t + (b - t) / 5,
+                r - (r - l) / 18,
+                b - (b - t) / 5,
+              ].map((v, k) => v + (k % 2 ? win.scrollY : win.scrollX)) as Rect,
             ]
           : [common.rect]
       // its own gradient, and the colour under it, are hidden when the backdrop is sampled
@@ -659,7 +740,7 @@ export async function contrastOf(
   // Under tsx, esbuild's keepNames makes a serialised function call __name; the page has to have it.
   await page.evaluate('window.__name=(f)=>f')
   const read = await page.evaluate<(Item | Cover)[]>(
-    `(${textItems})(${THRESHOLDS.textOver})`,
+    `(${textItems})(${THRESHOLDS.textCover},${THRESHOLDS.pictureCover})`,
   )
   const items = read.filter((i): i is Item => !('by' in i) && !!i.id)
   const covered = read.filter(i => 'by' in i)

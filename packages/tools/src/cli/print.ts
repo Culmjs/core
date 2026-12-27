@@ -9,6 +9,7 @@ import type { Finding } from '@culmjs/core/measure'
 import { shown } from '@culmjs/core/internal/projection'
 import { line } from '../packages/approve.ts'
 import type { PluginRecord } from '../folder/plugins.ts'
+import { worse } from '../measure/worst.ts'
 import type { ShippedTools } from '../build/bundle.ts'
 
 type Where = { file?: string; line?: number; column?: number }
@@ -34,12 +35,12 @@ export function formatLocated(p: (Problem | Finding) & Where): string {
 
 /**
  * A line for each finding of a check, with the cells it was seen in. One block may be measured many times: at each width, in each scheme, on
- * each page that draws the header, and at each use of a piece. Findings at one place in the files that name the same parts are one line.
+ * each page that draws the header, and at each use of a piece. Findings at one place in the files that name the same parts are one line, with the words of the worst of them.
  */
 export function findingLines(findings: (Finding & Where)[]): string[] {
   const rows = new Map<
     string,
-    { first: Finding & Where; cells: Set<string>; blocks: Set<string> }
+    { worst: Finding & Where; cells: Set<string>; blocks: Set<string> }
   >()
   for (const f of findings) {
     // the part's own id: `card~1.go` and `card~2.go` are one part, used twice
@@ -54,22 +55,23 @@ export function findingLines(findings: (Finding & Where)[]): string[] {
       f.check === 'fonts' ? f.observed : '',
     ])
     const row = rows.get(key) ?? {
-      first: f,
+      worst: f,
       cells: new Set<string>(),
       blocks: new Set<string>(),
     }
     rows.set(key, row)
+    row.worst = worse(row.worst, f)
     row.cells.add(
       `${f.width}${f.theme === 'dark' ? ' dark' : ''}${f.dir === 'rtl' ? ' rtl' : ''}`,
     )
     row.blocks.add(JSON.stringify([f.page, f.nodes]))
   }
-  return [...rows.values()].map(({ first, cells, blocks }) => {
+  return [...rows.values()].map(({ worst, cells, blocks }) => {
     const seen = [
       cells.size > 1 ? `at ${[...cells].join(', ')}` : '',
       blocks.size > 1 ? `in ${blocks.size} places` : '',
     ].filter(Boolean)
-    return `${formatLocated(first)}${seen.length ? ` [${seen.join('; ')}]` : ''}`
+    return `${formatLocated(worst)}${seen.length ? ` [${seen.join('; ')}]` : ''}`
   })
 }
 

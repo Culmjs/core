@@ -1,5 +1,5 @@
 export { emptySite } from './empty.ts'
-export { CHECK_IDS } from './checkIds.ts'
+export { CHECK_IDS, NEVER_ACCEPTED } from './checkIds.ts'
 export type { CheckId } from './checkIds.ts'
 export {
   EMBEDS,

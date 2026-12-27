@@ -706,7 +706,10 @@ export function prepareStyles(
       // in a row that scrolls sideways a share of the width would shrink to fit, and the row never scroll
       if (
         typeof wd === 'object' &&
-        (wd.unit === 'px' || p.style?.base?.overflow === 'scroll-x')
+        (wd.unit === 'px' ||
+          (p.kind === 'row' &&
+            p.style?.base?.direction !== 'column' &&
+            p.style?.base?.overflow === 'scroll-x'))
       )
         r.base.push('flex-shrink:0')
       if (lone(ctx.centre, w, p))

@@ -1159,6 +1159,8 @@ test('the thresholds keep their old values, and add the design ones', () => {
     longForm: 0.7,
     labelPx: 9,
     textOver: 0.4,
+    textCover: 0.3,
+    pictureCover: 0.5,
   })
 })
 
@@ -3939,7 +3941,22 @@ test('bleed-gutter: words only, a band that reaches the window, a gutter the hea
   assert.deepEqual(at([text('t', 'x')], words(55.4)), ['s1'])
   assert.deepEqual(at([text('t', 'x')], words(16), {}, 16), ['s1'])
   // a run of words the band clips is meant to pass the edge; the words beside it are still read
-  const run2 = w('row', 'rn', [text('m1', 'x'), text('m2', 'y')])
+  const still = w('row', 'rn', [text('m1', 'x'), text('m2', 'y')])
+  const run2 = {
+    ...still,
+    motion: {
+      trigger: 'load',
+      repeat: 'loop',
+      steps: [
+        {
+          target: 'self',
+          from: { xPercent: 0 },
+          to: { xPercent: -50 },
+          durationMs: 9000,
+        },
+      ],
+    },
+  } as Node
   const ran = [
     nr('rn', b(0, 120, 2900, 40)),
     tx('m1', b(0, 120, 1400, 40)),
@@ -3947,6 +3964,9 @@ test('bleed-gutter: words only, a band that reaches the window, a gutter the hea
   ]
   const clip = { clip: true }
   assert.deepEqual(at([run2], ran, clip), [])
+  // with nothing to move or scroll it, what the band cuts is never seen
+  assert.deepEqual(at([still], ran, clip), ['s1'])
+  assert.deepEqual(at([still], ran, { scroll: true }), [])
   assert.deepEqual(at([run2, text('t', 'x')], [...ran, ...words(20)], clip), [
     's1',
   ])
@@ -4007,11 +4027,15 @@ test("small-label, cut-label and cut-layer: a drawing's label under 9 px, one it
     [[2, 390, ['s']]],
   )
   assert.deepEqual(only(at({ cut: 12 }), 'cut-layer'), [[2, 390, ['s']]])
-  for (const f of [
-    ...at({ cut: 12 }),
-    ...at({ cutLabel: { by: 4, said: 'x' } }),
+  const [layer] = at({ cut: 12 })
+  const [label] = at({ cutLabel: { by: 4, said: 'x' } })
+  assert.ok(layer!.fix && label!.fix)
+  // a small label and a cut layer may be meant; a cut label is not
+  assert.deepEqual([small[0]!, layer!, label!].map(failsCheck), [
+    false,
+    false,
+    true,
   ])
-    assert.ok(f.fix && failsCheck(f))
 })
 
 test('advice is class 2 with a fix and does not fail; a defect does', () => {
@@ -4091,7 +4115,13 @@ test('accept on a part inside a component holds for every use of it', () => {
 
 test('accept never covers text under 3:1, a target under 24 px or a page that does not build', () => {
   const at = (ratio: number, tap: number) => {
-    const accept = { contrast: 'Faint on purpose.', 'tap-target': 'Small.' }
+    const accept = {
+      contrast: 'Faint on purpose.',
+      'tap-target': 'Small.',
+      // the validator refuses these two; the check does not trust it
+      invalid: 'No.',
+      'unnamed-link': 'No.',
+    }
     const r = page(w('button', 'z', [], { accept }))
     return run(
       [
@@ -4122,6 +4152,18 @@ test('accept never covers text under 3:1, a target under 24 px or a page that do
   assert.ok(failsCheck(one(bad, 'contrast')))
   assert.ok(failsCheck(one(bad, 'tap-target')))
   assert.ok(failsCheck(one(bad, 'invalid')))
+  // an icon alone, with no name for a screen reader
+  const bare = page(
+    w('button', 'z', [], {
+      props: { icon: 'star', iconOnly: true, link: { url: '/x' } },
+      accept: { 'unnamed-link': 'No.' },
+    }),
+  )
+  assert.ok(failsCheck(one(run([desk([])], bare), 'unnamed-link')))
+  // 23.6 is read as it is, not as 24
+  const near = one(at(3.4, 23.6), 'tap-target')
+  assert.equal(near.observed, '23 x 23')
+  assert.ok(failsCheck(near))
 })
 
 test('a finding names a block nobody named by its words, else by its id, and a part of a component use by the component', () => {

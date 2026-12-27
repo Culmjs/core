@@ -1,4 +1,5 @@
-import { CHECK_IDS, CLASS_1_CHECKS } from '../document/checkIds.ts'
+import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
+import type { CheckId } from '../document/checkIds.ts'
 import { LANG_RE } from '../document/languages.ts'
 import {
   KINDS,
@@ -2254,7 +2255,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       )
   }
   if (w.accept !== undefined) {
-    const allowed = CHECK_IDS.filter(x => !CLASS_1_CHECKS.includes(x))
+    const allowed = CHECK_IDS.filter(x => !NEVER_ACCEPTED[x])
     if (w.kind === 'instance')
       say(
         'A component use accepts no findings; write accept on a part inside the component.',
@@ -2270,8 +2271,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         if (!(allowed as string[]).includes(k))
           c.out.push({
             code: 'INVALID_NODE',
-            message: (CLASS_1_CHECKS as readonly string[]).includes(k)
-              ? `Its accept names "${k}", which cannot be accepted: the page does not build.`
+            message: Object.hasOwn(NEVER_ACCEPTED, k)
+              ? `Its accept names "${k}", which cannot be accepted: ${NEVER_ACCEPTED[k as CheckId]}.`
               : `Its accept names "${k.slice(0, 40)}", which is not a finding of culm check.`,
             nodeId: w.id,
             path: 'accept',

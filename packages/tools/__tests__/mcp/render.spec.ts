@@ -15,6 +15,7 @@ import {
   createRegistry,
   emptySite,
   insertBlock,
+  walk,
   type Plugin,
   type Registry,
   type SiteDocument,
@@ -486,14 +487,19 @@ const kitSite = (allow: Plugin['allow']) => {
   return { registry, doc }
 }
 
-test('MCP render marks a finding a plug-in allows and counts it apart; with no exception the reply has neither', async () => {
+test('MCP render marks a finding a plug-in allows and counts it apart, and counts an accepted one; with neither the reply has no count', async () => {
   const dir = await makeDir()
-  const cases: [Plugin['allow'], boolean][] = [
+  const cases: [Plugin['allow'], boolean, boolean?][] = [
     [[{ rule: 'tap-target' }], true],
     [undefined, false],
+    [undefined, false, true],
   ]
-  for (const [allow, marked] of cases) {
+  for (const [allow, marked, accepts] of cases) {
     const { registry, doc } = kitSite(allow)
+    if (accepts)
+      walk(doc.pages[0]!.root, x => {
+        if (x.kind === 'button') x.accept = { 'tap-target': 'Small.' }
+      })
     const server = createMcpServer({
       store: memoryStore({ s: doc }),
       registry,
@@ -522,6 +528,7 @@ test('MCP render marks a finding a plug-in allows and counts it apart; with no e
         assert.equal(tap[0].allowedBy, 'kit')
         assert.equal(json.allowed, 1)
       } else assert.equal('allowed' in json, false)
+      assert.equal(json.accepted, accepts ? 1 : undefined)
     } finally {
       await client.close()
     }

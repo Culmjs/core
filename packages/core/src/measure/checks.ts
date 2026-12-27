@@ -7,7 +7,7 @@ import type {
   Run,
   SiteDocument,
 } from '../document/index.ts'
-import { ADVICE_CHECKS } from '../document/checkIds.ts'
+import { ADVICE_CHECKS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { Problem } from '../document/problems.ts'
 import { kindSpec } from '../document/kinds.ts'
 import { droppedSampleText } from '../document/names.ts'
@@ -93,6 +93,10 @@ export const THRESHOLDS = {
   labelPx: 9,
   /** two texts are drawn over one another when their lines share more than this share of the lower one's height */
   textOver: 0.4,
+  /** a block painted over a line hides it when it takes more than this share of the line's height */
+  textCover: 0.3,
+  /** a picture or a drawing is hidden when a solid block takes more than this share of it */
+  pictureCover: 0.5,
 } as const
 const T = THRESHOLDS
 /** The contrast ratio no plug-in exception lowers, and the smaller side of a tap target in px (WCAG 2.2 AA) an entry without a `floor` keeps; a `floor` goes down to 16. */
@@ -246,6 +250,8 @@ const usualGap = (gaps: number[]) => {
 }
 
 const px = (n: number) => Math.round(n)
+/** A size that must reach a least one, in whole px: 23.6 is not 24. */
+const floor = (n: number) => Math.floor(n)
 const right = (b: Box) => b.x + b.w
 const bottom = (b: Box) => b.y + b.h
 /** Boxes that share more than a pixel vertically sit side by side. */
@@ -756,9 +762,9 @@ export function runChecks(input: Input): Finding[] {
           add(
             'tap-target',
             [n.id],
-            `${px(n.tap.w)} x ${px(n.tap.h)}`,
+            `${floor(n.tap.w)} x ${floor(n.tap.h)}`,
             `at least ${T.tap} x ${T.tap} px`,
-            `${label(n.id)} is ${px(n.tap.w)} x ${px(n.tap.h)} px ${on}; a tap target needs ${T.tap} x ${T.tap}.`,
+            `${label(n.id)} is ${floor(n.tap.w)} x ${floor(n.tap.h)} px ${on}; a tap target needs ${T.tap} x ${T.tap}.`,
           )
       }
 
@@ -1129,20 +1135,36 @@ export function runChecks(input: Input): Finding[] {
         ? below.reduce<Box | null>((u, k) => union(u, cardInk(k, marks)), null)
         : textInk(id, true, marks)
     }
-    /** The words of a block, less a run of blocks (a marquee, a rail) that a clipping or scrolling block cuts. */
-    const gutterInk = (id: string, cutBy = false, top = true): Box | null => {
+    /** Whether a motion on a block, one around it or one it holds moves something sideways. */
+    const slides = (id: string) =>
+      [id, ...ancestors(id), ...(kids.get(id) ?? [])].some(x =>
+        /"xP(x|ercent)"/.test(JSON.stringify(widgets.get(x)?.motion ?? '')),
+      )
+    /** The words of a block, less a run of blocks that a visitor sees go by: one that scrolls (a rail), or that a block clips and a motion moves (a marquee). */
+    const gutterInk = (
+      id: string,
+      inScroll = false,
+      inClip = false,
+      top = true,
+    ): Box | null => {
       const n = at.get(id)
       if (!n?.box) return null
-      const cuts = n.clip || !!n.scroll
+      const cuts = !!n.scroll || (n.clip && slides(id))
       const ink = shownKids(id).reduce<Box | null>(
-        (u, k) => union(u, gutterInk(k, cutBy || cuts, false)),
+        (u, k) =>
+          union(
+            u,
+            gutterInk(k, inScroll || !!n.scroll, inClip || n.clip, false),
+          ),
         n.text ? n.box : null,
       )
       if (!ink) return null
       const past = (x0: number, x1: number) =>
         ink.x < x0 - 1 || right(ink) > x1 + 1
       return (!top && cuts && past(n.box.x, right(n.box))) ||
-        (cutBy && rowOn(id, L.layout) && past(0, L.width))
+        ((inScroll || (inClip && slides(id))) &&
+          rowOn(id, L.layout) &&
+          past(0, L.width))
         ? null
         : ink
     }
@@ -1746,9 +1768,9 @@ function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
 /** The checks about one block against another: either of the two may accept it. Every other finding needs the word of each block it names. */
 const BETWEEN = ['overlap', 'shape-covers', 'crowded-phone-row']
 
-/** The reason the blocks of a finding give for keeping it. None for class 1, nor for text under 3:1 or a target under 24 px, which some visitors cannot use. */
+/** The reason the blocks of a finding give for keeping it. None for a check no node may accept, nor for text under 3:1 or a target under 24 px, which some visitors cannot use. */
 function acceptedBy(f: Finding, nodes: ReadonlyMap<string, Node>) {
-  if (f.class === 1 || !f.nodes.length || !meetsFloor(f)) return undefined
+  if (Object.hasOwn(NEVER_ACCEPTED, f.check) || !meetsFloor(f)) return undefined
   const said = f.nodes.map(id => nodes.get(id)?.accept?.[f.check as CheckId])
   if (!BETWEEN.includes(f.check) && said.includes(undefined)) return undefined
   return said.find(x => x !== undefined)

@@ -169,6 +169,13 @@ function checkParts(plugin: string, b: BlockDef): void {
   }
   const listed = new Set<string>()
   for (const l of Array.isArray(b.looks) ? b.looks : []) {
+    if (isObj(l?.tree))
+      walk(l.tree, n => {
+        if (n.accept !== undefined)
+          refuse(
+            `a look "${l.id}" whose "${n.id}" accepts findings, which only a site may; name the rule in the plug-in's allow.`,
+          )
+      })
     if (l?.optional === undefined) continue
     if (
       !Array.isArray(l.optional) ||

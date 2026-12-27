@@ -41,6 +41,7 @@ const PUBLIC_NAMES = [
   'MEASURE_PROBE_MAX',
   'MEASURE_PROFILE',
   'MigrationError',
+  'NEVER_ACCEPTED',
   'OPEN_SCRIPT',
   'PROBE_SCRIPT',
   'READ_CAP',

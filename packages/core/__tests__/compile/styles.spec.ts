@@ -255,11 +255,11 @@ test("a grow child with no basis is Expanded; a px-width child doesn't shrink", 
 })
 
 test('in a row that scrolls sideways a width in % or vw does not shrink; in a plain row it still does', () => {
-  const shrink = (overflow: object, unit: string) => {
+  const shrink = (overflow: object, unit: string, kind = 'row') => {
     const r = {
       id: 'r',
       name: 'Row',
-      kind: 'row',
+      kind,
       slot: {},
       style: { base: overflow },
       children: [txt('w', {}, { base: { width: { n: 25, unit } } as never })],
@@ -269,6 +269,13 @@ test('in a row that scrolls sideways a width in % or vw does not shrink; in a pl
   for (const unit of ['%', 'vw']) {
     assert.equal(shrink({ overflow: 'scroll-x' }, unit), true, unit)
     assert.equal(shrink({}, unit), false, unit)
+    // stacked, the main axis is the height: a child's width says nothing about it
+    assert.equal(shrink({ overflow: 'scroll-x' }, unit, 'column'), false, unit)
+    assert.equal(
+      shrink({ overflow: 'scroll-x', direction: 'column' }, unit),
+      false,
+      unit,
+    )
   }
   assert.equal(shrink({}, 'px'), true)
 })

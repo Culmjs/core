@@ -62,23 +62,22 @@ export function minifyModule(text: string): string {
 export function bareImport(text: string): string | undefined {
   if (!/\b(import|export)\b/.test(text)) return undefined
   try {
-    const { metafile } = buildSync({
+    buildSync({
       stdin: { contents: text, loader: 'js' },
       bundle: true,
-      external: ['*'],
+      external: ['./*', '../*', '/*'],
       format: 'esm',
       target: 'esnext',
-      metafile: true,
       write: false,
       logLevel: 'silent',
+      logLimit: 0,
     })
-    return Object.values(metafile.outputs)
-      .flatMap(o => o.imports)
-      .filter(i => /^(import-statement|dynamic-import)$/.test(i.kind))
-      .map(i => i.path)
-      .find(x => !/^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(x))
-  } catch {
     return undefined
+  } catch (e) {
+    // esbuild lets by an import() whose failure the module catches
+    return ((e as { errors?: { text: string }[] }).errors ?? [])
+      .flatMap(x => /^Could not resolve "(.*)"$/.exec(x.text)?.[1] ?? [])
+      .find(x => !/^(?!node:)[a-z][a-z0-9+.-]*:/i.test(x))
   }
 }
 

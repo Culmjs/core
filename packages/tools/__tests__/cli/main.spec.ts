@@ -1780,6 +1780,38 @@ test('check: advice and an accepted finding are printed and counted, and do not 
   assert.match(many.out, /5 findings, 0 not measured/)
 })
 
+test('check: a line that stands for several findings has the words of the worst one', async () => {
+  const dir = await siteWithPlugins({ good: goodPlugin('good') })
+  const at = { file: 'pages/home.json', line: 3, column: 1 }
+  const line = async (...rows: [string, number | string, string][]) => {
+    const r = await checkWith(
+      dir,
+      rows.map(([check, observed, message], i) =>
+        found({ check, observed, message, width: [1280, 834][i], ...at }),
+      ),
+    )
+    const lines = r.err.split('\n').filter(l => l.includes(rows[0]![0]))
+    assert.equal(lines.length, 1, r.err)
+    return lines[0]!
+  }
+  for (const [check, mild, bad] of [
+    ['contrast', 4, 1.2],
+    ['tap-target', '40 x 60', '60 x 20'],
+    ['overflow', 4, 90],
+  ] as const)
+    for (const rows of [
+      [
+        [check, mild, 'MILD'],
+        [check, bad, 'BAD'],
+      ],
+      [
+        [check, bad, 'BAD'],
+        [check, mild, 'MILD'],
+      ],
+    ] as [string, number | string, string][][])
+      assert.match(await line(...rows), /BAD.*\[at 1280, 834\]$/, check)
+})
+
 test('check says it, not the build, found an approved package changed after it was loaded, and what to do', async () => {
   const dir = await sample()
   // a plug-in that runs while the project loads edits an approved package's file, after that package was read

@@ -224,6 +224,8 @@ export function measureNodes(
         let layer = false
         // a clip between a layer and the block it is placed against does not reach it
         let free = false
+        // the layer is one of a row or a column of layers: a rail, whose last one shows in part
+        let rail = false
         let l = ink0,
           r1 = ink1,
           t = lines[0].top,
@@ -239,9 +241,10 @@ export function measureNodes(
             free = false
           if (layer && !free) {
             const c = a.getBoundingClientRect()
+            // words cut by the window's own edge are a crop, not a layer that does not fit its block
             if (['hidden', 'clip'].includes(s.overflowX)) {
-              l = Math.max(l, c.left)
-              r1 = Math.min(r1, c.right)
+              if (c.left > left + 1) l = Math.max(l, c.left)
+              if (c.right < left + width - 1) r1 = Math.min(r1, c.right)
             }
             if (['hidden', 'clip'].includes(s.overflowY)) {
               t = Math.max(t, c.top)
@@ -250,12 +253,25 @@ export function measureNodes(
           }
           // a dialog, a popover and a fixed block are placed against the window
           if (s.position === 'fixed') break
-          if (s.position === 'absolute') layer = free = true
+          if (s.position === 'absolute') {
+            layer = free = true
+            const at = a.getBoundingClientRect()
+            rail ||= Array.from(a.parentElement?.children ?? []).some(q => {
+              const o = q.getBoundingClientRect()
+              return (
+                q !== a &&
+                o.width > 0 &&
+                (Math.abs(o.top - at.top) < 2 ||
+                  Math.abs(o.left - at.left) < 2) &&
+                win.getComputedStyle(q).position === 'absolute'
+              )
+            })
+          }
         }
         const across = Math.max(l - was[0], was[1] - r1)
         const down = Math.max(t - was[2], was[3] - b)
         // a line's box is taller than its letters: a third of a line may go before a letter does
-        if (r1 > l && b > t && (across > 2 || down > lines[0].h / 3))
+        if (!rail && r1 > l && b > t && (across > 2 || down > lines[0].h / 3))
           node.cut = Math.round(Math.max(across, down))
       }
       // A shape's labels, at the size the drawing's scale leaves them, and how far one passes the side of the drawing.
@@ -272,6 +288,8 @@ export function measureNodes(
           !m ||
           !svg ||
           !said ||
+          // the words round a stamp are its ornament
+          t.querySelector('textPath') ||
           t.closest('[data-id]') !== el ||
           !t.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
         )
@@ -285,13 +303,12 @@ export function measureNodes(
         const q = t.getBoundingClientRect()
         const c = svg.getBoundingClientRect()
         const by = Math.round(Math.max(c.left - q.left, q.right - c.right))
-        // a turned label or one on a path has a box wider than its letters
+        // a turned label has a box wider than its letters
         if (
           by > 2 &&
           q.right > c.left &&
           q.left < c.right &&
           Math.abs(m.b) < 0.01 &&
-          !t.querySelector('textPath') &&
           win.getComputedStyle(svg).overflowX !== 'visible' &&
           by > (node.cutLabel ? node.cutLabel.by : 0)
         )

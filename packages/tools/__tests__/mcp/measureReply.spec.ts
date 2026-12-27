@@ -243,3 +243,15 @@ test('the reply carries the report plugins when there are some, and no plugins k
   assert.deepEqual(measureReply({ ...report(all), plugins }).plugins, plugins)
   assert.equal('plugins' in measureReply(report(all)), false)
 })
+
+test('a row for several cells has the message of the worst, and no message hides a character', () => {
+  const at = (width: number, observed: number, message: string) =>
+    finding(width, 'light', { observed, message })
+  const [row] = compactFindings([
+    at(1280, 4, 'A at 4:1'),
+    at(834, 1.2, 'B\u001b[31m\u202e at 1.2:1'),
+    at(390, 3, 'C at 3:1'),
+  ])
+  assert.deepEqual(row!.at, ['1280', '834', '390'])
+  assert.equal(row!.message, 'B [31m at 1.2:1')
+})

@@ -24,6 +24,16 @@ test('accept takes a finding of culm check with a one-line reason of at most 200
     [{ nope: 'why' }, 'accept', /"nope", which is not a finding/],
     [{ 'taste.x': 'why' }, 'accept', /"taste.x", which is not a finding/],
     [{ invalid: 'why' }, 'accept', /"invalid", which cannot be accepted/],
+    [
+      { 'unnamed-link': 'why' },
+      'accept',
+      /"unnamed-link", which cannot be accepted: a screen reader/,
+    ],
+    [
+      { 'h-scroll': 'why' },
+      'accept',
+      /"h-scroll", which cannot be accepted: .*names no block/,
+    ],
     [{ overlap: '' }, 'accept.overlap', /needs a reason/],
     [{ overlap: '  ' }, 'accept.overlap', /needs a reason/],
     [{ overlap: true }, 'accept.overlap', /needs a reason/],

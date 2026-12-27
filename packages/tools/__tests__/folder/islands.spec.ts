@@ -154,17 +154,24 @@ test('an island that imports by a bare name is a located problem; a bundled one,
     `import { mountSurface } from '@culmjs/surface/mount'\nexport default el => mountSurface(el, {})`,
     `export { default } from 'lit'`,
     `export default async el => { const { html } = await import('lit'); el.textContent = html }`,
+    `import { readFileSync } from 'node:fs'\nexport default el => readFileSync(el.id)`,
   ]) {
     const out = await said(js)
     assert.equal(out.length, 1, JSON.stringify([js, out]))
     assert.equal(out[0]![0], 'islands/counter.js')
-    assert.match(out[0]![1]!, /imports "(@culmjs\/surface\/mount|lit)" by name/)
+    assert.match(
+      out[0]![1]!,
+      /imports "(@culmjs\/surface\/mount|lit|node:fs)" by name/,
+    )
   }
   for (const js of [
     JS,
     `// import x from 'lit'\nexport default el => { el.textContent = "import x from 'lit'" }`,
     `export default async el => { await import('/other.js'); el.textContent = '' }`,
     `export default async (el, s) => { await import(s.label) }`,
+    // the island goes on without it
+    `export default async el => { try { await import('lit') } catch {} el.textContent = '' }`,
+    `import 'https://cdn.example/x.js'\nimport './y.js'\nexport default el => {}`,
   ])
     assert.deepEqual(await said(js), [], js)
 })
