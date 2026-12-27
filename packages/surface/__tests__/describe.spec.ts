@@ -130,7 +130,9 @@ test('the text holds each order rule; the first names the submit button', () => 
 test('the text holds each writing rule, and a surface refuses what the first one forbids', async () => {
   const { text } = described()
   for (const rule of WRITING_RULES) assert.ok(text.includes(rule), rule)
-  for (const setting of ['command', 'opens', 'tabs', 'src']) {
+  // tabs a surface takes, so the text does not say that it refuses them
+  assert.ok(!WRITING_RULES[0]!.includes('tabs'))
+  for (const setting of ['command', 'opens', 'src']) {
     const w = make().stream()
     const line = JSON.stringify({
       op: 'add',
@@ -169,6 +171,8 @@ test('the text lists the values of a few-valued setting, and the link rule match
   }
   assert.equal(await accepts({ url: '/reports' }), true)
   assert.equal(await accepts('/reports'), false)
+  assert.ok(text.includes('{"page":"/about"}'))
+  assert.equal(await accepts({ page: '/about' }), true)
   assert.equal(await accepts({ page: 'home' }), false)
 })
 
@@ -258,7 +262,6 @@ test('the outline text keeps the order and writing rules, adapted', () => {
     'An empty list is refused',
     'command',
     'opens',
-    'tabs',
     'link={"url":"/reports"}',
     'never a bare string',
     'one visible string',

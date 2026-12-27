@@ -130,6 +130,7 @@ const server = createMcpServer({
   store,
   registry,
   site: 'main',
+  data: { rows: {} }, // the rows of the site's data sources, by name
   jsonOps: true,
   allow: (op, doc, head) =>
     protect(op, doc, head) ?? toolsOnGuard(op, doc, head),

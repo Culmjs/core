@@ -36,7 +36,7 @@ To let an agent edit the site, add a stdio MCP server to your agent host: comman
 
 ## Commands
 
-```
+```text
 culm init <folder> [--from folder]
                                     write a blank one-page site into a new or empty folder
 culm dev [--port n]                 serve the site on 127.0.0.1 (default port 4321), recompile on save

@@ -34,7 +34,7 @@ All files are JSONC: JSON with comments. Culm keeps your comments, key order and
 
 ### `culm.json`
 
-```jsonc
+```jsonc file=culm.json
 {
   "$schema": "./culm.schema.json",
   "plugins": [], // package names, or <package>/<subpath>, imported from this folder's node_modules
@@ -96,13 +96,22 @@ To let a visitor change their mind, put a button or a text link anywhere on the 
 
 ### `site.json`
 
-```jsonc
+```jsonc file=site.json
 {
   "$schema": "./culm.schema.json",
   "schemaVersion": 2,
   "name": "Corner Bakery",
   "look": {
-    /* a Look: id, name, family, brand, ink, bg, fonts, corners, dark; optional darkBg, darkInk, darkBrand (#rrggbb), the dark scheme's page, text and brand colours, which default to #16151b, #ecebf0 and the brand lightened 45% on a light look, and to bg, ink and brand on a dark one; checkLook checks their contrast */
+    "id": "bakery",
+    "name": "Bakery",
+    "family": "Minimal", // one of the names below
+    "brand": "#9a3412",
+    "ink": "#1c1917",
+    "bg": "#fffbeb",
+    "headingFont": "sys:serif",
+    "bodyFont": "sys:sans",
+    "corners": 6,
+    "dark": "auto", // "light" or "dark" fixes the scheme
   },
   "styles": {
     "colors": [
@@ -115,13 +124,39 @@ To let a visitor change their mind, put a button or a text link anywhere on the 
     ],
     "textRange": { "min": 11, "max": 96, "displayMax": 240 },
   },
-  "fonts": ["sys:sans"],
+  "fonts": ["sys:sans", "sys:serif"],
   "languages": [{ "code": "en" }],
   "pages": ["home.json", "menu.json"], // order of pages; file names in pages/
-  "header": { "block": "page-header" }, // a node, a short form or a use
-  "footer": { "block": "page-footer" },
+  // the header and the footer: each a node, a short form or a use
+  "header": {
+    "kind": "row",
+    "children": [{ "kind": "menu", "props": { "which": "menu" } }],
+  },
+  "footer": { "block": "openinghours", "title": "Open from 7" },
 }
 ```
+
+A `look` holds the ten keys above, and may hold these:
+
+| Key                              | Value                                                                                                                                                                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accent`                         | A second colour, `#rrggbb`. Text on it uses `ink`                                                                                                                                                                      |
+| `darkBg`, `darkInk`, `darkBrand` | The page, text and brand colours of the dark scheme. Absent on a light look: `#16151b`, `#ecebf0` and the brand lightened 45%. Absent on a dark look: `bg`, `ink` and `brand`                                          |
+| `labelFont`                      | The font of buttons, menus and dates                                                                                                                                                                                   |
+| `edge`                           | `{ "width": 1, 2 or 3, "color"?: "#rrggbb" }`, the line around cards and fields                                                                                                                                        |
+| `shadow`                         | `soft`, `hard`, `inflated`, `glow`, `pixel`, `bevel`, `press`, `gloss` or `glitch`                                                                                                                                     |
+| `texture`, `textureStrength`     | `dots`, `grain`, `ruled`, `scanlines`, `wash`, `chrome`, `linen`, `halftone`, `grid`, `graph`, `margin`, `stars`, `waves`, `horizon`, `sky`, `aurora`, `spotlight` or `stripes`, and its strength from 2 to 30 percent |
+| `labelCase`, `headingCase`       | `caps`                                                                                                                                                                                                                 |
+| `headingWeight`                  | 100 to 900, in steps of 100                                                                                                                                                                                            |
+| `headingTracking`                | The letter spacing of headings, -0.1 to 0.3 em                                                                                                                                                                         |
+| `typeScale`                      | `compact`, `large` or `poster`                                                                                                                                                                                         |
+| `buttonShape`                    | `pill`                                                                                                                                                                                                                 |
+| `styles`                         | Values for the colours and shadows of a plug-in, by their ids                                                                                                                                                          |
+
+- `corners` is a number of pixels from 0 to 200.
+- A font is `sys:sans`, `sys:serif`, `sys:mono`, `cat:<name>` or `up:<name>` ([Fonts and files](#fonts-and-files)).
+- `brand` and `ink` each need a contrast of 4.5 to 1 on `bg`, in light and in dark.
+- `family` is a label and draws nothing. It is one of: Minimal, Editorial, Bold, Laboratory, Swiss, Classic, Brutalist, Terminal, Soft, Playful, Dopamine, Cinematic, Big type, Organic, Retro, Bauhaus, Memphis, Art Deco, Broadsheet, Couture, Luxury, Letterpress, Typewriter, Comic, Scrapbook, Museum, Japanese minimal, Blueprint, Notebook, Preprint, Reference, Instrument, Cosmos, Ocean, Botanical, Solarpunk, Dark academia, Light academia, Nordic, Pixel, Desktop, Plain web, Synthwave, Cyberpunk, Aero, Aurora, Pastel, Startup, Athletic, Industrial, Friendly.
 
 A site that reads from a web service adds these keys, each described in [app/live-data.md](app/live-data.md): `backends` (the services a page may call), `origins` (`{ "img": [...] }`, the origins images may load from), `values` (state that outlives a view, and the key), `liveSources` (the requests a page may make), `grants` (what a framed island may read, [app/islands.md](app/islands.md)) and `navigation: "swap"` (pages change in place). Each is judged and located like the rest. The sample application in `packages/tools/__browser__/fixtures/app` is a whole site that uses them.
 
@@ -131,7 +166,7 @@ A language may carry `labels`, the words a page in that language shows for its m
 
 One folder can hold pages in several languages:
 
-```jsonc
+```jsonc fragment
 // site.json
 "languages": [
   { "code": "en", "name": "English" },
@@ -154,7 +189,7 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 
 ### `pages/<name>.json`
 
-```jsonc
+```jsonc file=pages/menu.json
 {
   "$schema": "../culm.schema.json",
   "id": "menu",
@@ -168,8 +203,12 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
     "kind": "column",
     "name": "Page",
     "children": [
-      { "block": "hero", "look": "plain", "title": "Today's bakes" }, // short form
-      { "use": "../pieces/visit-card.json", "note": "Open from 7" }, // use of a piece
+      { "block": "openinghours", "look": "list", "title": "Open today" }, // short form
+      {
+        "use": "../pieces/visit-card.json", // use of a piece
+        "note": "Come by from 7",
+        "tone": "loud",
+      },
       {
         "id": "intro",
         "kind": "text",
@@ -220,7 +259,7 @@ A use whose path is `package/component`, with no dot (`{ "use": "shop/price-tabl
 
 Place this plain node in the `children` of a page column, then run `culm build`. The built-in `rise` effect fades the heading in while moving it up 16 pixels over 400 ms:
 
-```json
+```json node
 {
   "id": "title",
   "kind": "text",
@@ -235,37 +274,128 @@ Setting motion on a `block` shorthand or one of its children via MCP expands tha
 
 ### `pieces/**/*.json`
 
-```jsonc
+```jsonc file=pieces/visit-card.json
 {
   "id": "visitcard", // optional; else derived from the file path
   "name": "Visit card", // optional; else the file's path
   "settings": [
-    { "key": "note", "label": "Note", "type": "text", "part": "line" },
+    {
+      "key": "note", // what a use writes
+      "label": "Note",
+      "type": "text",
+      "part": "line", // the id of a node below
+      "field": "text", // what of that node it sets
+      "default": "Open today",
+    },
+    {
+      "key": "map",
+      "label": "Link",
+      "type": "link",
+      "part": "go",
+      "field": "link",
+    },
+    {
+      "key": "showmap",
+      "label": "Show the link",
+      "type": "toggle",
+      "part": "go",
+      "field": "hidden",
+    },
+    {
+      "key": "tone",
+      "label": "Tone",
+      "type": "choice",
+      "options": ["calm", "loud"],
+    },
   ],
-  "root": { "id": "card", "kind": "box", "name": "Visit", "children": [] },
+  "variants": [
+    {
+      "when": { "tone": "loud" },
+      "patch": { "card": { "style": { "base": { "bg": "accentSoft" } } } },
+    },
+  ],
+  "root": {
+    "id": "card",
+    "kind": "column",
+    "name": "Visit",
+    "style": { "base": { "padding": 16, "gap": 8 } },
+    "children": [
+      { "id": "line", "kind": "text", "props": { "runs": [{ "text": "" }] } },
+      {
+        "id": "go",
+        "kind": "button",
+        "props": {
+          "label": "Find us",
+          "link": { "url": "https://example.org/map" },
+        },
+      },
+    ],
+  },
 }
 ```
+
+Each entry of `settings` names one thing a use may change. `part` is the id of a node of the piece, and `field` says what of that node is set. A setting that points at a node needs both.
+
+| `type`   | `field`                               | A use gives                                                                   |
+| -------- | ------------------------------------- | ----------------------------------------------------------------------------- |
+| `text`   | `text`, `label`, `alt`, `fallback`    | Text                                                                          |
+| `link`   | `link`                                | A link, such as `{ "page": "/menu" }`                                         |
+| `image`  | `asset`                               | The name of a file in `assets/`                                               |
+| `color`  | `color`, `background`                 | A colour                                                                      |
+| `number` | `fontSize`, `gap`, `padding`, `limit` | A number. `limit` is the most rows of a list                                  |
+| `toggle` | `hidden`                              | `true` shows the node, `false` hides it                                       |
+| `choice` | none, and no `part`                   | One of `options`. Each entry of `variants` says what a choice changes         |
+| `slot`   | none; `part` is a container           | Nothing: the `children` of the use go into that container. One for each piece |
+
+With `run`, a whole number from 0, a `text` or `link` setting sets one run of a text and leaves the others. A `patch` of a variant names nodes by id, and gives each `style`, `props` or `hide`.
 
 A piece is a reusable subtree. The loader makes one component per piece file and one instance per use. A change addressed to the piece's tree edits the piece file, so every use changes; a change through `setInstance` edits the one use. Two pieces with the same id are refused, with the file and line of both. A circular use, a use of a missing piece and a use whose path leaves the project are each a problem at the use. The order of components is not meaningful.
 
 ### `blocks/*.json`
 
-```jsonc
+```jsonc file=blocks/openinghours.json
 {
   "id": "openinghours",
   "version": 1,
   "name": "Opening hours",
   "category": "content",
-  "looks": [{ "id": "list", "name": "List", "tree": {} }],
-  "settings": [],
+  "looks": [
+    {
+      "id": "list",
+      "name": "List",
+      "tree": {
+        "id": "hours",
+        "kind": "column",
+        "name": "Opening hours",
+        "slot": {},
+        "children": [
+          {
+            "id": "title",
+            "kind": "text",
+            "name": "Title",
+            "slot": {},
+            "props": { "level": "h2", "runs": [{ "text": "Opening hours" }] },
+          },
+        ],
+      },
+    },
+  ],
+  "settings": [
+    {
+      "key": "title",
+      "label": "Title",
+      "type": "text",
+      "actions": [{ "do": "set", "path": "title.props.runs.0.text" }],
+    },
+  ],
 }
 ```
 
-A block written as data: the document's `BlockDef` with no function fields. A file that names a function (`onInsert`, or a setting with `fn`) is refused with file and line. A bad block file is skipped alone; the others still register. All block files register as one local plug-in named `local`. A look may list `optional` parts (ids of nodes below its root) and a `choose` option may name `parts`, as the [overview](overview.md#blocks) describes; an option whose `parts` is not a list of text is a problem at the action, and a part that no look lists, or an id that is not below the root, refuses the local blocks when they register.
+A block written as data: the document's `BlockDef` with no function fields. Every node of a look's `tree` needs an `id`, a `name` and a `slot`, which a page file may leave out. A file that names a function (`onInsert`, or a setting with `fn`) is refused with file and line. A bad block file is skipped alone; the others still register. All block files register as one local plug-in named `local`. A look may list `optional` parts (ids of nodes below its root) and a `choose` option may name `parts`, as the [overview](overview.md#blocks) describes; an option whose `parts` is not a list of text is a problem at the action, and a part that no look lists, or an id that is not below the root, refuses the local blocks when they register.
 
 ### `data/<source>.json`
 
-```jsonc
+```jsonc file=data/menu.json
 {
   "fields": { "name": "text", "price": "text" },
   "rows": [{ "name": "Sourdough", "price": "6" }],
@@ -278,7 +408,7 @@ This is how a project declares a data source without TypeScript. The loader regi
 
 A page with `each` is built once for every row of a source:
 
-```jsonc
+```jsonc fragment
 // data/articles.json
 { "fields": { "page": "text", "title": "text", "dek": "text", "photo": "text", "body": "text" },
   "rows": [{ "page": "/news/rye", "title": "Rye is back", "dek": "A darker loaf", "photo": "rye.jpg", "body": "…" }] }

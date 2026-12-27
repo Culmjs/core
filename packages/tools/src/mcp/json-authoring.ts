@@ -108,7 +108,7 @@ export const examples = {
         children: [
           {
             kind: 'column',
-            style: { bg: 'canvas', padding: '48px 32px', gap: 16 },
+            style: { bg: 'accentSoft', padding: '48px 32px', gap: 16 },
             children: [
               { kind: 'text', text: 'Pinned scrub gauge' },
               {
@@ -122,6 +122,77 @@ export const examples = {
                 },
               },
             ],
+          },
+        ],
+      },
+    ],
+  },
+  tabs: {
+    kind: 'column',
+    id: 'plans',
+    state: [{ name: 'plan', values: ['month', 'year'], initial: 'month' }],
+    style: { gap: 16 },
+    children: [
+      {
+        kind: 'row',
+        props: { tabs: 'list' },
+        style: { gap: 8 },
+        children: [
+          {
+            kind: 'button',
+            label: 'Monthly',
+            props: { tabs: 'tab' },
+            on: [{ on: 'click', do: { set: 'plan', to: 'month' } }],
+          },
+          {
+            kind: 'button',
+            label: 'Yearly',
+            props: { tabs: 'tab' },
+            on: [{ on: 'click', do: { set: 'plan', to: 'year' } }],
+          },
+        ],
+      },
+      {
+        kind: 'column',
+        props: { tabs: 'panel' },
+        style: {
+          base: { hidden: true },
+          when: [{ state: 'plan', is: 'month', decl: { hidden: false } }],
+        },
+        children: [{ kind: 'text', text: '12 euros a month' }],
+      },
+      {
+        kind: 'column',
+        props: { tabs: 'panel' },
+        style: {
+          base: { hidden: true },
+          when: [{ state: 'plan', is: 'year', decl: { hidden: false } }],
+        },
+        children: [{ kind: 'text', text: '120 euros a year' }],
+      },
+    ],
+  },
+  dialog: {
+    kind: 'column',
+    id: 'visit',
+    children: [
+      {
+        kind: 'button',
+        label: 'Opening hours',
+        props: { opens: 'hours', command: 'show-modal' },
+      },
+      {
+        kind: 'column',
+        id: 'hours',
+        props: { layer: 'dialog', closedBy: 'any' },
+        style: { padding: 24, gap: 16 },
+        children: [
+          { kind: 'text', level: 'h2', text: 'Opening hours' },
+          { kind: 'text', text: 'Every day from 7 to 16.' },
+          {
+            kind: 'button',
+            label: 'Close',
+            props: { opens: 'hours', command: 'close' },
           },
         ],
       },

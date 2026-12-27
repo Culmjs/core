@@ -54,7 +54,7 @@ In a kept island, every element of the fallback whose node id is plain (lowercas
 
 An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node ([actions.md](actions.md)). A framed island offers none.
 
-```json
+```json fragment
 "acts": [
   {
     "name": "highlight",

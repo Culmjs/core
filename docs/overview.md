@@ -218,6 +218,8 @@ The schema version is 2. The one step, from 1 to 2, gives `required: false` to e
 A product creates a registry and registers plug-ins on it. There is no global registry.
 
 ```ts
+import { createRegistry } from '@culmjs/core'
+
 const registry = createRegistry()
 registry.use(myPlugin)
 ```
@@ -225,6 +227,8 @@ registry.use(myPlugin)
 A host may raise two page ceilings for every page built with a registry: the nesting depth and `appScripts`. It passes `limits` when it makes the registry, and the registry holds the values it uses in `registry.limits`, frozen.
 
 ```ts
+import { createRegistry } from '@culmjs/core'
+
 const registry = createRegistry({ limits: { depth: 17, appScripts: 21000 } })
 registry.limits // { depth: 17, appScripts: 21000 }
 ```
@@ -281,6 +285,8 @@ A `list` node repeats its child over the rows of a named source. The query lives
 Culm never fetches. The caller passes the rows:
 
 ```ts
+import { compilePage } from '@culmjs/core'
+
 compilePage(site, pageId, {
   registry,
   data: {
@@ -296,7 +302,16 @@ Rows are checked against the source's declared fields before anything compiles.
 
 A plug-in may add checks to `culm check`, `culm render` and the MCP `measure`. `Plugin.measure` is `{ probe?, rules, checks }`.
 
-```ts
+```ts types=@culmjs/core
+import type {
+  Color,
+  Finding,
+  Layout,
+  Look,
+  Node,
+  SiteDocument,
+} from '@culmjs/core'
+
 type PluginMeasure = {
   probe?: { code: string } // function text `(doc, win, cell) => json`
   rules: Record<string, { class: 2 | 3; fix?: string }> // local id -> class and advice
@@ -345,6 +360,8 @@ The report gains `plugins: [{ name, version }]`, the measure plug-ins the run us
 ## Validation
 
 ```ts
+import { validateSite } from '@culmjs/core'
+
 const problems = validateSite(doc, registry)
 ```
 
@@ -393,7 +410,14 @@ A refusal is a list of problems. Each has a stable `code`, a `message`, and wher
 ### The change contract
 
 ```ts
-{ site: 'main', baseRevision: 0, key: 'first-change', ops: [ /* up to 200 operations */ ] }
+import { apply } from '@culmjs/core'
+
+await apply(store, registry, {
+  site: 'main',
+  baseRevision: 0,
+  key: 'first-change',
+  ops: [{ op: 'setSite', name: 'Corner Bakery' }], // up to 200 operations
+})
 ```
 
 - `baseRevision` is the revision the request was made from. If the site has moved on, the request is refused with `REVISION_CONFLICT` and nothing is written.
@@ -437,6 +461,8 @@ A reply is at most `READ_CAP` (16,000) characters of JSON. A long string is cut 
 ### The catalogue
 
 ```ts
+import { catalogue } from '@culmjs/core'
+
 catalogue(registry, { what: 'kinds' }) // compact rows, paged
 catalogue(registry, { what: 'kinds', id: 'text' }) // one entry in full
 ```
@@ -448,13 +474,23 @@ catalogue(registry, { what: 'kinds', id: 'text' }) // one entry in full
 ### Diff and restore
 
 ```ts
+import { diffSites } from '@culmjs/core'
+
 diffSites(a, b)
 ```
 
 `diffSites` compares two documents and returns, for each tree with a difference, the ids that were `added`, `removed` and `moved`, and the `changed` ones with the paths of their changed fields. `site` lists the site-level keys that differ (`pages.<id>.inMenu`, `components.<id>`, `pages` for page order and so on), and `pages` lists the affected pages: the page whose own tree changed, every page that is on for a changed header or footer or a changed page `title`, `slug`, `on`, `inMenu`, `inFooter`, `icon` or `navLabel` (its menus show them), every page for a changed site `name`, `agents`, `look`, `styles`, `fonts`, `languages`, `centreMaxWidth`, `origins`, `backends`, `values`, `liveSources`, `grants`, `navigation`, `cache` or `dnsPrefetch`, that page alone for a changed page `cache` or `dnsPrefetch`, and the pages that use a changed component, also through a nested one. Its replies are paged like the reads. It never throws: a malformed document or options of the wrong shape give a refusal or an empty diff, and a tree nested past 64 levels is compared level by level down to that depth, and below it as one value.
 
 ```ts
-restore(store, registry, { site: 'main', to: 0, baseRevision: 3, key: 'undo-1' }, allow?)
+import { restore } from '@culmjs/core'
+
+// a fourth argument, `allow`, may refuse it
+await restore(store, registry, {
+  site: 'main',
+  to: 0,
+  baseRevision: 3,
+  key: 'undo-1',
+})
 ```
 
 `restore` commits the document of revision `to` as a new revision. The history is kept, and the new document equals the old one. It follows the same contract as `apply` (a key of 1 to 200 characters, the revision), migrates an older schema, validates the document against the current registry, and calls `allow` once with `{ op: 'restore', to }`. A revision the store does not hold, or one above `baseRevision`, is refused with `UNSUPPORTED_CAPABILITY`. Restoring the head is allowed.

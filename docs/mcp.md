@@ -51,7 +51,7 @@ For an agent host, register one **stdio** server: executable `<site>/node_module
 
 In `--full` mode `write` can also import existing page source. For example, this replaces the content of the home page with a custom responsive section:
 
-```json
+```json write
 {
   "baseRevision": 0,
   "page": "home",
@@ -68,7 +68,7 @@ Choose one source per write or per `insert` item. `page` + `append:true` adds a 
 
 `insert` appends ordered `{html, css?}`, `{jsx}`, `{json}` or registered `{use, id, look?, set?}` items. `patch` merges fields on named nodes without replacing siblings or resending the page. Inserts and patches in the same write commit together. For example, to edit the previous heading at revision 1:
 
-```json
+```json write
 {
   "baseRevision": 1,
   "patch": [
@@ -87,7 +87,7 @@ A refused write can return a session-local `draft`. At the same revision, use JS
 
 Start `culm mcp` (the default profile; `--full` is the general server), or pass `jsonOps: true` to `createMcpServer`. `describe`, `find`, `write`, `measure`, `build` and `render` are the entire tool list. The authoring guide for this profile is not in the server `instructions`: `describe` returns it once, as `guide`, after the pages and the section `outline` (see Server instructions). In this profile `write` takes 1–32 ordered `ops`; it validates and commits them together. A single op works the same way. Earlier inserts can be updated or moved later in the same request. Retry the identical write with its original revision to replay it without adding duplicates. This form of `write` is also available on the general server. When the registry holds plug-in blocks written as data (no `onInsert`, no setting `fn`), `describe {}` also lists them (`blocks`: `Blocks (insert {use}):`, then one line per block with its look ids and setting keys) and `write` inserts one with `{op:"insert", use, look?, id?, set?}`; `update`'s `set` changes a block's settings. A block that could run plug-in code is refused here, before any of it runs; the `--full` server inserts it, with this form or `insert:[{use}]`. A `set` on a node of a block with a setting `fn` is refused too, whichever setting it names, since setting one reads the others (an `onInsert`-only block's settings still apply): this profile runs no block callback (`onInsert`, a setting `fn`). With no such blocks, neither the list nor the insert form appears and the reply is unchanged.
 
-```json
+```json write
 {
   "baseRevision": 0,
   "page": "home",
@@ -189,7 +189,7 @@ Use `describe {"example":"display"}`, `"phone-row"`, `"figure"` or `"group"` for
 
 On a home page with no `title` node, send these arguments to `write`, substituting the revision from `describe`. The heading rises 24 pixels into place the first time it enters view:
 
-```json
+```json write
 {
   "baseRevision": 0,
   "page": "home",
@@ -214,7 +214,7 @@ On a home page with no `title` node, send these arguments to `write`, substituti
 
 `find {"tree":"home","id":"title","full":true}` returns the stored program. To replace it, send another `write` using the revision just returned:
 
-```json
+```json write
 {
   "baseRevision": 1,
   "page": "home",
@@ -256,7 +256,7 @@ In `--full` mode, send `{"op":"setMotion","tree":{"page":"home"},"id":"title","m
 
 `culm mcp --sections` (or `sections: true` in `createMcpServer`) exposes five tools: `describe`, `write`, `find`, `measure` and `build`. `write` is the checked JSX, HTML/CSS and JSON write of the general server, without `ops` (refused as `INVALID_OPERATION`). It measures the pages it wrote (classes 1 and 2) and replies with a short receipt instead of the full report:
 
-```json
+```json output
 {
   "revision": 3,
   "roots": ["home:hero"],
@@ -284,7 +284,7 @@ In `--full` mode, send `{"op":"setMotion","tree":{"page":"home"},"id":"title","m
 
 | Tool          | Input                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Output                                                                                                                                                                                                                                                                                                                              |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `describe`    | `example` (figure, group, phone-row, display, motion, chart, diagram or poster), `look` (a plug-in look id)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | versions, site name and revision, the pages, ceilings, the read cap, required node count, text range, folder or host-supplied                                                                                                                                                                                                       |
+| `describe`    | `example` (figure, group, phone-row, display, motion, tabs, dialog, chart, diagram or poster), `look` (a plug-in look id)                                                                                                                                                                                                                                                                                                                                                                                                                                                              | versions, site name and revision, the pages, ceilings, the read cap, required node count, text range, folder or host-supplied                                                                                                                                                                                                       |
 | `read`        | `what` (`site`, `page`, `node`, `search`) with its arguments, `cursor`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | rows, revision, `cut`, `cursor`                                                                                                                                                                                                                                                                                                     |
 | `write`       | `baseRevision`, `page`, `key`, `title`, `path`, `append`, `target`, `theme`, `ops`, `html` (+`css`), `jsx`, `json`, `insert`, `patch`, `draft`, `edits`                                                                                                                                                                                                                                                                                                                                                                                                                                | the new `revision`, roots/sections, warnings; or the refusal (with `draft` when patchable)                                                                                                                                                                                                                                          |
 | `find`        | `text`, `kind`, `id`, `selector`, `tree`, `full`, `limit` (up to 50), `offset`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `revision`, `total`, `matches` (each with id, tree, path, and JSX), `cut`, `hint`                                                                                                                                                                                                                                                   |

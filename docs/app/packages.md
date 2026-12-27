@@ -8,7 +8,7 @@ The short version: **a package is code someone else wrote. Approval is a disclos
 
 An npm or git dependency at an exact version or commit, with a manifest, `culm-package.json`:
 
-```jsonc
+```jsonc fragment
 {
   "name": "shop", // 1 to 32 characters: lower-case letters, digits, dashes
   "version": "1.0.0",
@@ -96,7 +96,7 @@ What this does not stop: anything that has a shell can run `culm approve` under 
 
 `culm.json` holds a person's words about each package, written by hand:
 
-```jsonc
+```jsonc fragment
 {
   "packages": {
     "shop": {
