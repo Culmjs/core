@@ -131,3 +131,30 @@ test('a shader stays while its region is scrolled away, under a sticky header to
     [bar],
   )
 })
+
+test('the back button brings the shader back', async t => {
+  await visit([region('hero', px(500))], async (p, origin) => {
+    await wait(p, painted('hero'))
+    await p.evaluate(`addEventListener('pageshow',e=>window.kept=e.persisted)`)
+    assert.ok((await p.goto(origin + 'away', 15000)).ok)
+    await p.evaluate(`void setTimeout(()=>history.back())`)
+    for (let i = 0; i < 100; i++) {
+      await new Promise(r => setTimeout(r, 50))
+      if (await p.evaluate(`!!${at('hero')}`).catch(() => false)) break
+    }
+    await wait(p, painted('hero'))
+    // Full Chrome gives the same page back. The headless shell and Playwright's WebKit load it again, so there the two events are sent by hand.
+    const kept = await p.evaluate('window.kept===true')
+    t.diagnostic(kept ? 'the page was kept' : 'the events were sent by hand')
+    if (!kept) {
+      await p.evaluate(`dispatchEvent(new Event('pagehide'))`)
+      assert.equal(await p.evaluate(painted('hero')), false)
+      await p.evaluate(`dispatchEvent(new Event('pageshow'))`)
+      await wait(p, painted('hero'))
+    }
+    assert.equal(
+      await p.evaluate(`document.querySelectorAll('.culm-plane').length`),
+      1,
+    )
+  })
+})

@@ -442,7 +442,18 @@ export function hostGpu(
     }
   }
   on(w, 'scroll resize', wake, 1)
-  on(w, 'pagehide', stop)
+  on(w, 'pagehide', () => {
+    stop()
+    // the back button can bring this same page back
+    w.addEventListener(
+      'pageshow',
+      () => {
+        doc.culmGpu = 0
+        hostGpu(doc, w)
+      },
+      { once: true },
+    )
+  })
   on(
     w,
     'pointermove',
