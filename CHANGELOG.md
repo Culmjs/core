@@ -72,6 +72,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The first theme write says that it made the page background white.**
 - **A `POST` on its way says `sending`, not `loading`.** A look written for `loading` on a trigger that posts, or on a second send of a form, needs one for `sending`. A `POST` with no answer in a minute is an error, and can be sent again.
 - **Warnings are shown whole**, up to about 2,000 characters, then how many more there are.
+- **A button with a link takes the look's label font, letter case and tracking**, as a button without one did. On a site whose `labelFont` differs from its body font every link button changes its look and its width, and a full row of buttons may wrap. Give the button a `font` to keep the old one.
+- **The name of a radio group is spaced from its choices by the group's `gap`.** Such a form is a few pixels taller.
 - **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells follow the alignment of the table, as the cells under them do; the browser centred them.
 - **A donut with more than one series is refused.** Only the first was drawn.
 - **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
