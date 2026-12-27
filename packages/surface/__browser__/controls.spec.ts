@@ -199,6 +199,21 @@ test('one patch empties a sent field that started with no value, each time it is
   }
 })
 
+test('a sent number or date is emptied the same way', async () => {
+  for (const [input, v] of [
+    ['number', '5'],
+    ['date', '2027-05-14'],
+  ] as const) {
+    const s = await shown(field('item', { input }))
+    for (const value of ['', null, '']) {
+      await type('item', v)
+      assert.deepEqual(await submit(), { item: input === 'number' ? 5 : v })
+      await set(s, 'item', { value })
+      assert.equal(await read(`at('item').value`), '', input)
+    }
+  }
+})
+
 test('text typed after the submit is never replaced, and its focus and caret stay', async () => {
   const s = await shown(field('item', { input: 'text' }))
   await type('item', 'milk')

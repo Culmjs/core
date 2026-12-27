@@ -2132,6 +2132,8 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     else if (
       p.input === 'number' &&
       typeof p.value === 'string' &&
+      // an empty text is an empty field: how a patch empties one
+      p.value !== '' &&
       !(
         /^-?(\d+|\d*\.\d+)([eE][+-]?\d+)?$/.test(p.value) &&
         Number.isFinite(Number(p.value))
@@ -2144,6 +2146,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     else if (
       p.input === 'date' &&
       typeof p.value === 'string' &&
+      p.value !== '' &&
       !boundOk(p.value)
     )
       say(

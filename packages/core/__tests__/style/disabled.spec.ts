@@ -184,7 +184,6 @@ test('a text input takes value as text, a number input as the text of a number a
     )
   for (const value of [
     'abc',
-    '',
     ' ',
     '1e999',
     '0x10',
@@ -200,9 +199,11 @@ test('a text input takes value as text, a number input as the text of a number a
         'Its value is not a number: a number field starts with a number written as text, for example "3.5".',
       ],
     ])
-  for (const value of ['3.5', '-2', '0', '1e3', '.5', '-0', '1E-2'])
+  // an empty text is an empty field
+  assert.deepEqual(said({ input: 'date', value: '' }), [])
+  for (const value of ['', '3.5', '-2', '0', '1e3', '.5', '-0', '1E-2'])
     assert.deepEqual(said({ input: 'number', value }), [])
-  for (const value of ['today', '2026-13-01', '2026-2-3', ''])
+  for (const value of ['today', '2026-13-01', '2026-2-3'])
     assert.deepEqual(said({ input: 'date', value }), [
       [
         'props.value',

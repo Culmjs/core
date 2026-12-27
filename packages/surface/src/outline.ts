@@ -47,7 +47,7 @@ const QUOTE_REASONS = new Set([
   'a setting name is not a letter followed by letters, digits, _ or -',
 ])
 /** What looks like a setting, a style or an action inside words that are not in quotes: the words run to the end of the line, so it would be printed. */
-const IN_WORDS = /(?:^| )((?:\| )?!?[a-z][\w-]*=)(?=\S)/
+const IN_WORDS = /(?:^| )((?:\| )?[!$]?[a-z][\w-]*=)(?=\S)/
 const IN_LINE = /(?:^| )(\| [a-z][\w-]*=)(?=\S)/
 const plainWords = (
   s: string,
@@ -410,12 +410,26 @@ export function openOutline(
   // the highest n<k> already on the page plus the nodes and blocks written so far: an unnamed one is n<written + 1>,
   // so a second stream on the same surface never reuses an id
   let written = 0n
-  walk(state().document.pages[0]!.root, w => {
-    if (AUTO_ID.test(w.id)) {
+  /** Moves `written` past every n<k> on the page, and returns those. */
+  const onPage = () => {
+    const ids = new Set<unknown>()
+    walk(state().document.pages[0]!.root, w => {
+      if (!AUTO_ID.test(w.id)) return
+      ids.add(w.id)
       const k = BigInt(w.id.slice(1))
       if (k > written) written = k
-    }
-  })
+    })
+    return ids
+  }
+  onPage()
+  /** Another open stream or the host may have added a node under a name given here: the nodes about to be sent then take the next free ones. */
+  const rename = (nodes: Rec[]) => {
+    const before = written
+    const ids = onPage()
+    if (!nodes.some(n => ids.has(n.id))) return void (written = before)
+    for (const n of nodes)
+      if (AUTO_ID.test(n.id as string)) n.id = `n${++written}`
+  }
   let group: Group | undefined
   // set by a refused line: the rest of its section is read and dropped, not applied or refused line by line
   let skipping = false
@@ -456,6 +470,7 @@ export function openOutline(
     group = undefined
     if (!g) return
     if (g.size > MAX) return refuse(tooBig(g.size), g.line)
+    rename(g.items.map(x => x.node))
     const parent = g.place?.parent ?? ROOT
     const index = g.place?.index ?? childCount(parent)
     // a style and an action travel in the node's add: `style.base` is what a later base setStyle merges into
@@ -588,7 +603,8 @@ export function openOutline(
         else throw new Error('a block line is &block.id look ^place')
       }
       flush()
-      const id = named(m[2])
+      const it: Rec = { id: named(m[2]) }
+      rename([it])
       const parent = place?.parent ?? ROOT
       return void sendOp(
         {
@@ -597,7 +613,7 @@ export function openOutline(
           index: place?.index ?? childCount(parent),
           block: m[1],
           ...(look !== undefined && { look }),
-          id,
+          ...it,
         },
         at,
       )

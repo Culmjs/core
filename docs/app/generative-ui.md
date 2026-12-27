@@ -148,7 +148,7 @@ The text is at most 6,000 characters. Past that, `describeSurface` returns `RESO
 
 The text teaches the common case and leaves much out that a surface takes: charts and diagrams, states and tabs, a field's starting `value`. To have a model write them, add examples of your own after the text. Those of [shapes.md](../shapes.md) and the first two of [states.md](../states.md) work on a surface as they stand, when the profile lists their kinds.
 
-`describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse. It only leaves out the kinds above. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a checkbox field, a form marked required): the text would teach an insert that always fails.
+`describeSurface` refuses a name that is no kind and a kind listed without the kinds it holds. It does not check the rest of the profile: it can return text for one that `createSurface` would refuse. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a checkbox field, a form marked required): the text would teach an insert that always fails.
 
 ## MCP Apps view
 

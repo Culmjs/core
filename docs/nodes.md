@@ -229,7 +229,7 @@ A size is `"fit"`, `"fill"` or a number with `px`, `%`, `ch`, `vh` or `vw`.
 
 A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A layer holds only what changes.
 
-- **A row stacks on a phone.** At 600 pixels and narrower a `row` becomes a column, and `direction` in `base` does not stop it. To keep a toolbar or a logo beside its menu, write `"phone": { "direction": "row" }`. A row with `as: "nav"` wraps instead. A site with `"centreMaxWidth": true` in `site.json`, which `culm init` writes, keeps its rows: there, a row stacks only where a layer says so. A [surface](app/surfaces.md) always stacks them.
+- **A row stacks on a phone.** At 600 pixels and narrower a `row` becomes a column, and `direction` in `base` does not stop it. To keep a toolbar or a logo beside its menu, write `"phone": { "direction": "row" }`. A row with `as: "nav"` wraps instead. A site with `"centreMaxWidth": true` in `site.json`, which `culm init` writes, keeps its rows: there, a row stacks only where a layer says so. A [surface](app/surfaces.md) stacks them unless its document sets `centreMaxWidth`.
 - **A picture made by `culm render` follows the same layers.** `--size 600x800` is a phone. Give the rows a `phone` direction, or draw larger.
 - **A side header folds at 900 pixels**, which is none of the layers. To change its children there, set `queryWidth` on the header's block and `atWidth` on them.
 

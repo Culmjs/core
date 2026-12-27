@@ -105,6 +105,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **Two outline streams open at once on a surface, or a stream and an `apply`, no longer give two nodes one name.** The second was refused. A node without an id takes the next free name.
+- **A `$slot=` after an outline line's text is refused**, as a style there is. It was printed on the page.
+- **A sent number or date field is emptied by `value: ""`**, as a text field is. It was refused.
+- **A block with no `version` is refused when its plug-in registers.** Each insert was refused, with a reason that did not name it.
 - **A wrong field in a hidden step is shown.** Send did nothing at all: the browser cannot point at a field it does not draw. The form now opens every step, tab, popover or details around it and puts the focus in the field.
 - **A select is as tall as any field in Safari.** It was 23 px whatever its style said. Every select now draws its own box and arrow, so its look changes a little in the other browsers too. An author's background is drawn under the arrow, and an author's padding keeps the arrow's room.
 - **A link to a field puts the focus in it.** It landed on the label.

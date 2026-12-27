@@ -162,6 +162,14 @@ test('plugins() lists name and version in name order', () => {
   ])
 })
 
+test('a block with no version is refused when its plug-in registers, not when it is inserted', () => {
+  const { version: _, ...bare } = blk('b')
+  assert.throws(
+    () => createRegistry().use(plug({ blocks: [bare as never] })),
+    /its block "b" has no version: give it a number/,
+  )
+})
+
 test('a guide of 501 characters on a block, and on a source, makes use() throw and registers nothing', () => {
   const long = 'x'.repeat(501)
   for (const bad of [

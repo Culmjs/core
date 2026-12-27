@@ -168,6 +168,9 @@ function checkParts(plugin: string, b: BlockDef): void {
   const refuse = (why: string): never => {
     throw new Error(`Plug-in "${plugin}": its block "${b.id}" has ${why}`)
   }
+  // every node it inserts carries the version, so without one each insert would be refused
+  if (typeof b.version !== 'number' || !(b.version >= 0))
+    refuse('no version: give it a number, for example version: 1.')
   const listed = new Set<string>()
   for (const l of Array.isArray(b.looks) ? b.looks : []) {
     const lacks = treeLacks(l?.tree)

@@ -697,6 +697,26 @@ test('bare text may start with $, on its own line and after a head', () => {
   )
 })
 
+test('unnamed nodes of two open streams, and of a stream and the host, never collide', () => {
+  const surface = make()
+  const [a, b] = [0, 1].map(() => surface.stream({ spelling: 'outline' }))
+  a!.write('One\n')
+  b!.write('box\n Two\n')
+  const lines = [...a!.close().lines, ...b!.close().lines]
+  const c = surface.stream({ spelling: 'outline' })
+  c.write('Three\n')
+  assert.deepEqual(surface.apply([text('n5', 'host')]).problems ?? [], [])
+  lines.push(...c.write('Four\n').lines, ...c.close().lines)
+  assert.ok(
+    lines.every(x => x.ok),
+    JSON.stringify(lines),
+  )
+  assert.deepEqual(
+    surface.state().document.pages[0]!.root.children!.map(n => n.id),
+    ['n5', 'n1', 'n3', 'n6', 'n7'],
+  )
+})
+
 test('a second outline stream on the same surface goes on after the n<k> ids already on the page', () => {
   const ids = (lines: Lines) =>
     lines.map(x =>
@@ -1296,6 +1316,7 @@ test('settings, styles and actions written after the text are refused, not print
     ['button.b Save current=true', 'current='],
     ['button.b Save !save="Saves the entry"', '!save='],
     ['# Title size=40', 'size='],
+    ['text.t Jul $slot={"grow":1}', '$slot='],
     ['Hello | color=brand', '| color='],
   ] as const) {
     const s = outline()
