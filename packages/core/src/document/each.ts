@@ -32,17 +32,27 @@ export const ROW_TEXTS = [
   'jsonLd',
 ] as const
 
+/** Whether `slug` is `made` with one character or more for each field. A scan, not a pattern: many fields in a row would make a pattern try every split. */
+function fits(made: string, slug: string): boolean {
+  const [first, ...rest] = fillFields(made, () => '\0').split('\0')
+  const last = rest.pop()
+  if (last === undefined) return slug === first
+  if (!slug.startsWith(first!)) return false
+  let at = first!.length
+  for (const part of rest) {
+    const next = slug.indexOf(part, at + 1)
+    if (next < 0) return false
+    at = next + part.length
+  }
+  return slug.length - last.length > at && slug.endsWith(last)
+}
+
 /** Whether an address may be one of a page made from each row, for a reader that has no rows. */
 export const madeFromRow = (
   pages: SiteDocument['pages'],
   slug: string,
 ): boolean =>
-  pages.some(
-    p =>
-      p.on &&
-      p.each !== undefined &&
-      new RegExp(`^${fillFields(p.slug, () => '[a-z0-9/-]+')}$`).test(slug),
-  )
+  pages.some(p => p.on && p.each !== undefined && fits(p.slug, slug))
 
 /** Whether a page's `image` is neither a file of the site nor an https address. */
 export const imageBad = (v: unknown): boolean =>

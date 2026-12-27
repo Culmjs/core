@@ -1,4 +1,5 @@
 // `each` on a page: one template and one row for each article, and the build writes a page for every row.
+import { madeFromRow } from '../../src/document/each.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -418,4 +419,25 @@ test('a live list on the page reads the page row through outer, and its own row 
   assert.match(tpl, /data-l-text="title"/)
   assert.doesNotMatch(tpl, /data-l-text="slug"/)
   assert.match(tpl, />oak</)
+})
+
+test('an address is matched to a slug with fields in one pass, however many fields it has', () => {
+  const may = (made: string, slug: string) =>
+    madeFromRow([{ on: true, each: 'a', slug: made }] as never, slug)
+  for (const [made, slug, ok] of [
+    ['/a/{x}', '/a/b', true],
+    ['/a/{x}', '/a/b/c', true],
+    ['/a/{x}', '/a/', false],
+    ['/a/{x}', '/b/c', false],
+    ['{x}', '/a', true],
+    ['/{x}-{y}/z', '/a-b-c/z', true],
+    ['/{x}-{y}/z', '/a-/z', false],
+    ['/{x}{y}', '/a', false],
+    ['/{x}{y}', '/ab', true],
+    ['/{x}a', '/a', false],
+  ] as const)
+    assert.equal(may(made, slug), ok, `${made} ${slug}`)
+  const began = performance.now()
+  assert.equal(may(`/${'{a}'.repeat(60)}/z`, `/${'a'.repeat(190)}`), false)
+  assert.ok(performance.now() - began < 200)
 })
