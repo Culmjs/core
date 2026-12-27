@@ -310,6 +310,56 @@ test('an inset with left and right together turns its move, since the page picks
   assert.deepEqual(await (await open(t, nodes, true)).sides(), [r, l])
 })
 
+test('a motion on the timeline script turns xPx and xPercent, at its start and at its end', async t => {
+  const at = async (from: object, to: object, rtl: boolean) => {
+    const { p, sides } = await open(
+      t,
+      framed(
+        {},
+        {
+          motion: {
+            trigger: 'load',
+            repeat: 'loop',
+            steps: [
+              { target: 'self', from, to, durationMs: 1000, ease: 'linear' },
+            ],
+          },
+        },
+      ),
+      rtl,
+    )
+    assert.ok(
+      await p.evaluate<boolean>(
+        `!!document.querySelector('[data-culm-motion]')`,
+      ),
+      'it runs on the script',
+    )
+    await p.evaluate(
+      `new Promise(ok=>{let n=0;const f=()=>document.getAnimations().length||n++>200?ok(0):requestAnimationFrame(f);f()})`,
+    )
+    const rest = rtl ? 260 : 0
+    const out: number[] = []
+    for (const time of [0, 999.9]) {
+      await p.evaluate(
+        `document.getAnimations().forEach(a=>{a.pause();a.currentTime=${time}})`,
+      )
+      out.push(Math.round((await sides())[0]) - rest)
+    }
+    return out
+  }
+  for (const [from, to, want] of [
+    [{ xPx: 100 }, { xPx: 30 }, [100, 30]],
+    // of its own 40 px
+    [{ xPercent: 50 }, { xPercent: 100 }, [20, 40]],
+  ] as const) {
+    assert.deepEqual(await at(from, to, false), want)
+    assert.deepEqual(
+      await at(from, to, true),
+      want.map(x => -x),
+    )
+  }
+})
+
 test('a pointer-x motion is the same page for page in both directions', () => {
   const css = (rtl: boolean, trigger: string) => {
     const page = compilePage(
