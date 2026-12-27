@@ -186,7 +186,9 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     matchMedia: (globalThis as any).matchMedia,
     getComputedStyle: (globalThis as any).getComputedStyle,
   }
-  const body = new FakeElement(HTML_NS, 'body')
+  const body = Object.assign(new FakeElement(HTML_NS, 'body'), {
+    ownerDocument: undefined as unknown,
+  })
   const documentElement = new FakeElement(HTML_NS, 'html')
   documentElement.appendChild(body)
   const doc = {
@@ -194,10 +196,14 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     body,
     documentElement,
     adoptedStyleSheets: [] as FakeSheet[],
-    createElement: (tag: string) => new FakeElement(HTML_NS, tag.toLowerCase()),
+    createElement: (tag: string) =>
+      Object.assign(new FakeElement(HTML_NS, tag.toLowerCase()), {
+        ownerDocument: doc as unknown,
+      }),
     createElementNS: (ns: string, tag: string) => new FakeElement(ns, tag),
     createTextNode: (data: string) => new FakeText(data),
   }
+  body.ownerDocument = doc
   const host = doc.createElement('div')
   body.appendChild(host)
   Object.assign(globalThis, {
@@ -316,7 +322,7 @@ test('adding and removing a link on an image keeps the img mounted inside the in
 })
 
 test('moving a data-id element into or out of an inline wrapper beside siblings drops nothing', () => {
-  withFakeDom(({ host }) => {
+  withFakeDom(({ doc, host }) => {
     const view = mountSurface(host as any, { onAction: () => {} })
     const p1 = snap(1, {
       '': el('div', {}, [
@@ -353,7 +359,7 @@ test('moving a data-id element into or out of an inline wrapper beside siblings 
     )
 
     // Compare incrementally patched DOM against fresh mount of full state
-    const freshHost = new FakeElement(HTML_NS, 'div')
+    const freshHost = doc.createElement('div')
     const freshView = mountSurface(freshHost as any, { onAction: () => {} })
     assert.equal(
       freshView.patch(
