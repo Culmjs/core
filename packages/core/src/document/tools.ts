@@ -25,6 +25,8 @@ export const INPUT_TABLE: readonly InputRow[] = [
   { input: 'password', type: 'refused' },
   { input: 'number', type: 'number' },
   { input: 'range', type: 'number' },
+  { input: 'checkbox', type: 'boolean' },
+  { input: 'switch', type: 'boolean' },
   { name: 'message', type: 'string' },
   { type: 'string' },
   { setting: 'number', type: 'number' },

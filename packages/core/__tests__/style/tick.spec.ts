@@ -1434,7 +1434,7 @@ test('a surface that is a switch is not drawn by compileSurface once refused', (
 
 // ---- what a post and a tool make of a switch
 
-test('a switch is a tick control to the checks of shared post names and of a tool: it posts under one name and a tool cannot fill it', () => {
+test('a switch is a tick control to the checks of shared post names and of a tool: it posts under one name and is a boolean to a tool', () => {
   const tool = { name: 'send', description: 'Send it.' }
   const mail = field({ name: 'email', label: 'Email' })
   const a = { ...field({ input: 'switch', post: 'same' }), id: 'a' }
@@ -1450,12 +1450,9 @@ test('a switch is a tick control to the checks of shared post names and of a too
     [],
   )
   const withTool = siteWith([{ ...formOf(mail, a), tool }])
-  assert.deepEqual(
-    problems(withTool).map(x => x[2]),
-    ['A tool cannot fill a checkbox or radio field; a visitor fills it'].map(
-      () => problems(withTool)[0]![2],
-    ),
+  assert.deepEqual(problems(withTool), [])
+  assert.equal(
+    toolPlans(withTool, reg, 'home')[0]!.input.properties.same!.type,
+    'boolean',
   )
-  assert.ok(problems(withTool).length > 0)
-  assert.deepEqual(toolPlans(withTool, reg, 'home').length, 0)
 })

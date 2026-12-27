@@ -1026,3 +1026,24 @@ test('a value the command prints without a check of its own is still in plain ch
   assert.equal(r.code, 0, r.err)
   assert.match(r.out, /^Expanded b in pages\/a\\u\{202e\}b\.json\n$/)
 })
+
+test('a tool whose form holds what only the visitor may set names the file, the field and the key to write', async () => {
+  const tool = { name: 'send', description: 'Sends.' }
+  const box = field(
+    'c',
+    { required: false },
+    { input: 'checkbox', required: true, label: 'Agree' },
+  )
+  has(
+    await said([form([box], { required: false, tool })]),
+    'pages/home.json:',
+    '"Agree", id "c"',
+    'tool.confirm: "visitor"',
+  )
+  assert.deepEqual(
+    await said([
+      form([box], { required: false, tool: { ...tool, confirm: 'visitor' } }),
+    ]),
+    [],
+  )
+})

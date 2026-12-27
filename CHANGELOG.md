@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A block in `blocks/` may use the text styles of `site.json`.
 - The receipt of `addPage` holds the id of the page's root.
 - `culm.schema.json` types `slot`, `placement`, `state` and the runs of a text.
+- A page tool can fill an optional checkbox or switch (true or false) and a radio (one of its values), when the visitor can see it.
+- `returns: "text"` works on a live form and on every node a trigger loads, so a tool can answer with the reference or the reason of a refusal that the form shows. The answer has `truncated`, which is `true` when the text was cut at 4,000 characters.
+- Tool schemas say option labels, starting values, the email format, and the step of 1 a number field has when it sets none.
 
 ### Changed
 
@@ -67,6 +70,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A problem in a piece is reported in that piece's file, also when another piece has a part with the same id. A setting or look of a component has the path `props.<n>` or `variants.<n>` (was `props`, `variants`), and a style value the path of the key inside it.
 - A refusal over MCP says that a person releases required content in the file, and MCP replies write direction, zero-width and control characters as `\uXXXX`.
 - The heading of a new site is not required content.
+- A required checkbox or switch is the visitor's to set: a tool on its form needs `confirm: "visitor"`, and the tool's schema names the box.
+- A tool's input schema names each required field that only the visitor can set.
+- A second call while a form is still sending is `busy`.
 
 ### Fixed
 
@@ -111,6 +117,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A form in a dialog or popover that fades in with `transition.opening` to an opacity of 1, and that no other layer dims, is no longer refused as hidden.
 - The command line writes control, direction and zero-width characters in everything it prints as `\u{hex}`, and so does the overlay of `culm dev`. A Persian word with U+200C prints as written.
 - `culm init` accepts a folder that holds only `package.json`, `package-lock.json` and `node_modules`.
+- A refused tool call leaves the form as it was.
+- A refused tool call names the parameter: `{ ok: false, reason: "invalid", field: "guests" }`.
+- A tool in a dialog or popover that closes with a transition leaves the list when it has closed.
 
 ## [0.0.1-beta.10] - 2026-12-20
 
