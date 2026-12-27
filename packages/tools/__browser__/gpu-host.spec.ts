@@ -941,9 +941,13 @@ test('two linked block heroes share one worker context behind the unchanged fore
             await p.setReducedMotion(true)
           }
         }
-        if (
-          ['acquire', 'stall', 'loss', 'post', 'slow', 'denied'].includes(mode)
-        )
+        // too slow at the lowest quality: the shader rests, and its worker waits
+        if (mode === 'slow' || mode === 'denied')
+          await wait(
+            p,
+            `obs.widths.at(-1)===160 && document.querySelector("canvas").hidden && ${active}===0${mode === 'slow' ? ` && localStorage['culm:slow']>Date.now()` : ''}`,
+          )
+        if (['acquire', 'stall', 'loss', 'post'].includes(mode))
           await wait(p, 'obs.terminated>0 && !document.querySelector("canvas")')
         await p.evaluate(paint)
         assert.equal(requests, 1)
@@ -971,13 +975,18 @@ test('two linked block heroes share one worker context behind the unchanged fore
       assert.deepEqual(p.errors, [])
       if (mode === 'slow') {
         assert.deepEqual(await p.evaluate('Object.keys(localStorage)'), [
-          'culm:slow:contours-v1',
+          'culm:slow',
         ])
         assert.ok(
           await p.evaluate(
             'obs.widths.lastIndexOf(320)>obs.widths.lastIndexOf(640) && obs.widths.lastIndexOf(640)>obs.widths.lastIndexOf(Math.max(...obs.widths))',
           ),
         )
+        const key = `localStorage['culm:slow']`
+        const left = await p.evaluate<number>(`${key}-Date.now()`)
+        assert.ok(left > 0 && left <= 10000, `${left} ms`)
+        // the next page waits as long as this one; the time is moved so that a slow test run cannot pass it
+        await p.evaluate(`void(${key}=Date.now()+60000)`)
         assert.ok((await p.goto(origin + '/far', 10000)).ok)
         await p.evaluate(probe('next'))
         await p.evaluate(scroll)
@@ -988,6 +997,16 @@ test('two linked block heroes share one worker context behind the unchanged fore
         await p.evaluate(paint)
         assert.equal(await p.evaluate('obs.workers'), 0)
         assert.deepEqual(await pixels(p), poster)
+        // a clock that was wrong when it was kept does not hold the shader back
+        await p.evaluate(`void(${key}=Date.now()+864e5)`)
+        assert.ok((await p.goto(origin, 10000)).ok)
+        await wait(p, `${active}===2`)
+        // earlier versions stored '1' for each effect, for good: it no longer counts
+        await p.evaluate(
+          `void(${key}='1',localStorage['culm:slow:contours-v1']='1')`,
+        )
+        assert.ok((await p.goto(origin, 10000)).ok)
+        await wait(p, `${active}===2`)
       }
     })
   }
@@ -1034,11 +1053,12 @@ test('the real mixed page pays for one host for builtin and checked custom owner
     Object.values(c.stats.scriptBytes).reduce((a, b) => a + b),
     inline + host,
   )
-  assert.equal(host, 9513)
+  assert.equal(host, 9510)
   // 19,337 + 83: STATES_SCRIPT grew 3,122 to 3,205 B in Task 1.32
   // and 248 more, 3,205 to 3,453 B, in Task 2.7; the page's timeline grew 5,121 to 5,848 B (727) in Task 1.46
   // and 223 more in beta.11: STATES_SCRIPT keeps `aria-pressed` at what the state is
-  assert.equal(host + inline, 20618)
+  // and 112 more from motion in beta.11: the page's timeline 5,848 to 5,963 B, the host 9,513 to 9,510 B
+  assert.equal(host + inline, 20730)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

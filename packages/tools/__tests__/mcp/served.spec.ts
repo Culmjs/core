@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3605
+const DESCRIBE_REPLY = 3803
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -360,7 +360,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
   ],
   motion: [
     // default: the guide in the describe reply
-    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,repeat?:"loop",physical?:true,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw,blur); rtl pages turn move.x, xPx, xPercent unless physical:true; pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, mask is for split text, and draw (0–1) is for stroked path shapes. ',
+    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,startPercent?,endPercent?,repeat?:"loop",physical?:true,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,with?:"previous",staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw,blur); rtl pages turn move.x, xPx, xPercent unless physical:true; pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, startPercent/endPercent (0–100) are where an unpinned scroll motion runs on its way through the window, with starts a step together with the one before, mask is for split text, and draw (0–1) is for stroked path shapes. ',
     // default: the example name in the describe description, and the write description
     ', motion',
     'Give motion as {trigger,effect,settings?}, {trigger,steps}',
@@ -407,7 +407,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3605, 3265, 2927, 3583],
+    'describe reply': [3803, 3463, 2927, 3781],
   },
   full: {
     instructions: [7915, 7834, 7915, 7915],
@@ -461,7 +461,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1107, 1101, 1010, 999],
     'write.schema': [4647, 4569, 4565, 3863],
-    'describe reply': [3629, 3289, 2951, 3607],
+    'describe reply': [3827, 3487, 2951, 3805],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
@@ -473,10 +473,10 @@ Object.assign(FEATURE_SIZES, {
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the shader data ceiling of the describe reply (every profile reports it)
-  default: { tools: 424, motion: 874, gpu: 22 },
+  default: { tools: 424, motion: 1072, gpu: 22 },
   full: { tools: 177, motion: 91, gpu: 22 },
   sections: { tools: 18, motion: 9, gpu: 22 },
-  'default gpu': { tools: 424, motion: 874, gpu: 914 },
+  'default gpu': { tools: 424, motion: 1072, gpu: 914 },
   'full gpu': { tools: 177, motion: 91, gpu: 1170 },
   'sections gpu': { tools: 18, motion: 9, gpu: 22 },
 }

@@ -20,6 +20,7 @@ import {
 } from '@culmjs/core'
 import {
   MEASURE_PROFILE,
+  GPU_REFUSAL_SCRIPT,
   PROBE_SCRIPT,
   buildReport,
   compareReports,
@@ -28,6 +29,7 @@ import {
   type CoveredRaw,
   type Finding,
   type LayoutRaw,
+  type RefusedRaw,
   type Report,
 } from '@culmjs/core/measure'
 import type { SiteStore } from '@culmjs/core/ops'
@@ -160,6 +162,8 @@ export function measureAnswers(
       )
     : page.html
   const generated = new Map(page.assets?.map(f => ['/' + f.path, f.content]))
+  // a page is opened again for its motion, and at each width: a file is read once for all of them
+  const read = new Map<string, Promise<Uint8Array | undefined>>()
   return async (url: string): Promise<Answer | undefined> => {
     let u: URL
     try {
@@ -177,9 +181,13 @@ export function measureAnswers(
     if (!m || !assets) return undefined
     const rest = decodePathSegments(m[2]!)
     if (rest === undefined || /(^|\/)\.\.?(\/|$)/.test(rest)) return undefined
-    const body = await assets(
-      `${m[1] === '_fonts' ? 'fonts' : 'assets'}/${rest}`,
-    ).catch(() => undefined)
+    const path = `${m[1] === '_fonts' ? 'fonts' : 'assets'}/${rest}`
+    if (!read.has(path))
+      read.set(
+        path,
+        assets(path).catch(() => undefined),
+      )
+    const body = await read.get(path)
     if (!body) {
       missing.n++
       return undefined
@@ -201,6 +209,71 @@ const fontsLoaded = (page: Page) =>
 /** Finish every animation that ends, then wait two frames, so a probe never sees a half-played one. */
 export const SETTLE = `(async()=>{for(const a of document.getAnimations())if(a.effect?.getComputedTiming().endTime!==Infinity)try{a.finish()}catch{}await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`
 
+/** The motion page needs no GPU: a stand-in answers each frame, so what is left static is what the GPU host refuses. Started first, this copy of the host keeps the page from running its own. */
+const STAND_IN = `window.Worker=class{postMessage(){setTimeout(()=>this.onmessage?.({data:1}))}terminate(){}};${GPU_REFUSAL_SCRIPT}`
+
+/** Bring each shader region and split text into view, and read what its script refused. The host looks at a refused region again every 500 ms, so a reason counts once it has stood longer than that. A region with none of its text in sight is looked at again with its first text or picture in the middle. A text whose letters are joined, or that runs against its block, is refused at every width: it gets a reason of its own. */
+const REFUSED = `(async()=>{
+const out=[],frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+for(const el of document.querySelectorAll('main [data-gpu-run],[data-culm-motion]')){
+  if(!el.getClientRects().length)continue
+  const gpu=el.matches('[data-gpu-run]')
+  const look=async at=>{
+    at.scrollIntoView({block:'center',behavior:'instant'})
+    await frame()
+    await ${SETTLE}
+    if(!gpu)return
+    const from=performance.now()
+    for(let was,since=from,now;(now=performance.now())<from+1200&&!el.matches('[data-gpu-painted]')&&!(was&&now>since+600);await frame())
+      if(el.dataset.gpuRefused!==was){was=el.dataset.gpuRefused;since=now}
+  }
+  await look(el)
+  const first=/^content/.test(el.dataset.gpuRefused)&&[...el.querySelectorAll('[data-gpu-content]')].find(e=>e.checkVisibility({visibilityProperty:true}))
+  if(first)await look(first)
+  const id=el.closest('[data-id]').dataset.id
+  if(gpu&&!el.matches('[data-gpu-painted]')){
+    const [reason,by]=el.dataset.gpuRefused?.split(' ')??(document.body.querySelectorAll('*').length>=2000?['page']:[])
+    if(reason)out.push({id,reason,by})
+  }
+  if(el.matches('[data-cm-refused]')){
+    const text=el.textContent,rtl=/[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufeff]/
+    const against=getComputedStyle(el).direction==='rtl'?/\\p{Script=Latin}/u:rtl
+    out.push({id,reason:'letters' in JSON.parse(el.dataset.culmMotion).text&&/[\\u0600-\\u08ff\\u1800-\\u18af]/.test(text)?'joined':against.test(text)?'against':'split'})
+  }
+}
+return out})()`
+
+/** The shader regions and split texts that stay static at each width. The other checks read a page at rest; this one needs its motion, so it has a page of its own. */
+async function refusedMotion(
+  browser: Browser,
+  answers: ReturnType<typeof measureAnswers>,
+  url: string,
+  widths: number[],
+  theme: 'light' | 'dark',
+): Promise<RefusedRaw[]> {
+  const out = new Map<string, RefusedRaw>()
+  const page = await browser.newPage()
+  try {
+    await page.setReducedMotion(true)
+    await page.answer(answers)
+    await page.setScheme(theme)
+    for (const width of widths) {
+      await page.setViewport(width, HEIGHT)
+      const went = await page.goto(url, LOAD_MS)
+      if (!went.ok) throw new Error(went.problem ?? 'the page did not load')
+      await fontsLoaded(page)
+      await page.evaluate(STAND_IN)
+      await page.setReducedMotion(false)
+      for (const r of await page.evaluate<Omit<RefusedRaw, 'width'>[]>(REFUSED))
+        out.set(`${r.id} ${width}`, { ...r, width })
+      await page.setReducedMotion(true)
+    }
+  } finally {
+    await page.close().catch(() => {})
+  }
+  return [...out.values()]
+}
+
 async function measurePage(
   browser: Browser,
   i: MeasureInput,
@@ -221,6 +294,7 @@ async function measurePage(
   // a page made from each row is measured at the address of its first
   const node = builtPage(rowPages(doc, i.data?.rows).doc.pages, pageId)
   const revision = i.revision
+  let refused: RefusedRaw[] = []
   // what plug-ins could not do: their probes and their checks
   const pluginIncomplete: Report['incomplete'] = []
   const pluginProbe: Record<
@@ -241,6 +315,7 @@ async function measurePage(
       dir,
       layouts,
       contrast,
+      refused,
       covered,
       ...(probeTheme ? { theme: probeTheme } : {}),
       doc,
@@ -294,9 +369,8 @@ async function measurePage(
   try {
     page = await browser.newPage()
     await page.setReducedMotion(true)
-    await page.answer(
-      measureAnswers(compiled, node!, i.assets, missing, policy),
-    )
+    const answers = measureAnswers(compiled, node!, i.assets, missing, policy)
+    await page.answer(answers)
     const went = await page.goto(ORIGIN + node!.slug, LOAD_MS)
     if (!went.ok)
       throw new Error(
@@ -397,6 +471,28 @@ async function measurePage(
         })
       }
     }
+    if (
+      probeTheme &&
+      (compiled.scripts.some(s => s.name === 'gpuLoader') ||
+        compiled.css.includes('.cm-source'))
+    )
+      try {
+        refused = await refusedMotion(
+          browser,
+          answers,
+          ORIGIN + node!.slug,
+          widths,
+          probeTheme,
+        )
+      } catch (e) {
+        pluginIncomplete.push({
+          page: pageId,
+          dir,
+          problem: incomplete(
+            `Page "${pageId}": its shaders and split texts could not be looked at: ${why(e)}`,
+          ),
+        })
+      }
     i.onLayouts?.(pageId, dir, layouts)
     return {
       findings: checks(compiled.problems, layouts, contrast, loaded),

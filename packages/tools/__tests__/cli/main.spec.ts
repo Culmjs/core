@@ -1487,6 +1487,7 @@ test('renderImage refuses case-folded blocked folders and honors limits.css', as
         async tab() {},
         async key() {},
         async pointer() {},
+        async wheel() {},
         async names() {
           return []
         },

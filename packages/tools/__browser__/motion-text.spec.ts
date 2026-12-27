@@ -398,6 +398,7 @@ test('a refused inline split sleeps at native width and retries once per real re
         const counts = await idle()
         t.diagnostic(JSON.stringify({ preview, counts }))
         assert.deepEqual(counts, [1, 1, 1])
+        assert.ok(await p.evaluate(`h().hasAttribute('data-cm-refused')`))
         const state = () =>
           p.evaluate(`[getComputedStyle(h()).display,h().clientWidth,h().firstChild===original,
       h().childElementCount,h().hasAttribute('data-cm-on'),tracks().length,watches.size,attempts]`)

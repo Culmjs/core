@@ -2045,6 +2045,19 @@ test('a run, a link, a state, a slot, a placement, a hide, a geometry and a moti
     ['hide', text({ hide: { phone: false } }), false],
     ['motion', moved({ delayMs: 100, ease: 'ease-out' }), true],
     ['motion', moved({ durationMs: 0 }), false],
+    [
+      'motion',
+      text({
+        motion: {
+          trigger: 'scroll',
+          startPercent: 10,
+          endPercent: 50,
+          steps: [step, { ...step, target: 'words', with: 'previous' }],
+        },
+      }),
+      true,
+    ],
+    ['motion', moved({ with: 'next' }), false],
     ['motion', moved({ from: { x: 1 }, to: { x: 2 } }), false],
     ['motion', moved({ target: 'parent' }), false],
   ]

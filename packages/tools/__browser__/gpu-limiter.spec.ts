@@ -305,7 +305,8 @@ test('patterned first exposure, mixed trusted regions, nonfinite channels, alloc
         let f,seq=0,time=100;window.requestAnimationFrame=g=>{f=g;return 1};
         window.Worker=class extends Worker{constructor(...a){super(...a);this.addEventListener('message',e=>{if(e.data===1)seq++})}};
         if(${fail})window.Blob=class extends Blob{constructor(parts,opts){super(opts?.type==='text/javascript'?['WebGL2RenderingContext.prototype.createTexture=()=>null;',...parts]:parts,opts)}};
-        window.ticks=async(n,dt=1000/60)=>{for(let i=0;i<n;i++){const prev=seq;if(!f)throw Error('no scheduled frame');const cb=f;f=null;cb(time+=dt);await new Promise((r,j)=>{let deadline=performance.now()+2000;function wait(){if(seq>prev||!document.querySelector('canvas'))r();else if(performance.now()>deadline)j(Error('frame timeout'));else setTimeout(wait,1)}wait()})}}`)
+        window.resting=()=>localStorage.length>0&&document.querySelector('canvas').hidden;
+        window.ticks=async(n,dt=1000/60)=>{for(let i=0;i<n;i++){const prev=seq;if(!f)throw Error('no scheduled frame');const cb=f;f=null;cb(time+=dt);await new Promise((r,j)=>{let deadline=performance.now()+2000;function wait(){if(seq>prev||!document.querySelector('canvas')||resting())r();else if(performance.now()>deadline)j(Error('frame timeout'));else setTimeout(wait,1)}wait()})}}`)
       const poster = await sample(p)
       assert.deepEqual(poster[0], [128, 64, 32, 255])
       await p.evaluate(compiled.assets![0].content)
@@ -351,39 +352,31 @@ test('patterned first exposure, mixed trusted regions, nonfinite channels, alloc
       await p.evaluate('ticks(1)')
       const resized = await sample(p)
       assert.deepEqual(resized[0], active[0])
-      // A blocked neighbour does not reset this displayed history, and should
-      // not inherit the slow decision for the only remaining visible effect.
+      // A blocked neighbour does not reset this displayed history.
       await p.evaluate(
         `hero.nextElementSibling.style.transform='translateX(1px)'`,
       )
       await p.evaluate('ticks(1)')
       assert.deepEqual((await sample(p))[0], resized[0])
-      await p.evaluate('ticks(24,120)')
+      await p.evaluate(
+        '(async()=>{for(let i=0;i<40&&!resting();i++)await ticks(1,120)})()',
+      )
       assert.equal(
         await p.evaluate(
-          `document.querySelectorAll('canvas,[data-gpu-painted]').length`,
+          `document.querySelectorAll('canvas:not([hidden]),[data-gpu-painted]').length`,
         ),
         0,
       )
-      assert.ok(
-        await p.evaluate(
-          `Object.keys(localStorage).length===1 && Object.keys(localStorage)[0].includes('arithmetic')`,
-        ),
-      )
+      assert.ok(await p.evaluate(`localStorage['culm:slow']>Date.now()`))
       await p.evaluate(`hero.nextElementSibling.style.transform=''`)
       assert.deepEqual(await sample(p), poster)
       await p.setScripts(false)
       assert.ok((await p.goto(pathToFileURL(file).href, 10000)).ok)
       await p.setScripts(true)
       await p.evaluate(compiled.assets![0].content)
-      assert.ok(
-        await p.evaluate(
-          `(async()=>{for(let n=0;n<100;n++){if(document.querySelectorAll('[data-gpu-painted]').length===1)return true;await new Promise(r=>setTimeout(r,10))}return false})()`,
-        ),
-      )
-      const remembered = await sample(p)
-      assert.deepEqual(remembered[0], poster[0])
-      assert.notDeepEqual(remembered[1], poster[1])
+      // the next page waits out the same rest
+      await p.evaluate('new Promise(r=>setTimeout(r,700))')
+      assert.deepEqual(await sample(p), poster)
       t.diagnostic(JSON.stringify({ poster, early, blended, active, resized }))
       assert.deepEqual(p.errors, [])
     } finally {

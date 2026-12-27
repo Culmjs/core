@@ -36,6 +36,7 @@ export const CHECK_IDS = [
   'glow',
   'emoji-icon',
   'fonts',
+  'motion-refused',
   'small-label',
   'cut-label',
   'cut-layer',
@@ -43,7 +44,7 @@ export const CHECK_IDS = [
 
 export type CheckId = (typeof CHECK_IDS)[number]
 
-/** The checks that judge the design, and the two that cannot tell a slip from a choice (`small-label`, `cut-layer`): reported as advice, and never a failure. */
+/** The checks that judge the design, and the two that cannot tell a slip from a choice (`small-label`, `cut-layer`), and a motion that stays static (`motion-refused`), as the page still shows its still version: reported as advice, and never a failure. */
 export const ADVICE_CHECKS: readonly CheckId[] = [
   'stretched-button',
   'header-edge',
@@ -59,6 +60,7 @@ export const ADVICE_CHECKS: readonly CheckId[] = [
   'emoji-icon',
   'small-label',
   'cut-layer',
+  'motion-refused',
 ]
 
 /** The class 1 checks, which nothing may allow. A test holds this to the class of each check. */

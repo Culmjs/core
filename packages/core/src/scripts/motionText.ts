@@ -166,7 +166,9 @@ export function measureLayers(
       n.replaceWith(r)
       s.append(n)
     })
-    const rtl = getComputedStyle(root).direction == 'rtl',
+    // measured px carry the scale of the block and of what is around it, a margin does not
+    const zoom = rect(root).width / root.offsetWidth || 1,
+      rtl = getComputedStyle(root).direction == 'rtl',
       edge = (r: DOMRect) => (rtl ? -r.right : r.left)
     // a unit may first wrap to the next line (its letters lost their kerning too); each pass mends the pairs that share a line, so it comes back
     for (let pass = 0; pass < 3; pass++) {
@@ -185,7 +187,9 @@ export function measureLayers(
           ).style
           if (abs(t - line) < 1 && abs(n - now) < 1)
             box.marginInlineStart =
-              (parseFloat(box.marginInlineStart) || 0) + d - prev + 'px'
+              (parseFloat(box.marginInlineStart) || 0) +
+              (d - prev) / zoom +
+              'px'
           line = t
           now = n
           prev = d
@@ -195,7 +199,9 @@ export function measureLayers(
       range.selectNodeContents(leaf)
       const r = rect(range)
       // the edge the passes above line up: a kerned letter is not as wide alone
-      rejectMeasurement(abs(edge(r) - edge(orig)) > 1 || abs(r.y - orig.y) > 1)
+      rejectMeasurement(
+        max(abs(edge(r) - edge(orig)), abs(r.y - orig.y)) > max(1, zoom),
+      )
     })
     // Gradient letters (textFill): a unit that moves by itself leaves the block's clipped background, so each piece of text paints its own part of the one gradient, and the block's letter layer is sized to nothing.
     if (/^text/.test(getComputedStyle(root).webkitBackgroundClip)) {

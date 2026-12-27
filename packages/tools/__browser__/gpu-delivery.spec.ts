@@ -369,7 +369,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
         backgrounds: string[]
       }[] = []
       // the runner's own answers, asked for the paths a page and its assets are served at
-      let answers: Parameters<Page['answer']>[0] | undefined
+      const answers: Parameters<Page['answer']>[0][] = []
       try {
         const result = await runMeasure({
           registry: project.registry,
@@ -388,7 +388,7 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
               return {
                 ...page,
                 answer: fn => {
-                  answers = fn
+                  answers.push(fn)
                   return page.answer(fn)
                 },
                 goto: async (url, timeout) => {
@@ -405,30 +405,33 @@ test('build, dev and a one-page measurement of a mixed site agree on media, page
           },
         })
         assert.deepEqual(result.incomplete, [])
-        assert.equal(seen.length, 1)
-        assert.equal(
-          seen[0].meta,
-          policy.replace("; frame-ancestors 'self'", ''),
-        )
-        assert.equal(seen[0].imageWidth, 10)
-        assert.match(seen[0].backgrounds[0], /\/assets\/scene.svg"\)/)
-        assert.match(seen[0].backgrounds[1], /\/assets\/ordinary"\)/)
-        // the page runs under the site policy and the measurement sandbox, and every route is answered with the site policy
-        assert.ok(
-          seen[0].enforced.includes(policy),
-          seen[0].enforced.join(' | '),
-        )
-        assert.ok(
-          seen[0].enforced.some(e => e.startsWith('sandbox allow-scripts')),
-        )
-        for (const path of ['/', ...paths])
+        // the page at rest, then the same page again for what its motion leaves static
+        assert.equal(seen.length, 2)
+        assert.equal(answers.length, 2)
+        for (const page of seen) {
           assert.equal(
-            (await answers!(new URL(path, 'https://site.culm.invalid').href))
-              ?.policy,
-            policy,
-            path,
+            page.meta,
+            policy.replace("; frame-ancestors 'self'", ''),
           )
-        checkOwners(seen[0].html)
+          assert.equal(page.imageWidth, 10)
+          assert.match(page.backgrounds[0], /\/assets\/scene.svg"\)/)
+          assert.match(page.backgrounds[1], /\/assets\/ordinary"\)/)
+          // the page runs under the site policy and the measurement sandbox
+          assert.ok(page.enforced.includes(policy), page.enforced.join(' | '))
+          assert.ok(
+            page.enforced.some(e => e.startsWith('sandbox allow-scripts')),
+          )
+          checkOwners(page.html)
+        }
+        // every route is answered with the site policy
+        for (const answer of answers)
+          for (const path of ['/', ...paths])
+            assert.equal(
+              (await answer(new URL(path, 'https://site.culm.invalid').href))
+                ?.policy,
+              policy,
+              path,
+            )
       } finally {
         await b.browser.close()
       }

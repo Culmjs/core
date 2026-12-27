@@ -561,6 +561,10 @@ A looping motion (`repeat: "loop"`) is run by the timeline host, which grew by 1
 
 A split text keeps its kerning, so the timeline host grew by 320 bytes: `TIMELINE_SCRIPT` from 7,335 (0.0.1-beta.3 as released) to 7,655 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 4,802 to 5,121. A text whose split is refused plays no motion and stays static, as in 0.0.1-beta.3.
 
+## 0.0.1-beta.11: the timeline script
+
+A scroll range, steps that run together, a resize that keeps the visitor's place in a pinned scene, split letters on a scaled text and the mark of a refused split: `TIMELINE_SCRIPT` from 8,375 to 8,754 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,848 to 5,963. Neither counts in `appScripts`.
+
 ## 0.0.1-beta.10: the timeline script
 
 A split text with a `textFill` paints each piece with its own part of the gradient, so the timeline host grew: `TIMELINE_SCRIPT` from 7,655 to 8,375 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,121 to 5,848. Neither counts in `appScripts`.

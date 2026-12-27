@@ -46,6 +46,8 @@ type Lookup = (
 const common = {
   trigger: true,
   pinPx: true,
+  startPercent: true,
+  endPercent: true,
   scrollFallback: true,
   repeat: true,
   physical: true,
@@ -117,6 +119,20 @@ export function checkMotion(c: Ctx, e: Entry): void {
       'Pinning needs a scroll trigger and a distance of 1 to 4,000 pixels.',
       'motion.pinPx',
     )
+  const { startPercent: from = 0, endPercent: to = 100 } = m
+  if (m.startPercent !== undefined || m.endPercent !== undefined) {
+    const path = `motion.${m.startPercent !== undefined ? 'startPercent' : 'endPercent'}`
+    if (tr !== 'scroll' || m.pinPx !== undefined)
+      say(
+        'startPercent and endPercent need a scroll trigger without pinPx: a pinned scene starts and ends with its pin.',
+        path,
+      )
+    else if (!isNum(from, 0, 100) || !isNum(to, 0, 100) || from >= to)
+      say(
+        'startPercent and endPercent are numbers from 0 to 100, the start below the end.',
+        path,
+      )
+  }
   if (
     m.scrollFallback !== undefined &&
     (tr !== 'scroll' || m.scrollFallback !== 'timeline')
@@ -145,6 +161,7 @@ export function checkMotion(c: Ctx, e: Entry): void {
       for (const step of steps)
         step.target = presetTarget(e.w, step.target, e.ns)
       checkTargets(e.w, steps, say)
+      checkTogether(e.w, steps, say)
       checkBlur(e.w, steps, say)
       checkFollowMotion(e.w, steps, say)
       checkLoopMotion(e.w, steps, say)
@@ -160,6 +177,7 @@ export function checkMotion(c: Ctx, e: Entry): void {
   checkSteps(m.steps, say)
   if (c.out.length === before) {
     checkTargets(e.w, m.steps as Step[], say)
+    checkTogether(e.w, m.steps as Step[], say)
     checkBlur(e.w, m.steps as Step[], say)
     checkFollowMotion(e.w, m.steps as Step[], say)
     checkLoopMotion(e.w, m.steps as Step[], say)
@@ -213,6 +231,31 @@ const stepTargets = (owner: Node, s: Step): (Node | undefined)[] => {
       : t === 'self' || t === 'path'
         ? [owner]
         : []
+}
+
+/** Steps that run together may not animate one property of one target: each writes the whole value. */
+function checkTogether(owner: Node, steps: Step[], say: Say) {
+  let taken: [Node | undefined, string][] = []
+  steps.forEach((s, i) => {
+    if (!s.with) taken = []
+    const t = s.target
+    const part = typeof t === 'object' ? t.part : t
+    const unit = part === 'path' || oneOf(part, split) ? part : ''
+    const mine = (
+      unit && typeof t !== 'object' ? [owner] : stepTargets(owner, s)
+    ).flatMap(n =>
+      Object.keys(s.from).map((k): [Node | undefined, string] => [
+        n,
+        `${unit} ${k.replace(/^(x|scale).*/, '$1')}`,
+      ]),
+    )
+    if (mine.some(([n, k]) => taken.some(([m, j]) => m === n && j === k)))
+      say(
+        'This step runs together with one that animates the same property of the same target. Leave out with, or give one of them another property or target.',
+        `motion.steps.${i}.with`,
+      )
+    taken.push(...mine)
+  })
 }
 
 /** The individual transform property each frame field animates. */
@@ -441,6 +484,7 @@ export function checkComposedMotions(
           )
             c.out.pop()
         }
+        checkTogether(w, m.steps, once)
         checkBlur(w, m.steps, once)
         checkFollowMotion(w, m.steps, once)
         checkLoopMotion(w, m.steps, once)

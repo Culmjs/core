@@ -53,12 +53,13 @@ A motion has 1 to 16 steps. A step has:
 | `target`     | What moves, see [Targets](#targets)                                                                                |
 | `from`, `to` | The first and the last frame. Both name the same properties, see [Frames](#frames)                                 |
 | `durationMs` | 1 to 10,000                                                                                                        |
-| `delayMs`    | 0 to 10,000, counted from the end of the step before it                                                            |
+| `delayMs`    | 0 to 10,000, counted from the end of the step before it, or from its start when the step has `with`                |
+| `with`       | `"previous"`: starts together with the step before it. Not on the first step                                       |
 | `staggerMs`  | 0 to 1,000: how much later each next child, line, word or letter starts                                            |
 | `ease`       | `linear`, `ease-out` or `expo-out`. `linear` when left out                                                         |
 | `mask`       | `true`: each line, word or letter moves inside a box of its own that hides what is outside it. For split text only |
 
-Times are whole numbers. Steps run one after the other.
+Times are whole numbers. Steps run one after the other, unless a step has `with`. The next step without it waits until all of them have ended. Steps that run together may not move the same property of the same target.
 
 ### Triggers
 
@@ -238,17 +239,62 @@ On the link itself a hover motion may have several targets, a `staggerMs` or a `
 }
 ```
 
+## A scroll motion with a start and an end
+
+A `scroll` motion runs for the whole way of the node through the window. `startPercent` and `endPercent` (0 to 100) make it run for a part of the way: 0 is the top of the node at the bottom of the window, 50 is its middle in the middle of the window, 100 is its bottom at the top of the window. The start is below the end. They are refused with `pinPx`. Here the caption starts a little after the title, and both are there before the block reaches the middle:
+
+```json node
+{
+  "id": "bakery",
+  "kind": "column",
+  "motion": {
+    "trigger": "scroll",
+    "startPercent": 10,
+    "endPercent": 45,
+    "steps": [
+      {
+        "target": { "id": "bakerytitle" },
+        "from": { "opacity": 0 },
+        "to": { "opacity": 1 },
+        "durationMs": 600
+      },
+      {
+        "target": { "id": "bakerynote" },
+        "with": "previous",
+        "delayMs": 200,
+        "from": { "opacity": 0 },
+        "to": { "opacity": 1 },
+        "durationMs": 600
+      }
+    ]
+  },
+  "children": [
+    {
+      "id": "bakerytitle",
+      "kind": "text",
+      "props": { "level": "h2", "runs": [{ "text": "From the oven" }] }
+    },
+    {
+      "id": "bakerynote",
+      "kind": "text",
+      "props": { "runs": [{ "text": "Every morning at seven" }] }
+    }
+  ]
+}
+```
+
 ## Other keys
 
-| Key              | Value                                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------------------- |
-| `repeat`         | `"loop"`: after the last step the first one starts again. For `load` and `enter-view`                    |
-| `scrollFallback` | `"timeline"`: a `scroll` motion is played by the script in a browser that has no scroll timelines in CSS |
-| `physical`       | `true`: see [Frames](#frames)                                                                            |
-| `host`           | `true`: the script plays steps that CSS could play. For `steps` only                                     |
+| Key                          | Value                                                                                                    |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `repeat`                     | `"loop"`: after the last step the first one starts again. For `load` and `enter-view`                    |
+| `startPercent`, `endPercent` | See [the scroll motion](#a-scroll-motion-with-a-start-and-an-end)                                        |
+| `scrollFallback`             | `"timeline"`: a `scroll` motion is played by the script in a browser that has no scroll timelines in CSS |
+| `physical`                   | `true`: see [Frames](#frames)                                                                            |
+| `host`                       | `true`: the script plays steps that CSS could play. For `steps` only                                     |
 
 ## What it costs
 
-`load`, `hover`, `scroll` and a state play in CSS when every step has the same target (`self`, `children` or one id) and there is no `staggerMs`. So does `press` on a button. Everything else loads the motion script: `enter-view`, `pointer-x`, `pinPx`, `repeat`, split text, a drawn line. On a site with `navigation: "swap"` a page that loads this script is loaded in full ([live-data.md](app/live-data.md#changing-pages-in-place)).
+`load`, `hover`, `scroll` and a state play in CSS when every step has the same target (`self`, `children` or one id) and there is no `staggerMs` or `with`. So does `press` on a button. Everything else loads the motion script: `enter-view`, `pointer-x`, `pinPx`, `repeat`, split text, a drawn line. On a site with `navigation: "swap"` a page that loads this script is loaded in full ([live-data.md](app/live-data.md#changing-pages-in-place)).
 
 For a loop that never stops there is no need for a motion. `style.base.animate` is `spin`, `pulse` or, on a text or a button, `shimmer`, and `style.base.transition` eases a change of a hover or a state.

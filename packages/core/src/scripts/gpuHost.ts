@@ -1,8 +1,11 @@
 import type { Binding, Region } from './gpuWorker.ts'
 
 type Box = [number, number, number, number]
-type Row = [HTMLElement, string, Binding, string, number?]
+type Row = [HTMLElement, Binding, string, number?, Box?]
 declare const WORKER_SOURCE: string
+/** Set by scripts/gen-scripts.ts: true only in the copy that `culm check` runs, which writes on each region why it stays static. A visitor's copy holds none of it. */
+declare const REFUSALS: boolean
+let refusal: [reason: string, by: Element]
 
 const { min, max } = Math
 const box = (r: DOMRect): Box => [r.left, r.top, r.right, r.bottom]
@@ -49,10 +52,13 @@ export function hostGpu(
     return
   let obs: (IntersectionObserver | ResizeObserver)[], dead: number | undefined
   const rows: Row[] = [],
-    stored = (k: string, v?: 1) => {
+    // when the shaders may start again after a rest; the next page waits for it too
+    until = (v?: number) => {
       try {
-        const s = localStorage
-        return v ? (s[k] = '1') : +s[k]
+        const s = localStorage,
+          k = 'culm:slow'
+        // more than an hour ahead: the clock was wrong when it was kept
+        return +(v ? (s[k] = v) : s[k] < Date.now() + 36e5 && s[k])
       } catch {
         /* denied */
       }
@@ -79,19 +85,16 @@ export function hostGpu(
         d = reg && J.definitions[reg.definition],
         s = reg && reg.settings
       if (!d || !s) continue
-      const key = 'culm:slow:' + (d.builtin || JSON.stringify(d))
-      if (!stored(key))
-        rows.push([
-          el,
-          key,
-          [
-            d.source,
-            s,
-            d.reviewed === true ? (d.builtin ? 2 : 1) : 0,
-            (d.wasm || 0).bytesBase64,
-          ],
-          '',
-        ])
+      rows.push([
+        el,
+        [
+          d.source,
+          s,
+          d.reviewed === true ? (d.builtin ? 2 : 1) : 0,
+          (d.wasm || 0).bytesBase64,
+        ],
+        '',
+      ])
     }
     if (!rows.length) return
     obs = [w.IntersectionObserver, w.ResizeObserver].map(O => {
@@ -117,13 +120,13 @@ export function hostGpu(
     last = 0,
     scale = 0.25,
     streak = 0,
-    point = [0, 0],
-    slot = 0
+    rest = 5e3,
+    start = until()!,
+    point = [0, 0]
   let canvas: HTMLCanvasElement, worker: Worker
-  const history: string[][] = []
   const hide = (r: Row) => (
     r[0].toggleAttribute('data-gpu-painted', false),
-    (r[3] = '')
+    (r[2] = '')
   )
   function pause() {
     if (canvas) canvas.hidden = true
@@ -153,6 +156,7 @@ export function hostGpu(
     live: boolean,
   ): [string, number[]] | undefined {
     const own = getComputedStyle(el)
+    if (REFUSALS) refusal = ['border', el]
     if (bdr(own)) {
       if (!builtin) return
       'Left Top Right Bottom'
@@ -169,6 +173,7 @@ export function hostGpu(
         )
       if (!(vis = cut(vis, clip) as Box)) return
     }
+    if (REFUSALS) refusal = ['covered', el]
     const F = [0.01, 0.5, 0.99]
     if (!F.some(px => F.some(py => sample(vis, px, py) === el))) return
     const color = own.backgroundColor
@@ -184,6 +189,7 @@ export function hostGpu(
       inside = 1
     for (let n: Element | null = el, p: Element | null; n; n = p) {
       const s = getComputedStyle(n)
+      if (REFUSALS) refusal = ['around', n]
       p = n.parentElement
       if (n !== el) {
         if (inside && !opaque) sig += ';' + s.background
@@ -203,10 +209,13 @@ export function hostGpu(
             (n !== el && paintedBg(s))))
       )
         return
-      for (const peer of p ? p.children : [])
-        if (peer !== n && peer !== canvas && cut(vis, bounds(peer))) return
+      // what lies beside main (a sticky header) is painted over the canvas, which stays in main's own layer
+      for (const peer of inside ? p!.children : [])
+        if (peer !== n && peer !== canvas && cut(vis, bounds(peer))) {
+          if (REFUSALS) refusal = ['over', peer]
+          return
+        }
     }
-    if (inside) return
     if (builtin)
       for (const n of el.querySelectorAll('*')) {
         const s = getComputedStyle(n)
@@ -224,6 +233,7 @@ export function hostGpu(
     while ((node = walk.nextNode())) {
       const text = node.nodeType === 3,
         n = text ? node.parentElement! : (node as HTMLElement)
+      if (REFUSALS) refusal = ['inside', n]
       if (text) {
         if (!node.textContent!.trim()) continue
         if (inScope(n)) return
@@ -289,9 +299,11 @@ export function hostGpu(
         })
       }
     }
+    if (REFUSALS) refusal = ['content', el]
     if (!witness) return
     if (!live) {
       el.toggleAttribute('data-gpu-p', true)
+      if (REFUSALS) refusal = ['inside', el]
       const ok = kids.every(s => order(s) === promoted)
       el.toggleAttribute('data-gpu-p', false)
       if (!ok) return
@@ -315,13 +327,12 @@ export function hostGpu(
           doc.querySelectorAll('form,form *,[form],input,select,textarea'),
           bounds,
         ),
-        draws: Region[] = [],
-        active: string[] = []
+        draws: Region[] = []
       let path = '',
         blocked = 0
       rows.map((row, i) => {
-        if (row[4]) return
-        const [el, id, binding] = row,
+        if (row[3] || (Date.now() < start && (blocked = 1))) return
+        const [el, binding] = row,
           mode = binding[2],
           b = bounds(el),
           vis = cut(b, [0, 0, W, H]),
@@ -331,21 +342,35 @@ export function hostGpu(
         const [x, y, R2, T] = [b[0], H - b[3], b[2], H - b[1]].map((v, k) =>
           (k < 2 ? Math.ceil : Math.floor)(sc(v, k)),
         )
+        const at = cut([x, y, R2, T], [0, 0, dw, dh])
+        if (REFUSALS)
+          refusal = [forms.some(f => cut(f, vis)) ? 'form' : 'size', el]
         const ok =
           !forms.some(f => cut(f, vis)) &&
-          (mode || !vis.some((v, k) => sc(v, k) % 1)) &&
-          cut([x, y, R2, T], [0, 0, dw, dh]) &&
+          at &&
           backdrop(el, vis, b, mode === 2, live)
+        if (REFUSALS) {
+          if (ok) delete el.dataset.gpuRefused
+          else
+            el.dataset.gpuRefused =
+              refusal[0] +
+              ' ' +
+              refusal[1].closest<HTMLElement>('[data-id]')!.dataset.id
+        }
         if (!ok) return (hide(row), (blocked = 1))
         const clip = `M${b[0]} ${b[1]}H${b[2]}V${b[3]}H${b[0]}Z`
-        const shape = [W, H, x, y, R2, T] + clip,
-          full = shape + ';' + ok[0],
-          valid = row[3] === (live ? shape : full)
+        // The limiter reads back the window's own pixels. So a scroll keeps the drawing while it uncovers none that this region did not draw last; else it starts again, as a resize does.
+        const shape = W + ' ' + H,
+          full = shape + at + ok[0],
+          valid = live
+            ? row[2] === shape && cut(row[4]!, at) + '' == at + ''
+            : row[2] === full
         const show = valid && (live || !pending)
         el.toggleAttribute('data-gpu-painted', show)
-        row[3] = pending ? (valid ? row[3] : '') : show ? shape : full
+        row[2] = pending && !valid ? '' : show ? shape : full
         if (show) path += clip
-        active.push(id)
+        // kept while an answer is awaited too: what left the region then has shown something else, and must start again
+        row[4] = at
         draws.push([x, y, R2 - x, T - y, i, ok[1], show])
       })
       if (!draws.length)
@@ -362,21 +387,26 @@ export function hostGpu(
       if (!pending) {
         const dt = last ? now - last : 0
         if (last) {
+          // a slow frame among quick ones costs part of the way up, not all of it
           streak =
-            dt > 25 ? min(0, streak) - 1 : dt <= 16.7 ? max(0, streak) + 1 : 0
+            dt > 25
+              ? streak > 30
+                ? streak - 30
+                : min(0, streak) - 1
+              : dt < 20
+                ? max(0, streak) + 1
+                : 0
           if (streak === 60 || streak === -8) {
             scale = min(1, scale * (streak < 0 ? 0.5 : 2))
             streak = 0
-            if (scale < 0.25) {
-              if (history[7])
-                active.map(
-                  k => history.every(h => h.includes(k)) && stored(k, 1),
-                )
-              return stop()
+            if (scale < 0.125) {
+              // Too slow at the lowest quality: rest, for longer each time, and try again.
+              scale = 0.125
+              until((start = Date.now() + (rest *= 2)))
+              return (pause(), wake())
             }
           }
         }
-        history[slot++ & 7] = active
         last = now
         time += min(33, dt) / 1000
         let surface: OffscreenCanvas | undefined
@@ -403,9 +433,9 @@ export function hostGpu(
               if (!d.map) return stop()
               d.map(
                 (idx: number) =>
-                  rows[idx] && (hide(rows[idx]), (rows[idx][4] = 1)),
+                  rows[idx] && (hide(rows[idx]), (rows[idx][3] = 1)),
               )
-              if (rows.every(r => r[4])) stop()
+              if (rows.every(r => r[3])) stop()
               else wake()
             }
             clearTimeout(pending)
@@ -413,7 +443,11 @@ export function hostGpu(
           }
           main!.append(canvas)
         }
-        pending = (setTimeout as typeof w.setTimeout)(stop, 1500)
+        // the second wait lets an answer that a busy page held up be read first
+        pending = (setTimeout as typeof w.setTimeout)(
+          () => (pending = (setTimeout as typeof w.setTimeout)(stop)),
+          1500,
+        )
         worker.postMessage(
           [
             (W * work) | 0,
@@ -421,7 +455,7 @@ export function hostGpu(
             draws,
             time,
             surface,
-            surface && rows.map(r => r[2]),
+            surface && rows.map(r => r[1]),
             w.scrollY,
             ...point,
             dw,
@@ -438,7 +472,18 @@ export function hostGpu(
     }
   }
   on(w, 'scroll resize', wake, 1)
-  on(w, 'pagehide', stop)
+  on(w, 'pagehide', () => {
+    stop()
+    // the back button can bring this same page back
+    w.addEventListener(
+      'pageshow',
+      () => {
+        doc.culmGpu = 0
+        hostGpu(doc, w)
+      },
+      { once: true },
+    )
+  })
   on(
     w,
     'pointermove',

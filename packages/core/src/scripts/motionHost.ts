@@ -44,12 +44,16 @@ export type Scene = {
     unit?: 'words' | 'lines' | 'letters'
     tracks: PackedTrack[]
     delay: number
+    /** Counted from the start of the part before it, not from the end of all. */
+    with?: true
     duration: number
     stagger?: number
     mask?: true
     clip?: PackedTrack[]
   }[]
   text?: TextPlan
+  /** The part of its way through the view a scroll program runs in, 0 to 1. */
+  range?: [number, number]
   /** Run the whole program again from the start each time its last animation ends. */
   loop?: true
 }
@@ -209,6 +213,8 @@ export function hostMotion(
           ;[groups, restore] = measureLayers(owner as HTMLElement, s.text!)
           const words = groups('words'),
             ok = marked(!!words.size)
+          // for the author, and `culm check`: this text stays whole at this width
+          owner.toggleAttribute('data-cm-refused', !ok)
           let w0 = owner.clientWidth
           watchSize(() => {
             if (w0 !== owner.clientWidth) re()
@@ -216,15 +222,16 @@ export function hostMotion(
           }, [owner, owner.parentElement!, ...words.keys()])
           if (!ok) return
           duration = 0
+          let o = 0
           parts.forEach(p => {
-            const o = (duration += p.delay)
+            let end = (o = (p.with ? o : duration) + p.delay)
             apply(p.clip, o)
             if (p.unit)
               groups(p.unit).forEach((i, e) =>
-                apply(p.tracks, (duration = o + i * p.stagger!), e),
+                apply(p.tracks, (end = o + i * p.stagger!), e),
               )
             else apply(p.tracks, o)
-            duration += p.duration
+            duration = max(duration, end + p.duration)
           })
           s.tracks.forEach(t => (t[2].duration = duration))
         }
@@ -316,7 +323,10 @@ export function hostMotion(
         return (parts && on(doc, 'visibilitychange', drive), void play())
       let intersecting: boolean | undefined,
         active = tr === 'enter-view' || tr === 'load',
-        wake: ((e: Event) => boolean) | undefined
+        wake: ((e: Event) => boolean) | undefined,
+        // where a pinned block's top was when the page was last drawn, and how wide the window
+        seen = 1,
+        wide = 0
       function syncView(ev?: IntersectionObserverEntry[] | Event) {
         if (scope.aborted) return
         if (ev)
@@ -332,8 +342,11 @@ export function hostMotion(
           const r = rect(owner),
             h = w.innerHeight
           setT(owner)
+          seen = r.top
+          wide = w.innerWidth
           const pass = (dy: number) => unit((h - r.top + dy) / (h + r.height)),
-            prog = pass(0)
+            prog = pass(0),
+            [from, to] = s.range || [0, 1]
           if (layout) {
             const sy = w.scrollY,
               sx = w.scrollX
@@ -381,7 +394,7 @@ export function hostMotion(
                       ? (x! - r.left) / r.width
                       : pin
                         ? -r.top / pin
-                        : prog,
+                        : (prog - from) / (to - from),
                   ),
               )
             }
@@ -437,7 +450,26 @@ export function hostMotion(
             'scroll resize',
             e => {
               const rs = e.type[0] === 'r'
-              if (pin && rs) stop()
+              if (pin && rs && animations.length) {
+                // The room a pin holds is measured without it, taking it away scrolls the page, and at another width a text above wraps again: put the visitor back where they were. At the same width that is where they are now: they may have scrolled since the page was drawn.
+                // shortcut: a scroll in the very frame in which the width changes is lost
+                const inside =
+                    wide !== w.innerWidth && seen <= 0 && seen >= -pin,
+                  // chosen once: the page can move by the pin before the second look
+                  side = !inside && rect(owner).top < -pin ? 'bottom' : 'top',
+                  edge = () => rect(owner)[side],
+                  was = inside ? seen : edge()
+                // the browser's own scroll anchoring would follow a block that a pin moves
+                const anchor = (v: string) =>
+                  ((owner as HTMLElement).style.overflowAnchor = v)
+                anchor('none')
+                stop()
+                play()
+                const by = edge() - was
+                // even a scroll by nothing stops one that is under way
+                if (by) w.scrollBy({ top: by, behavior: 'instant' })
+                anchor('')
+              }
               if (
                 visible ||
                 intersecting ||

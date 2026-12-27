@@ -103,6 +103,55 @@ test('a bounded, two-step program addresses its owner and an authored descendant
     )
 })
 
+test('a scroll range and steps that run together are checked', () => {
+  const scroll = (o: object) =>
+    raw({ trigger: 'scroll', steps: [step()], ...o })
+  for (const o of [
+    { startPercent: 20 },
+    { endPercent: 50 },
+    { startPercent: 0, endPercent: 100 },
+  ])
+    assert.deepEqual(validateSite(scroll(o), reg), [])
+  for (const [o, path] of [
+    [{ startPercent: 50, endPercent: 50 }, 'startPercent'],
+    [{ startPercent: -1 }, 'startPercent'],
+    [{ endPercent: 101 }, 'endPercent'],
+    [{ endPercent: '50' }, 'endPercent'],
+    [{ endPercent: 50, trigger: 'load' }, 'endPercent'],
+    [{ startPercent: 20, pinPx: 400 }, 'startPercent'],
+  ] as const)
+    refused(scroll(o), `motion.${path}`)
+
+  const beside = (s: Partial<Step>, first = step()) =>
+    raw(motion(first, { ...step(), with: 'previous', ...s }))
+  const move = { from: { xPx: 0 }, to: { xPx: 9 } }
+  for (const doc of [
+    beside({ target: { id: 'title' } }),
+    beside(move),
+    // one after another is free to animate the same property
+    raw(motion(step(), step())),
+  ])
+    assert.deepEqual(validateSite(doc, reg), [])
+  refused(beside({}), 'motion.steps.1.with')
+  // the block's children include the one the id names
+  refused(
+    beside({ target: { id: 'title' } }, step('children')),
+    'motion.steps.1.with',
+  )
+  refused(
+    beside(
+      { from: { xPercent: 0 }, to: { xPercent: 9 } },
+      { ...step(), ...move },
+    ),
+    'motion.steps.1.with',
+  )
+  refused(raw(motion({ ...step(), with: 'previous' })), 'motion.steps.0.with')
+  refused(
+    raw(motion(step(), { ...step('children'), with: 'next' as 'previous' })),
+    'motion.steps.1.with',
+  )
+})
+
 test('refusals describe the field on the stored node, including on direct compile', () => {
   for (const durationMs of [0, -1, 1.5, 10001, NaN, Infinity]) {
     const doc = site({ ...step(), durationMs })

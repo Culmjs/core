@@ -77,7 +77,9 @@ const setup = async (
   await p.setViewport(width, 800)
   await p.setReducedMotion(false)
   assert.ok((await p.goto(pathToFileURL(file).href, 10000)).ok)
+  // A worker's picture reaches the page when its drawing task ends. The answer waits for that here, so no screenshot is taken between the two and counts two drawings as one.
   await p.evaluate(`(()=>{
+    const B=Blob;window.Blob=class extends B{constructor(parts,o){super(o?.type==='text/javascript'?['const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};',window.mark??'',...parts]:parts,o)}};
     window.owners=[...document.querySelectorAll('[data-culm-gpu]')];
     const raf=requestAnimationFrame;window.paint=()=>new Promise(r=>raf(()=>raf(r)));
     let next,at=100,ack;window.requestAnimationFrame=f=>{next=f;return 1};
@@ -109,6 +111,10 @@ async function colors(p: Page, points: Point[]) {
 async function samples(p: Page, points: Point[]) {
   return (await colors(p, points)).map(rgba => rgba[0])
 }
+// Two drawings can still reach the page together. This paints the number of the drawing, times 6, near the bottom left corner of the second owner, so that a test can tell which one a screenshot shows.
+const frameMark = `(()=>{const P=WebGL2RenderingContext.prototype,blit=P.blitFramebuffer;let n=0;
+  P.blitFramebuffer=function(...a){blit.apply(this,a);this.enable(this.SCISSOR_TEST);this.scissor(4,a[3]-636,8,8);this.clearColor(++n*6/255,0,0,1);this.clear(this.COLOR_BUFFER_BIT);this.clearColor(0,0,0,0);this.disable(this.SCISSOR_TEST)}})();`
+const markAt: Point = [7, 631]
 const marked = `owners.map(e=>e.hasAttribute('data-gpu-painted'))`
 const alternating =
   'vec4 shade(vec2 uv){return vec4(vec3(float(int(uv.x*u_resolution.x)%2)),0.0);}'
@@ -298,7 +304,7 @@ test('foreground promotion preserves authored negative-z paint or leaves its own
     },
   )
 })
-test('continuous slow draws downshift through neighbour churn and remember only the continuous effect', async t => {
+test('continuous slow draws downshift through neighbour churn, then every shader rests and starts again', async t => {
   const { p, start, tick } = await setup(t, middle)
   const points: Point[] = [
     [42, 180],
@@ -310,7 +316,7 @@ test('continuous slow draws downshift through neighbour churn and remember only 
   assert.deepEqual(await p.evaluate(marked), [true, true])
   assert.equal(await p.evaluate('work.at(-1)'), 320)
   await p.evaluate(`window.slowStart=work.length`)
-  for (let group = 0; group < 6; group++) {
+  for (let group = 0; group < 8; group++) {
     // Four absent, four present. The intermittent effect is PRESENT on the
     // final slow opportunity but never participates for eight consecutively.
     await p.evaluate(`owners[1].style.marginTop='${group % 2 ? '0' : '900px'}'`)
@@ -321,31 +327,36 @@ test('continuous slow draws downshift through neighbour churn and remember only 
     await tick(4, 40)
   }
   const ids = await p.evaluate<number[][]>('members.slice(slowStart)')
-  assert.ok(ids.length >= 17 && ids.length <= 24, JSON.stringify(ids))
+  assert.ok(ids.length >= 25 && ids.length <= 32, JSON.stringify(ids))
   ids.forEach((r, i) =>
     assert.deepEqual(r, Math.floor(i / 4) % 2 ? [0, 1] : [0]),
   )
   const widths = await p.evaluate<number[]>(
     '[...new Set(work.slice(slowStart))]',
   )
-  assert.deepEqual(widths, [320, 160, 80])
+  assert.deepEqual(widths, [320, 160, 80, 40])
   assert.equal(
     await p.evaluate(
-      `document.querySelectorAll('canvas,[data-gpu-painted]').length`,
+      `document.querySelectorAll('canvas:not([hidden]),[data-gpu-painted]').length`,
     ),
     0,
   )
   assert.deepEqual(await samples(p, points), fallback)
-  const keys = await p.evaluate<string[]>(
-    `Object.keys(localStorage).filter(k=>k.startsWith('culm:slow:')&&localStorage[k]==='1')`,
+  assert.ok(await p.evaluate(`localStorage['culm:slow']>Date.now()`))
+  // it rests, and is never off for good: the same page tries again by itself, at the lowest quality
+  await p.evaluate(
+    `owners[1].style.marginTop='0';window.later=Date.now()+15000;Date.now=()=>later`,
   )
-  assert.equal(keys.length, 1)
-  assert.ok(keys[0].includes('"survey_contours"'), JSON.stringify(keys))
-  t.diagnostic(
-    JSON.stringify({ widths, draws: ids.length, flagged: 'survey_contours' }),
-  )
+  await p.evaluate(`new Promise(r=>setTimeout(r,600))`)
+  await tick(3, 16)
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+  assert.equal(await p.evaluate('work.at(-1)'), 40)
+  await tick(60, 16)
+  assert.equal(await p.evaluate('work.at(-1)'), 80)
+  assert.equal(await p.evaluate('workerCount'), 1)
+  t.diagnostic(JSON.stringify({ widths, draws: ids.length }))
 })
-test('disjoint drawable owners share the device clock but earn no persistent slow identity', async t => {
+test('disjoint drawable owners share the device clock and its rest', async t => {
   const { p, start, tick } = await setup(t, middle)
   const solo = (i: number) =>
     p.evaluate(
@@ -359,17 +370,17 @@ test('disjoint drawable owners share the device clock but earn no persistent slo
   }
   assert.deepEqual(await p.evaluate('[...new Set(work)]'), [80, 160, 320])
   await p.evaluate('window.slowStart=work.length')
-  for (let g = 0; g < 6; g++) {
+  for (let g = 0; g < 8; g++) {
     await solo(g % 2)
     await tick(4, 40)
   }
   assert.deepEqual(
     await p.evaluate('[...new Set(work.slice(slowStart))]'),
-    [320, 160, 80],
+    [320, 160, 80, 40],
   )
   assert.ok(
     await p.evaluate(
-      `draws.every(n=>n===1) && !document.querySelector('canvas') && !Object.keys(localStorage).some(k=>k.startsWith('culm:slow:'))`,
+      `draws.every(n=>n===1) && document.querySelector('canvas').hidden && localStorage['culm:slow']>Date.now()`,
     ),
   )
 })
@@ -377,7 +388,9 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
   const { p, start, tick } = await setup(t, middle)
   await p.evaluate(`owners[1].style.visibility='hidden'`)
   await start()
-  await tick(6, 40)
+  // the lowest quality, so that the next slow window ends in a rest
+  await tick(10, 40)
+  assert.equal(await p.evaluate('work.at(-1)'), 40)
   await p.evaluate(
     `Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'))`,
   )
@@ -401,9 +414,143 @@ test('resuming from hidden starts a fresh slow window charged to the preceding c
   await tick(1, 40)
   assert.ok(
     await p.evaluate(
-      `!document.querySelector('canvas') && Object.keys(localStorage).length===1 && Object.keys(localStorage)[0].includes('"survey_contours"')`,
+      `document.querySelector('canvas').hidden && localStorage['culm:slow']>Date.now()`,
     ),
   )
+})
+test('quality rises on a 60 Hz display, whose frames are 16 and 17 ms, with a slow one now and then', async t => {
+  const { p, start, tick } = await setup(t, middle)
+  await start()
+  for (let i = 0; i < 8; i++) {
+    await tick(40, 17)
+    await tick(1, 34)
+  }
+  assert.deepEqual(await p.evaluate('[...new Set(work)]'), [80, 160, 320])
+})
+test('a scroll that uncovers nothing new keeps the drawing; one that does starts it again', async t => {
+  const { p, start, tick } = await setup(
+    t,
+    'vec4 shade(vec2 uv){return vec4(vec3(u_set_speed>0.0?1.0:0.2),1.0);}',
+  )
+  await p.setViewport(320, 520)
+  // the title stays in sight: a shader paints only behind content a visitor can see
+  await p.evaluate(
+    `owners[1].style.visibility='hidden';owners[0].querySelector('h1').style.marginTop='200px'`,
+  )
+  const at: Point[] = [[300, 180]]
+  const [fallback] = await samples(p, at)
+  await start()
+  let [v] = await samples(p, at)
+  // a frame the busy worker skips is no step for the limiter
+  for (let i = 0; i < 60 && v! <= 200; i++) {
+    await tick(10, 16)
+    ;[v] = await samples(p, at)
+  }
+  assert.ok(v! > 200, String(v))
+  // the region leaves by the top: every pixel it still covers was its own
+  for (const y of [40, 80, 120]) {
+    await p.evaluate(`scrollTo(0,${y})`)
+    for (let i = 0; i < 4; i++) {
+      await tick(1, 16)
+      assert.deepEqual(await p.evaluate(marked), [true, false])
+      const [now] = await samples(p, at)
+      assert.ok(Math.abs(now! - v!) <= 1, `${y}: ${v} ${now}`)
+      v = now
+    }
+  }
+  await p.evaluate('scrollTo(0,40)')
+  await tick(1, 16)
+  const [again] = await samples(p, at)
+  assert.ok(Math.abs(again! - fallback!) <= 1, `${fallback} ${again}`)
+  await tick(4, 16)
+  assert.deepEqual(await p.evaluate(marked), [true, false])
+  assert.equal(await p.evaluate('workerCount'), 1)
+})
+// Two regions of one flat colour that touch, both under an orange shader: a pixel of the window is flat (34) or on its way to orange (255), whichever region holds it.
+async function touching(t: TestContext) {
+  const { p, start, tick } = await setup(
+    t,
+    'vec4 shade(vec2 uv){return vec4(1.0,0.6,0.0,1.0);}',
+  )
+  await p.setViewport(320, 600)
+  await p.evaluate(`(()=>{
+    owners.forEach((e,i)=>{
+      e.style.cssText+=';background:#224466;height:'+(i?1400:600)+'px';
+      e.querySelector('p').style.display='none';
+      e.querySelector('h1').style.cssText='margin:0;padding-top:'+(i?200:450)+'px;font:20px/24px Arial;color:#224466'});
+    // the host gives up on an answer after 1.5 s of real time, and screenshots take their own
+    const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms)
+  })()`)
+  await start()
+  const column = Array.from({ length: 30 }, (_, i): Point => [310, i * 20 + 5])
+  // every pixel in sight at the shader's own colour, at this place on the page
+  const grow = async (y: number) => {
+    await p.evaluate(
+      `(scrollTo(0,${y}),window.release&&(release(),release=null),held=false)`,
+    )
+    await tick(420, 24)
+    const full = (await samples(p, column)) as number[]
+    assert.ok(
+      full.every(v => v === 255),
+      JSON.stringify(full),
+    )
+    return full
+  }
+  await grow(0)
+  const step = async (y: number, late: boolean) => {
+    await p.evaluate(
+      `(scrollTo(0,${y}),window.release&&!${late}&&(release(),release=null),held=${late})`,
+    )
+    await tick(1, 16)
+    return (await samples(p, column)) as number[]
+  }
+  return { p, step, grow }
+}
+
+test('a region that scrolls into view during a late answer never shows what its neighbour drew', async t => {
+  const { p, step } = await touching(t)
+  const seen: number[][] = []
+  // its first drawing is sent at 250; the answer comes three frames later, after two more scrolls
+  for (const [y, late] of [
+    [250, true],
+    [330, true],
+    [335, true],
+    [340, false],
+    [340, false],
+    [340, false],
+  ] as const)
+    seen.push(await step(y, late))
+  // the strip that went from the first region to the second one between the drawing and the answer
+  const strip = seen.map(v => v[15]!)
+  assert.deepEqual(strip.slice(1, 4), [34, 34, 34], JSON.stringify(strip))
+  assert.ok(strip[5]! <= 36, JSON.stringify(strip))
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+})
+
+test('scrolling to and fro with late answers never brings a shader back at once', async t => {
+  const { p, step, grow } = await touching(t)
+  for (const [from, frames, path] of [
+    // away and back before one answer
+    [0, 3, [0, 300, 0, 0, 0]],
+    [330, 4, [330, 250, 330, 340, 330, 330]],
+    // and across the edge again and again, with answers one to three frames late
+    [0, 2, [250, 330, 340, 250, 330, 0, 300, 0, 260, 340, 0]],
+    [330, 3, [340, 250, 330, 0, 340, 200, 340, 250, 330, 0, 330]],
+    [250, 4, [330, 340, 250, 340, 330, 250, 0, 250, 330, 340, 250]],
+  ] as const) {
+    let last: number[] = await grow(from)
+    for (const [n, y] of path.entries()) {
+      const now = await step(y, n % frames !== frames - 1)
+      now.forEach((v, i) =>
+        assert.ok(
+          v <= last[i]! + 1,
+          JSON.stringify({ from, n, y, i, was: last[i], v }),
+        ),
+      )
+      last = now
+    }
+  }
+  assert.equal(await p.evaluate('workerCount'), 1)
 })
 test('overlapping foreground layers stay static; a clipped background does not seed an opaque padding fringe', async t => {
   const { p, start, tick } = await setup(t, middle)
@@ -444,6 +591,7 @@ for (const hz of [30, 60, 120])
     ]
     const stat = await samples(p, pts)
     assert.equal(stat[0], 128)
+    await p.evaluate(`void(window.mark=${JSON.stringify(frameMark)})`)
     await start()
     await tick(1)
     let prev = stat,
@@ -451,7 +599,13 @@ for (const hz of [30, 60, 120])
     const frames = []
     for (let n = 0; n < (hz === 30 ? 7 : hz === 60 ? 18 : 36); n++) {
       await tick(1, 1000 / hz)
-      const now = await samples(p, pts)
+      let now: number[], shown: number
+      // the first drawing was before the loop
+      for (let tries = 0; ; tries++) {
+        ;[shown, ...now] = await samples(p, [markAt, ...pts])
+        if (shown === (n + 2) * 6) break
+        assert.ok(tries < 40, `drawing ${n + 2} is not shown: ${shown / 6}`)
+      }
       maxJump = Math.max(maxJump, ...now.map((c, i) => Math.abs(c - prev[i])))
       frames.push(now[0])
       prev = now
@@ -576,7 +730,7 @@ for (const wake of ['nested scroll', 'viewport growth'] as const)
       1,
     )
   })
-test('blocked patterned owners submit no empty frames and never share a neighbour’s slow flag', async t => {
+test('blocked patterned owners submit no empty frames', async t => {
   const { p, start, tick } = await setup(t, middle, true)
   await p.evaluate(`owners.forEach(e=>e.style.boxShadow='0 1px 2px #000')`)
   await start()
@@ -584,11 +738,11 @@ test('blocked patterned owners submit no empty frames and never share a neighbou
   assert.equal(await p.evaluate('workerCount'), 0)
   await p.evaluate(`owners[1].style.boxShadow='';`)
   await p.evaluate(`new Promise(r=>setTimeout(r,530))`)
-  await tick(10, 120)
+  await tick(18, 120)
   assert.ok(await p.evaluate('draws.length>0 && draws.every(n=>n===1)'))
   assert.ok(
     await p.evaluate(
-      `Object.keys(localStorage).length===1 && Object.keys(localStorage)[0].includes('other_survey') && !document.querySelector('canvas')`,
+      `localStorage['culm:slow']>Date.now() && document.querySelector('canvas').hidden`,
     ),
   )
 })

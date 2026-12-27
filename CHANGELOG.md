@@ -57,6 +57,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - New checks: `cut-label`, and as advice `small-label` and `cut-layer`. `contrast` reads placeholders and table row fills.
 - The docs have new pages for nodes, states and tabs, motion, charts and shapes, forms, and writing a plug-in. A test runs every example of the docs.
 - MCP: `describe` takes the examples `tabs` and `dialog`.
+- `culm check` reports `motion-refused` as advice: a shader region or a split text that stays static, with the reason.
+- A scroll motion takes `startPercent` and `endPercent`; a step takes `with: "previous"` to start with the one before it.
 
 ### Changed
 
@@ -166,6 +168,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check` finds a `position: absolute` block that covers a control, a picture or a drawing.
 - A key of the wrong shape in a piece, a node or `site.json`, such as `"settings": {}`, is a problem with its file and line. It was dropped without a word.
 - The example of a reusable piece, the `motion` example of the MCP guide, and what `describeSurface` said about tabs and links.
+- A custom shader paints a region of any size and position.
+- A shader comes back after the back button, keeps its drawing while its region is scrolled away, and rests after slow frames instead of ending for good. Its quality rises on a 60 Hz display.
+- A resize keeps the visitor's place in a pinned scene.
+- Letters of a scaled text are split.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

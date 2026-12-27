@@ -36,8 +36,10 @@ export type Step = {
   from: Frame
   to: Frame
   durationMs: number
-  /** Measured from the end of the preceding step, including its stagger. */
+  /** Measured from the end of every step before it, stagger included, or with `with` from the start of the preceding step. */
   delayMs?: number
+  /** Start together with the preceding step instead of after it. The next step without it starts when all of them have ended. */
+  with?: 'previous'
   staggerMs?: number
   ease?: 'linear' | 'ease-out' | 'expo-out'
   mask?: boolean
@@ -50,6 +52,9 @@ export type Program =
 export type StepMotion = Program & {
   trigger: MotionTrigger
   pinPx?: number
+  /** `scroll` without `pinPx`: where on the block's way through the window the steps start and end. 0 (the default start) is the block's top at the window's bottom edge, 50 its middle in the window's middle, 100 (the default end) its bottom at the window's top edge. */
+  startPercent?: number
+  endPercent?: number
   scrollFallback?: 'timeline'
   /** After the last step ends, the steps run again from the start. `load` and `enter-view` only; it always runs on the timeline host. */
   repeat?: 'loop'

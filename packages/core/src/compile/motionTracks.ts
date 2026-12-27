@@ -44,7 +44,8 @@ export function prepareTracks(
             ? 'cm-clip'
             : 'cm-' + part
     const endpoints = new Map<string, string>()
-    let clipped: Part | undefined
+    const seen = new Set<string>()
+    let clipped = new Set<Part>()
     return {
       duration: 0,
       tracks: [],
@@ -56,28 +57,29 @@ export function prepareTracks(
         const step = { ...s, delayMs: 0, staggerMs: unit ? 0 : s.staggerMs }
         const scales = histories.get(unit) ?? new Map<number, number>()
         histories.set(unit, scales)
-        const next =
-          unit && text[unit] !== 'cm-clip' && s.mask ? unit : undefined
-        let clip: PackedTrack[] | undefined
-        if (clipped !== next) {
-          const f: Keyframe = {}
-          if (clipped) f['--cm-' + clipped] = 'visible'
-          if (next) f['--cm-' + next] = 'hidden'
-          clip = [
-            [[[0, 0]], [f, f], { duration: 0, fill: i ? 'forwards' : 'both' }],
-          ]
-          clipped = next
-        }
+        // a step beside another keeps the other's mask on
+        const next = new Set(s.with && clipped)
+        if (unit && text[unit] !== 'cm-clip' && s.mask) next.add(unit)
+        const f: Keyframe = {}
+        for (const u of clipped) if (!next.has(u)) f['--cm-' + u] = 'visible'
+        for (const u of next) if (!clipped.has(u)) f['--cm-' + u] = 'hidden'
+        clipped = next
+        const clip: PackedTrack[] | undefined = Object.keys(f).length
+          ? [[[[0, 0]], [f, f], { duration: 0, fill: i ? 'forwards' : 'both' }]]
+          : undefined
         return {
           ...fixedTracks(
             [{ step, targets }],
             unit ? undefined : reveals,
-            i === 0,
+            // a step beside another shows its first frame until it starts, unless an earlier step left its property somewhere
+            k => i === 0 || (!!s.with && !seen.has(k)),
             scales,
             endpoints,
             unit,
+            seen,
           ),
           delay: s.delayMs ?? 0,
+          ...(s.with && { with: true as const }),
           ...(unit && { unit, stagger: s.staggerMs ?? 0 }),
           ...(s.mask && { mask: true }),
           ...(clip && { clip }),
@@ -85,22 +87,24 @@ export function prepareTracks(
       }),
     }
   }
-  return fixedTracks(bound, reveals, true)
+  return fixedTracks(bound, reveals, () => true)
 }
 
 function fixedTracks(
   bound: BoundStep[],
   reveals: ReadonlySet<number> | undefined,
-  first: boolean,
+  both: (key: string) => boolean,
   scales = new Map<number, number>(),
   endpoints?: Map<string, string>,
   unit?: Part,
+  seen?: Set<string>,
 ) {
   const targets = new Map<number, Map<string, Channel>>()
-  let duration = 0
+  let duration = 0,
+    start = 0
   for (const { step: s, targets: ids } of bound) {
-    const start = duration + (s.delayMs ?? 0),
-      stagger = s.staggerMs ?? 0
+    start = (s.with ? start : duration) + (s.delayMs ?? 0)
+    const stagger = s.staggerMs ?? 0
     const easing = s.ease && s.ease !== 'linear' ? cssEase(s.ease) : undefined
     for (const [i, id] of ids.entries()) {
       const by = targets.get(id) ?? new Map<string, Channel>()
@@ -110,11 +114,11 @@ function fixedTracks(
         to = channels(s.to, last)
       if (s.to.scale !== undefined) scales.set(id, s.to.scale)
       for (const k of Object.keys(from)) {
+        const key = `${unit}:${id}:${k}`
         // Each dynamically placed block persists. Encode its additive delta
         // against the preceding endpoint of this logical member and axis.
         if (endpoints && (k === 'x' || k === 'y')) {
-          const key = `${unit}:${id}:${k}`,
-            before = endpoints.get(key)
+          const before = endpoints.get(key)
           const value = (f: Keyframe) => String(f.translate).split(' ').at(-1)!
           endpoints.set(key, value(to[k]))
           if (before)
@@ -125,8 +129,9 @@ function fixedTracks(
         const c = by.get(k) ?? {
           segments: [],
           add: k === 'x' || k === 'y',
-          both: first,
+          both: both(key),
         }
+        seen?.add(key)
         by.set(k, c)
         if (easing) from[k].easing = easing
         const t = start + i * stagger
@@ -138,7 +143,10 @@ function fixedTracks(
         })
       }
     }
-    duration = start + (ids.length - 1) * stagger + s.durationMs
+    duration = Math.max(
+      duration,
+      start + (ids.length - 1) * stagger + s.durationMs,
+    )
   }
   const unique = new Map<string, PackedTrack>()
   for (const [id, by] of targets)
