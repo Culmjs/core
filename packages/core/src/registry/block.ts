@@ -74,6 +74,23 @@ const fail = (
   more: Partial<Problem> = {},
 ): TreeResult => ({ ok: false, problems: [{ code, message, ...more }] })
 
+/** The first node of a look's tree that lacks a field only the operation `add` fills in, and what it lacks; undefined when every node is whole. */
+export function treeLacks(n: unknown, at = 'tree'): string | undefined {
+  if (!isObj(n)) return `${at} is not a node`
+  const lacks = (['id', 'kind', 'name', 'slot'] as const).filter(k =>
+    k === 'slot' ? !isObj(n[k]) : typeof n[k] !== 'string',
+  )
+  if (lacks.length) return `${at} has no ${lacks.join(', ')}`
+  if (n.children === undefined) return undefined
+  if (!Array.isArray(n.children)) return `${at}.children is not a list`
+  for (const [i, c] of n.children.entries()) {
+    const why = treeLacks(c, `${at}.children.${i}`)
+    if (why) return why
+  }
+}
+export const TREE_NEEDS =
+  'Give every node of a look an id, a kind, a name and a slot ({} when its parent decides the place).'
+
 export function insertBlock(
   registry: Registry,
   blockId: string,
@@ -95,6 +112,13 @@ export function insertBlock(
       },
     )
   const whole = block.onInsert ? block.onInsert(lookId) : look.tree
+  // `use` has checked the look's own tree; one from `onInsert` is first seen here
+  const lacks = block.onInsert && treeLacks(whole)
+  if (lacks)
+    return fail(
+      'INVALID_NODE',
+      `Block "${blockId}" gives a tree in which ${lacks}. ${TREE_NEEDS}`,
+    )
   const tree = look.optional?.length ? without(whole, look.optional) : whole
   return {
     ok: true,

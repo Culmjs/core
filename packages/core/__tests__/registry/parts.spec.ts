@@ -495,3 +495,25 @@ test('an optional id that is not a node below the root is refused at register', 
       ),
     )
 })
+
+test('a block whose look has a node with no slot or name is refused when it registers, naming the node', () => {
+  const whole = badge().looks[0]!
+  const use = (tree: unknown) => () =>
+    registryOf(badge({ looks: [{ ...whole, tree: tree as Node }] }))
+  assert.throws(
+    use({ id: 'root', kind: 'row', children: [] }),
+    /block "badge" has a look "default" in which tree has no name, slot\. Give every node/,
+  )
+  const { slot: _, ...bare } = icon()
+  assert.throws(
+    use(row(text('label', 'New'), bare as Node)),
+    /tree\.children\.1 has no slot\./,
+  )
+  // a tree made on insert is not seen until then: a problem, never a throw
+  const r = registryOf(
+    badge({ onInsert: () => ({ id: 'root', kind: 'row' }) as Node }),
+  )
+  const made = insertBlock(r, 'badge', 'default', 'b')
+  assert.ok(!made.ok)
+  assert.match(made.problems[0]!.message, /tree has no name, slot/)
+})
