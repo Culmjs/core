@@ -526,7 +526,14 @@ test('a bad part of a block of a plug-in names the block and the plug-in, at the
               kind: 'column',
               name: 'T',
               slot: {},
-              children: [{ ...text('w'), name: 'W' }],
+              children: [
+                {
+                  ...text('w'),
+                  name: 'W',
+                  slot: {},
+                  style: { base: { padding: 'wide' } },
+                },
+              ],
             },
           },
         ],
@@ -541,7 +548,7 @@ test('a bad part of a block of a plug-in names the block and the plug-in, at the
     }),
   )
   const lines = (await loadFiles(files, registry)).problems.map(formatLocated)
-  has(lines, 'pages/home.json:', '"card"', '"acme"', '"slot": {}')
+  has(lines, 'pages/home.json:', '"card"', '"acme"', 'padding')
 })
 
 test('a setting function that throws is named with its plug-in, block and setting', () => {
