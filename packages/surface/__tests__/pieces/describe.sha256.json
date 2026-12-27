@@ -1,10 +1,10 @@
 {
-  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption",
+  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption; beta.11: a field takes select, checkbox, radio, switch and range, with options (shown by one example), min, max, step and checked",
   "of": "describeSurface(registry(), P, { spelling })",
   "length": {
-    "core": 4790,
-    "outline": 5735
+    "core": 4894,
+    "outline": 5839
   },
-  "core": "6d2f2b2855bb2d979ce7b38ee9c21286134c84a99df96edcefc7bb53d9c5b5af",
-  "outline": "c92e48c85239af60d4c1c5450f3abb3bdb6d3c6ecf203aecb3cdf3ccb54f4796"
+  "core": "aa7febe87f6c90f303220a56c6f5fa7fbb3b32b602625bf0e3e24e6fd1060546",
+  "outline": "c875a3d43be75dc75124e18c178b207724a124d76c103b5d3cf5da2b93a4c402"
 }
