@@ -963,8 +963,9 @@ export function buildWrite(
   const entries: Plan['entries'] = [...pre, ...adds].map(op => ({ op }))
   const byId = new Map<string, Want>()
   const kinds = new Map<string, string>()
-  // the ids written that are stored under another
+  // the ids written that are stored under another, and those of the blocks that stay what they are
   const stored = new Set<string>()
+  const kept = new Set<string>()
   for (const sp of specs) {
     used.add(sp.root.id)
     entries.push(...sp.pre.map(op => ({ op })))
@@ -1014,15 +1015,20 @@ export function buildWrite(
       })
     }
     made.byId.forEach((w, id) => byId.set(id, w))
+    made.kept.forEach(id => kept.add(id))
     made.kinds.forEach((k, id) => kinds.set(id, k))
   }
   const ops = entries.map(e => e.op)
   for (const op of ops)
     if (op.op === 'remove')
       walk(nodes.get(op.id as string)!, n => {
-        if (n.accept && !byId.has(n.id) && !stored.has(n.id))
+        if (n.accept && !kept.has(n.id))
           warns.push({
-            message: `"${n.id}" is gone, and with it the findings it accepted (${Object.keys(n.accept).join(', ')}): write the block with id="${n.id}" to keep them.`,
+            message: `"${n.id}" is gone, and with it the findings it accepted (${Object.keys(n.accept).join(', ')}): ${
+              byId.has(n.id) || stored.has(n.id)
+                ? 'the block written with its id is of another kind, in another tree, or one of two with that id, and accepts none.'
+                : `write the block with id="${n.id}" to keep them.`
+            }`,
             jsx: { path: n.id, line: start.line, column: start.col },
           })
       })
