@@ -57,7 +57,8 @@ export function hostGpu(
       try {
         const s = localStorage,
           k = 'culm:slow'
-        return +(v ? (s[k] = v) : s[k])
+        // more than an hour ahead: the clock was wrong when it was kept
+        return +(v ? (s[k] = v) : s[k] < Date.now() + 36e5 && s[k])
       } catch {
         /* denied */
       }

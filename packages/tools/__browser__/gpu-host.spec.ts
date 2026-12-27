@@ -997,6 +997,10 @@ test('two linked block heroes share one worker context behind the unchanged fore
         await p.evaluate(paint)
         assert.equal(await p.evaluate('obs.workers'), 0)
         assert.deepEqual(await pixels(p), poster)
+        // a clock that was wrong when it was kept does not hold the shader back
+        await p.evaluate(`void(${key}=Date.now()+864e5)`)
+        assert.ok((await p.goto(origin, 10000)).ok)
+        await wait(p, `${active}===2`)
         // earlier versions stored '1' for each effect, for good: it no longer counts
         await p.evaluate(
           `void(${key}='1',localStorage['culm:slow:contours-v1']='1')`,
