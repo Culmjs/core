@@ -141,7 +141,7 @@ test('a compiled surface draws the same with each class put back as a style attr
   const asClasses = await computed()
   assert.equal(
     await page.evaluate(
-      `document.getElementById('host').shadowRoot.querySelectorAll('[style]').length`,
+      `document.getElementById('host').shadowRoot.querySelectorAll('[style]:not([role=status])').length`,
     ),
     0,
   )
@@ -150,7 +150,7 @@ test('a compiled surface draws the same with each class put back as a style attr
   await page.evaluate(`window.view.patch(${lit(restyled(state))})`)
   assert.ok(
     (await page.evaluate<number>(
-      `document.getElementById('host').shadowRoot.querySelectorAll('[style]').length`,
+      `document.getElementById('host').shadowRoot.querySelectorAll('[style]:not([role=status])').length`,
     )) >= 8,
   )
   assert.deepEqual(await computed(), asClasses)

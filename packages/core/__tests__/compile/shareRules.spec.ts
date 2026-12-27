@@ -615,25 +615,19 @@ const menu = (id: string, pad: number, more: object = {}): Node[] => [
   } as Node,
 ]
 
-test('menus with one look write their panel, its placement, its last position, its hold and its start once; each keeps its own anchor', () => {
-  const doc = page(...['m1', 'm2', 'm3'].flatMap(id => menu(id, 4)))
+test('menus that differ in their padding alone write their placement, its last position, its hold and its start once', () => {
+  const doc = page(...['m1', 'm2', 'm3'].flatMap((id, i) => menu(id, 4 + i)))
   const { css, classOf } = compileStyles(doc, ctx)
   const cls = ['m1', 'm2', 'm3'].map(id => classOf.get(id)!)
   const list = cls.map(c => `.${c}`).join(',')
   const PLACE =
-    'margin:0;margin-inline-start:4px;position-area:inline-end span-block-end;width:max-content'
+    'position-anchor:var(--s-a);margin:0;margin-inline-start:4px;position-area:inline-end span-block-end;width:max-content'
   assert.equal(count(css, `${list}{${PLACE}`), 1, css)
   assert.equal(count(css, PLACE), 1)
   assert.equal(count(css, '{transition-property:all,display,overlay'), 1)
   assert.equal(count(css, '@starting-style'), 1)
   // one last position, in the base and in the md block
   assert.equal(count(css, '@position-try --s-b4{'), 2)
-  cls.forEach((c, i) =>
-    assert.deepEqual(
-      ruleBodies(css, `.${c}`).filter(b => b.includes('position-anchor')),
-      Array(2).fill(`position-anchor:--s-a-m${i + 1}`),
-    ),
-  )
   const off = unshared(() => compileStyles(doc, ctx)).css
   assert.ok(css.length < off.length * 0.65, `${off.length} to ${css.length}`)
 })
@@ -643,7 +637,7 @@ test('one menu alone writes its placement as one rule, as with sharing off', () 
   const { css, classOf } = compileStyles(doc, ctx)
   assert.equal(css, unshared(() => compileStyles(doc, ctx)).css)
   assert.ok(
-    css.includes(`.${classOf.get('m1')}{position-anchor:--s-a-m1;margin:0;`),
+    css.includes(`.${classOf.get('m1')}{position-anchor:var(--s-a);margin:0;`),
     css,
   )
 })

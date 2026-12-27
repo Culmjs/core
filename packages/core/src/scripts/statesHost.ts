@@ -94,8 +94,19 @@ export function hostStates(
       sa(t, TI, -1)
     },
     stop = (m: Stops) => m.forEach(b => sa(b[1], TI, 0))
+  // a button written with `aria-pressed` is a choice of the first state its click sets; a filter or scheme button's is the tools script's
+  const press = (t: Element, n: string, v: string | null) => {
+    const e = ' ' + ga(t, A) + ' ',
+      z = ' click:set:'
+    if (
+      ga(t, 'aria-pressed') &&
+      e.split(z)[1]?.startsWith(n + ':') &&
+      !/ click:(filter|scheme):/.test(e)
+    )
+      sa(t, 'aria-pressed', e.includes(z + n + ':' + v + ' '))
+  }
   // The one state write. It sets the holder's attribute, then makes every control of that holder (not of a nested holder of the same name)
-  // say so: a toggle control its `aria-expanded`, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected or the selected one is not).
+  // say so: a toggle control its `aria-expanded`, a button written with `aria-pressed` that, a tab its `aria-selected` and whether it is the tab stop (the first visible enabled one when none is selected or the selected one is not).
   const put = (d._P = (h, k, v) => {
     const lists: Stops = new Map(),
       n = k.slice(O.length),
@@ -105,6 +116,7 @@ export function hostStates(
         if (cl(t, '[' + k + ']') != h) return
         if (e.includes(' click:toggle:' + n + ' '))
           sa(t, 'aria-expanded', v == 'on')
+        press(t, n, v)
         if (ga(t, 'role') == 'tab' && e.includes(z)) {
           const x = e.includes(z + v + ' ')
           track(lists, t, x)
@@ -178,6 +190,8 @@ export function hostStates(
                     t.catch(() => 0))
           }
         }
+        // a button that a surface's patch drew says what the state is now
+        if (h && v == 'set') press(el, a, ga(h, k))
         if (h && v == 'toggle' && ev == 'click') {
           sa(el, 'aria-expanded', ga(h, k) == 'on')
           let m = esc.get(h)

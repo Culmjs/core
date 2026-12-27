@@ -435,7 +435,7 @@ export const unheldFonts = (
     !Object.hasOwn(held, f.slice(3))
       ? [
           bad(
-            `The font "${f}" is not held: fonts/${f.slice(3)}/font.json is missing or invalid, or it lists a file that is not in that folder. Name the family in setFonts as { google: "<Family>" } to fetch it, or choose another font.`,
+            `The font "${f}" is not held: fonts/${f.slice(3)}/font.json is missing or invalid, or it lists a file that is not in that folder. Fetch it with culm add font "<Family>" (or name the family in setFonts as { google: "<Family>" }), or choose another font.`,
             { path: `fonts.${i}`, ...whereIn(loaded)(`"${f}"`) },
           ),
         ]
@@ -462,7 +462,7 @@ export function fontProblems(
       problems.push(
         bad(
           id
-            ? `The font file fonts/${file} is missing. Culm ships no font files: put that file in fonts/ with its licence, or name the family in setFonts as { google: "${FONTS[id]!.family}" } and use "up:${id}", which fetches the files and the licence.`
+            ? `The font file fonts/${file} is missing. Culm ships no font files: put that file in fonts/ with its licence, or fetch it with its licence (culm add font "${FONTS[id]!.family}", or setFonts with { google: "${FONTS[id]!.family}" }) and use "up:${id}".`
             : `The font file fonts/${file} is missing.`,
           id ? where(`"cat:${id}"`) : {},
         ),
@@ -615,11 +615,11 @@ const unusedLanguages = (doc: SiteDocument): Problem[] =>
 
 /** What the site asks for and its pages leave out or cut: said by a build and a check, and no reason to fail either. */
 export const lossNotices = (
-  { loaded, links }: Project,
+  { loaded, links, held }: Project,
   site: { notices?: Problem[] },
 ): Located[] =>
   [
-    ...silentLosses(loaded.doc!, loaded.data, links),
+    ...silentLosses(loaded.doc!, loaded.data, links, held.icons),
     ...unusedLanguages(loaded.doc!),
     ...(site.notices ?? []),
   ].map(p => loaded.map.locateProblem(p))

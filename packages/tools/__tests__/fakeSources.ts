@@ -217,7 +217,7 @@ export async function startFake() {
           .filter(b => pairs.some(([, w]) => b.includes(`font-weight: ${w};`)))
           .join('')
           .replaceAll('https://fonts.gstatic.com', files)
-      } else if (HAS[name]) {
+      } else if (Object.hasOwn(HAS, name)) {
         if (pairs.some(([i, w]) => i || !HAS[name]!.includes(w)))
           return void res.writeHead(400).end('no such weight')
         for (const [, w] of pairs)

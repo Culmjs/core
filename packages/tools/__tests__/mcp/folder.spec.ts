@@ -461,10 +461,7 @@ test('a server with no fetch hook refuses a {google} entry with the folder-site 
     ops: [{ op: 'setFonts', fonts: [{ google: 'Roboto Slab' }] }],
   })
   assert.equal(r.error, true)
-  assert.match(
-    JSON.stringify(r.json),
-    /a folder site names a Google family as \{google\}/,
-  )
+  assert.match(JSON.stringify(r.json), /on a folder site, culm add font/)
   assert.ok(!(await isDir(join(dir, 'fonts'))))
 })
 

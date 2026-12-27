@@ -69,11 +69,15 @@ export type ElementCtx = {
   targets?: ReadonlyMap<string, Node>
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
   holds?: boolean
+  /** Inside the site's header, where a button that links to the open page is marked. */
+  header?: boolean
 }
 
 /** The context inside the walk: the tree's tab attributes are worked out once. */
 export type Inner = ElementCtx & {
   tabs?: ReadonlyMap<string, TabAttrs>
+  /** The buttons that are the choices of one state, and which of them the page starts on (`choiceInfo`). */
+  choices?: ReadonlyMap<string, boolean>
   /** Inside a kept island's fallback: every node whose id is safe carries its DOM id, so the module finds it. */
   stableIds?: boolean
   inForm?: boolean

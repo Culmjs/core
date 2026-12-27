@@ -1355,6 +1355,7 @@ test('a document that uses none of the new forms compiles byte for byte as it di
   for (const [name, written] of Object.entries(now)) {
     // recorded again in beta.11, when a select got a box of its own and the class names after it moved on by one: with that rule off, the hashes of adfa0969 still held
     // and again when a placeholder got a quiet colour and a radio group's legend its gap: those two rules are the only new ones
+    // and again when a rule stopped repeating an equal declaration: those are the only lines gone
     // beta.10: a form's trap takes no focus; beta.11: the invalid look of an answer the page marks wrong
     const text = written
       .replaceAll('true" inert>', 'true">')
@@ -1381,30 +1382,13 @@ const surfaceOf = (props: Record<string, unknown>) =>
     }),
   )
 
-test('a surface refuses a switch under surface.switch, in its own words, and a checkbox and a radio still under surface.control', () => {
-  assert.deepEqual(found(surfaceOf({ input: 'switch' })), [
-    ['POLICY_VIOLATION', 'surface.switch', 'f'],
-  ])
-  assert.deepEqual(
-    validateSite(
-      surfaceOf({ input: 'switch' }),
-      surfaceRegistry(),
-      PROFILE,
-    ).map(p => p.message),
-    ['A surface cannot have a switch field.'],
-  )
+test('a surface takes a switch, a checkbox and a radio', () => {
   for (const props of [
+    { input: 'switch' },
     { input: 'checkbox' },
     { input: 'radio', options: OPTS },
   ])
-    assert.deepEqual(found(surfaceOf(props)), [
-      ['POLICY_VIOLATION', 'surface.control', 'f'],
-    ])
-  // appearance and mark need no rule of their own: they only apply to fields a surface refuses
-  assert.deepEqual(
-    found(surfaceOf({ input: 'checkbox' })).map(x => x[1]),
-    ['surface.control'],
-  )
+    assert.deepEqual(found(surfaceOf(props)), [])
   // a text field takes gap on a surface
   assert.deepEqual(
     found(
@@ -1423,13 +1407,14 @@ test('a surface refuses a switch under surface.switch, in its own words, and a c
   )
 })
 
-test('a surface that is a switch is not drawn by compileSurface once refused', () => {
+test('compileSurface draws a switch', () => {
   const r = compileSurface(surfaceOf({ input: 'switch' }), {
     registry: surfaceRegistry(),
     profile: PROFILE,
     links: { page: s => s, file: () => '' },
   })
-  assert.equal(r.ok, false)
+  assert.ok(r.ok)
+  assert.match(JSON.stringify(r.tree), /"type":"checkbox","role":"switch"/)
 })
 
 // ---- what a post and a tool make of a switch

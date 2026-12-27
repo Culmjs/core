@@ -98,6 +98,7 @@ import {
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
+import { nameAnchors } from './anchor.ts'
 import { baseGroups } from './baseGroups.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
@@ -753,15 +754,22 @@ export function siteElement(
     ...marks,
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
-    el(tag, { class: cls }, [toElements(tree, holds ? { ...ctx, holds } : ctx)])
-  // A published page whose header has a menu (not only a language switch) opens with a link past it, to the page's own content.
-  const menu = (w: Node): boolean =>
-    nodeCanShow(w) &&
-    (w.kind === 'menu'
-      ? w.props?.which !== 'languages'
-      : (w.children ?? []).some(menu))
+    el(tag, { class: cls }, [
+      toElements(tree, holds ? { ...ctx, holds, header: true } : ctx),
+    ])
+  // A published page whose header has a menu (not only a language switch), or two links or more, opens with a link past it, to the page's own content.
+  const ways = (w: Node): number =>
+    !nodeCanShow(w)
+      ? 0
+      : w.kind === 'menu'
+        ? w.props?.which === 'languages'
+          ? 0
+          : 2
+        : (w.kind === 'button' && (w.props?.link || w.bind?.link) ? 1 : 0) +
+          (w.children ?? []).reduce((n, c) => n + ways(c), 0) *
+            (w.repeat ? 2 : 1)
   const skip =
-    mode === 'live' && !p.surface && shows(header, mode) && menu(header)
+    mode === 'live' && !p.surface && shows(header, mode) && ways(header) > 1
   return el(
     'div',
     {
@@ -773,7 +781,10 @@ export function siteElement(
       skip &&
         el('a', { class: 's-skip', href: '#main' }, [labelOf(ctx, 'skip')]),
       shows(header, mode) && strip('header', 's-header', header, true),
-      el('main', skip ? { id: 'main' } : {}, [toElements(root, ctx)]),
+      // a surface is a part of someone's page, which has a `main` of its own
+      el(p.surface ? 'div' : 'main', skip ? { id: 'main' } : {}, [
+        toElements(root, ctx),
+      ]),
       shows(footer, mode) && strip('footer', 's-footer', footer),
     ],
   )
@@ -880,6 +891,7 @@ export function build(
     formTo,
     parts,
   )
+  nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address
   if (barred.length && mode === 'live') return { ok: false, problems: barred }
   // The vendor loader: a file every live page of a site loads that opted into a vendor script. Unless the site says `consent: "none"`, each of

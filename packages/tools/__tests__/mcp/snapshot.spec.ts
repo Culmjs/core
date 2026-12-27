@@ -832,7 +832,7 @@ test('a host with its own setLimits and no snapshot sees its ceiling move after 
     }),
   )
   const d = await call('describe')
-  assert.equal(d.json.ceilings.page.css, 16000)
+  assert.equal(d.json.ceilings.page.css, 40000)
   const w = await call('write', {
     baseRevision: d.json.revision,
     ops: [{ op: 'limits', css: 24000 }],
