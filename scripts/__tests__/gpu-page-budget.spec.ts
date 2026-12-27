@@ -28,7 +28,7 @@ for (const interactive of [false, true])
     assert.ok(row)
     assert.equal(
       row.sha256,
-      '79b31ec09c4b11629c3c3099b446f131f89cbeb92e67ac1e3851bea8eb063af7',
+      '4fd37ff8ee5de17dddfa34ac6883f93936df65cb0af4f23339f350706a67afaa',
     )
     assert.equal(
       row.stats.scriptBytes.timeline,
