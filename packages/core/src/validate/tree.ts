@@ -2298,8 +2298,10 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       if (!x) say('A field has to be inside a form.')
     }
     if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
+      let form = akind === 'form' ? e.parent : null
+      while (form && form.w.kind !== 'form') form = form.parent
       say(
-        `A ${pspec.label.toLowerCase()} cannot hold ${an(aspec.label)}. It holds ${choices(pspec.children.kinds)}${pspec.children.kinds.includes('box') && (aspec.parents === 'any' || aspec.parents.includes('box')) ? `: put the ${aspec.label.toLowerCase()} in a box` : ''}.`,
+        `A ${pspec.label.toLowerCase()} cannot hold ${an(aspec.label)}. It holds ${choices(pspec.children.kinds)}${form ? '. Move it outside the form' : pspec.children.kinds.includes('box') && (aspec.parents === 'any' || aspec.parents.includes('box')) ? `: put the ${aspec.label.toLowerCase()} in a box` : ''}.`,
         'kind',
       )
       // a surface narrows these to the kinds its profile has

@@ -12,12 +12,14 @@ import {
 } from '@culmjs/core'
 import { reasonOf } from '../../../core/src/document/required.ts'
 import { choices, shown } from '../../../core/src/document/rules.ts'
+import { STATES, WHEN_PARTS } from '../../../core/src/document/layers.ts'
 import { slotBad } from '../../../core/src/validate/tree.ts'
 import { compilePage } from '@culmjs/core/compile'
 import { BLANK_SITE } from '../../src/cli/blank.ts'
 import { init } from '../../src/cli/init.ts'
 import { main } from '../../src/cli/main.ts'
 import { foldLocated, formatLocated } from '../../src/cli/print.ts'
+import { line as approved } from '../../src/packages/approve.ts'
 import { loadFiles } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -319,6 +321,82 @@ test('only a dialog or a popover that ends fully drawn may start clear with a fo
   })
 })
 
+test('a dialog that fades in is refused when any other layer, entry, override or look dims it', async () => {
+  const transition = { what: 'opacity', ms: 200, ease: 'out', opening: true }
+  const fade = { base: { opacity: 0, transition }, open: { opacity: 1 } }
+  const props = { layer: 'dialog', labelledBy: 'dt' }
+  const how = (style: Obj) =>
+    reasonOf({ kind: 'column', props, style: { ...fade, ...style } } as never)
+      ?.how
+  const each = (decl: Obj): [string, Obj][] => [
+    ...STATES.filter(l => l !== 'base' && l !== 'open').map(
+      (l): [string, Obj] => [l, { [l]: decl }],
+    ),
+    ...WHEN_PARTS.map((k): [string, Obj] => [
+      `when ${k}`,
+      { when: [{ state: 's', is: 'on', decl: {}, [k]: decl }] },
+    ]),
+    ['atWidth', { atWidth: [{ min: 300, decl }] }],
+    ['has', { has: [{ child: 'x', decl }] }],
+  ]
+  for (const [what, style] of each({ opacity: 0.05 }))
+    assert.equal(how(style), 'hidden', what)
+  for (const [what, style] of each({ opacity: 1, gap: 4 }))
+    assert.equal(how(style), undefined, what)
+
+  const state = [{ name: 's', values: 'on-off', initial: 'on' }]
+  const root = (style: Obj = {}, o: Obj = {}) => ({
+    id: 'd',
+    kind: 'column',
+    props,
+    style: { ...fade, ...style },
+    children: [text('dt', { required: true }), form([field('q')])],
+    ...o,
+  })
+  const dim = { opacity: 0.05 }
+  assert.deepEqual(await said([root()]), [])
+  assert.deepEqual(await said([root({}, { state })]), [])
+  const hidden = 'must stay on the page, but it is hidden'
+  for (const style of [
+    { phone: dim },
+    { tablet: dim },
+    { dark: dim },
+    { hover: dim },
+  ])
+    has(await said([root(style)]), hidden)
+  has(
+    await said([
+      root({ when: [{ state: 's', is: 'on', decl: dim }] }, { state }),
+    ]),
+    hidden,
+  )
+  // a use of a piece is judged with its overrides and the look it has
+  const use = (o: Obj = {}, variants: unknown[] = []) =>
+    said([{ use: '../pieces/a.json', id: 'u', ...o }], {
+      'pieces/a.json': J({
+        id: 'a',
+        settings: [
+          { key: 'look', label: 'Look', type: 'choice', options: ['a', 'b'] },
+        ],
+        variants,
+        root: { id: 'top', kind: 'column', children: [root()] },
+      }),
+    })
+  const patch = { d: { style: { phone: dim } } }
+  assert.deepEqual(await use(), [])
+  has(await use({ overrides: patch }), hidden)
+  const look = [{ when: { look: 'b' }, patch }]
+  assert.deepEqual(await use({}, look), [])
+  has(await use({ look: 'b' }, look), hidden)
+})
+
+test('a form in a form is told to move out, not into a box', async () => {
+  const inner = { ...form([field('q2')]), id: 'f2' }
+  const lines = await said([form([field('q'), inner])])
+  has(lines, 'A form cannot hold a form', 'Move it outside the form.')
+  assert.ok(!lines.some(l => l.includes('in a box')), lines.join('\n'))
+})
+
 test('a patch that makes a use clear is refused, whatever its open look says', async () => {
   const root = { id: 'top', kind: 'column', children: [form([field('q')])] }
   const lines = await said(
@@ -352,6 +430,10 @@ test('no character of a file, a message or a choice can change what the terminal
   const persian = 'می\u200cخواهم، کتاب‌ها'
   assert.equal(shown(persian), persian)
   assert.equal(choices([persian]), `"${persian}"`)
+  // the tool list, the plug-in lines and an approval
+  assert.equal(approved(persian, 200), persian)
+  assert.equal(approved('a\u200cb', 200), 'a\\u{200c}b')
+  assert.doesNotMatch(approved(bad, 200), hidden)
   assert.equal(shown('a\u200cb'), 'a\\u{200c}b')
   assert.doesNotMatch(choices([bad]), hidden)
   assert.ok(choices(['\u202e'.repeat(1000)]).length <= 42)

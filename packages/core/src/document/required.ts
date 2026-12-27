@@ -45,7 +45,12 @@ const fadesIn = ({ kind, props, style: s }: Judged) =>
   LAYERS.includes(props?.layer as string) &&
   s?.base?.transition?.opening === true &&
   // a faint open look (0.01) shows nothing, so nothing under 1 counts
-  s.open?.opacity === 1
+  s.open?.opacity === 1 &&
+  // a later layer (`phone`, `dark`, a `when` entry) is written over `open`, so none may dim it again
+  declPaths(s).every(
+    ([path, d]) =>
+      path === 'style.base' || d.opacity === undefined || d.opacity === 1,
+  )
 
 const hiddenIn = (
   x: Judged,
