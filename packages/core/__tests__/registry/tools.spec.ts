@@ -129,7 +129,7 @@ test("a live form's parameters follow send, under the names send gives", () => {
         type: 'object',
         properties: {
           who: str('Your address'),
-          years: { type: 'number', description: 'Age' },
+          years: { type: 'number', description: 'Age', multipleOf: 1 },
         },
         required: ['who'],
       },
@@ -164,7 +164,7 @@ test("a static form's parameters follow posted names, with the description falli
   assert.deepEqual(t!.input, {
     type: 'object',
     properties: {
-      email: str('Email'),
+      email: { ...str('Email'), format: 'email' },
       message: str('Say hello'),
       subject: str('What it is about'),
     },

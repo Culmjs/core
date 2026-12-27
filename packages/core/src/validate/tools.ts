@@ -20,6 +20,7 @@ import {
   sharedPostNames,
   strayPosts,
   type Found,
+  type Origin,
   type Reason,
 } from './origins.ts'
 
@@ -53,7 +54,6 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   undescribed: 'A field of it has no description, label or placeholder',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
-  choice: 'A tool cannot fill a checkbox or radio field; a visitor fills it',
 }
 
 /** The one thing wrong with a declaration that has an origin, or sits where it cannot be offered. */
@@ -84,7 +84,7 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
       'A tool description must be plain text, and not empty.',
       'tool.description',
     ]
-  const { kind } = f.origin as { kind: string }
+  const { kind } = f.origin as Origin
   if (
     tool.confirm !== undefined &&
     kind !== 'liveForm' &&
@@ -94,15 +94,15 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
       "Only a form's tool can ask the visitor to confirm.",
       'tool.confirm',
     ]
-  // only a trigger-loaded origin has a class; a form draws no rows, so its text is its labels
+  // the others have no answer to wait for: a static form leaves the page, and a form that waits for the visitor has sent nothing yet
   if (
     tool.returns !== undefined &&
     (tool.returns !== 'text' ||
-      (f.origin as { class?: string }).class !== 'read' ||
-      f.node.kind === 'form')
+      (kind !== 'liveForm' && kind !== 'triggerLoaded') ||
+      tool.confirm !== undefined)
   )
     return [
-      'Only a trigger-loaded read tool whose node is not a form can return text.',
+      'Its returns can only be "text", on a live form without confirm or on a node a trigger loads: remove it.',
       'tool.returns',
     ]
   return null

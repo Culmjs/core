@@ -171,33 +171,120 @@ test('a password in the form is a policy violation, on whichever node carries th
   assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
 })
 
-test('a checkbox or radio in the form refuses the tool with its own message, not the password one; a select and a number keep their choices and bounds', () => {
-  for (const input of ['checkbox', 'radio'])
-    for (const kids of [
-      [
-        field('c', {
-          input,
-          label: 'Agree',
-          ...(input === 'radio'
-            ? { options: [{ value: 'a', label: 'A' }] }
-            : {}),
-        }),
-        press('peek'),
-      ],
-    ]) {
-      const doc = site([x, form('f', kids, { tool: tool('go') })])
-      const got = validateSite(doc, reg).filter(p => p.nodeId === 'f')
-      assert.deepEqual(
-        got.map(p => [p.code, p.message]),
+test('a checkbox and a switch are a boolean and a radio is one of its values; in a form that waits none is required', () => {
+  const rooms = [
+    { value: 'bar', label: 'The bar' },
+    { value: 'hall', label: 'hall' },
+  ]
+  const doc = (confirm?: 'visitor') =>
+    site([
+      x,
+      form(
+        'f',
         [
-          [
-            'INVALID_NODE',
-            'A tool cannot fill a checkbox or radio field; a visitor fills it (field "c").',
-          ],
+          field('c', { input: 'checkbox', label: 'Agree', required: true }),
+          field('s', {
+            name: 'subject',
+            input: 'switch',
+            label: 'News',
+            checked: true,
+          }),
+          field('r', {
+            name: 'message',
+            input: 'radio',
+            label: 'Room',
+            required: true,
+            value: 'hall',
+            options: rooms,
+          }),
+          press('peek'),
         ],
-        input,
-      )
-    }
+        { tool: { ...tool('go'), ...(confirm && { confirm }) } },
+      ),
+    ])
+  assert.deepEqual(found(doc()), [])
+  const input = toolsOf(doc(), reg, 'home')[0]!.input
+  assert.deepEqual(input, {
+    type: 'object',
+    properties: {
+      name: {
+        type: 'boolean',
+        description: 'Agree (must be true to send)',
+        default: false,
+      },
+      subject: { type: 'boolean', description: 'News', default: true },
+      message: {
+        type: 'string',
+        // a label that is the value is not said twice
+        description: 'Room (bar = The bar)',
+        enum: ['bar', 'hall'],
+        default: 'hall',
+      },
+    },
+    required: ['name', 'message'],
+  })
+  assert.deepEqual(found(doc('visitor')), [])
+  assert.deepEqual(
+    toolsOf(doc('visitor'), reg, 'home')[0]!.input,
+    without(input, 'required'),
+  )
+  // a disabled one is no parameter
+  const off = doc()
+  walk(off.pages[0]!.root, n => {
+    if (n.kind === 'field') n.props!.disabled = true
+  })
+  assert.deepEqual(toolsOf(off, reg, 'home')[0]!.input.properties, {})
+})
+
+test('a select says the words of its choices and their groups, and a field the value it starts with and an address its format', () => {
+  const doc = site([
+    x,
+    form(
+      'f',
+      [
+        field('s', {
+          input: 'select',
+          label: 'Table',
+          value: 'b',
+          options: [
+            { value: 'a', label: 'The counter', group: 'Lamp Room' },
+            { value: 'b', label: 'b' },
+          ],
+        }),
+        field('e', { name: 'email', label: 'Email' }),
+        field('n', {
+          name: 'subject',
+          input: 'number',
+          label: 'Guests',
+          min: 1,
+          value: '2',
+        }),
+        field('m', { name: 'message', input: 'email', label: 'Copy to' }),
+      ],
+      { tool: tool('go') },
+    ),
+  ])
+  assert.deepEqual(found(doc), [])
+  assert.deepEqual(toolsOf(doc, reg, 'home')[0]!.input.properties, {
+    name: {
+      type: 'string',
+      description: 'Table (a = Lamp Room: The counter)',
+      enum: ['', 'a', 'b'],
+      default: 'b',
+    },
+    email: { type: 'string', description: 'Email', format: 'email' },
+    subject: {
+      type: 'number',
+      description: 'Guests',
+      minimum: 1,
+      multipleOf: 1,
+      default: 2,
+    },
+    message: { type: 'string', description: 'Copy to', format: 'email' },
+  })
+})
+
+test('a password still refuses the tool; a select and a number keep their choices and bounds', () => {
   // a password beside a checkbox still says password
   const both = site([
     x,
@@ -260,6 +347,7 @@ test('a checkbox or radio in the form refuses the tool with its own message, not
     description: 'Count',
     minimum: 1,
     maximum: 9,
+    multipleOf: 1,
   })
   assert.deepEqual(Object.keys(input.properties.name!), [
     'type',
@@ -340,11 +428,13 @@ test('a number or a date with a step and a value but no min counts its steps fro
   assert.deepEqual(p.name, {
     type: 'number',
     description: 'A (steps of 10 from 5)',
+    default: 5,
   })
   assert.deepEqual(p.email, {
     type: 'number',
     description: 'B',
     multipleOf: 10,
+    default: 20,
   })
   assert.equal(p.message!.description, 'C (every 7 days from 2026-01-05)')
 })
@@ -779,47 +869,35 @@ test('confirm on a tool that is not a form’s is refused', () => {
   )
 })
 
-test('returns: "text" is for a trigger-loaded read tool whose node is not a form', () => {
+test('returns: "text" is for a live form that sends at once and for a trigger-loaded node', () => {
   const opted = { ...tool('a'), returns: 'text' as const }
   const fire = button('g', { on: [loads] })
-  const plain = site([lazy({ tool: tool('a') }), fire])
-  const doc = site([lazy({ tool: opted }), fire])
-  assert.deepEqual(found(doc), [])
-  const [before] = toolsOf(plain, reg, 'home')
-  assert.ok(!('returns' in before!))
-  assert.deepEqual(toolsOf(doc, reg, 'home'), [{ ...before!, returns: 'text' }])
-
-  const sends = (x: Partial<SiteDocument>) =>
-    site([lazy({ tool: opted }), fire], x)
+  const liveForm = (load: 'submit' | 'trigger', t: Node['tool'] = opted) =>
+    form('f', [], { tool: t, live: { source: 'read', load } })
+  const press2 = button('g', { on: [{ on: 'click', do: { load: 'f' } }] })
+  const post = {
+    liveSources: [
+      { name: 'read', backend: 'api', path: '/r', method: 'POST' as const },
+    ],
+  }
+  for (const make of [
+    (t: Node['tool']) => site([lazy({ tool: t }), fire]),
+    (t: Node['tool']) => site([lazy({ tool: t }), fire], post),
+    (t: Node['tool']) => site([liveForm('submit', t)]),
+    (t: Node['tool']) => site([liveForm('submit', t)], post),
+    (t: Node['tool']) => site([liveForm('trigger', t), press2]),
+  ]) {
+    assert.deepEqual(found(make(opted)), [])
+    const [before] = toolsOf(make(tool('a')), reg, 'home')
+    assert.ok(!('returns' in before!))
+    assert.deepEqual(toolsOf(make(opted), reg, 'home'), [
+      { ...before!, returns: 'text' },
+    ])
+  }
   const cases: [SiteDocument, string][] = [
     [site([x, press('b', { tool: opted })]), 'b'],
-    [
-      site([
-        form('f', [], {
-          tool: opted,
-          live: { source: 'read', load: 'submit' },
-        }),
-      ]),
-      'f',
-    ],
-    [
-      site([
-        form('f', [], {
-          tool: opted,
-          live: { source: 'read', load: 'trigger' },
-        }),
-        button('g', { on: [{ on: 'click', do: { load: 'f' } }] }),
-      ]),
-      'f',
-    ],
-    [
-      sends({
-        liveSources: [
-          { name: 'read', backend: 'api', path: '/r', method: 'POST' },
-        ],
-      }),
-      'out',
-    ],
+    [site([form('f', [], { tool: opted })]), 'f'],
+    [site([liveForm('submit', { ...opted, confirm: 'visitor' })]), 'f'],
     [
       site([lazy({ tool: { ...tool('a'), returns: 'html' as never } }), fire]),
       'out',
@@ -833,7 +911,7 @@ test('returns: "text" is for a trigger-loaded read tool whose node is not a form
       [
         [
           'INVALID_NODE',
-          'Only a trigger-loaded read tool whose node is not a form can return text.',
+          'Its returns can only be "text", on a live form without confirm or on a node a trigger loads: remove it.',
           true,
         ],
       ],
