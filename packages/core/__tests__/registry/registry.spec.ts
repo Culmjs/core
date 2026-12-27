@@ -163,7 +163,7 @@ test('plugins() lists name and version in name order', () => {
 })
 
 test('a block with no version is refused when its plug-in registers, not when it is inserted', () => {
-  const { version: _, ...bare } = blk('b')
+  const bare = { ...blk('b'), version: undefined }
   assert.throws(
     () => createRegistry().use(plug({ blocks: [bare as never] })),
     /its block "b" has no version: give it a number/,
