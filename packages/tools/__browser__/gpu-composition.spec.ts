@@ -79,7 +79,7 @@ const setup = async (
   assert.ok((await p.goto(pathToFileURL(file).href, 10000)).ok)
   // A worker's picture reaches the page when its drawing task ends. The answer waits for that here, so no screenshot is taken between the two and counts two drawings as one.
   await p.evaluate(`(()=>{
-    const B=Blob;window.Blob=class extends B{constructor(parts,o){super(o?.type==='text/javascript'?['const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};',...parts]:parts,o)}};
+    const B=Blob;window.Blob=class extends B{constructor(parts,o){super(o?.type==='text/javascript'?['const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};',window.mark??'',...parts]:parts,o)}};
     window.owners=[...document.querySelectorAll('[data-culm-gpu]')];
     const raf=requestAnimationFrame;window.paint=()=>new Promise(r=>raf(()=>raf(r)));
     let next,at=100,ack;window.requestAnimationFrame=f=>{next=f;return 1};
@@ -111,6 +111,10 @@ async function colors(p: Page, points: Point[]) {
 async function samples(p: Page, points: Point[]) {
   return (await colors(p, points)).map(rgba => rgba[0])
 }
+// Two drawings can still reach the page together. This paints the number of the drawing, times 6, near the bottom left corner of the second owner, so that a test can tell which one a screenshot shows.
+const frameMark = `(()=>{const P=WebGL2RenderingContext.prototype,blit=P.blitFramebuffer;let n=0;
+  P.blitFramebuffer=function(...a){blit.apply(this,a);this.enable(this.SCISSOR_TEST);this.scissor(4,a[3]-636,8,8);this.clearColor(++n*6/255,0,0,1);this.clear(this.COLOR_BUFFER_BIT);this.clearColor(0,0,0,0);this.disable(this.SCISSOR_TEST)}})();`
+const markAt: Point = [7, 631]
 const marked = `owners.map(e=>e.hasAttribute('data-gpu-painted'))`
 const alternating =
   'vec4 shade(vec2 uv){return vec4(vec3(float(int(uv.x*u_resolution.x)%2)),0.0);}'
@@ -587,6 +591,7 @@ for (const hz of [30, 60, 120])
     ]
     const stat = await samples(p, pts)
     assert.equal(stat[0], 128)
+    await p.evaluate(`void(window.mark=${JSON.stringify(frameMark)})`)
     await start()
     await tick(1)
     let prev = stat,
@@ -594,7 +599,13 @@ for (const hz of [30, 60, 120])
     const frames = []
     for (let n = 0; n < (hz === 30 ? 7 : hz === 60 ? 18 : 36); n++) {
       await tick(1, 1000 / hz)
-      const now = await samples(p, pts)
+      let now: number[], shown: number
+      // the first drawing was before the loop
+      for (let tries = 0; ; tries++) {
+        ;[shown, ...now] = await samples(p, [markAt, ...pts])
+        if (shown === (n + 2) * 6) break
+        assert.ok(tries < 40, `drawing ${n + 2} is not shown: ${shown / 6}`)
+      }
       maxJump = Math.max(maxJump, ...now.map((c, i) => Math.abs(c - prev[i])))
       frames.push(now[0])
       prev = now
