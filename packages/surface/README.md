@@ -84,14 +84,14 @@ Options of `createSurface`:
 
 - `registry`: the registry the document is checked and drawn with.
 - `profile`: `{ kinds, blocks, layout, elements, depth }`. See [the profile](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#profile-and-limits).
-- `look`: a Culm site's look. Give either `look` or `document`.
+- `look`: a Culm site's look, or one you write: `{ id, name, family, brand, ink, bg, headingFont, bodyFont, corners, dark }`. Its keys and the family names are in [folder-sites.md](https://github.com/Culmjs/core/blob/main/docs/folder-sites.md#sitejson). Give either `look` or `document`. A look has no text styles, colour styles or fonts of the site: to share those, pass `document: { ...emptySite(name, look), styles, fonts }` with the `styles` and `fonts` of the site's document.
 - `document`: a saved `SiteDocument`, instead of `look`.
 - `revision`: the saved document's revision. Only with `document`.
 - `data`: the rows for lists and other sources.
 - `links`: the `Links` that turn a file id into an address.
 - `icons`: the site's icons.
 - `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. An `up:` font that is used and not here, or whose entry cannot be read, draws as the system's, with no problem reported.
-- `fontBase`: the address that font files load from.
+- `fontBase`: the address that font files load from. No package holds a font file: you put them there. A font of your own (`up:literata`) loads from `<fontBase>/literata/<file>`, with the file name in its `fonts` entry. A font of Culm's catalogue (`cat:inter`) loads from `<fontBase>/inter.woff2`.
 
 `apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
 
@@ -103,6 +103,53 @@ Options of `createSurface`:
 `setLayout('desktop' | 'tablet' | 'phone')` redraws the same document and rows for another layout of the profile, for a host whose width changes. It returns `{ ok, revision, patch }` like `setData`, and the revision stays. Another word is refused with `INVALID_OPERATION` (path `layout`), and so is a redraw that passes the profile's `elements` or `depth`; nothing changes then.
 
 `setScheme('light' | 'dark' | 'auto')` does the same for the colour scheme. In the browser, `view.setScheme` does it with no server. See [light and dark](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#light-and-dark).
+
+### Rows for a list
+
+A list draws the rows of a source, and a source comes from a plug-in. `key` names the field that tells one row from another; a list with buttons or fields in it needs one.
+
+```ts
+import { API_VERSION, createRegistry } from '@culmjs/core'
+
+const registry = createRegistry()
+registry.use({
+  name: 'shop',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  sources: [
+    {
+      name: 'loaves',
+      fields: { id: 'text', name: 'text' },
+      sample: [],
+      key: 'id',
+    },
+  ],
+})
+// after createSurface({ registry, ... }), and again whenever the rows change
+surface.setData({ rows: { loaves: [{ id: 'rye', name: 'Rye' }] } })
+```
+
+In client mode it is the same, with `createRegistry` and `API_VERSION` from the client module. [Write a plug-in](https://github.com/Culmjs/core/blob/main/docs/plug-ins.md) adds blocks and settings.
+
+### Draw from your own state
+
+You need not work out which operations a change takes. Build the whole tree from your state, and take the old one out and put the new one in with one batch:
+
+```ts
+import type { Node } from '@culmjs/core'
+
+function render(node: Node) {
+  const { tree, root } = surface.page
+  return surface.apply([
+    { op: 'remove', tree, id: node.id },
+    { op: 'add', tree, parent: root, index: 0, node },
+  ])
+}
+```
+
+Where the ids are the same, the patch holds only the elements that differ, and the mount keeps the focus and the typed text of the rest. The first time there is nothing to remove, so send the `add` alone.
 
 ## In the browser
 
@@ -118,7 +165,7 @@ const view = mountSurface(el, {
 
 An element cloned from a `<template>` can be mounted before it is put in the page: the mount moves it to this page's document. An element of another page, such as a frame's, is refused.
 
-How a patch gets from the server to `view.patch` is the product's own transport. Send each `patch` from `apply` or `setData` to `view.patch`.
+How a patch gets from the server to `view.patch` is the product's own transport. **Send `surface.snapshot()` first.** A new mount is empty, and every patch builds on the state before it. After that, send each `patch` from `apply` or `setData` to `view.patch`.
 
 - If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
 - `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it. After a deploy it is most often a page that is older than the server, which no later patch repairs: reload the page, or load the new mount file and mount again from `surface.snapshot()`. A reload loses what a person typed, so ask first:
@@ -131,6 +178,7 @@ How a patch gets from the server to `view.patch` is the product's own transport.
   }
   ```
 
+- To hide the surface, hide an element around `el`. The mount sets `display: block` on `el` itself with `!important`, so `hidden` or `display: none` on it does nothing.
 - [The mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount) says what a patch keeps, how to empty a sent field, where the focus goes and what is read out.
 - `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
 
@@ -149,7 +197,7 @@ Then make the surface with the same calls as in server mode, and send each patch
 
 - Use the `createRegistry` this module exports, not a second copy of `@culmjs/core`.
 - To start from a document, for example to seed one with a `required` node, build it from `emptySite(name, look)` (this module exports it, with `SCHEMA_VERSION`) and pass it as `document`.
-- The module is large ([limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md#culmjssurface)), so load it only when needed.
+- The module is large ([limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md#culmjssurface)), so load it only when needed. To show the panel before it has loaded, draw a snapshot first with the small mount: `surface.snapshot()` is JSON, so keep the last one, or make one on your server, and pass it to `view.patch`. Hold what `onAction` reports until the module is there. The surface you then make has another id, and the mount changes only what differs in its first snapshot.
 - It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
 - Values from `onAction` must still be checked by your server.
 
@@ -223,7 +271,7 @@ A client-mode `state()` comes from the browser, so the person can change it. If 
 
 `style-src 'self'` is enough, with no `'unsafe-inline'`. The compiled surface writes no `style` attribute: each distinct style (a shape's paint, an icon's margin, a linked image's `display:contents`) is one class, `s-at<n>`, with one `!important` rule in the surface's CSS, which the mount adopts as a constructable stylesheet. The browser tests mount a surface under `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'` and see no violation. They set `font-src 'self'` but did not assert that a font loads, so font loading under a restrictive `font-src` is not tested.
 
-Files load only from what `links.file` returns, and fonts only from `fontBase`, so the policy must allow those addresses.
+Files load only from what `links.file` returns, and fonts only from `fontBase`, so the policy must allow those addresses. The MCP Apps frame has no origin of its own (`null`), so a browser loads a font into it only when the font's answer has `Access-Control-Allow-Origin: *`. Images need no such header.
 
 The MCP Apps frame (`FRAME_SOURCE`) needs one thing of its host: `script-src` must allow its one inline module script, by `'sha256-…'` hash or with `'unsafe-inline'`. It has no `<style>` and writes no `style` attribute: its `body{margin:0}` is a constructable stylesheet, so `style-src 'self'` alone is enough, with no style hash. Hash the text between `<script type=module>` and `</script>` of the `FRAME_SOURCE` you serve.
 

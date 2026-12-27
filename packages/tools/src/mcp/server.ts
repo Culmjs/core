@@ -767,7 +767,7 @@ export function createMcpServer(o: McpOptions): Server {
                 ? {
                     ...t,
                     description:
-                      'Authoring guide, revision, pages, display range and the section outline (as find with no filters). Optional example: figure, group, phone-row, display, motion, chart, diagram or poster.',
+                      'Authoring guide, revision, pages, display range and the section outline (as find with no filters). Optional example: figure, group, phone-row, display, motion, tabs, dialog, chart, diagram or poster.',
                   }
                 : t.name === 'find'
                   ? {

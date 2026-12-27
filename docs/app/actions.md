@@ -75,8 +75,11 @@ A page carries something only when all of these hold: the build is of a publishe
 
 ## `toolsOf`
 
-```ts
-toolsOf(doc: SiteDocument, registry: Registry, pageId: string): ToolEntry[]
+```ts types=@culmjs/core
+import { toolsOf } from '@culmjs/core'
+import type { JsonSchema } from '@culmjs/core'
+
+const tools: ToolEntry[] = toolsOf(doc, registry, pageId)
 
 type ToolEntry = {
   name: string
@@ -127,7 +130,7 @@ A key this version does not know is refused as everywhere else.
 
 **`culm mcp`** on a folder chains `protect`, then `toolsOnGuard` unless the project allows it, then the package lock. A project allows it in `culm.json`:
 
-```jsonc
+```jsonc file=culm.json
 { "agents": { "mayTurnToolsOn": true } }
 ```
 
@@ -139,7 +142,10 @@ It is on only when the whole file parses and holds the literal `true`. A missing
 import { createMcpServer, protect, toolsOnGuard } from '@culmjs/tools'
 
 createMcpServer({
-  // …
+  store,
+  registry,
+  site: 'main',
+  data: { rows: {} }, // the rows of the site's data sources, by name
   allow: (op, doc, head) =>
     protect(op, doc, head) ?? toolsOnGuard(op, doc, head),
 })

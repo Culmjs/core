@@ -4,6 +4,8 @@ Culm is a JavaScript framework that builds websites from data. This page says ex
 
 This page describes the site document, validation, compilation and checked operations in `@culmjs/core`. `@culmjs/tools` provides folder sites, the CLI and [agent authoring over MCP](mcp.md#ordered-json-edits). `@culmjs/webmcp`, experimental, is a plug-in that supplies the tool script for [declared tools](app/actions.md) ([README](../packages/webmcp/README.md)).
 
+It is long, and each rule stands beside the key it belongs to. Shorter pages with examples: [nodes at a glance](nodes.md), [states, tabs and dialogs](states.md), [motion](motion.md), [charts and shapes](shapes.md), [forms](forms.md) and [writing a plug-in](plug-ins.md).
+
 ## The idea in three sentences
 
 A site is one versioned JSON document. A folder site states the version as `schemaVersion` in `site.json`, and a folder that states none is read as the current version. People and agents change the document, never page code. Culm checks the document and compiles it to static HTML and CSS, and it compiles nothing from a document that has problems.
@@ -70,7 +72,7 @@ A page is a tree of nodes. A node has:
     - `{ scheme: "light" | "dark" | "auto" | "toggle" }` makes the site light, dark or automatic (the visitor's own setting), or flips it from what shows now. A button naming `light`, `dark` or `auto` is `aria-pressed="true"` when it is the chosen one and `"false"` otherwise; a `toggle` button has no `aria-pressed`. It replaces the `s-scheme-<which>` class of `.s-site`, which the look's dark colours already follow, and sets `color-scheme` on the root (`light dark` for automatic). Without a button, a page whose scheme is dark (fixed, or automatic on a system set to dark) declares `color-scheme: dark` in its CSS, so its form controls and scroll areas are dark too. The choice is kept in `localStorage` under `culm-scheme` and applied again before a page that has a scheme button paints: a small inline script (275 bytes, counted in the page's `tools` script bytes and listed as `scheme` in the manifest's `scripts`, its hash in the page's policy) follows the site and applies a stored `light`, `dark` or `auto`; any other stored value, or storage that is blocked, leaves the scheme the page was written with. A page with no scheme button has no such script and does not apply it, so put the buttons in the header to keep the choice on every page. That has a price on a site with `navigation: "swap"`: the header is on every page, so every page loads in full and no page is swapped.
     - Buttons side by side that `set` one state, one to each of its values (the value it starts on may have none, and a disabled button may stand for one), are the choices of that state: each says whether it is the chosen one (`aria-pressed`). A lone button, the steps of a wizard, buttons that the state itself hides, and buttons that each open a panel when none is open at first say nothing.
     - A list action names a list that repeats its rows (`repeat`), not a static list, a table, or a live list, whose rows arrive after the script has run. For the same reason no list action may sit in a live list's row. A button that holds a state named `done` (`copy`, `more`), `busy` (`more`) or `tag` (`filter`) is refused, because the action reads that attribute; so is a state named `tag` on a filtered list's row (or on the top part of a component a row uses), or `chunk` on a turned list with no `chunk` setting; and a filter button's `tag` is one word. Under `navigation: "swap"`, a page with a list tool is loaded in full. A surface runs no page script, so it refuses these actions (`surface.trigger`). The old `outline` action and the `load` event are not carried.
-- optional `motion`: a trigger and either checked steps or a registered effect (including Stage 4 GPU/WASM effects such as `contours`, `ripple_field` or custom shaders when `gpu` is enabled). An entrance can run once on entering view; a scroll track can seek in either direction. [Motion docs](motion/replay.md) · [GPU exit summary](gpu/exit.md)
+- optional `motion`: a trigger and either checked steps or a registered effect (including Stage 4 GPU/WASM effects such as `contours`, `ripple_field` or custom shaders when `gpu` is enabled). An entrance can run once on entering view; a scroll track can seek in either direction. [The grammar, with examples](motion.md) · [GPU exit summary](gpu/exit.md)
   - On a right-to-left page `xPx` and `xPercent` are turned around, all steps together; `physical: true` keeps them as written. If a step moves a block sideways that an `inset` left or right holds, the whole motion stays as written.
   - `repeat: "loop"` runs the steps again from the start each time the last one ends. Only a `load` or `enter-view` trigger takes it; any other trigger, or another value, is refused at `motion.repeat`. A loop always runs on the timeline host, even when its steps alone would be CSS, and it pauses while the node is out of view or the tab is hidden, also after the page has restarted it (a reduced-motion change, for one). Under `prefers-reduced-motion: reduce`, or with scripts off, it holds still in its unanimated state.
   - A text whose motion targets `lines`, `words` or `letters` is split into spans that stand where the text stood, kerning included: after the split, the host measures each unit and nudges it by the width the split took away (a unit's `margin-inline-start`, on its clip box when `mask: true`), up to three times, until every unit is within 1 px of its place. A split is refused for math, SVG, a decorated run other than a plain solid underline, Arabic or Mongolian letters, more than 2,000 elements, a split of Latin text inside a `dir="rtl"` block, or a unit that would change line. A text whose split is refused plays no motion and stays static, as in 0.0.1-beta.3; nothing that needs the split (`unitHover`) lifts then, though a `unitHover` colour still applies to the whole text on hover. A words or letters split (more often under `balance`) may be refused when a punctuation mark after a word would end a line; it depends on the width.
@@ -158,7 +160,7 @@ A `button` takes `props.type`, `"button"` or `"submit"`. `"button"` keeps a butt
 
 A `table` takes `header: true` (its first row is the table's head, a `thead` whose cells name their columns), `rowHeader: true` (the first cell of each row names the row) and `caption`, up to 200 characters, the table's own name drawn above it. A `box` or `column` takes `as`: `section`, `article`, `aside`, `figure`, `figcaption` or `blockquote`, so a picture and the words under it, or a quote, are marked as what they are.
 
-A `row`, `column` or `box` takes `props.link`, a link as a button's: `{ "page": "/about" }`, `{ "url": "https://…" }`, `{ "email": "name@example.org" }` or `{ "file": "<file id>" }`, and the block is one link: an `<a href>` with the block's own class, its layout and style unchanged. The link's address is resolved as a button's is (a link to a page that is off or a file that is not there leaves a plain `<div>`, as an icon's does), a mail address follows the page's setting for hiding addresses, and the block is not given a name: the words in it name it. The compiler writes `color:inherit;text-decoration:none` on it (and `display:block` on a box) before its own style, so it looks as the `<div>` did, and the pointer is the browser's own on a link. Because the block is focusable, and only then, it takes the `focus` layer (`:where(:focus-visible)`) and `darkFocus`, and the `outline` decl in them, as a button does, under the same focus-mark rule (`style.focus.outline: "none"` needs a shadow that draws or a whole border written by a focus layer, and a `focusWithin` shadow or border written after it takes the ring); without a `link` a row, column or box still refuses `focus`, `darkFocus` and `outline` with "Its style.focus does not apply to <kind> unless it has a link." (a component use is held to it too: an override or a look that styles `focus` on a part must give the part a link, or the part must have one). A block that is a link holds no link or control of its own, since a link inside a link is invalid HTML and cannot be reached or announced on its own: a `button`, `field`, `form`, `details`, `menu`, `embed`, `island`, a `video` (its controls are on unless `controls: false`), an `icon` or `image` with a `link`, a `text` with a linked run (or a run whose address a live or repeated row fills), a block with a `press` motion (the compiler gives it `tabindex="0"`, so it would be a second tab stop inside the link), and another row, column or box with a `link` are refused, at the outer block's `props.link`, however deep, with the first one named ("Its link makes the block one link, which cannot hold a button (\"buy\"): …"). A block inside the link may carry a `hover` motion (a card whose picture zooms): the compiler gives it no `tabindex`, so the card is one tab stop, and the motion plays under the pointer and when the link has keyboard focus (the rule is written against the link's `:focus-visible`). A hover motion that runs on the motion script (`host`, a tier 2 effect, a stagger, or steps on more than one target) cannot play from the link's focus and is refused at `props.link` by validation (`validateSite`), with the effect's tier read from the registry. A plain `text`, `icon`, `image`, `divider`, `shape` and plain blocks are held without trouble. The block cannot also be a `section`, `article`, `aside`, `nav` or `breadcrumb` (`props.as` other than `div`, refused at `props.as`), cannot be a popover or dialog (`props.layer`, refused at `props.layer`), and cannot be the direct child of a `list`, where it is drawn as the item (refused at `props.link`: put it inside the item). All of it is judged on what a component use composes: the master, looks, `set` and overrides, with the refusal at the use (`parts.<id>.props.link`), and a component that nothing uses is judged where it is used. The twin (`.md`) of a linked block is one Markdown link holding the block's words on one line, as an inline link's. `bind.link` takes the address from a field, so a card in a list from data links to its own page (`"bind": { "link": { "from": "item", "field": "page" } }`, with the card inside the item); a row whose field is empty or is no address leaves a plain block, and what the block cannot be or hold is then refused at `bind.link`. An `image` takes `bind.link` too. `link` has no `download` or `rel`, and is not read by the `unnamed-link` check. A block with no `link` compiles byte for byte as before.
+A `row`, `column` or `box` takes `props.link`, a link as a button's: `{ "page": "/about" }`, `{ "url": "https://…" }`, `{ "email": "name@example.org" }` or `{ "file": "<file id>" }`, and the block is one link: an `<a href>` with the block's own class, its layout and style unchanged. The link's address is resolved as a button's is (a link to a page that is off or a file that is not there leaves a plain `<div>`, as an icon's does), a mail address follows the page's setting for hiding addresses, and the block is not given a name: the words in it name it. The compiler writes `color:inherit;text-decoration:none` on it (and `display:block` on a box) before its own style, so it looks as the `<div>` did, and the pointer is the browser's own on a link. Because the block is focusable, and only then, it takes the `focus` layer (`:where(:focus-visible)`) and `darkFocus`, and the `outline` decl in them, as a button does, under the same focus-mark rule (`style.focus.outline: "none"` needs a shadow that draws or a whole border written by a focus layer, and a `focusWithin` shadow or border written after it takes the ring); without a `link` a row, column or box still refuses `focus`, `darkFocus` and `outline` with "Its style.focus does not apply to <kind> unless it has a link." (a component use is held to it too: an override or a look that styles `focus` on a part must give the part a link, or the part must have one). A block that is a link holds no link or control of its own, since a link inside a link is invalid HTML and cannot be reached or announced on its own: a `button`, `field`, `form`, `details`, `menu`, `embed`, `island`, a `video` (its controls are on unless `controls: false`), an `icon` or `image` with a `link`, a `text` with a linked run (or a run whose address a live or repeated row fills), a block with a `press` motion (the compiler gives it `tabindex="0"`, so it would be a second tab stop inside the link), and another row, column or box with a `link` are refused, at the outer block's `props.link`, however deep, with the first one named ("Its link makes the block one link, which cannot hold a button (\"buy\"): …"). A block inside the link may carry a `hover` motion (a card whose picture zooms): the compiler gives it no `tabindex`, so the card is one tab stop, and the motion plays under the pointer and when the link has keyboard focus. That is the pointer over the picture alone: to play it from anywhere on the card, put the motion on the link block and name the picture in its `target`, `{ "id": "photo" }` ([motion.md](motion.md#a-card-whose-picture-zooms)) (the rule is written against the link's `:focus-visible`). A hover motion that runs on the motion script (`host`, a tier 2 effect, a stagger, or steps on more than one target) cannot play from the link's focus and is refused at `props.link` by validation (`validateSite`), with the effect's tier read from the registry. A plain `text`, `icon`, `image`, `divider`, `shape` and plain blocks are held without trouble. The block cannot also be a `section`, `article`, `aside`, `nav` or `breadcrumb` (`props.as` other than `div`, refused at `props.as`), cannot be a popover or dialog (`props.layer`, refused at `props.layer`), and cannot be the direct child of a `list`, where it is drawn as the item (refused at `props.link`: put it inside the item). All of it is judged on what a component use composes: the master, looks, `set` and overrides, with the refusal at the use (`parts.<id>.props.link`), and a component that nothing uses is judged where it is used. The twin (`.md`) of a linked block is one Markdown link holding the block's words on one line, as an inline link's. `bind.link` takes the address from a field, so a card in a list from data links to its own page (`"bind": { "link": { "from": "item", "field": "page" } }`, with the card inside the item); a row whose field is empty or is no address leaves a plain block, and what the block cannot be or hold is then refused at `bind.link`. An `image` takes `bind.link` too. `link` has no `download` or `rel`, and is not read by the `unnamed-link` check. A block with no `link` compiles byte for byte as before.
 
 ## Menus and layers that open on hover
 
@@ -221,6 +223,8 @@ The schema version is 2. The one step, from 1 to 2, gives `required: false` to e
 A product creates a registry and registers plug-ins on it. There is no global registry.
 
 ```ts
+import { createRegistry } from '@culmjs/core'
+
 const registry = createRegistry()
 registry.use(myPlugin)
 ```
@@ -228,6 +232,8 @@ registry.use(myPlugin)
 A host may raise two page ceilings for every page built with a registry: the nesting depth and `appScripts`. It passes `limits` when it makes the registry, and the registry holds the values it uses in `registry.limits`, frozen.
 
 ```ts
+import { createRegistry } from '@culmjs/core'
+
 const registry = createRegistry({ limits: { depth: 17, appScripts: 21000 } })
 registry.limits // { depth: 17, appScripts: 21000 }
 ```
@@ -239,7 +245,7 @@ registry.limits // { depth: 17, appScripts: 21000 }
 
 Any other value, or another key, makes `createRegistry` throw (`Registry refused: limits.depth must be a whole number from 12 to 32.`). A limit can only be raised: the defaults are the lowest values. The validator, `compilePage`, `compileSite` and `compileSurface` all read the registry's limits, so a node nested deeper than 12 is checked like any other. `CompileOptions.limits` and the MCP `limits` op take `css` only. A folder's `culm.json` `limits` may also set `depth` and `appScripts`, which go to the registry it makes; an agent cannot write either. A registry made with no `limits` behaves as in 0.0.1-beta.2.
 
-A plug-in is a plain object, the default export of a package that `culm.json` names in `plugins` (the package alone, or `<package>/<subpath>` through the package's `exports["./<subpath>"]`). It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
+A plug-in is a plain object, the default export of a package that `culm.json` names in `plugins` (the package alone, or `<package>/<subpath>` through the package's `exports["./<subpath>"]`). [plug-ins.md](plug-ins.md) writes a whole one. It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
 
 | Field        | What it adds                                                                                          |
 | ------------ | ----------------------------------------------------------------------------------------------------- |
@@ -279,11 +285,13 @@ Because a block with no functions is only data, it can be written as JSON.
 
 ### Data
 
-A `list` node repeats its child over the rows of a named source. The query lives in the tree: filter, exclude, sort, skip, limit, group and nested repeats over a row's own collection. Text and settings can bind to a field of the current row or to a single value.
+A `list` node repeats its child over the rows of a named source. A `table` does too: `repeat` goes on the `table`, its last row is the one that repeats, and the rows before it are drawn once. The query lives in the tree: filter, exclude, sort, skip, limit, group and nested repeats over a row's own collection. Text and settings can bind to a field of the current row or to a single value.
 
 Culm never fetches. The caller passes the rows:
 
 ```ts
+import { compilePage } from '@culmjs/core'
+
 compilePage(site, pageId, {
   registry,
   data: {
@@ -299,7 +307,16 @@ Rows are checked against the source's declared fields before anything compiles.
 
 A plug-in may add checks to `culm check`, `culm render` and the MCP `measure`. `Plugin.measure` is `{ probe?, rules, checks }`.
 
-```ts
+```ts types=@culmjs/core
+import type {
+  Color,
+  Finding,
+  Layout,
+  Look,
+  Node,
+  SiteDocument,
+} from '@culmjs/core'
+
 type PluginMeasure = {
   probe?: { code: string } // function text `(doc, win, cell) => json`
   rules: Record<string, { class: 2 | 3; fix?: string }> // local id -> class and advice
@@ -348,6 +365,8 @@ The report gains `plugins: [{ name, version }]`, the measure plug-ins the run us
 ## Validation
 
 ```ts
+import { validateSite } from '@culmjs/core'
+
 const problems = validateSite(doc, registry)
 ```
 
@@ -396,7 +415,14 @@ A refusal is a list of problems. Each has a stable `code`, a `message`, and wher
 ### The change contract
 
 ```ts
-{ site: 'main', baseRevision: 0, key: 'first-change', ops: [ /* up to 200 operations */ ] }
+import { apply } from '@culmjs/core'
+
+await apply(store, registry, {
+  site: 'main',
+  baseRevision: 0,
+  key: 'first-change',
+  ops: [{ op: 'setSite', name: 'Corner Bakery' }], // up to 200 operations
+})
 ```
 
 - `baseRevision` is the revision the request was made from. If the site has moved on, the request is refused with `REVISION_CONFLICT` and nothing is written.
@@ -440,6 +466,8 @@ A reply is at most `READ_CAP` (16,000) characters of JSON. A long string is cut 
 ### The catalogue
 
 ```ts
+import { catalogue } from '@culmjs/core'
+
 catalogue(registry, { what: 'kinds' }) // compact rows, paged
 catalogue(registry, { what: 'kinds', id: 'text' }) // one entry in full
 ```
@@ -451,13 +479,23 @@ catalogue(registry, { what: 'kinds', id: 'text' }) // one entry in full
 ### Diff and restore
 
 ```ts
+import { diffSites } from '@culmjs/core'
+
 diffSites(a, b)
 ```
 
 `diffSites` compares two documents and returns, for each tree with a difference, the ids that were `added`, `removed` and `moved`, and the `changed` ones with the paths of their changed fields. `site` lists the site-level keys that differ (`pages.<id>.inMenu`, `components.<id>`, `pages` for page order and so on), and `pages` lists the affected pages: the page whose own tree changed, every page that is on for a changed header or footer or a changed page `title`, `slug`, `on`, `inMenu`, `inFooter`, `icon` or `navLabel` (its menus show them), every page for a changed site `name`, `agents`, `look`, `styles`, `fonts`, `languages`, `centreMaxWidth`, `origins`, `backends`, `values`, `liveSources`, `grants`, `navigation`, `cache` or `dnsPrefetch`, that page alone for a changed page `cache` or `dnsPrefetch`, and the pages that use a changed component, also through a nested one. Its replies are paged like the reads. It never throws: a malformed document or options of the wrong shape give a refusal or an empty diff, and a tree nested past 64 levels is compared level by level down to that depth, and below it as one value.
 
 ```ts
-restore(store, registry, { site: 'main', to: 0, baseRevision: 3, key: 'undo-1' }, allow?)
+import { restore } from '@culmjs/core'
+
+// a fourth argument, `allow`, may refuse it
+await restore(store, registry, {
+  site: 'main',
+  to: 0,
+  baseRevision: 3,
+  key: 'undo-1',
+})
 ```
 
 `restore` commits the document of revision `to` as a new revision. The history is kept, and the new document equals the old one. It follows the same contract as `apply` (a key of 1 to 200 characters, the revision), migrates an older schema, validates the document against the current registry, and calls `allow` once with `{ op: 'restore', to }`. A revision the store does not hold, or one above `baseRevision`, is refused with `UNSUPPORTED_CAPABILITY`. Restoring the head is allowed.

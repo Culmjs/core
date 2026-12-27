@@ -4,7 +4,7 @@ This page is the behaviour reference for the `features.llms` setting. It makes t
 
 ## The setting
 
-```jsonc
+```jsonc file=culm.json
 // culm.json
 { "features": { "llms": true } }
 ```

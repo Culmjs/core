@@ -25,10 +25,10 @@ export const ORDER_RULES: readonly string[] = [
   'A node whose add was refused is not in the page: every later line that names it as a parent or target is refused, and every later index in the same parent is one too high.',
 ]
 
-/** Each a rule about the settings and the size of the output. A button's `command`, `opens` and `tabs` are refused on a surface (checked in describe.spec.ts). */
+/** Each a rule about the settings and the size of the output. A button's `command` and `opens` are refused on a surface (checked in describe.spec.ts). */
 export const WRITING_RULES: readonly string[] = [
-  "A button takes no `command`, `opens` or `tabs` setting. Give it a `label`, and a `link` if it goes somewhere; a form sends it through the form's action.",
-  'A link setting is an object, never a bare string: {"url":"/reports"} or {"url":"https://example.com"}. {"page":…} is refused on a surface.',
+  "A button takes no `command` or `opens` setting. Give it a `label`, and a `link` if it goes somewhere; a form sends it through the form's action.",
+  'A link setting is an object, never a bare string: {"url":"/about"} or {"url":"https://example.com"}.',
   'Write a section as one add: give a container its `children`, so each child needs no op, parent or index of its own. Keep one add to one section, because a refused add loses its whole subtree.',
 ]
 
@@ -45,8 +45,8 @@ export const OUTLINE_ORDER_RULES: readonly string[] = [
 
 /** WRITING_RULES for the outline spelling. */
 export const OUTLINE_WRITING_RULES: readonly string[] = [
-  "A button takes no `command`, `opens` or `tabs` setting. Its text is its label; give it link= if it goes somewhere; a form sends it through the form's action.",
-  'A link setting is an object, never a bare string: link={"url":"/reports"} or link={"url":"https://example.com"}. {"page":…} is refused on a surface.',
+  "A button takes no `command` or `opens` setting. Its text is its label; give it link= if it goes somewhere; a form sends it through the form's action.",
+  'A link setting is an object, never a bare string: link={"url":"/about"} or link={"url":"https://example.com"}.',
   'Write a section as one top-level line with its children on the lines below it, so no child needs a parent or index of its own. Keep a section small, because a refused section loses its whole subtree.',
   'Write one visible string as one text node: "09:00 Stand-up" is one line, not two.',
 ]

@@ -10,7 +10,7 @@ This page is the behaviour reference for the stream, for `describeSurface`, and 
 
 ```ts
 const stream = surface.stream()
-for await (const chunk of modelText) {
+for await (const chunk of reply) {
   const step = stream.write(chunk) // { lines, patches, stopped? }
   queue.push(...step.patches)
   for (const l of step.lines) if (!l.ok) report(l.line, l.problems)
@@ -69,7 +69,7 @@ The same lines written into surfaces made with the same `id` give the same steps
 
 Use it when the model's output tokens are the cost that matters. The 102 recorded good outputs of the Stage 9 comparison take 106,659 characters as JSON lines and 33,168 as outlines, the same ops. Keep JSON lines when the product writes or stores ops as JSON, when each line must apply the moment it ends, or in client mode.
 
-```text
+```text outline
 # Contact us
 We answer within two days.
 form.f !contact="Send a message"
@@ -145,6 +145,8 @@ After the kinds comes a styles line, which shows the base styles a model may giv
 Example lines for blocks and settings are chosen by trying them on a fresh surface with the profile, so each example is one the surface accepts.
 
 The text is at most 6,000 characters. Past that, `describeSurface` returns `RESOURCE_LIMIT_EXCEEDED`, path `profile`, with `measured` and `limit`: list fewer kinds or blocks.
+
+The text teaches the common case and leaves much out that a surface takes: charts and diagrams, states and tabs, a field's starting `value`. To have a model write them, add examples of your own after the text. Those of [shapes.md](../shapes.md) and the first two of [states.md](../states.md) work on a surface as they stand, when the profile lists their kinds.
 
 `describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse. It only leaves out the kinds above. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a checkbox field, a form marked required): the text would teach an insert that always fails.
 

@@ -29,10 +29,15 @@ test('every decl has a schema that its example passes', () => {
 })
 
 test('each listed option of a one-of decl passes, and another word fails', () => {
-  const listed = keys.filter(k => /^one of [a-z, -]+$/.test(PROPS[k].forms))
+  const listed = keys.filter(k =>
+    /^one of [a-z, -]+(?::|$)/.test(PROPS[k].forms),
+  )
   assert.ok(listed.length >= 17, listed.join())
   for (const k of [...listed, 'sticky' as const]) {
-    for (const v of PROPS[k].forms.replace('one of ', '').split(', ')) {
+    for (const v of PROPS[k].forms
+      .replace('one of ', '')
+      .split(':')[0]!
+      .split(', ')) {
       assert.ok(PROPS[k].check(v) !== undefined, `check ${k} ${v}`)
       assert.ok(accepts(k, v), `schema ${k} ${v}`)
     }
