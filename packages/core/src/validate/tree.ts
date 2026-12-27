@@ -2313,11 +2313,28 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       const inner = others.length
         ? undefined
         : specOf(c, first)?.children?.kinds
+      // one of them has to take it too, and a form goes in no form at any depth
+      const fits = pspec.children.kinds.some(k => {
+        const s = specOf(c, k)
+        return (
+          s?.role === 'container' &&
+          (!s.children?.kinds || s.children.kinds.includes(akind)) &&
+          (aspec.parents === 'any' || aspec.parents.includes(k))
+        )
+      })
       say(
-        `A ${pspec.label.toLowerCase()} cannot hold a ${aspec.label.toLowerCase()}. Put it inside one of the kinds a ${pspec.label.toLowerCase()} holds${inner && first !== parent.kind ? `: a ${first}, which holds ${inner.join(', ')}` : ''}.`,
+        `A ${pspec.label.toLowerCase()} cannot hold a ${aspec.label.toLowerCase()}.${
+          akind === 'form' && parent.kind === 'form'
+            ? ' Move it outside the form.'
+            : inner || fits
+              ? ` Put it inside one of the kinds a ${pspec.label.toLowerCase()} holds${inner && first !== parent.kind ? `: a ${first}, which holds ${inner.join(', ')}` : ''}.`
+              : aspec.parents === 'any'
+                ? ''
+                : ` It goes inside a ${aspec.parents.join(' or ')}.`
+        }`,
         'kind',
       )
-      c.out.at(-1)!.allowed = pspec.children.kinds
+      c.out.at(-1)!.allowed = [...pspec.children.kinds]
     }
   }
   const sp = slotBad(w, parent && (pspec ? parent : { ...parent, kind: 'box' }))
@@ -2394,8 +2411,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         // a form's or field's `label` style is how a label looks, not its words
         const style = k === 'label' ? undefined : styleNamed(k, spec.styles)
         say(
-          `It has a setting "${k}" that this kind does not have.${near ? ` Write "${near}".` : style ? ` It is a style: set style.base.${style}.` : ''}`,
-          `props.${k}`,
+          `It has a setting "${k.slice(0, 40)}" that this kind does not have.${near ? ` Write "${near}".` : style ? ` It is a style: set style.base.${style}.` : ''}`,
+          `props.${k.slice(0, 40)}`,
         )
         continue
       }

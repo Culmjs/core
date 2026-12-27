@@ -67,7 +67,32 @@ export type Surface = {
 
 const MAX_DATA_CHARS = 1_000_000
 
-const refused = (problems: Problem[]) => ({ ok: false as const, problems })
+/** The most a refusal holds: what is refused may be sent back to a model, and the input that was refused is not trusted to be small. */
+const MAX_PROBLEMS = 50
+const MAX_ANSWER_CHARS = 32_000
+
+/** A refusal of its own: copies of the first problems, cut to a size, and on the last how many more there are. */
+const refused = (problems: Problem[]) => {
+  const out: Problem[] = []
+  let size = 0
+  for (const p of problems) {
+    const copy = {
+      ...p,
+      message: p.message.slice(0, 2000),
+      ...(p.path !== undefined && { path: p.path.slice(0, 200) }),
+      ...(p.allowed && { allowed: [...p.allowed] }),
+    }
+    size += JSON.stringify(copy).length
+    if (out.length && (out.length === MAX_PROBLEMS || size > MAX_ANSWER_CHARS))
+      break
+    out.push(copy)
+  }
+  const more = problems.length - out.length
+  if (more)
+    out.at(-1)!.message +=
+      ` (${more} more ${more === 1 ? 'problem is' : 'problems are'} not listed.)`
+  return { ok: false as const, problems: out }
+}
 const invalid = (message: string, path?: string): Problem => ({
   code: 'INVALID_DOCUMENT',
   message,
@@ -154,7 +179,9 @@ function blockProblems(doc: SiteDocument, profile: SurfaceProfile): Problem[] {
         code: 'POLICY_VIOLATION',
         rule: 'surface.block',
         nodeId: w.id,
-        message: 'A surface cannot have a block its profile does not list.',
+        path: 'origin.block',
+        message: `A surface cannot have a block its profile does not list. ${profile.blocks.length ? 'Use one of the allowed blocks.' : 'It lists none, so remove this node.'}`,
+        allowed: profile.blocks.slice(0, 50),
       })
   })
   return out
@@ -328,7 +355,7 @@ export function createSurface(
         fonts,
         fontBase,
       })
-      if (!compiled.ok) return compiled
+      if (!compiled.ok) return refused(compiled.problems)
       const unlisted = blockProblems(doc, using)
       if (unlisted.length) return refused(unlisted)
       const over = (['elements', 'depth'] as const)

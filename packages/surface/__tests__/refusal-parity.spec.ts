@@ -65,7 +65,13 @@ const REWORDED: Record<string, Result> = Object.fromEntries(
   ),
 )
 
-type Said = { rule?: string; message: string; nodeId?: string; path?: string }
+type Said = {
+  code: string
+  rule?: string
+  message: string
+  nodeId?: string
+  path?: string
+}
 const CONTROL =
   'A surface cannot have a select, checkbox or radio field, or a field with a bound.'
 const UNIT_HOVER =
@@ -85,6 +91,7 @@ const asBefore = (now: Said, was: Said | undefined): Said => {
       : now.message.startsWith(`${was.message} `)
   return was.rule?.startsWith('surface.') &&
     now.rule === was.rule &&
+    now.code === was.code &&
     same &&
     now.path
     ? was

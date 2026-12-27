@@ -268,6 +268,9 @@ export function onSurface(
   }
 }
 
+/** How many places of one node are told for one rule. */
+const MAX_PLACES = 5
+
 /** What a generated panel inside another product's page must not hold. */
 export function surfaceProblems(
   doc: SiteDocument,
@@ -275,7 +278,8 @@ export function surfaceProblems(
   profile: SurfaceProfile,
 ): Problem[] {
   const out: Problem[] = []
-  const seen = new Set<string>()
+  /** The places a rule is broken in one node: the first few are told, the last of them says how many more there are. */
+  const seen = new Map<string, { at: Set<string>; last: Problem }>()
   const { depth } = registry.limits
   const refuse = (
     rule: string,
@@ -283,16 +287,23 @@ export function surfaceProblems(
     nodeId?: string,
     more: Partial<Problem> = {},
   ) => {
-    const key = `${rule} ${nodeId ?? ''} ${more.path ?? ''}`
-    if (seen.has(key)) return
-    seen.add(key)
-    out.push({
+    const key = `${rule} ${nodeId ?? ''}`
+    const path = more.path ?? ''
+    const told = seen.get(key)
+    if (told && (told.at.has(path) || told.at.size >= MAX_PLACES))
+      return void told.at.add(path)
+    const last: Problem = {
       code: 'POLICY_VIOLATION',
       message,
       rule: `surface.${rule}`,
       ...(nodeId === undefined ? {} : { nodeId }),
       ...more,
-    })
+    }
+    out.push(last)
+    if (told) {
+      told.at.add(path)
+      told.last = last
+    } else seen.set(key, { at: new Set([path]), last })
   }
 
   // a string would match by substring
@@ -370,7 +381,7 @@ export function surfaceProblems(
     ) =>
       refuse(rule, `A surface cannot have ${what}. ${fix}`, id, {
         path,
-        ...(allowed && { allowed }),
+        ...(allowed && { allowed: [...allowed] }),
       })
     const { kind } = w
     const OTHER = 'Use one of the allowed kinds.'
@@ -449,9 +460,12 @@ export function surfaceProblems(
         path: 'props.key',
       })
     if (kind === 'form' && around.forms)
-      refuse('nestedForm', 'A form cannot be inside another form.', id, {
-        path: 'kind',
-      })
+      refuse(
+        'nestedForm',
+        'A form cannot be inside another form. Move it outside the form.',
+        id,
+        { path: 'kind' },
+      )
     if (kind === 'form' && w.action !== undefined && !hasSubmit(w, depth))
       refuse(
         'submit',
@@ -701,6 +715,11 @@ export function surfaceProblems(
     const env = unrollEnv(doc, registry.kinds(), registry.styles())
     for (const root of [doc.header, doc.footer, ...doc.pages.map(p => p.root)])
       visit(unrollInstances(root, doc.components, env), depth, check)
+  }
+  for (const { at, last } of seen.values()) {
+    const more = at.size - MAX_PLACES
+    if (more > 0)
+      last.message += ` The same is wrong in ${more} more ${more === 1 ? 'place' : 'places'} of this block.`
   }
   return out
 }

@@ -88,6 +88,8 @@ export const refsFor = (
         if (from !== 'item')
           return `The site has no value "${String(field).slice(0, 40)}".`
         const row = items[(outer as number | undefined) ?? 0]
+        if (!row && items.length)
+          return `There is no row ${String(outer)} levels out from here. ${items.length > 1 ? `Write "outer" from 0 to ${items.length - 1}, where 0 is the nearest row, or remove it.` : 'Remove "outer".'}`
         if (!row)
           return `There is no row here to read "${String(field).slice(0, 40)}" from: put the node inside a list that repeats a source.`
         const names = Object.keys(row)

@@ -339,6 +339,16 @@ function opLine(t: string): Rec | undefined {
   }
 }
 
+/** What core says to write in JSON, as this spelling writes it; `style` is what comes before a style there. */
+const inOutline = (message: string, style: string) =>
+  message
+    .replace(/set style\.base\.(\w+)\./, `write ${style}$1=<value>.`)
+    .replace(
+      /it goes beside style, in the node's slot: "slot":(.+)\.$/,
+      "it goes in the node's slot, on the line that adds the node: $slot=$1.",
+    )
+    .replace('"runs":[', 'runs=[')
+
 /** A top-level node and the lines indented below it, sent as one add when it ends. */
 type Group = {
   line: number
@@ -417,7 +427,16 @@ export function openOutline(
     step.lines.push(result)
     return result
   }
-  const sendOp = (op: Rec, at: number) => send(JSON.stringify(op), at)
+  const sendOp = (op: Rec, at: number) => {
+    const r = send(JSON.stringify(op), at)
+    if (r && !r.ok)
+      for (const p of r.problems)
+        p.message = inOutline(
+          p.message,
+          op.op === 'setProps' ? `*${String(op.id)} ` : '| ',
+        )
+    return r
+  }
   // counted as a refused op like any other: a line the core stream refuses, given this reason instead
   const refuse = (problem: Problem, at: number) => {
     const r = send('x', at)
@@ -479,9 +498,12 @@ export function openOutline(
           p.message += QUOTE_HINT
         // so is a word that is no setting of its kind; said once, on the first
         const word = item?.bare.find(b => p.path === `props.${b}`)
+        if (word !== undefined)
+          p.message = p.message.replace('=<value>.', '=true.')
         if (
           word !== undefined &&
           !hinted &&
+          !p.message.includes(' It is a style: ') &&
           !isSetting(item!.node.kind, word)
         ) {
           p.message += QUOTE_HINT

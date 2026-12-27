@@ -397,7 +397,7 @@ export function checkDocument(
     }
     for (const m of checkLook(look as Look)) {
       bad(m, 'look')
-      if (m.startsWith('The family ')) out.at(-1)!.allowed = LOOK_FAMILIES
+      if (m.startsWith('The family ')) out.at(-1)!.allowed = [...LOOK_FAMILIES]
     }
     // the shape holds (checkLook said so): each id it sets must be one a plug-in of this site declares
     const set = (look as Look).styles
@@ -522,7 +522,12 @@ export function checkDocument(
     )
     // a node whose kind has to change is not told to complete the settings of that kind
     const wrongKind = new Set(
-      own.flatMap(p => (p.path === 'kind' && p.nodeId ? [p.nodeId] : [])),
+      own.flatMap(p =>
+        // a form in a form keeps its kind: it moves
+        p.path === 'kind' && p.rule !== 'surface.nestedForm' && p.nodeId
+          ? [p.nodeId]
+          : [],
+      ),
     )
     out.push(
       ...own,

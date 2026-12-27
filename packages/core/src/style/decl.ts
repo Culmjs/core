@@ -2063,7 +2063,7 @@ export function checkStyle(
       key !== 'has' &&
       !(STATES as readonly string[]).includes(key)
     )
-      problems.push(`style.${key} is not a style state`)
+      problems.push(`style.${key.slice(0, 40)} is not a style state`)
   const BASE_ONLY = new Set([
     'appearance',
     'backdrop',
@@ -2088,11 +2088,11 @@ export function checkStyle(
       if (v === undefined) continue
       if (!Object.hasOwn(PROPS, k))
         problems.push(
-          `${label}.${k} is not a style property${
+          `${label}.${k.slice(0, 40)} is not a style property${
             styleNamed(k, spec.styles)
               ? `; write ${styleNamed(k, spec.styles)}`
               : ['grow', 'flexGrow', 'basis'].includes(k)
-                ? `; it goes beside style, in the node's slot: "slot":{"${k === 'basis' ? k : 'grow'}":1}`
+                ? `; inside a row or column it goes beside style, in the node's slot: "slot":${k === 'basis' ? '{"basis":{"n":100,"unit":"px"}}' : '{"grow":1}'}`
                 : ''
           }`,
         )

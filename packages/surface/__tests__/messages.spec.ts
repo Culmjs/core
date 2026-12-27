@@ -1,7 +1,7 @@
 // Task 8.4 on surfaces: a refusal names the key, where it is and what to write, and never sends the writer to a second refusal.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { KINDS } from '@culmjs/core'
+import { KINDS, LOOK_FAMILIES, validateSite } from '@culmjs/core'
 import type { Problem, SurfaceProfile } from '@culmjs/core'
 import { LOOK } from '../../core/__tests__/kit.ts'
 import { createSurface as clientSurface } from '../src/client.ts'
@@ -418,6 +418,209 @@ test('what a refusal says to write is itself accepted', () => {
     all.filter(([, p]) => p!.length),
     [],
   )
+})
+
+test('what a refusal says to write in the outline is accepted there', () => {
+  const cases: [string, RegExp, string][] = [
+    [
+      'column.c padding=8\n text Hi\n',
+      /write \| padding=<value>\./,
+      'column.c | padding=8\n text Hi\n',
+    ],
+    ['text.t size=12 Hi\n', /write \| size=<value>\./, 'text.t | size=12 Hi\n'],
+    [
+      'row.a wrap\n text Hi\n',
+      /write \| wrap=true\./,
+      'row.a | wrap=true\n text Hi\n',
+    ],
+    [
+      'row.a\n text.t | grow=1 Hi\n',
+      /\$slot=\{"grow":1\}\./,
+      'row.a\n text.t $slot={"grow":1} Hi\n',
+    ],
+    [
+      'row.a\n text.t | basis=1 Hi\n',
+      /\$slot=\{"basis":\{"n":100,"unit":"px"\}\}\./,
+      'row.a\n text.t $slot={"basis":{"n":100,"unit":"px"}} Hi\n',
+    ],
+    [
+      'column.a\nText\n~a padding=8\n',
+      /write \*a padding=<value>\./,
+      'column.a\n*a padding=8\n',
+    ],
+    [
+      'list $repeat={"source":"tasks"}\n box\n  text $bind={"runs":{"from":"item","field":"title"}}\n',
+      /runs=\[\{"text":"","bind":\{"from":"item","field":"title"\}\}\]/,
+      'list $repeat={"source":"tasks"}\n box\n  text runs=[{"text":"","bind":{"from":"item","field":"title"}}]\n',
+    ],
+  ]
+  for (const [wrong, advice, right] of cases) {
+    const told = said(lines(wrong).problems)
+    assert.match(told, advice, wrong)
+    assert.doesNotMatch(
+      told,
+      /style\.base\.\w+\.|"slot":|goes in "quotes"/,
+      wrong,
+    )
+    const again = lines(right)
+    assert.ok(again.ok, `${right}: ${said(again.problems)}`)
+  }
+  // the same advice for core JSON
+  const basis = add({
+    id: 'r',
+    kind: 'row',
+    children: [T('t', { style: { base: { basis: 1 } } })],
+  })
+  const slot = JSON.parse(`{${/"slot":.*\}/.exec(said(basis))![0]}}`) as object
+  assert.deepEqual(add({ id: 'r', kind: 'row', children: [T('t', slot)] }), [])
+})
+
+test('a refusal stays small, however many places are wrong', () => {
+  const on = (count: number) => ({
+    id: 'b',
+    kind: 'button',
+    props: { label: 'A' },
+    on: Array.from({ length: count }, () => ({
+      on: 'hover',
+      do: { open: 'x', clear: 'y' },
+    })),
+  })
+  const p = add(on(5000))
+  assert.ok(JSON.stringify(p).length < 40_000)
+  for (const rule of ['surface.trigger', 'surface.overlay'])
+    assert.equal(p.filter(x => x.rule === rule).length, 5, rule)
+  assert.match(
+    p.filter(x => x.rule === 'surface.overlay').at(-1)!.message,
+    /The same is wrong in 4995 more places of this block\./,
+  )
+  assert.match(said(add(on(6))), /in 1 more place of this block\./)
+  assert.doesNotMatch(said(add(on(2))), /more place/)
+  // the answer as a whole, from core's own checks
+  const props = Object.fromEntries(
+    Array.from({ length: 5000 }, (_, i) => [`nope${i}`, 1]),
+  )
+  const all = add({ id: 'x', kind: 'column', props })
+  assert.equal(all.length, 50)
+  assert.match(all.at(-1)!.message, /\(4950 more problems are not listed\.\)$/)
+  assert.ok(JSON.stringify(all).length < 40_000)
+})
+
+test('a long name is cut wherever it is told', () => {
+  const long = 'x'.repeat(20_000)
+  for (const node of [
+    { id: 'x', kind: 'column', props: { [long]: 1 } },
+    { id: 'x', kind: 'column', style: { base: { [long]: 1 } } },
+    { id: 'x', kind: 'column', style: { [long]: {} } },
+  ]) {
+    const p = add(node)
+    assert.ok(p.length)
+    // core's own answer, before the surface cuts it
+    const doc = make().state().document
+    doc.pages[0]!.root.children = [node as never]
+    const core = validateSite(doc, registry(), P)
+    for (const x of [...p, ...core])
+      assert.ok(x.message.length + (x.path?.length ?? 0) < 300, x.path)
+  }
+})
+
+test('the lists a refusal hands out are copies', () => {
+  const empty = (p: Problem | undefined) => {
+    const list = p!.allowed as string[]
+    assert.ok(list.length)
+    list.length = 0
+  }
+  const families = [...LOOK_FAMILIES]
+  const r = fresh({}, { ...LOOK, family: 'x' })
+  if (!r.ok) empty(r.problems[0])
+  const doc = make().state().document
+  const other = { ...doc, look: { ...doc.look, family: 'x' } }
+  empty(validateSite(other, registry()).find(p => p.allowed))
+  assert.deepEqual([...LOOK_FAMILIES], families)
+  // core's own list of what a kind holds is frozen, so writing to it would throw
+  doc.pages[0]!.root.children = [
+    { id: 'l', kind: 'list', children: [T('t')] } as never,
+  ]
+  empty(validateSite(doc, registry()).find(p => p.path === 'kind'))
+})
+
+test('a form in a form is told to move out, with its other problems', () => {
+  const form = (id: string, children: Node[], props = {}): Node => ({
+    id,
+    kind: 'form',
+    props,
+    children,
+  })
+  const direct = add(form('f', [form('g', [], { nope: 1 })]))
+  assert.match(
+    said(direct),
+    /A form cannot hold a form\. Move it outside the form\./,
+  )
+  assert.match(said(direct), /"nope"/)
+  assert.doesNotMatch(said(direct), /Put it inside/)
+  const deep = add(
+    form('f', [{ id: 'c', kind: 'column', children: [form('g', [])] }]),
+  )
+  assert.match(
+    said(deep),
+    /A form cannot be inside another form\. Move it outside the form\./,
+  )
+  // a kind none of them takes is not sent into them
+  const row = add({
+    id: 'l',
+    kind: 'list',
+    children: [{ id: 'r', kind: 'table-row', children: [] }],
+  })
+  assert.match(said(row), /It goes inside a table\./)
+  assert.doesNotMatch(said(row), /Put it inside/)
+})
+
+test('a wrong outer is told of outer, not to go into a list it is in', () => {
+  const run = (outer: number) =>
+    said(
+      add({
+        id: 'l',
+        kind: 'list',
+        repeat: { source: 'tasks' },
+        children: [
+          {
+            id: 'x',
+            kind: 'box',
+            children: [
+              T('t', {
+                props: {
+                  runs: [
+                    { text: '', bind: { from: 'item', field: 'title', outer } },
+                  ],
+                },
+              }),
+            ],
+          },
+        ],
+      }),
+    )
+  assert.match(run(3), /no row 3 levels out from here\. Remove "outer"\./)
+  assert.equal(run(0), '')
+})
+
+test('a block outside the profile is refused with its place and the blocks there are', () => {
+  const insert = (blocks: string[]) => {
+    const r = make({ profile: { ...P, blocks } }).apply([
+      {
+        op: 'insertBlock',
+        parent: 'homeroot',
+        index: 0,
+        block: 'note',
+        look: 'default',
+        id: 'b',
+      } as never,
+    ])
+    return (r.ok ? [] : r.problems).find(p => p.rule === 'surface.block')
+  }
+  const p = insert(['other'])
+  assert.equal(p?.path, 'origin.block')
+  assert.match(p.message, /Use one of the allowed blocks\.$/)
+  assert.deepEqual(p.allowed, ['other'])
+  assert.match(insert([])!.message, /remove this node\.$/)
 })
 
 test('a node whose kind is refused is not told to complete that kind', () => {
