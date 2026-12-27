@@ -455,10 +455,9 @@ export function hostMotion(
                 // shortcut: a scroll in the very frame in which the width changes is lost
                 const inside =
                     wide !== w.innerWidth && seen <= 0 && seen >= -pin,
-                  edge = () => {
-                    const r = rect(owner)
-                    return !inside && r.top < -pin ? r.bottom : r.top
-                  },
+                  // chosen once: the page can move by the pin before the second look
+                  side = !inside && rect(owner).top < -pin ? 'bottom' : 'top',
+                  edge = () => rect(owner)[side],
                   was = inside ? seen : edge()
                 // the browser's own scroll anchoring would follow a block that a pin moves
                 const anchor = (v: string) =>

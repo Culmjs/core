@@ -254,6 +254,37 @@ test('a resize while the visitor scrolls in a pinned scene does not take the scr
   )
 })
 
+test('a page that a pin moves as its room comes back is put back by just that move', async () => {
+  await open(
+    [tall('lead', 1000), scene('one'), tall('rest', 2000)],
+    async p => {
+      await p.setViewport(390, 832)
+      // a browser may follow the block below the scene: the page then moves by the room of the pin
+      await p.evaluate(`void(()=>{
+        const animate=Element.prototype.animate;
+        window.moves=0;
+        Element.prototype.animate=function(frames,o){
+          const a=animate.call(this,frames,o);
+          if(window.follow&&JSON.stringify(frames).includes('paddingBottom')){
+            follow=false;moves++;
+            this.getBoundingClientRect();
+            scrollBy({top:2000,behavior:'instant'});
+          }
+          return a}
+      })()`)
+      for (const from of [1100, 1700, 2500, 2900]) {
+        await p.evaluate(`scrollTo(0,${from})`)
+        await p.evaluate(tick)
+        await p.evaluate(`(follow=true,dispatchEvent(new Event('resize')))`)
+        await p.evaluate(tick)
+        const now = await p.evaluate<number>('scrollY')
+        assert.ok(Math.abs(now - from) <= 1, `${from}: ${now}`)
+      }
+      assert.equal(await p.evaluate('moves'), 4)
+    },
+  )
+})
+
 test('pinned scenes keep their place through a resize on a page that scrolls smoothly', async () => {
   await open(
     [
