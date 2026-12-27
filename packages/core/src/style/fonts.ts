@@ -1,4 +1,4 @@
-import type { FontRef, Node, SiteDocument } from '../document/index.ts'
+import type { Decl, FontRef, Node, SiteDocument } from '../document/index.ts'
 import { STATES, whenDecls } from '../document/layers.ts'
 
 export const SYSTEM_STACKS: Record<'sans' | 'serif' | 'mono', string> = {
@@ -551,14 +551,12 @@ export function nodeFonts(
 ): FontRef[] {
   const fonts: FontRef[] = []
   const s = w.style
-  for (const k of STATES) {
-    const f = s?.[k]?.font
-    if (f) fonts.push(f)
+  const add = (d?: Decl) => {
+    for (const f of [d?.font, d?.legend?.font]) if (f) fonts.push(f)
   }
-  for (const x of s?.when ?? [])
-    for (const [, d] of whenDecls(x)) if (d.font) fonts.push(d.font)
-  for (const x of [...(s?.atWidth ?? []), ...(s?.has ?? [])])
-    if (x.decl.font) fonts.push(x.decl.font)
+  for (const k of STATES) add(s?.[k])
+  for (const x of s?.when ?? []) for (const [, d] of whenDecls(x)) add(d)
+  for (const x of [...(s?.atWidth ?? []), ...(s?.has ?? [])]) add(x.decl)
   const ts =
     w.kind === 'text'
       ? doc.styles?.text.find(x => x.id === w.props?.textStyle)?.decl.font

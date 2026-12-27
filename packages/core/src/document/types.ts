@@ -478,6 +478,15 @@ export type Decl = Partial<{
     size?: number
     weight?: number
   }
+  // Radio fields only. The words of the question (the `legend`), apart from its choices.
+  legend: {
+    size?: number
+    weight?: number
+    color?: Color
+    font?: FontRef
+    lineHeight?: number
+    letterSpacing?: number
+  }
   // Text, email, password, search and number fields and a message (not a date, checkbox, radio, switch, range or select). The colour of the placeholder, in every layer a field takes: the pseudo-element is its own class on the control. The text is the field's `props.placeholder`.
   placeholder: Color
   // A field's control and a button. The colour scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring): `light` or `dark` whatever the page's, or `normal`, the browser's default (light unless the page has a `color-scheme` meta); leave it unset to follow the page.

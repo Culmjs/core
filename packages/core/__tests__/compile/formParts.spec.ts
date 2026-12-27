@@ -40,3 +40,51 @@ test('the direction of a field is written on its control', () => {
       input,
     )
 })
+
+test('legend styles the question of a radio, in every layer', () => {
+  const radio = (style: object, input = 'radio'): Node => ({
+    ...field('q', {
+      input,
+      ...(input === 'radio' && { options: [{ value: 'a', label: 'A' }] }),
+    }),
+    style: style as Node['style'],
+  })
+  const html = htmlOf([
+    {
+      ...form([
+        radio({
+          base: { size: 16, legend: { size: 24, weight: 700 } },
+          phone: { legend: { size: 20 } },
+          dark: { legend: { color: 'brand' } },
+          invalid: { legend: { color: 'ink' } },
+          when: [{ state: 's', is: 'b', decl: { legend: { size: 30 } } }],
+        }),
+      ]),
+      state: [{ name: 's', values: ['a', 'b'], initial: 'a' }],
+    },
+  ])
+  const [, wrap, c] = /<fieldset class="(\S+) (\S+)"/.exec(html)!
+  assert.ok(html.includes(`.${c}>legend{font-size:24px;font-weight:700}`), c)
+  assert.ok(html.includes(`.${c}>legend{font-size:20px}`))
+  assert.ok(
+    html.includes(`) .${c}>legend{color:var(--s-brand)}`),
+    'the dark layer',
+  )
+  assert.match(
+    html,
+    new RegExp(
+      `\\.${c}:where\\(:has\\(input[^{]*>legend\\{color:var\\(--s-ink`,
+    ),
+  )
+  assert.ok(
+    html.includes(
+      `:where([data-s-s="b"]) .${c}>legend,.${c}:where([data-s-s="b"])>legend{font-size:30px}`,
+    ),
+  )
+  // the group and its choices keep their own size
+  assert.match(html, new RegExp(`\\.${wrap}\\{[^}]*font-size:16px`))
+  assert.throws(
+    () => htmlOf([form([radio({ base: { legend: { size: 24 } } }, 'text')])]),
+    /legend styles the question of a radio: on this field use size\./,
+  )
+})

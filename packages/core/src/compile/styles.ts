@@ -213,12 +213,14 @@ const ON = {
   thumbWk: '::-webkit-slider-thumb',
   thumbMz: '::-moz-range-thumb',
   ph: '::placeholder',
+  legend: '>legend',
 } as const
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
 const FIELD_WRAPS = new Set<CompileKind>([
   'field',
   'field-row',
   'field-group',
+  'field-legend',
   'field-pick',
 ])
 const CENTRED = new Set<string>([
@@ -1378,7 +1380,7 @@ export function prepareStyles(
     const isList = w.kind === 'list' || (w.kind === 'column' && !!w.repeat)
     const atRules = (
       keys: readonly (keyof Decl)[],
-      on?: 'mark' | 'thumbWk' | 'thumbMz' | 'ph',
+      on?: Exclude<keyof typeof ON, 'summary'>,
       own = false,
     ): {
       min: number
@@ -2193,31 +2195,31 @@ export function prepareStyles(
           : undefined,
       )
       // the placeholder is the control's `::placeholder`, a class of its own so each layer, state and `when` is written by the one machinery
+      // the question of a radio group is written the same way, from the group's own class
+      const legend =
+        props.input === 'radio' && declsOf(st).some(d => d.legend !== undefined)
       if (
-        !ticked &&
-        !range &&
-        props.input !== 'select' &&
-        (!!props.placeholder ||
-          declsOf(st).some(d => d.placeholder !== undefined))
+        legend ||
+        (!ticked &&
+          !range &&
+          props.input !== 'select' &&
+          (!!props.placeholder ||
+            declsOf(st).some(d => d.placeholder !== undefined)))
       ) {
+        const on: 'legend' | 'ph' = legend ? 'legend' : 'ph'
+        const kind = `field-${on}` as const
+        const keys = [legend ? 'legend' : 'placeholder'] as const
         const ph = noRules()
         for (const v of VARIANTS) {
           if (!OWN(spec, v)) continue
-          const s = declCss(
-            pick(st[v], ['placeholder']),
-            declStyle,
-            v !== 'base',
-          )
+          const s = declCss(pick(st[v], keys), declStyle, v !== 'base')
           if (s) ph[v].push(s)
         }
-        const pw = whenRules(['placeholder'], false).map(x => ({
-          ...x,
-          on: 'ph' as const,
-        }))
-        const pa = atRules(['placeholder'], 'ph')
+        const pw = whenRules(keys, false, kind).map(x => ({ ...x, on }))
+        const pa = atRules(keys, on)
         add(
-          `${w.id}:ph`,
-          'field-ph',
+          `${w.id}:${on}`,
+          kind,
           ph,
           pw.length || pa.length
             ? {
@@ -2609,7 +2611,7 @@ export function prepareStyles(
           ? `.${c}${marked}`
           : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
             (v === 'checked' || v === 'invalid') &&
-              (k === 'field-row' || k === 'field-group')
+              (k === 'field-row' || k === 'field-group' || k === 'field-legend')
             ? `.${c}:where(:has(input${tails.get(v)!.slice(7, -1)}))`
             : // a text field's label is never invalid itself: its control inside is
               v === 'invalid' && (k === 'field' || k === 'field-pick')

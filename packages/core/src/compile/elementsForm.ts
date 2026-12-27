@@ -471,6 +471,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       'fieldset',
       {
         ...attrs,
+        class:
+          [attrs.class, ctx.classOf.get(`${w.id}:legend`)]
+            .filter(Boolean)
+            .join(' ') || undefined,
         'aria-label': input['aria-label'],
         'aria-describedby': described['aria-describedby'],
       },

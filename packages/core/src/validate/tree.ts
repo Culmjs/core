@@ -1094,8 +1094,10 @@ export function styleBad(
           'Its transition opening applies on the base layer only: move it to base.',
         path: `${path}.transition`,
       })
-  for (const d of declsOf(r.style)) {
-    const f = d.font as unknown
+  for (const f of declsOf(r.style).flatMap(d => [
+    d.font as unknown,
+    d.legend?.font,
+  ])) {
     if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
       out.push({
         message: `Its style uses the font ${choices([f])}, which the site does not have: it takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...c.fonts].filter((x, i, a) => a.indexOf(x) === i))}.`,
@@ -1911,6 +1913,11 @@ function checkTickStyle(
       say(SIZING_ONLY, `${at}.fieldSizing`)
     if (d.resize !== undefined && !isTextarea(p))
       say(RESIZE_ONLY, `${at}.resize`)
+    if (d.legend !== undefined && p.input !== 'radio')
+      say(
+        'legend styles the question of a radio: on this field use size.',
+        `${at}.legend`,
+      )
     // a select, a date, a tick box and a slider show no placeholder
     if (
       d.placeholder !== undefined &&

@@ -183,6 +183,8 @@ A field with `"name": "message"`, and `text` or no `input`, is a box of several 
 
 Every field takes `label`, `required`, `disabled`, `hint` and `error`. A `hint` and an `error` are texts of at most 200 characters, printed under the field and read out with it. An `error` also marks the field as wrong, and `style.invalid` is how it then looks. The words a browser says of an empty or a wrong field can be set for each language, with `missing` and `wrong` in its [labels](folder-sites.md#sitejson).
 
+The words of a radio's question are styled apart from its choices with `legend`: `"style": { "base": { "size": 16, "legend": { "size": 24, "weight": 700 } } }`. It takes `size`, `weight`, `color`, `font`, `lineHeight` and `letterSpacing`, in the layers that take `input`.
+
 In a page that runs from right to left, `"dir": "ltr"` on a field sets the direction of what is typed, for a phone number or an email. A checkbox, a radio, a switch and a range have no text of their own and take none.
 
 There is no field for a file.

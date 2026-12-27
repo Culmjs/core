@@ -323,6 +323,14 @@ const SUMMARY_KEYS = [
   'gap',
   'transition',
 ] as const
+const LEGEND_KEYS = [
+  'size',
+  'weight',
+  'color',
+  'font',
+  'lineHeight',
+  'letterSpacing',
+] as const
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
@@ -813,6 +821,25 @@ export const PROPS = {
       ]
         .filter(Boolean)
         .join(';'),
+  },
+  // Written on the `legend` of a radio group, a class of its own like the placeholder's.
+  legend: {
+    forms:
+      '{"size"?,"weight"?,"color"?,"font"?,"lineHeight"?,"letterSpacing"?}, each in the form of its own decl, at least one; a radio field only',
+    example: { size: 24, weight: 700 },
+    check: (v: unknown): Record<string, unknown> | undefined => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, [...LEGEND_KEYS]))
+        return undefined
+      const out: Record<string, unknown> = {}
+      for (const k of LEGEND_KEYS) {
+        if (v[k] === undefined) continue
+        const x: unknown = PROPS[k].check(v[k])
+        if (x === undefined) return undefined
+        out[k] = x
+      }
+      return out
+    },
+    css: (v: NonNullable<Decl['legend']>, c: StyleCtx) => declCss(v as Decl, c),
   },
   // Written on the `::placeholder` of the control, a class of its own (compile/styles.ts), so each layer of it is written by the one machinery.
   placeholder: {
