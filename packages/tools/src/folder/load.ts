@@ -698,11 +698,14 @@ async function build(
           })
     }
     root.slot = defaultSlot(parent)
+    const plugin = registry.pluginOf(blockId)
+    const from = `the block "${blockId}"${plugin ? ` of the plug-in "${plugin}"` : ''}`
     walk(root, (n, p) =>
       record(tree, n.id, {
         file,
         path,
         form: p ? 'in-short' : 'short',
+        ...(p ? { block: from } : {}),
         written: !p && id !== undefined,
       }),
     )

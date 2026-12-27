@@ -181,7 +181,7 @@ The `pages` list is the order of the pages. A file in `pages/` that the list doe
 }
 ```
 
-A page file that leaves out `on`, `inMenu` or `inFooter` is on, in the header menu and not in the footer: write `"inMenu": false` on a page the menu should not list. The `addPage` operation puts a page in no menu unless it says so.
+A page file that leaves out `on`, `inMenu` or `inFooter` is on, in the header menu and not in the footer: write `"inMenu": false` on a page the menu should not list. The `addPage` operation is the other way round: without `inMenu` the page is in no menu.
 
 A page may also hold `"navLabel"`, 1 to 60 characters with no space at either end. Its menu entries (header and footer) show it in place of `title`; the `<title>`, breadcrumbs and `llms.txt` keep `title`.
 

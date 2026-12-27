@@ -6,6 +6,8 @@ export type Origin = {
   file: string
   path: JsonPath
   form: 'node' | 'short' | 'in-short' | 'use' | 'in-piece'
+  /** For a part a block brought in, which no file of the site holds: the block, and the plug-in it is from. */
+  block?: string
   /** the id is in the file */
   written: boolean
   /** The node is in a file of an approved package: which one, and the version approved. */
@@ -187,7 +189,12 @@ export function makeSourceMap(r: Recorded): SourceMap {
               message: `${p.message} The other is at ${at.file}:${at.line}.`,
             }
         }
-        return { ...p, ...where }
+        const block = tree && origin(tree, p.nodeId)?.block
+        return {
+          ...p,
+          ...where,
+          ...(block ? { message: `In ${block}: ${p.message}` } : {}),
+        }
       }
       const segs = p.path?.split('.') ?? []
       if (segs[0] === 'customEffects' && segs[1] !== undefined) {

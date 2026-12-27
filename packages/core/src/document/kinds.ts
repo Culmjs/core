@@ -978,7 +978,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       },
       marks: {
         type: 'marks',
-        hint: 'Compact marks [{rect|circle|ellipse|line|curve|arc|wave|grid|path|label, fill?, stroke?, opacity?, blur?, rotate?, repeat?}] (max 256 expanded).',
+        hint: 'Compact marks [{rect|circle|ellipse|line|curve|arc|wave|grid|path|label, fill?, stroke?, opacity?, blur?, rotate?, repeat?}] (max 64, 256 expanded).',
       },
       blur: { type: 'number', min: 0, max: 40 },
       grain: { type: 'number', min: 0, max: 1 },

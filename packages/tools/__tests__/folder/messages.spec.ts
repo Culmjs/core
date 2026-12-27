@@ -318,6 +318,45 @@ test('a block in blocks/ takes the text styles of the site, and is called a bloc
   has(await boxed(), 'blocks/x.json', 'In block "x"', '"slot": {}')
 })
 
+test('a bad part of a block of a plug-in names the block and the plug-in, at the line of the page', async () => {
+  const registry = createRegistry()
+  registry.use({
+    name: 'acme',
+    version: 1,
+    api: [API_VERSION],
+    blocks: [
+      {
+        id: 'card',
+        version: 1,
+        name: 'Card',
+        category: 'c',
+        looks: [
+          {
+            id: 'a',
+            name: 'A',
+            tree: {
+              id: 'top',
+              kind: 'column',
+              name: 'T',
+              slot: {},
+              children: [{ ...text('w'), name: 'W' }],
+            },
+          },
+        ],
+        settings: [],
+      },
+    ],
+  } as never)
+  const files = new Map(
+    Object.entries({
+      ...BLANK_SITE,
+      'pages/home.json': page([{ block: 'card' }]),
+    }),
+  )
+  const lines = (await loadFiles(files, registry)).problems.map(formatLocated)
+  has(lines, 'pages/home.json:', '"card"', '"acme"', '"slot": {}')
+})
+
 test('a setting function that throws is named with its plug-in, block and setting', () => {
   const registry = createRegistry()
   registry.use({
