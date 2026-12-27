@@ -23,6 +23,9 @@ export function fieldsNamed(v: unknown): string[] {
   return [...out]
 }
 
+/** The most characters the structured data of one page holds. */
+export const MAX_JSON_LD = 20000
+
 /** The texts of a page that may name a field of its row. */
 export const ROW_TEXTS = [
   'slug',

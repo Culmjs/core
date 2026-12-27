@@ -1,6 +1,6 @@
 import type { Frame, MotionTarget, Step, StepMotion } from './motion.ts'
 import { ID_RE } from './kinds.ts'
-import { fieldsOf, isInt, isNum, isObj, oneOf } from './rules.ts'
+import { choices, fieldsOf, isInt, isNum, isObj, oneOf } from './rules.ts'
 
 export type Say = (message: string, path: string) => void
 const stepKeys = fieldsOf<Step>({
@@ -38,15 +38,25 @@ export function checkKeys(
 ) {
   for (const k of Object.keys(o))
     if (!keys.has(k))
-      say('This motion field is not supported.', `${path}.${k.slice(0, 40)}`)
+      say(
+        `This motion field is not supported. It takes ${choices(keys)}.`,
+        `${path}.${k.slice(0, 40)}`,
+      )
 }
 
 function checkFrame(v: unknown, path: string, say: Say) {
   if (!isObj(v) || !Object.keys(v).length)
-    return say('A frame needs at least one motion property.', path)
+    return say(
+      `A frame needs at least one motion property: ${choices(Object.keys(bounds))}.`,
+      path,
+    )
   for (const [k, n] of Object.entries(v)) {
     const at = `${path}.${k.slice(0, 40)}`
-    if (!Object.hasOwn(bounds, k)) say('This is not a motion property.', at)
+    if (!Object.hasOwn(bounds, k))
+      say(
+        `This is not a motion property. A frame takes ${choices(Object.keys(bounds))}.`,
+        at,
+      )
     else {
       const [lo, hi] = bounds[k as keyof Frame]
       if (!isNum(n, lo, hi))

@@ -51,9 +51,11 @@ const built = (levels: number): SiteDocument => {
 const page = (doc: SiteDocument, registry: Registry) =>
   compilePage(doc, 'home', { registry, links })
 
+const NEST =
+  'Nest fewer blocks, or raise limits.depth in culm.json (createRegistry({ limits }) for a host), 32 at most.'
 const tooDeep = (registry: Registry, depth: number) => ({
   code: 'RESOURCE_LIMIT_EXCEEDED',
-  message: `This layout is nested more than ${depth} deep.`,
+  message: `This layout is nested more than ${depth} deep. ${NEST}`,
   nodeId: 'leaf',
 })
 const depthRow = (doc: SiteDocument, registry: Registry) => {
@@ -103,7 +105,10 @@ test('(a) with no limits, a 13-deep page is refused as in beta.2', () => {
   assert.deepEqual(validateSite(built(13), r), [])
   assert.deepEqual(depthRow(built(12), r), [])
   assert.deepEqual(depthRow(built(13), r), [
-    ['RESOURCE_LIMIT_EXCEEDED', 'depth is 13, the ceiling is 12'],
+    [
+      'RESOURCE_LIMIT_EXCEEDED',
+      'depth is 13, the ceiling is 12: nest fewer blocks, or raise it with limits.depth in culm.json (createRegistry({ limits }) for a host), 32 at most.',
+    ],
   ])
 })
 
@@ -119,7 +124,10 @@ test('(b) with depth 17, a 17-deep page has no depth problem and an 18-deep one 
 
   assert.deepEqual(depthRow(built(17), r), [])
   assert.deepEqual(depthRow(built(18), r), [
-    ['RESOURCE_LIMIT_EXCEEDED', 'depth is 18, the ceiling is 17'],
+    [
+      'RESOURCE_LIMIT_EXCEEDED',
+      'depth is 18, the ceiling is 17: nest fewer blocks, or raise it with limits.depth in culm.json (createRegistry({ limits }) for a host), 32 at most.',
+    ],
   ])
 })
 
@@ -208,7 +216,7 @@ test('(d) with appScripts 21000, island modules of 15,000 bytes pass; the defaul
       {
         code: 'RESOURCE_LIMIT_EXCEEDED',
         path: 'appScripts',
-        message: `appScripts is ${measured}, the ceiling is 12073`,
+        message: `appScripts is ${measured}, the ceiling is 12073: it counts the scripts and island modules the page loads; raise it with limits.appScripts in culm.json (createRegistry({ limits }) for a host), 48000 at most.`,
         measured,
         limit: 12_073,
       },
@@ -261,11 +269,21 @@ test('(f) compilePage and compileSite honour the registry limits', () => {
   assert.equal(site(plain(17), r).files.length > 0, true)
   assert.deepEqual(
     site(built(18), r).problems.map(p => [p.code, p.message]),
-    [['RESOURCE_LIMIT_EXCEEDED', 'depth is 18, the ceiling is 17']],
+    [
+      [
+        'RESOURCE_LIMIT_EXCEEDED',
+        'depth is 18, the ceiling is 17: nest fewer blocks, or raise it with limits.depth in culm.json (createRegistry({ limits }) for a host), 32 at most.',
+      ],
+    ],
   )
   assert.deepEqual(
     site(plain(17), host()).problems.map(p => [p.code, p.message]),
-    [['RESOURCE_LIMIT_EXCEEDED', 'This layout is nested more than 12 deep.']],
+    [
+      [
+        'RESOURCE_LIMIT_EXCEEDED',
+        `This layout is nested more than 12 deep. ${NEST}`,
+      ],
+    ],
   )
   // the island modules too
   const raised = islands({ appScripts: 21_000 })
@@ -324,20 +342,20 @@ test('an added subtree may be as deep as the registry allows; the default regist
     assert.equal(said(addChain(deep32, levels)), 'ok', `${levels} levels`)
   assert.match(
     said(addChain(deep32, 32)),
-    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 32 deep\.$/,
+    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 32 deep\. .*limits\.depth in culm\.json/,
   )
   const deep17 = host({ depth: 17 })
   assert.equal(said(addChain(deep17, 16)), 'ok')
   assert.match(
     said(addChain(deep17, 17)),
-    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 17 deep\.$/,
+    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 17 deep\. .*limits\.depth in culm\.json/,
   )
   // the default registry: as in beta.2
   const plainHost = host()
   assert.equal(said(addChain(plainHost, 11)), 'ok')
   assert.match(
     said(addChain(plainHost, 12)),
-    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 12 deep\.$/,
+    /^RESOURCE_LIMIT_EXCEEDED: This layout is nested more than 12 deep\. .*limits\.depth in culm\.json/,
   )
   for (const levels of [16, 20])
     assert.match(

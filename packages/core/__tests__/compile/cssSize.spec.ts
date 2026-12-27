@@ -48,7 +48,7 @@ const HELP =
 const LABEL =
   ':where(.s-site) :where(.s-lb){font-family:var(--s-label,inherit);text-transform:var(--s-label-case,none);letter-spacing:var(--s-label-track,normal)}'
 const LONG_FORM =
-  ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:start}'
+  ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:inherit}'
 const PICTURE =
   ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}'
 const CODE =

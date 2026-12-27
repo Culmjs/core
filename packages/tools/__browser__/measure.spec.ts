@@ -1196,9 +1196,10 @@ test('a page made from each row is measured on its first row, and one with no ro
     title: '{name}',
     on: true,
   })
-  const seen = async (rows: Data['rows'][string]) => {
+  const seen = async (rows: Data['rows'][string], pages?: string[]) => {
     const r = await runMeasure(
       input({
+        ...(pages && { pages }),
         doc: made,
         data: { rows: { menu: rows } },
         widths: [1280],
@@ -1210,4 +1211,9 @@ test('a page made from each row is measured on its first row, and one with no ro
   }
   assert.equal(await seen([{ name: 'rye' }, { name: 'oat' }]), 1)
   assert.equal(await seen([]), 0)
+  // the ids a build answers with name the page they come from
+  assert.equal(
+    await seen([{ name: 'rye' }, { name: 'oat' }], ['about~0', 'about~1']),
+    1,
+  )
 })

@@ -1,7 +1,7 @@
 import { fieldsNamed, fillFields } from '../document/each.ts'
 import type { Problem, SiteDocument } from '../document/index.ts'
-import { SLUG_RE, urlOk } from '../document/rules.ts'
-import { hasAddress } from '../document/sections.ts'
+import { urlOk } from '../document/rules.ts'
+import { hasAddress, pathOf } from '../document/sections.ts'
 import { readRef, textOf } from '../data/query.ts'
 import type { Data } from '../data/index.ts'
 import { xml } from './pageHead.ts'
@@ -20,6 +20,21 @@ export const FEED_PATH = 'feed.xml'
 export const MAX_FEED = 50
 
 const el = (tag: string, text: string) => `<${tag}>${xml(text)}</${tag}>`
+
+/** The moment `text` names, as a day or as a time with its zone, or NaN: `Date.parse` also reads other forms, some by the computer's own zone. */
+function moment(text: string): number {
+  const m =
+    /^(\d{4}-\d\d-\d\d)(T\d\d:\d\d(:\d\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d))?$/.exec(
+      text,
+    )
+  const day = m ? Date.parse(m[1]!) : NaN
+  // 31 February is read as a day of March
+  return m &&
+    !Number.isNaN(day) &&
+    new Date(day).toISOString().startsWith(m[1]!)
+    ? Date.parse(text)
+    : NaN
+}
 
 /** `feed.xml`, as RSS 2.0, or why it cannot be written. `doc` holds the pages as they are built. */
 export function feedXml(
@@ -69,14 +84,18 @@ export function feedXml(
     )
     const wrong = (message: string, key: string) =>
       say(problems, `Row ${n + 1} of "${feed.source}" ${message}`, key)
-    const at = date ? Date.parse(date) : undefined
+    const at = date ? moment(date) : undefined
     if (!title.trim()) wrong('gives the feed an empty title.', '.title')
-    if (!/^(\/(?!\/)|https:\/\/)/.test(link) || !urlOk(link))
+    if (
+      !/^(\/(?!\/)|https:\/\/)/.test(link) ||
+      !urlOk(link) ||
+      !URL.canParse(link, url)
+    )
       wrong(
         `gives the feed the link "${link.slice(0, 80)}", which is neither an address of the site, such as "/articles/oak", nor an https address.`,
         '.link',
       )
-    else if (SLUG_RE.test(link) && !open.has(link))
+    else if (link[0] === '/' && !open.has(pathOf(link)))
       say(
         notices,
         `Row ${n + 1} of "${feed.source}" links the feed to "${link}", and the site has no such page.`,
@@ -84,7 +103,7 @@ export function feedXml(
       )
     if (at !== undefined && Number.isNaN(at))
       wrong(
-        `gives the feed the date "${date!.slice(0, 40)}": write it as 2026-12-26 or 2026-12-26T09:00:00Z.`,
+        `gives the feed the date "${date!.slice(0, 40)}": write a real day as 2026-12-26, or a time with its zone as 2026-12-26T09:00:00Z.`,
         '.date',
       )
     return { title, link, description, at }

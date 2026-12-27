@@ -38,6 +38,7 @@ import {
   packagesOf,
   type PackageState,
 } from '../packages/view.ts'
+import { ownerOf } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 import { islandFile, islandModule } from './islands.ts'
@@ -240,6 +241,7 @@ async function build(
   const pieceFiles = new Map<string, string>()
   const refs = new Map<string, string>()
   const shaders: ShaderFiles[] = []
+  const uses = new Map<string, Origin[]>()
   const map = makeSourceMap({
     origins,
     trees,
@@ -247,12 +249,15 @@ async function build(
     pieces: pieceFiles,
     refs,
     shaders,
+    uses,
     at: (file, path) => parse(file).at(path),
   })
   const record = (tree: TreeRef, id: string, o: Origin) => {
     const owner = pkgOf(o.file)
+    const at = `${treeKey(tree)}|${id}`
+    uses.set(at, [...(uses.get(at) ?? []), o])
     origins.set(
-      `${treeKey(tree)}|${id}`,
+      at,
       owner
         ? { ...o, package: { name: owner.name, version: owner.version } }
         : o,
@@ -631,7 +636,7 @@ async function build(
       }
       if (!comp.props.some(p => p.key === k)) {
         bad(
-          `${rel} has no setting "${k}".`,
+          `${rel} has no setting "${k.slice(0, 40)}".`,
           file,
           [...path, k],
           'INVALID_NODE',
@@ -692,11 +697,14 @@ async function build(
           })
     }
     root.slot = defaultSlot(parent)
+    const plugin = registry.pluginOf(blockId)
+    const from = `the block "${blockId}"${plugin ? ` of the plug-in "${plugin}"` : ''}`
     walk(root, (n, p) =>
       record(tree, n.id, {
         file,
         path,
         form: p ? 'in-short' : 'short',
+        ...(p ? { block: from } : {}),
         written: !p && id !== undefined,
       }),
     )
@@ -1028,8 +1036,24 @@ async function build(
       : {}),
     ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
   }
-  for (const p of validateSite(doc, registry))
-    problems.push(map.locateProblem(p))
+  const treeOf = new Map<Node, TreeRef>([
+    [doc.header, 'header'],
+    [doc.footer, 'footer'],
+    ...doc.pages.map(p => [p.root, { page: p.id }] as [Node, TreeRef]),
+    ...doc.components.map(
+      c => [c.root, { component: c.id }] as [Node, TreeRef],
+    ),
+  ])
+  // the refusals of one id come in the order of its uses
+  const repeated = new Map<string, number>()
+  for (const p of validateSite(doc, registry)) {
+    const root = ownerOf(p)
+    const owner = root && treeOf.get(root)
+    const key = `${owner && treeKey(owner)}|${p.nodeId}`
+    const nth = repeated.get(key) ?? 0
+    if (p.path === 'id') repeated.set(key, nth + 1)
+    problems.push(map.locateProblem(p, owner, nth))
+  }
   return finish(doc, data)
 }
 

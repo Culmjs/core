@@ -14,6 +14,7 @@ import {
 import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
+import { shown } from '@culmjs/core/internal/projection'
 import { cacheProblems, fontProblems, slugProblems } from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
@@ -213,6 +214,10 @@ export async function startDev(
         },
       ]
     }
+    // the overlay shows these: no character of the project may change what the person reads
+    problems = JSON.parse(JSON.stringify(problems), (_, v) =>
+      typeof v === 'string' ? shown(v) : v,
+    ) as Located[]
     if (problems.length) broadcast('problems', problems)
     else broadcast('reload', {})
   }

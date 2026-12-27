@@ -12,7 +12,13 @@ import {
 import { dropSamples } from '../document/samples.ts'
 import { resolveHas } from '../document/has.ts'
 import { nodeCanShow } from '../document/visibility.ts'
-import { frameOriginOk, isObj, originOk, urlOk } from '../document/rules.ts'
+import {
+  choices,
+  frameOriginOk,
+  isObj,
+  originOk,
+  urlOk,
+} from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
   builtPage,
@@ -788,7 +794,7 @@ export function compilePage(
         problems: [
           {
             code: 'INVALID_DOCUMENT',
-            message: `There is no page "${pageId}".`,
+            message: `There is no page "${pageId.slice(0, 40)}". Name a page by its id: ${choices(projected.pages.map(p => p.id))}.`,
             path: 'pages',
           },
         ],
@@ -920,7 +926,8 @@ export function build(
           options.registry.gpu,
         )
       : undefined
-  const tools = plans && lowerTools(site, plans)
+  const tools =
+    plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
   if (keep) keep.tree = site
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly

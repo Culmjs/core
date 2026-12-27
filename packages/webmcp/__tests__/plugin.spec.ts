@@ -39,7 +39,6 @@ test('the shipped script runs: it registers the tools of a page', () => {
   }
   new Function('document', 'window', AGENT_SOURCE)(
     {
-      addEventListener: () => {},
       documentElement: 'root',
       modelContext: {
         registerTool: (t: { name: string }) => names.push(t.name),
@@ -48,7 +47,7 @@ test('the shipped script runs: it registers the tools of a page', () => {
       querySelector: () => button,
       querySelectorAll: () => [],
     },
-    { addEventListener: () => {} },
+    { addEventListener: () => {}, HTMLFormElement: class {} },
   )
   assert.deepEqual(names, ['a'])
   assert.deepEqual(watched, [

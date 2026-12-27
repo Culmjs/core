@@ -1066,7 +1066,9 @@ test('a page over the CSS ceiling is refused, and builds when culm.json raises o
       refused.problems.some(
         p =>
           p.code === 'RESOURCE_LIMIT_EXCEEDED' &&
-          /^css is \d+, the ceiling is 16000$/.test(p.message),
+          /^css is \d+, the ceiling is 16000: .*limits\.css in culm\.json/.test(
+            p.message,
+          ),
       ),
     JSON.stringify(!refused.ok && refused.problems),
   )
@@ -1088,7 +1090,7 @@ test('a page over the CSS ceiling is refused, and builds when culm.json raises o
   )
   assert.equal(low.ok, false)
   assert.ok(
-    !low.ok && low.problems.some(p => /the ceiling is 20000$/.test(p.message)),
+    !low.ok && low.problems.some(p => /the ceiling is 20000: /.test(p.message)),
   )
 })
 

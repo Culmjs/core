@@ -76,18 +76,18 @@ test('a follow needs a tracked container around it, a move, and numbers in range
     'style.base.follow',
   )
   // out of range, or an unknown field
-  for (const bad of [
-    { x: 201 },
-    { y: -201 },
-    { rotate: 181 },
-    { scale: -0.95 },
-    { scale: 2.1 },
-    { x: 10, lag: 1.1 },
-    { x: 10, lag: -0.1 },
-    { x: 10, z: 1 },
-    { x: '10' },
-  ])
-    refusedAt(siteWith([tracked([follower(bad)])]), 'style.base.follow')
+  for (const [bad, at] of [
+    [{ x: 201 }, '.x'],
+    [{ y: -201 }, '.y'],
+    [{ rotate: 181 }, '.rotate'],
+    [{ scale: -0.95 }, '.scale'],
+    [{ scale: 2.1 }, '.scale'],
+    [{ x: 10, lag: 1.1 }, '.lag'],
+    [{ x: 10, lag: -0.1 }, '.lag'],
+    [{ x: 10, z: 1 }, ''],
+    [{ x: '10' }, '.x'],
+  ] as [object, string][])
+    refusedAt(siteWith([tracked([follower(bad)])]), `style.base.follow${at}`)
   // a tracked grandparent counts, and so does a page-wide track
   ok(siteWith([tracked([node('mid', 'row', [follower({ x: 40, y: 24 })])])]))
   ok(siteWith([tracked([follower({ x: 40 })], 'page')]))

@@ -1,6 +1,6 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
 import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
-import { UNSAFE_FIELDS, isNum, isObj } from '../document/rules.ts'
+import { UNSAFE_FIELDS, choices, isNum, isObj } from '../document/rules.ts'
 import { templateIndex } from '../document/tree.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
@@ -336,7 +336,7 @@ function checkReplies(
       if (!only(r, ['goTo'])) say('A goTo reply is { goTo }.', at)
       else if (typeof r.goTo !== 'string' || !c.app.pages.has(r.goTo))
         say(
-          'It goes to a page the site does not have: give a page id.',
+          `It goes to a page the site does not have: a reply names the page by its id alone, for example "goTo": "${[...c.app.pages][0] ?? 'home'}". The site has ${choices(c.app.pages)}.`,
           `${at}.goTo`,
         )
       else if (

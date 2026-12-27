@@ -6,6 +6,20 @@ import { refuse } from './types.ts'
 export const READ_CAP = 16000
 
 /**
+ * A value as the JSON of a reply: the characters a reader does not see (direction, zero-width, C1) as `\\uXXXX`, so it parses to the
+ * same value. U+200C stays, since Persian spells with it. What is held to READ_CAP is measured with it.
+ */
+export const json = (v: unknown): string =>
+  // JSON has no text for undefined
+  (JSON.stringify(v) ?? '').replace(
+    /(?!\u200c)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    x =>
+      [...Array(x.length).keys()]
+        .map(i => `\\u${x.charCodeAt(i).toString(16).padStart(4, '0')}`)
+        .join(''),
+  )
+
+/**
  * A short, deterministic tag of what a read asked for: FNV-1a (32 bits) over the canonical JSON of `parts`, in base 36. No `crypto`, so a read
  * stays synchronous. It binds a cursor to its read and its options; it is a guard against mix-ups (a cursor of `search` handed to
  * `pageOutline`, or to the same read with another depth), not a proof: two different inputs can share a tag.
@@ -25,7 +39,7 @@ export const FOREIGN_CURSOR =
   'This cursor belongs to another read, or to the same read with other options. Start again without a cursor.'
 
 /**
- * Takes rows from the cursor's offset while `JSON.stringify(wrap(rows, cut, cursor)).length <= READ_CAP`, where `cut` and the next
+ * Takes rows from the cursor's offset while `json(wrap(rows, cut, cursor)).length <= READ_CAP`, where `cut` and the next
  * `cursor` are what that reply would carry: `cut` true and a cursor when rows remain, else `cut` false and no cursor.
  * A cursor is `"<revision>:<offset>:<tag>"`, where `tag` is `tagOf` of the read's name and the options that select its rows. One whose
  * tag is not `tag` was made by another read, or by this one with other options, and is refused with INVALID_OPERATION at `cursor`; so
@@ -81,7 +95,7 @@ export function paged<R, T>(
       cut ? `${revision}:${from + k}:${tag}` : undefined,
     )
   }
-  const fits = (k: number) => JSON.stringify(reply(k)).length <= READ_CAP
+  const fits = (k: number) => json(reply(k)).length <= READ_CAP
   if (fits(left)) return reply(left)
   // fits(lo) holds (or lo is 1, which is always taken); fits(hi) does not.
   let lo = 1
