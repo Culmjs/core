@@ -1,12 +1,14 @@
 import type { Component, Node, Run } from '../document/index.ts'
-import { LINKABLE } from '../document/kinds.ts'
+import { isLinked } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { type Ctx, type Tree } from './common.ts'
 import { judge } from './opening.ts'
 
 /** A node, or the patch of a look or an instance, that gives a block a `link`. */
 const sets = (o: unknown) =>
-  isObj(o) && isObj(o.props) && o.props.link !== undefined
+  isObj(o) &&
+  ((isObj(o.props) && o.props.link !== undefined) ||
+    (isObj(o.bind) && o.bind.link !== undefined))
 
 const hasLink = (w: Node) =>
   w.props?.link !== undefined || w.bind?.link !== undefined
@@ -49,7 +51,7 @@ export function control(w: Node): string | undefined {
         ? 'a link'
         : undefined
   }
-  if (LINKABLE.includes(w.kind) && hasLink(w)) return 'a link'
+  if (isLinked(w)) return 'a link'
 }
 
 /** The first node under `w` that is a link or control of its own, with what it is. */
@@ -73,7 +75,8 @@ export function checkLinked(
   components: Component[],
 ): void {
   judge(c, trees, composed, components, sets, (w, _spec, say, parent) => {
-    if (!LINKABLE.includes(w.kind) || w.props?.link === undefined) return
+    if (!isLinked(w)) return
+    const at = w.props?.link !== undefined ? 'props.link' : 'bind.link'
     const p = isObj(w.props) ? w.props : {}
     if (p.as !== undefined && p.as !== 'div')
       say(
@@ -88,13 +91,13 @@ export function checkLinked(
     if (parent?.kind === 'list')
       say(
         'Its link cannot sit directly in a list, where the block is drawn as the list item: put the linked block inside the item.',
-        'props.link',
+        at,
       )
     const held = inside(w)
     if (held)
       say(
         `Its link makes the block one link, which cannot hold ${held[1]} ("${held[0].id}"): a link or control inside a link cannot be reached or announced on its own. Remove the link from the block, or take "${held[0].id}" out of it.`,
-        'props.link',
+        at,
       )
     // a site's check: a surface runs no motion script
     c.site?.linkedHover?.(c, w, say)

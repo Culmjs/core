@@ -271,7 +271,7 @@ const bindsTop = (c: Ctx, w: Node): boolean => {
 const rowTrigger = (verb: string) =>
   `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
 const rowBind = (k: string) =>
-  `This block binds "${k}" to a field of the row, but a live list fills only a button's label and link, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
+  `This block binds "${k}" to a field of the row, but a live list fills only a button's label, the link of a button, an image, a row, a column or a box, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const valueBind = (k: string) =>
   `This block reads a site value into "${k}", but the page sets it once when it loads and never updates it. Bind the words of a paragraph instead, which the page keeps current, or remove the binding.`
 

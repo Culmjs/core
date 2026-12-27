@@ -647,7 +647,8 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     isLinked(w) && isObj(p.link)
       ? href(p.link as Link, ctx.doc, ctx.links)
       : undefined
-  if (to !== undefined) tag = 'a'
+  // a live list's row: the page's script writes the address
+  if (to !== undefined || attrs['data-l-href'] !== undefined) tag = 'a'
   // The editor draws a layer in place, where `[open]` is what its open look is written for: one whose transition opens is drawn at that look.
   const drawnOpen =
     !layer &&

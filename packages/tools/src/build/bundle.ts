@@ -602,7 +602,7 @@ const unusedLanguages = (doc: SiteDocument): Problem[] =>
       ? []
       : [
           bad(
-            `No page is in "${l.code}", so its direction and labels are not used. Give a page "lang": "${l.code}".`,
+            `No page is in "${l.code}", so no page is built with its direction and labels. Give a page "lang": "${l.code}".`,
             { path: `languages.${i}` },
           ),
         ],

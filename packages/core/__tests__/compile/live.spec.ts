@@ -298,8 +298,11 @@ test('every row binding is marked in the template or refused by validation', () 
       const bound: Node = {
         ...node('b', kind as Node['kind']),
         props: Object.fromEntries(
-          ['label', 'alt', 'summary'].flatMap(k =>
-            Object.hasOwn(spec.props, k) ? [[k, k === 'alt' ? '' : 'x']] : [],
+          ['label', 'alt', 'summary', 'src'].flatMap(k =>
+            // a picture with no source draws nothing to link
+            Object.hasOwn(spec.props, k) && (k !== 'src' || key === 'link')
+              ? [[k, { alt: '', src: 'https://x.example/a.png' }[k] ?? 'x']]
+              : [],
           ),
         ),
         bind: { [key]: { from: 'item', field: 'title' } },
@@ -320,8 +323,8 @@ test('every row binding is marked in the template or refused by validation', () 
       assert.match(tpl, /data-l-(text|href|src)="title"/, `${kind}.${key}`)
       marked++
     }
-  // an image's source, and a button's label and link
-  assert.equal(marked, 3)
+  // an image's source and link, a button's label and link, and the link of a row, a column and a box
+  assert.equal(marked, 7)
 })
 
 test('row_budget', () => {

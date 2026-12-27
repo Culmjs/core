@@ -323,8 +323,11 @@ const container = (
 
 /** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest; the compiler's `ROW_ATTR` marks these, and a test holds the two together. */
 export const ROW_FILLED: Readonly<Record<string, readonly string[]>> = {
-  image: ['src'],
+  image: ['src', 'link'],
   button: ['label', 'link'],
+  row: ['link'],
+  column: ['link'],
+  box: ['link'],
 }
 
 /** Every other module reads what a kind allows from this one table. */
@@ -391,7 +394,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...LAYER_STYLES,
     ],
     states: ['open', 'disabled'],
-    bindable: ['tag'],
+    bindable: ['tag', 'link'],
     label: 'Box',
     icon: 'square',
   }),
@@ -431,7 +434,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...LAYER_STYLES,
     ],
     states: ['open', 'disabled'],
-    bindable: ['tag'],
+    bindable: ['tag', 'link'],
     label: 'Side by side',
     icon: 'columns',
   }),
@@ -464,7 +467,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...LAYER_STYLES,
     ],
     states: ['open', 'disabled'],
-    bindable: ['tag'],
+    bindable: ['tag', 'link'],
     label: 'Stack',
     icon: 'rows',
   }),
@@ -627,7 +630,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       link: { type: 'link', unlisted: true },
     },
     styles: [...BOX, ...PAINT, ...FX, 'fit', 'focus'],
-    bindable: ['src', 'alt', 'fallback'],
+    bindable: ['src', 'alt', 'fallback', 'link'],
     label: 'Image',
     icon: 'image',
   }),
@@ -1046,9 +1049,10 @@ export function kindSpec(
 /** The containers whose `link` makes them an `a`. */
 export const LINKABLE: readonly Kind[] = ['row', 'column', 'box']
 
-/** Whether a node of a linkable kind carries a `link`: it is a link, so it takes keyboard focus. */
-export const isLinked = (w: Pick<Node, 'kind' | 'props'>): boolean =>
-  LINKABLE.includes(w.kind) && w.props?.link !== undefined
+/** Whether a node of a linkable kind carries a `link`, its own or one a field fills: it is a link, so it takes keyboard focus. */
+export const isLinked = (w: Pick<Node, 'kind' | 'props' | 'bind'>): boolean =>
+  LINKABLE.includes(w.kind) &&
+  (w.props?.link !== undefined || w.bind?.link !== undefined)
 
 const OFF_KINDS: readonly Kind[] = [
   'text',

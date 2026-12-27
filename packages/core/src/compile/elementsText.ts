@@ -240,10 +240,12 @@ export function textElement(b: Build): HtmlNode | null {
           )
         return b.plate('photo')
       }
+      // a live row's address goes on the link around the picture
+      const { 'data-l-href': liveHref, ...own } = attrs
       const img: HtmlNode = {
         tag: 'img',
         attrs: {
-          ...attrs,
+          ...own,
           ...(src ? { src } : {}),
           alt: str(p.alt),
           ...(typeof p.width === 'number' && Number.isFinite(p.width)
@@ -259,10 +261,14 @@ export function textElement(b: Build): HtmlNode | null {
         p.link && typeof p.link === 'object'
           ? href(p.link as Link, ctx.doc, ctx.links)
           : undefined
-      if (to === undefined) return img
+      if (to === undefined && liveHref === undefined) return img
       return el(
         'a',
-        { ...linkProps(to, ctx.mail).props, style: 'display:contents' },
+        {
+          ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
+          'data-l-href': liveHref,
+          style: 'display:contents',
+        },
         [img],
       )
     }
