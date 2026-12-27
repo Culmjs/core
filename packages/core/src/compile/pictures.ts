@@ -1,14 +1,19 @@
-import type { FlowSlot, Node } from '../document/index.ts'
+import type { Decl, FlowSlot, Node, SiteDocument } from '../document/index.ts'
 import { declsOf } from '../document/layers.ts'
-import { orderedChildren } from '../document/tree.ts'
+import type { Frame, Step } from '../document/motion.ts'
+import { find, orderedChildren, walk } from '../document/tree.ts'
+import { shownOn, styleHidden } from '../document/visibility.ts'
 
 /** What is known of a picture file: its size, and the `srcset` of the file with the smaller copies kept beside it. */
 export type Picture = { width: number; height: number; srcset?: string }
 
 /** How a picture node is written on a published page, worked out from where it stands. */
 export type PicturePlan = {
-  /** Near the top of the page: it loads at once, and every other picture when it comes near the window. */
-  eager: boolean
+  /**
+   * `now`: near the top of the page. `last`: with the page but after its own pictures, for one a visitor reaches with no warning to the
+   * browser. `near`: every other picture, when it comes near the window.
+   */
+  load: 'now' | 'last' | 'near'
   /**
    * How the file's size is written, so that it holds the picture's place and moves nothing once the picture is there: `sized` keeps the
    * `width` attribute, `stretched` lets the column set the width (the attribute would stop it), and undefined writes no size.
@@ -18,42 +23,101 @@ export type PicturePlan = {
   steady: boolean
 }
 
+const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
+/** The ways a page opens: each layout in the light and the dark scheme. */
+const VIEWS = LAYOUTS.flatMap(layout =>
+  [false, true].map(dark => ({ layout, dark })),
+)
+type View = (typeof VIEWS)[number]
+
+/** Each state with its first value, `name=value`: what a `when` entry finds as the page opens. */
+type Opening = ReadonlySet<string>
+const openingOf = (w: Node, above: Opening): Opening =>
+  w.state?.length || w.live
+    ? new Set([
+        ...above,
+        ...(w.state ?? []).map(s => `${s.name}=${s.initial}`),
+        ...(w.live ? ['live=loading'] : []),
+      ])
+    : above
+
+/** Whether a block is drawn in this view as the page opens: not in a layer or a `details`, and not hidden there by a layer of its style. */
+function showsAtOnce(
+  w: Node,
+  { layout, dark }: View,
+  opening: Opening,
+): boolean {
+  if (
+    w.props?.layer !== undefined ||
+    w.kind === 'details' ||
+    !shownOn(w, layout)
+  )
+    return false
+  const st = w.style
+  let hidden = styleHidden({ base: st?.base, dark: st?.dark }, 'desktop', dark)
+  for (const x of st?.when ?? [])
+    if (opening.has(`${x.state}=${x.is}`))
+      hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl.hidden ?? hidden
+  // the width layers are written last, over what the state says
+  return !styleHidden({ ...st, base: { hidden }, dark: undefined }, layout)
+}
+
 const EAGER_IN_SECTION = 4
 
-/** Drawn as the page opens, on every layout and in both schemes: hidden anywhere, folded or in a layer, a picture can wait. */
-const showsAtOnce = (w: Node): boolean =>
-  !Object.values(w.hide ?? {}).some(Boolean) &&
-  !declsOf(w.style).some(d => d.hidden === true) &&
-  w.props?.layer === undefined &&
-  w.kind !== 'details'
-
-const kidsAtOnce = (w: Node) => orderedChildren(w).filter(showsAtOnce)
-
-const picturesAtOnce = (w: Node): Node[] =>
-  !showsAtOnce(w)
-    ? []
-    : w.kind === 'image'
-      ? // a live row's picture has no file until the answer comes
+/**
+ * The pictures near the top in one view: the header's, the page's first, and a few of its first section.
+ */
+function nearTop(root: Node, header: Node, view: View, site: Opening): Node[] {
+  const kids = (w: Node, opening: Opening) =>
+    orderedChildren(w).filter(c => showsAtOnce(c, view, openingOf(c, opening)))
+  const pictures = (w: Node, above: Opening): Node[] => {
+    const opening = openingOf(w, above)
+    return w.kind !== 'image'
+      ? kids(w, opening).flatMap(c => pictures(c, opening))
+      : // a live row's picture has no file until the answer comes
         w.bind?.src
         ? []
         : [w]
-      : kidsAtOnce(w).flatMap(picturesAtOnce)
-
-/** The pictures near the top: the header's, the page's first, and a few of its first section. */
-function nearTop(root: Node, header: Node): Set<Node> {
-  let top = root
-  for (let kids = kidsAtOnce(top); kids.length; kids = kidsAtOnce(top)) {
-    top = kids[0]!
-    if (kids.length > 1) break
   }
-  return new Set([
-    ...picturesAtOnce(header),
-    ...picturesAtOnce(root).slice(0, 1),
-    ...(showsAtOnce(root) ? picturesAtOnce(top) : []).slice(
-      0,
-      EAGER_IN_SECTION,
-    ),
-  ])
+  // the header's states are the whole site's
+  const all = openingOf(header, site)
+  const inRoot = openingOf(root, all)
+  const shown = (w: Node) => showsAtOnce(w, view, openingOf(w, all))
+  const sections = shown(root) ? kids(root, inRoot) : []
+  const [first] = sections
+  return [
+    ...(shown(header) ? pictures(header, site) : []),
+    ...sections.flatMap(c => pictures(c, inRoot)).slice(0, 1),
+    ...(first ? pictures(first, inRoot) : []).slice(0, EAGER_IN_SECTION),
+  ]
+}
+
+const shifts = (f: Frame) => !!(f.xPx || f.xPercent || f.yPx)
+
+/** The blocks a motion or a state moves, by the block it targets. */
+function movedIn(trees: Node[]): Set<Node> {
+  const moved = new Set<Node>()
+  for (const tree of trees)
+    walk(tree, w => {
+      if (w.style?.when?.some(x => x.decl.move)) moved.add(w)
+      const m = w.motion
+      if (!m || 'gpu' in m) return
+      const targets: Step['target'][] =
+        'steps' in m
+          ? m.steps
+              .filter(s => shifts(s.from) || shifts(s.to))
+              .map(s => s.target)
+          : // what an effect moves is known only to its plug-in
+            ['self', 'children']
+      for (const t of targets)
+        for (const n of typeof t === 'object'
+          ? [find(w, t.id)]
+          : t === 'children'
+            ? (w.children ?? [])
+            : [w])
+          if (n) moved.add(n)
+    })
+  return moved
 }
 
 const COLUMNS = new Set(['column', 'list', 'form'])
@@ -82,6 +146,15 @@ const leavesWidth = (p: Node): boolean =>
     )) ||
   (p.kind === 'grid' && !declsOf(p.style).some(d => d.align))
 
+const framed = (d: Decl) =>
+  d.padding ??
+  d.border ??
+  d.borderTop ??
+  d.borderRight ??
+  d.borderBottom ??
+  d.borderLeft ??
+  d.borderWidth
+
 function fitOf(w: Node, p: Node | undefined): PicturePlan['fit'] {
   const slot = w.slot as FlowSlot
   if (!p || w.placement || slot.grow || slot.basis) return undefined
@@ -90,11 +163,25 @@ function fitOf(w: Node, p: Node | undefined): PicturePlan['fit'] {
   const across = !leavesWidth(p) && stretches(w, p)
   // a stretched picture in a row keeps, in Safari, the height it had before it loaded; and a row may be a column on a phone
   if (row && across !== false) return undefined
-  if (w.style?.base?.width !== undefined) return 'sized'
+  const own = w.style?.base?.width !== undefined
+  // Safari gives a stretched picture this high no height at all once it has a size, and in a grid a wrong one
+  if (
+    across !== false &&
+    (!own || p.kind === 'grid') &&
+    declsOf(w.style).some(d => d.height === 'fit')
+  )
+    return undefined
+  if (own) return 'sized'
   if (across !== false) return across && 'stretched'
-  // its width follows a height or a ratio of the author's, and the attribute would hold it
+  // its width follows a height or a ratio of the author's, which the attribute would hold; and the attribute counts padding and borders in
   return declsOf(w.style).some(
-    d => d.height ?? d.minHeight ?? d.maxHeight ?? d.aspect ?? d.width,
+    d =>
+      d.height ??
+      d.minHeight ??
+      d.maxHeight ??
+      d.aspect ??
+      d.width ??
+      framed(d),
   )
     ? undefined
     : 'sized'
@@ -103,6 +190,7 @@ function fitOf(w: Node, p: Node | undefined): PicturePlan['fit'] {
 /** Whether a block's width is still its container's: false where it shares a row or a cell by its content. */
 function steadyIn(w: Node, p: Node): boolean {
   const slot = w.slot as FlowSlot
+  if (declsOf(w.style).some(d => d.width === 'fit')) return false
   if (isRow(p))
     return !!slot.grow || !!slot.basis || w.style?.base?.width !== undefined
   if (p.kind === 'grid') return !declsOf(p.style).some(d => d.columns)
@@ -116,20 +204,50 @@ export function planPictures(
   footer: Node,
   /** A measured page is read when every picture is there, so none waits. */
   measured: boolean,
+  /** The site's values, which a `when` reads as `site.<name>`. */
+  values: SiteDocument['values'],
 ): Map<Node, PicturePlan> {
-  const eager = nearTop(root, header)
+  const site = new Set(
+    (values ?? []).map(
+      v => `site.${v.name}=${v.secret ? 'unset' : String(v.initial)}`,
+    ),
+  )
+  const now = new Set(VIEWS.flatMap(view => nearTop(root, header, view, site)))
+  const moved = movedIn([header, root, footer])
   const plans = new Map<Node, PicturePlan>()
-  const visit = (w: Node, p: Node | undefined, steady: boolean) => {
+  // `last`: it opens, scrolls or moves into sight inside another block, which a browser does not look ahead into
+  const visit = (
+    w: Node,
+    p: Node | undefined,
+    steady: boolean,
+    last: boolean,
+    clipped: boolean,
+  ) => {
+    last ||= clipped && moved.has(w)
     if (w.kind === 'image')
       plans.set(w, {
-        eager: measured || eager.has(w),
+        load: measured || now.has(w) ? 'now' : last ? 'last' : 'near',
         fit: fitOf(w, p),
         steady,
       })
-    for (const c of w.children ?? []) visit(c, w, steady && steadyIn(c, w))
+    const decls = declsOf(w.style)
+    last ||=
+      w.props?.layer !== undefined ||
+      decls.some(d => d.overflow === 'scroll-x' || d.overflow === 'scroll-y')
+    clipped ||= decls.some(d => d.overflow === 'clip' || d.clip)
+    for (const c of w.children ?? [])
+      visit(c, w, steady && steadyIn(c, w), last, clipped)
   }
-  for (const tree of [header, root, footer]) visit(tree, undefined, true)
+  for (const tree of [header, root, footer])
+    visit(tree, undefined, true, false, false)
   return plans
+}
+
+/** When an `img` is fetched. A page whose pictures all wait would leave the ones a visitor opens or slides to blank at first. */
+const LOADING: Record<PicturePlan['load'], Record<string, string>> = {
+  now: {},
+  last: { fetchpriority: 'low', decoding: 'async' },
+  near: { loading: 'lazy', decoding: 'async' },
 }
 
 /** The marks a size read from the file carries: its base rules undo what the attributes would change (see `PicturePlan.fit`). */
@@ -157,6 +275,13 @@ export function pictureAttrs(
     widths.every(v => typeof v === 'object' && v.unit === 'px')
   const copies =
     file?.srcset &&
+    // these draw it by its natural width, which `sizes` changes
+    !decls.some(
+      d =>
+        d.width === 'fit' ||
+        (d.height === 'fit' && fit !== 'sized') ||
+        d.maxWidth === 'none',
+    ) &&
     !/[?#]/.test(src ?? '') &&
     (given || (plan.steady && (fit || own || based)))
   // drawn at the author's width, or at the wider one a crop to their height needs, unless a style may draw it wider
@@ -180,7 +305,7 @@ export function pictureAttrs(
       ...(file && copies
         ? { srcset: file.srcset!, sizes: `min(100vw, ${drawn}px)` }
         : {}),
-      ...(plan.eager ? {} : { loading: 'lazy', decoding: 'async' }),
+      ...LOADING[plan.load],
     },
     mark: fit && FIT_CLASS[fit],
   }

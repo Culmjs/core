@@ -39,6 +39,121 @@ test('the size of each kind of picture is read from its header; a file cut anywh
   }
 })
 
+/** An EXIF block, most significant byte first, of one list of `[tag, type, value]`; a list of its own holds the picture's width. */
+function exif(turn: number, dpi?: number, width = 0): Buffer {
+  const b = Buffer.alloc(80)
+  b.write('MM\0*', 0, 'latin1')
+  b.writeUInt32BE(8, 4)
+  const entry = (at: number, tag: number, type: number, value: number) => {
+    b.writeUInt16BE(tag, at)
+    b.writeUInt16BE(type, at + 2)
+    b.writeUInt32BE(1, at + 4)
+    if (type === 3) b.writeUInt16BE(value, at + 8)
+    else b.writeUInt32BE(value, at + 8)
+  }
+  b.writeUInt16BE(dpi ? 3 : 1, 8)
+  entry(10, 0x0112, 3, turn)
+  if (dpi) {
+    entry(22, 0x011a, 5, 50)
+    entry(34, 0x8769, 4, 58)
+    b.writeUInt32BE(dpi, 50)
+    b.writeUInt32BE(1, 54)
+    b.writeUInt16BE(1, 58)
+    entry(60, 0xa002, 3, width)
+  }
+  return b
+}
+
+test('a picture that browsers draw at another size than its frame, or not all alike, has no size', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-size-'))
+  const bytes = (name: string) =>
+    Buffer.from(PICTURE_FILES[name]!.base64, 'base64')
+  const length = (n: number, le = false) => {
+    const b = Buffer.alloc(4)
+    if (le) b.writeUInt32LE(n)
+    else b.writeUInt32BE(n)
+    return b
+  }
+  const size = async (name: string, ...parts: (Buffer | string)[]) => {
+    await writeFile(
+      join(dir, name),
+      Buffer.concat(
+        parts.map(p => (typeof p === 'string' ? Buffer.from(p, 'latin1') : p)),
+      ),
+    )
+    const s = await imageSize(join(dir, name))
+    return s && [s.width, s.height]
+  }
+  const jpeg = (e: Buffer) => {
+    const app1 = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), e])
+    return [
+      '\xff\xd8\xff\xe1',
+      length(app1.length + 2).subarray(2),
+      app1,
+      bytes('plain.jpg').subarray(2),
+    ]
+  }
+  const png = (e: Buffer, last = false) => {
+    const b = bytes('a.png')
+    const at = last ? b.length - 12 : 33
+    return [
+      b.subarray(0, at),
+      length(e.length),
+      'eXIf',
+      e,
+      length(0),
+      b.subarray(at),
+    ]
+  }
+  const webp = (e: Buffer) => {
+    const b = bytes('extended.webp')
+    b[20]! |= 8
+    return [b, 'EXIF', length(e.length, true), e]
+  }
+  try {
+    assert.deepEqual(await size('a.jpg', ...jpeg(exif(1))), [13, 7])
+    assert.deepEqual(await size('a.jpg', ...jpeg(exif(6))), [7, 13])
+    // twice the dots per inch, and half the width
+    assert.equal(await size('a.jpg', ...jpeg(exif(1, 144, 7))), undefined)
+    // a width that the resolution does not make changes nothing, as in a picture made smaller by a tool that kept the block
+    assert.deepEqual(await size('a.jpg', ...jpeg(exif(6, 300, 4000))), [7, 13])
+    assert.deepEqual(await size('a.png', ...png(exif(1))), [13, 7])
+    assert.equal(await size('a.png', ...png(exif(6))), undefined)
+    assert.equal(await size('a.png', ...png(exif(3), true)), undefined)
+    assert.deepEqual(await size('a.webp', ...webp(exif(1))), [13, 7])
+    assert.equal(await size('a.webp', ...webp(exif(6))), undefined)
+    const long = Buffer.concat([exif(6), Buffer.alloc(70_000)])
+    assert.equal(await size('a.webp', ...webp(long)), undefined)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('the reading of a damaged JPEG stops: fill bytes or empty segments without end give no size', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-size-'))
+  const file = join(dir, 'a.jpg')
+  const plain = Buffer.from(PICTURE_FILES['plain.jpg']!.base64, 'base64')
+  try {
+    for (const part of ['\xff', '\xff\xe0\0\x02', '\xff\xe1\0\x02'])
+      for (const [n, size] of [
+        [100, { width: 13, height: 7 }],
+        [2000, undefined],
+      ] as const) {
+        await writeFile(
+          file,
+          Buffer.concat([
+            plain.subarray(0, 2),
+            Buffer.from(part.repeat(n), 'latin1'),
+            plain.subarray(2),
+          ]),
+        )
+        assert.deepEqual(await imageSize(file), size, `${n}`)
+      }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('a smaller copy beside a picture is offered with it: its own width counts, and it has the same shape and extension', () => {
   const at = (path: string, width: number, height: number) => ({
     path: `assets/${path}`,

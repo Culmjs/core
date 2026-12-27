@@ -147,6 +147,17 @@ const PICTURES: Record<string, Partial<Node>> = {
   place: { style: { base: { place: 'center' } } },
   start: { slot: { align: 'start' } },
   grow: { slot: { grow: 1 } },
+  padding: { style: { base: { padding: 12 } } },
+  border: { style: { base: { border: { width: 3, color: 'ink' } } } },
+  borderphone: { style: { phone: { borderWidth: 3 } } },
+  widthpadding: { style: { base: { width: px(120), padding: 12 } } },
+  fitwidth: { style: { base: { width: 'fit' } } },
+  fillfit: { style: { base: { width: 'fill', height: 'fit' } } },
+  fitheight: { style: { base: { height: 'fit' } } },
+  maxnone: {
+    props: { height: 90 },
+    style: { base: { maxWidth: 'none' } },
+  },
   link: { props: { link: { url: 'https://example.com' } } },
 }
 type Parent = (id: string, kids: Node[]) => Node
@@ -179,6 +190,8 @@ const PARENTS: Record<string, Parent> = {
       props: { cols: 2, phoneCols: 2 },
       style: { base: { align: 'stretch' } },
     }),
+  fit: (id, k) =>
+    styled(node(id, 'column', k), { style: { base: { width: 'fit' } } }),
   // two columns that share a row by their content
   shared: (id, k) =>
     styled(
@@ -266,7 +279,13 @@ for (const width of [390, 1280])
           // Safari's height of a stretched picture depends on which file came first, so what is written alike is not compared
           if (today!.html === sized!.html) return
           compared++
-          if (today!.at !== sized!.at)
+          if (today!.at === sized!.at) return
+          // Safari draws this one as high as its file, whatever its width, until a size is written
+          const shape = (at: string) => {
+            const [, , wide, high] = at.split(/[ ,]+/).map(Number)
+            return Math.abs((wide! * h) / w - high!) <= 1
+          }
+          if (k !== 'fillfit' || shape(today!.at) || !shape(sized!.at))
             wrong.push(`${name} ${w}x${h} ${k}: ${today!.at} -> ${sized!.at}`)
         })
       }
@@ -367,6 +386,105 @@ test('a phone loads the small copy of a picture, and one far below only when it 
     await new Promise(r => setTimeout(r, 1000))
     assert.equal(s.asked.length, 2, s.asked.join())
     assert.ok(s.asked[1]!.startsWith(`/assets/${far}`), s.asked.join())
+  }
+})
+
+/** The pictures in the window that are not drawn, by `alt`. */
+const BLANK = `[...document.images].filter(i => { const r = i.getBoundingClientRect(); return i.checkVisibility() && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight && !(i.complete && i.naturalWidth) }).map(i => i.alt)`
+const settle = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+test('a dialog, a scrolled row and a pinned track show their pictures the moment a visitor gets there', async t => {
+  const open = await browserOf(t)
+  // each picture has an address of its own, so none comes from the cache
+  const files: { path: string; width: number; height: number }[] = []
+  const image = (id: string, w?: number): Node => {
+    files.push({ path: `assets/${id}-1200x800.png`, width: 1200, height: 800 })
+    return {
+      ...node(id, 'image'),
+      props: { assetId: `${id}-1200x800.png`, alt: id },
+      ...(w ? { style: { base: { width: px(w) } } } : {}),
+    }
+  }
+  const row = (id: string, w: number, base: object): Node =>
+    styled(
+      node(
+        id,
+        'row',
+        Array.from({ length: 6 }, (_, i) => image(`${id}${i}`, w)),
+      ),
+      { style: { base, phone: { direction: 'row' } } },
+    )
+  const gap = (id: string) =>
+    styled(node(id, 'box'), { style: { base: { height: px(2000) } } })
+  const page = [
+    node('top', 'column', [
+      image('hero'),
+      styled(node('open', 'button'), {
+        props: { label: 'Open', opens: 'd', command: 'show-modal' },
+      }),
+      styled(
+        node('d', 'column', [
+          styled(text('dh', 'Title'), {
+            props: { level: 'h2', runs: [{ text: 'Title' }] },
+          }),
+          image('d0'),
+          image('d1'),
+        ]),
+        { props: { layer: 'dialog', labelledBy: 'dh' } },
+      ),
+    ]),
+    gap('g0'),
+    row('c', 380, { overflow: 'scroll-x' }),
+    gap('g1'),
+    styled(node('pin', 'box', [row('p', 700, {})]), {
+      style: { base: { overflow: 'clip' } },
+      motion: {
+        trigger: 'scroll',
+        pinPx: 2000,
+        steps: [
+          {
+            target: { id: 'p' },
+            from: { xPx: 0 },
+            to: { xPx: -2000 },
+            durationMs: 1000,
+            ease: 'linear',
+          },
+        ],
+      },
+    }),
+    gap('g2'),
+  ]
+  const html = compiled(page, { pictures: mediaPictures(files) })
+  const s = await open(390, html)
+  s.release()
+  assert.ok((await s.go()).ok)
+  await settle(500)
+  // the visitor is still at the top
+  assert.deepEqual(
+    await s.p.evaluate(
+      `[...document.images].filter(i => !(i.complete && i.naturalWidth)).map(i => i.alt)`,
+    ),
+    [],
+  )
+  await s.p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => /Open/.test(b.textContent)).click()`,
+  )
+  const DIALOG = `(() => { const r = document.querySelector('dialog').getBoundingClientRect(); return [r.width, r.height].map(Math.round) })()`
+  const [w, h] = await s.p.evaluate<number[]>(DIALOG)
+  assert.ok(w! > 300 && h! > 400, `the dialog opens at ${w}x${h}`)
+  assert.deepEqual(await s.p.evaluate(BLANK), [])
+  await s.p.evaluate(`document.querySelector('dialog').close()`)
+  await s.p.evaluate(
+    `(() => { const c = document.querySelector('img[alt=c0]'); c.scrollIntoView(); c.parentElement.scrollLeft = 1140 })()`,
+  )
+  assert.deepEqual(await s.p.evaluate(BLANK), [])
+  const y = await s.p.evaluate<number>(
+    `document.querySelector('img[alt=p0]').getBoundingClientRect().top + scrollY`,
+  )
+  for (const down of [400, 1200, 1900]) {
+    await s.p.evaluate(`scrollTo(0, ${y + down})`)
+    await settle(60)
+    assert.deepEqual(await s.p.evaluate(BLANK), [], `pinned, +${down}`)
   }
 })
 

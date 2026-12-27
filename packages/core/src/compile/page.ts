@@ -728,7 +728,7 @@ export function siteElement(
     availableMedia: p.availableMedia,
     ...(p.pictures ? { pictures: p.pictures } : {}),
     ...(mode === 'live' && !p.surface
-      ? { picturePlans: planPictures(root, header, footer, p.ids) }
+      ? { picturePlans: planPictures(root, header, footer, p.ids, doc.values) }
       : {}),
     ...(missingMedia ? { missingMedia } : {}),
     ...(barred ? { barred } : {}),
