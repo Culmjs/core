@@ -7,6 +7,7 @@ import { markerRegistry, PROFILE } from '../../core/__tests__/surfaceKit.ts'
 import {
   DESCRIBE_VERSION,
   ORDER_RULES,
+  OUTLINE_WRITING_RULES,
   STYLE_EXAMPLES,
   WRITING_RULES,
   describeSurface,
@@ -156,24 +157,33 @@ test('the text lists the values of a few-valued setting, and the link rule match
   const { text } = described()
   assert.ok(text.includes('- field.name: name, email, subject, message'))
   assert.ok(!text.includes('button.command'))
-  const accepts = async (link: unknown) => {
-    const step = await make()
-      .stream()
-      .write(
-        JSON.stringify({
-          op: 'add',
-          parent: 'homeroot',
-          index: 0,
-          node: { id: 'b', kind: 'button', props: { label: 'x', link } },
-        }) + '\n',
-      )
+  const accepts = async (link: unknown, s = make()) => {
+    const step = await s.stream().write(
+      JSON.stringify({
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: { id: 'b', kind: 'button', props: { label: 'x', link } },
+      }) + '\n',
+    )
     return step.lines[0]!.ok
   }
   assert.equal(await accepts({ url: '/reports' }), true)
   assert.equal(await accepts('/reports'), false)
-  assert.ok(text.includes('{"page":"/about"}'))
-  assert.equal(await accepts({ page: '/about' }), true)
   assert.equal(await accepts({ page: 'home' }), false)
+  // each link the text teaches goes somewhere; a link to a page the surface does not have is taken and goes nowhere
+  for (const taught of [WRITING_RULES[1]!, OUTLINE_WRITING_RULES[1]!]) {
+    const links = [...taught.matchAll(/\{"[^}]*\}/g)].map(m => JSON.parse(m[0]))
+    assert.equal(links.length, 2, taught)
+    for (const link of links) {
+      const s = make()
+      assert.equal(await accepts(link, s), true)
+      assert.ok(
+        JSON.stringify(s.snapshot().nodes).includes(`"href":"${link.url}"`),
+        JSON.stringify(link),
+      )
+    }
+  }
 })
 
 test('a profile whose text passes 6,000 characters is refused with its true length', () => {
@@ -262,7 +272,7 @@ test('the outline text keeps the order and writing rules, adapted', () => {
     'An empty list is refused',
     'command',
     'opens',
-    'link={"url":"/reports"}',
+    'link={"url":"/about"}',
     'never a bare string',
     'one visible string',
     'refused section loses its whole subtree',
