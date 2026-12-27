@@ -7,6 +7,7 @@ import { buildIdentity } from '@culmjs/core'
 import { buildSite } from '../../src/build/bundle.ts'
 import { RESERVED } from '../../src/folder/plugins.ts'
 import { minifyModule } from '../../src/folder/islands.ts'
+import { checkNotices } from '../../src/folder/load.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
 import { SOURCES } from '../../src/shared.ts'
@@ -174,6 +175,38 @@ test('an island that imports by a bare name is a located problem; a bundled one,
     `import 'https://cdn.example/x.js'\nimport './y.js'\nexport default el => {}`,
   ])
     assert.deepEqual(await said(js), [], js)
+})
+
+test('an island with a require() it guards builds with a warning; one it runs first thing is refused', async () => {
+  const load = async (js: string) => {
+    const { loaded } = await openProject(await withIsland(js))
+    return [loaded.problems, checkNotices(loaded)].map(x =>
+      x.map(p => p.message),
+    )
+  }
+  const use = 'export default el => { el.textContent = String(q) }'
+  for (const js of [
+    `const q = {};\n(function (g, f) { typeof exports === 'object' && typeof module !== 'undefined' ? f(require('jquery')) : f(g.jQuery) })(globalThis, () => {})\n${use}`,
+    `const q = typeof require === 'function' ? require('jquery') : globalThis.crypto\n${use}`,
+    `let q\nif (typeof require === 'function')\nq = require('jquery')\n${use}`,
+    `let q\nif (globalThis.process) q = require('jquery')\n${use}`,
+    `function q() {\nreturn require('jquery')\n}\n${use}`,
+  ]) {
+    const [problems, notices] = await load(js)
+    assert.deepEqual(problems, [], js)
+    assert.equal(notices!.length, 1, js)
+    assert.match(notices![0]!, /may call require\("jquery"\)/)
+  }
+  for (const js of [
+    `const q = require('jquery')\n${use}`,
+    `require('jquery');const q = 1\n${use}`,
+    // a guarded one does not hide an import that fails
+    `import z from 'jquery'\nconst q = typeof require === 'function' ? require('fs') : z\n${use}`,
+  ]) {
+    const [problems, notices] = await load(js)
+    assert.match(problems!.join(), /imports "jquery" by name/, js)
+    assert.deepEqual(notices, [], js)
+  }
 })
 
 test('a descriptor that is wrong is a located problem at its field, and the island is not registered', async () => {

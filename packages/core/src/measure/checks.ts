@@ -97,6 +97,8 @@ export const THRESHOLDS = {
   textCover: 0.3,
   /** a picture or a drawing is hidden when a solid block takes more than this share of it */
   pictureCover: 0.5,
+  /** The share of a control, beside its middle, that a block over it must take to hide it. */
+  controlCover: 0.3,
 } as const
 const T = THRESHOLDS
 /** The contrast ratio no plug-in exception lowers, and the smaller side of a tap target in px (WCAG 2.2 AA) an entry without a `floor` keeps; a `floor` goes down to 16. */

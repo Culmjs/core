@@ -17,7 +17,7 @@ import { parseFile } from '../folder/jsonc.ts'
 import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
-import { loadFolder } from '../folder/load.ts'
+import { checkNotices, loadFolder } from '../folder/load.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
@@ -825,10 +825,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         show(problems)
         return 1
       }
-      for (const n of [
-        ...lossNotices(project, site),
-        ...loaded.notices.filter(n => n.path === 'accept'),
-      ])
+      for (const n of [...lossNotices(project, site), ...checkNotices(loaded)])
         err(`${formatLocated(n)}\n`)
       printTools(loaded.doc!, project.registry, out)
       for (const n of toolNotices(

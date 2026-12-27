@@ -57,6 +57,7 @@ import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
+import { checkNotices } from '../folder/load.ts'
 import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
 import {
@@ -2018,6 +2019,8 @@ export function createMcpServer(o: McpOptions): Server {
           incomplete: Obj[]
           blocked: unknown[]
         }
+        // what `culm check` says beside its findings
+        const left = s ? checkNotices(s.project.loaded) : []
         last = {
           key,
           meta: {
@@ -2030,6 +2033,7 @@ export function createMcpServer(o: McpOptions): Server {
             ...(x.allowed ? { allowed: x.allowed } : {}),
             ...(x.accepted ? { accepted: x.accepted } : {}),
             ...(x.notCompared ? { notCompared: x.notCompared } : {}),
+            ...(left.length ? { warning: warningText(left) } : {}),
           },
           rows: [
             ...x.findings.map(finding => ({ finding })),

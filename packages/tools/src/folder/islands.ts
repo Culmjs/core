@@ -1,4 +1,4 @@
-import { buildSync, transformSync } from 'esbuild'
+import { buildSync, transformSync, type BuildFailure } from 'esbuild'
 import { ISLAND_NAME, islandProblems } from '@culmjs/core'
 import type { IslandDef, Problem } from '@culmjs/core'
 import { isObj } from '../shared.ts'
@@ -58,12 +58,23 @@ export function minifyModule(text: string): string {
   }
 }
 
-/** The first module this text imports by a bare name (`lit`), which no browser can find; undefined when there is none, or the text does not parse. */
-export function bareImport(text: string): string | undefined {
-  if (!/\b(import|export)\b/.test(text)) return undefined
+/**
+ * The first module this text imports by a bare name (`lit`), which no browser can find; undefined when there is none, or the text does not parse.
+ * `fails` is false for a `require()` that may never run: only one the module runs first thing, with no look at whether there is a `require`, is sure to fail.
+ */
+export function bareImport(
+  text: string,
+): { name: string; fails: boolean } | undefined {
+  if (!/\b(import|export|require)\b/.test(text)) return undefined
+  const guarded =
+    /\btypeof\s+(require|module|exports)\b|\brequire\s*[^\s(\w]/.test(text)
   try {
     buildSync({
-      stdin: { contents: text, loader: 'js' },
+      // printed again, so only a statement of the module itself starts its line
+      stdin: {
+        contents: transformSync(text, { target: 'esnext' }).code,
+        loader: 'js',
+      },
       bundle: true,
       external: ['./*', '../*', '/*'],
       format: 'esm',
@@ -75,9 +86,17 @@ export function bareImport(text: string): string | undefined {
     return undefined
   } catch (e) {
     // esbuild lets by an import() whose failure the module catches
-    return ((e as { errors?: { text: string }[] }).errors ?? [])
-      .flatMap(x => /^Could not resolve "(.*)"$/.exec(x.text)?.[1] ?? [])
-      .find(x => !/^(?!node:)[a-z][a-z0-9+.-]*:/i.test(x))
+    const found = ((e as Partial<BuildFailure>).errors ?? []).flatMap(x => {
+      const name = /^Could not resolve "(.*)"$/.exec(x.text)?.[1]
+      if (!name || /^(?!node:)[a-z][a-z0-9+.-]*:/i.test(name)) return []
+      const { lineText = '', column = 0 } = x.location ?? {}
+      const before = lineText.slice(0, column)
+      const fails =
+        !/\brequire\($/.test(before) ||
+        (!guarded && /^((const|let|var) [^=]+= )?require\($/.test(before))
+      return [{ name, fails }]
+    })
+    return found.find(x => x.fails) ?? found[0]
   }
 }
 
@@ -91,6 +110,7 @@ export function loadIslands(
   files: ReadonlyMap<string, string>,
   read: Read,
   problems: Located[],
+  notices?: Located[],
 ): IslandDef[] {
   const names = new Set<string>()
   for (const f of files.keys())
@@ -123,10 +143,18 @@ export function loadIslands(
       continue
     }
     const bare = bareImport(files.get(js)!)
-    if (bare !== undefined) {
+    if (bare && !bare.fails)
+      notices?.push({
+        code: 'UNSUPPORTED_CAPABILITY',
+        message: `${js} may call require("${bare.name.slice(0, 60)}"), which a browser does not have. If it runs there, bundle the module into this one file.`,
+        file: js,
+        line: 1,
+        column: 1,
+      })
+    if (bare?.fails) {
       report(
         js,
-        `${js} imports "${bare.slice(0, 60)}" by name, which a browser cannot find. Bundle the module into this one file, for example with esbuild --bundle --format=esm.`,
+        `${js} imports "${bare.name.slice(0, 60)}" by name, which a browser cannot find. Bundle the module into this one file, for example with esbuild --bundle --format=esm.`,
       )
       continue
     }

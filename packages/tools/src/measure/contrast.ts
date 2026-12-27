@@ -35,7 +35,11 @@ type Cover = { id: string; by: string }
  * time and looking at the middle half of the window, since a hit test works only on screen. The stack of elements under the text's middle gives the colour layers
  * behind it; a picture or a gradient behind it means the colour is sampled from pixels instead, as does a clip to the text unless the clip shows a linear gradient whose stops it can read (the lowest contrast between its stops is then judged). Self-contained: it is sent to the page as source text.
  */
-function textItems(textCover: number, pictureCover: number): (Item | Cover)[] {
+function textItems(
+  textCover: number,
+  pictureCover: number,
+  controlCover: number,
+): (Item | Cover)[] {
   const doc = document
   const win = window
   // pointer-events: none would hide an element from the hit test.
@@ -295,8 +299,16 @@ function textItems(textCover: number, pictureCover: number): (Item | Cover)[] {
     }
   }
   const CONTROL = 'a,button,input,select,textarea,summary'
-  /** What a control, a picture or a drawing shares with a block out of the flow; null when that is not enough to hide it. A control is asked at its middle. */
-  const shared = (el: Element, c: Element): DOMRect | null => {
+  /** Whether a visitor presses `el` itself: a control, or a linked picture, whose `a` takes no part in the layout. */
+  const pressed = (el: Element, c: Element) => {
+    const a = el.closest(CONTROL)
+    return a === el || (!!a && !a.hasAttribute('data-id') && !a.contains(c))
+  }
+  /** Where a control, a picture or a drawing is asked for under a block out of the flow, and whether another control there leaves enough of it to press; null when that is not enough to hide it. A control is asked at its middle, or at the middle of a large part. */
+  const shared = (
+    el: Element,
+    c: Element,
+  ): { at: DOMRect; beside: boolean } | null => {
     const all = el.getBoundingClientRect()
     const q = visiblePart(el, all)
     if (!q) return null
@@ -306,13 +318,20 @@ function textItems(textCover: number, pictureCover: number): (Item | Cover)[] {
     const t = Math.max(b.top, q.top)
     const e = Math.min(b.bottom, q.bottom)
     if (r - l <= 1 || e - t <= 1) return null
-    if (el.matches(CONTROL)) {
-      const x = q.left + q.width / 2
-      const y = q.top + q.height / 2
-      return x > l && x < r && y > t && y < e ? q : null
-    }
-    return (r - l) * (e - t) > pictureCover * q.width * q.height
-      ? new DOMRect(l, t, r - l, e - t)
+    const part = ((r - l) * (e - t)) / (q.width * q.height)
+    const control = pressed(el, c)
+    const x = q.left + q.width / 2
+    const y = q.top + q.height / 2
+    if (control && x > l && x < r && y > t && y < e)
+      return {
+        at: q,
+        beside: !el.matches(CONTROL) && part <= pictureCover,
+      }
+    return part > (control ? controlCover : pictureCover)
+      ? {
+          at: new DOMRect(l, t, r - l, e - t),
+          beside: control && part <= pictureCover,
+        }
       : null
   }
   /** Whether a click lands on `e`, by its own pointer-events. */
@@ -331,7 +350,7 @@ function textItems(textCover: number, pictureCover: number): (Item | Cover)[] {
         continue
       for (const c of lifted) {
         if (c.contains(el) || el.contains(c)) continue
-        const r = shared(el, c)
+        const r = shared(el, c)?.at
         if (r)
           pending.push({
             t: null,
@@ -343,14 +362,16 @@ function textItems(textCover: number, pictureCover: number): (Item | Cover)[] {
     }
   /** Whether the block `c` takes the clicks of a control, or hides it, or hides a picture behind something solid. */
   const isCovered = (el: Element, c: Element) => {
-    const r = shared(el, c)
-    if (!r) return false
-    const control = el.matches(CONTROL)
+    const s = shared(el, c)
+    if (!s) return false
+    const control = pressed(el, c)
     for (const x of doc.elementsFromPoint(
-      r.left + r.width / 2,
-      r.top + r.height / 2,
+      s.at.left + s.at.width / 2,
+      s.at.top + s.at.height / 2,
     )) {
       if (x === el || el.contains(x)) return false
+      // a play button on a linked poster, a send button in the end of its field: the rest of both can be pressed
+      if (s.beside && c.contains(x.closest(CONTROL))) return false
       if (
         c.contains(x) &&
         (control ? takes(x) || solid(x, c) > 0.5 : solid(x, c) > 0.9)
@@ -740,7 +761,7 @@ export async function contrastOf(
   // Under tsx, esbuild's keepNames makes a serialised function call __name; the page has to have it.
   await page.evaluate('window.__name=(f)=>f')
   const read = await page.evaluate<(Item | Cover)[]>(
-    `(${textItems})(${THRESHOLDS.textCover},${THRESHOLDS.pictureCover})`,
+    `(${textItems})(${THRESHOLDS.textCover},${THRESHOLDS.pictureCover},${THRESHOLDS.controlCover})`,
   )
   const items = read.filter((i): i is Item => !('by' in i) && !!i.id)
   const covered = read.filter(i => 'by' in i)
@@ -771,6 +792,9 @@ export async function contrastOf(
       .catch(() => {})
   }
   const worst = new Map<string, ContrastRaw & { need: number }>()
+  /** Under 3:1 comes first, whatever the text needs: no block may accept it, so it must not hide behind one that may be. */
+  const rank = (ratio: number, need: number) =>
+    ratio / need - (ratio < THRESHOLDS.contrastLarge ? 1 : 0)
   for (const i of items) {
     const px = i.bg === null ? pixels[sampled.indexOf(i)]! : null
     const ratio = px
@@ -800,7 +824,7 @@ export async function contrastOf(
       (i.size >= THRESHOLDS.largeBoldPx && i.weight >= 700)
     const need = large ? THRESHOLDS.contrastLarge : THRESHOLDS.contrastBody
     const prev = worst.get(i.id)
-    if (!prev || ratio / need < prev.ratio / prev.need)
+    if (!prev || rank(ratio, need) < rank(prev.ratio, prev.need))
       worst.set(i.id, {
         id: i.id,
         scheme,

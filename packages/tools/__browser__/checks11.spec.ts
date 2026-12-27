@@ -389,6 +389,26 @@ test('a block over a control, a picture or a drawing is found: over a control wh
   assert.deepEqual(await seen(icon, over('cv', all, YELLOW)), ['bt,cv 1280'])
   // nothing is drawn, and the button cannot be pressed
   assert.deepEqual(await seen(button, over('cv', all)), ['bt,cv 1280'])
+  // two fifths of it do nothing, though its middle can be pressed; a button there is one to press
+  const wide = n('button', 'bt', { padding: [30, 200, 30, 200] }, undefined, {
+    props: { label: 'Go on' },
+  })
+  assert.deepEqual(await seen(wide, over('cv', [0, 0, 190, 200], YELLOW)), [
+    'bt,cv 1280',
+  ])
+  const send = n(
+    'button',
+    'cv',
+    {
+      position: 'absolute',
+      inset: { top: len(0), left: len(0) },
+      width: len(190),
+      height: len(80),
+    },
+    undefined,
+    { props: { label: 'Send' } },
+  )
+  assert.deepEqual(await seen(wide, send), [])
   // the click lands beside
   assert.deepEqual(await seen(button, over('cv', [0, 0, 12, 12], YELLOW)), [])
 
@@ -404,6 +424,68 @@ test('a block over a control, a picture or a drawing is found: over a control wh
     await seen(art, over('cv', all, { ...YELLOW, opacity: 0.6 })),
     [],
   )
+})
+
+test('a linked picture is a control first: a veil that takes its click is found, a button on it is not', async () => {
+  const pic = (link: boolean) =>
+    n('image', 'pic', { width: len(300), height: len(200) }, undefined, {
+      props: {
+        assetId: 'a.jpg',
+        alt: 'The harbour',
+        ...(link ? { link: { page: '/about' } } : {}),
+      },
+    })
+  const seen = async (...kids: Node[]) =>
+    at(await measure(holder(...kids), WIDE), 'overlap')
+  const veil = over('sc', [0, 0, 300, 200], { bg: '#00000040' }, [
+    words('cap', 'The harbour at dawn', { color: '#ffffff' }),
+  ])
+  assert.deepEqual(await seen(pic(true), veil), ['pic,sc 1280'])
+  assert.deepEqual(await seen(pic(false), veil), [])
+  const play = (base: object) =>
+    n('button', 'sc', { position: 'absolute', ...base }, undefined, {
+      props: { label: 'Play' },
+    })
+  const middle = { inset: { top: len(80), left: len(110) }, width: len(80) }
+  assert.deepEqual(await seen(pic(true), play(middle)), [])
+  assert.deepEqual(
+    await seen(
+      pic(true),
+      play({
+        inset: { top: len(0), left: len(0) },
+        width: len(300),
+        height: len(200),
+      }),
+    ),
+    ['pic,sc 1280'],
+  )
+})
+
+test('a text under 3:1 is named before one of the same block that may be accepted', async () => {
+  const label = (y: number, size: number, fill: string) => ({
+    label: `Label ${size}`,
+    at: [20, y],
+    size,
+    fill,
+  })
+  const drawing = (...marks: object[]) => [
+    n('box', 'w', { bg: '#ffffff' }, [
+      {
+        ...scene('dr', [400, 200], marks),
+        accept: { contrast: 'Faint on purpose.' },
+      } as Node,
+    ]),
+  ]
+  const read = async (...marks: object[]) =>
+    of(await measure(drawing(...marks), WIDE), 'contrast').map(f => [
+      f.observed,
+      f.accepted,
+    ])
+  const small = label(40, 14, '#929292')
+  assert.deepEqual(await read(small), [[3.1, 'Faint on purpose.']])
+  assert.deepEqual(await read(small, label(140, 40, '#b2b2b2')), [
+    [2.1, undefined],
+  ])
 })
 
 test('words under a solid gradient, or under a bar over their upper part, are found; under a glow they are not', async () => {
@@ -479,4 +561,75 @@ test('a rail of layers cut at its end, and a word cropped by the window, are no 
     words('bw', 'UNDERTOW', { size: 96, nowrap: true }),
   ])
   assert.deepEqual(await cut(box([big], { width: 'fill' })), [])
+})
+
+test('a picture far down the page, which waits to be fetched, is not empty, covered or cut, and the words on it are judged over it', async () => {
+  // one dark pixel, served late
+  const dark = Buffer.from(
+    'R0lGODlhAQABAIAAABAQEAAAACwAAAAAAQABAAACAkQBADs=',
+    'base64',
+  )
+  const pic = (id: string, base: object = {}) =>
+    n('image', id, { width: len(480), height: len(300), ...base }, undefined, {
+      props: {
+        assetId: `${id}.gif`,
+        alt: 'The harbour',
+        width: 480,
+        height: 300,
+      },
+    })
+  const page = [
+    ...[1, 2, 3].map(i =>
+      n('box', `t${i}`, { height: len(1800), bg: '#eeeeee' }, [
+        words(`w${i}`, 'A long way down'),
+      ]),
+    ),
+    pic('p1'),
+    ...holder(
+      pic('p2'),
+      over('cap', [20, 200, 300, 60], {}, [
+        words('ct', 'The harbour at dawn', { color: '#ffffff' }),
+        words('cd2', 'And at dusk', { color: '#222222' }),
+      ]),
+    ),
+  ]
+  const asked = new Set<string>()
+  const r = await measure(page, {
+    ...WIDE,
+    assets: async path => {
+      asked.add(path)
+      await new Promise(ok => setTimeout(ok, 300))
+      return dark
+    },
+  })
+  assert.deepEqual(
+    r.findings
+      .filter(f => /p1|p2|cap|ct|cd/.test(f.nodes.join()))
+      .map(f => `${f.check} ${f.nodes.join()}`),
+    // dark words on the dark picture: it was there when the page was read
+    ['contrast cd2'],
+  )
+  assert.equal(asked.size, 2)
+})
+
+test('the link past the header trips no check', async () => {
+  const link = (id: string) =>
+    n('button', id, {}, undefined, {
+      props: { label: id, link: { page: '/about' } },
+    })
+  const header = (...kids: Node[]) => ({
+    header: n('row', 'hd', { padding: [16, 16, 16, 16], gap: 16 }, kids),
+  })
+  const read = async (...kids: Node[]) =>
+    (
+      await measure(
+        [words('w', 'The harbour')],
+        { widths: [1280, 390] },
+        header(...kids),
+      )
+    ).findings.map(f => `${f.check} ${f.nodes.join()} ${f.width}`)
+  assert.deepEqual(
+    (await read(link('one'), link('two'))).filter(f => !f.includes(' two ')),
+    await read(link('one')),
+  )
 })

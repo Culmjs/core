@@ -75,6 +75,10 @@ export type Loaded = {
   problems: Located[]
 }
 
+/** The notices of a load that belong beside the findings of a check: an `accept` of a package left out, and a `require()` of an island. */
+export const checkNotices = (l: Loaded): Located[] =>
+  l.notices.filter(n => n.path === 'accept' || n.file?.startsWith('islands/'))
+
 // ---------------------------------------------------------------- reading
 
 type Scan = {
