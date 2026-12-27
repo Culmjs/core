@@ -561,7 +561,13 @@ test('closedBy takes any, closerequest or none on a dialog; a wrong word or a bl
   for (const bad of ['all', 'Any', '', 1, true])
     assert.deepEqual(
       at('box', { layer: 'dialog', closedBy: bad }, undefined),
-      [['x', 'props.closedBy', 'Its closedBy is not one of the choices.']],
+      [
+        [
+          'x',
+          'props.closedBy',
+          'Its closedBy is not one of the choices: "any", "closerequest", "none".',
+        ],
+      ],
       JSON.stringify(bad),
     )
   for (const props of [

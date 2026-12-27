@@ -6,6 +6,7 @@ import {
   type Node,
   type SiteDocument,
 } from '../../src/index.ts'
+import { sectionOf } from '../../src/document/sections.ts'
 import { silentLosses } from '../../src/measure/index.ts'
 import { node, sampleRegistry, siteWith } from '../kit.ts'
 
@@ -175,4 +176,27 @@ test('a link to a part of its own page that is not there is reported, but not on
   const doc = site(['#gone'])
   doc.pages[0]!.root.children!.push(node('is', 'island'))
   assert.deepEqual(silentLosses(doc), [])
+})
+
+test('a part inside a repeat has no id, so a link to it is reported', () => {
+  const doc = site(['/guide#row'])
+  doc.pages[1]!.root.children!.push({
+    ...node('rows', 'list', [node('row', 'box', [words('cell', 'p')])]),
+    repeat: { source: 'items' },
+  })
+  assert.ok(silentLosses(doc).some(p => /links to "row"/.test(p.message)))
+})
+
+test('the anchor "main" is taken: the page writes that id on its content', () => {
+  const doc = site([])
+  Object.assign(doc.pages[1]!.root.children![0]!.props!, { anchor: 'main' })
+  const r = compileSite(doc, { registry: sampleRegistry() })
+  assert.match(r.problems[0]!.message, /not "top", "main"/)
+})
+
+test('an address with a very long run of slashes is read at once', () => {
+  const doc = site([])
+  const began = performance.now()
+  assert.equal(sectionOf(`/a${'/'.repeat(200_000)}a#b`, doc.pages), undefined)
+  assert.ok(performance.now() - began < 200)
 })

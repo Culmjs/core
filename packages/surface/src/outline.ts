@@ -343,14 +343,17 @@ function opLine(t: string): Rec | undefined {
 const inOutline = (message: string, style: string) =>
   message
     .replace(
-      /It is a style: set style\.base\.(\w+)\./,
-      `It is a style: write ${style}$1=<value>.`,
+      / "(\w+)" is a style: write it in style\.base\./,
+      ` "$1" is a style: write ${style}$1=<value>.`,
     )
     .replace(
       /it goes beside style, in the node's slot: "slot":([^.]+)\./,
       "it goes in the node's slot, on the line that adds the node: $slot=$1.",
     )
-    .replace('Bind a run instead: "runs":[', 'Bind a run instead: runs=[')
+    .replace(
+      /A text binds in its runs: "props": \{ "runs": (.+\]) \}\./,
+      'A text binds in its runs: runs=$1.',
+    )
 
 /** A top-level node and the lines indented below it, sent as one add when it ends. */
 type Group = {
@@ -511,7 +514,7 @@ export function openOutline(
         if (
           word !== undefined &&
           !hinted &&
-          !/ It is a style: write \| \w+=true\./.test(p.message) &&
+          !/ is a style: write \| \w+=true\./.test(p.message) &&
           !isSetting(item!.node.kind, word)
         ) {
           p.message += QUOTE_HINT

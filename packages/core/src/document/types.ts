@@ -940,7 +940,7 @@ export type Tool = {
   description: string
   /** Form tools only. Absent: the form submits when the tool is called. */
   confirm?: 'visitor'
-  /** A trigger-loaded read tool whose node is not a form: a call also answers the node's visible text. */
+  /** A live form that does not wait for the visitor, or a trigger-loaded node: a call also answers the node's visible text. */
   returns?: 'text'
 }
 /** Absent from a site: tools are off. */

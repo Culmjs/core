@@ -900,6 +900,9 @@ test("a text field's value is drawn, a patch changes it on a control nobody type
   })
   // a control the visitor typed in keeps what they typed: a patch changes the starting text, not their own
   await setValue('note', 'typed')
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id="note"] [data-key]').dispatchEvent(new Event('input', { bubbles: true }))`,
+  )
   await p.send(set('note', 'Zed'))
   assert.deepEqual(await shown(), ['typed', 'World'])
 })

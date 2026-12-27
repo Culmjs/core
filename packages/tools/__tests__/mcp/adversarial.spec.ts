@@ -428,7 +428,9 @@ test('compact write receipt sections reflect header, footer, addPage, and mixed 
     ops: [{ op: 'addPage', page: 'about', title: 'About', slug: '/about' }],
   })
   assert.equal(addedOnly.error, false, addedOnly.text)
-  assert.deepEqual(addedOnly.json.pages, [{ id: 'about', slug: '/about' }])
+  assert.deepEqual(addedOnly.json.pages, [
+    { id: 'about', slug: '/about', root: 'n1' },
+  ])
   assert.deepEqual(addedOnly.json.sections, [])
 
   const mixed = await call('write', {
@@ -439,7 +441,9 @@ test('compact write receipt sections reflect header, footer, addPage, and mixed 
     ],
   })
   assert.equal(mixed.error, false, mixed.text)
-  assert.deepEqual(mixed.json.pages, [{ id: 'blog', slug: '/blog' }])
+  assert.deepEqual(mixed.json.pages, [
+    { id: 'blog', slug: '/blog', root: 'n2' },
+  ])
   assert.deepEqual(mixed.json.sections, ['home1', 'home2'])
 })
 

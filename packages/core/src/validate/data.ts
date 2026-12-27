@@ -1,8 +1,9 @@
 import { type Code, type KindSpec, type SiteValue } from '../document/index.ts'
-import { KINDS, MAX_ROWS } from '../document/kinds.ts'
+import { canRepeat, KINDS, MAX_ROWS } from '../document/kinds.ts'
 import { isObj, UNSAFE_FIELDS } from '../document/rules.ts'
 import { type FieldType } from '../registry/index.ts'
 import {
+  choices,
   isInt,
   isNum,
   isStr,
@@ -14,7 +15,7 @@ import {
   type Refs,
   type Schema,
 } from './common.ts'
-import { bindAllowed, bindsShow } from './components.ts'
+import { bindable, bindAllowed, bindsShow } from './components.ts'
 
 export const MARKERS = [
   'none',
@@ -85,15 +86,14 @@ export const refsFor = (
     {
       missing: (r: unknown) => {
         const { from, field, outer } = r as Obj
-        if (from !== 'item')
-          return `The site has no value "${String(field).slice(0, 40)}".`
+        if (from !== 'item') return `The site has no value ${choices([field])}.`
         const row = items[(outer as number | undefined) ?? 0]
         if (!row && items.length)
           return `There is no row ${String(outer)} levels out from here. ${items.length > 1 ? `Write "outer" from 0 to ${items.length - 1}, where 0 is the nearest row, or remove it.` : 'Remove "outer".'}`
         if (!row)
-          return `There is no row here to read "${String(field).slice(0, 40)}" from: put the node inside a list that repeats a source.`
+          return `There is no row here to read ${choices([field])} from: put the node inside a list that repeats a source.`
         const names = Object.keys(row)
-        return `The row has no field "${String(field).slice(0, 40)}"; it has ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}.`
+        return `The row has no field ${choices([field])}; it has ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}.`
       },
     },
   )
@@ -176,19 +176,9 @@ export function checkData(
     if (!isObj(w.bind)) say('Its data bindings are not an object.', 'bind')
     else
       for (const [k, r] of Object.entries(w.bind)) {
-        if (!bindAllowed(c, w, spec, k)) {
-          const f = isObj(r) ? r.field : undefined
-          say(
-            `Its binding for "${k.slice(0, 40)}" is not allowed.${
-              w.kind !== 'text'
-                ? ''
-                : ` Bind a run instead: "runs":[{"text":"","bind":{"from":"item","field":"${typeof f === 'string' ? f.slice(0, 40) : '<field>'}"}}].`
-            }`,
-            `bind.${k}`,
-          )
-          const allowed = spec.bindable.filter(x => bindAllowed(c, w, spec, x))
-          if (allowed.length) c.out.at(-1)!.allowed = allowed
-        } else if (
+        if (!bindAllowed(c, w, spec, k))
+          say(bindBad(c, w, spec, k), `bind.${k}`)
+        else if (
           ref(r, `Its binding for "${k}"`, `bind.${k}`) &&
           // a use's show-or-hide property becomes the part's show condition; a secret is already refused above
           bindsShow(c, w, k)
@@ -206,6 +196,15 @@ export function checkData(
   }
 }
 
+/** What a kind, or the component of a use, may bind instead. A text binds in its runs. */
+function bindBad(c: Ctx, w: Entry['w'], spec: KindSpec, k: string) {
+  const said = `Its binding for "${k.slice(0, 40)}" is not allowed.`
+  if (w.kind === 'text' && ['text', 'runs', 'link'].includes(k))
+    return `${said} A text binds in its runs: "props": { "runs": [{ "text": "", "${k === 'link' ? 'bindHref' : 'bind'}": { "from": "item", "field": "<field>" } }] }.`
+  const can = bindable(c, w, spec)
+  return `${said} ${can.length ? `This ${w.kind === 'instance' ? 'component' : w.kind} binds ${choices(can)}` : `A ${w.kind === 'instance' ? 'use of this component' : w.kind} binds nothing`}.`
+}
+
 export function checkRepeat(
   c: Ctx,
   e: Entry,
@@ -215,12 +214,11 @@ export function checkRepeat(
 ) {
   const { w } = e
   const r = w.repeat as unknown
-  if (
-    !spec.repeatable ||
-    (Object.hasOwn(KINDS, w.kind) && w.kind !== 'list' && w.kind !== 'table') ||
-    spec.role !== 'container'
-  )
-    return say('Only a repeatable container can repeat.', 'repeat')
+  if (!canRepeat(spec, w.kind))
+    return say(
+      `Only ${['a list', 'a table', ...[...c.kinds.values()].filter(k => k.repeatable && k.role === 'container').map(k => `a ${k.label.toLowerCase()}`)].join(' or ')} can repeat: put this block in ${KINDS.list.children!.kinds!.includes(w.kind) ? '' : 'a box, the box in '}a list, and write the repeat on the list.`,
+      'repeat',
+    )
   if (
     !isObj(r) ||
     !only(r, [
@@ -234,7 +232,10 @@ export function checkRepeat(
       'group',
     ])
   )
-    return say('Its repeat setting is not valid.', 'repeat')
+    return say(
+      'Its repeat is not an object of "source" and, as wanted, "filter", "exclude", "sort", "max", "skip", "marker" and "group".',
+      'repeat',
+    )
   const s = r.source
   if (typeof s === 'string') {
     if (!c.reg.source(s))
@@ -251,13 +252,20 @@ export function checkRepeat(
         'repeat.source',
         'UNKNOWN_SOURCE',
       )
-  } else return say('Its source is not valid.', 'repeat.source')
+  } else
+    return say(
+      'Its source is not the name of a data source, or { "from": "item", "field": "<a list of rows in this row>" }.',
+      'repeat.source',
+    )
   const row = rowOf(c, r, e.items, false)!
-  const invalid = (path: string, m = 'Its repeat setting is not valid.') =>
-    say(m, `repeat.${path}`)
-  if (r.max !== undefined && !isInt(r.max, 1, MAX_ROWS)) invalid('max')
-  if (r.skip !== undefined && !isInt(r.skip, 0, MAX_ROWS)) invalid('skip')
-  if (r.marker !== undefined && !oneOf(r.marker, MARKERS)) invalid('marker')
+  const invalid = (path: string, m: string) => say(m, `repeat.${path}`)
+  const fields = () => choices(Object.keys(row).filter(k => scalar(row[k])))
+  if (r.max !== undefined && !isInt(r.max, 1, MAX_ROWS))
+    invalid('max', `Its max is not a whole number from 1 to ${MAX_ROWS}.`)
+  if (r.skip !== undefined && !isInt(r.skip, 0, MAX_ROWS))
+    invalid('skip', `Its skip is not a whole number from 0 to ${MAX_ROWS}.`)
+  if (r.marker !== undefined && !oneOf(r.marker, MARKERS))
+    invalid('marker', `Its marker is not one of ${choices(MARKERS)}.`)
   if (r.sort !== undefined) {
     const o = r.sort
     if (
@@ -265,13 +273,19 @@ export function checkRepeat(
       !only(o, ['field', 'dir']) ||
       !oneOf(o.dir, ['asc', 'desc'])
     )
-      invalid('sort')
+      invalid(
+        'sort',
+        'Its sort is not { "field": "<field>", "dir": "asc" or "desc" }.',
+      )
     else if (!(
       typeof o.field === 'string' &&
       Object.hasOwn(row, o.field) &&
       scalar(row[o.field])
     ))
-      invalid('sort', 'Its sort field does not exist in this collection.')
+      invalid(
+        'sort',
+        `Its sort field does not exist in this collection. It has ${fields()}.`,
+      )
   }
   for (const name of ['filter', 'exclude'] as const) {
     const f = r[name]
@@ -282,12 +296,20 @@ export function checkRepeat(
       !isStr(f.field) ||
       !(isStr(f.is) || typeof f.is === 'boolean' || isNum(f.is, -1e12, 1e12))
     ) {
-      invalid(name)
+      invalid(
+        name,
+        `Its ${name} is not { "field": "<field>", "is": <text, number or true/false> }.`,
+      )
       continue
     }
     const type = filterType(row, f.field)
     if (!type || typeof f.is !== (type === 'text' ? 'string' : type))
-      invalid(name, `Its ${name} value does not match the field type.`)
+      invalid(
+        name,
+        type
+          ? `Its ${name} value is not ${type === 'text' ? 'text' : type === 'number' ? 'a number' : 'true or false'}, which the field "${f.field.slice(0, 40)}" holds.`
+          : `Its ${name} names "${f.field.slice(0, 40)}", which is not a field it can compare. It has ${choices(Object.keys(row).filter(k => filterType(row, k)))}.`,
+      )
     else if (f.of !== undefined)
       ref(f.of, `Its ${name} value`, `repeat.${name}.of`)
   }
@@ -303,6 +325,9 @@ export function checkRepeat(
       ) ||
       (g.dir !== undefined && !oneOf(g.dir, ['asc', 'desc']))
     )
-      invalid('group', 'Its grouping field is not valid.')
+      invalid(
+        'group',
+        `Its group is not { "field": "<field>", "dir"?: "asc" or "desc" } with a field of the rows: ${fields()}.`,
+      )
   }
 }

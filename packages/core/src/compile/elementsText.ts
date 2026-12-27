@@ -172,13 +172,20 @@ function runs(b: Build): (HtmlNode | string)[] {
 const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
   const f = typeof id === 'string' ? b.ctx.links.file(id) : undefined
   const held = b.ctx.availableMedia
-  if (f && held && /^\/(?!\/)/.test(f) && !knownMedia(f, held))
+  if (f && held && /^\/(?!\/)/.test(f) && !knownMedia(f, held)) {
+    const stem = (x: string) =>
+      x
+        .toLowerCase()
+        .replace(/^\/assets\//, '')
+        .replace(/\.\w+$/, '')
+    const near = [...held].find(x => stem(x) === stem(f))
     b.ctx.missingMedia?.set(`${b.w.id} ${prop} ${String(id)}`, {
       code: 'INVALID_NODE',
-      message: `The file "${String(id)}" is not among the site's files. A file name matches letter for letter: capitals and accents count.`,
+      message: `The file "${String(id)}" is not among the site's files. A file name matches letter for letter: capitals and accents count, and so does the ending.${near ? ` Write "${near.replace(/^\/assets\//, '')}".` : ''}`,
       nodeId: b.w.id,
       path: `props.${prop}`,
     })
+  }
   return f
 }
 
@@ -519,9 +526,9 @@ function button(b: Build): HtmlNode {
       : undefined
   // `{address}` in a mailto link is where the shared page's address would go; `Links` has no origin, so it is empty (REFERENCE.md)
   const to = link?.startsWith('mailto:') ? link.replace('{address}', '') : link
-  // A button in a list row that links to the open page (a repeated row's id has a `~`) marks it, so its `current` layer can dress it, as a menu entry does.
+  // A button in a list row or the header that links to the open page (a repeated row's id has a `~`) marks it, so its `current` layer can dress it, as a menu entry does.
   const here =
-    to && w.id.includes('~') && ctx.current !== undefined
+    to && (ctx.header || w.id.includes('~')) && ctx.current !== undefined
       ? ctx.doc.pages.find(pg => pg.id === ctx.current)
       : undefined
   const mail = linkProps(to, ctx.mail, name)

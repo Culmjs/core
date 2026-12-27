@@ -173,6 +173,7 @@ const CONTEXTS: Record<string, object[]> = {
       options,
       icon: 'star',
     },
+    { name: 'name', label: 'Who', key: 'who', input: 'select', options },
     { name: 'name', label: 'Who', key: 'who', input: 'radio', options },
   ],
   image: [{ assetId: 'pic', alt: 'A' }],
@@ -184,6 +185,21 @@ const CONTEXTS: Record<string, object[]> = {
   island: [{ island: 'none' }],
 }
 CONTEXTS.row = CONTEXTS.column = CONTEXTS.box!
+
+/** The style a setting cannot do without: a select with an icon takes off the browser's own arrow. */
+const needs = (props: { input?: unknown; icon?: unknown }) =>
+  props.input === 'select' && props.icon
+    ? { base: { appearance: 'none' } }
+    : undefined
+const withNeeds = (props: object, style: object) => {
+  const need = needs(props)
+  return need
+    ? {
+        ...style,
+        base: { ...need.base, ...('base' in style && (style.base as object)) },
+      }
+    : style
+}
 
 const HOLDS = ['box', 'row', 'column', 'grid', 'details', 'table-cell']
 const inner = (kind: string): Node[] | undefined =>
@@ -354,17 +370,20 @@ test('every setting beta.10 adds is drawn on a surface or refused by a surface r
           const without = Object.fromEntries(
             Object.entries(c).filter(([k]) => k !== prop),
           )
+          const props = { ...without, [prop]: value.now }
+          // on both sides, so that only the setting makes a difference
+          const style = needs(props)
           note(
             seen,
             what,
             ask(
               what,
               kind,
-              { props: { ...without, [prop]: value.now } },
+              { props, style },
               [
-                { props: without },
+                { props: without, style },
                 ...('was' in value
-                  ? [{ props: { ...without, [prop]: value.was } }]
+                  ? [{ props: { ...without, [prop]: value.was }, style }]
                   : []),
               ],
               'desktop',
@@ -373,6 +392,16 @@ test('every setting beta.10 adds is drawn on a surface or refused by a surface r
         }
   assert.deepEqual(lost, [])
   assert.deepEqual(judged(seen), [])
+})
+
+test('the icon of a select is in the tree of a surface, not only its rules in the sheet', () => {
+  const select = CONTEXTS.field![7]!
+  assert.match(
+    JSON.stringify(
+      drawn(docOf('field', select, needs(select)), 'desktop').tree,
+    ),
+    /"kind":"icon"|"tag":"svg"/,
+  )
 })
 
 test('a submit button where a surface has nothing to submit is refused, in a component too; in a form with an action it is the button that presses it', () => {
@@ -433,6 +462,18 @@ test('every decl beta.10 adds, in every layer, is drawn on a surface or refused 
           only((PROPS as Record<string, { example: unknown }>)[decl]!.example))
           for (const layer of layers)
             for (const c of contexts(kind)) {
+              // a switch always has it and a select with an icon needs it: it is drawn, and there is no block without it to compare
+              if (
+                layer === 'base' &&
+                decl === 'appearance' &&
+                ((c as { input?: string }).input === 'switch' || needs(c))
+              ) {
+                assert.match(
+                  drawn(docOf(kind, c, needs(c)), 'desktop').css,
+                  /[{;]appearance:none/,
+                )
+                continue
+              }
               const what = `${kind} ${layer}.${decl} = ${JSON.stringify(value.now)} with ${JSON.stringify(c)}`
               note(
                 seen,
@@ -442,15 +483,21 @@ test('every decl beta.10 adds, in every layer, is drawn on a surface or refused 
                   kind,
                   {
                     props: c,
-                    style: inLayer(kind, layer, { [decl]: value.now }),
+                    style: withNeeds(
+                      c,
+                      inLayer(kind, layer, { [decl]: value.now }),
+                    ),
                   },
                   [
-                    { props: c },
+                    { props: c, style: needs(c) },
                     ...('was' in value
                       ? [
                           {
                             props: c,
-                            style: inLayer(kind, layer, { [decl]: value.was }),
+                            style: withNeeds(
+                              c,
+                              inLayer(kind, layer, { [decl]: value.was }),
+                            ),
                           },
                         ]
                       : []),
@@ -481,9 +528,9 @@ test('every layer beta.10 adds draws each decl it takes on a surface, or a surfa
               kind,
               {
                 props: c,
-                style: inLayer(kind, layer, { [decl]: example }),
+                style: withNeeds(c, inLayer(kind, layer, { [decl]: example })),
               },
-              [{ props: c }],
+              [{ props: c, style: needs(c) }],
               layoutOf(layer),
             ),
           )
@@ -520,8 +567,9 @@ const PAIRS: [string, string, Form, Form, SurfaceProfile['layout']?][] = [
         ...CONTEXTS.field![7],
         options: options.map(o => ({ ...o, group: 'All' })),
       },
+      style: needs(CONTEXTS.field![7]!),
     },
-    { props: CONTEXTS.field![7]! },
+    { props: CONTEXTS.field![7]!, style: needs(CONTEXTS.field![7]!) },
   ],
   ...['focus', 'darkFocus'].flatMap(layer =>
     [

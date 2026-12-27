@@ -22,7 +22,7 @@ import {
   shadowText,
   STYLE_ID_RE,
 } from './decl.ts'
-import { isObj } from '../document/rules.ts'
+import { choices, isObj } from '../document/rules.ts'
 
 const MIN = 4.5
 
@@ -681,7 +681,7 @@ export function checkLook(look: Look): string[] {
       f => f.toLowerCase() === given.toLowerCase(),
     )
     problems.push(
-      `The family "${given.slice(0, 40)}" is not one of the known families. Write ${near ? `"${near}"` : 'one of LOOK_FAMILIES, such as "Minimal", "Editorial" or "Bold"'}.`,
+      `The family ${choices([given])} is not one of the known families. Write ${near ? `"${near}"` : 'one of LOOK_FAMILIES, such as "Minimal", "Editorial" or "Bold"'}.`,
     )
   }
   for (const k of badTokens(look))

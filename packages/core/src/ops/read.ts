@@ -12,7 +12,7 @@ import { STATES } from '../document/layers.ts'
 import { isRequired, requiredRefs } from '../document/required.ts'
 import { readSettings } from '../registry/block.ts'
 import type { Registry } from '../registry/index.ts'
-import { FOREIGN_CURSOR, READ_CAP, paged, tagOf } from './cap.ts'
+import { FOREIGN_CURSOR, READ_CAP, json, paged, tagOf } from './cap.ts'
 import { bad } from './nodes.ts'
 import { rootOf, trees } from './trees.ts'
 import { refuse } from './types.ts'
@@ -102,7 +102,7 @@ export type SearchResult = {
   rows: { tree: TreeRef; id: string; kind: string; text?: string }[]
 } & Page
 
-// ---- limits. Every bound is a serialised length: `JSON.stringify(value).length`, never a count of characters.
+// ---- limits. Every bound is a serialised length: `json(value).length`, never a count of characters.
 /** A preview of a node's text in a row. */
 const PREVIEW = 60
 /** A name, title, slug or kind in a row. */
@@ -129,7 +129,7 @@ const SKELETON = 2000
 const CUT_LISTED = 50
 const CUT_PATH = 80
 
-export const len = (v: unknown) => JSON.stringify(v)?.length ?? 0
+export const len = (v: unknown) => json(v).length
 
 const LAYOUTS: readonly Layout[] = ['desktop', 'tablet', 'phone']
 const isObj = (v: unknown): v is Record<string, unknown> =>

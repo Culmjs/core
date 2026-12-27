@@ -8,7 +8,7 @@ import type {
   SurfaceProfile,
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
-import { isObj } from '../document/rules.ts'
+import { choices, isObj } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
 import { kindSpec } from '../document/kinds.ts'
@@ -228,6 +228,29 @@ const NO_WAY_OUT = new Map<string, readonly [string, string]>([
   [UNIT_HOVER, ['motion', 'has no motion']] as const,
 ])
 
+/** Core's advice on a setting this surface refuses as a whole, beside that refusal. */
+const MOOT =
+  /not a popover or dialog|the site has not declared|has no live setting|toggle-popover|command and its target go together|container with track around it/
+/** Whether a problem of the tree's own checks has nothing left to say beside the surface's refusals of the same node. */
+export const isMoot = (p: Problem, own: readonly Problem[]) =>
+  own.some(
+    o =>
+      o.nodeId !== undefined &&
+      o.nodeId === p.nodeId &&
+      // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
+      (o.path === 'kind'
+        ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
+        : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
+          MOOT.test(p.message)),
+  )
+
+/** The list of choices in a sentence without those a surface refuses. */
+const without = (message: string, names: readonly string[]) =>
+  names.reduce(
+    (m, x) => m.replace(`, "${x}"`, '').replace(`"${x}", `, ''),
+    message,
+  )
+
 /** A problem of the tree's own checks as a surface says it: it offers nothing this surface refuses (a layer, a `vh`, a site value). */
 export function onSurface(
   found: Problem,
@@ -254,17 +277,24 @@ export function onSurface(
       message: `A surface ${way[1]}, so ${key} does nothing here. Remove ${key}.`,
     }
   }
-  if (!p.allowed) return p
+  if (p.path === 'props.input')
+    return { ...p, message: without(p.message, ['password']) }
   if (p.path?.startsWith('bind.'))
-    return { ...p, allowed: p.allowed.filter(k => k !== 'src' && k !== 'tag') }
-  if (p.path !== 'kind') return p
+    return { ...p, message: without(p.message, ['src', 'tag']) }
+  if (!p.allowed || p.path !== 'kind') return p
   const kinds = kindsOf(registry, profile)
+  if (p.code === 'UNKNOWN_KIND') return { ...p, allowed: kinds }
+  const allowed = p.allowed.filter(k => kinds.includes(k))
+  const message = p.message.replace(
+    choices(p.allowed),
+    allowed.length ? choices(allowed) : 'no kind this surface has',
+  )
   return {
     ...p,
-    allowed:
-      p.code === 'UNKNOWN_KIND'
-        ? kinds
-        : p.allowed.filter(k => kinds.includes(k)),
+    message: allowed.includes('box')
+      ? message
+      : message.replace(/: put the [^.]* in a box\.$/, '.'),
+    allowed,
   }
 }
 
@@ -534,17 +564,6 @@ export function surfaceProblems(
         'props.input',
         'Remove the field: a password is asked for on a page of the product.',
       )
-    // the surface host draws no select, fieldset, option, slider or switch, and takes no min, max or step
-    const INSTEAD = `Use a text or number field${profile.kinds.includes('button') ? ', or buttons with an action' : ''}.`
-    if (kind === 'field' && p.input === 'switch')
-      no('switch', 'a switch field', 'props.input', INSTEAD)
-    if (kind === 'field') {
-      const bound = setOf(['min', 'max', 'step'])
-      if (['select', 'checkbox', 'radio', 'range'].includes(p.input as string))
-        no('control', `a ${p.input as string} field`, 'props.input', INSTEAD)
-      else if (bound)
-        no('control', 'a field with a bound', bound.path, bound.fix)
-    }
     // a surface posts nothing, so a post name has nowhere to go
     if (kind === 'field' && p.post !== undefined)
       refuse(

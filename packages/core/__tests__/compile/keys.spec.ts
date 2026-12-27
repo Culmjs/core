@@ -80,7 +80,7 @@ test('a container takes keys: "arrows", and any other value is refused at props.
   for (const keys of ['arrow', 'Arrows', 'wasd', '', true, false, 1, null, {}])
     assert.deepEqual(
       said(holder('column', { keys }, [item('i')])),
-      [['props.keys', 'Its keys is not one of the choices.']],
+      [['props.keys', 'Its keys is not one of the choices: "arrows".']],
       String(keys),
     )
 })

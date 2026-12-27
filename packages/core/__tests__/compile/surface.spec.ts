@@ -266,14 +266,14 @@ const noRaw = (tree: HtmlNode) =>
 const text = (id: string, words = id, more: object = {}) =>
   n(id, 'text', { props: { runs: [{ text: words }] }, ...more })
 
-test('a surface compiles to a wrapper around one main, and its CSS', () => {
+test('a surface compiles to a wrapper around one div, no main, and its CSS', () => {
   const doc = surfaceDoc(text('t'))
   const r = okay(compile(doc))
   assert.equal(r.tree.tag, 'div')
   assert.ok(String(r.tree.attrs?.class).split(' ').includes('s-site'))
   assert.deepEqual(
     r.tree.children?.map(c => typeof c !== 'string' && c.tag),
-    ['main'],
+    ['div'],
   )
   assert.ok(r.css.startsWith(':where(.s-site){all:initial'))
   assert.ok(r.css.includes('box-sizing:border-box'))

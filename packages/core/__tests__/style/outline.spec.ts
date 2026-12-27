@@ -113,13 +113,13 @@ test('each bad outline is refused at its own path, in words that say what to do'
   ])
     assert.match(
       at('button', v),
-      /^style\.focus\.outline has a value that is not allowed; it takes /,
+      /^style\.focus\.outline(\.\w+)? (needs "color"|has a value that is not allowed|has a key it does not take: "(extra|style)"); it takes /,
       JSON.stringify(v),
     )
   assert.match(at('button', 'auto'), /"none"/)
   assert.match(
     at('field', { color: 'red' }, 'darkFocus'),
-    /^style\.darkFocus\.outline has a value/,
+    /^style\.darkFocus\.outline\.color has a value/,
   )
 })
 
@@ -2086,7 +2086,7 @@ test('a drawn tick control whose focus mark is a site colour at alpha 0 has no m
       at(drawnTick(input, { focus: { outline: { color } } }))
     const clearHex = outline('#2563eb00')
     assert.equal(clearHex.length, 1, input)
-    assert.equal(clearHex[0]![0], 'style.focus.outline', input)
+    assert.equal(clearHex[0]![0], 'style.focus.outline.color', input)
     assert.deepEqual(outline(hidden), clearHex, input)
     assert.deepEqual(outline({ style: 'brand', alpha: 0.5 }), [], input)
     // none with no shadow is refused by the guard; a shadow or a whole border at alpha 0 is no mark either, refused at its key

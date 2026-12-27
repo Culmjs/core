@@ -45,12 +45,13 @@ import {
   type SiteStore,
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
+import { rowPages } from '@culmjs/core/data'
 import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
 import { measureReply } from './measureReply.ts'
 import { createHash } from 'node:crypto'
-import { canonicalJson } from '@culmjs/core/internal/projection'
+import { canonicalJson, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
@@ -105,6 +106,8 @@ export type McpOptions = {
   locate?<P extends Problem>(p: P): P
   /** Folder sites: the file of a page, for a finding whose node cannot be placed. */
   pageFile?(page: string): string | undefined
+  /** Folder sites: the file of a component. */
+  pieceFile?(component: string): string | undefined
   /** Folder sites: fetches what a batch names (a Google family) into the folder and returns the batch with it written as `up:<name>`. Absent: nothing is fetched. */
   fetch?(
     ops: unknown[],
@@ -466,7 +469,7 @@ export const warningText = (ws: { message: string }[]) => {
 }
 
 function reply(body: Obj): Result {
-  const text = JSON.stringify({ cut: false, ...body })
+  const text = json({ cut: false, ...body })
   if (text.length <= READ_CAP) return { content: [{ type: 'text', text }] }
   return refuse([
     {
@@ -488,7 +491,7 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
       problems: problems.slice(0, n),
       ...(n < problems.length ? { more: problems.length - n } : {}),
     }
-    let text = JSON.stringify(body)
+    let text = json(body)
     if (n <= 1 && text.length > READ_CAP) {
       // One oversized diagnostic (e.g. an invalid setting name) or oversized extra metadata.
       // Shorten fields, never slice the serialized JSON in the middle of a string, and always terminate.
@@ -499,13 +502,13 @@ function refuseMany(problems: Problem[], extra: Obj = {}): Result {
           if (typeof v === 'string') summary[key] = v.slice(0, 160)
           else if (typeof v === 'number') summary[key] = v
         }
-      text = JSON.stringify({
+      text = json({
         ...body,
         problems: first ? [summary] : [],
         cut: true,
       })
       if (text.length > READ_CAP)
-        text = JSON.stringify({
+        text = json({
           problems: first
             ? [
                 {
@@ -533,7 +536,7 @@ function fit(body: Obj, lists: string[], inOrder = false): Obj {
   let cut = false
   const n = (k: string) =>
     Array.isArray(o[k]) ? (o[k] as unknown[]).length : 0
-  while (JSON.stringify({ cut, ...o }).length > READ_CAP) {
+  while (json({ cut, ...o }).length > READ_CAP) {
     const k = inOrder
       ? (lists.find(n) ?? lists[0]!)
       : lists.reduce((a, b) => (n(b) > n(a) ? b : a))
@@ -576,7 +579,7 @@ function pageOf<R>(
       ...(cut ? { cursor: `${revision}:${from + k}:${tag}` } : {}),
     }
   }
-  const fits = (k: number) => JSON.stringify(one(k)).length <= READ_CAP
+  const fits = (k: number) => json(one(k)).length <= READ_CAP
   let hi = rows.length - from
   if (fits(hi)) return one(hi)
   let lo = 1
@@ -799,7 +802,20 @@ export function createMcpServer(o: McpOptions): Server {
     tools: exposed(!compact || (await withLive())),
   }))
 
-  const fail = (problems: Problem[]) => refuse(problems, locate)
+  const fail = (problems: Problem[]) => refuse(problems.map(byHand), locate)
+  /** Core says how to release what must stay; here that is a person's to do, in the file. */
+  const byHand = (p: Problem): Problem => {
+    const m = /^(.*?) (?:To allow that, (.*)|Release it first: .*)$/s.exec(
+      p.message,
+    )
+    if (!m) return p
+    const c = /\bin (?:the )?component "([^"]+)"/.exec(p.message)?.[1]
+    const { file } = (locate?.(p) ?? p) as { file?: string }
+    return {
+      ...p,
+      message: `${m[1]} Do not release it yourself: a person can allow that by editing ${(c && o.pieceFile?.(c)) ?? file ?? 'the site'}: ${m[2] ?? 'remove "required": true from it, or write "required": false on a form or a field.'}`,
+    }
+  }
   const drafts = writeDrafts()
   /** The limits a revision was judged with, when the store keeps them per revision; else the ones this server was given. */
   const limitsOf = async (revision: number) =>
@@ -897,7 +913,7 @@ export function createMcpServer(o: McpOptions): Server {
             ? isObj(body.limits) && Number.isInteger(body.limits.css)
             : Array.isArray(body.sections))
         )
-          return { content: [{ type: 'text', text: receipt.text }] }
+          return { content: [{ type: 'text', text: json(body) }] }
       }
     } catch {
       /* A damaged store receipt is not an MCP response. */
@@ -1388,6 +1404,7 @@ export function createMcpServer(o: McpOptions): Server {
         convert: compact,
         live: !compact || (await withLive()),
         gpu,
+        limits: compact && !!o.setLimits,
         fetchFonts: !!o.fetch,
       })
       const at = { revision: h.revision, baseRevision: h.revision }
@@ -1400,9 +1417,10 @@ export function createMcpServer(o: McpOptions): Server {
         )?.look ?? doc.look
       const rejected = (problems: Problem[]) =>
         refuseMany(
-          compact
-            ? problems.map(p => contrastHint(p, lookWritten()))
-            : problems,
+          problems.map(p => {
+            const q = byHand(p)
+            return compact ? contrastHint(q, lookWritten()) : q
+          }),
           {
             ...at,
             ...(!compact ? drafts.remember(a) : {}),
@@ -1413,18 +1431,40 @@ export function createMcpServer(o: McpOptions): Server {
         b.ops.some(op => op.op === 'addPage')
           ? (committed?.pages ?? [])
               .filter(p => !doc.pages.some(q => q.id === p.id))
-              .map(p => ({ id: p.id, slug: p.slug }))
+              .map(p => ({ id: p.id, slug: p.slug, root: p.root.id }))
           : []
       /** What was converted, then what this write asks for and the page leaves out: what was so before is not said again. */
       // shortcut: a live list cut short is known only once a page is compiled, so `culm build` says that one
+      // a page made from each row is judged by its rows: the folder is read for them only when the site has such a page
+      const made =
+        doc.pages.some(p => p.each !== undefined) ||
+        b.ops.some(op => 'each' in op && typeof op.each === 'string')
+      const read = made
+        ? await o.snapshot?.({ revision: h.revision, doc })
+        : undefined
+      const rows = !made
+        ? undefined
+        : read
+          ? 'problems' in read
+            ? undefined
+            : read.data.rows
+          : o.data.rows
+      const lost = (site: SiteDocument) => [
+        // a site value nobody supplies is for the build to say
+        ...silentLosses(site, rows && { rows, values: null }),
+        ...(rows ? rowPages(site, rows).problems : []),
+      ]
       const warned = (committed?: SiteDocument) => {
         const key = (p: Problem) => `${p.nodeId} ${p.path} ${p.message}`
-        const before = new Set(silentLosses(doc).map(key))
+        const before = new Set(lost(doc).map(key))
         return [
           ...b.warnings,
-          ...(committed ? silentLosses(committed) : [])
+          ...(committed ? lost(committed) : [])
             .filter(p => !before.has(key(p)))
-            .map(p => ({ ...p, message: `"${p.nodeId}": ${p.message}` })),
+            .map(p => ({
+              ...p,
+              message: `"${p.nodeId ?? p.path}": ${p.message}`,
+            })),
         ]
       }
       const ordered: OrderedWrite | undefined = identity
@@ -2241,7 +2281,7 @@ export function createMcpServer(o: McpOptions): Server {
         const one = compactHit(view!, h, w.full)
         // a subtree too large to share the reply is left to find
         nodes.push(
-          JSON.stringify(one).length > 2500
+          json(one).length > 2500
             ? { ...compactHit(view!, h, false), cut: true }
             : one,
         )
@@ -2285,7 +2325,7 @@ export function createMcpServer(o: McpOptions): Server {
       }
     }
     for (;;) {
-      if (JSON.stringify(shape()).length <= READ_CAP) break
+      if (json(shape()).length <= READ_CAP) break
       const left = Object.keys(kept).filter(k => kept[k]!.length)
       const k = left.includes('read')
         ? 'read'
@@ -2295,7 +2335,7 @@ export function createMcpServer(o: McpOptions): Server {
       if (!k) break
       kept[k] = kept[k]!.slice(0, Math.floor(kept[k]!.length * 0.8))
     }
-    const text = JSON.stringify(shape())
+    const text = json(shape())
     // never an error for a write that is committed
     return text.length <= READ_CAP
       ? { content: [{ type: 'text', text }] }

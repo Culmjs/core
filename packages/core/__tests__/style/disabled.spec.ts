@@ -161,7 +161,7 @@ test('value is the text a text input starts with: accepted on text, email, searc
   // a message shows a long answer back
   assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5000) }), [])
   assert.deepEqual(said({ name: 'message', value: 'x'.repeat(5001) }), [
-    ['props.value', 'Its value is not text or a number, or is too long.'],
+    ['props.value', 'Its value has 5001 characters; it takes 5000 at most.'],
   ])
   assert.deepEqual(said({ value: '' }), [])
 })
@@ -754,17 +754,13 @@ test('a surface takes disabled on a text field and a textarea, and writes it on 
   }
 })
 
-test('a surface refuses a checkbox, a radio and a select with their checked and value under surface.control', () => {
+test('a surface takes a checkbox, a radio and a select with their checked and value', () => {
   for (const props of [
     { input: 'checkbox', checked: true },
     { input: 'radio', options: OPTS, value: 'a' },
     { input: 'select', options: OPTS, value: 'b b' },
   ])
-    assert.deepEqual(
-      found(surfaceOf(props)),
-      [['POLICY_VIOLATION', 'surface.control', 'f']],
-      JSON.stringify(props),
-    )
+    assert.deepEqual(found(surfaceOf(props)), [], JSON.stringify(props))
 })
 
 // ---- where a component sets it
@@ -820,7 +816,7 @@ test("an override and a variant patch with a key that is not paint, in darkHover
           [
             [
               'root',
-              'variants',
+              'variants.0',
               `A look's change to "go" has a style that is not allowed: Its ${NOT(layer, key)}.`,
             ],
           ],

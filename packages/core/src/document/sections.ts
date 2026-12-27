@@ -1,5 +1,4 @@
 import { isObj } from './rules.ts'
-import { walk } from './tree.ts'
 import type { Node, SiteDocument } from './types.ts'
 
 /** Whether a page is at its slug: it is on, and is neither the page for an address the site does not have nor one that is made into a page for each row. */
@@ -9,6 +8,15 @@ export const hasAddress = (p: {
   each?: unknown
 }): boolean => p.on === true && p.notFound !== true && p.each === undefined
 
+/** The slug an address of the site asks for: with no query, part or last slash. */
+export function pathOf(url: string): string {
+  const path = url.split(/[?#]/, 1)[0]!
+  // a loop: a pattern for the last slashes tries every slash of a long text
+  let end = path.length
+  while (end > 1 && path[end - 1] === '/') end--
+  return path.slice(0, end)
+}
+
 /** The page and the part of it an address names (`/guide#signing`), when the page is one of the site's that is on. `#top`, a filter (`#tag=living`), an address Culm answers itself (`#culm-consent`), a link within the page and an address elsewhere name none. `w-signing`, the id the page writes, means the block `signing`. */
 export function sectionOf(
   url: unknown,
@@ -17,7 +25,7 @@ export function sectionOf(
   const m =
     typeof url === 'string' && /^(\/(?!\/)[^#?]*)(\?[^#]*)?#([^=]+)$/.exec(url)
   if (!m || m[3] === 'top' || m[3]!.startsWith('culm-')) return undefined
-  const slug = m[1]!.replace(/\/+$/, '') || '/'
+  const slug = pathOf(m[1]!)
   if (!pages.some(p => hasAddress(p) && p.slug === slug)) return undefined
   return {
     slug,
@@ -26,10 +34,16 @@ export function sectionOf(
   }
 }
 
-/** A heading's own address: lower-case letters, digits and single dashes. A page writes a block's id as `w-<id>`, so none starts with `w-`. */
-export const ANCHOR_RE = /^(?!w-|culm-|top$)[a-z0-9]+(?:-[a-z0-9]+)*$/
+/** A heading's own address: lower-case letters, digits and single dashes. A page writes a block's id as `w-<id>`, so none starts with `w-`; `main` is the page's own content, which the skip link names. */
+export const ANCHOR_RE = /^(?!w-|culm-|(?:top|main)$)[a-z0-9]+(?:-[a-z0-9]+)*$/
 export const isHeading = (level: unknown): boolean =>
   typeof level === 'string' && /^h[1-6]$/.test(level)
+
+/** The blocks a page writes once: what is inside a repeat is written for each row, with no id. */
+function written(w: Node, fn: (w: Node) => void): void {
+  fn(w)
+  if (!w.repeat) for (const c of w.children ?? []) written(c, fn)
+}
 
 /** What a link may name on a page: the ids of its blocks (`block`) and the addresses of its headings (`anchor`), the header's and the footer's with them. */
 export function idsOn(
@@ -40,7 +54,7 @@ export function idsOn(
   const page = doc.pages.find(p => hasAddress(p) && p.slug === slug)
   for (const root of [page?.root, doc.header, doc.footer])
     if (root)
-      walk(root as Node, w => {
+      written(root as Node, w => {
         ids.set(w.id, 'block')
         // an instance may set the address of a heading inside its component
         for (const p of [

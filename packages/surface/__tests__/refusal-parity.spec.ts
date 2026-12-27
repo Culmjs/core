@@ -37,6 +37,9 @@ const DROPPED: Record<string, string[]> = {
   ),
   'piece, not placed: malformed motion': ['Motion must be an object.'],
   'piece, placed: malformed motion': ['Motion must be an object.'],
+  'radio field': [
+    'A surface cannot have a select, checkbox or radio field, or a field with a bound.',
+  ],
   // a filled app key is refused before the tree is checked, so the tree's own surface refusals are not listed beside it
   'values and a motion': ['A surface cannot have motion.'],
 }
@@ -65,6 +68,14 @@ const REWORDED: Record<string, Result> = Object.fromEntries(
   ),
 )
 
+/** Probes a surface takes now: beta.11 draws a checkbox. */
+const TAKEN = [
+  'checkbox field',
+  'apply: add a checkbox form',
+  'piece, not placed: checkbox form',
+  'piece, placed: checkbox form',
+]
+
 type Said = {
   code: string
   rule?: string
@@ -72,23 +83,16 @@ type Said = {
   nodeId?: string
   path?: string
 }
-const CONTROL =
-  'A surface cannot have a select, checkbox or radio field, or a field with a bound.'
 const UNIT_HOVER =
   'A per-unit hover needs a motion that splits this text into letters or words.'
 /**
- * Since beta.11 a `surface.*` refusal goes on after the sentence it had: it says what to do, and has a path. Two are reworded: a control
- * is named, and a per-unit hover is no longer told to take the motion a surface refuses. Any other difference is returned as it is.
+ * Since beta.11 a `surface.*` refusal goes on after the sentence it had: it says what to do, and has a path. One is reworded: a
+ * per-unit hover is no longer told to take the motion a surface refuses. Any other difference is returned as it is.
  */
 const asBefore = (now: Said, was: Said | undefined): Said => {
   if (!was || now.nodeId !== was.nodeId) return now
   if (was.message === UNIT_HOVER && now.rule === 'surface.motion') return was
-  const same =
-    was.message === CONTROL
-      ? /^A surface cannot have a (\w+ field|field with a bound)\. ./.test(
-          now.message,
-        )
-      : now.message.startsWith(`${was.message} `)
+  const same = now.message.startsWith(`${was.message} `)
   return was.rule?.startsWith('surface.') &&
     now.rule === was.rule &&
     now.code === was.code &&
@@ -106,6 +110,10 @@ test('client.js refuses what it refused at d2ebe8d3, with the same problems', as
     const got = runProbes((await import(pathToFileURL(file).href)) as Client)
     assert.deepEqual(Object.keys(BASELINE.probes), Object.keys(PROBES))
     for (const [name, was] of Object.entries(BASELINE.probes)) {
+      if (TAKEN.includes(name)) {
+        assert.deepEqual(got[name], { ok: true, problems: [] }, name)
+        continue
+      }
       const gone = DROPPED[name] ?? []
       const want = REWORDED[name] ?? {
         ok: was.ok,

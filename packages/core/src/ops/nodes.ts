@@ -1,7 +1,7 @@
 import { STATES, WHEN_PARTS, whenDecls } from '../document/layers.ts'
 import { ID_RE, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
 import { requiredRefs } from '../document/required.ts'
-import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
+import { UNSAFE_FIELDS, choices, isObj } from '../document/rules.ts'
 import { touched } from '../document/samples.ts'
 import {
   find,
@@ -87,7 +87,7 @@ const treeRoot = (doc: SiteDocument, o: Fields): Node | Refusal =>
 export const badId = (id: unknown, path: string) => {
   const nodeId = String(id).slice(0, 40)
   return bad(
-    `"${nodeId}" is not a valid id: write 1 to 20 lower-case letters or digits.`,
+    `${choices([nodeId])} is not a valid id: write 1 to 20 lower-case letters or digits.`,
     { nodeId, path },
   )
 }

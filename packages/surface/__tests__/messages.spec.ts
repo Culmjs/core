@@ -108,7 +108,7 @@ test('a CSS name says the style it stands for, only when the kind takes it', () 
   assert.match(style('text', { grow: 1 }), /"slot":\{"grow":1\}/)
   assert.match(
     said(add({ id: 'x', kind: 'column', props: { padding: 8 } })),
-    /style\.base\.padding/,
+    /"padding" is a style: write it in style\.base\./,
   )
 })
 
@@ -139,7 +139,7 @@ test('a wrong field names the field and the fields there are', () => {
   )
   assert.match(
     said(list({ text: 'x' }, { bind: { runs: field('title') } })),
-    /"bind":\{"from":"item","field":"title"\}/,
+    /"bind": \{ "from": "item", "field": "<field>" \}/,
   )
   // the fix it names passes
   assert.deepEqual(list({ text: '', bind: field('title') }), [])
@@ -194,6 +194,111 @@ test('a list that cannot hold a text says what it holds, of the kinds the profil
     p.map(x => x.allowed),
     [['box', 'column']],
   )
+  assert.match(said(p), /It holds "box", "column": put the text in a box\.$/)
+  // a list needs none of the kinds left out, and no box where the profile has none
+  const row = add(
+    { id: 'l', kind: 'list', children: [T('t')] },
+    { kinds: ['column', 'list', 'text'] },
+  )
+  assert.match(said(row), /It holds "column"\.$/)
+})
+
+test('the choices of a field and of a binding leave out what a surface refuses', () => {
+  const field = (props: object) =>
+    add({
+      id: 'f',
+      kind: 'form',
+      children: [{ id: 'x', kind: 'field', props: { label: 'A', ...props } }],
+    })
+  const input = said(field({ input: 'nope' }))
+  assert.match(input, /"text", "email", "search"/)
+  assert.doesNotMatch(input, /password/)
+  // each control a surface draws is taken with its bounds
+  assert.deepEqual(field({ input: 'range', min: 1, max: 3, step: 1 }), [])
+  const image = said(
+    add({
+      id: 'i',
+      kind: 'image',
+      props: { alt: '' },
+      bind: { nope: { from: 'item', field: 'x' } },
+    }),
+  )
+  assert.match(image, /This image binds "alt"/)
+  assert.doesNotMatch(image, /"src"/)
+})
+
+test('beside a surface refusal, core gives no advice the surface refuses', () => {
+  const button = (more: object) =>
+    add({ id: 'x', kind: 'button', props: { label: 'A' }, ...more })
+  const click = (act: object) => ({ on: [{ on: 'click', do: act }] })
+  for (const p of [
+    button(click({ open: 'y' })),
+    button(click({ value: 'v', to: 1 })),
+    button(click({ load: 's' })),
+    button({ props: { label: 'A', openOn: 'hover' } }),
+    button({ props: { label: 'A', opens: 'y' } }),
+    add({
+      id: 'x',
+      kind: 'box',
+      children: [],
+      style: { base: { follow: { x: 1, y: 1 } } },
+    }),
+  ]) {
+    assert.equal(p.length, 1, said(p))
+    assert.match(p[0]!.rule!, /^surface\./)
+  }
+  // a fault the repair would not clear is still told
+  assert.match(
+    said(button({ on: [{ on: 'hover', do: { toggle: 'm' } }] })),
+    /on or off state/,
+  )
+})
+
+test('a name is told with its control and direction characters written out', () => {
+  const odd = 'a\u0007\u202eb'
+  for (const p of [
+    add({ id: 'x', kind: 'column', props: { [odd]: 1 } }),
+    add({ id: 'x', kind: 'column', style: { base: { [odd]: 1 } } }),
+    add({ id: odd, kind: 'column' }),
+    add({
+      id: 'l',
+      kind: 'list',
+      repeat: { source: 'tasks' },
+      children: [
+        {
+          id: 'x',
+          kind: 'box',
+          children: [
+            T('t', {
+              props: {
+                runs: [{ text: '', bind: { from: 'item', field: odd } }],
+              },
+            }),
+          ],
+        },
+      ],
+    }),
+  ]) {
+    assert.match(said(p), /a\\u\{7\}\\u\{202e\}b/)
+    assert.doesNotMatch(said(p), /[\u0007\u202e]/)
+  }
+  const look = fresh({}, { ...LOOK, family: odd })
+  assert.ok(!look.ok && !/[\u0007\u202e]/.test(said(look.problems)))
+})
+
+test('fonts that cannot be copied are refused by name, and an entry that cannot be read is not', () => {
+  const open = (fonts: unknown) =>
+    clientSurface({
+      registry: registry(),
+      profile: P,
+      look: LOOK,
+      fonts: fonts as never,
+    })
+  const bad = open({ own: { family: () => 'x' } })
+  assert.ok(!bad.ok)
+  assert.equal(bad.problems[0]!.path, 'fonts')
+  assert.match(bad.problems[0]!.message, /plain data/)
+  assert.ok(open({ own: { family: 'a"}b{' } }).ok)
 })
 
 test('a node past the depth of the profile is named', () => {
@@ -291,15 +396,6 @@ test('every boundary refusal has a path and says what to do', () => {
     ),
     /Remove opens and command\./,
   )
-  const range = add({
-    id: 'f',
-    kind: 'form',
-    children: [
-      { id: 'x', kind: 'field', props: { label: 'A', input: 'range' } },
-    ],
-  }).find(x => x.rule === 'surface.control')
-  assert.match(range!.message, /a range field/)
-  assert.equal(range!.path, 'props.input')
 })
 
 test('a setting of a layer is told to go, not to open a layer', () => {
@@ -450,8 +546,8 @@ test('what a refusal says to write in the outline is accepted there', () => {
     ],
     [
       'list $repeat={"source":"tasks"}\n box\n  text $bind={"runs":{"from":"item","field":"title"}}\n',
-      /runs=\[\{"text":"","bind":\{"from":"item","field":"title"\}\}\]/,
-      'list $repeat={"source":"tasks"}\n box\n  text runs=[{"text":"","bind":{"from":"item","field":"title"}}]\n',
+      /runs=\[\{ "text": "", "bind": \{ "from": "item", "field": "<field>" \} \}\]/,
+      'list $repeat={"source":"tasks"}\n box\n  text runs=[{ "text": "", "bind": { "from": "item", "field": "title" } }]\n',
     ],
   ]
   for (const [wrong, advice, right] of cases) {
@@ -459,7 +555,7 @@ test('what a refusal says to write in the outline is accepted there', () => {
     assert.match(told, advice, wrong)
     assert.doesNotMatch(
       told,
-      /style\.base\.\w+\.|"slot":|goes in "quotes"/,
+      /write it in style\.base|"slot":|"props":|goes in "quotes"/,
       wrong,
     )
     const again = lines(right)
@@ -620,7 +716,7 @@ test('a form in a form is told to move out, with its other problems', () => {
   const direct = add(form('f', [form('g', [], { nope: 1 })]))
   assert.match(
     said(direct),
-    /A form cannot hold a form\. Move it outside the form\./,
+    /A form cannot hold a form\. .* Move it outside the form\./,
   )
   assert.match(said(direct), /"nope"/)
   assert.doesNotMatch(said(direct), /Put it inside/)
@@ -637,7 +733,7 @@ test('a form in a form is told to move out, with its other problems', () => {
     kind: 'list',
     children: [{ id: 'r', kind: 'table-row', children: [] }],
   })
-  assert.match(said(row), /It goes inside a table\./)
+  assert.match(said(row), /It goes inside "table"\./)
   assert.doesNotMatch(said(row), /Put it inside/)
 })
 
@@ -702,7 +798,7 @@ test('a node whose kind is refused is not told to complete that kind', () => {
 test('a label on a form is not called a style: that style is how a label looks', () => {
   assert.doesNotMatch(
     said(add({ id: 'f', kind: 'form', props: { label: 'A' }, children: [] })),
-    /It is a style/,
+    /is a style/,
   )
 })
 

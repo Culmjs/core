@@ -104,7 +104,7 @@ test('the sample application loads, validates and builds, and each page lists ex
           input: {
             type: 'object',
             properties: {
-              email: str('The address to reply to.'),
+              email: { ...str('The address to reply to.'), format: 'email' },
               message: str('Message'),
             },
             required: ['email', 'message'],

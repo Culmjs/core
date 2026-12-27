@@ -98,7 +98,7 @@ A message field's `rows` (1 to 20), a field's `fieldSizing` and a message field'
 
 A block whose look lists an optional part (`optional`, put in or taken out by a `choose` option's `parts`) is judged on the nodes it holds: inserted without the part it has no node of the part's kind, so a profile that does not list that kind accepts it, and once a setting puts the part in the profile refuses the block with `surface.kind` at the part, as for any node. `describeSurface` and its hash are unchanged.
 
-A select's `icon`, `appearance: "none"` and the `group` of its options are a site's: a surface refuses the select itself (`surface.control`), so it refuses them with it, and the text `describeSurface` writes does not teach them.
+A `field` takes every `input` a site's does but `password`: a select, checkbox, radio, switch and range are drawn as on a site, with `options`, `min`, `max`, `step` and `checked`. A number field with no `step` takes decimals. The text `describeSurface` writes teaches them; it does not teach a select's `icon`, `appearance: "none"` or the `group` of its options, which a surface takes too.
 
 A `when` entry takes `hover`, `dark` and `darkHover` beside its `decl` on a surface as on a site, and `setStyle` names one as `{ when: { state, is, layer } }`. `describeSurface` does not teach them. A button's `expanded` layer follows the popover or dialog it opens, which a surface does not have, so a surface refuses it (`surface.overlay`), and `anchor`, `backdrop` and `closedBy` with it: the sentence says to remove the setting.
 
@@ -142,12 +142,10 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` and `path` where a
 | `surface.motion`       | Motion on a node, and custom effects on the document                                                                                                                                                                                                                           |
 | `surface.nestedForm`   | A form inside another form                                                                                                                                                                                                                                                     |
 | `surface.overlay`      | A pinned or fixed block, a layer, a command that opens one (or `openOn`), and a trigger that opens or closes one                                                                                                                                                               |
-| `surface.control`      | A select, checkbox, radio or range field, or a field with `min`, `max` or `step` (the host draws none of them; a text field and a textarea take `disabled` and `value`)                                                                                                        |
 | `surface.post`         | A field with a `post` name: a surface posts nothing, so the name would do nothing                                                                                                                                                                                              |
 | `surface.dir`          | A text with a `dir`: a surface does not write a text's direction, so it would do nothing                                                                                                                                                                                       |
 | `surface.lang`         | A text, a run or a button with a `lang`: a surface does not write a text's language, so it would do nothing                                                                                                                                                                    |
 | `surface.password`     | A password field                                                                                                                                                                                                                                                               |
-| `surface.switch`       | A switch field (a checkbox drawn as a track with a thumb)                                                                                                                                                                                                                      |
 | `surface.required`     | Two cases, see [Required content](#required-content)                                                                                                                                                                                                                           |
 | `surface.rowKey`       | Rows that can be used outside a top-level, ungrouped repeat over a source with a key; and bad row key values (`INVALID_DOCUMENT`), see [Rows](#rows)                                                                                                                           |
 | `surface.src`          | A `src` prop on any kind, a data binding to `src`, and any `assetId`, `poster` or link `file` (on a link, `viewAll`, a text run or a `goTo` trigger) that is not a plain asset id                                                                                              |
@@ -194,13 +192,13 @@ export type SurfaceEvent =
       node: string
       row?: string
       action: string
-      input: Record<string, string | number>
+      input: Record<string, string | number | boolean>
     }
   | { kind: 'press'; node: string; row?: string; action: string }
   | { kind: 'goTo'; href: string }
 ```
 
-`node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` input gives a number, and everything else gives text. An empty optional number is left out. Only visible fields with a key are read. Check every value again on your server.
+`node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` or `range` input gives a number, a checkbox or a switch `true` or `false`, and everything else text. An empty optional number, and a radio with no choice made, are left out. Only visible fields with a key are read. Check every value again on your server.
 
 ## Rows
 
@@ -215,12 +213,21 @@ A data source may declare `key`, naming a text or number field. Key values are c
 
 `surface.setLayout(layout)` redraws the held document and rows for `desktop`, `tablet` or `phone`, and keeps that layout for later batches and `setData`. It returns `{ ok: true, revision, patch }` with the revision unchanged, like `setData`. A layout of another word is refused with `INVALID_OPERATION`, path `layout`. A redraw past the profile's `elements` or `depth` is refused as a batch is. A refused call changes nothing. The client entry has it too.
 
+## Light and dark
+
+`look.dark` is what a surface starts with: `light`, `dark`, or `auto`, which follows the visitor's system. A page with a switch of its own passes it on in one of two ways.
+
+- `surface.setScheme('light' | 'dark' | 'auto')` redraws the surface, and returns what `setLayout` does. It stays for later batches. The document is not changed, so a surface made again from `state()` starts with its look's own.
+- `view.setScheme(...)`, on the mounted view, needs no server, and throws on another word. It wins over what every later patch says. A shimmer keeps its light colours on a look that is `light`, as the dark ones are not sent.
+
+The MCP Apps view does not follow its host's theme.
+
 ## The patch
 
 A patch is `{ surface, from, v, css?, fonts?, nodes }`.
 
 - `surface` is an id fixed for one `createSurface` instance.
-- `v` counts drawn states. It goes up on every batch, `setData` or `setLayout` that changes the output, and it is separate from the document revision.
+- `v` counts drawn states. It goes up on every batch, `setData`, `setLayout` or `setScheme` that changes the output, and it is separate from the document revision.
 - `from: 0` marks a full state, so the first `v` is 1. A call that changes nothing returns `from` equal to `v` and no nodes.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
 - `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `css` and `fonts` hold only what changed. A full state holds everything.
@@ -238,7 +245,7 @@ A full state is reconciled with the elements already there, so typed text surviv
 
 ## The mount
 
-`mountSurface(el, { onAction })` draws into a shadow root on `el`.
+`mountSurface(el, { onAction, announce })` draws into a shadow root on `el`.
 
 - It sets `display: block` and `contain: layout paint` on `el`, inline with `!important`. `destroy` restores what was there.
 - `css` goes to the shadow root through `adoptedStyleSheets`.
@@ -246,6 +253,10 @@ A full state is reconciled with the elements already there, so typed text surviv
 - It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes. After a patch re-wires tablists, each tablist with visible enabled tabs keeps a `tabindex="0"` tab stop.
 - An element is kept while its tag, `type`, field key and parent stay the same. The rest lose typed text and focus, and the browser may fire `blur`.
 - The focused element is not moved within its parent, but it can still move across inline wrappers.
+- A patch does not lose the focus. When it removes, hides or disables the focused element, the focus goes to the same element drawn again in the same form, or else to the nearest block around it, and back when the element can be used again. The focus is never taken from the page outside the surface.
+- What a person typed or chose stays through a patch. When the field with the focus is drawn again (moved, say) in the same form, with the same id, type and starting value, what was typed goes with it. A field with another id starts afresh, as it may be another record's. Once they send the form, a patch that changes a field's `value` or `checked` changes the field. To empty a field that has no `value`, set `value` to `""`, and the next time to `null`: each is a change. A `message` field that starts empty has no such pair: once the form is sent, take it out and add it again under another id, with the same `key`.
+- Text that a patch changes is read out by a screen reader, half a second after the patches stop, up to 500 characters. A text that grew is read on from where it was. The first drawing is not read. `announce: false` turns it off, for a product that says so itself.
+- A surface draws no `<main>`: the page around it has one.
 - Every submit is cancelled. A form with an action reports `submit`.
 - A link click is cancelled and reports `goTo` once with the absolute address. Every middle-button click (`auxclick`) on a link is cancelled, and only button 1 reports `goTo`. An address that `URL` refuses is cancelled and not reported. A click on an `a` with no `href` is not cancelled. Links and `goTo` triggers resolve against `document.baseURI`.
 - A second `mountSurface` on the same element takes it over.
