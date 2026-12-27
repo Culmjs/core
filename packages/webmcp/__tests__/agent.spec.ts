@@ -123,6 +123,9 @@ class El extends EventTarget {
   }
 }
 
+/** Its own class: the script calls a form's methods through its prototype. */
+class FormEl extends El {}
+
 class Observer {
   records = 0
   node?: El
@@ -157,7 +160,7 @@ beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
 afterEach(() => mock.timers.reset())
 
 const h = (tag: string, attrs: Record<string, string> = {}, ...kids: El[]) =>
-  new El(tag, attrs, kids)
+  new (tag === 'form' ? FormEl : El)(tag, attrs, kids)
 
 const entry = (n: string, k: string, extra: Record<string, unknown> = {}) => ({
   n,
@@ -184,12 +187,7 @@ type Tool = {
   execute: (input: unknown) => Promise<any>
 }
 
-function boot(
-  table: unknown,
-  elements: El[],
-  mc?: unknown,
-  winExtra?: Record<string, unknown>,
-) {
+function boot(table: unknown, elements: El[], mc?: unknown) {
   const tools: Tool[] = []
   const signals: AbortSignal[] = []
   const log: string[] = []
@@ -220,7 +218,7 @@ function boot(
           }
         : mc,
   }
-  const w = Object.assign(new EventTarget(), winExtra)
+  const w = Object.assign(new EventTarget(), { HTMLFormElement: FormEl })
   hostAgent(d as any, w as any)
   return {
     tools,
@@ -1174,7 +1172,6 @@ test('static form skips off-screen .s-trap honeypot controls even when checkVisi
 })
 
 test('named controls clobbering HTMLFormElement methods and getters do not break registration, fill, submit or text read', async () => {
-  class FormEl extends El {}
   const clobber = (form: FormEl) => {
     const decoy = h('input', { name: 'decoy' })
     for (const k of [
@@ -1226,8 +1223,6 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
       entry('peek', 'c', { s: 'open' }),
     ],
     [form],
-    undefined,
-    { HTMLFormElement: FormEl },
   )
   assert.deepEqual(
     page.tools.map(t => t.name),
@@ -1259,8 +1254,6 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
       }),
     ],
     [confirmForm],
-    undefined,
-    { HTMLFormElement: FormEl },
   )
   assert.deepEqual(await page2.call('confirm', { title: 'Hi' }), {
     pending: 'visitor',

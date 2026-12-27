@@ -9,20 +9,21 @@ export function hostAgent(d: Document, w: Window) {
   if (!mc) return
   let list: any[]
   try {
-    list = JSON.parse(d.getElementById('culm-tools')!.textContent!)
+    // a table that is no array throws here
+    list = JSON.parse(d.getElementById('culm-tools')!.textContent!).filter(
+      Boolean,
+    )
   } catch {
     return
   }
-  if (!Array.isArray(list)) return
   let ctl: AbortController | undefined
   let last: string
   const F = (w as any).HTMLFormElement,
     Pr = Promise,
     has = Object.hasOwn,
-    isF = (x: any) => !!(F && x instanceof F),
-    // call through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
-    on = (x: any, k: string, a?: any) =>
-      (isF(x) ? F.prototype[k] : x[k]).call(x, a),
+    // read through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
+    own = (x: any) => (x instanceof F ? F.prototype : x),
+    on = (x: any, k: string, a?: any) => own(x)[k].call(x, a),
     fail = (reason: string) => ({ ok: false, reason }),
     find = (n: string, f = '') =>
       d.querySelector('[data-t' + f + '~="' + n + '"]') as HTMLElement | null,
@@ -30,7 +31,6 @@ export function hostAgent(d: Document, w: Window) {
     // `aria-disabled` (a list button with no rows left), and inside every open modal `dialog` (one opened from another leaves only
     // the top one reachable). No options: an entrance animation starts at `visibility: hidden`
     shown = (e: any) => {
-      if (!e || typeof e != 'object') return null
       const x = find(e.n, e.k == 't' ? 'f' : '')
       return x &&
         on(x, 'checkVisibility') &&
@@ -40,7 +40,11 @@ export function hostAgent(d: Document, w: Window) {
         ? x
         : null
     },
-    names = (xs = list.filter(shown)) => xs.map(e => e.n).join(),
+    names = () =>
+      list
+        .filter(shown)
+        .map(e => e.n)
+        .join(),
     act = (e: any, input: any, onOff: (f: () => void) => void): any => {
       const press = shown(e) as any,
         ek = e.k
@@ -145,19 +149,11 @@ export function hostAgent(d: Document, w: Window) {
         }
         if (!on(form, 'checkValidity')) return fail('invalid')
         if (e.w) {
-          const b = on(
-            form,
-            'querySelector',
-            '[type=submit]',
-          ) as HTMLElement | null
-          if (b) b.focus()
+          on(form, 'querySelector', '[type=submit]')?.focus()
           return { pending: 'visitor' }
         }
       } else if (e.p) return fail('invalid')
-      const go = () =>
-        (F ? isF(press) : press.tagName == 'FORM')
-          ? on(press, 'requestSubmit')
-          : press.click()
+      const go = () => on(press, press instanceof F ? 'requestSubmit' : 'click')
       // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
       // which aborted this one: the outcome is unknown
       return e.l
@@ -173,10 +169,7 @@ export function hostAgent(d: Document, w: Window) {
                     ? {
                         state: v,
                         text: on(x, 'checkVisibility')
-                          ? (isF(x)
-                              ? Reflect.get(F.prototype, 'innerText', x)
-                              : x.innerText
-                            )
+                          ? Reflect.get(own(x), 'innerText', x)
                               .slice(0, 4e3)
                               .replace(/[\uD800-\uDBFF]$/, '')
                           : '',
@@ -195,13 +188,13 @@ export function hostAgent(d: Document, w: Window) {
         : go()
     },
     register = () => {
-      if (ctl) ctl.abort()
+      ctl?.abort()
       ctl = new AbortController()
-      const got = list.filter(shown)
-      last = names(got)
-      for (const e of got) {
-        try {
-          Pr.resolve(
+      last = names()
+      for (const e of list.filter(shown)) {
+        // one refused tool, thrown or rejected, does not stop the rest
+        new Pr(r =>
+          r(
             mc.registerTool(
               {
                 name: e.n,
@@ -212,14 +205,14 @@ export function hostAgent(d: Document, w: Window) {
                   consequentialHint: e.c == 's',
                   untrustedContentHint: e.k == 'a' || !!e.x,
                 },
-                execute: (input: any) => {
+                execute: async (input: any) => {
                   let t: any, off: (() => void) | undefined
                   return Pr.race([
-                    new Pr(r => r(act(e, input, f => (off = f)))),
+                    act(e, input, f => (off = f)),
                     new Pr(
                       r =>
                         (t = setTimeout(
-                          () => (off && off(), r(fail('timeout'))),
+                          () => (off?.(), r(fail('timeout'))),
                           10000,
                         )),
                     ),
@@ -228,20 +221,16 @@ export function hostAgent(d: Document, w: Window) {
               },
               { signal: ctl.signal },
             ),
-          ).catch(() => 0)
-        } catch {
-          /* one refused tool does not stop the rest */
-        }
+          ),
+        ).catch(() => 0)
       }
     }
   let q: any
   const again = () => {
-    q =
-      q ||
-      setTimeout(() => {
-        q = 0
-        if (names() != last) register()
-      }, 99)
+    q ||= setTimeout(() => {
+      q = 0
+      if (names() != last) register()
+    }, 99)
   }
   register()
   w.addEventListener('resize', again)
