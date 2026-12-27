@@ -4,6 +4,7 @@ import {
   KINDS,
   kindSpec,
   LAYER_NAMES,
+  walk,
   type KindSpec,
   type Node,
   type Registry,
@@ -850,6 +851,8 @@ export function reconcile(
     return id
   }
   const renamed: Renamed = []
+  // a block stored under a new id -> the block on the page it was written as
+  const was = new Map<string, string>()
   const idsOf = (ws: Want[]) => {
     for (const w of ws) {
       const m = claimed.get(w)
@@ -864,8 +867,11 @@ export function reconcile(
         // a block's part is known to its setting by its dotted id only: a copy under a new id would be a stranger to it
         const said = w.id?.includes('.') ? partSaid?.(w.id) : undefined
         if (said) errs.push(new JsxError(said, w.at, w.path))
-        if (w.id !== undefined && !said) renamed.push({ from: w.id, want: w })
+        const from = w.id
+        if (from !== undefined && !said) renamed.push({ from, want: w })
         w.id = readable(w)
+        if (from !== undefined && !taken.has(from) && !seen.has(from))
+          was.set(w.id, from)
       }
       seen.add(w.id!)
       used.add(w.id!)
@@ -902,8 +908,14 @@ export function reconcile(
         // a new block starts empty, also under an id a removed one had
         real.set(w.id!, [])
         const deep = !hasClaimed(w)
+        const node = toNew(w, deep)
+        // JSX cannot write `accept`: a block written as another kind keeps what the block of its id accepted
+        walk(node as unknown as Node, x => {
+          const accept = old.get(was.get(x.id) ?? x.id)?.accept
+          if (accept && x.kind !== 'instance') x.accept = accept
+        })
         entries.push({
-          op: { op: 'add', tree, parent, index: to, node: toNew(w, deep) },
+          op: { op: 'add', tree, parent, index: to, node },
           want: w,
         })
         if (!deep) place(w.id!, w.children)

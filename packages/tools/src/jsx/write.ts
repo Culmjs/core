@@ -4,6 +4,7 @@ import {
   defaultSiteStyles,
   FONTS,
   fontSlug,
+  walk,
   type Node,
   type Problem,
   type Registry,
@@ -962,6 +963,8 @@ export function buildWrite(
   const entries: Plan['entries'] = [...pre, ...adds].map(op => ({ op }))
   const byId = new Map<string, Want>()
   const kinds = new Map<string, string>()
+  // the ids written that are stored under another
+  const stored = new Set<string>()
   for (const sp of specs) {
     used.add(sp.root.id)
     entries.push(...sp.pre.map(op => ({ op })))
@@ -999,7 +1002,8 @@ export function buildWrite(
         )
           e.op.index = (e.op.index as number) + shift
     entries.push(...made.entries)
-    for (const { from, want: w } of made.renamed)
+    for (const { from, want: w } of made.renamed) {
+      stored.add(from)
       warns.push({
         message: `${w.path}: id "${from}" is stored as "${w.id}", ${
           !ID_RE.test(from)
@@ -1008,10 +1012,20 @@ export function buildWrite(
         }.`,
         jsx: { path: w.path, line: w.at.line, column: w.at.col },
       })
+    }
     made.byId.forEach((w, id) => byId.set(id, w))
     made.kinds.forEach((k, id) => kinds.set(id, k))
   }
   const ops = entries.map(e => e.op)
+  for (const op of ops)
+    if (op.op === 'remove')
+      walk(nodes.get(op.id as string)!, n => {
+        if (n.accept && !byId.has(n.id) && !stored.has(n.id))
+          warns.push({
+            message: `"${n.id}" is gone, and with it the findings it accepted (${Object.keys(n.accept).join(', ')}): write the block with id="${n.id}" to keep them.`,
+            jsx: { path: n.id, line: start.line, column: start.col },
+          })
+      })
   if (opts.fetchFonts) italicFonts(ops, doc)
   if (
     base !== doc &&
