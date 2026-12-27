@@ -283,8 +283,15 @@ test('the disabled layer takes the same keys on the new kinds as on a field: pai
       }).problems
       assert.equal(p.length, 1, `${kind} ${key}`)
       if (DISABLED_STYLES.includes(key))
-        assert.match(p[0]!, /has a value that is not allowed/)
-      else assert.doesNotMatch(p[0]!, /has a value that is not allowed/)
+        assert.match(
+          p[0]!,
+          /has a value that is not allowed|has a key it does not take: "nope"/,
+        )
+      else
+        assert.doesNotMatch(
+          p[0]!,
+          /has a value that is not allowed|has a key it does not take/,
+        )
     }
     assert.deepEqual(
       checkStyle(kind as 'box', { disabled: { padding: 2 } }).problems,

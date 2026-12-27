@@ -270,7 +270,7 @@ export function applySetting(
   if (!typeOk(s, value))
     return fail(
       'INVALID_NODE',
-      `Setting "${key}" does not accept this value.`,
+      `Setting "${key}" of block "${block.id}" does not accept this value: it takes a ${s.type}.`,
       {
         nodeId,
         path: key,
@@ -309,7 +309,17 @@ export function applySetting(
   let next: Node
   // What the words are compared with: the tree before the actions write, with the parts the setting put in.
   let before = root
-  if (fn) next = fn.apply(JSON.parse(JSON.stringify(root)), runs)
+  if (fn)
+    try {
+      next = fn.apply(JSON.parse(JSON.stringify(root)), runs)
+    } catch (e) {
+      // plug-in code: its words are cut, and what failed is named
+      return fail(
+        'INVALID_NODE',
+        `The plug-in "${registry.pluginOf(block.id) ?? '?'}" failed on setting "${key}" of block "${block.id}" (its setting function "${s.fn}"): ${String(e instanceof Error ? e.message : e).slice(0, 200)}`,
+        { nodeId, path: key },
+      )
+    }
   else {
     const siblings = { ...readSettings(registry, root), [key]: value }
     next = root

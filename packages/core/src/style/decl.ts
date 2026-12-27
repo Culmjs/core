@@ -19,7 +19,7 @@ import {
   type When,
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
-import { isObj } from '../document/rules.ts'
+import { choices, isObj } from '../document/rules.ts'
 import {
   STATES,
   WHEN_PARTS,
@@ -1853,8 +1853,79 @@ export const PROPS = {
 } satisfies Record<keyof Decl, Prop>
 
 /** `<forms>, for example <JSON>`: the end of a refusal about the property. */
-export const hint = (k: keyof Decl): string =>
-  `${PROPS[k].forms}, for example ${JSON.stringify(PROPS[k].example)}`
+export const hint = (k: keyof Decl): string => {
+  // the forms of a colour are long: written out once, then named
+  const [first, ...rest] = PROPS[k].forms.split(COLOR_FORMS)
+  const forms = rest.length
+    ? `${first}${COLOR_FORMS}${rest.join('<colour>')}`
+    : first
+  return `${forms}, for example ${JSON.stringify(PROPS[k].example)}`
+}
+
+/** The keys of a value that is one object, each with what it takes ('' where the form does not say) and whether it may be left out. */
+function partForms(forms: string) {
+  const parts = new Map<string, { form: string; optional: boolean }>()
+  const f = forms.replaceAll(COLOR_FORMS, '<colour>')
+  const start = f.indexOf('{')
+  let depth = 0
+  let last: { form: string } | undefined
+  let from = 0
+  for (let i = start; i >= 0 && i < f.length; i++) {
+    if (f[i] === '{' || f[i] === '[') depth++
+    const key =
+      depth === 1 && (f[i] === '{' || f[i] === ',')
+        ? /^"(\w+)"(\??)(:?)/.exec(f.slice(i + 1))
+        : null
+    if (f[i] === '}' || f[i] === ']') depth--
+    if (last && (key || !depth)) last.form = f.slice(from, i)
+    // a second object is another form of the value: which one was meant is not known
+    if (!depth)
+      return /^\}(,| or) (\{|a list)/.test(f.slice(i)) ? new Map() : parts
+    if (!key) continue
+    last = { form: '' }
+    parts.set(
+      key[1]!,
+      Object.assign(last, { optional: key[2] === '?' }) as never,
+    )
+    i += key[0].length
+    from = i + 1
+  }
+  return parts
+}
+
+/** What is wrong with a value `k` refuses: the keys of an object it can tell apart, else the whole value. */
+function valueProblems(at: string, k: keyof Decl, v: unknown): string[] {
+  const whole = [`${at} has a value that is not allowed; it takes ${hint(k)}`]
+  const parts = partForms(PROPS[k].forms)
+  // a length is judged as a whole: what n may be follows from its unit
+  if (!isObj(v) || !parts.size || parts.has('unit')) return whole
+  const { check } = PROPS[k]
+  const keys = Object.keys(v)
+  const unknown = keys.filter(x => !parts.has(x))
+  if (unknown.length)
+    return [
+      `${at} has a key it does not take: ${choices(unknown)}; it takes ${choices(parts.keys())}, for example ${JSON.stringify(PROPS[k].example)}`,
+    ]
+  const missing = [...parts].flatMap(([x, p]) =>
+    p.optional || v[x] !== undefined ? [] : [x],
+  )
+  if (missing.length)
+    return [`${at} needs ${choices(missing)}; it takes ${hint(k)}`]
+  const alone = [...parts.values()].every(p => p.optional)
+  const wrong = keys.filter(x => {
+    const beside = alone ? {} : (PROPS[k].example as object)
+    return check({ ...beside, [x]: v[x] }) === undefined
+  })
+  // a note on the colour stands after the object it is in
+  const note = /\(a colour [^)]*\)/.exec(PROPS[k].forms)?.[0]
+  const said = wrong.map(x => {
+    const form =
+      parts.get(x)!.form ||
+      (Object.hasOwn(PROPS, x) ? hint(x as keyof Decl) : '')
+    return `${at}.${x} has a value that is not allowed; it takes ${form.replace('<colour>', COLOR_FORMS)}${note && x === 'color' ? ` ${note}` : ''}`
+  })
+  return said.length && !wrong.includes('transition') ? said : whole
+}
 
 const KEYS = Object.keys(PROPS) as (keyof Decl)[]
 
@@ -2041,7 +2112,7 @@ export function checkStyle(
       key !== 'has' &&
       !(STATES as readonly string[]).includes(key)
     )
-      problems.push(`style.${key} is not a style state`)
+      problems.push(`style.${key.slice(0, 40)} is not a style state`)
   const BASE_ONLY = new Set([
     'appearance',
     'backdrop',
@@ -2065,7 +2136,7 @@ export function checkStyle(
       // An undefined value is no value (JSON drops it), as a tree built in memory may hold one.
       if (v === undefined) continue
       if (!Object.hasOwn(PROPS, k))
-        problems.push(`${label}.${k} is not a style property`)
+        problems.push(`${label}.${k.slice(0, 40)} is not a style property`)
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
@@ -2123,9 +2194,7 @@ export function checkStyle(
       else {
         const ok = PROPS[k as keyof Decl].check(v)
         if (ok === undefined)
-          problems.push(
-            `${label}.${k} has a value that is not allowed; it takes ${hint(k as keyof Decl)}`,
-          )
+          problems.push(...valueProblems(`${label}.${k}`, k as keyof Decl, v))
         // a mark's size resizes the control's own box: the layers that change paint only take its colour
         else if (
           k === 'mark' &&

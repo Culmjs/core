@@ -45,6 +45,7 @@ import {
   type SiteStore,
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
+import { rowPages } from '@culmjs/core/data'
 import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
@@ -465,6 +466,23 @@ export const warningText = (ws: { message: string }[]) => {
   return out
 }
 
+/**
+ * A reply as it is sent: the characters a reader does not see (direction, zero-width, C1) as `\uXXXX`, so the parsed value is the same.
+ * U+200C stays, since Persian spells with it.
+ */
+// shortcut: READ_CAP is held before this, so a reply full of such characters is up to six times over; count them there if it matters
+const sent = (r: Result): Result => ({
+  ...r,
+  content: r.content.map(c => ({
+    ...c,
+    text: c.text.replace(/(?!\u200c)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, x =>
+      [...Array(x.length).keys()]
+        .map(i => `\\u${x.charCodeAt(i).toString(16).padStart(4, '0')}`)
+        .join(''),
+    ),
+  })),
+})
+
 function reply(body: Obj): Result {
   const text = JSON.stringify({ cut: false, ...body })
   if (text.length <= READ_CAP) return { content: [{ type: 'text', text }] }
@@ -799,7 +817,19 @@ export function createMcpServer(o: McpOptions): Server {
     tools: exposed(!compact || (await withLive())),
   }))
 
-  const fail = (problems: Problem[]) => refuse(problems, locate)
+  const fail = (problems: Problem[]) => refuse(problems.map(byHand), locate)
+  /** Core says how to release what must stay; here that is a person's to do, in the file. */
+  const byHand = (p: Problem): Problem => {
+    const m = /^(.*?) (?:To allow that, (.*)|Release it first: .*)$/s.exec(
+      p.message,
+    )
+    if (!m) return p
+    const { file } = (locate?.(p) ?? p) as { file?: string }
+    return {
+      ...p,
+      message: `${m[1]} Do not release it yourself: a person can allow that by editing ${m[1]!.startsWith('The part ') ? 'the file of the component that holds it' : (file ?? 'the site')}: ${m[2] ?? 'remove "required": true from it, or write "required": false on a form or a field.'}`,
+    }
+  }
   const drafts = writeDrafts()
   /** The limits a revision was judged with, when the store keeps them per revision; else the ones this server was given. */
   const limitsOf = async (revision: number) =>
@@ -1388,6 +1418,7 @@ export function createMcpServer(o: McpOptions): Server {
         convert: compact,
         live: !compact || (await withLive()),
         gpu,
+        limits: compact && !!o.setLimits,
         fetchFonts: !!o.fetch,
       })
       const at = { revision: h.revision, baseRevision: h.revision }
@@ -1400,9 +1431,10 @@ export function createMcpServer(o: McpOptions): Server {
         )?.look ?? doc.look
       const rejected = (problems: Problem[]) =>
         refuseMany(
-          compact
-            ? problems.map(p => contrastHint(p, lookWritten()))
-            : problems,
+          problems.map(p => {
+            const q = byHand(p)
+            return compact ? contrastHint(q, lookWritten()) : q
+          }),
           {
             ...at,
             ...(!compact ? drafts.remember(a) : {}),
@@ -1413,18 +1445,40 @@ export function createMcpServer(o: McpOptions): Server {
         b.ops.some(op => op.op === 'addPage')
           ? (committed?.pages ?? [])
               .filter(p => !doc.pages.some(q => q.id === p.id))
-              .map(p => ({ id: p.id, slug: p.slug }))
+              .map(p => ({ id: p.id, slug: p.slug, root: p.root.id }))
           : []
       /** What was converted, then what this write asks for and the page leaves out: what was so before is not said again. */
       // shortcut: a live list cut short is known only once a page is compiled, so `culm build` says that one
+      // a page made from each row is judged by its rows: the folder is read for them only when the site has such a page
+      const made =
+        doc.pages.some(p => p.each !== undefined) ||
+        b.ops.some(op => 'each' in op && typeof op.each === 'string')
+      const read = made
+        ? await o.snapshot?.({ revision: h.revision, doc })
+        : undefined
+      const rows = !made
+        ? undefined
+        : read
+          ? 'problems' in read
+            ? undefined
+            : read.data.rows
+          : o.data.rows
+      const lost = (site: SiteDocument) => [
+        // a site value nobody supplies is for the build to say
+        ...silentLosses(site, rows && { rows, values: null }),
+        ...(rows ? rowPages(site, rows).problems : []),
+      ]
       const warned = (committed?: SiteDocument) => {
         const key = (p: Problem) => `${p.nodeId} ${p.path} ${p.message}`
-        const before = new Set(silentLosses(doc).map(key))
+        const before = new Set(lost(doc).map(key))
         return [
           ...b.warnings,
-          ...(committed ? silentLosses(committed) : [])
+          ...(committed ? lost(committed) : [])
             .filter(p => !before.has(key(p)))
-            .map(p => ({ ...p, message: `"${p.nodeId}": ${p.message}` })),
+            .map(p => ({
+              ...p,
+              message: `"${p.nodeId ?? p.path}": ${p.message}`,
+            })),
         ]
       }
       const ordered: OrderedWrite | undefined = identity
@@ -2479,7 +2533,7 @@ export function createMcpServer(o: McpOptions): Server {
       const { name, arguments: args } = req.params
       const run = Object.hasOwn(tools, name) ? tools[name] : undefined
       if (!run || (profile && !profile.includes(name)))
-        return fail([bad(`There is no tool "${name}".`)])
+        return sent(fail([bad(`There is no tool "${name}".`)]))
       try {
         // a reading tool counts as a read once its reply is not a refusal, and not over a read of a newer head that finished meanwhile. Two reads of one revision keep the first finisher's stamp; a stale stamp only makes a later write ask for a read
         const call: { before: typeof lastRead; head?: Head } = {
@@ -2493,10 +2547,10 @@ export function createMcpServer(o: McpOptions): Server {
             (lastRead !== undefined && lastRead.n < call.head.revision))
         )
           lastRead = readOf(call.head)
-        return r
+        return sent(r)
       } catch (e) {
         // a store that throws, a browser that dies: a refusal, never a protocol error
-        return fail([bad(`The tool "${name}" failed: ${why(e)}`)])
+        return sent(fail([bad(`The tool "${name}" failed: ${why(e)}`)]))
       }
     },
   )

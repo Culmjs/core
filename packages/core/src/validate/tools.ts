@@ -25,6 +25,14 @@ import {
 
 type Say = (w: Node, message: string, path: string, code?: Code) => void
 
+/** A field by the words its author wrote, then its id: an id no file holds would not be found by itself. */
+const fieldSaid = (w: Node) => {
+  const said = [w.props?.label, w.props?.placeholder, w.props?.key].find(
+    x => typeof x === 'string' && x !== '',
+  )
+  return `${said === undefined ? '' : `"${String(said).slice(0, 60)}", id `}"${w.id.slice(0, 41)}"`
+}
+
 /** Nothing here: the island checks report these. */
 type Elsewhere = 'actsNotIsland' | 'actsAndTool' | 'actUndeclared' | 'badIsland'
 
@@ -95,16 +103,25 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
       'tool.confirm',
     ]
   // only a trigger-loaded origin has a class; a form draws no rows, so its text is its labels
-  if (
-    tool.returns !== undefined &&
-    (tool.returns !== 'text' ||
-      (f.origin as { class?: string }).class !== 'read' ||
-      f.node.kind === 'form')
-  )
-    return [
-      'Only a trigger-loaded read tool whose node is not a form can return text.',
+  if (tool.returns !== undefined) {
+    const said = (why: string): [string, string] => [
+      `Only a trigger-loaded read tool whose node is not a form can return text${why}`,
       'tool.returns',
     ]
+    if (tool.returns !== 'text') return said(', and returns is "text".')
+    if (f.node.kind === 'form') return said(', and this is a form.')
+    if ((f.origin as { class?: string }).class !== 'read') {
+      const live = f.node.live
+      const does = [...(live?.then ?? []), ...(live?.else ?? [])].flatMap(r =>
+        ['store', 'clear', 'goTo'].filter(k => k in r),
+      )[0]
+      return said(
+        does
+          ? `: its reply has a "${does}", which makes it a tool that sends. Remove the ${does}, or remove returns.`
+          : ': this one is loaded by no trigger, or its source is not a GET.',
+      )
+    }
+  }
   return null
 }
 
@@ -165,10 +182,16 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
       if ('reason' in f) {
         if (!Object.hasOwn(WHY, f.reason)) continue
         const why = WHY[f.reason as keyof typeof WHY]
+        // what is wrong is the field's own words or name: said at the field
+        const at = ['undescribed', 'sharedName', 'sharedControl'].includes(
+          f.reason,
+        )
+          ? f.field
+          : undefined
         tell(
-          f.node,
-          f.field ? `${why} (field "${f.field.id.slice(0, 41)}").` : why,
-          path,
+          at ?? f.node,
+          f.field ? `${why} (field ${fieldSaid(f.field)}).` : why,
+          at ? 'props' : path,
           f.reason === 'password' ? 'POLICY_VIOLATION' : undefined,
         )
         continue

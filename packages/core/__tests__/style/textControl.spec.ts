@@ -228,12 +228,12 @@ test('a control size is input.size, 8 to 240 px: accepted on a text, email, pass
   for (const bad of [7, 241, '14', null, true, [14]])
     assert.deepEqual(
       saidField({}, { base: { input: { size: bad } } }).map(x => x[0]),
-      ['style.base.input'],
+      ['style.base.input.size'],
       JSON.stringify(bad),
     )
   assert.match(
     saidField({}, { base: { input: { size: 7 } } })[0]![1]!,
-    /"size"\?:8 to 240/,
+    /input\.size .*8 to 240/,
   )
 })
 
@@ -667,7 +667,7 @@ test('a surface takes a placeholder colour, a control size and a colour scheme a
   )
   assert.deepEqual(
     refused({}, { base: { input: { size: 3 } } }).filter(x => x[0] === 'f'),
-    [['f', 'style.base.input']],
+    [['f', 'style.base.input.size']],
   )
 })
 

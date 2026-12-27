@@ -112,7 +112,7 @@ test('openOn goes beside a command that shows a popover, of either kind, and is 
   )
   for (const openOn of ['focus', '', true, 1, null])
     assert.deepEqual(said({ ...HOVER, openOn }), [
-      ['props.openOn', 'Its openOn is not one of the choices.'],
+      ['props.openOn', 'Its openOn is not one of the choices: "hover".'],
     ])
   assert.deepEqual(
     validateSite(

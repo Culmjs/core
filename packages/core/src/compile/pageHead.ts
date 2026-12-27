@@ -22,7 +22,8 @@ export function shareImage(
   const { image } = page
   if (image === undefined || image.startsWith('https://'))
     return { url: image, known: true }
-  const path = links.file(image)
+  // the address of a file, as an image's `src` takes it, or its name
+  const path = image.startsWith('/') ? image : links.file(image)
   if (
     path === undefined ||
     (available && path.startsWith('/') && !knownMedia(path, available))
@@ -97,7 +98,7 @@ export function pageTags(
 
 /** A text inside XML, without the control characters XML cannot hold. */
 export const xml = (s: string) =>
-  s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(
+  s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, '').replace(
     /[&<>"']/g,
     c =>
       ({

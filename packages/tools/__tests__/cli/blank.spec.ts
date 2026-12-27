@@ -106,11 +106,12 @@ test('the three files of BLANK_SITE load, compile and pass the schema with no pr
     assert.ok(check(parse(text)), `${file}: ${JSON.stringify(check.errors)}`)
 })
 
-test('the home heading is required, balanced and 32 px on a phone', () => {
+test('the home heading may be removed, is balanced and is 32 px on a phone', () => {
   const heading = parse(BLANK_SITE['pages/home.json']!).root.children[0]
     .children[0]
   assert.equal(heading.id, 'heading')
-  assert.equal(heading.required, true)
+  // the first write of a new site replaces the page whole
+  assert.equal(heading.required, undefined)
   assert.deepEqual(heading.style, {
     base: { balance: true },
     phone: { size: 32 },

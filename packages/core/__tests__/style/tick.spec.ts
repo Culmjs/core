@@ -275,7 +275,8 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
       JSON.stringify(mark),
     )
   // the colour names its forms as a border's does, the alpha and the mix with them
-  const SENTENCE = `style.base.mark has a value that is not allowed; it takes {"color"?:${COLOUR_FORMS},"size"?:4 to 64}, at least one; a checkbox, radio, switch or range field, or a select with an icon, for example {"color":"bg","size":14}`
+  const REFUSED =
+    /^style\.base\.mark(\.\w+)? has a (value that is not allowed|key it does not take: "extra"); it takes /
   for (const mark of [
     {},
     { size: 3 },
@@ -287,11 +288,16 @@ test('mark is a colour and a size from 4 to 64, at least one, and anything else 
     5,
     [],
   ])
-    assert.deepEqual(
-      checkStyle('field', { base: { mark } }).problems,
-      [SENTENCE],
+    assert.match(
+      checkStyle('field', { base: { mark } }).problems.join('|'),
+      REFUSED,
       JSON.stringify(mark),
     )
+  assert.ok(
+    checkStyle('field', { base: { mark: { color: 7 } } }).problems[0]!.endsWith(
+      COLOUR_FORMS,
+    ),
+  )
   for (const kind of ['box', 'text', 'button'])
     assert.deepEqual(
       checkStyle(kind, { base: { mark: { size: 8 } } }).problems,
@@ -354,7 +360,7 @@ test('the dark state layers and the disabled layer take a mark colour and refuse
   // a shape that is wrong is the shape's own refusal
   assert.match(
     checkStyle('field', { darkHover: { mark: { size: 99 } } }).problems[0]!,
-    /^style\.darkHover\.mark has a value that is not allowed/,
+    /^style\.darkHover\.mark\.size has a value that is not allowed/,
   )
 })
 
@@ -371,7 +377,8 @@ test('input takes a width and a height of whole pixels beside its colours, and a
       [],
       JSON.stringify(input),
     )
-  const SENTENCE = `style.base.input has a value that is not allowed; it takes {"bg"?:${COLOUR_FORMS},"color"?:${COLOUR_FORMS},"border"?:${COLOUR_FORMS},"radius"?:0 to 999,"width"?:4 to 640 (to 96 on a checkbox, radio, switch or range),"height"?:4 to 96 (8 to 96 on a switch),"size"?:8 to 240,"weight"?:100 to 900}, at least one; a field only, for example {"bg":"bg","border":"brand","radius":8}`
+  const REFUSED =
+    /^style\.base\.input(\.\w+)? has a (value that is not allowed|key it does not take: "extra"); it takes /
   for (const input of [
     { width: 3 },
     { width: 641 },
@@ -380,9 +387,9 @@ test('input takes a width and a height of whole pixels beside its colours, and a
     { width: '16' },
     { weight: 16 },
   ])
-    assert.deepEqual(
-      checkStyle('field', { base: { input } }).problems,
-      [SENTENCE],
+    assert.match(
+      checkStyle('field', { base: { input } }).problems.join('|'),
+      REFUSED,
       JSON.stringify(input),
     )
   assert.equal(

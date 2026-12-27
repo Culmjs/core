@@ -441,3 +441,81 @@ test('an address is matched to a slug with fields in one pass, however many fiel
   assert.equal(may(`/${'{a}'.repeat(60)}/z`, `/${'a'.repeat(190)}`), false)
   assert.ok(performance.now() - began < 200)
 })
+
+test('each text a row fills is held to its own rule', () => {
+  const paths = (page: object, row: object) =>
+    compileSite(site(page), {
+      registry: reg,
+      data: { rows: { articles: [{ ...rows[0]!, ...row }] } },
+    }).problems.map(p => p.path)
+  assert.deepEqual(paths({ image: '{photo}' }, {}), [])
+  assert.deepEqual(paths({ image: '{photo}' }, { photo: 'javascript:x' }), [
+    'pages.article.image',
+  ])
+  assert.deepEqual(paths({}, { dek: 'a'.repeat(301) }), [
+    'pages.article.description',
+  ])
+  assert.deepEqual(paths({}, { slug: 'a'.repeat(200) }), ['pages.article.slug'])
+  assert.deepEqual(
+    paths(
+      { jsonLd: { '@type': 'Article', name: '{title}', a: '{dek}' } },
+      { title: 'T', dek: 'a'.repeat(20_000) },
+    ),
+    ['pages.article.description', 'pages.article.jsonLd'],
+  )
+})
+
+test('a description of spaces is left out', () => {
+  const r = compileSite(site(), {
+    registry: reg,
+    data: { rows: { articles: [{ ...rows[0]!, dek: '   ' }] } },
+  })
+  const html = r.files.find(f => f.path === 'articles/oak/index.html')!.content
+  assert.doesNotMatch(html, /name="description"/)
+})
+
+test('a page that is off does not read its rows', () => {
+  const r = compileSite(site({ on: false }), {
+    registry: reg,
+    data: { rows: { articles: [{ slug: 'Not An Address' }] } },
+  })
+  assert.deepEqual(r.problems, [])
+})
+
+test('a card from data that links to a part of a page gives that part its id', () => {
+  const card = {
+    ...text('c', item('title')),
+    kind: 'box',
+    props: {},
+    children: [text('ct', item('title'))],
+    bind: { link: item('page') },
+  }
+  const doc = site()
+  const list = doc.pages[0]!.root.children![0]!
+  list.children = [{ ...list.children![0]!, children: [card as never] }]
+  doc.pages.push({
+    ...structuredClone(doc.pages[0]!),
+    id: 'guide',
+    slug: '/guide',
+    title: 'Guide',
+    root: {
+      id: 'gr',
+      kind: 'column',
+      name: 'G',
+      slot: {},
+      children: [text('part', item('title'), 'p')],
+    } as never,
+  })
+  Object.assign(doc.pages.at(-1)!.root.children![0]!.props!, {
+    runs: [{ text: 'Part' }],
+  })
+  const r = compileSite(doc, {
+    registry: reg,
+    data: { rows: { articles: [{ ...rows[0]!, page: '/guide#part' }] } },
+  })
+  assert.deepEqual(r.problems, [])
+  assert.match(
+    r.files.find(f => f.path === 'guide/index.html')!.content,
+    /id="w-part"/,
+  )
+})
