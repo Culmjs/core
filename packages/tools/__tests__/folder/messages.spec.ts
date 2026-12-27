@@ -14,6 +14,7 @@ import { reasonOf } from '../../../core/src/document/required.ts'
 import { choices, shown } from '../../../core/src/document/rules.ts'
 import { STATES, WHEN_PARTS } from '../../../core/src/document/layers.ts'
 import { slotBad } from '../../../core/src/validate/tree.ts'
+import { READ_CAP } from '@culmjs/core/ops'
 import { compilePage } from '@culmjs/core/compile'
 import { BLANK_SITE } from '../../src/cli/blank.ts'
 import { init } from '../../src/cli/init.ts'
@@ -729,6 +730,13 @@ test('advice names a setting that exists, and following it is accepted', async (
   const said1 = slotBad(text('t') as never, free)!
   const slot = JSON.parse(/"slot": (\{.*\})/.exec(said1)![1]!)
   assert.equal(slotBad({ ...text('t'), slot } as never, free), null)
+  const group = {
+    kind: 'shape',
+    props: { geometry: { type: 'group' } },
+  } as const
+  const said2 = slotBad({ id: 's', kind: 'shape' } as never, group)!
+  const at = JSON.parse(/"slot": (\{.*\})/.exec(said2)![1]!)
+  assert.equal(slotBad({ id: 's', slot: at } as never, group), null)
 })
 
 test('each use of an id after the first is at its own line, and all point at the first', async () => {
@@ -851,13 +859,13 @@ test('after init beside a package.json the next step does not need its scripts',
   assert.match(fresh.out, /Next: cd site && npm install && npm run dev/)
 })
 
-const mcp = async (t: TestContext, dir: string) => {
+const mcp = async (t: TestContext, dir: string, jsonOps = true) => {
   const project = await openProject(dir)
   const server = createMcpServer({
     ...(await folderMcpOptions(dir, project, undefined, undefined, {
       local: true,
     })),
-    jsonOps: true,
+    jsonOps,
   })
   const [a, b] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'test', version: '0' })
@@ -917,4 +925,104 @@ test('over MCP a person releases what must stay, in the file, and the agent is n
     assert.ok(message.includes(key), message)
     assert.match(message, /a person can.*pages\/home\.json/)
   }
+})
+
+test('a reply of characters a reader does not see is cut to the cap, not refused', async t => {
+  const hidden = '\u202e'.repeat(200)
+  const dir = await folder(t, {
+    ...BLANK_SITE,
+    'pages/home.json': page(
+      Array.from({ length: 60 }, (_, i) =>
+        text(`t${i}`, { props: { runs: [{ text: `x${hidden}` }] } }),
+      ),
+    ),
+  })
+  const compact = await mcp(t, dir)
+  const full = await mcp(t, dir, false)
+  for (const s of [
+    await compact('find', { kind: 'text', full: true }),
+    await full('read', { what: 'page', page: 'home', depth: 4 }),
+    await full('read', { what: 'node', page: 'home', id: 'homer' }),
+  ]) {
+    assert.ok(s.length <= READ_CAP, `${s.length}`)
+    assert.ok(!JSON.parse(s).problems, s.slice(0, 300))
+    assert.match(s, /"t1"/)
+  }
+})
+
+test('over MCP the file of a required part of a piece is named', async t => {
+  const part = (id: string) =>
+    J({
+      id,
+      root: {
+        id: 'top',
+        kind: 'column',
+        children: [text('q', { required: true })],
+      },
+    })
+  const dir = await folder(t, {
+    ...BLANK_SITE,
+    'pages/home.json': page([
+      text('t0'),
+      { id: 'u', kind: 'column', children: [{ use: '../pieces/a.json' }] },
+      { id: 'v', kind: 'column', children: [{ use: '../pieces/b.json' }] },
+    ]),
+    'pieces/a.json': part('a'),
+    // the part is in a piece this one uses
+    'pieces/b.json': J({
+      id: 'b',
+      root: {
+        id: 'top',
+        kind: 'column',
+        children: [{ use: './a.json', id: 'in' }],
+      },
+    }),
+  })
+  const call = await mcp(t, dir)
+  const { revision } = JSON.parse(await call('describe'))
+  for (const id of ['u', 'v']) {
+    const s = await call('write', {
+      page: 'home',
+      baseRevision: revision,
+      key: id,
+      ops: [{ op: 'update', id, style: { hidden: true } }],
+    })
+    assert.match(
+      JSON.parse(s).problems[0].message,
+      /by editing pieces\/a\.json: /,
+      s,
+    )
+  }
+})
+
+test('a value the command prints without a check of its own is still in plain characters', async t => {
+  const file = 'pages/a\u202eb.json'
+  const dir = await folder(t, {
+    ...BLANK_SITE,
+    'site.json': site({ pages: ['home.json', file.slice(6)] }),
+    'blocks/x.json': J({
+      id: 'x',
+      version: 1,
+      name: 'X',
+      category: 'c',
+      looks: [
+        {
+          id: 'a',
+          name: 'A',
+          tree: {
+            id: 'top',
+            kind: 'column',
+            name: 'T',
+            slot: {},
+            children: [{ ...text('w'), name: 'W', slot: {} }],
+          },
+        },
+      ],
+      settings: [],
+    }),
+    [file]: page([{ block: 'x', id: 'b' }], 'two', '/two'),
+  })
+  const r = await run(dir, 'expand', file, 'b')
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.out, /^Expanded b in pages\/a\\u\{202e\}b\.json\n$/)
 })
