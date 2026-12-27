@@ -16,6 +16,7 @@ import { isAccent, resolveColour } from '../../src/measure/designDoc.ts'
 import { RECIPES } from '../../src/ops/recipes.ts'
 import type {
   ContrastRaw,
+  CoveredRaw,
   Finding,
   LayoutRaw,
   MeasuredBox,
@@ -83,6 +84,7 @@ type Extra = {
   fonts?: boolean
   held?: SiteFonts
   problems?: Problem[]
+  covered?: CoveredRaw[]
   doc?: SiteDocument
   registry?: Registry
   dir?: 'ltr' | 'rtl'
@@ -109,6 +111,7 @@ const run = (layouts: LayoutRaw[], root: Node, x: Extra = {}) =>
     loaded: { fonts: x.fonts ?? true, assets: true },
     ...(x.held ? { fonts: x.held } : {}),
     ...(x.problems ? { problems: x.problems } : {}),
+    ...(x.covered ? { covered: x.covered } : {}),
   })
 /** [class, width, nodes] of the findings of one check. */
 const only = (f: Finding[], check: string) =>
@@ -3674,8 +3677,11 @@ test('overlap: a float, a wrapped picture and text columns are judged by the lin
   assert.deepEqual(columns([400, 5, 300, 20]), [[2, 1280, ['a', 'z']]])
 })
 
-test('overlap: a block with position absolute is over its siblings on purpose, unless its words land on theirs', () => {
-  const at = (badge: [number, number, number, number]) =>
+test('overlap: a block with position absolute is over its siblings on purpose, unless its words land on theirs or it hides them', () => {
+  const at = (
+    badge: [number, number, number, number],
+    covered: { id: string; by: string; width: number }[] = [],
+  ) =>
     only(
       run(
         [
@@ -3693,11 +3699,17 @@ test('overlap: a block with position absolute is over its siblings on purpose, u
             }),
           ]),
         ),
+        { covered },
       ),
       'overlap',
     )
   assert.deepEqual(at([84, 4, 40, 20]), [])
   assert.deepEqual(at([84, 62, 40, 20]), [[2, 1280, ['t', 'bd']]])
+  // its fill is painted over them, as the browser says at that width; what it is painted under is no matter
+  const hit = { id: 't', by: 'bd', width: 1280 }
+  assert.deepEqual(at([84, 4, 40, 20], [hit]), [[2, 1280, ['t', 'bd']]])
+  assert.deepEqual(at([84, 4, 40, 20], [{ ...hit, width: 390 }]), [])
+  assert.deepEqual(at([84, 4, 40, 20], [{ ...hit, id: 'z' }]), [])
 })
 
 test('a site with one colour scheme has no raw-colour finding; one with a scheme button has', () => {
@@ -4041,6 +4053,39 @@ test('accept: a node keeps a finding with its reason; a pair needs one of the tw
   const ok = { accept: { fonts: 'The browser has a Thai font.' } }
   assert.equal(thai(ok, ok)[0]!.accepted, ok.accept.fonts)
   assert.equal(thai(ok, {})[0]!.accepted, undefined)
+})
+
+test('accept on a part inside a component holds for every use of it', () => {
+  const root = page(
+    ...['u1', 'u2'].map(
+      id => ({ ...node(id, 'instance'), component: 'card' }) as Node,
+    ),
+  )
+  const doc = docOf(root, {
+    components: [
+      {
+        id: 'card',
+        name: 'Card',
+        props: [],
+        variants: [],
+        root: w('column', 'c', [
+          w('box', 'wide', [], { accept: { overflow: 'It hangs out.' } }),
+        ]),
+      },
+    ],
+  })
+  const at = ['u1', 'u2'].flatMap((id, i) => [
+    nr(id, b(0, i * 200, 300, 100)),
+    nr(`${id}.wide`, b(0, i * 200, 400, 50)),
+  ])
+  const f = run([desk(at)], root, { doc }).filter(x => x.check === 'overflow')
+  assert.deepEqual(
+    f.map(x => [x.nodes[0], x.accepted]),
+    [
+      ['u1.wide', 'It hangs out.'],
+      ['u2.wide', 'It hangs out.'],
+    ],
+  )
 })
 
 test('accept never covers text under 3:1, a target under 24 px or a page that does not build', () => {

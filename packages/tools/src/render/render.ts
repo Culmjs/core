@@ -876,7 +876,7 @@ export async function renderImage(
     const probeRaw = await page.evaluate<Omit<LayoutRaw, 'layout'>>(
       `(${PROBE_SCRIPT})(document, window, ${width})`,
     )
-    const contrastRaw = await contrastOf(page, scheme, width)
+    const seen = await contrastOf(page, scheme, width)
     const FRAME_CHECKS = new Set([
       'invalid',
       'off-screen',
@@ -913,7 +913,8 @@ export async function renderImage(
       page: pageId,
       dir: 'ltr',
       layouts: [{ layout: layoutName, ...probeRaw }],
-      contrast: contrastRaw,
+      ...seen,
+      theme: scheme,
       doc,
       registry,
       loaded: { fonts: true, assets: true },

@@ -25,6 +25,7 @@ import {
   compareReports,
   runChecks,
   type ContrastRaw,
+  type CoveredRaw,
   type Finding,
   type LayoutRaw,
   type Report,
@@ -225,6 +226,7 @@ async function measurePage(
     { layout: LayoutRaw['layout']; width: number; data: unknown }[]
   > = {}
   const probeTheme = themes.includes('light') ? 'light' : themes[0]
+  const covered: CoveredRaw[] = []
   const checks = (
     problems: Problem[],
     layouts: LayoutRaw[],
@@ -237,6 +239,7 @@ async function measurePage(
       dir,
       layouts,
       contrast,
+      covered,
       ...(probeTheme ? { theme: probeTheme } : {}),
       doc,
       registry,
@@ -313,7 +316,9 @@ async function measurePage(
       for (const theme of themes) {
         await page.setScheme(theme)
         await page.evaluate(SETTLE)
-        contrast.push(...(await contrastOf(page, theme, width)))
+        const seen = await contrastOf(page, theme, width)
+        contrast.push(...seen.contrast)
+        covered.push(...seen.covered)
         measured.push({ page: pageId, width, theme, dir })
       }
     }

@@ -37,6 +37,7 @@ import { outlineOf } from './outline.ts'
 import { shellOf, unrolledTrees } from './unrolled.ts'
 import type {
   ContrastRaw,
+  CoveredRaw,
   Finding,
   LayoutRaw,
   MeasuredBox as Box,
@@ -263,6 +264,8 @@ type Input = {
   dir: 'ltr' | 'rtl'
   layouts: LayoutRaw[]
   contrast: ContrastRaw[]
+  /** the texts a block taken out of the flow is painted over */
+  covered?: CoveredRaw[]
   /** the page, its header and footer are read from this, with component instances unrolled */
   doc: SiteDocument
   registry: Registry
@@ -819,7 +822,7 @@ export function runChecks(input: Input): Finding[] {
       const layered = (id: string) =>
         at.get(id)!.fixedOrSticky ||
         (widgets.has(id) && floating(widgets.get(id)!, flagOf(L.layout)))
-      // Taken out of the flow by its style: over its siblings on purpose, unless its words land on theirs.
+      // Taken out of the flow by its style: over its siblings on purpose, unless its words land on theirs or it hides them.
       const absolute = (id: string) =>
         declOn(id, L.layout).position === 'absolute'
       // A block's box spans the float its words go round, and every column its words run through: what it draws is judged, line by line.
@@ -836,6 +839,12 @@ export function runChecks(input: Input): Finding[] {
           return { ...d, y, h: Math.min(bottom(d), bottom(x.box)) - y }
         })
       }
+      const holds = (root: string, id: string): boolean =>
+        root === id || shownKids(root).some(k => holds(k, id))
+      const hides = (x: string, y: string) =>
+        input.covered?.some(
+          v => v.width === L.width && holds(x, v.by) && holds(y, v.id),
+        )
       boxes.forEach((a, i) => {
         for (const c of boxes.slice(i + 1)) {
           // a union of a list's rows spans every row, so it meets its siblings' unions without anything overlapping
@@ -851,6 +860,7 @@ export function runChecks(input: Input): Finding[] {
             const mine = seen(a, over)
             const theirs = seen(c, over)
             if (
+              !(over && (hides(a.id, c.id) || hides(c.id, a.id))) &&
               !mine.some(x =>
                 theirs.some(
                   y =>

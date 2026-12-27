@@ -62,7 +62,7 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
       ...(f.fix !== undefined ? { fix: f.fix } : {}),
       ...(f.allowedBy !== undefined ? { allowedBy: f.allowedBy } : {}),
       ...(f.advice ? { advice: f.advice } : {}),
-      ...(f.accepted !== undefined ? { accepted: f.accepted } : {}),
+      ...(f.accepted !== undefined ? { accepted: short(f.accepted, 200) } : {}),
       ...(f.file !== undefined ? { file: f.file } : {}),
       ...(f.line !== undefined ? { line: f.line } : {}),
     }

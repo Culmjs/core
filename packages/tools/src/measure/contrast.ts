@@ -1,4 +1,8 @@
-import { THRESHOLDS, type ContrastRaw } from '@culmjs/core/measure'
+import {
+  THRESHOLDS,
+  type ContrastRaw,
+  type CoveredRaw,
+} from '@culmjs/core/measure'
 import type { Page } from './browser.ts'
 import { decodePng } from './png.ts'
 
@@ -23,12 +27,15 @@ type Item = {
   said?: string
 }
 
+/** A text, and the block out of the flow that is painted over it. */
+type Cover = { id: string; by: string }
+
 /**
  * Runs in the page, ported from the old engine's `measureDocument` (its contrast half): each rendered text node, found by walking down the page half a window at a
  * time and looking at the middle half of the window, since a hit test works only on screen. The stack of elements under the text's middle gives the colour layers
  * behind it; a picture or a gradient behind it means the colour is sampled from pixels instead, as does a clip to the text unless the clip shows a linear gradient whose stops it can read (the lowest contrast between its stops is then judged). Self-contained: it is sent to the page as source text.
  */
-function textItems(): Item[] {
+function textItems(textOver: number): (Item | Cover)[] {
   const doc = document
   const win = window
   // pointer-events: none would hide an element from the hit test.
@@ -232,6 +239,54 @@ function textItems(): Item[] {
   }
 
   const items: Item[] = []
+  const covered: Cover[] = []
+  /** The node a block is, for every row of a list alike. */
+  const nodeOf = (e: Element) =>
+    (e.closest('[data-id]')?.getAttribute('data-id') || '').replace(
+      /~[^.~]+/g,
+      '',
+    )
+  const lifted = [...doc.querySelectorAll('[data-id]')].filter(
+    e => win.getComputedStyle(e).position === 'absolute',
+  )
+  /** Whether `e` paints a fill or a picture at a point that hits it, more solid than not, as part of `block`. A gradient is let by: over words it is a glow. */
+  const solid = (e: Element, block: Element) => {
+    const s = win.getComputedStyle(e)
+    const drawn = (e as SVGElement).ownerSVGElement
+      ? s.fill !== 'none' && !e.closest('text')
+        ? (parseColor(s.fill)?.[3] ?? 1)
+        : 0
+      : (MEDIA.has(e.tagName.toUpperCase()) && e.localName !== 'svg') ||
+          s.backgroundImage.includes('url(')
+        ? 1
+        : (parseColor(s.backgroundColor)?.[3] ?? 0)
+    let o = drawn
+    for (let x: Element | null = e; x; x = x.parentElement) {
+      o *= parseFloat(win.getComputedStyle(x).opacity)
+      if (x === block) break
+    }
+    return o > 0.5
+  }
+  /** The blocks out of the flow that are painted over a line of this text, asked at the middle of what the two share. */
+  const findCovers = (el: Element, rects: DOMRect[]) => {
+    for (const c of lifted) {
+      if (c.contains(el) || el.contains(c)) continue
+      const b = c.getBoundingClientRect()
+      const hit = rects.some(q => {
+        const l = Math.max(b.left, q.left)
+        const r = Math.min(b.right, q.right)
+        const t = Math.max(b.top, q.top)
+        const e = Math.min(b.bottom, q.bottom)
+        if (r - l <= 1 || e - t <= textOver * q.height) return false
+        for (const x of doc.elementsFromPoint((l + r) / 2, (t + e) / 2)) {
+          if (x === el || el.contains(x)) return false
+          if (c.contains(x) && solid(x, c)) return true
+        }
+        return false
+      })
+      if (hit) covered.push({ id: nodeOf(el), by: nodeOf(c) })
+    }
+  }
   const fades = new Map<Element, number>()
   const done = new Set<number>()
   const run = (i: number) => {
@@ -245,6 +300,7 @@ function textItems(): Item[] {
     // The boxes are read again: they were measured at another scroll position.
     const rects = rectsOf(p.t, el)
     if (!rects.length) return
+    if (p.t) findCovers(el, rects)
     const cs = win.getComputedStyle(el, p.t ? null : '::placeholder')
     const cx = Math.min(
       win.innerWidth - 1,
@@ -362,10 +418,7 @@ function textItems(): Item[] {
     }
     const a = fgc[3] * opacity
     const common = {
-      id: (el.closest('[data-id]')?.getAttribute('data-id') || '').replace(
-        /~[^.~]+/g,
-        '',
-      ),
+      id: nodeOf(el),
       alpha: a,
       size: parseFloat(cs.fontSize),
       weight: parseInt(cs.fontWeight, 10) || 400,
@@ -507,7 +560,7 @@ function textItems(): Item[] {
     }
   win.scrollTo({ left: sx0, top: sy0, behavior: 'instant' })
   style.remove()
-  return items
+  return [...items, ...covered]
 }
 
 const HIDE_TEXT =
@@ -597,17 +650,19 @@ async function pixelsUnder(
   }
 }
 
-/** The worst contrast of the text of each block (by its node id) in this colour scheme at this window width. The page is left as it was found. */
+/** The worst contrast of the text of each block (by its node id) in this colour scheme at this window width, and the texts something is painted over. The page is left as it was found. */
 export async function contrastOf(
   page: Page,
   scheme: 'light' | 'dark',
   width: number,
-): Promise<ContrastRaw[]> {
+): Promise<{ contrast: ContrastRaw[]; covered: CoveredRaw[] }> {
   // Under tsx, esbuild's keepNames makes a serialised function call __name; the page has to have it.
   await page.evaluate('window.__name=(f)=>f')
-  const items = (await page.evaluate<Item[]>(`(${textItems})()`)).filter(
-    i => i.id,
+  const read = await page.evaluate<(Item | Cover)[]>(
+    `(${textItems})(${THRESHOLDS.textOver})`,
   )
+  const items = read.filter((i): i is Item => !('by' in i) && !!i.id)
+  const covered = read.filter(i => 'by' in i)
   const sampled = items.filter(i => i.bg === null)
   const faded = sampled.filter(i => i.groups?.length)
   let pixels: string[][]
@@ -676,7 +731,7 @@ export async function contrastOf(
         need,
       })
   }
-  return Array.from(worst.values(), w => ({
+  const contrast = Array.from(worst.values(), w => ({
     id: w.id,
     scheme: w.scheme,
     width: w.width,
@@ -685,4 +740,5 @@ export async function contrastOf(
     sampled: w.sampled,
     ...(w.said ? { said: w.said } : {}),
   }))
+  return { contrast, covered: covered.map(c => ({ ...c, width })) }
 }

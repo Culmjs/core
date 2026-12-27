@@ -268,6 +268,38 @@ test('a layer whose words a clipping block cuts is found; one put away whole, on
   assert.deepEqual(await seen(300, false), [])
 })
 
+test('a block taken out of the flow overlaps the words it hides, and not the words it lies behind or shows through', async () => {
+  const card = (panel: object, front: object = {}, inside: Node[] = []) => [
+    n('box', 'cd', { position: 'relative', width: { n: 500, unit: 'px' } }, [
+      n(
+        'box',
+        'pn',
+        {
+          position: 'absolute',
+          inset: { top: { n: 0, unit: 'px' }, left: { n: 0, unit: 'px' } },
+          width: { n: 90, unit: 'px' },
+          height: { n: 90, unit: 'px' },
+          ...panel,
+        },
+        inside,
+      ),
+      words('tx', 'Words that start under the panel', front),
+    ]),
+  ]
+  const seen = async (...a: Parameters<typeof card>) =>
+    at(await measure(card(...a), WIDE), 'overlap')
+  assert.deepEqual(await seen({ bg: '#ffd100' }), ['pn,tx 1280'])
+  assert.deepEqual(
+    await seen({}, {}, [
+      n('box', 'in', { bg: '#ffd100', height: { n: 90, unit: 'px' } }),
+    ]),
+    ['pn,tx 1280'],
+  )
+  assert.deepEqual(await seen({ bg: '#ffd100' }, { position: 'relative' }), [])
+  assert.deepEqual(await seen({ bg: '#ffd100', opacity: 0.2 }), [])
+  assert.deepEqual(await seen({}), [])
+})
+
 test('contrast reads the placeholder of an empty field', async () => {
   const form = (placeholder?: string) => [
     n('form', 'fm', {}, [
@@ -291,6 +323,10 @@ test('contrast reads the placeholder of an empty field', async () => {
     'fd 390',
   ])
   assert.deepEqual(at(await measure(form('#333333'), PHONE), 'contrast'), [])
+  // a field that takes no input is left out, as its value is
+  const off = form('#a9a9a9')
+  Object.assign(off[0]!.children![0]!.props!, { disabled: true })
+  assert.deepEqual(at(await measure(off, PHONE), 'contrast'), [])
 })
 
 test('an accepted finding is reported with its reason, and the page is the same', async () => {

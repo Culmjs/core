@@ -63,6 +63,9 @@ export type ContrastRaw = {
   said?: string
 }
 
+/** A text that a block placed with `position: absolute` is painted over, as the browser's hit test says. */
+export type CoveredRaw = { id: string; by: string; width: number }
+
 export type Profile = {
   version: number
   widths: number[]

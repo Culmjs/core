@@ -813,7 +813,7 @@ const contrastIn = async (body: string) => {
     }))
     await page.setViewport(800, 600)
     await page.goto('https://site.culm.invalid/', 5000)
-    const raw = await contrastOf(page, 'light', 800)
+    const { contrast: raw } = await contrastOf(page, 'light', 800)
     return Object.fromEntries(
       raw.map(r => [r.id, Math.round(r.ratio * 10) / 10]),
     )

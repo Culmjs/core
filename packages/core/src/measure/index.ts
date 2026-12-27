@@ -6,6 +6,7 @@ export type {
   NodeRaw,
   LayoutRaw,
   ContrastRaw,
+  CoveredRaw,
   Profile,
   Finding,
   Report,

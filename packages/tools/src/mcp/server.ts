@@ -80,7 +80,7 @@ import {
   type TrackerOptions,
 } from '../folder/trackers.ts'
 import { checkSpec, forAgent, type Added } from '../packages/add.ts'
-import { agentFacts } from '../packages/facts.ts'
+import { agentFacts, short } from '../packages/facts.ts'
 import type { ImageConfig, ImageProvider } from '../image/providers.ts'
 import { renderImage, SIZE_PRESETS } from '../render/render.ts'
 
@@ -1538,6 +1538,8 @@ export function createMcpServer(o: McpOptions): Server {
         const findings = ((m.findings ?? []) as Obj[]).filter(
           f => !f.allowedBy && f.accepted === undefined,
         )
+        // advice waits behind what is broken: three rows are all the receipt shows
+        findings.sort((a, b) => +!!a.advice - +!!b.advice)
         const issues: Obj[] = []
         for (const f of findings) {
           if (issues.some(i => i.check === f.check)) continue
@@ -2077,7 +2079,9 @@ export function createMcpServer(o: McpOptions): Server {
                 ...(g.fix ? { fix: g.fix } : {}),
                 ...(g.allowedBy ? { allowedBy: g.allowedBy } : {}),
                 ...(g.advice ? { advice: g.advice } : {}),
-                ...(g.accepted !== undefined ? { accepted: g.accepted } : {}),
+                ...(g.accepted !== undefined
+                  ? { accepted: short(g.accepted, 200) }
+                  : {}),
               }
             }),
             // counted apart, and only when a plug-in allows some, as `measure` does
