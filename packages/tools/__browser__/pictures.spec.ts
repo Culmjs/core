@@ -408,6 +408,108 @@ test('a phone loads the small copy of a picture, and one far below only when it 
 const BLANK = `[...document.images].filter(i => { const r = i.getBoundingClientRect(); return i.checkVisibility() && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight && !(i.complete && i.naturalWidth) }).map(i => i.alt)`
 const settle = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+test('the pictures that load at once are the ones a visitor sees first, whatever hides and shows them', async t => {
+  const open = await browserOf(t)
+  const no = { hidden: true }
+  const yes = { hidden: false }
+  const first = (decl: object, dark?: object) => ({
+    when: [{ state: 'tab', is: 'one', decl, ...(dark && { dark }) }],
+  })
+  const cases: Record<string, Partial<Node>> = {
+    'a state shows what a phone hides': {
+      style: { phone: no, ...first(yes) },
+    },
+    'a state shows what `hide` hides on a phone': {
+      hide: { phone: true },
+      style: first(yes),
+    },
+    'a state hides what a width shows': {
+      style: { base: no, sm: yes, ...first(no) },
+    },
+    'a state hides it in the dark only': { style: first({}, no) },
+    'a width shows what `hide` hides on a tablet': {
+      hide: { tablet: true, phone: true },
+      style: { base: no, md: yes },
+    },
+    'a phone shows what `hide` hides elsewhere': {
+      hide: { desktop: true, tablet: true },
+    },
+    // so a picture in it that only the dark shows is never seen
+    'the dark hides what a width shows': {
+      kind: 'column',
+      props: {},
+      children: [
+        {
+          ...node('x1', 'image'),
+          props: { assetId: '200x100.png', alt: 'x' },
+          style: { base: no, dark: yes },
+        },
+      ],
+      style: { base: no, dark: no, md: yes },
+    },
+    'the dark shows what the base hides': { style: { base: no, dark: yes } },
+    '`hide` on every layout, and a state': {
+      hide: { desktop: true, phone: true },
+      style: first(yes),
+    },
+    'a width of its block hides it': {
+      style: { atWidth: [{ min: 650, decl: no }] },
+    },
+    'a width of its block shows it': {
+      style: { base: no, atWidth: [{ min: 650, decl: yes }] },
+    },
+  }
+  for (const [name, more] of Object.entries(cases)) {
+    const image = (id: string, how: Partial<Node> = {}): Node => ({
+      ...node(id, 'image'),
+      props: { assetId: '200x100.png', alt: id },
+      ...how,
+    })
+    // below a section of words, where only the first picture of the page loads at once
+    const doc = siteWith([
+      node('w', 'column', [text('t', 'Words')]),
+      {
+        ...node('s', 'column', [image('x', more), image('y'), image('z')]),
+        style: { base: { queryWidth: true } },
+      },
+    ])
+    doc.pages[0]!.root.state = [
+      { name: 'tab', values: ['one', 'two'], initial: 'one' },
+    ]
+    const r = compilePage(doc, 'home', {
+      registry: createRegistry(),
+      links,
+      limits: { css: false },
+      pictures,
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    const atOnce = (r.html.match(/<img[^>]*>/g) ?? [])
+      .filter(i => !/loading=|fetchpriority=/.test(i))
+      .map(i => /alt="(\w)"/.exec(i)![1]!)
+    const seen = new Set<string>()
+    for (const dark of [false, true]) {
+      const s = await open(
+        1280,
+        dark
+          ? r.html.replaceAll('(prefers-color-scheme: dark)', '(min-width:0px)')
+          : r.html,
+      )
+      s.release()
+      await s.go()
+      for (const width of [1280, 900, 700, 620, 390]) {
+        await s.p.setViewport(width, 800)
+        seen.add(
+          await s.p.evaluate<string>(
+            `[...document.images].find(i => i.checkVisibility()).alt`,
+          ),
+        )
+      }
+      await s.p.close()
+    }
+    assert.deepEqual(atOnce.sort(), [...seen].sort(), name)
+  }
+})
+
 test('the copy a screen gets has the pixels it can show, and the original where the copy has too few', async t => {
   const open = await browserOf(t)
   const html = compiled(

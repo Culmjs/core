@@ -1,8 +1,8 @@
 import type { Decl, FlowSlot, Node, SiteDocument } from '../document/index.ts'
-import { declsOf, WIDTH_LAYERS, type WidthLayer } from '../document/layers.ts'
+import { declsOf, WIDTH_LAYERS } from '../document/layers.ts'
 import type { Frame, Step } from '../document/motion.ts'
+import { hiddenEverywhere } from '../document/names.ts'
 import { find, orderedChildren, walk } from '../document/tree.ts'
-import { shownOn } from '../document/visibility.ts'
 import { WIDTHS } from '../layout/display.ts'
 
 /** What is known of a picture file: its size, and the `srcset` of the file with the smaller copies kept beside it. */
@@ -26,9 +26,9 @@ export type PicturePlan = {
   steady: boolean
 }
 
-/** The ways a page opens: at each width a style can change, in the light and the dark scheme. */
+/** The ways a page opens: at each width a style can change, in the light and the dark scheme, and where an `atWidth` holds or not. */
 const VIEWS = WIDTHS.flatMap(width =>
-  [false, true].map(dark => ({ width, dark })),
+  [false, true].flatMap(dark => [false, true].map(at => ({ width, dark, at }))),
 )
 type View = (typeof VIEWS)[number]
 
@@ -43,28 +43,48 @@ const openingOf = (w: Node, above: Opening): Opening =>
       ])
     : above
 
-/** Whether a block is drawn in this view as the page opens: not in a layer or a `details`, and not hidden there by a layer of its style. */
+/**
+ * Whether a block is drawn in this view as the page opens: not in a layer or a `details`, and not hidden by its `hide` or its style. The
+ * steps are the order `compile/styles.ts` writes the display in, so the last that says wins.
+ */
 function showsAtOnce(
   w: Node,
-  { width, dark }: View,
+  { width, dark, at }: View,
   opening: Opening,
 ): boolean {
   if (
     w.props?.layer !== undefined ||
     w.kind === 'details' ||
-    // the widths between a tablet and a phone follow the tablet's `hide`
-    !shownOn(w, width === 'desktop' || width === 'phone' ? width : 'tablet')
+    // the page does not hold it, whatever a state says
+    hiddenEverywhere(w)
   )
     return false
-  const st = w.style
-  let hidden = (dark ? st?.dark?.hidden : undefined) ?? st?.base?.hidden
+  const { style: st, hide } = w
+  const base = !!st?.base?.hidden
+  let hidden = base || !!hide?.desktop
+  if (dark && base && st?.dark?.hidden === false) hidden = false
+  // what the nearest width layer so far says
+  let above: boolean | undefined
+  for (const l of WIDTH_LAYERS.slice(0, WIDTHS.indexOf(width))) {
+    // a phone shows again what a wider layout's `hide` took away
+    if (l === 'phone' && (hide?.desktop || hide?.tablet)) hidden = false
+    const own = st?.[l]?.hidden
+    // a layer that shows writes a rule only where the ones above it hide
+    if (own || (own === false && (above ?? base))) hidden = own
+    // and a phone writes again what they hide, unless only the dark scheme shows it
+    else if (l === 'phone' && (above ?? (base && st?.dark?.hidden !== false)))
+      hidden = true
+    above = own ?? above
+    if ((l === 'phone' && hide?.phone) || (l === 'tablet' && hide?.tablet))
+      hidden = true
+  }
+  if (dark && st?.dark?.hidden) hidden = true
   for (const x of st?.when ?? [])
     if (opening.has(`${x.state}=${x.is}`))
       hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl.hidden ?? hidden
-  // the width layers are written last, over what the state says, and the narrowest that says wins
-  for (const l of WIDTHS.slice(1, WIDTHS.indexOf(width) + 1))
-    hidden = st?.[l as WidthLayer]?.hidden ?? hidden
-  return hidden !== true
+  // how wide its block is, is not known here, so an entry that shows or hides counts both ways
+  if (st?.atWidth?.some(x => x.decl.hidden !== undefined)) hidden = !at
+  return !hidden
 }
 
 const EAGER_IN_SECTION = 4
