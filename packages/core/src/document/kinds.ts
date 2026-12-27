@@ -875,7 +875,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
-      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; listed for a site's agent, left out of the surface's describe text in surface/src/describe.ts
+      // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
         type: 'switch',

@@ -504,7 +504,8 @@ test('a block whose look has a node with no slot or name is refused when it regi
     use({ id: 'root', kind: 'row', children: [] }),
     /block "badge" has a look "default" in which tree has no name, slot\. Give every node/,
   )
-  const { slot: _, ...bare } = icon()
+  const bare: Partial<Node> = icon()
+  delete bare.slot
   assert.throws(
     use(row(text('label', 'New'), bare as Node)),
     /tree\.children\.1 has no slot\./,
