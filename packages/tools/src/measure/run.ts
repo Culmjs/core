@@ -7,6 +7,7 @@ import {
   pageScriptPolicy,
   policyMeta,
   type CompileOptions,
+  onlyScheme,
   type Limits,
   type CompiledPage,
   walk,
@@ -60,6 +61,7 @@ export type MeasureInput = {
   pages?: string[]
   /** Window widths; the profile's 1280, 834 and 390 are the ones that can be measured. */
   widths?: number[]
+  /** Colour schemes; default: light and dark, or the only one a visitor can get. */
   themes?: ('light' | 'dark')[]
   /** Directions of the site's languages; default: every one it declares. */
   directions?: ('ltr' | 'rtl')[]
@@ -100,7 +102,7 @@ const probeWhy = (e: unknown) => {
     : line
 }
 
-/** The states the profile leaves out: each declared value that is not the initial one. */
+/** What the profile leaves out: each declared state value that is not the initial one, and each site value that shows, hides or restyles a block. */
 export function skippedStates(doc: SiteDocument, pageId: string): string[] {
   const out: string[] = []
   const done = new Set<string>()
@@ -116,6 +118,11 @@ export function skippedStates(doc: SiteDocument, pageId: string): string[] {
       for (const s of n.state ?? [])
         for (const v of s.values === 'on-off' ? ['on', 'off'] : s.values)
           if (v !== s.initial) out.push(`state:${s.name}=${v}`)
+      for (const w of n.style?.when ?? [])
+        if (w.state.startsWith('site.'))
+          out.push(`value:${w.state.slice(5)}=${w.is}`)
+      for (const r of [n.showIf, ...(n.showIfAny ?? [])])
+        if (r?.from === 'value') out.push(`value:${r.field}`)
       const c =
         n.kind === 'instance' && n.component && !done.has(n.component)
           ? doc.components.find(x => x.id === n.component)
@@ -217,6 +224,7 @@ async function measurePage(
     string,
     { layout: LayoutRaw['layout']; width: number; data: unknown }[]
   > = {}
+  const probeTheme = themes.includes('light') ? 'light' : themes[0]
   const checks = (
     problems: Problem[],
     layouts: LayoutRaw[],
@@ -229,6 +237,7 @@ async function measurePage(
       dir,
       layouts,
       contrast,
+      ...(probeTheme ? { theme: probeTheme } : {}),
       doc,
       registry,
       loaded,
@@ -288,7 +297,6 @@ async function measurePage(
       throw new Error(
         `the page did not load: ${went.problem ?? 'no reason given'}`,
       )
-    const probeTheme = themes.includes('light') ? 'light' : themes[0]
     for (const width of widths) {
       await page.setViewport(width, HEIGHT)
       if (probeTheme) {
@@ -450,7 +458,8 @@ async function measureAll(input: MeasureInput): Promise<Report> {
   const { doc } = input
   const asked = input.widths ?? Object.keys(LAYOUT).map(Number)
   const widths = asked.filter(w => Object.hasOwn(LAYOUT, w))
-  const themes = input.themes ?? ['light', 'dark']
+  const one = onlyScheme(doc)
+  const themes = input.themes ?? (one ? [one] : ['light', 'dark'])
   const langs = doc.languages?.length ? doc.languages : [{ code: 'en' }]
   const declared = new Map<'ltr' | 'rtl', string>()
   for (const l of langs) {

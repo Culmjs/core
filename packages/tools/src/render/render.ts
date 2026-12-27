@@ -889,6 +889,8 @@ export async function renderImage(
       'shape-covers',
       'shape-complex',
       'crowded-phone-row',
+      'cut-label',
+      'cut-layer',
     ])
     let within: Set<string> | undefined
     if (input.id) {

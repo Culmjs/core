@@ -1,4 +1,5 @@
 export { emptySite } from './empty.ts'
+export { CHECK_IDS } from './checkIds.ts'
 export type { CheckId } from './checkIds.ts'
 export {
   EMBEDS,
@@ -59,6 +60,7 @@ export type {
   StepMotion,
 } from './motion.ts'
 export { isRequired, textRangeFor } from './required.ts'
+export { onlyScheme } from './scheme.ts'
 export { checkShader } from './shader/check.ts'
 export { SHADER_LIMITS } from './shader/types.ts'
 export type { ShaderCheck, ShaderCost, ShaderSettings } from './shader/types.ts'

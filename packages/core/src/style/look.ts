@@ -641,8 +641,8 @@ export function badTokens(look: Record<string, unknown>): string[] {
   })
 }
 
-/** Problems with a look, in plain words; empty when it passes. Checks contrast in light and dark, and the family name. */
-export function checkLook(look: Look): string[] {
+/** Problems with a look, in plain words; empty when it passes. Checks contrast in light and dark, and the family name. `darkSeen` false: no visitor gets the dark scheme, so it is not judged. */
+export function checkLook(look: Look, darkSeen = true): string[] {
   const problems: string[] = []
   const colors = {
     brand: look.brand,
@@ -673,7 +673,7 @@ export function checkLook(look: Look): string[] {
     ['light', light],
     ['dark', dark],
   ] as const) {
-    if (name === 'dark' && dark === light) continue
+    if (name === 'dark' && (dark === light || !darkSeen)) continue
     if (low(c.ink, c.bg))
       problems.push(
         `In ${name}, the text colour is too faint on the background.`,

@@ -15,6 +15,7 @@ import { ID_RE } from '../document/kinds.ts'
 import { textBad } from '../document/tools.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
+import { onlyScheme } from '../document/scheme.ts'
 import { type Registry } from '../registry/index.ts'
 import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { missingRefs } from '../style/decl.ts'
@@ -389,7 +390,8 @@ export function checkDocument(
           `look.${fk}`,
         )
     }
-    for (const m of checkLook(look as Look)) bad(m, 'look')
+    for (const m of checkLook(look as Look, onlyScheme(doc) !== 'light'))
+      bad(m, 'look')
     // the shape holds (checkLook said so): each id it sets must be one a plug-in of this site declares
     const set = (look as Look).styles
     if (set && lookStylesOk(set)) {

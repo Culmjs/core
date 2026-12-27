@@ -22,6 +22,7 @@ import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
 import { openProject, type Project } from '../folder/project.ts'
 import { agentsMayTurnToolsOn, type Located } from '../folder/plugins.ts'
+import { failsCheck } from '@culmjs/core/measure'
 import { runMeasure } from '../measure/run.ts'
 import type { Browser } from '../measure/browser.ts'
 import { folderMcpOptions } from '../mcp/folderOptions.ts'
@@ -32,6 +33,8 @@ import { locateFinding } from '../folder/locateFinding.ts'
 import { renderImage, type RenderInput } from '../render/render.ts'
 import { isObj } from '../shared.ts'
 import {
+  countsText,
+  findingLines,
   formatLocated,
   pluginLines,
   printTools,
@@ -568,12 +571,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           : 1
       }
       for (const f of res.findings) err(`${formatLocated(f)}\n`)
-      const allowed = res.findings.filter(f => f.allowedBy).length
       out(
-        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''})\n`,
+        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${countsText(res.findings)})\n`,
       )
-      // a finding a plug-in allows is printed and does not fail, as in `culm check`
-      return res.findings.some(f => !f.allowedBy) ? 1 : 0
+      // advice, and a finding a plug-in allows or a node accepts, is printed and does not fail, as in `culm check`
+      return res.findings.some(failsCheck) ? 1 : 0
     } catch (e) {
       err(`${e instanceof Error ? e.message : String(e)}\n`)
       return 1
@@ -794,25 +796,28 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           assets: p => readAsset(cwd, p),
         }),
       )
-      for (const f of report.findings)
-        err(
-          `${formatLocated(
-            locateFinding(
-              f,
-              p => loaded.map.locateProblem(p) as typeof p,
-              id => loaded.map.pageFile(id),
-            ),
-          )}\n`,
-        )
+      for (const l of findingLines(
+        report.findings.map(f =>
+          locateFinding(
+            f,
+            p => loaded.map.locateProblem(p) as typeof p,
+            id => loaded.map.pageFile(id),
+          ),
+        ),
+      ))
+        err(`${l}\n`)
       for (const i of report.incomplete)
         err(`${i.page}: ${formatLocated(i.problem)}\n`)
-      const allowed = report.findings.filter(f => f.allowedBy).length
       out(
-        `Measured ${report.measured.length} cells: ${report.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''}, ${report.incomplete.length} not measured.\n`,
+        `Measured ${report.measured.length} cells: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
       )
+      if (report.skipped?.length)
+        out(
+          `Not looked at, since a page is measured as it first opens: ${report.skipped.slice(0, 20).join(', ')}${report.skipped.length > 20 ? ` and ${report.skipped.length - 20} more` : ''}.\n`,
+        )
       return report.incomplete.length
         ? 2
-        : report.findings.some(f => f.class < 3 && !f.allowedBy)
+        : report.findings.some(failsCheck)
           ? 1
           : 0
     }

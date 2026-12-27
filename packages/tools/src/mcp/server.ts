@@ -1534,8 +1534,10 @@ export function createMcpServer(o: McpOptions): Server {
           classes: [1, 2],
         })
         const m = JSON.parse(mr.content[0]!.text) as Obj
-        // a finding a plug-in allows is not an issue to repair: the receipt counts it apart
-        const findings = ((m.findings ?? []) as Obj[]).filter(f => !f.allowedBy)
+        // a finding a plug-in allows or a node accepts is not an issue to repair: the receipt counts it apart
+        const findings = ((m.findings ?? []) as Obj[]).filter(
+          f => !f.allowedBy && f.accepted === undefined,
+        )
         const issues: Obj[] = []
         for (const f of findings) {
           if (issues.some(i => i.check === f.check)) continue
@@ -1557,6 +1559,7 @@ export function createMcpServer(o: McpOptions): Server {
           roots: sum.roots ?? [],
           issues,
           ...(m.allowed ? { allowed: m.allowed } : {}),
+          ...(m.accepted ? { accepted: m.accepted } : {}),
           ...(findings.length > issues.length || m.cut
             ? { moreIssues: true }
             : {}),
@@ -1615,6 +1618,7 @@ export function createMcpServer(o: McpOptions): Server {
               return jsx.length ? { ...f, jsx } : f
             }),
             ...(m.allowed ? { allowed: m.allowed } : {}),
+            ...(m.accepted ? { accepted: m.accepted } : {}),
             incomplete: m.incomplete,
             blocked: m.blocked,
             ...(m.cursor ? { cursor: m.cursor } : {}),
@@ -1867,6 +1871,7 @@ export function createMcpServer(o: McpOptions): Server {
         ) as Obj & {
           findings: Obj[]
           allowed?: number
+          accepted?: number
           fixed?: Obj[]
           notCompared?: 'limits'
           incomplete: Obj[]
@@ -1882,6 +1887,7 @@ export function createMcpServer(o: McpOptions): Server {
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
             ...(x.allowed ? { allowed: x.allowed } : {}),
+            ...(x.accepted ? { accepted: x.accepted } : {}),
             ...(x.notCompared ? { notCompared: x.notCompared } : {}),
           },
           rows: [
@@ -2070,6 +2076,8 @@ export function createMcpServer(o: McpOptions): Server {
                 message: g.message,
                 ...(g.fix ? { fix: g.fix } : {}),
                 ...(g.allowedBy ? { allowedBy: g.allowedBy } : {}),
+                ...(g.advice ? { advice: g.advice } : {}),
+                ...(g.accepted !== undefined ? { accepted: g.accepted } : {}),
               }
             }),
             // counted apart, and only when a plug-in allows some, as `measure` does

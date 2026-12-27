@@ -196,10 +196,7 @@ test('a fixed-dark site with a scheme toggle is measured light too, and one with
     'dark:s-scheme-dark',
     'light:s-scheme-light',
   ])
-  assert.deepEqual(await seen(false), [
-    'dark:s-scheme-dark',
-    'light:s-scheme-dark',
-  ])
+  assert.deepEqual(await seen(false), ['dark:s-scheme-dark'])
 })
 
 test('a fixed-dark site measured light presses its Light button, as the tools script would', async () => {

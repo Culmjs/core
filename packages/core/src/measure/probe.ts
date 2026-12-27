@@ -106,7 +106,13 @@ export function measureNodes(
         dict = false,
         ink0 = Infinity,
         ink1 = -Infinity
-      const lines: { top: number; n: number }[] = []
+      const lines: {
+        top: number
+        n: number
+        x0: number
+        x1: number
+        h: number
+      }[] = []
       const items: (Text | null)[] = []
       const tw =
         typeof doc.createTreeWalker === 'function' &&
@@ -182,8 +188,18 @@ export function measureNodes(
             broken = true
           wordTop = gap || join ? null : (wordTop ?? q.top)
           const last = lines[lines.length - 1]
-          if (last && Math.abs(q.top - last.top) < q.height / 2) last.n++
-          else lines.push({ top: q.top, n: 1 })
+          if (last && Math.abs(q.top - last.top) < q.height / 2) {
+            last.n++
+            last.x0 = Math.min(last.x0, q.left)
+            last.x1 = Math.max(last.x1, q.right)
+          } else
+            lines.push({
+              top: q.top,
+              n: 1,
+              x0: q.left,
+              x1: q.right,
+              h: q.height,
+            })
         }
       }
       if (chars)
@@ -194,9 +210,93 @@ export function measureNodes(
           broken,
           x0: round(ink0 + win.scrollX),
           x1: round(ink1 + win.scrollX),
+          rects: lines.map(l => [
+            round(l.x0 + win.scrollX),
+            round(l.top + win.scrollY),
+            round(l.x1 - l.x0),
+            round(l.h),
+          ]),
           size: parseFloat(cs.fontSize),
           weight: parseInt(cs.fontWeight, 10) || 400,
         }
+      // The words of a layer (a block placed by position) that a block around it cuts. A layer cut whole is put away on purpose.
+      if (chars) {
+        let layer = false
+        // a clip between a layer and the block it is placed against does not reach it
+        let free = false
+        let l = ink0,
+          r1 = ink1,
+          t = lines[0].top,
+          b = Math.max(...lines.map(q => q.top + q.h))
+        const was = [l, r1, t, b]
+        for (
+          let a: Element | null = el;
+          a && !a.classList.contains('s-site');
+          a = a.parentElement
+        ) {
+          const s = win.getComputedStyle(a)
+          if (s.position !== 'static' || (s.transform || 'none') !== 'none')
+            free = false
+          if (layer && !free) {
+            const c = a.getBoundingClientRect()
+            if (['hidden', 'clip'].includes(s.overflowX)) {
+              l = Math.max(l, c.left)
+              r1 = Math.min(r1, c.right)
+            }
+            if (['hidden', 'clip'].includes(s.overflowY)) {
+              t = Math.max(t, c.top)
+              b = Math.min(b, c.bottom)
+            }
+          }
+          // a dialog, a popover and a fixed block are placed against the window
+          if (s.position === 'fixed') break
+          if (s.position === 'absolute') layer = free = true
+        }
+        const across = Math.max(l - was[0], was[1] - r1)
+        const down = Math.max(t - was[2], was[3] - b)
+        // a line's box is taller than its letters: a third of a line may go before a letter does
+        if (r1 > l && b > t && (across > 2 || down > lines[0].h / 3))
+          node.cut = Math.round(Math.max(across, down))
+      }
+      // A shape's labels, at the size the drawing's scale leaves them, and how far one passes the side of the drawing.
+      for (const t of Array.from(
+        el.querySelectorAll('text'),
+      ) as unknown as SVGTextElement[]) {
+        const svg = t.closest('svg')
+        const m = t.getScreenCTM && t.getScreenCTM()
+        const said = (t.textContent || '')
+          .trim()
+          .replace(/\s+/g, ' ')
+          .slice(0, 40)
+        if (
+          !m ||
+          !svg ||
+          !said ||
+          t.closest('[data-id]') !== el ||
+          !t.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        )
+          continue
+        const size = round(
+          parseFloat(win.getComputedStyle(t).fontSize) *
+            Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)),
+        )
+        if (!node.smallLabel || size < node.smallLabel.size)
+          node.smallLabel = { size, said }
+        const q = t.getBoundingClientRect()
+        const c = svg.getBoundingClientRect()
+        const by = Math.round(Math.max(c.left - q.left, q.right - c.right))
+        // a turned label or one on a path has a box wider than its letters
+        if (
+          by > 2 &&
+          q.right > c.left &&
+          q.left < c.right &&
+          Math.abs(m.b) < 0.01 &&
+          !t.querySelector('textPath') &&
+          win.getComputedStyle(svg).overflowX !== 'visible' &&
+          by > (node.cutLabel ? node.cutLabel.by : 0)
+        )
+          node.cutLabel = { by, said }
+      }
       // Past the window edge, once ancestors that clip (but not .s-site, which clips everything) have cut the box.
       let x0 = r.left,
         x1 = r.right,
@@ -272,9 +372,18 @@ export function measureNodes(
             broken: prev.text.broken || node.text.broken,
             x0: Math.min(prev.text.x0 ?? Infinity, node.text.x0 ?? Infinity),
             x1: Math.max(prev.text.x1 ?? -Infinity, node.text.x1 ?? -Infinity),
+            rects: [...(prev.text.rects ?? []), ...(node.text.rects ?? [])],
           }
         : node.text
     prev.tap = prev.tap ?? node.tap
+    if (
+      node.smallLabel &&
+      node.smallLabel.size < (prev.smallLabel?.size ?? Infinity)
+    )
+      prev.smallLabel = node.smallLabel
+    if (node.cutLabel && node.cutLabel.by > (prev.cutLabel?.by ?? 0))
+      prev.cutLabel = node.cutLabel
+    if (node.cut) prev.cut = Math.max(prev.cut ?? 0, node.cut)
   }
   return {
     width,

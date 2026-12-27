@@ -162,6 +162,24 @@ test('distinct messages at one cell stay paired with their matching messages acr
   )
 })
 
+test('advice and an accepted finding keep their mark, and the reply counts the accepted rows apart', () => {
+  const r = measureReply(
+    report([
+      finding(1280, 'light', { advice: true }),
+      finding(1280, 'light', { nodes: ['z'], accepted: 'On purpose.' }),
+      finding(834, 'light', { nodes: ['z'], accepted: 'On purpose.' }),
+    ]),
+  ) as { accepted?: number; findings: { advice?: true; accepted?: string }[] }
+  assert.deepEqual(
+    r.findings.map(f => [f.advice, f.accepted]),
+    [
+      [true, undefined],
+      [undefined, 'On purpose.'],
+    ],
+  )
+  assert.equal(r.accepted, 1)
+})
+
 test('a finding an exception allows keeps allowedBy, and the reply counts the allowed rows apart; with none, nothing is added', () => {
   const allowed = finding(390, 'light', {
     check: 'tap-target',

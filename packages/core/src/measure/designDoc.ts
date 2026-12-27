@@ -98,19 +98,18 @@ const chromatic = (c: Color, doc: SiteDocument) => {
   return !!v && range(v) >= THRESHOLDS.chroma
 }
 
-/** The brand, the accent, or a colour of the brand's hue (within `accentHue` degrees) that is not grey. */
+/** The brand, the accent, or a colour of the hue of either (within `accentHue` degrees) that is not grey. A site whose brand is grey has no hue to keep to, so any colour that is not grey is its accent. */
 export function isAccent(c: Color, doc: SiteDocument): boolean {
   if (c === 'brand' || c === 'accent' || c === 'accentSoft') return true
   const v = rgb(resolveColour(c, doc) ?? '')
-  const brand = rgb(doc.look.brand)
-  if (
-    !v ||
-    !brand ||
-    range(v) < THRESHOLDS.chroma ||
-    range(brand) < THRESHOLDS.chroma
+  if (!v || range(v) < THRESHOLDS.chroma) return false
+  const hues = [doc.look.brand, doc.look.accent]
+    .map(x => rgb(x ?? ''))
+    .filter(x => !!x && range(x) >= THRESHOLDS.chroma)
+  return (
+    !hues.length ||
+    hues.some(x => apart(hue(v), hue(x!)) <= THRESHOLDS.accentHue)
   )
-    return false
-  return apart(hue(v), hue(brand)) <= THRESHOLDS.accentHue
 }
 
 const layers = (n: Node): Decl[] =>

@@ -19,6 +19,8 @@ type Item = {
   size: number
   weight: number
   rect: Rect
+  /** The words of a shape's label: one block may hold many. */
+  said?: string
 }
 
 /**
@@ -159,7 +161,26 @@ function textItems(): Item[] {
     }
     return rr - l > 0.5 && b - t > 0.5 ? new DOMRect(l, t, rr - l, b - t) : null
   }
-  const rectsOf = (t: Text, el: Element) => {
+  /** `t` null: the placeholder of the empty control `el`, on the first line of its box. */
+  const rectsOf = (t: Text | null, el: Element) => {
+    if (!t) {
+      const s = win.getComputedStyle(el)
+      const c = el.getBoundingClientRect()
+      const [top, side, end] = [
+        s.paddingTop,
+        s.paddingLeft,
+        s.paddingRight,
+      ].map(parseFloat) as [number, number, number]
+      const h = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2
+      const line = new DOMRect(
+        c.left + side,
+        el.tagName === 'TEXTAREA' ? c.top + top : c.top + (c.height - h) / 2,
+        c.width - side - end,
+        h,
+      )
+      const r = visiblePart(el, line)
+      return r ? [r] : []
+    }
     range.selectNodeContents(t)
     return Array.from(range.getClientRects())
       .map(r => visiblePart(el, r))
@@ -168,7 +189,7 @@ function textItems(): Item[] {
       )
   }
 
-  const pending: { t: Text; el: Element; mid: number }[] = []
+  const pending: { t: Text | null; el: Element; mid: number }[] = []
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const t = n as Text
@@ -196,6 +217,20 @@ function textItems(): Item[] {
       })
   }
 
+  for (const el of doc.querySelectorAll<HTMLInputElement>(
+    'input[placeholder],textarea[placeholder]',
+  )) {
+    if (
+      !el.placeholder.trim() ||
+      el.value ||
+      !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    )
+      continue
+    const [r] = rectsOf(null, el)
+    if (r)
+      pending.push({ t: null, el, mid: r.top + win.scrollY + r.height / 2 })
+  }
+
   const items: Item[] = []
   const fades = new Map<Element, number>()
   const done = new Set<number>()
@@ -210,7 +245,7 @@ function textItems(): Item[] {
     // The boxes are read again: they were measured at another scroll position.
     const rects = rectsOf(p.t, el)
     if (!rects.length) return
-    const cs = win.getComputedStyle(el)
+    const cs = win.getComputedStyle(el, p.t ? null : '::placeholder')
     const cx = Math.min(
       win.innerWidth - 1,
       Math.max(0, rects[0]!.left + rects[0]!.width / 2),
@@ -218,6 +253,18 @@ function textItems(): Item[] {
     const cy = rects[0]!.top + rects[0]!.height / 2
     const stack =
       cy >= 0 && cy < win.innerHeight ? doc.elementsFromPoint(cx, cy) : []
+    // A cell covers its row and its row group, so the hit test leaves out the two that paint behind it.
+    for (let k = stack.length - 1; k >= 0; k--)
+      if (/^T[DH]$/.test(stack[k]!.tagName)) {
+        const behind: Element[] = []
+        for (
+          let e = stack[k]!.parentElement;
+          e && /^(TR|THEAD|TBODY|TFOOT)$/.test(e.tagName);
+          e = e.parentElement
+        )
+          if (!stack.includes(e)) behind.push(e)
+        stack.splice(k + 1, 0, ...behind)
+      }
     // The text's own element (or something inside it) must be at that point; an ancestor alone means the text is clipped away.
     const at = stack.findIndex(e => e === el || el.contains(e))
     if (at < 0) return
@@ -294,7 +341,7 @@ function textItems(): Item[] {
         if (c[3] >= 0.999) opaque = true
       }
     }
-    let opacity = 1
+    let opacity = p.t ? 1 : parseFloat(cs.opacity)
     for (let e: Element | null = el; e; e = e.parentElement)
       opacity *= parseFloat(win.getComputedStyle(e).opacity)
     if (!sampled && !opaque)
@@ -322,6 +369,9 @@ function textItems(): Item[] {
       alpha: a,
       size: parseFloat(cs.fontSize),
       weight: parseInt(cs.fontWeight, 10) || 400,
+      ...(isSvg && {
+        said: (p.t?.nodeValue || '').trim().replace(/\s+/g, ' ').slice(0, 40),
+      }),
       rect: [
         l + win.scrollX,
         t + win.scrollY,
@@ -384,7 +434,14 @@ function textItems(): Item[] {
                 q.bottom - q.height / 3 + win.scrollY,
               ] as Rect,
           )
-        : [common.rect]
+        : isSvg
+          ? // from the top of the capitals to the line they stand on: a mark above or below a label is not behind it
+            [
+              [l, t + (b - t) / 5, r, b - (b - t) / 5].map(
+                (v, k) => v + (k % 2 ? win.scrollY : win.scrollX),
+              ) as Rect,
+            ]
+          : [common.rect]
       // its own gradient, and the colour under it, are hidden when the backdrop is sampled
       if (painter) painter.setAttribute('data-culm-tf', inBox ? 'box' : '')
       for (const rect of boxes)
@@ -454,7 +511,7 @@ function textItems(): Item[] {
 }
 
 const HIDE_TEXT =
-  '[data-culm-tf=""]{background-image:none!important;background-color:transparent!important}[data-culm-tf=box]{background-size:0 0,cover!important}*,*::before,*::after{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
+  '[data-culm-tf=""]{background-image:none!important;background-color:transparent!important}[data-culm-tf=box]{background-size:0 0,cover!important}*,*::before,*::after,*::placeholder{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;text-decoration:none!important;caret-color:transparent!important}text,tspan,textPath{fill:transparent!important;stroke:transparent!important}'
 /** Chrome's screenshots stop being reliable far below this. */
 const MAX_HEIGHT = 16000
 
@@ -615,6 +672,7 @@ export async function contrastOf(
         ratio,
         large,
         sampled: !!px,
+        ...(i.said ? { said: i.said } : {}),
         need,
       })
   }
@@ -625,5 +683,6 @@ export async function contrastOf(
     ratio: w.ratio,
     large: w.large,
     sampled: w.sampled,
+    ...(w.said ? { said: w.said } : {}),
   }))
 }

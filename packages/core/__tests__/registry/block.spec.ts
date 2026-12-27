@@ -246,6 +246,14 @@ test("isAsInserted ignores the root's slot, which placing the block in a parent 
   }
 })
 
+test('isAsInserted ignores the findings a node accepts, which change nothing on the page', () => {
+  const root: Node = JSON.parse(JSON.stringify(inserted()))
+  root.accept = { overlap: 'why' }
+  root.children![0]!.accept = { contrast: 'why' }
+  assert.equal(isAsInserted(reg, root), true)
+  assert.ok(root.accept && root.children![0]!.accept)
+})
+
 test('isAsInserted is true for an inserted block, also after setBlockSetting-style changes of its settings; false after a style change, and when origin.version is not the block version', () => {
   const root = inserted()
   assert.equal(isAsInserted(reg, root), true)

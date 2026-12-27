@@ -16,6 +16,10 @@ export type CompactFinding = {
   fix?: string
   /** the plug-in whose exception covers it: reported, and not a failure */
   allowedBy?: string
+  /** about the design, and not a failure */
+  advice?: true
+  /** the reason the site gives for keeping it: text of the site, and not a failure */
+  accepted?: string
   file?: string
   line?: number
   new?: true
@@ -31,7 +35,12 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
   const out: CompactFinding[] = []
   for (const f of findings as Located[]) {
     const nodes = [...f.nodes].sort()
-    const key = JSON.stringify([f.page, f.check, nodes, f.allowedBy ?? null])
+    const key = JSON.stringify([
+      f.page,
+      f.check,
+      nodes,
+      f.allowedBy ?? f.accepted ?? null,
+    ])
     const rows = groups.get(key) ?? []
     groups.set(key, rows)
     const at = cell(f)
@@ -52,6 +61,8 @@ export function compactFindings(findings: Finding[]): CompactFinding[] {
       message: f.message,
       ...(f.fix !== undefined ? { fix: f.fix } : {}),
       ...(f.allowedBy !== undefined ? { allowedBy: f.allowedBy } : {}),
+      ...(f.advice ? { advice: f.advice } : {}),
+      ...(f.accepted !== undefined ? { accepted: f.accepted } : {}),
       ...(f.file !== undefined ? { file: f.file } : {}),
       ...(f.line !== undefined ? { line: f.line } : {}),
     }
@@ -82,7 +93,16 @@ export function measureReply(
   const all = (findings: CompactFinding[], more: object = {}) => {
     // rows an exception covers are reported and not failures: counted apart, and only when there are some
     const allowed = findings.filter(f => f.allowedBy).length
-    return { ...base, findings, ...(allowed ? { allowed } : {}), ...more }
+    const accepted = findings.filter(
+      f => !f.allowedBy && f.accepted !== undefined,
+    ).length
+    return {
+      ...base,
+      findings,
+      ...(allowed ? { allowed } : {}),
+      ...(accepted ? { accepted } : {}),
+      ...more,
+    }
   }
   if (!comparison) return all(compactFindings(r.findings))
   const fresh = new Set(comparison.added.map(f => f.key))
