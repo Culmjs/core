@@ -44,12 +44,16 @@ export type Scene = {
     unit?: 'words' | 'lines' | 'letters'
     tracks: PackedTrack[]
     delay: number
+    /** Counted from the start of the part before it, not from the end of all. */
+    with?: true
     duration: number
     stagger?: number
     mask?: true
     clip?: PackedTrack[]
   }[]
   text?: TextPlan
+  /** The part of its way through the view a scroll program runs in, 0 to 1. */
+  range?: [number, number]
   /** Run the whole program again from the start each time its last animation ends. */
   loop?: true
 }
@@ -216,15 +220,16 @@ export function hostMotion(
           }, [owner, owner.parentElement!, ...words.keys()])
           if (!ok) return
           duration = 0
+          let o = 0
           parts.forEach(p => {
-            const o = (duration += p.delay)
+            let end = (o = (p.with ? o : duration) + p.delay)
             apply(p.clip, o)
             if (p.unit)
               groups(p.unit).forEach((i, e) =>
-                apply(p.tracks, (duration = o + i * p.stagger!), e),
+                apply(p.tracks, (end = o + i * p.stagger!), e),
               )
             else apply(p.tracks, o)
-            duration += p.duration
+            duration = max(duration, end + p.duration)
           })
           s.tracks.forEach(t => (t[2].duration = duration))
         }
@@ -333,7 +338,8 @@ export function hostMotion(
             h = w.innerHeight
           setT(owner)
           const pass = (dy: number) => unit((h - r.top + dy) / (h + r.height)),
-            prog = pass(0)
+            prog = pass(0),
+            [from, to] = s.range || [0, 1]
           if (layout) {
             const sy = w.scrollY,
               sx = w.scrollX
@@ -381,7 +387,7 @@ export function hostMotion(
                       ? (x! - r.left) / r.width
                       : pin
                         ? -r.top / pin
-                        : prog,
+                        : (prog - from) / (to - from),
                   ),
               )
             }

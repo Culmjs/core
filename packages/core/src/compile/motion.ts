@@ -311,11 +311,13 @@ function timelines(
       trigger = [token(holder), attr, is]
     } else trigger = m.trigger
     if (trigger === 'hover' || trigger === 'press') keyboardOwner(owner)
+    const range = rangeOf(m)
     const scene: Scene = {
       trigger,
       ...prepareTracks(bound, reveals),
       ...(native.has(w) && { native: true }),
       ...(m.repeat && { loop: true }),
+      ...(range && { range: [range[0] / 100, range[1] / 100] }),
       ...(draw.size && { draw: [...draw] }),
     }
     scene.tracks = drawTracks(scene.tracks, compound)
@@ -385,7 +387,14 @@ type Track = {
   inlineBox: boolean
   inlineRestore: boolean
   clock?: string
+  range?: [number, number]
 }
+
+/** Where in the view a scroll motion runs, in percent, when it is not the whole way through. */
+const rangeOf = (m: StepMotion): [number, number] | undefined =>
+  m.startPercent === undefined && m.endPercent === undefined
+    ? undefined
+    : [m.startPercent ?? 0, m.endPercent ?? 100]
 
 const VIEW = '(animation-timeline:view())'
 
@@ -397,6 +406,7 @@ function sequence(
   scroll: boolean,
   axes: boolean,
   alpha: boolean,
+  [from, to]: [number, number] = [0, 100],
 ) {
   const total = steps.reduce((ms, s) => ms + (s.delayMs ?? 0) + s.durationMs, 0)
   const animations: string[] = [],
@@ -413,7 +423,8 @@ function sequence(
     animations.push(
       `${key} ${scroll ? 'auto' : `${s.durationMs}ms`} ${cssEase(s.ease)} ${scroll ? 0 : start}ms ${j ? 'forwards' : 'both'}`,
     )
-    ranges.push(`${(100 * start) / total}% ${(100 * end) / total}%`)
+    const at = (ms: number) => `${from + ((to - from) * ms) / total}%`
+    ranges.push(`${at(start)} ${at(end)}`)
   }
   return {
     frames,
@@ -485,7 +496,14 @@ function writeTracks(
   const seq = new Map(
     [...tracks.filter(t => !t.clock), ...tracks.filter(t => t.clock)].map(t => [
       t,
-      sequence(t.steps, nameOf(t), !!t.clock, axes.has(t), alpha.has(t)),
+      sequence(
+        t.steps,
+        nameOf(t),
+        !!t.clock,
+        axes.has(t),
+        alpha.has(t),
+        t.range,
+      ),
     ]),
   )
   for (const [el, ts] of byTarget) {
@@ -827,6 +845,7 @@ export function motionCss(
         selector: sel,
         targets,
         clock: scroll ? clock : undefined,
+        range: rangeOf(m),
         extra,
         inlineBox,
         inlineRestore,

@@ -9,6 +9,7 @@ const stepKeys = fieldsOf<Step>({
   to: true,
   durationMs: true,
   delayMs: true,
+  with: true,
   staggerMs: true,
   ease: true,
   mask: true,
@@ -102,6 +103,8 @@ export function checkSteps(steps: unknown, say: Say) {
           `Use a whole number from ${lo} to ${hi} milliseconds.`,
           `${path}.${k}`,
         )
+    if (s.with !== undefined && (s.with !== 'previous' || !i))
+      say('with takes "previous", on any step but the first.', `${path}.with`)
     if (
       s.ease !== undefined &&
       !oneOf(s.ease, ['linear', 'ease-out', 'expo-out'])
@@ -128,8 +131,9 @@ export function checkSteps(steps: unknown, say: Say) {
 export function stepsTier(steps: Step[]): 1 | 2 {
   const first = steps[0].target
   return steps.some(
-    ({ target: t, staggerMs }) =>
+    ({ target: t, staggerMs, with: w }) =>
       !!staggerMs ||
+      !!w ||
       (typeof t === 'object'
         ? t.part === 'path' || typeof first !== 'object' || first.id !== t.id
         : (t !== 'self' && t !== 'children') || first !== t),

@@ -434,6 +434,8 @@ const NODE_KEYS: Record<string, Schema> = {
       poster: str,
       settings: { type: 'object' },
       pinPx: { type: 'number' },
+      startPercent: { type: 'number', minimum: 0, maximum: 100 },
+      endPercent: { type: 'number', minimum: 0, maximum: 100 },
       scrollFallback: { const: 'timeline' },
       repeat: { const: 'loop' },
       physical: { const: true },
