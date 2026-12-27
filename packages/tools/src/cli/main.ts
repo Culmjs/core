@@ -277,8 +277,13 @@ export { folderMcpOptions }
 
 export async function main(argv: string[], io: Io = {}): Promise<number> {
   const cwd = resolve(io.cwd ?? process.cwd())
-  const out = io.out ?? stdout
-  const err = io.err ?? stderr
+  // a line break is one Culm wrote: a value that may hold one goes through `readable` first
+  const plain = (write: (text: string) => void) => (text: string) =>
+    write(text.split('\n').map(readable).join('\n'))
+  const out = plain(io.out ?? stdout)
+  const err = plain(io.err ?? stderr)
+  const reason = (e: unknown) =>
+    readable(e instanceof Error ? e.message : String(e))
   for (const [given, stream] of [
     [io.out, process.stdout],
     [io.err, process.stderr],
@@ -317,7 +322,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       },
     })
   } catch (e) {
-    return usage(e instanceof Error ? e.message : String(e))
+    return usage(reason(e))
   }
   const { values, positionals } = parsed
   if (values.help) {
@@ -363,7 +368,9 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
   if (values.sections && values.full)
     return usage('Use --sections or --full, not both.')
   if (!command || !want)
-    return usage(command ? `Unknown command "${command}".` : undefined)
+    return usage(
+      command ? `Unknown command "${readable(command)}".` : undefined,
+    )
   const [minArgs, maxArgs] = Array.isArray(want.args)
     ? want.args
     : [want.args, want.args]
@@ -463,11 +470,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         : `'${dir.replaceAll("'", `'\\''`)}'`
       if (r.notice) out(`${r.notice}\n`)
       out(
-        `Wrote ${r.files.length} files to ${dir}\nNext: cd ${shown} && npm install && npm run dev\n`,
+        `Wrote ${r.files.length} files to ${readable(dir)}\nNext: ${r.notice ? `add what is missing to package.json, then cd ${readable(shown)} && npm install && npx culm dev` : `cd ${readable(shown)} && npm install && npm run dev`}\n`,
       )
       return 0
     } catch (e) {
-      err(`${e instanceof Error ? e.message : String(e)}\n`)
+      err(`${reason(e)}\n`)
       return 1
     }
   }
@@ -533,7 +540,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         }
         const parsedSpec = parsedFile.value
         if (!isObj(parsedSpec)) {
-          err(`${target} must be a JSON object.\n`)
+          err(`${readable(target!)} must be a JSON object.\n`)
           return 1
         }
         const fromFile: RenderInput =
@@ -577,12 +584,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       for (const f of res.findings) err(`${formatLocated(f)}\n`)
       const allowed = res.findings.filter(f => f.allowedBy).length
       out(
-        `Rendered ${res.out ?? outPath} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''})\n`,
+        `Rendered ${readable(res.out ?? outPath)} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${allowed ? ` (${allowed} allowed)` : ''})\n`,
       )
       // a finding a plug-in allows is printed and does not fail, as in `culm check`
       return res.findings.some(f => !f.allowedBy) ? 1 : 0
     } catch (e) {
-      err(`${e instanceof Error ? e.message : String(e)}\n`)
+      err(`${reason(e)}\n`)
       return 1
     }
   }
@@ -705,7 +712,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         loaded.doc!.origins?.img !== undefined,
       )
       if (widened) err(`${widened}\n`)
-      out(`Built ${r.files.length} files to ${r.out}\n`)
+      out(`Built ${r.files.length} files to ${readable(r.out)}\n`)
       // only a host with a header file of its own is certain to send it; for an unset or other host `_headers` is written for any host that reads it
       const host = project.config.host
       out(
@@ -856,7 +863,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     err(
       (e as NodeJS.ErrnoException).code === 'EADDRINUSE'
         ? `Port ${port ?? 4321} is in use by another program. Stop it, or pass --port with another number (0 takes a free one).\n`
-        : `${e instanceof Error ? e.message : String(e)}\n`,
+        : `${reason(e)}\n`,
     )
     return 1
   }

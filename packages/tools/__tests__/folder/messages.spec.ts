@@ -12,6 +12,7 @@ import {
 } from '@culmjs/core'
 import { reasonOf } from '../../../core/src/document/required.ts'
 import { choices, shown } from '../../../core/src/document/rules.ts'
+import { slotBad } from '../../../core/src/validate/tree.ts'
 import { compilePage } from '@culmjs/core/compile'
 import { BLANK_SITE } from '../../src/cli/blank.ts'
 import { init } from '../../src/cli/init.ts'
@@ -19,6 +20,11 @@ import { main } from '../../src/cli/main.ts'
 import { foldLocated, formatLocated } from '../../src/cli/print.ts'
 import { loadFiles } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
+import { openProject } from '../../src/folder/project.ts'
+import { folderMcpOptions } from '../../src/cli/main.ts'
+import { createMcpServer } from '../../src/mcp/server.ts'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 
 const J = (v: unknown) => JSON.stringify(v, null, 1)
 type Obj = Record<string, unknown>
@@ -595,4 +601,238 @@ test('check in a code plug-in folder says where a code plug-in is checked', asyn
   })
   assert.equal(code, 1)
   assert.match(err, /culm-package\.json.*code plug-in.*plugins.*culm\.json/)
+})
+
+const HIDDEN = /[\p{Cc}\p{Cf}]/u
+const deep = (n: number): Obj =>
+  n ? { id: `d${n}`, kind: 'box', children: [deep(n - 1)] } : text('t')
+
+test('advice names a setting that exists, and following it is accepted', async () => {
+  const lines = await said([deep(12)])
+  has(lines, 'limits.depth', 'culm.json', '32')
+  const config = (o: Obj) => ({
+    'culm.json': J({ plugins: [], out: 'dist', ...o }),
+  })
+  assert.deepEqual(
+    await said([deep(12)], config({ limits: { depth: 18 } })),
+    [],
+  )
+  const row = (id: string) => ({ id, kind: 'table-row', children: [] })
+  const list = (children: unknown[], o: Obj = {}) => ({
+    id: 'l',
+    kind: 'list',
+    children,
+    ...o,
+  })
+  // a table row goes in a table alone, so a box is no way out
+  const rows = await said([list([row('r')])])
+  has(rows, 'A list cannot hold a table row')
+  assert.ok(!rows.some(l => l.includes('in a box')), rows.join('\n'))
+  const repeat = { source: 'x' }
+  const data = {
+    'data/x.json': J({ fields: { a: 'text' }, rows: [{ a: 'v' }] }),
+  }
+  has(
+    await said([text('t', { repeat })], data),
+    'put this block in a box, the box in a list',
+  )
+  assert.deepEqual(
+    await said(
+      [list([{ id: 'b', kind: 'box', children: [text('t')] }], { repeat })],
+      data,
+    ),
+    [],
+  )
+  const free = { kind: 'free', props: {} } as const
+  const said1 = slotBad(text('t') as never, free)!
+  const slot = JSON.parse(/"slot": (\{.*\})/.exec(said1)![1]!)
+  assert.equal(slotBad({ ...text('t'), slot } as never, free), null)
+})
+
+test('each use of an id after the first is at its own line, and all point at the first', async () => {
+  const at = (lines: string[]) =>
+    lines
+      .filter(l => l.includes('"dup"'))
+      .map(l =>
+        [...l.matchAll(/(\w+\/\w+\.json|site\.json):(\d+)/g)].map(m => m[0]),
+      )
+  const three = await said(
+    [
+      text('dup'),
+      { id: 'b', kind: 'box', children: [text('dup')] },
+      text('dup'),
+    ],
+    {
+      'site.json': site({ pages: ['home.json', 'two.json'] }),
+      'pages/two.json': page([text('dup')], 'two', '/two'),
+    },
+  )
+  const places = at(three)
+  assert.equal(places.length, 3, three.join('\n'))
+  assert.equal(new Set(places.map(p => p[0])).size, 3, three.join('\n'))
+  const firsts = new Set(places.map(p => p[1]))
+  assert.equal(firsts.size, 1, three.join('\n'))
+  const line = (s: string) => +s.split(':')[1]!
+  assert.match(places[0]![1]!, /^pages\/home/)
+  assert.ok(line(places[0]![1]!) < line(places[0]![0]!))
+  const bar = {
+    'site.json': site({
+      header: { id: 'hd', kind: 'row', children: [text('dup')] },
+    }),
+  }
+  const head = at(await said([text('dup'), text('dup')], bar))
+  assert.equal(head.length, 2)
+  for (const [here, first] of head) {
+    assert.match(here!, /^pages\/home/)
+    assert.match(first!, /^site\.json/)
+  }
+  assert.notEqual(head[0]![0], head[1]![0])
+})
+
+test('a form in a piece is named by its part, and a long key is cut', async () => {
+  const lines = await said([{ use: '../pieces/p.json' }], {
+    'pieces/p.json': J({
+      name: 'P',
+      root: {
+        id: 'r',
+        kind: 'column',
+        children: [
+          form([
+            field('q', { hide: { phone: true, tablet: true, desktop: true } }),
+          ]),
+        ],
+      },
+    }),
+  })
+  has(lines, 'its form, the part "f"')
+  const long = 'k'.repeat(5000)
+  const cut = [
+    ...(await said([
+      text('t', { style: { base: { [long]: 1 }, [long]: {} } }),
+    ])),
+    ...(await said([{ use: '../pieces/a.json', [long]: 1 }], {
+      'pieces/a.json': piece('a', 400),
+      'data/x.json': J({ fields: { [long]: 'image' }, rows: [] }),
+    })),
+  ]
+  for (const what of [
+    'style property',
+    'style state',
+    'no setting',
+    'unknown type',
+  ])
+    has(cut, what, 'k'.repeat(40))
+  assert.ok(!cut.join('').includes('k'.repeat(41)))
+})
+
+const run = async (cwd: string, ...args: string[]) => {
+  const o = { out: '', err: '' }
+  const code = await main(args, {
+    cwd,
+    out: s => void (o.out += s),
+    err: s => void (o.err += s),
+  })
+  return { code, ...o }
+}
+
+test('what the commands print of culm.json and of an error is on its line and in plain characters', async t => {
+  const bad = 'd\u001b[2J\u202e\nculm.json:1:1 forged'
+  const dir = await folder(t, {
+    ...BLANK_SITE,
+    'culm.json': J({ plugins: [], out: bad }),
+    'package.json': '{}',
+  })
+  const built = await run(dir, 'build')
+  assert.equal(built.code, 0, built.err)
+  assert.match(
+    built.out,
+    /^Built .*\\u\{1b\}\[2J\\u\{202e\}\\u\{a\}culm\.json/m,
+  )
+  const render = await run(dir, 'render', `${bad}.json`, '--out', 'x.png')
+  assert.equal(render.code, 1)
+  assert.match(render.err, /\\u\{202e\}/)
+  const unknown = await run(dir, bad)
+  for (const s of [built.out, built.err, render.err, unknown.err])
+    for (const l of s.split('\n')) {
+      assert.doesNotMatch(l, HIDDEN)
+      assert.doesNotMatch(l, /^culm\.json:1:1/)
+    }
+})
+
+test('after init beside a package.json the next step does not need its scripts', async t => {
+  const r = await run(await folder(t, { 'package.json': '{}' }), 'init', '.')
+  assert.equal(r.code, 0, r.err)
+  const next = r.out.split('\n').find(l => l.startsWith('Next: '))!
+  assert.match(next, /package\.json.*npm install.*npx culm dev/)
+  assert.doesNotMatch(next, /npm run/)
+  const fresh = await run(await folder(t, {}), 'init', 'site')
+  assert.match(fresh.out, /Next: cd site && npm install && npm run dev/)
+})
+
+const mcp = async (t: TestContext, dir: string) => {
+  const project = await openProject(dir)
+  const server = createMcpServer({
+    ...(await folderMcpOptions(dir, project, undefined, undefined, {
+      local: true,
+    })),
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  t.after(() => client.close())
+  return async (name: string, args: Obj = {}) => {
+    const r = await client.callTool({ name, arguments: args })
+    return (r.content as { text: string }[])[0]!.text
+  }
+}
+
+test('an MCP reply holds no character a reader does not see, and parses to the same value', async t => {
+  const persian = '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'
+  const bad = `x\u202e\u2066\u200b\u009b\u{e0041}${persian}`
+  const dir = await folder(t, {
+    ...BLANK_SITE,
+    'pages/home.json': page([text('t', { props: { runs: [{ text: bad }] } })]),
+  })
+  const call = await mcp(t, dir)
+  const got = await call('describe', { what: 'page', page: 'home' })
+  const refused = await call('write', { ops: [{ op: 'update', id: bad }] })
+  const none = await call(bad)
+  for (const s of [got, refused, none])
+    assert.doesNotMatch(s.replaceAll('\u200c', ''), HIDDEN)
+  assert.match(got + none, /\\u202e\\u2066\\u200b\\u009b\\udb40\\udc41/)
+  assert.ok(none.includes(persian))
+  assert.ok(JSON.parse(none).problems[0].message.includes(bad))
+})
+
+test('over MCP a person releases what must stay, in the file, and the agent is not told to', async t => {
+  const dir = await folder(t, {
+    ...BLANK_SITE,
+    'pages/home.json': page([
+      text('t', { required: true }),
+      text('t2'),
+      form([field('q')]),
+    ]),
+  })
+  const call = await mcp(t, dir)
+  const { revision } = JSON.parse(await call('describe'))
+  for (const [i, [op, key]] of (
+    [
+      [{ op: 'update', id: 't', style: { hidden: true } }, '"required": true'],
+      [{ op: 'update', id: 'q', style: { hidden: true } }, '"required": false'],
+      [{ op: 'remove', id: 't' }, '"required": true'],
+      [{ op: 'remove', id: 'f' }, '"required": false'],
+    ] as const
+  ).entries()) {
+    const s = await call('write', {
+      page: 'home',
+      baseRevision: revision,
+      key: `k${i}`,
+      ops: [op],
+    })
+    const { message } = JSON.parse(s).problems[0]
+    assert.doesNotMatch(message, /To allow that|setRequired|Release it first/)
+    assert.ok(message.includes(key), message)
+    assert.match(message, /a person can.*pages\/home\.json/)
+  }
 })

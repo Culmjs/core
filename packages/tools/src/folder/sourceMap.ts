@@ -21,6 +21,8 @@ export type SourceMap = {
   locateProblem<P extends Problem>(
     p: P,
     tree?: TreeRef,
+    /** For an id used more than twice: which of its refusals in this tree this is, from 0. */
+    nth?: number,
   ): P & Partial<Omit<Spot, never>>
   pageFile(pageId: string): string | undefined
   pieceFile(componentId: string): string | undefined
@@ -68,8 +70,8 @@ export type Recorded = {
   /** piece file of a package component -> how a `use` names it */
   refs?: Map<string, string>
   shaders?: ShaderFiles[]
-  /** The first of two nodes of one tree that were written with one id: `origins` holds the last. */
-  firsts?: Map<string, Origin>
+  /** Every node of a tree that was written with one id, in order: `origins` holds the last. */
+  uses?: Map<string, Origin[]>
   at(file: string, path: JsonPath): Place | undefined
 }
 
@@ -141,7 +143,7 @@ export function makeSourceMap(r: Recorded): SourceMap {
     pageFile: id => r.pages.get(id),
     pieceFile: id => r.pieces.get(id),
     packageRef: file => r.refs?.get(file),
-    locateProblem(p, owner) {
+    locateProblem(p, owner, nth) {
       if (p.nodeId !== undefined) {
         const candidates = treesOf(p.nodeId)
         const hint = owner ? { tree: owner, rest: p.path } : hintedTree(p.path)
@@ -176,18 +178,27 @@ export function makeSourceMap(r: Recorded): SourceMap {
         if (!where) return p
         // two nodes with one id: the problem is at the second, and says where the first is
         if (p.path === 'id' && tree && / is already used /.test(p.message)) {
-          const first =
-            r.firsts?.get(`${treeKey(tree)}|${p.nodeId}`) ??
-            (treeKey(candidates[0]!) === treeKey(tree)
-              ? undefined
-              : origin(candidates[0]!, p.nodeId))
-          const at = first && spot(first.file, first.path)
-          if (at)
+          // in the order validation reads them; a component's ids are its own
+          const order = [
+            'header',
+            'footer',
+            ...[...r.pages.keys()].map(k => `page:${k}`),
+          ]
+          const key = treeKey(tree)
+          const firstTree = order.includes(key)
+            ? order.find(k => r.uses?.has(`${k}|${p.nodeId}`))
+            : key
+          const here = r.uses?.get(`${key}|${p.nodeId}`) ?? []
+          const first = r.uses?.get(`${firstTree}|${p.nodeId}`)?.[0]
+          const it = here[(nth ?? 0) + (firstTree === key ? 1 : 0)]
+          if (first && it) {
+            const at = spot(first.file, first.path)
             return {
               ...p,
-              ...where,
-              message: `${p.message} The other is at ${at.file}:${at.line}.`,
+              ...spot(it.file, it.path),
+              message: `${p.message} The first is at ${at.file}:${at.line}.`,
             }
+          }
         }
         const block = tree && origin(tree, p.nodeId)?.block
         return {

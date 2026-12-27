@@ -36,6 +36,7 @@ import {
 } from '../layout/placement.ts'
 import { effectiveFreeBoxes } from '../layout/phone.ts'
 import { type Registry } from '../registry/index.ts'
+import { HOST_LIMITS } from '../registry/limits.ts'
 import { checkSiteStyles } from '../style/index.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import {
@@ -261,7 +262,7 @@ export function collect(
     if (e.depth > depth) {
       say(
         'RESOURCE_LIMIT_EXCEEDED',
-        `This layout is nested more than ${depth} deep.`,
+        `This layout is nested more than ${depth} deep.${c.site ? ` Nest fewer blocks, or raise limits.depth in culm.json (createRegistry({ limits }) for a host), ${HOST_LIMITS.depth.to} at most.` : ''}`,
         idOf(e.w),
       )
       return null
@@ -977,7 +978,7 @@ export function slotBad(
 ): string | null {
   const s = w.slot as unknown
   if (!isObj(s))
-    return 'has no slot, which says where it sits: write "slot": {} for the usual place.'
+    return `has no slot, which says where it sits: write "slot": ${parent?.kind === 'free' ? '{ "x": 0, "y": 0, "w": 1, "h": 1, "z": 0 }, in columns and rows of the free layout' : '{} for the usual place'}.`
   if (!parent)
     return Object.keys(s).length
       ? 'is the top of the tree and cannot have a position.'
@@ -2298,7 +2299,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     }
     if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
       say(
-        `A ${pspec.label.toLowerCase()} cannot hold ${an(aspec.label)}. It holds ${choices(pspec.children.kinds)}${pspec.children.kinds.includes('box') ? `: put the ${aspec.label.toLowerCase()} in a box` : ''}.`,
+        `A ${pspec.label.toLowerCase()} cannot hold ${an(aspec.label)}. It holds ${choices(pspec.children.kinds)}${pspec.children.kinds.includes('box') && (aspec.parents === 'any' || aspec.parents.includes('box')) ? `: put the ${aspec.label.toLowerCase()} in a box` : ''}.`,
         'kind',
       )
       // a surface narrows these to the kinds its profile has

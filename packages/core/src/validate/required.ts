@@ -218,7 +218,7 @@ export function checkShown(
       const form = [...up].reverse().find(a => a.kind === 'form')
       return n.required === true || (n.kind !== 'form' && n.kind !== 'field')
         ? ' To allow that, remove "required": true from it.'
-        : ` To allow that, write "required": false on ${n.kind === 'form' ? 'the form' : form ? `the field or on its form "${form.id}"` : 'the field'} itself, beside its kind and not in props.`
+        : ` To allow that, write "required": false on ${n.kind === 'form' ? 'the form' : form ? `the field or on its form${locate(form.id).rest ? `, the part "${locate(form.id).rest}",` : ` "${form.id}"`}` : 'the field'} itself, beside its kind and not in props.`
     }
     const what = (n: Node) => {
       const l = locate(n.id)

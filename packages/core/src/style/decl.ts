@@ -2112,7 +2112,7 @@ export function checkStyle(
       key !== 'has' &&
       !(STATES as readonly string[]).includes(key)
     )
-      problems.push(`style.${key} is not a style state`)
+      problems.push(`style.${key.slice(0, 40)} is not a style state`)
   const BASE_ONLY = new Set([
     'appearance',
     'backdrop',
@@ -2136,7 +2136,7 @@ export function checkStyle(
       // An undefined value is no value (JSON drops it), as a tree built in memory may hold one.
       if (v === undefined) continue
       if (!Object.hasOwn(PROPS, k))
-        problems.push(`${label}.${k} is not a style property`)
+        problems.push(`${label}.${k.slice(0, 40)} is not a style property`)
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))

@@ -1,5 +1,5 @@
 import { type Code, type KindSpec, type SiteValue } from '../document/index.ts'
-import { canRepeat, MAX_ROWS } from '../document/kinds.ts'
+import { canRepeat, KINDS, MAX_ROWS } from '../document/kinds.ts'
 import { isObj, UNSAFE_FIELDS } from '../document/rules.ts'
 import { type FieldType } from '../registry/index.ts'
 import {
@@ -195,7 +195,7 @@ export function checkRepeat(
   const r = w.repeat as unknown
   if (!canRepeat(spec, w.kind))
     return say(
-      `Only ${['a list', 'a table', ...[...c.kinds.values()].filter(k => k.repeatable && k.role === 'container').map(k => `a ${k.label.toLowerCase()}`)].join(' or ')} can repeat: put this block in a list, and write the repeat on the list.`,
+      `Only ${['a list', 'a table', ...[...c.kinds.values()].filter(k => k.repeatable && k.role === 'container').map(k => `a ${k.label.toLowerCase()}`)].join(' or ')} can repeat: put this block in ${KINDS.list.children!.kinds!.includes(w.kind) ? '' : 'a box, the box in '}a list, and write the repeat on the list.`,
       'repeat',
     )
   if (

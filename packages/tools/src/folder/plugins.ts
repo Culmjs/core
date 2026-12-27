@@ -879,7 +879,7 @@ export async function loadPlugins(
     for (const [k] of types)
       bad(
         'INVALID_DOCUMENT',
-        `Field "${k}" has an unknown type: it is "text", "number", "boolean", "list" (of texts), or { "rows": { … } } with fields of its own. A picture or a link is "text".`,
+        `Field "${k.slice(0, 40)}" has an unknown type: it is "text", "number", "boolean", "list" (of texts), or { "rows": { … } } with fields of its own. A picture or a link is "text".`,
         ['fields', k],
       )
     if (types.length) {

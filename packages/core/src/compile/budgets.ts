@@ -19,14 +19,14 @@ export const BUDGETS = {
 } as const
 
 /** Where a ceiling is moved, or what lowers the figure. */
+const raised = (key: keyof typeof HOST_LIMITS) =>
+  `raise it with limits.${key} in culm.json (createRegistry({ limits }) for a host), ${HOST_LIMITS[key].to} at most`
 const WAY: Record<string, string> = {
   css: 'raise it with limits.css in culm.json (the limits option of a compile)',
-  appScripts:
-    'it counts the scripts and island modules the page loads, and only the host raises it, with createRegistry({ limits: { appScripts } })',
+  appScripts: `it counts the scripts and island modules the page loads; ${raised('appScripts')}`,
   gpuShaderData: 'use fewer or shorter shaders on the page',
   elements: 'put fewer blocks or repeated rows on the page',
-  depth:
-    'nest fewer blocks; only the host raises it, with createRegistry({ limits: { depth } })',
+  depth: `nest fewer blocks, or ${raised('depth')}`,
 }
 
 /** What a site may change about the ceilings. Only the CSS ceiling is a site's to move: a number raises or lowers it, `false` removes it. */

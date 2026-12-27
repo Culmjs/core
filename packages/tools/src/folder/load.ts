@@ -241,7 +241,7 @@ async function build(
   const pieceFiles = new Map<string, string>()
   const refs = new Map<string, string>()
   const shaders: ShaderFiles[] = []
-  const firsts = new Map<string, Origin>()
+  const uses = new Map<string, Origin[]>()
   const map = makeSourceMap({
     origins,
     trees,
@@ -249,14 +249,13 @@ async function build(
     pieces: pieceFiles,
     refs,
     shaders,
-    firsts,
+    uses,
     at: (file, path) => parse(file).at(path),
   })
   const record = (tree: TreeRef, id: string, o: Origin) => {
     const owner = pkgOf(o.file)
     const at = `${treeKey(tree)}|${id}`
-    const before = origins.get(at)
-    if (before && !firsts.has(at)) firsts.set(at, before)
+    uses.set(at, [...(uses.get(at) ?? []), o])
     origins.set(
       at,
       owner
@@ -637,7 +636,7 @@ async function build(
       }
       if (!comp.props.some(p => p.key === k)) {
         bad(
-          `${rel} has no setting "${k}".`,
+          `${rel} has no setting "${k.slice(0, 40)}".`,
           file,
           [...path, k],
           'INVALID_NODE',
@@ -1045,9 +1044,15 @@ async function build(
       c => [c.root, { component: c.id }] as [Node, TreeRef],
     ),
   ])
+  // the refusals of one id come in the order of its uses
+  const repeated = new Map<string, number>()
   for (const p of validateSite(doc, registry)) {
     const root = ownerOf(p)
-    problems.push(map.locateProblem(p, root && treeOf.get(root)))
+    const owner = root && treeOf.get(root)
+    const key = `${owner && treeKey(owner)}|${p.nodeId}`
+    const nth = repeated.get(key) ?? 0
+    if (p.path === 'id') repeated.set(key, nth + 1)
+    problems.push(map.locateProblem(p, owner, nth))
   }
   return finish(doc, data)
 }
