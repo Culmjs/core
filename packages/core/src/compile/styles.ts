@@ -725,15 +725,17 @@ export function prepareStyles(
         }
       }
       const wd = w.style?.base?.width
-      // in a row that scrolls sideways a share of the width would shrink to fit, and the row never scroll
-      if (
-        typeof wd === 'object' &&
-        (wd.unit === 'px' ||
-          (p.kind === 'row' &&
-            p.style?.base?.direction !== 'column' &&
-            p.style?.base?.overflow === 'scroll-x'))
-      )
-        r.base.push('flex-shrink:0')
+      if (typeof wd === 'object') {
+        // in a row that scrolls sideways a share of the width would shrink to fit, and the row never scroll
+        const rail =
+          p.kind === 'row' &&
+          p.style?.base?.direction !== 'column' &&
+          p.style?.base?.overflow === 'scroll-x'
+        if (wd.unit === 'px' || rail) r.base.push('flex-shrink:0')
+        // with nothing to shrink it, a `fit` basis would draw the block as wide as its longest line, not its width
+        if (wd.unit !== 'px' && rail && f.basis === 'fit')
+          r.base.push('flex-basis:auto')
+      }
       if (lone(ctx.centre, w, p))
         // a lone block with a max width in a row sits in the middle of the row's main axis (a header's inner row)
         r.base.push('margin-inline:auto')

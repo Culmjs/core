@@ -812,6 +812,32 @@ test('the words of a radio take their weight in the dark too', async t => {
   )
 })
 
+test('a card with a fit basis keeps its vw or % width in a row that scrolls sideways', async t => {
+  for (const unit of ['vw', '%'] as const) {
+    const { box } = await open(t, [
+      styled(
+        node(
+          'rail',
+          'row',
+          ['a', 'b', 'c', 'd', 'e'].map(k => ({
+            ...styled(
+              node(`card${k}`, 'column', [
+                text(`t${k}`, 'long words '.repeat(40)),
+              ]),
+              { width: { n: 25, unit } },
+            ),
+            slot: { basis: 'fit' as const },
+          })),
+        ),
+        { overflow: 'scroll-x', width: 'fill' },
+        { phone: { direction: 'row' } },
+      ),
+    ])
+    const want = unit === 'vw' ? 300 : (await box('div:has(>div>p)')).w / 4
+    assert.ok(Math.abs((await box('div:has(>p)')).w - want) < 1, unit)
+  }
+})
+
 test('a row that scrolls sideways keeps cards of a vw or % width and scrolls', async t => {
   for (const unit of ['vw', '%'] as const) {
     const { p, box } = await open(t, [
