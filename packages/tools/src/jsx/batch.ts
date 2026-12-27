@@ -8,7 +8,7 @@ import {
   type Problem,
   type TreeRef,
 } from '@culmjs/core'
-import { projectOps } from '@culmjs/core/internal/projection'
+import { OP_NAMES, projectOps } from '@culmjs/core/internal/projection'
 import { isObj } from '../shared.ts'
 import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
@@ -31,6 +31,13 @@ type Input = Parameters<typeof buildWrite>[2] & {
 }
 type Good = Extract<Built, { ok: true }>
 export const MAX_OPS = 32
+/** Operations `mcp/protect.ts` keeps for a person, in every profile. */
+const PERSONS: readonly unknown[] = [
+  'setBackends',
+  'setOrigins',
+  'setGrants',
+  'setAgents',
+]
 /** A block written as data: no `onInsert` and no setting `fn`, so inserting it runs no plug-in code. The compact write inserts only these. */
 export const dataOnly = (b: BlockDef) =>
   !b.onInsert && !b.settings.some(x => x.fn !== undefined)
@@ -979,7 +986,14 @@ export function buildRequest(
         break
       }
       default:
-        error(`${path}.op`, OPS_MESSAGE)
+        error(
+          `${path}.op`,
+          PERSONS.includes(edit.op)
+            ? `${edit.op as string} is a person's change to the project: ask them for it.${edit.op === 'setAgents' ? ' culm mcp --full takes it only where culm.json lets an agent turn tools on.' : ''}`
+            : (OP_NAMES as readonly unknown[]).includes(edit.op)
+              ? `${OPS_MESSAGE} ${edit.op as string} is an operation of apply, which culm mcp --full serves.`
+              : OPS_MESSAGE,
+        )
     }
   }
   edits.forEach((edit, i) => fromEdit(i, () => orderedItem(edit, `ops[${i}]`)))

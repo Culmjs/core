@@ -45,31 +45,34 @@ export type Alternate = {
 
 /** Inventory keys name files. Strip literal URL suffixes before interpreting
  * escapes: an encoded '?' or '#' is still part of the filename. */
-export function knownMedia(
+export function mediaKey(
   src: unknown,
-  available: ReadonlySet<string> | undefined,
-): boolean {
+  available: { has(path: string): boolean } | undefined,
+): string | undefined {
   if (
     !available ||
     typeof src !== 'string' ||
     !src.startsWith('/') ||
     src.startsWith('//')
   )
-    return false
+    return undefined
   const path = src.split(/[?#]/, 1)[0]
-  if (available.has(path)) return true
+  if (available.has(path)) return path
   try {
     // Match the folder inventory's encoded spelling, segment by segment.
-    return available.has(
-      path
-        .split('/')
-        .map(s => encodeURIComponent(decodeURIComponent(s)))
-        .join('/'),
-    )
+    const encoded = path
+      .split('/')
+      .map(s => encodeURIComponent(decodeURIComponent(s)))
+      .join('/')
+    return available.has(encoded) ? encoded : undefined
   } catch {
-    return false
+    return undefined
   }
 }
+export const knownMedia = (
+  src: unknown,
+  available: ReadonlySet<string> | undefined,
+): boolean => mediaKey(src, available) !== undefined
 
 /** An address of a part of one of the site's pages, with the id that page writes; any other address as it is. */
 function sectionUrl(

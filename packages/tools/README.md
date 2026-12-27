@@ -46,6 +46,9 @@ culm check [--chrome path] [--classes 1,2,3]
                                     (in a package folder, one with culm-package.json: validate the package)
 culm add <spec>                     copy a package, name@1.2.3 or git+https://host/repo.git#<commit>, into
                                     packages/ and wait for a person to approve it; nothing of it runs
+culm add font <family> [--weights 400,700] [--italic]
+                                    fetch a Google font and its licence into fonts/
+culm add icon <set:name> …          fetch Iconify icons, such as lucide:camera, with the licence of their set
 culm approve <name>                 a person at a terminal approves an added package: it prints what the package
                                     holds and asks for its name, typed; with no terminal it exits 2 (no flag skips it;
                                     a shell with a pseudo-terminal could still type the name, see docs/app/packages.md)

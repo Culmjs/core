@@ -54,7 +54,7 @@ function site(menu = false): SiteDocument {
       props: { label: 'Cookie choice', link: { url: '#culm-consent' } },
     },
   ]
-  // a header menu is what makes the page write a skip link
+  // two links or more, or a menu, in the header make the page write a skip link
   if (menu) doc.header.children.push(node('mn', 'menu'))
   doc.pages.push(
     pageOf('about', '/about', 'About', 'About page'),
@@ -463,6 +463,8 @@ test('consent ask: Tab reaches Accept then Decline, Enter on Accept starts the v
   const { p } = await open(t, GA)
   await sleep(300)
   await p.tab()
+  assert.equal(await p.evaluate(`document.activeElement.className`), 's-skip')
+  await p.tab()
   assert.equal(await p.evaluate(`document.activeElement.textContent`), 'Accept')
   await p.tab()
   assert.equal(
@@ -575,6 +577,8 @@ test('consent ask never gates Plausible: its page view goes out before any choic
 test('consent ask: the bar never covers the focused element, its buttons show a focus ring, and the padding goes with the bar', async t => {
   const { p } = await open(t, GA)
   await sleep(300)
+  await p.tab()
+  assert.equal(await p.evaluate(`document.activeElement.className`), 's-skip')
   await p.tab()
   assert.equal(await p.evaluate(`document.activeElement.textContent`), 'Accept')
   assert.deepEqual(
