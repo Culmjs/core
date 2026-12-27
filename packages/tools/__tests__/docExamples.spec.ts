@@ -6,6 +6,7 @@
 //                                output        what Culm answers: read as JSON, not run
 //   jsx, html                    write         sent through `write` to a new site
 //   ts                           (nothing)     type-checked against the packages
+//                                plugin        its default export is also registered as a plug-in, and each of its blocks inserted and set
 //                                types=<name>  its types are the ones the package exports
 //   sh                           (nothing)     each command is known, with its options
 //   text                         outline       an outline a surface takes; with no word, a drawing or printed text
@@ -27,7 +28,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { createRegistry } from '@culmjs/core'
+import {
+  applySetting,
+  createRegistry,
+  emptySite,
+  insertBlock,
+  type Look,
+  readSettings,
+  validateSite,
+} from '@culmjs/core'
 import { silentLosses } from '@culmjs/core/measure'
 import { createSurface } from '@culmjs/surface'
 import { init } from '../src/cli/init.ts'
@@ -101,7 +110,7 @@ const RUN: Record<string, RegExp> = {
   glsl: /^file=\S+$/,
   jsx: /^write$/,
   html: /^write$/,
-  ts: /^(?:types=\S+)?$/,
+  ts: /^(?:plugin|types=\S+)?$/,
   sh: /^$/,
   text: /^(?:outline)?$/,
   md: /^$/,
@@ -376,6 +385,49 @@ test('the TypeScript examples fit the types of the packages', () => {
     }),
   )
   assert.deepEqual(said, [])
+})
+
+const LOOK: Look = {
+  id: 'plain',
+  name: 'Plain',
+  family: 'Minimal',
+  brand: '#9a3412',
+  ink: '#1c1917',
+  bg: '#ffffff',
+  headingFont: 'sys:serif',
+  bodyFont: 'sys:sans',
+  corners: 6,
+  dark: 'light',
+}
+
+test('a plug-in of the docs is registered, and its blocks are inserted and set', async () => {
+  const plugins = all.filter(e => e.lang === 'ts' && e.how === 'plugin')
+  assert.ok(plugins.length)
+  for (const e of plugins) {
+    // in the tree of this package, so that its imports are found
+    const dir = await mkdtemp(
+      fileURLToPath(new URL('../.doc-plugin-', import.meta.url)),
+    )
+    dirs.push(dir)
+    await writeFile(join(dir, 'plugin.ts'), e.text)
+    const { default: plugin } = await import(join(dir, 'plugin.ts'))
+    const registry = createRegistry()
+    registry.use(plugin)
+    for (const block of registry.blocks())
+      for (const look of block.looks) {
+        const made = insertBlock(registry, block.id, look.id, 'b1')
+        assert.ok(made.ok, `${e.at} ${JSON.stringify(made)}`)
+        for (const s of block.settings) {
+          const value = s.type === 'number' ? s.max! : 'Words'
+          const set = applySetting(registry, made.root, s.key, value)
+          assert.ok(set.ok, `${e.at} ${JSON.stringify(set)}`)
+          assert.equal(readSettings(registry, set.root)[s.key], value, e.at)
+        }
+        const doc = emptySite('Site', LOOK)
+        doc.pages[0]!.root.children = [{ ...made.root, slot: {} }]
+        assert.deepEqual(validateSite(doc, registry), [], e.at)
+      }
+  }
 })
 
 /** The options and commands a help text names. */

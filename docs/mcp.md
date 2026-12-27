@@ -4,7 +4,7 @@
 
 The server has no accounts and no identity. It does not sign anyone in and does not know who is calling. The one secret it uses is a random token on the local port, which keeps other programs on the same machine out (see "The local port").
 
-For the folder the server works on, see [folder-sites.md](folder-sites.md). For the operations a tool takes, see "Changing a site" in [overview.md](overview.md).
+For the folder the server works on, see [folder-sites.md](folder-sites.md). For the kinds and their values, and how a file spells what `write` takes in short, see [nodes.md](nodes.md). For the operations a tool takes, see "Changing a site" in [overview.md](overview.md).
 
 ## Starting it
 

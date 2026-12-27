@@ -211,7 +211,11 @@ A data source may declare `key`, naming a text or number field. Key values are c
 - A key value is a non-empty text or a finite number, compared as text, at most 128 UTF-8 bytes. A missing or duplicate value is refused (`surface.rowKey`, `INVALID_DOCUMENT`, with the path `<source>.<row index>.<key>`).
 - In a top-level, ungrouped repeat over a keyed source, the id of each copy ends in `~k` plus the hex of the key's UTF-8 bytes. Every other copy keeps its position. Site builds are unchanged.
 
+The source comes from a plug-in on the registry; the [README](../../packages/surface/README.md#rows-for-a-list) registers one.
+
 ## Layout
+
+In the `phone` layout a `row` is drawn as a column, whatever its `base` says and however wide the panel is. Give a row that must stay one `"phone": { "direction": "row" }`.
 
 `surface.setLayout(layout)` redraws the held document and rows for `desktop`, `tablet` or `phone`, and keeps that layout for later batches and `setData`. It returns `{ ok: true, revision, patch }` with the revision unchanged, like `setData`. A layout of another word is refused with `INVALID_OPERATION`, path `layout`. A redraw past the profile's `elements` or `depth` is refused as a batch is. A refused call changes nothing. The client entry has it too.
 

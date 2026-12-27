@@ -28,7 +28,7 @@ The module's default export is `mount(el, settings, ctx)`. A function it returns
 `ctx` is `{ get, set, load, on, size }`:
 
 - `ctx.get(name)` and `ctx.set(name, value)` read and write site values. **They do nothing on a page that has no live script**, that is, a page with no live node, no live island source and no value it reads.
-- `ctx.load(source, send?)` loads a source the island declared in `sources`, with the visitor's key, and returns its rows. A source it did not declare is refused without a request. **This is advisory for in-page code**: see "In-page islands" below.
+- `ctx.load(source, send?)` loads a source the island declared in `sources`, with the visitor's key, and returns a promise of its rows. `send` is a plain object of names and values, `ctx.load('items', { q: 'rye', page: 2 })`: a `GET` source gets them in the address, any other as a JSON body. The promise rejects when the service refuses, the network fails or the answer holds no list. What it rejects with is not fixed, so a module that must know the status calls `fetch` itself. A source it did not declare is refused without a request. **This is advisory for in-page code**: see "In-page islands" below.
 - `ctx.on('size' | 'visible', fn)` and `ctx.size` (`{ w, h, x, y, visible }`, one live object).
 - Timing: `now` mounts at once; `idle` in an idle callback; `visible` when the element is within 200 pixels of the screen; `interact` on the first pointer-over, press, key or focus inside it (a hover counts). **`visible` and `interact` defer only the mount.** The module's file is loaded, and its top-level code runs, when the page loads.
 

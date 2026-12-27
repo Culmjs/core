@@ -31,6 +31,25 @@ In the site folder:
 
 The script is on a built page only when that page has a tool that is drawn. `culm check` lists each page's declared tools.
 
+On a site with `navigation: "swap"` a page that has a tool is loaded in full, not changed in place, so nothing the visitor opened or typed stays when they come back to it.
+
+## Test your tools
+
+Start Chrome with `--enable-features=WebMCPTesting,WebMCP`, open a built page, and list and call its tools from the page:
+
+```ts
+const { modelContext } = document as any
+const tools = await modelContext.getTools() // each with a name and a description
+const tool = tools.find((t: { name: string }) => t.name === 'sendContact')
+const answer = await modelContext.executeTool(tool, {
+  email: 'a@example.org',
+  message: 'Hello',
+})
+JSON.parse(answer) // the result, or { ok: false, reason }
+```
+
+The second argument is an object, not JSON text, and the answer is JSON text. It is `"undefined"` for a tool that returns nothing.
+
 ## What is listed
 
 The script registers a tool when the element a visitor would press is visible by `checkVisibility()`: it and everything around it is displayed, and it is not inside a closed `details` or an `inert` subtree, and is not `aria-disabled="true"` (a `more` button once its list shows every row). While a modal `dialog` is open (`showModal()`), only the tools inside it are listed, and with several modals open (one opened from another) only the tools inside all of them: the page behind it is not reachable by a visitor. Two modals open side by side, neither inside the other (a dialog that opens another with `do: { open }`), list no tool until one closes: the page does not say which modal is on top, and the script, held to 3,456 bytes, does not track the order they opened in, so it lists none rather than one a visitor cannot reach. For a trigger-loaded tool that is the firing element; for an island's act it is the island's element. It checks again, once at most every 99 ms, after a window `resize`, a `toggle` anywhere in the document (a `details`, a popover or a dialog opening or closing) or an attribute written anywhere in it (a state change, a style), and registers again if the set of such elements has changed.

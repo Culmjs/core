@@ -162,7 +162,7 @@ A site that reads from a web service adds these keys, each described in [app/liv
 
 `cache` (`true`, `false` or seconds) and `dnsPrefetch` (`true` or `false`) are for every page that sets none of its own: how long a browser keeps a page ([app/policy.md](app/policy.md#how-long-a-browser-keeps-a-page)), and whether it looks up the hosts a page links to before a click ([app/policy.md](app/policy.md#looking-up-linked-hosts-early)).
 
-A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `skip` (the skip link's text), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
+A language may carry `labels`, the words a page in that language shows for its menus and links: `siteMenu` and `footerMenu` (the names of the menu `nav`s), `menu` (the word on a dropdown menu), `languages` (the languages menu's name), `breadcrumb`, `skip` (the skip link's text), `trap` (the name of a form's trap field, which no visitor sees), and `consent`, `consentText`, `accept` and `decline` (the cookie prompt's region name, sentence, and two buttons; see Consent above), and `missing` and `wrong` (what a form says of a required field left empty, and of any other answer it refuses; without them the browser says it in its own language). Each is plain text of at most 60 characters, except `consentText`, a sentence, which may be 200. Culm has no translation table: a word left out stays English, and a page in a language with no `labels` is written as before. For example, `{ "code": "ar", "dir": "rtl", "labels": { "siteMenu": "قائمة الموقع", "footerMenu": "قائمة التذييل" } }`. The skip link, the cookie prompt and a `breadcrumb` row take their labels the same way.
 
 One folder can hold pages in several languages:
 
@@ -177,6 +177,7 @@ One folder can hold pages in several languages:
 ```
 
 - `lang` on a page is a code of the list. The page is written in that language, its direction and its labels; a page with none is in the first language. `culm build` and `culm check` name a language no page is in.
+- Write a design once, for left to right. On a page in an `rtl` language Culm turns `padding`, `margin`, `radius`, the sides of a `border` and more around. [The overview](overview.md#shapes-and-placement) lists what is turned and what is not.
 - `translationOf` is the `id` of the page it is a translation of. The two then name each other in their heads (`hreflang`, with full addresses when `site.json` has a `url`), and a menu with `which: "languages"` lists them by the `name` of each language.
 - Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, so words written in them are not translated.
 - `lang` on a text or a button, or on a run of a text (`{ "text": "سلام", "lang": "fa" }`, or `<span lang="fa">` in written JSX and HTML), says that these words are in another language, so a screen reader reads them in it.
@@ -247,7 +248,7 @@ A page that is on and whose first slug segment is `assets`, `_fonts` or `culm-ma
 
 A page's `root`, and every child, is one of three things.
 
-- **A node** is the document's node with `id`, `slot` and `name` optional. A missing `slot` is the default for the parent's kind; a missing `name` is the kind's label.
+- **A node** ([nodes.md](nodes.md) lists the kinds and their values) is the document's node with `id`, `slot` and `name` optional. A missing `slot` is the default for the parent's kind; a missing `name` is the kind's label.
 - **A short form** is `{ "block": id, "look"?: id, "id"?: id, ...settings }`. Every other key is a setting of that block. The loader expands it with the registered block, so a short form can use only what the block declares. An unknown setting is a problem at the key.
 - **A use** is `{ "use": path, "id"?: id, "name"?: text, ...values }`. The path is relative to the file. Beside the piece's own settings, a use may also carry node-level fields (`slot`, `placement`, `hide`, `showIf`, `showIfAny`, `locked`, `overrides`, `bind`, `children`) when not declared as piece settings. `name` is the name of the node; a piece that declares a setting called `name` keeps that key for the setting, and a differing node name on such a use is a problem.
 
@@ -268,7 +269,7 @@ Place this plain node in the `children` of a page column, then run `culm build`.
 }
 ```
 
-`motion` is a node field, alongside `props` and `style`. Its value contains a trigger and either a registered `effect` (with optional numeric `settings`) or a sequence of `steps`. Delete the field to clear it in a file; `null` is the edit operation's instruction to delete. See [Motion on a heading](mcp.md#motion-on-a-heading) for a checked sequence and the equivalent `write` calls. `culm schema` includes the field for editors; `culm build` checks the program against the actual registry and tree and reports malformed motion at its source.
+`motion` is a node field, alongside `props` and `style`. Its value contains a trigger and either a registered `effect` (with optional numeric `settings`) or a sequence of `steps`. [motion.md](motion.md) has every trigger, target and value. Delete the field to clear it in a file; `null` is the edit operation's instruction to delete. See [Motion on a heading](mcp.md#motion-on-a-heading) for a checked sequence and the equivalent `write` calls. `culm schema` includes the field for editors; `culm build` checks the program against the actual registry and tree and reports malformed motion at its source.
 
 Setting motion on a `block` shorthand or one of its children via MCP expands that block in the page file. A `use` shorthand cannot hold `motion`: a motion edit there is refused. To animate every use, explicitly edit the node in the piece file; for just one use, `detach` it first and edit the resulting nodes.
 
