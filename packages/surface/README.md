@@ -112,7 +112,16 @@ const view = mountSurface(el, {
 How a patch gets from the server to `view.patch` is the product's own transport. Send each `patch` from `apply` or `setData` to `view.patch`.
 
 - If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
-- `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it.
+- `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it. After a deploy it is most often a page that is older than the server, which no later patch repairs: reload the page, or load the new mount file and mount again from `surface.snapshot()`. A reload loses what a person typed, so ask first:
+
+  ```ts
+  try {
+    view.patch(patch)
+  } catch {
+    if (confirm('This page is out of date. Reload it?')) location.reload()
+  }
+  ```
+
 - [The mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount) says what a patch keeps, how to empty a sent field, where the focus goes and what is read out.
 - `onAction` events are `submit`, `press` and `goTo`. Send them to the server and check every value there. The mount reports what the person did and trusts none of it.
 

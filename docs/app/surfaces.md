@@ -218,7 +218,7 @@ A data source may declare `key`, naming a text or number field. Key values are c
 `look.dark` is what a surface starts with: `light`, `dark`, or `auto`, which follows the visitor's system. A page with a switch of its own passes it on in one of two ways.
 
 - `surface.setScheme('light' | 'dark' | 'auto')` redraws the surface, and returns what `setLayout` does. It stays for later batches. The document is not changed, so a surface made again from `state()` starts with its look's own.
-- `view.setScheme(...)`, on the mounted view, needs no server. It wins over what every later patch says. A shimmer keeps its light colours on a look that is `light`, as the dark ones are not sent.
+- `view.setScheme(...)`, on the mounted view, needs no server, and throws on another word. It wins over what every later patch says. A shimmer keeps its light colours on a look that is `light`, as the dark ones are not sent.
 
 The MCP Apps view does not follow its host's theme.
 
@@ -254,7 +254,7 @@ A full state is reconciled with the elements already there, so typed text surviv
 - An element is kept while its tag, `type`, field key and parent stay the same. The rest lose typed text and focus, and the browser may fire `blur`.
 - The focused element is not moved within its parent, but it can still move across inline wrappers.
 - A patch does not lose the focus. When it removes, hides or disables the focused element, the focus goes to the same element drawn again in the same form, or else to the nearest block around it, and back when the element can be used again. The focus is never taken from the page outside the surface.
-- What a person typed or chose stays through a patch. Once they send the form, a patch that changes a field's `value` or `checked` changes the field. To empty a field that has no `value`, set `value` to `""`, and the next time to `null`: each is a change. A `message` field that starts empty has no such pair: take it out and add it again under another id, with the same `key`.
+- What a person typed or chose stays through a patch. When the field with the focus is drawn again (moved, or under another id with the same `key`) in the same form and with the same type, what was typed goes with it. Once they send the form, a patch that changes a field's `value` or `checked` changes the field. To empty a field that has no `value`, set `value` to `""`, and the next time to `null`: each is a change. A `message` field that starts empty has no such pair: once the form is sent, take it out and add it again under another id, with the same `key`.
 - Text that a patch changes is read out by a screen reader, half a second after the patches stop, up to 500 characters. A text that grew is read on from where it was. The first drawing is not read. `announce: false` turns it off, for a product that says so itself.
 - A surface draws no `<main>`: the page around it has one.
 - Every submit is cancelled. A form with an action reports `submit`.

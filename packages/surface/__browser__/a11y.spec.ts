@@ -250,6 +250,18 @@ test('the chosen one of two buttons stays pressed through a patch of something e
   assert.deepEqual(await pressed(), ['false', 'true'])
 })
 
+test('view.setScheme takes only its three words', async () => {
+  await shown([text('t', 'Hi')])
+  const said = await read<string>(
+    `(() => { try { window.views.host.setScheme('dark s-hidden') } catch (e) { return e.message } })()`,
+  )
+  assert.equal(said, 'A scheme is light, dark or auto.')
+  assert.doesNotMatch(
+    await read<string>(`window.root.firstElementChild.className`),
+    /s-hidden/,
+  )
+})
+
 test('a choice drawn by a later patch says what is chosen now', async () => {
   const choice = (id: string) => ({
     id,
@@ -405,4 +417,110 @@ test('in a frame that is not in use, a patch takes no focus from the page around
   assert.equal(await read(inUse), false)
   await change(s, { op: 'remove', id: 'aq' })
   assert.equal(await read(inUse), false)
+})
+
+const value = (id: string) =>
+  read(`window.root.querySelector('[data-id=${id}] [data-key]').value`)
+const typeIn = (id: string, words: string) =>
+  read(`{ const c = window.root.querySelector('[data-id=${id}] [data-key]')
+    c.focus(); c.value = '${words}'
+    c.dispatchEvent(new Event('input', { bubbles: true })) }`)
+const two = () => {
+  const f = form('a')
+  f.children.push({ id: 'side', kind: 'column', children: [] } as never)
+  return f
+}
+const move = (id: string, parent: string) => ({
+  op: 'move',
+  id,
+  parent,
+  index: 0,
+})
+
+test('what is typed goes with a field that is drawn again in its form while it has the focus', async () => {
+  let s = await shown([two()])
+  await typeIn('aq', 'typed')
+  await change(s, move('aq', 'side'))
+  assert.deepEqual([await value('aq'), await focused()], ['typed', 'input'])
+
+  // its label becomes empty
+  s = await shown([form('a')])
+  await typeIn('aq', 'typed')
+  await change(s, { op: 'setProps', id: 'aq', props: { label: '' } })
+  assert.equal(await value('aq'), 'typed')
+
+  // under another id, with the same key
+  s = await shown([form('a')])
+  await typeIn('aq', 'typed')
+  const again = { ...form('a').children[0]!, id: 'new' }
+  await change(
+    s,
+    { op: 'remove', id: 'aq' },
+    { op: 'add', parent: 'a', index: 0, node: again },
+  )
+  assert.equal(await value('new'), 'typed')
+
+  // once sent, that is how a field is emptied
+  await read(`window.root.querySelector('form').requestSubmit()`)
+  await change(
+    s,
+    { op: 'remove', id: 'new' },
+    { op: 'add', parent: 'a', index: 0, node: { ...again, id: 'new2' } },
+  )
+  assert.equal(await value('new2'), '')
+})
+
+test('the pick of a radio group goes with it, and a pick that is gone does not empty a select', async () => {
+  const field = (input: string, values: string[]) => {
+    const f = two()
+    Object.assign(f.children[0]!.props, {
+      input,
+      options: values.map(v => ({ value: v, label: v })),
+    })
+    return f
+  }
+  let s = await shown([field('radio', ['a', 'b', 'c'])])
+  await read(
+    `{ const c = window.root.querySelector('[value=c]'); c.focus(); c.click() }`,
+  )
+  await change(s, move('aq', 'side'))
+  assert.deepEqual(
+    await read(
+      `[window.root.activeElement?.value, window.root.querySelector(':checked')?.value]`,
+    ),
+    ['c', 'c'],
+  )
+
+  s = await shown([field('select', ['a', 'b'])])
+  await typeIn('aq', 'b')
+  await change(s, move('aq', 'side'), {
+    op: 'setProps',
+    id: 'aq',
+    props: { options: [{ value: 'a', label: 'a' }] },
+  })
+  assert.equal(
+    await read(`window.root.querySelector('select').selectedIndex`),
+    0,
+  )
+})
+
+test('what is typed never goes to another form or to a field of another type', async () => {
+  let s = await shown([form('a'), form('b')])
+  await typeIn('aq', 'typed')
+  await change(s, { op: 'remove', id: 'bq' }, move('aq', 'b'))
+  assert.equal(await value('aq'), '')
+
+  s = await shown([form('a')])
+  await typeIn('aq', 'typed')
+  await change(s, { op: 'setProps', id: 'aq', props: { input: 'search' } })
+  assert.equal(await value('aq'), '')
+})
+
+test('a password is never carried over', async () => {
+  // no server sends a password field, and checkPatch refuses it: one put there by hand stands in for it
+  const s = await shown([two()])
+  await read(`window.root.querySelector('input').type = 'password'`)
+  await typeIn('aq', 'secret')
+  await change(s, move('aq', 'side'))
+  assert.equal(await value('aq'), '')
 })

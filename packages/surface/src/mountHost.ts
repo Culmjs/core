@@ -48,6 +48,9 @@ const setValue = (x: Element, v: string | boolean) => {
   else if (typeof v === 'boolean') c.checked = v
   else c.value = v
 }
+/** Whether a list or a group still has a choice of this value. */
+const offers = (x: Element, v: string | boolean) =>
+  [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
 const HOST_STYLE = [
   ['display', 'block'],
   ['contain', 'layout paint'],
@@ -183,6 +186,12 @@ export function mountSurface(
         trail.push([x, attr(x, 'data-id')])
     }
     const key = trail[0] && attr(trail[0][0], 'data-key')
+    // what the focused control holds, a radio's group for a radio: read now, as drawing can change a radio's
+    const holds = (x: Element | null | undefined) =>
+      x && attr(x, 'type') === 'radio' ? x.closest('fieldset') : x
+    const old = at !== stand && key ? holds(at) : undefined
+    const typed =
+      old && ([valueOf(old), valueOf(old, true), givenOf(old)] as const)
     return () => {
       const usable = (x: Element) =>
         x.isConnected && !x.matches(':disabled') && x.checkVisibility()
@@ -192,13 +201,10 @@ export function mountSurface(
         x.isConnected ? x : id === null ? undefined : els.get(id),
       )
       // a control drawn again is looked for in its own form only: another row's or form's may have the same key
+      const form = now[trail.findIndex(([x]) => x.localName === 'form')]
       const again =
         key &&
-        [
-          ...(now[
-            trail.findIndex(([x]) => x.localName === 'form')
-          ]?.querySelectorAll('[data-key]') ?? []),
-        ].find(
+        [...(form?.querySelectorAll('[data-key]') ?? [])].find(
           c =>
             attr(c, 'data-key') === key &&
             (attr(c, 'type') !== 'radio' ||
@@ -218,6 +224,27 @@ export function mountSurface(
         }
         if (root.activeElement !== to) continue
         stand = i > 1 ? to : undefined
+        // what was typed goes along to the same field of the same form, unless it was sent: then a new id or value is how a patch empties it
+        const c = holds(to)
+        if (
+          typed &&
+          c &&
+          to === again &&
+          !old.isConnected &&
+          to.localName === first.localName &&
+          attr(to, 'type') === attr(first, 'type') &&
+          typed[0] !== typed[1] &&
+          (!/^(select|fieldset)$/.test(c.localName) || offers(c, typed[0])) &&
+          !(
+            taken.has(old) &&
+            (typed[2] !== givenOf(c) ||
+              attr(to.closest('[data-id]')!, 'data-id') !==
+                trail.find(([, id]) => id !== null)?.[1])
+          )
+        ) {
+          setValue(c, typed[0])
+          if (taken.has(old)) taken.add(c)
+        }
         return
       }
     }
@@ -392,9 +419,7 @@ export function mountSurface(
         v !== start &&
         /^(select|fieldset)$/.test(x.localName) &&
         valueOf(x) !== v &&
-        [...x.querySelectorAll('option,input')].some(
-          o => attr(o, 'value') === v,
-        )
+        offers(x, v)
       )
         setValue(x, v)
     }
@@ -483,6 +508,8 @@ export function mountSurface(
       return true
     },
     setScheme(to) {
+      if (!/^(light|dark|auto)$/.test(to))
+        throw new Error('A scheme is light, dark or auto.')
       scheme = to
       paint()
     },
