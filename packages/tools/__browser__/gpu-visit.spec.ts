@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import test, { after, before } from 'node:test'
+import { compilePage, createRegistry, type Node, type Size } from '@culmjs/core'
+import { node, siteWith, text } from '../../core/__tests__/kit.ts'
+import { openBrowser, type Browser, type Page } from '../src/measure/browser.ts'
+
+// A visit to a page with a custom shader as it is served: the loader, the host and the real clock.
+let browser: Browser
+before(async () => {
+  const r = await openBrowser()
+  assert.ok(r.ok, JSON.stringify(r))
+  browser = r.browser
+})
+after(() => browser?.close())
+
+const region = (id: string, height: Size): Node => ({
+  ...node(id, 'column', [text(id + 'title', 'Field notes')]),
+  style: { base: { bg: '#224466', height } },
+  motion: { trigger: 'enter-view', gpu: 'fx' },
+})
+const px = (n: number): Size => ({ n, unit: 'px' })
+const at = (id: string) => `document.querySelector('[data-id="${id}"]')`
+const painted = (id: string) => `${at(id)}?.hasAttribute('data-gpu-painted')`
+
+async function visit(
+  nodes: Node[],
+  run: (p: Page, origin: string) => Promise<void>,
+  header?: Node[],
+) {
+  const doc = siteWith(nodes, {
+    customEffects: [
+      {
+        name: 'fx',
+        settings: {},
+        source:
+          'vec4 shade(vec2 uv){return vec4(uv.x,0.5+0.5*sin(u_time),0.0,1.0);}',
+      },
+    ],
+  })
+  if (header) doc.header.children = header
+  const c = compilePage(doc, 'home', {
+    registry: createRegistry({ gpu: { enabled: true } }),
+    mode: 'measure',
+  })
+  assert.ok(c.ok, JSON.stringify(c.problems))
+  assert.deepEqual(c.problems, [])
+  const server = createServer((req, res) => {
+    if (req.url === '/_culm/gpu.js')
+      res.setHeader('content-type', 'text/javascript').end(c.assets![0].content)
+    else
+      res
+        .setHeader('content-type', 'text/html')
+        .end(req.url === '/away' ? '<p>Another page' : c.html)
+  })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  const p = await browser.newPage()
+  try {
+    await p.unblock()
+    await p.setViewport(1440, 900)
+    await p.setReducedMotion(false)
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    assert.ok((await p.goto(origin, 15000)).ok)
+    await run(p, origin)
+    assert.deepEqual(p.errors, [])
+  } finally {
+    await p.close()
+    server.close()
+    server.closeAllConnections()
+  }
+}
+async function wait(p: Page, condition: string, tries = 400) {
+  const ok = await p.evaluate(
+    `(async()=>{for(let n=0;n<${tries};n++){if(${condition})return true;await new Promise(r=>setTimeout(r,20))}return false})()`,
+  )
+  if (!ok)
+    assert.fail(
+      `${condition}: ${await p.evaluate(`JSON.stringify([innerWidth,innerHeight,[...document.querySelectorAll('[data-gpu-run]')].map(e=>[e.dataset.id,e.hasAttribute('data-gpu-painted')]),{...localStorage}])`)}`,
+    )
+}
+
+test('a custom shader paints a band of any height at any window size', async () => {
+  await visit([region('band', px(500))], async p => {
+    for (const [w, h] of [
+      [1440, 900],
+      [1366, 768],
+      [1920, 1080],
+      [1280, 800],
+      [390, 844],
+    ] as const) {
+      await p.setViewport(w, h)
+      await wait(p, `innerWidth===${w} && ${painted('band')}`)
+    }
+  })
+})

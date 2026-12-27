@@ -333,7 +333,6 @@ export function hostGpu(
         )
         const ok =
           !forms.some(f => cut(f, vis)) &&
-          (mode || !vis.some((v, k) => sc(v, k) % 1)) &&
           cut([x, y, R2, T], [0, 0, dw, dh]) &&
           backdrop(el, vis, b, mode === 2, live)
         if (!ok) return (hide(row), (blocked = 1))
