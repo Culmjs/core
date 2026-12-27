@@ -8,7 +8,7 @@ import {
   type Problem,
   type TreeRef,
 } from '@culmjs/core'
-import { projectOps } from '@culmjs/core/internal/projection'
+import { OP_NAMES, projectOps } from '@culmjs/core/internal/projection'
 import { isObj } from '../shared.ts'
 import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
@@ -965,7 +965,12 @@ export function buildRequest(
         break
       }
       default:
-        error(`${path}.op`, OPS_MESSAGE)
+        error(
+          `${path}.op`,
+          (OP_NAMES as readonly unknown[]).includes(edit.op)
+            ? `${OPS_MESSAGE} ${edit.op as string} is an operation of apply, which culm mcp --full serves.`
+            : OPS_MESSAGE,
+        )
     }
   }
   edits.forEach((edit, i) => fromEdit(i, () => orderedItem(edit, `ops[${i}]`)))

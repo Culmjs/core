@@ -795,7 +795,7 @@ test('elements and depth count the expanded tree, nested repeats included', () =
 })
 
 test('a page over a ceiling still compiles and reports RESOURCE_LIMIT_EXCEEDED', () => {
-  const many = Array.from({ length: 900 }, (_, i) =>
+  const many = Array.from({ length: 1_800 }, (_, i) =>
     node(`n${i}`, 'column', undefined),
   ).map((n, i) => ({
     ...n,

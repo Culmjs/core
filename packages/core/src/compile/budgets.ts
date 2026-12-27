@@ -12,7 +12,7 @@ export const BUDGETS = {
   toolScript: TOOL_SCRIPT_MAX,
   /** Inline shader source per page. WASM sizes are enforced at registration. */
   gpuShaderData: 16_384,
-  css: 16_000,
+  css: 40_000,
   elements: 2_000,
   /** A host may raise it (`createRegistry({ limits })`). */
   depth: HOST_LIMITS.depth.from,
@@ -109,7 +109,7 @@ export function checkBudgets(
     .map(([key, n]) => ({
       code: 'RESOURCE_LIMIT_EXCEEDED',
       path: key,
-      message: `${key} is ${n}, the ceiling is ${ceiling(key)}`,
+      message: `${key} is ${n}, the ceiling is ${ceiling(key)}${key === 'css' ? '; limits.css in culm.json changes it' : ''}`,
       measured: n,
       limit: ceiling(key),
     }))

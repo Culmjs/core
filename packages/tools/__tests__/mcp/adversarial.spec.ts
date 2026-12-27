@@ -292,7 +292,7 @@ test('protect handles duplicate secret names and grants without comparator skew'
 test('MCP render forwards limits.css from server options to renderImage', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-render-limits-'))
   dirs.push(dir)
-  // Build a page whose compiled CSS exceeds the 16 KiB default ceiling (~40 KB)
+  // Build a page whose compiled CSS exceeds the default ceiling (~40 KB)
   const children = Array.from({ length: 40 }, (_, i) => {
     const layer = (shift: number) => ({
       padding: [
@@ -344,7 +344,7 @@ test('MCP render forwards limits.css from server options to renderImage', async 
     (over.json.findings as { check: string; message: string }[]).some(
       f =>
         f.check === 'invalid' &&
-        /css is \d+, the ceiling is 16000/.test(f.message),
+        /css is \d+, the ceiling is 40000/.test(f.message),
     ),
     over.text,
   )

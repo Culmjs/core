@@ -160,7 +160,7 @@ function siteOps(
   for (const [k, v] of el.attrs)
     if (!['fonts', 'colors', 'look', 'values', 'liveSources'].includes(k))
       throw new JsxError(
-        `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.`,
+        `<Site> has fonts, colors, look, values and liveSources; "${k}" is not one.${k === 'name' ? ' The name of the site is "name" in site.json, the site operation of culm mcp, or setSite of culm mcp --full.' : ''}`,
         v.at,
       )
   const objOf = (k: string) => {
@@ -526,6 +526,12 @@ export function buildWrite(
       if (!isObj(a.theme))
         throw new JsxError('theme must be an object.', start, 'theme')
       safeData(a.theme, 'theme')
+      if ('text' in a.theme)
+        throw new JsxError(
+          'theme does not set text styles. Write them in "styles" in site.json, or send setSiteStyles to apply, which culm mcp --full serves.',
+          start,
+          'theme.text',
+        )
       if (els[0]?.name === 'Site' && els[0].attrs.has('look'))
         throw new JsxError(
           'Supply theme or Site.look, not both.',

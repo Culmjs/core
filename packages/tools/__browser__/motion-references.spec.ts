@@ -359,18 +359,22 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
   const doc = await scenes.type()
   // Many distinct, valid rules, below the node limit. The host has a fixed
   // size; do not monkey-patch it or any limit to manufacture a script overage.
-  for (let i = 0; i < 350; i++)
+  for (let i = 0; i < 650; i++)
     doc.pages[0].root.children!.push({
       id: `swatch${i}`,
       name: 'Swatch',
       kind: 'box',
       slot: {},
       style: {
-        base: { height: { n: i + 1, unit: 'px' }, bg: '#254238', padding: i },
+        base: {
+          height: { n: i + 1, unit: 'px' },
+          bg: '#254238',
+          padding: i % 350,
+        },
       },
     })
   const r = compilePage(doc, 'home', { registry, mode: 'measure' })
-  assert.ok(r.ok)
+  assert.ok(r.ok, JSON.stringify(r.problems))
   const n = Buffer.byteLength(r.css)
   const call = await connectClient(
     createMcpServer({
@@ -384,7 +388,7 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
   const described = await call('describe')
   assert.equal(described.error, false)
   const limits = described.json.ceilings.page
-  assert.equal(limits.css, 16000)
+  assert.equal(limits.css, 40000)
   assert.ok(n > limits.css)
   assert.deepEqual(
     r.problems.map(p => [p.code, p.path]),
@@ -400,7 +404,7 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
       check: 'invalid',
       nodes: [],
       at: ['1280'],
-      message: `css is ${n}, the ceiling is 16000`,
+      message: `css is ${n}, the ceiling is 40000; limits.css in culm.json changes it`,
     },
   ])
   t.diagnostic(report.json.findings[0].message)
