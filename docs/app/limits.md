@@ -127,7 +127,7 @@ The owner may set `appScripts` lower to force the three to share, or tighten it 
 - `appScripts` is 12,000 and counts live, nav and islands together, the frame runtime once for each frame the page draws, and each island module the page loads.
 - Each island module (`islandModule`) is 20,000 unless it declares less.
 - `checkBudgets` checks live + nav + islands + the bytes of the island modules the page loads against `appScripts`.
-- Page content keeps CSS 16,000, elements 2,000 and depth 12. `gpuHost.ts` and `gpuWorker.ts` are not touched.
+- Page content keeps CSS 40,000, elements 2,000 and depth 12. `gpuHost.ts` and `gpuWorker.ts` are not touched.
 
 ## Decisions recorded in Task 2 (policy)
 

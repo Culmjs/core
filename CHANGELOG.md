@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Surfaces draw a select, checkbox, radio, switch and range field, and take `min`, `max` and `step`. A number field with no `step` takes decimals.
 - Buttons side by side that set one state to each of its values say which is chosen (`aria-pressed`), on sites and surfaces.
 - `surface.setScheme` and `view.setScheme` switch a live surface between light, dark and automatic.
+- `culm add font <family> [--weights 400,700] [--italic]` fetches a Google font and its licence into `fonts/`, and `culm add icon <set:name> …` fetches Iconify icons into `assets/icons/`.
 
 ### Changed
 
@@ -79,6 +80,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **Breaking:** a page left open during a deploy keeps the old mount, and stops updating when a patch holds something that mount does not know: `step` on a number field, `aria-pressed` on a choice button, or a new control. This also happens to a document that did not change. Deploy the mount before the server, and reload the page, or mount again with the new file, when `patch` throws.
 - A surface no longer writes a `<main>`.
 - A block whose tree lacks an id, kind, name or slot is refused when it registers, with the path.
+- The default CSS limit of a page is 40,000 bytes (was 16,000), and the refusal names `limits.css` in `culm.json`.
+- A tool, operation or setting that an MCP profile does not have is refused with the name of the profile or file that does.
+- Popovers with an `anchor`, and buttons with an `expanded` style, share one class when they look the same. The anchor's name is now an inline style on the button and the layer.
 
 ### Fixed
 
@@ -130,6 +134,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A header button that links to the open page is `aria-current="page"`, and a header with two linked buttons or more gets the skip link.
 - A patch on a surface keeps the keyboard focus, and what was typed in a focused field that is drawn again, and what it changes is read out (`announce: false` turns that off).
 - The MCP Apps view sends no size of height 0 before the first drawing.
+- A fetched icon or font never replaces a file in `assets/icons/` or `fonts/` that a person made or linked: the fetch is refused and names the file.
+- An MCP write that leaves a page over a limit is kept and says so in its reply, with or without a browser.
+- Equal declarations in one rule, and the rule of an icon's size, are written once.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

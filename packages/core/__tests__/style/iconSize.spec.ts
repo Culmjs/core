@@ -99,17 +99,29 @@ test('the authoring schema holds iconSize and agrees with the check', () => {
 test('iconSize writes --s-bi in the layer that sets it, and the icon reads it, at 1em where no layer has set it', () => {
   assert.equal(
     rules(button({ base: { iconSize: 16 } })),
-    `${BTN}.c1{--s-bi:16px}${ICON_RULE}`,
+    `${BTN}${ICON_RULE}.c1{--s-bi:16px}`,
   )
   assert.equal(
     rules(button({ base: { iconSize: 16 }, hover: { iconSize: 20 } })),
-    `${BTN}.c1{--s-bi:16px}${ICON_RULE}.c1:where(:hover){--s-bi:20px}`,
+    `${BTN}${ICON_RULE}.c1{--s-bi:16px}.c1:where(:hover){--s-bi:20px}`,
   )
   // a layer alone: the rule is there for the layer, and the icon keeps 1em at rest
   assert.equal(
     rules(button({ phone: { iconSize: 12 } })),
     `${BTN}${ICON_RULE}@media (max-width: 600px){:where(.s-site--live) .c1{;--s-bi:12px}}`,
   )
+})
+
+test('buttons with an iconSize share the rule of the icon and the rules of the buttons', () => {
+  const css = rules(
+    ...['a', 'b'].map((id, i) => ({
+      ...button({ base: { iconSize: 16, gap: 8 }, hover: { opacity: i / 2 } }),
+      id,
+    })),
+  )
+  assert.equal(css.split('width:var(--s-bi,1em)').length, 2, css)
+  assert.ok(css.includes('.c1>.s-bi,.c2>.s-bi{'), css)
+  assert.equal(css.split('--s-bi:16px').length, 2, css)
 })
 
 test('a button that sets no iconSize writes nothing of it, in its rules or its icon', () => {

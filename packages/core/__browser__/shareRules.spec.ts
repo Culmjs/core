@@ -581,16 +581,16 @@ const sidebar = (dark: 'auto' | 'dark' = 'auto'): SiteDocument => {
   return doc
 }
 
-test('a sidebar with six row menus, two account menus, a dialog and blocks a state hides computes the same styles with rules shared, and its css is 3 KB smaller', async t => {
+test('a sidebar with six row menus, two account menus, a dialog and blocks a state hides computes the same styles with rules shared, and its css is smaller', async t => {
   for (const dark of ['auto', 'dark'] as const)
     await same(sidebar(dark), { registry }, true)
   await same(sidebar(), { registry, mode: 'edit' }, true)
   const { off, on } = twice(sidebar(), { registry })
   t.diagnostic(`${off.css.length} B with sharing off, ${on.css.length} B on`)
-  assert.ok(off.css.length - on.css.length > 3000)
-  // the six rows' panels: one placement in each layer that has one, and a name for each
+  assert.ok(off.css.length - on.css.length > 600)
+  // the six rows' panels: one placement in each layer that has one, and a name for each on the panel itself
   assert.equal(on.css.split('position-area:inline-end').length, 2)
-  assert.equal(on.css.match(/position-anchor:--s-a-r\d/g)?.length, 18)
+  assert.equal(on.html.match(/ style="--s-a:--s-a-r\d"/g)?.length, 6)
 })
 
 type Opened = {
