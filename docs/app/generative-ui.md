@@ -146,6 +146,8 @@ Example lines for blocks and settings are chosen by trying them on a fresh surfa
 
 The text is at most 6,000 characters. Past that, `describeSurface` returns `RESOURCE_LIMIT_EXCEEDED`, path `profile`, with `measured` and `limit`: list fewer kinds or blocks.
 
+The text teaches the common case and leaves much out that a surface takes: charts and diagrams, states and tabs, a field's starting `value`. To have a model write them, add examples of your own after the text. Those of [shapes.md](../shapes.md) and the first two of [states.md](../states.md) work on a surface as they stand, when the profile lists their kinds.
+
 `describeSurface` does not check the profile itself: it returns text for a profile that `createSurface` would refuse. It only leaves out the kinds above. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a checkbox field, a form marked required): the text would teach an insert that always fails.
 
 ## MCP Apps view
