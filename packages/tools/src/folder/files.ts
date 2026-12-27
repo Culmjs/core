@@ -11,6 +11,7 @@ import {
   resolve,
   sep,
 } from 'node:path'
+import { imageSize } from './imageSize.ts'
 
 /** True when `real` is a path strictly inside `root` (both real paths). */
 export const inside = (root: string, real: string) => {
@@ -96,7 +97,15 @@ export const fileDigest = async (path: string) => {
   return hash.digest('hex')
 }
 
-/** Every file under assets/ and fonts/ with the SHA-256 of its bytes, in path order; the links refused. */
+/** A project file with the SHA-256 of its bytes and, for a picture, its size. The size follows from the bytes, so no identity counts it. */
+export type MediaFile = {
+  path: string
+  sha256: string
+  width?: number
+  height?: number
+}
+
+/** Every file under assets/ and fonts/ with the SHA-256 of its bytes (and a picture's size), in path order; the links refused. */
 export async function media(dir: string) {
   const { files, refused } = await walkFiles(
     dir,
@@ -105,11 +114,15 @@ export async function media(dir: string) {
     true,
   )
   // one at a time: each digest holds an open file
-  const hashes: { path: string; sha256: string }[] = []
+  const hashes: MediaFile[] = []
   for (const [path, real] of [...files].sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   ))
-    hashes.push({ path, sha256: await fileDigest(real) })
+    hashes.push({
+      path,
+      sha256: await fileDigest(real),
+      ...(await imageSize(real)),
+    })
   return { files, refused, hashes }
 }
 

@@ -21,7 +21,8 @@ import {
   type Inner,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { href, knownMedia, linkProps } from './links.ts'
+import { href, knownMedia, linkProps, mediaKey } from './links.ts'
+import { pictureAttrs } from './pictures.ts'
 
 const ENTITIES: Record<string, string> = {
   amp: '&',
@@ -242,10 +243,16 @@ export function textElement(b: Build): HtmlNode | null {
       }
       // a live row's address goes on the link around the picture
       const { 'data-l-href': liveHref, ...own } = attrs
+      const plan = ctx.picturePlans?.get(w)
+      // the script gives a live row's picture its own file, so nothing of this one's is written
+      const key = liveSrc ? undefined : mediaKey(src, ctx.pictures)
+      const file = key === undefined ? undefined : ctx.pictures!.get(key)
+      const more = plan && pictureAttrs(w, plan, src, file)
       const img: HtmlNode = {
         tag: 'img',
         attrs: {
           ...own,
+          class: b.cls(more?.mark),
           ...(src ? { src } : {}),
           alt: str(p.alt),
           ...(typeof p.width === 'number' && Number.isFinite(p.width)
@@ -254,6 +261,7 @@ export function textElement(b: Build): HtmlNode | null {
           ...(typeof p.height === 'number' && Number.isFinite(p.height)
             ? { height: Math.round(p.height) }
             : {}),
+          ...more?.attrs,
         },
       }
       // A linked picture: the `a` takes no part in the layout (`display:contents`), so the picture keeps its place in the row or column; a link that points nowhere leaves the picture alone.

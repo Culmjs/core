@@ -29,8 +29,14 @@ import type {
   SiteFonts,
 } from '@culmjs/core'
 import { silentLosses } from '@culmjs/core/measure'
-import { SOURCES, mediaAddresses } from '../shared.ts'
-import { fileDigest, inside, media, refusal } from '../folder/files.ts'
+import { SOURCES, mediaAddresses, mediaPictures } from '../shared.ts'
+import {
+  fileDigest,
+  inside,
+  media,
+  refusal,
+  type MediaFile,
+} from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
 import { journalDamaged, withFolderLock } from '../folder/store.ts'
 import type { Loaded } from '../folder/load.ts'
@@ -81,7 +87,7 @@ export async function buildFiles(
   doc: SiteDocument,
   data: Loaded['data'],
   // the media of the snapshot a request works from; read now when none is given
-  given?: { path: string; sha256: string }[],
+  given?: MediaFile[],
 ) {
   const hashes = given ?? (await media(project.dir)).hashes
   const site = compileSite(doc, siteOptions(project, hashes, data))
@@ -111,13 +117,14 @@ const siteOptions = (
   project: Pick<Project, 'registry' | 'config' | 'links'> & {
     held: Pick<Project['held'], 'fonts' | 'icons'>
   },
-  hashes: { path: string }[],
+  hashes: MediaFile[],
   data: Loaded['data'],
 ) => ({
   registry: project.registry,
   data,
   links: project.links,
   availableMedia: mediaAddresses(hashes),
+  pictures: mediaPictures(hashes),
   fonts: project.held.fonts,
   icons: project.held.icons,
   ...(project.config.limits ? { limits: project.config.limits } : {}),
@@ -380,9 +387,9 @@ const shipped = <T extends { path: string }>(
  */
 const hashed = (
   files: { path: string; content: string }[],
-  hashes: { path: string; sha256: string }[],
+  hashes: MediaFile[],
   fonts: SiteFonts,
-) => {
+): MediaFile[] => {
   const dirs = new Set([...wantedFonts(files)].map(f => posix.dirname(f)))
   return [
     ...shipped(files, hashes),

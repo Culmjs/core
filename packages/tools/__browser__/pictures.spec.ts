@@ -1,0 +1,393 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { extname } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { crc32, deflateSync } from 'node:zlib'
+import {
+  API_VERSION,
+  compilePage,
+  createRegistry,
+  type CompileOptions,
+  type Node,
+} from '@culmjs/core'
+import { node, siteWith, text } from '../../core/__tests__/kit.ts'
+import { PICTURE_FILES } from '../__tests__/fixtures/pictures.ts'
+import { openBrowser } from '../src/measure/browser.ts'
+import { MIME, mediaPictures } from '../src/shared.ts'
+
+/** A grey PNG of the size asked for. */
+function png(w: number, h: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const out = Buffer.alloc(data.length + 12)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc32(body), data.length + 8)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(w, 0)
+  head.writeUInt32BE(h, 4)
+  head[8] = 8
+  return Buffer.concat([
+    Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
+    chunk('IHDR', head),
+    chunk('IDAT', deflateSync(Buffer.alloc((w + 1) * h, 90))),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const px = (n: number) => ({ n, unit: 'px' }) as const
+const pc = (n: number) => ({ n, unit: '%' }) as const
+const links = { page: (s: string) => s, file: (id: string) => `/assets/${id}` }
+/** `1200x800.png` and, for each, a copy of half the width. */
+const SIZES = [
+  [1200, 800],
+  [600, 900],
+  [200, 100],
+] as const
+const pictures = mediaPictures(
+  SIZES.flatMap(([w, h]) => [
+    { path: `assets/${w}x${h}.png`, width: w, height: h },
+    { path: `assets/${w}x${h}-${w / 2}w.png`, width: w / 2, height: h / 2 },
+  ]),
+)
+const sizeOf = (url: string) => {
+  const [, w, h, copy] = /(\d+)x(\d+)(?:-(\d+)w)?\.png/.exec(url)!
+  return copy ? ([+copy, (+copy * +h!) / +w!] as const) : ([+w!, +h!] as const)
+}
+
+/**
+ * A browser and a local server for one test. `open` gives a page of `width` for the html, whose pictures wait until `release`; `asked`
+ * lists the pictures requested.
+ */
+async function browserOf(t: TestContext) {
+  let html = ''
+  let asked: string[] = []
+  let held: (() => void)[] | undefined
+  let files: (path: string) => Buffer | undefined = () => undefined
+  const server = createServer((req, res) => {
+    const url = req.url!
+    if (url === '/')
+      return void res.setHeader('content-type', 'text/html').end(html)
+    const file = files(url)
+    if (!file && !url.endsWith('.png')) return void res.writeHead(404).end()
+    asked.push(url)
+    const answer = () =>
+      res
+        .setHeader('content-type', MIME[extname(url)]!)
+        .end(file ?? png(...sizeOf(url)))
+    if (held) held.push(answer)
+    else answer()
+  })
+  await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
+  const b = await openBrowser()
+  assert.ok(b.ok, JSON.stringify(b))
+  t.after(async () => {
+    await b.browser.close()
+    server.close()
+    server.closeAllConnections()
+  })
+  const { port } = server.address() as AddressInfo
+  return async (width: number, page: string, serve = files) => {
+    html = page
+    asked = []
+    held = []
+    files = serve
+    const p = await b.browser.newPage()
+    await p.unblock()
+    await p.setViewport(width, 800)
+    const release = () => {
+      held?.forEach(f => f())
+      held = undefined
+    }
+    const go = () => p.goto(`http://127.0.0.1:${port}/`, 30000)
+    return { p, asked, release, go }
+  }
+}
+
+const compiled = (nodes: Node[], o: Partial<CompileOptions> = {}) => {
+  const r = compilePage(siteWith(nodes), 'home', {
+    registry: createRegistry(),
+    links,
+    limits: { css: false },
+    ...o,
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r.html
+}
+
+const PICTURES: Record<string, Partial<Node>> = {
+  plain: {},
+  width: { props: { width: 300 } },
+  height: { props: { height: 90 } },
+  both: { props: { width: 300, height: 90 } },
+  bothcover: { props: { width: 300, height: 90, fit: 'cover' } },
+  aspect: { style: { base: { aspect: 1 } } },
+  aspectcover: {
+    props: { fit: 'cover' },
+    style: { base: { aspect: 1, width: pc(100) } },
+  },
+  full: { style: { base: { width: pc(100) } } },
+  half: { style: { base: { width: pc(50) } } },
+  fixed: { style: { base: { width: px(120) } } },
+  fixedphone: {
+    style: { base: { width: px(120) }, phone: { width: pc(100) } },
+  },
+  phoneonly: { style: { phone: { width: pc(100) } } },
+  tall: { style: { base: { height: px(90) } } },
+  crop: {
+    props: { fit: 'cover' },
+    style: { base: { width: pc(100), height: px(90) } },
+  },
+  maxh: { style: { base: { maxHeight: px(90) } } },
+  minw: { style: { base: { minWidth: px(260) } } },
+  maxw: { style: { base: { maxWidth: px(150) } } },
+  place: { style: { base: { place: 'center' } } },
+  start: { slot: { align: 'start' } },
+  grow: { slot: { grow: 1 } },
+  link: { props: { link: { url: 'https://example.com' } } },
+}
+type Parent = (id: string, kids: Node[]) => Node
+const styled = (n: Node, more: Partial<Node>): Node => ({ ...n, ...more })
+const PARENTS: Record<string, Parent> = {
+  box: (id, k) => node(id, 'box', k),
+  column: (id, k) => node(id, 'column', k),
+  centred: (id, k) =>
+    styled(node(id, 'column', k), { style: { base: { align: 'center' } } }),
+  turned: (id, k) =>
+    styled(node(id, 'column', k), {
+      style: { base: { align: 'center' }, phone: { align: 'stretch' } },
+    }),
+  row: (id, k) => node(id, 'row', k),
+  rowcentred: (id, k) =>
+    styled(node(id, 'row', k), { style: { base: { align: 'center' } } }),
+  rowalways: (id, k) =>
+    styled(node(id, 'row', k), {
+      style: {
+        base: { align: 'start', gap: 8 },
+        phone: { direction: 'row' },
+      },
+    }),
+  grid: (id, k) =>
+    styled(node(id, 'grid', k), {
+      props: { cols: 2, phoneCols: 2 },
+    }),
+  gridstretch: (id, k) =>
+    styled(node(id, 'grid', k), {
+      props: { cols: 2, phoneCols: 2 },
+      style: { base: { align: 'stretch' } },
+    }),
+  // two columns that share a row by their content
+  shared: (id, k) =>
+    styled(
+      node(
+        id,
+        'row',
+        k.map((x, i) => node(`${id}c${i}`, 'column', [x])),
+      ),
+      { style: { phone: { direction: 'row' } } },
+    ),
+  cards: (id, k) =>
+    styled(
+      node(
+        id,
+        'row',
+        k.map((x, i) => node(`${id}c${i}`, 'column', [x], { grow: 1 })),
+      ),
+      { style: { phone: { direction: 'row' } } },
+    ),
+}
+
+/** Every picture in the parent, each beside one of another shape and beside words. */
+const cases = (parent: Parent, w: number, h: number): Node[] =>
+  Object.values(PICTURES).map((more, i) => {
+    const one = styled(node(`p${i}`, 'image'), {
+      ...more,
+      props: { assetId: `${w}x${h}.png`, alt: 'A', ...more.props },
+    })
+    const other = styled(node(`o${i}`, 'image'), {
+      props: { assetId: '600x900.png', alt: 'B' },
+    })
+    const made = parent(`s${i}`, [
+      one,
+      other,
+      text(`t${i}`, 'A few words beside it'),
+    ])
+    // only a row or a column takes the slot
+    if (made.kind === 'box' || made.kind === 'grid') one.slot = {}
+    return made
+  })
+const BOXES = `(() => [...document.images].map(i => { const r = i.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(' ') }))()`
+/** Each case's markup, and the boxes of its pictures from its own corner. */
+const SECTIONS = `[...document.querySelector('main').firstElementChild.children].map(s => { const o = s.getBoundingClientRect(); return { html: s.outerHTML, at: [...s.querySelectorAll('img')].map(i => { const r = i.getBoundingClientRect(); return [r.x - o.x, r.y - o.y, r.width, r.height].map(Math.round).join(' ') }).join(', ') } })`
+const LOADED = `(async () => { for (let n = 0; n < 400; n++) { if ([...document.images].every(i => i.complete && i.naturalWidth)) break; await new Promise(r => setTimeout(r, 25)) } await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return [...document.images].filter(i => !i.complete || !i.naturalWidth).length })()`
+
+type Opened = Awaited<ReturnType<Awaited<ReturnType<typeof browserOf>>>>
+/** The boxes before any picture has come, and once all have. */
+async function boxes({ p, go, release }: Opened) {
+  let before: string[] = []
+  // the page is laid out while its pictures wait, as on a network
+  const early = (async () => {
+    for (let n = 0; n < 200 && !before.length; n++) {
+      await new Promise(r => setTimeout(r, 25))
+      before = await p
+        .evaluate<string[]>(
+          `document.querySelector('.s-site') && document.readyState !== 'loading' ? ${BOXES} : []`,
+        )
+        .catch(() => [])
+    }
+    release()
+  })()
+  assert.ok((await go()).ok)
+  await early
+  assert.equal(await p.evaluate(LOADED), 0)
+  return { before, after: await p.evaluate<string[]>(BOXES) }
+}
+
+for (const width of [390, 1280])
+  test(`a size read from the file moves no loaded picture, at ${width} px`, async t => {
+    const open = await browserOf(t)
+    const wrong: string[] = []
+    let compared = 0
+    for (const [name, parent] of Object.entries(PARENTS))
+      for (const [w, h] of [SIZES[0], SIZES[2]]) {
+        const seen: { html: string; at: string }[][] = []
+        for (const known of [undefined, pictures]) {
+          const html = compiled(cases(parent, w, h), { pictures: known })
+          const s = await open(width, eager(html))
+          await boxes(s)
+          seen.push(await s.p.evaluate(SECTIONS))
+          await s.p.close()
+        }
+        Object.keys(PICTURES).forEach((k, i) => {
+          const [today, sized] = seen.map(x => x[i]!)
+          // Safari's height of a stretched picture depends on which file came first, so what is written alike is not compared
+          if (today!.html === sized!.html) return
+          compared++
+          if (today!.at !== sized!.at)
+            wrong.push(`${name} ${w}x${h} ${k}: ${today!.at} -> ${sized!.at}`)
+        })
+      }
+    assert.ok(compared > 200, `${compared} compared`)
+    assert.deepEqual(wrong, [])
+  })
+
+const eager = (html: string) =>
+  html.replaceAll(' loading="lazy" decoding="async"', '')
+
+test('a picture keeps its place while it loads: in a block, in a column, as wide as its column, and in a list from data', async t => {
+  const open = await browserOf(t)
+  const registry = createRegistry()
+  registry.use({
+    name: 'photos',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [{ name: 'photos', fields: { photo: 'text' }, sample: [] }],
+  })
+  const image = (id: string, more: Partial<Node> = {}): Node => ({
+    ...node(id, 'image'),
+    props: { assetId: '1200x800.png', alt: 'A' },
+    ...more,
+  })
+  const row = styled(node('item', 'column'), {
+    children: [
+      image('photo', {
+        props: { alt: 'A' },
+        bind: { src: { from: 'item', field: 'photo' } },
+      }),
+      text('words', 'A caption'),
+    ],
+  })
+  const html = compiled(
+    [
+      node('b', 'box', [
+        image('small', { props: { assetId: '200x100.png', alt: 'A' } }),
+      ]),
+      node('c', 'column', [
+        image('col'),
+        image('start', { slot: { align: 'start' } }),
+        image('full', { style: { base: { width: pc(100) } } }),
+      ]),
+      styled(node('list', 'list', [row]), {
+        repeat: { source: 'photos' },
+      }),
+      image('abs', { props: { src: '/assets/600x900.png', alt: 'A' } }),
+    ],
+    {
+      registry,
+      pictures,
+      data: {
+        rows: {
+          photos: SIZES.map(([w, h]) => ({ photo: `${w}x${h}.png` })),
+        },
+      },
+    },
+  )
+  for (const width of [390, 1280]) {
+    const { before, after } = await boxes(await open(width, eager(html)))
+    assert.equal(after.length, 8)
+    assert.deepEqual(before, after, `${width}`)
+  }
+})
+
+test('a phone loads the small copy of a picture, and one far below only when it is scrolled to; a hidden one waits', async t => {
+  const open = await browserOf(t)
+  const image = (id: string, file: string, more: Partial<Node> = {}): Node => ({
+    ...node(id, 'image'),
+    props: { assetId: file, alt: 'A' },
+    ...more,
+  })
+  const html = compiled(
+    [
+      node('a', 'column', [image('first', '1200x800.png')]),
+      image('gone', '200x100.png', { style: { base: { hidden: true } } }),
+      ...Array.from({ length: 10 }, (_, i) =>
+        styled(node(`gap${i}`, 'box'), {
+          style: { base: { height: px(2000) } },
+        }),
+      ),
+      image('far', '600x900.png'),
+    ],
+    { pictures },
+  )
+  for (const [width, first, far] of [
+    [390, '1200x800-600w', '600x900'],
+    [1280, '1200x800', '600x900'],
+  ] as const) {
+    const s = await open(width, html)
+    s.release()
+    assert.ok((await s.go()).ok)
+    await new Promise(r => setTimeout(r, 500))
+    assert.deepEqual(s.asked, [`/assets/${first}.png`])
+    await s.p.evaluate('scrollTo(0, document.body.scrollHeight)')
+    await new Promise(r => setTimeout(r, 1000))
+    assert.equal(s.asked.length, 2, s.asked.join())
+    assert.ok(s.asked[1]!.startsWith(`/assets/${far}`), s.asked.join())
+  }
+})
+
+test('the size read from each kind of file is the one the browser gives it', async t => {
+  const open = await browserOf(t)
+  const names = Object.keys(PICTURE_FILES)
+  const s = await open(
+    800,
+    names.map(n => `<img src="/${n}" alt="">`).join(''),
+    path => {
+      const f = PICTURE_FILES[path.slice(1)]
+      return f && Buffer.from(f.base64, 'base64')
+    },
+  )
+  s.release()
+  await s.go()
+  assert.equal(await s.p.evaluate(LOADED), 0)
+  assert.deepEqual(
+    await s.p.evaluate(
+      `[...document.images].map(i => [i.naturalWidth, i.naturalHeight])`,
+    ),
+    names.map(n => [PICTURE_FILES[n]!.width, PICTURE_FILES[n]!.height]),
+  )
+})

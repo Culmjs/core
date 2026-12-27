@@ -31,12 +31,14 @@ import {
 import type { SiteStore } from '@culmjs/core/ops'
 import { openBrowser, type Answer, type Browser, type Page } from './browser.ts'
 import { contrastOf } from './contrast.ts'
+import type { MediaFile } from '../folder/files.ts'
 import { trackerOptions, type TrackerOptions } from '../folder/trackers.ts'
 import {
   assetUrl,
   decodePathSegments,
   deploymentPolicy,
   mediaAddresses,
+  mediaPictures,
   MIME,
   NO_SCRIPTS,
 } from '../shared.ts'
@@ -70,7 +72,7 @@ export type MeasureInput = {
   /** The Chrome to open when no `browser` is given (else `CULM_CHROME`, Playwright's Chromium, the system Chrome). */
   executable?: string
   /** Confirmed project files, for optional media eligibility and the build identity. */
-  files?: { path: string; sha256: string }[]
+  files?: MediaFile[]
   /** The bytes of a file the page asks for, by project path (`assets/…`, `fonts/…`), or undefined. */
   assets?(path: string): Promise<Uint8Array | undefined>
   /** Called once per page and direction with the probe's layouts, before the checks (the fixture capture reads them). */
@@ -515,6 +517,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       data: input.data,
       links: { page: slug => slug, file: assetUrl },
       availableMedia: input.files && mediaAddresses(input.files),
+      pictures: input.files && mediaPictures(input.files),
       fonts: input.fonts,
       icons: input.icons,
       ...(input.limits ? { limits: input.limits } : {}),
