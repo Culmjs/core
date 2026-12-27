@@ -1041,6 +1041,17 @@ test('a font that is used and given but not readable is refused and named; one n
   assert.match(r.surface.snapshot().css!, /--s-head:"Brand"/)
 })
 
+test('a saved surface that names a font it does not hold still opens, in the system font', () => {
+  const document = make({
+    look: { ...structuredClone(LOOK), headingFont: 'up:brand' },
+  }).state().document
+  document.fonts.push('up:brand')
+  const r = stored(document)
+  assert.ok(r.ok)
+  assert.match(r.surface.snapshot().css!, /--s-head:system-ui/)
+  assert.equal(r.surface.snapshot().fonts, '')
+})
+
 test('setScheme redraws in another scheme, keeps the revision and the document, and refuses another word', () => {
   const surface = make()
   const was = surface.state()
