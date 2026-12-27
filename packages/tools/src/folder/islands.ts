@@ -58,21 +58,42 @@ export function minifyModule(text: string): string {
   }
 }
 
+/** Whether the module looks at whether there is a `require`, or passes it on. esbuild renames only the real ones, so words in a comment or a string do not count. */
+const guardsRequire = (text: string) =>
+  /\b__culm_require\b(?!\()|\btypeof __culm_module\b|\.require\b/.test(
+    transformSync(text, {
+      target: 'esnext',
+      legalComments: 'none',
+      define: {
+        require: '__culm_require',
+        module: '__culm_module',
+        exports: '__culm_module',
+      },
+    }).code,
+  )
+
+/** Whether what follows `before` on a printed line runs as soon as the module does: the line starts a statement of the module itself, with no condition, function or open bracket on the way. In doubt, no. */
+const runsFirst = (before: string) =>
+  /^[\w$(]/.test(before) &&
+  !/\?|&&|\|\||=>|\b(function|class|if|else|for|while|switch|try|do)\b/.test(
+    before,
+  ) &&
+  !/[{[]/.test(before.replace(/\{[^{}]*\}|\[[^[\]]*\]/g, ''))
+
 /**
- * The first module this text imports by a bare name (`lit`), which no browser can find; undefined when there is none, or the text does not parse.
- * `fails` is false for a `require()` that may never run: only one the module runs first thing, with no look at whether there is a `require`, is sure to fail.
+ * The modules this text asks for by a bare name (`lit`), which no browser can find; none when the text does not parse.
+ * `fails` is the first that is sure to fail: an import, or a `require()` the module runs first thing. `may` is every one of them, for when none is.
  */
-export function bareImport(
-  text: string,
-): { name: string; fails: boolean } | undefined {
-  if (!/\b(import|export|require)\b/.test(text)) return undefined
-  const guarded =
-    /\btypeof\s+(require|module|exports)\b|\brequire\s*[^\s(\w]/.test(text)
+export function bareImports(text: string): { fails?: string; may: string[] } {
+  if (!/\b(import|export|require)\b/.test(text)) return { may: [] }
   try {
     buildSync({
       // printed again, so only a statement of the module itself starts its line
       stdin: {
-        contents: transformSync(text, { target: 'esnext' }).code,
+        contents: transformSync(text, {
+          target: 'esnext',
+          legalComments: 'none',
+        }).code,
         loader: 'js',
       },
       bundle: true,
@@ -83,20 +104,24 @@ export function bareImport(
       logLevel: 'silent',
       logLimit: 0,
     })
-    return undefined
+    return { may: [] }
   } catch (e) {
     // esbuild lets by an import() whose failure the module catches
     const found = ((e as Partial<BuildFailure>).errors ?? []).flatMap(x => {
       const name = /^Could not resolve "(.*)"$/.exec(x.text)?.[1]
       if (!name || /^(?!node:)[a-z][a-z0-9+.-]*:/i.test(name)) return []
       const { lineText = '', column = 0 } = x.location ?? {}
-      const before = lineText.slice(0, column)
-      const fails =
-        !/\brequire\($/.test(before) ||
-        (!guarded && /^((const|let|var) [^=]+= )?require\($/.test(before))
-      return [{ name, fails }]
+      return [{ name, before: lineText.slice(0, column) }]
     })
-    return found.find(x => x.fails) ?? found[0]
+    const guarded = found.length > 0 && guardsRequire(text)
+    const fails = found.find(
+      ({ before }) =>
+        !/\brequire\($/.test(before) || (!guarded && runsFirst(before)),
+    )
+    return {
+      ...(fails && { fails: fails.name }),
+      may: [...new Set(found.map(x => x.name))],
+    }
   }
 }
 
@@ -142,19 +167,19 @@ export function loadIslands(
       report(js, `${js} needs its descriptor, ${json}, beside it.`)
       continue
     }
-    const bare = bareImport(files.get(js)!)
-    if (bare && !bare.fails)
+    const bare = bareImports(files.get(js)!)
+    if (bare.fails === undefined && bare.may.length)
       notices?.push({
         code: 'UNSUPPORTED_CAPABILITY',
-        message: `${js} may call require("${bare.name.slice(0, 60)}"), which a browser does not have. If it runs there, bundle the module into this one file.`,
+        message: `${js} may call ${bare.may.map(x => `require("${x.slice(0, 60)}")`).join(', ')}, which a browser does not have. If it runs there, bundle the module into this one file.`,
         file: js,
         line: 1,
         column: 1,
       })
-    if (bare?.fails) {
+    if (bare.fails !== undefined) {
       report(
         js,
-        `${js} imports "${bare.name.slice(0, 60)}" by name, which a browser cannot find. Bundle the module into this one file, for example with esbuild --bundle --format=esm.`,
+        `${js} imports "${bare.fails.slice(0, 60)}" by name, which a browser cannot find. Bundle the module into this one file, for example with esbuild --bundle --format=esm.`,
       )
       continue
     }
