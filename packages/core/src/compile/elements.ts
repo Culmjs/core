@@ -26,6 +26,7 @@ import {
   type ListTool,
 } from '../document/listTools.ts'
 import { isSample } from '../document/samples.ts'
+import { choiceInfo } from '../document/choices.ts'
 import { tabInfo } from '../document/tabs.ts'
 import { styleHidden } from '../document/visibility.ts'
 import { shownOn } from '../layout/placement.ts'
@@ -401,6 +402,10 @@ function draw(
         ? true
         : undefined,
     ...ctx.tabs?.get(w.id),
+    // the states script keeps it at what the state is
+    ...(ctx.choices?.has(w.id) && {
+      'aria-pressed': String(ctx.choices.get(w.id)),
+    }),
     // the base script's keys part moves focus between the buttons and links inside (no role, no tabindex); a surface runs no page script
     'data-keys':
       ctx.surface ||
@@ -746,6 +751,7 @@ export function toElements(
         targets.has(id) && id !== 'top' && SAFE_ID.test(id) ? domId(id) : id,
     },
     tabs: tabInfo(node, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
+    ...(ctx.mode === 'live' && { choices: choiceInfo(node) }),
   }
   return build(node, inner, parent, null, undefined)
 }

@@ -277,6 +277,7 @@ function byHand(): Node[] {
       children: [
         btn('btoggle', {}, click({ toggle: 'flipped' })),
         btn('bset', {}, click({ set: 'mode', to: 'b' })),
+        btn('bseta', {}, click({ set: 'mode', to: 'a' })),
         word('tgt', [{ text: 'target' }]),
         btn('bscroll', {}, click({ scrollTo: 'tgt' })),
         btn('bgo', {}, click({ goTo: { url: WEB } })),
@@ -654,6 +655,7 @@ export const HOSTILE_PATCHES: {
       ['min', 'x'],
       ['max', '1;2'],
       ['step', 'javascript:1'],
+      ['aria-pressed', 'mixed'],
     ] as const
   ).map(([name, v]) => ({
     name: `${name} ${v}`,
