@@ -597,14 +597,15 @@ class IconError extends Refused {
   }
 }
 
-/** One set: the licence check (refused unless allowed), the LICENSE file, then the wanted icons as svg text. Nothing but LICENSE is written here. */
+type IconSet = { set: string; licence: string; icons: Icon[] }
+
+/** One set: the licence check (refused unless allowed), the text of its LICENSE and the wanted icons as svg text. Nothing is written here. */
 async function fetchSet(
-  dir: string,
   set: string,
   names: string[],
   hosts: FetchHosts,
   get: Get,
-): Promise<Icon[]> {
+): Promise<IconSet> {
   const info = await get(
     `${hosts.icons}/collection?prefix=${set}&info=true`,
     MAX_TEXT,
@@ -637,19 +638,15 @@ async function fetchSet(
         : spdx === 'Apache-2.0'
           ? ['', APACHE_2_TEXT]
           : ['']
-  await writeLicence(
-    dir,
-    set,
-    [
-      `Set: ${name}`,
-      `Author: ${holder || 'unknown'}`,
-      `Licence: ${spdx}`,
-      `Title: ${clean(lic!.title, 80) || spdx}`,
-      `URL: ${url(lic!.url) || 'none given'}`,
-      `Source: ${hosts.icons}/${set}.json`,
-      ...text,
-    ].join('\n'),
-  )
+  const licence = [
+    `Set: ${name}`,
+    `Author: ${holder || 'unknown'}`,
+    `Licence: ${spdx}`,
+    `Title: ${clean(lic!.title, 80) || spdx}`,
+    `URL: ${url(lic!.url) || 'none given'}`,
+    `Source: ${hosts.icons}/${set}.json`,
+    ...text,
+  ].join('\n')
   const r = await get(
     `${hosts.icons}/${set}.json?icons=${names.join(',')}`,
     MAX_TEXT,
@@ -661,7 +658,7 @@ async function fetchSet(
   const aliases = isObj(data.aliases) ? data.aliases : {}
   const num = (v: unknown, d: number) =>
     typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 4096 ? v : d
-  return names.map(name => {
+  const icons = names.map(name => {
     const full = `${set}:${name}`
     const bad = (m: string): never => {
       throw new IconError(full, m)
@@ -688,6 +685,7 @@ async function fetchSet(
     if (!siteIcon(svg)) return bad(`${full} uses something Culm does not draw`)
     return { set, name, svg }
   })
+  return { set, licence, icons }
 }
 
 const parse = (b: Uint8Array): unknown => {
@@ -723,34 +721,61 @@ async function writeAtomic(path: string, data: string): Promise<void> {
   }
 }
 
-async function writeLicence(
-  dir: string,
-  set: string,
-  text: string,
-): Promise<void> {
-  const d = await iconDir(dir, set)
-  if ((await readdir(d)).includes('LICENSE')) return
-  await writeAtomic(join(d, 'LICENSE'), text)
+/** Whether the drawing is there already, as two writes at once may store one icon. Any other file, or a link, is a person's: refused. */
+async function iconThere(dir: string, i: Icon): Promise<boolean> {
+  const rel = `assets/icons/${i.set}/${i.name}.svg`
+  const there = await lstat(join(dir, rel)).catch(() => undefined)
+  if (
+    there &&
+    (!there.isFile() ||
+      (await readFile(join(dir, rel), 'utf8').catch(() => '')) !== i.svg)
+  )
+    refuse(
+      `${rel} is there and is not the set's own drawing, so it was kept: use it if Culm can draw it, or move or delete it and do this again`,
+    )
+  return !!there
 }
 
+/** Refuses what a person's files stand in the way of, before anything is written: a LICENSE beside their drawing would make it the set's. */
+async function checkIcons(
+  dir: string,
+  sets: IconSet[],
+  onIcon: (i: Icon) => void,
+): Promise<void> {
+  for (const s of sets) {
+    onIcon(s.icons[0]!)
+    const rel = `assets/icons/${s.set}/LICENSE`
+    const { files, refused } = await walkFiles(dir, [rel], undefined, true)
+    if (!files.has(rel) && (await lstat(join(dir, rel)).catch(() => undefined)))
+      refuse(
+        `${rel} is there and is not used: ${refused.get(rel) ?? 'it is not a file'}. Correct it or delete it, then do this again`,
+      )
+    for (const i of s.icons) {
+      onIcon(i)
+      await iconThere(dir, i)
+    }
+  }
+}
+
+/** Each set's LICENSE, then its icons: an icon is never there without its licence. */
 async function storeIcons(
   dir: string,
-  icons: Icon[],
-  onIcon?: (i: Icon) => void,
+  sets: IconSet[],
+  onIcon: (i: Icon) => void,
 ): Promise<void> {
-  for (const i of icons) {
-    onIcon?.(i)
-    const at = join(await iconDir(dir, i.set), `${i.name}.svg`)
-    const there = await lstat(at).catch(() => undefined)
-    if (!there) await writeAtomic(at, i.svg)
-    // two writes at once may store one icon; any other file, or a link, is a person's
-    else if (
-      !there.isFile() ||
-      (await readFile(at, 'utf8').catch(() => '')) !== i.svg
-    )
-      refuse(
-        `assets/icons/${i.set}/${i.name}.svg is there and is not the set's own drawing, so it was kept: use it if Culm can draw it, or move or delete it and do this again`,
-      )
+  for (const s of sets) {
+    onIcon(s.icons[0]!)
+    const d = await iconDir(dir, s.set)
+    if (!(await readdir(d)).includes('LICENSE'))
+      await writeAtomic(join(d, 'LICENSE'), s.licence)
+    for (const i of s.icons) {
+      onIcon(i)
+      if (!(await iconThere(dir, i)))
+        await writeAtomic(
+          join(await iconDir(dir, i.set), `${i.name}.svg`),
+          i.svg,
+        )
+    }
   }
 }
 
@@ -1011,7 +1036,7 @@ export async function fetchFor(
         ]
       }
     }
-    const icons: Icon[] = []
+    const icons: IconSet[] = []
     const sets = new Map<string, [name: string, op: number][]>()
     for (const [n, op] of wantIcons) {
       const [set, name] = n.split(':') as [string, string]
@@ -1025,13 +1050,12 @@ export async function fetchFor(
         .slice(0, 120)
       try {
         icons.push(
-          ...(await fetchSet(
-            dir,
+          await fetchSet(
             set,
             ns.map(x => x[0]),
             hosts,
             get,
-          )),
+          ),
         )
       } catch (e) {
         const m = (e instanceof Error ? e.message : String(e)).slice(0, 200)
@@ -1050,15 +1074,18 @@ export async function fetchFor(
     }
     let storingFont: Fetched | undefined
     let storingIcon: Icon | undefined
+    const onIcon = (i: Icon) => {
+      storingIcon = i
+    }
     try {
+      await checkIcons(dir, icons, onIcon)
+      storingIcon = undefined
       if (got.length)
         await store(dir, got, g => {
           storingFont = g
         })
       storingFont = undefined
-      await storeIcons(dir, icons, i => {
-        storingIcon = i
-      })
+      await storeIcons(dir, icons, onIcon)
     } catch (e) {
       const target = storingFont
         ? `the font "${storingFont.font.family}"`
@@ -1066,7 +1093,7 @@ export async function fetchFor(
           ? `the icon ${storingIcon.set}:${storingIcon.name}`
           : got[0]
             ? `the font "${got[0].font.family}"`
-            : `the icon ${icons[0] ? `${icons[0].set}:${icons[0].name}` : ''}`
+            : `the icon ${wantIcons[0]?.[0] ?? ''}`
       const op = storingFont
         ? (wants.find(w => fontSlug(w.family) === storingFont!.slug)?.op ??
           wants[0]?.op ??

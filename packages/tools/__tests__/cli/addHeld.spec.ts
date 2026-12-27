@@ -132,7 +132,7 @@ test('culm add font and icon refuse with a reason, exit 1, and write nothing', a
     assert.equal(r.out, '')
   }
   assert.deepEqual(await ls(dir, 'fonts'), [])
-  assert.deepEqual(await ls(dir, 'assets/icons/lucide'), ['LICENSE'])
+  assert.deepEqual(await ls(dir, 'assets/icons/lucide'), [])
 })
 
 test('a hostile font or icon name is refused before anything is asked for or written, and is shown escaped', async () => {
@@ -204,8 +204,17 @@ test('culm add icon keeps a file a person made or linked, and takes the one a wr
   assert.notEqual(drawn, own)
   await writeFile(svg, drawn)
   await rm(join(set, 'LICENSE'))
+  // refused again the second time: a LICENSE written by the first would make the drawing the set's
+  await refused()
   await refused()
   assert.equal(await readFile(svg, 'utf8'), drawn)
+  assert.deepEqual(await ls(dir, 'assets/icons/lucide'), ['camera.svg'])
+  // nor is another set of the same command
+  assert.equal(
+    (await run(dir, 'add', 'icon', 'tabler:home', 'lucide:camera')).code,
+    1,
+  )
+  assert.deepEqual(await ls(dir, 'assets/icons/tabler'), [])
   // a link, whose target is not touched either
   const target = join(dir, 'mine.svg')
   await writeFile(target, mine)
@@ -217,8 +226,28 @@ test('culm add icon keeps a file a person made or linked, and takes the one a wr
   // the set's own bytes are no person's change: only the licence was missing
   await rm(svg)
   await writeFile(svg, own)
-  await rm(join(set, 'LICENSE'))
   assert.equal((await add()).code, 0)
+})
+
+test('culm add icon does not say "Held" beside a LICENSE that is a link to nothing or to outside assets/', async () => {
+  const dir = await copyFixture('site-basic')
+  const set = join(dir, 'assets/icons/lucide')
+  await mkdir(set, { recursive: true })
+  for (const [target, why] of [
+    [join(dir, 'gone'), /its target cannot be read/],
+    [join(dir, 'site.json'), /leaves assets\//],
+  ] as const) {
+    await symlink(target, join(set, 'LICENSE'))
+    const r = await run(dir, 'add', 'icon', 'lucide:camera')
+    assert.equal(r.code, 1, r.out)
+    assert.match(
+      r.err,
+      /assets\/icons\/lucide\/LICENSE is there and is not used/,
+    )
+    assert.match(r.err, why)
+    assert.deepEqual(await ls(dir, 'assets/icons/lucide'), ['LICENSE'])
+    await rm(join(set, 'LICENSE'))
+  }
 })
 
 test('culm add font keeps a font.json it cannot read or that is a link', async () => {

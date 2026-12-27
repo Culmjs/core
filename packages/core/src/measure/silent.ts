@@ -45,7 +45,8 @@ const textIn = (w: Node): string => {
 /**
  * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
  * be written before the one it links to). `data` is the rows and values the site is built with; without it, or with `values: null`, no value is judged. `links` is
- * what the site is compiled with; without it no form is judged. `icons` is the set icons the site holds; without it none is judged.
+ * what the site is compiled with; without it no form is judged. `icons` is the set icons the site holds; without it only a name no
+ * set can have is judged.
  */
 export function silentLosses(
   doc: SiteDocument,
@@ -108,7 +109,9 @@ export function silentLosses(
         typeof icon === 'string' &&
         icon &&
         !Object.hasOwn(
-          icon.includes(':') ? (icons ?? { [icon]: 0 }) : ICONS,
+          icon.includes(':')
+            ? (icons ?? (fetchable(icon) ? { [icon]: 0 } : {}))
+            : ICONS,
           icon,
         )
       )

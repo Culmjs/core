@@ -156,5 +156,14 @@ test('an icon name from the document stands in a command only when culm add icon
   assert.doesNotMatch(m, /[\x00-\x1f\x7f-\x9f\u202e]/)
   assert.ok(m.includes(String.raw`"a:\u{1b}[2J\u{9b}\u{202e}\u{a}x`), m)
   // a name with no set is no part of the name that is suggested either
+  // a caller that does not know what is held: only a name no set can have is judged
+  assert.deepEqual(
+    silentLosses(site(n('i', 'icon', { name: 'lucide:camera' }))),
+    [],
+  )
+  assert.equal(
+    silentLosses(site(n('i', 'icon', { name: 'a:$(id)' }))).length,
+    1,
+  )
   assert.match(of('truck; id'), /for example "lucide:camera"/)
 })

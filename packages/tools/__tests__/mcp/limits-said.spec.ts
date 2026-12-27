@@ -213,3 +213,44 @@ test('one write compiles the site once for its warning', async () => {
     assert.equal(read, 1, tool)
   }
 })
+
+test('an icon name no set can have is said in the reply of each profile', async () => {
+  const icon = (name: string) => ({
+    kind: 'icon',
+    id: 'ic',
+    props: { name },
+  })
+  const ways = {
+    compact: (name: string) => ({
+      page: 'home',
+      ops: [{ op: 'insert', node: icon(name) }],
+    }),
+    sections: (name: string) => ({
+      page: 'home',
+      append: true,
+      jsx: `<Icon id="ic" name={${JSON.stringify(name)}} />`,
+    }),
+  }
+  for (const [profile, args] of Object.entries({
+    ...ways,
+    full: ways.sections,
+  })) {
+    const { call, revision } = await open(
+      wrote[profile as keyof typeof wrote].more,
+      40_000,
+    )
+    const r = await call('write', {
+      baseRevision: revision,
+      ...args('a:$(id)'),
+    })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+    // the JSX write of --full lists its warnings
+    const said = r.json.warning ?? r.json.warnings?.[0].message
+    assert.match(
+      said,
+      /Its icon "a:\$\(id\)" is not a valid <set>:<name> icon name/,
+      profile,
+    )
+    assert.doesNotMatch(said, /culm add icon/)
+  }
+})
