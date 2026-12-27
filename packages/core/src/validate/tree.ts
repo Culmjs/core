@@ -978,7 +978,7 @@ export function slotBad(
 ): string | null {
   const s = w.slot as unknown
   if (!isObj(s))
-    return `has no slot, which says where it sits: write "slot": ${parent?.kind === 'free' ? '{ "x": 0, "y": 0, "w": 1, "h": 1, "z": 0 }, in columns and rows of the free layout' : '{} for the usual place'}.`
+    return `has no slot, which says where it sits: write "slot": ${parent?.kind === 'free' ? '{ "x": 0, "y": 0, "w": 1, "h": 1, "z": 0 }, in columns and rows of the free layout' : parent?.kind === 'shape' ? '{ "x": 0, "y": 0, "w": 1, "h": 1 }, in the units of its group' : '{} for the usual place'}.`
   if (!parent)
     return Object.keys(s).length
       ? 'is the top of the tree and cannot have a position.'
