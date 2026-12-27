@@ -1,10 +1,10 @@
 {
-  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption",
+  "at": "beta.4 A16 + D6 (field.input lists date; select, checkbox and radio are refused on a surface; the outline order rule changed); beta.11: `as` takes figure, figcaption and blockquote, a table takes rowHeader and caption; the writing rules no longer say that tabs and a page link are refused",
   "of": "describeSurface(registry(), P, { spelling })",
   "length": {
-    "core": 4790,
-    "outline": 5735
+    "core": 4744,
+    "outline": 5689
   },
-  "core": "6d2f2b2855bb2d979ce7b38ee9c21286134c84a99df96edcefc7bb53d9c5b5af",
-  "outline": "c92e48c85239af60d4c1c5450f3abb3bdb6d3c6ecf203aecb3cdf3ccb54f4796"
+  "core": "b893b0909653d2111609cd311497616f54fe46cc62aa2b01d2c416c7adb1f46d",
+  "outline": "43ee09330818bdbdff120bc3c814818fe6f41b8af3d0d3250b922c6d01bb7517"
 }
