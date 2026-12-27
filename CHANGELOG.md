@@ -135,7 +135,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The keyboard keeps its place.** It was lost when a dialog opened from a menu closed, and when a button hid itself, or the block around it (a Collapse that becomes an Expand). The menu's button, or the button that took the place, now gets the focus.
 - **A menu folded into a button closes on Escape and on a press outside it.**
 - **A link to a text inside a closed details that opens slowly scrolls to it.** It stopped short, before the details had made room.
-- **A row that folds to a column on a phone drops the `basis` of its blocks.** The width became a height.
+- **A row, or a column with `direction: "row"`, that folds to a column drops the `basis` of its blocks.** The width became a height.
 - **A wide table or code block in a grid scrolls inside its own cell.** It widened the page.
 - **A form's button and a text field take a height smaller than 44 px when one is set.**
 - **A radio group starts where a label does**, with its gap after the question.

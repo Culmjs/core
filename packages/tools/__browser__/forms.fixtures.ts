@@ -31,7 +31,7 @@ const button = (
 })
 const OVER = ['one', 'two']
 /** A form of two steps: step two is hidden while the state `step` is `one`. */
-export const steps = (valid?: true): Node => {
+export const steps = (valid?: true, one?: 'one way'): Node => {
   const pane = (id: string, kid: Node): Node => ({
     ...node(id, 'column', [kid]),
     style: {
@@ -49,7 +49,9 @@ export const steps = (valid?: true): Node => {
       button('nx', 'Next', [
         {
           on: 'click',
-          do: { step: 'step', by: 1, over: OVER, ...(valid ? { valid } : {}) },
+          do: one
+            ? { set: 'step', to: 'two' }
+            : { step: 'step', by: 1, over: OVER, ...(valid ? { valid } : {}) },
         },
       ]),
       button('go', 'Send', undefined, { type: 'submit' }),

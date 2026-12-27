@@ -37,12 +37,15 @@ const step = `document.querySelector('form').getAttribute('data-s-step')`
 const focused = `document.activeElement.name||document.activeElement.tagName`
 
 test('Send with an empty field in a hidden step opens its step and puts the focus there', async t => {
-  const p = await open(t, [steps()])
-  await p.evaluate(press('Next'))
-  assert.equal(await p.evaluate(step), 'two')
-  await p.evaluate(press('Send'))
-  assert.equal(await p.evaluate(step), 'one')
-  assert.equal(await p.evaluate(focused), 'who')
+  // with no way back, no button names the first step
+  for (const form of [steps(), steps(undefined, 'one way')]) {
+    const p = await open(t, [form])
+    await p.evaluate(press('Next'))
+    assert.equal(await p.evaluate(step), 'two')
+    await p.evaluate(press('Send'))
+    assert.equal(await p.evaluate(step), 'one')
+    assert.equal(await p.evaluate(focused), 'who')
+  }
 })
 
 test('a step with `valid` stays while a field that shows is wrong, and moves once it is right', async t => {
@@ -53,6 +56,19 @@ test('a step with `valid` stays while a field that shows is wrong, and moves onc
   await p.evaluate(`document.querySelector('[name=who]').value='Ada'`)
   await p.evaluate(press('Next'))
   assert.equal(await p.evaluate(step), 'two')
+})
+
+test('a step with `valid` that also goes to a page stays while a field is wrong', async t => {
+  const form = steps(true, 'one way')
+  const next = form.children!.find(c => c.id === 'nx')!
+  next.on = [
+    { on: 'click', do: { set: 'step', to: 'two', valid: true } },
+    { on: 'click', do: { goTo: { url: '/next' } } },
+  ]
+  const p = await open(t, [form])
+  await p.evaluate(press('Next'))
+  assert.equal(await p.evaluate(`${step}+location.pathname`), 'one/')
+  assert.equal(await p.evaluate(focused), 'who')
 })
 
 test('a wrong field speaks the language of the page, and is right again once it is filled', async t => {

@@ -309,7 +309,7 @@ test('with no host option, every fixture page is byte for byte what it was', () 
     // beta.11: the states script keeps `aria-pressed` on the choices of a state (3,453 to 3,539 bytes); markup and CSS unchanged; was 21b46999ddd44fd672e6778edf9261faf966f4e8fccc36d933c38351431a91cc
     // beta.11: the states script says the choice of a button a patch draws, and reads the first state a click sets (3,539 to 3,676 bytes); markup and CSS unchanged; was b288d9594dab02752c34a4661cb06d451a0b4d69781f83a6d0854085e5f8bead
     // beta.11: the states script follows a button with `pressed` (3,676 to 3,930 bytes); markup and CSS unchanged; was 8b9110bfe1ec72c4234f8fd5afc1b4b681da7ff4b4b179f972791abce88bca07
-    '95a597e1af978165eb84ab213a609ac2636101af50ae3d7a932aff1969bbeb08',
+    '9d495f355fab65dddda75a1cf71f4dc0ffc68d4e7503b21bbf26d261571bbb9a',
   )
 })
 
