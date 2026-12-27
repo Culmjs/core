@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { INSTRUCTIONS, SECTIONS_INSTRUCTIONS } from '../../src/mcp/server.ts'
-import { createRegistry, emptySite, fontSlug, type Data } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  emptySite,
+  fontSlug,
+  type Data,
+} from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
@@ -1550,4 +1556,62 @@ test('an agent writes a select whose options carry a group, by compact ops and b
     JSON.stringify(split.json),
     /Its options has the group \\"Fruit\\" in two places: write the options of one group next to each other\./,
   )
+})
+
+test('a write to a page made from each row is judged by the rows, and names the page', async () => {
+  const registry = createRegistry()
+  registry.use({
+    name: 'articles',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [
+      { name: 'articles', fields: { page: 'text', title: 'text' }, sample: [] },
+    ],
+  })
+  const server = createMcpServer({
+    store: memoryStore({
+      s: { ...emptySite('Ada', LOOK), styles: STYLES },
+    }),
+    registry,
+    site: 's',
+    data: { rows: { articles: [{ page: '/news/rye', title: 'Rye' }] } },
+    browser: fakeBrowser() as never,
+    jsonOps: true,
+  })
+  const [a, b] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'test', version: '0' })
+  await Promise.all([server.connect(b), client.connect(a)])
+  closers.push(() => client.close())
+  let baseRevision = 0
+  const write = async (...ops: object[]) => {
+    const r = await client.callTool({
+      name: 'write',
+      arguments: { baseRevision, ops },
+    })
+    assert.ok(!r.isError, JSON.stringify(r.content))
+    const json = JSON.parse((r.content as { text: string }[])[0]!.text)
+    baseRevision = json.revision
+    return String(json.warning ?? '')
+  }
+  const page = {
+    op: 'addPage',
+    page: 'news',
+    title: '{title}',
+    each: 'articles',
+  }
+  assert.equal(await write({ ...page, slug: '{page}' }), '')
+  const link = (to: string) => ({
+    op: 'insert',
+    node: {
+      kind: 'button',
+      props: { label: 'Go', link: { page: to } },
+    },
+  })
+  assert.equal(await write(link('/news/rye')), '')
+  assert.match(await write(link('/no-such')), /"\/no-such"/)
+  const bad = await write({ op: 'setPage', page: 'news', slug: '/z/{title}' })
+  assert.match(bad, /"pages\.news\.slug": Row 1 of "articles"/)
+  assert.doesNotMatch(bad, /undefined/)
 })

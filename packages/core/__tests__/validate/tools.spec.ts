@@ -138,7 +138,7 @@ test('a declaration with no single origin is refused, on its node', () => {
 test('a static form whose visible fields share a posted name is refused', () => {
   const fields = [field('a', { label: 'First' }), field('b', { label: 'Last' })]
   assert.deepEqual(found(site([form('f', fields, { tool: tool('f') })])), [
-    bad('f'),
+    bad('b'),
   ])
 })
 
@@ -146,7 +146,7 @@ test('a parameter with no description, label or placeholder is refused', () => {
   const doc = site([
     form('f', [field('a', { name: 'email' })], { tool: tool('f') }),
   ])
-  assert.deepEqual(found(doc), [bad('f')])
+  assert.deepEqual(found(doc), [bad('a')])
 })
 
 test('a password in the form is a policy violation, on whichever node carries the tool', () => {
@@ -258,7 +258,7 @@ test('a required checkbox or switch is the visitor’s: the form must wait, and 
       assert.equal(said.length, 1)
       assert.match(
         said[0]!,
-        /^f tool .*required checkbox or switch.*confirm: "visitor".*\(field "c"\)\.$/,
+        /^f tool .*required checkbox or switch.*confirm: "visitor".*\(field "Agree", id "c"\)\.$/,
       )
       assert.deepEqual(toolsOf(doc({}), reg, 'home'), [])
 
@@ -283,11 +283,17 @@ test('a trigger-loaded tool whose form holds a required checkbox is refused: it 
     lazy(),
     button('go', { on: [loads] }),
   ])
-  assert.match(told(site([inside])).join(), /^out tool .*\(field "c"\)\.$/)
+  assert.match(
+    told(site([inside])).join(),
+    /^out tool .*\(field "Agree", id "c"\)\.$/,
+  )
   const by = form('f', [agree({ required: true }), button('b')], {
     on: [{ on: 'submit', do: { load: 'out' } }],
   })
-  assert.match(told(site([lazy(), by])).join(), /^out tool .*\(field "c"\)\.$/)
+  assert.match(
+    told(site([lazy(), by])).join(),
+    /^out tool .*\(field "Agree", id "c"\)\.$/,
+  )
   // a plain click on a button of another form does not ask the form
   const apart = form('f', [
     agree({ required: true }),
@@ -329,7 +335,7 @@ test('a live form with a required field outside send builds and says the visitor
   const radio = { input: 'radio', options }
   assert.match(
     told(doc(radio)).join(),
-    /^f tool .*add it to live\.send.*confirm: "visitor".*\(field "n"\)\.$/,
+    /^f tool .*add it to live\.send.*confirm: "visitor".*\(field "Name", id "n"\)\.$/,
   )
   for (const props of [
     { value: 'x' },
@@ -644,7 +650,7 @@ test('a static form tool takes more than four fields when each has a post name',
     new Ajv2020({ strict: false }).compile(input as object)({ first: 'a' }),
     true,
   )
-  assert.deepEqual(found(posting(six.map(() => undefined))), [bad('f')])
+  assert.deepEqual(found(posting(six.map(() => undefined))), [bad('p1')])
 })
 
 test('two fields of one static form may not post under the same explicit post name', () => {
@@ -1282,7 +1288,7 @@ test('header and footer tools are validated even when the site has no pages, and
       tool: tool('f'),
     }),
   ])
-  assert.deepEqual(found(wsField), [bad('f')])
+  assert.deepEqual(found(wsField), [bad('a')])
 })
 
 // An act's input schema lists a select's values and a number's bounds.

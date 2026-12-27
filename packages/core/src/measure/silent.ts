@@ -37,12 +37,12 @@ const textIn = (w: Node): string => {
 
 /**
  * What a valid document asks for that its pages leave out: each is accepted, draws nothing and is nobody's mistake to refuse (a page may
- * be written before the one it links to). `data` is the rows and values the site is built with; without it no value is judged. `links` is
+ * be written before the one it links to). `data` is the rows and values the site is built with; without it, or with `values: null`, no value is judged. `links` is
  * what the site is compiled with; without it no form is judged.
  */
 export function silentLosses(
   doc: SiteDocument,
-  data?: Data,
+  data?: Pick<Data, 'rows'> & { values?: Data['values'] | null },
   links?: Pick<Links, 'form'>,
 ): Problem[] {
   const out: Problem[] = []
@@ -171,7 +171,7 @@ export function silentLosses(
           'motion',
           'Its motion moves letters, but the letters of this script join, so that text stays still. Use target: "words".',
         )
-      if (data) {
+      if (data && data.values !== null) {
         for (const [path, o] of objects({ ...w, children: undefined }, ''))
           if (
             'from' in o &&

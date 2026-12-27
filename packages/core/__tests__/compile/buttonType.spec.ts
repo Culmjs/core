@@ -54,7 +54,12 @@ test('a button takes type: "button" or "submit", and any other value is refused 
   for (const type of ['reset', 'Button', true, 1, null, {}])
     assert.deepEqual(
       said(button('b', { type })),
-      [['props.type', 'Its type is not one of the choices.']],
+      [
+        [
+          'props.type',
+          'Its type is not one of the choices: "button", "submit".',
+        ],
+      ],
       String(type),
     )
 })

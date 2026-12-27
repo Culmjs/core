@@ -501,7 +501,10 @@ test('what judges a hidden block judges a top part that an override or a look hi
       const told = (x: Drawn) =>
         validateSite(siteOf(aim(x), around), reg).map(x => ({
           ...x,
-          message: x.message.replace(/ The hiding is written in .*$/, ''),
+          message: x.message.replace(
+            / The hiding is written in .*?(?= To allow that|$)/,
+            '',
+          ),
         }))
       const got = told(h)
       const twin = told(h.same)

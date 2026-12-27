@@ -978,7 +978,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       },
       marks: {
         type: 'marks',
-        hint: 'Compact marks [{rect|circle|ellipse|line|curve|arc|wave|grid|path|label, fill?, stroke?, opacity?, blur?, rotate?, repeat?}] (max 256 expanded).',
+        hint: 'Compact marks [{rect|circle|ellipse|line|curve|arc|wave|grid|path|label, fill?, stroke?, opacity?, blur?, rotate?, repeat?}] (max 64, 256 expanded).',
       },
       blur: { type: 'number', min: 0, max: 40 },
       grain: { type: 'number', min: 0, max: 1 },
@@ -1037,6 +1037,12 @@ function deepFreeze(v: unknown, seen = new Set<unknown>()): void {
   for (const x of Object.values(v)) deepFreeze(x, seen)
 }
 deepFreeze(KINDS)
+
+/** Whether a block of this kind may carry `repeat`: of the kinds of Culm a list and a table, and a plug-in's container that says so. */
+export const canRepeat = (spec: KindSpec, kind: string) =>
+  spec.repeatable &&
+  spec.role === 'container' &&
+  (!Object.hasOwn(KINDS, kind) || kind === 'list' || kind === 'table')
 
 /** The spec of a core kind, or of a kind the caller's plug-ins add (`extra`); undefined for any other name. */
 export function kindSpec(

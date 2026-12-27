@@ -26,6 +26,14 @@ import {
 
 type Say = (w: Node, message: string, path: string, code?: Code) => void
 
+/** A field by the words its author wrote, then its id: an id no file holds would not be found by itself. */
+const fieldSaid = (w: Node) => {
+  const said = [w.props?.label, w.props?.placeholder, w.props?.key].find(
+    x => typeof x === 'string' && x !== '',
+  )
+  return `${said === undefined ? '' : `"${String(said).slice(0, 60)}", id `}"${w.id.slice(0, 41)}"`
+}
+
 /** Nothing here: the island checks report these. */
 type Elsewhere = 'actsNotIsland' | 'actsAndTool' | 'actUndeclared' | 'badIsland'
 
@@ -53,9 +61,9 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   sharedControl: 'Two of its parameters fill one field',
   undescribed: 'A field of it has no description, label or placeholder',
   consent:
-    'A form it sends has a required checkbox or switch, which only the visitor may set: set confirm: "visitor" on the tool of the form (a tool on a node a trigger loads cannot wait: move it to the form, or remove it)',
+    'A form it sends has a required checkbox or switch, which only the visitor may set: write tool.confirm: "visitor" on the form (a tool on a node a trigger loads cannot wait: move it to the form, or remove it)',
   unfillable:
-    'A required radio of its form has no starting value and is no parameter, so no call could choose it: add it to live.send, or on a form set confirm: "visitor"',
+    'A required radio of its form has no starting value and is no parameter, so no call could choose it: add it to live.send, or on a form write tool.confirm: "visitor"',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
 }
@@ -169,10 +177,16 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
       if ('reason' in f) {
         if (!Object.hasOwn(WHY, f.reason)) continue
         const why = WHY[f.reason as keyof typeof WHY]
+        // what is wrong is the field's own words or name: said at the field
+        const at = ['undescribed', 'sharedName', 'sharedControl'].includes(
+          f.reason,
+        )
+          ? f.field
+          : undefined
         tell(
-          f.node,
-          f.field ? `${why} (field "${f.field.id.slice(0, 41)}").` : why,
-          path,
+          at ?? f.node,
+          f.field ? `${why} (field ${fieldSaid(f.field)}).` : why,
+          at ? 'props' : path,
           f.reason === 'password' ? 'POLICY_VIOLATION' : undefined,
         )
         continue

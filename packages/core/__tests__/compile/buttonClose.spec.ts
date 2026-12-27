@@ -123,7 +123,7 @@ test('type takes button and submit, and no other word', () => {
   assert.deepEqual(said([button('b', { ...CLOSE, type: 'button' })]), [])
   assert.deepEqual(
     said([button('b', { ...CLOSE, type: 'reset' })]).map(x => [x[1], x[2]]),
-    [['props.type', 'Its type is not one of the choices.']],
+    [['props.type', 'Its type is not one of the choices: "button", "submit".']],
   )
 })
 

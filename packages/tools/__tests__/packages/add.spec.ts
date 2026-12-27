@@ -2038,7 +2038,7 @@ test('a package piece cannot carry acts: every file the package loads refuses th
     root: [frame],
     'non-island node': [frame],
     'nested in a fallback': [frame],
-    variant: [change("A look's change"), 'variants'],
+    variant: [change("A look's change"), 'variants.0'],
     'used piece': [frame, 'acts', 'part.json'],
     'on a use': ['pieces/part.json has no setting "acts".', ''],
     override: [

@@ -101,6 +101,7 @@ test('a short form is expanded with the registered block and its settings applie
     file: 'pages/home.json',
     path: ['root', 'children', 0],
     form: 'in-short',
+    block: 'the block "hero" of the plug-in "local"',
     written: false,
   })
   // the menu page's card grid repeats over the source its setting names

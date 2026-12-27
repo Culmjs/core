@@ -1,4 +1,5 @@
 import { builtPage } from '../data/index.ts'
+import { choices } from '../document/rules.ts'
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
 import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss } from '../style/fonts.ts'
@@ -137,7 +138,7 @@ export function compileSubtree(
       return refused([
         {
           code: 'INVALID_DOCUMENT',
-          message: `There is no page "${pageId}".`,
+          message: `There is no page "${pageId.slice(0, 40)}". Name a page by its id: ${choices(doc.pages.map(p => p.id))}.`,
           path: 'pages',
         },
       ])
