@@ -24,7 +24,13 @@ import { islandProblems, runsIn, type IslandAct } from '../registry/island.ts'
 import { unrollEnv, unrollInstances, type Budget } from './unroll.ts'
 
 export type Origin =
-  | { kind: 'liveForm' | 'staticForm'; form: Node; fields: Node[] }
+  | {
+      kind: 'liveForm' | 'staticForm'
+      form: Node
+      fields: Node[]
+      /** What the visitor must set before the form can go: only a form that waits for them has any. */
+      left: Node[]
+    }
   | {
       kind: 'triggerLoaded'
       node: Node
@@ -57,6 +63,10 @@ export type Reason =
   | 'sharedControl'
   /** `field` has no description, label or placeholder. */
   | 'undescribed'
+  /** A required checkbox or switch `field` is the visitor's to set, and the form does not wait for them. */
+  | 'consent'
+  /** A required `field` with no starting value is no parameter, so every call would be refused. */
+  | 'unfillable'
   /** The node, or its fire node, is on or inside a form that holds a password `field`. */
   | 'password'
   | 'actsNotIsland'
@@ -78,6 +88,8 @@ export type Found = {
 
 export type JsonSchema = {
   type: 'object'
+  /** What the visitor must set on the page, by the words it shows. */
+  description?: string
   properties: Record<
     string,
     {
@@ -88,6 +100,7 @@ export type JsonSchema = {
       maximum?: number
       format?: 'date' | 'email'
       multipleOf?: number
+      maxLength?: number
       /** What the field starts with. */
       default?: string | number | boolean
     }
@@ -323,6 +336,13 @@ const submitOff = (form: Spot, spots: Spot[]) => {
   return all.length > 0 && all.every(s => isOff(s.node))
 }
 
+/** A required checkbox or switch: consent, which only the visitor gives. */
+const consents = ({ props }: Node) =>
+  props?.required === true && fieldType({ ...props }) === 'boolean'
+/** A required field the browser refuses until something is written; a slider always has a value. */
+const startsEmpty = ({ props }: Node) =>
+  props?.required === true && !props.value && props.input !== 'range'
+
 /** Whether a click on the node does more than its one trigger `d`: it follows a link, or runs a command of its own. */
 const alsoActs = (n: Node, d: unknown) =>
   n.props?.link !== undefined ||
@@ -390,8 +410,9 @@ function originOf(
     return { reason: 'submitOff' }
 
   // a disabled field is not read: the browser leaves it out of a post and the live script out of a send
-  const shown = inForm
-    .filter(s => !hidden(s) && s.node.props?.disabled !== true)
+  const enabled = inForm.filter(s => s.node.props?.disabled !== true)
+  const shown = enabled
+    .filter(s => !hidden(s) && !consents(s.node))
     .map(s => s.node)
   const sent = Object.values(node.live?.send ?? {})
   const read = shown.filter(
@@ -399,6 +420,8 @@ function originOf(
       nameOk(f.props?.key) &&
       sent.some(v => isObj(v) && 'field' in v && v.field === f.props!.key),
   )
+  // whose required tick would stop the request
+  let asks = enabled
   let origin: Origin
   if (kind === 'triggerLoaded') {
     const loads = (n: Node) =>
@@ -431,6 +454,7 @@ function originOf(
     if (isOff(fire)) return { reason: 'fireOff' }
     if (load.on === 'submit' && submitOff(fires[0]!, spots))
       return { reason: 'submitOff' }
+    if (load.on === 'submit') asks = [...asks, ...fieldsBy(fires[0]!, spots)]
     const source = doc.liveSources?.find(s => s.name === node.live!.source)
     const quiet = ![
       ...(node.live!.then ?? []),
@@ -449,6 +473,7 @@ function originOf(
       kind: kind as 'liveForm' | 'staticForm',
       form: node,
       fields: kind === 'liveForm' ? read : shown,
+      left: [],
     }
 
   const names = new Set<string>()
@@ -460,6 +485,20 @@ function originOf(
     keys.add(key)
     if (!describe(field)) return { reason: 'undescribed', field }
   }
+  const filled = paramsOf(origin).map(p => p.field)
+  const left = enabled
+    .map(s => s.node)
+    .filter(n => consents(n) || (startsEmpty(n) && !filled.includes(n)))
+  if ('left' in origin && node.tool?.confirm === 'visitor') {
+    const field = left.find(n => !describe(n))
+    if (field) return { reason: 'undescribed', field }
+    return { origin: { ...origin, left } }
+  }
+  const consent = asks.find(
+    s => s.node.props?.disabled !== true && consents(s.node),
+  )?.node
+  if (consent) return { reason: 'consent', field: consent }
+  if (left[0]) return { reason: 'unfillable', field: left[0] }
   return { origin }
 }
 
@@ -519,13 +558,19 @@ type Param = {
   maximum?: number
   format?: 'date' | 'email'
   multipleOf?: number
+  maxLength?: number
   default?: string | number | boolean
 }
 
-function schema(params: Param[]): JsonSchema {
+function schema(params: Param[], left: Node[] = []): JsonSchema {
   const required = params.filter(p => p.required).map(p => p.name)
+  // the label is what the visitor reads; a tick box's `description` may not say what is agreed to
+  const words = left.map(n => `"${String(n.props!.label || describe(n))}"`)
   return {
     type: 'object',
+    ...(words.length && {
+      description: `Only the visitor can set, on the page: ${words.join(', ')}.`,
+    }),
     properties: Object.fromEntries(
       params.map(p => [
         p.name,
@@ -537,6 +582,7 @@ function schema(params: Param[]): JsonSchema {
           ...(p.maximum !== undefined && { maximum: p.maximum }),
           ...(p.format && { format: p.format }),
           ...(p.multipleOf !== undefined && { multipleOf: p.multipleOf }),
+          ...(p.maxLength && { maxLength: p.maxLength }),
           ...(p.default !== undefined && { default: p.default }),
         },
       ]),
@@ -631,7 +677,6 @@ function entries(f: Found): ToolEntry[] {
             stepped &&
               !multiple &&
               `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
-            tick && field.props!.required && 'must be true to send',
             // the words a visitor picks by, where the value does not say them already
             choices
               ?.filter(o => o.group || o.label !== o.value)
@@ -640,16 +685,17 @@ function entries(f: Found): ToolEntry[] {
               )
               .join('; '),
           ].filter(Boolean)
+          // in a form that waits, a choice left out is the visitor's to make
+          const open = waits && input === 'radio' && !!field.props!.required
           return {
             name,
             // a password has already refused the whole declaration
             type,
             description:
-              describe(field)! + (note.length ? ` (${note.join(' ')})` : ''),
-            // in a form that waits, a tick or a choice left out is the visitor's to make
-            required:
-              !!field.props!.required &&
-              !(waits && (tick || input === 'radio')),
+              describe(field)! +
+              (note.length ? ` (${note.join(' ')})` : '') +
+              (open ? ' Left out, the visitor chooses.' : ''),
+            required: !!field.props!.required && !open,
             ...(choices && {
               // the blank first choice: an optional select can be cleared, a radio group cannot
               enum: [
@@ -668,8 +714,14 @@ function entries(f: Found): ToolEntry[] {
                 value !== '' && {
                   default: num ? Number(value) : String(value),
                 }),
+            // the browser checks it only for what is typed
+            ...(fieldRole({ ...field.props }) === 'subject' &&
+              type === 'string' &&
+              !choices &&
+              !date && { maxLength: 200 }),
           }
         }),
+        'left' in o ? o.left : [],
       ),
       ...(o.kind === 'triggerLoaded' ? { fire: o.fire.id } : {}),
       ...(waits ? { confirm: 'visitor' as const } : {}),

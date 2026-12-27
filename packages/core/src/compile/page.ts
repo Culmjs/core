@@ -911,7 +911,8 @@ export function build(
           options.registry.gpu,
         )
       : undefined
-  const tools = plans && lowerTools(site, plans)
+  const tools =
+    plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
   if (keep) keep.tree = site
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly

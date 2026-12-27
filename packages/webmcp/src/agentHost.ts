@@ -32,16 +32,18 @@ export function hostAgent(d: Document, w: Window) {
     }),
     find = (n: string, f = '') =>
       d.querySelector('[data-t' + f + '~="' + n + '"]') as HTMLElement | null,
+    // displayed, and neither it nor anything around it is inert or `aria-disabled` (a list button with no rows left)
+    seen = (x: any) =>
+      on(x, 'checkVisibility') &&
+      !on(x, 'closest', '[inert],[aria-disabled=true]'),
     // the element the visitor presses, when it is visible: displayed, not inside a closed `details`, not inert, not
-    // `aria-disabled` (a list button with no rows left), and inside every open modal `dialog` (one opened from another leaves only
+    // `aria-disabled`, and inside every open modal `dialog` (one opened from another leaves only
     // the top one reachable). No options: an entrance animation starts at `visibility: hidden`
     shown = (e: any) => {
       const x = find(e.n, e.k == 't' ? 'f' : '')
       return (
         x &&
-        on(x, 'checkVisibility') &&
-        !on(x, 'closest', '[inert]') &&
-        on(x, 'getAttribute', 'aria-disabled') != 'true' &&
+        seen(x) &&
         [...d.querySelectorAll('dialog:modal')].every(m => m.contains(x)) &&
         x
       )
@@ -53,30 +55,29 @@ export function hostAgent(d: Document, w: Window) {
         .join(),
     act = (e: any, input: any): any => {
       const press = shown(e) as any,
-        ek = e.k
-      if (!press) return fail('not-ready')
+        ek = e.k,
+        x = ek == 't' ? find(e.n) : press
+      if (!press || !x) return fail('not-ready')
       // the browser does not check input against the schema
-      if (!input || typeof input != 'object' || Array.isArray(input))
+      if (Object(input) !== input || Array.isArray(input))
         return fail('invalid')
       const { required = [], properties: props = {} } = e.i
       // own properties only: "constructor" is in every object
-      for (const r of required) if (!has(input, r)) return fail('invalid', r)
-      for (const k in input) {
+      for (const k of [...required, ...Object.keys(input)]) {
         const p = has(props, k) && props[k],
           v = input[k]
         if (
           !has(input, k) ||
-          !p ||
+          // an input with no property has no type
           typeof v != p.type ||
           (p.type == 'number' && !isFinite(v)) ||
           p.enum?.includes(v) == false ||
           v < p.minimum ||
-          v > p.maximum
+          v > p.maximum ||
+          v.length > p.maxLength
         )
           return fail('invalid', k)
       }
-      const x = ek == 't' ? find(e.n) : press
-      if (!x) return fail('not-ready')
       if (ek == 'a') {
         let reply: (v: any) => void
         const got = new Pr(r => (reply = r)),
@@ -121,70 +122,76 @@ export function hostAgent(d: Document, w: Window) {
         return wait(() => {
           if (busy()) return
           const h = e.s && on(x, 'closest', '[data-s-' + e.s + ']')
-          return e.s
-            ? { state: h && on(h, 'getAttribute', 'data-s-' + e.s) }
-            : {}
+          // with no state to tell, the result's JSON is {}
+          return { state: h && on(h, 'getAttribute', 'data-s-' + e.s) }
         })
       const form = (
         ek == 't' ? on(x, 'closest', 'form') : x
       ) as HTMLFormElement | null
       if (form) {
-        const found: [HTMLInputElement, string][] = []
-        // every field is found before one is written
+        const tell = (f: Element) =>
+            ['input', 'change'].map(t =>
+              f.dispatchEvent(new Event(t, { bubbles: true })),
+            ),
+          // what is no control has neither, so it never differs
+          was = [...on(form, 'querySelectorAll', '*')].map(c => [
+            c,
+            c.value,
+            c.checked,
+          ]),
+          // a refused call leaves every field as it was: no tick the visitor did not give, no value the next call would send
+          refuse = (k?: string) => {
+            for (const [c, value, checked] of was)
+              if (c.value != value || c.checked != checked) {
+                c.value = value
+                c.checked = checked
+                tell(c)
+              }
+            return fail('invalid', k)
+          }
         for (const k in e.p) {
-          // exclude off-screen honeypot controls inside `.s-trap`
-          const all = (
-            [
-              ...on(
-                form,
-                'querySelectorAll',
-                '[' + (e.l ? 'data-key' : 'name') + '="' + e.p[k] + '"]',
-              ),
-            ] as HTMLInputElement[]
-          ).filter(
-            c =>
-              !c.closest('.s-trap') &&
-              c.type != 'hidden' &&
-              // of a radio group, the choice with the value given
-              (c.type != 'radio' || c.value == input[k]),
-          )
-          // a live script reads the first match; by name, a visible control is preferred
-          const f = e.l ? all[0] : all.find(c => c.checkVisibility()) || all[0]
-          if (f) found.push([f, k])
-          else if (has(input, k)) return fail('invalid', k)
-        }
-        for (const [f, k] of found) {
-          const given: any = input[k],
-            // a tick box (a switch is one) or a radio
-            tick = /kb|di/.test(f.type)
+          const given = input[k],
+            // exclude off-screen honeypot controls inside `.s-trap`
+            all = (
+              [
+                ...on(
+                  form,
+                  'querySelectorAll',
+                  '[' + (e.l ? 'data-key' : 'name') + '="' + e.p[k] + '"]',
+                ),
+              ] as HTMLInputElement[]
+            ).filter(
+              c =>
+                !c.closest('.s-trap') &&
+                // of a radio group, the choice with the value given
+                (c.type != 'radio' || c.value == given),
+            ),
+            // a live script reads the first match; by name, a visible control is preferred
+            f = e.l ? all[0] : all.find(seen) || all[0]
+          if (!f) {
+            if (has(input, k)) return refuse(k)
+            continue
+          }
           let ok = true
           if (has(input, k))
-            if (tick) {
-              // pressed as a visitor presses it, and only when that changes it
-              if (f.checked != !!given) f.click()
+            if (/kb|di/.test(f.type)) {
+              // a tick box (a switch is one) or a radio: pressed as a visitor presses it, so only one they can see, and only when that changes it
+              if (seen(f) && f.checked != !!given) f.click()
               ok = f.checked == !!given
             } else {
               f.value = given
-              const v = f.value
-              // never send other than what was given: a control may change it, and does not cap a script's write.
-              // a textarea holds every line break as LF
-              ok =
-                v == ('' + given).replace(/\r\n?/g, '\n') &&
-                !(f.maxLength >= 0 && v.length > f.maxLength)
-              if (ok)
-                for (const t of ['input', 'change'])
-                  f.dispatchEvent(new Event(t, { bubbles: true }))
+              // never send other than what was given: a control may change it. A textarea holds every line break as LF
+              ok = f.value == ('' + given).replace(/\r\n?/g, '\n')
+              tell(f)
             }
-          // a form that waits leaves an unmade choice to the visitor, whom the browser asks for it at the press
-          if (!ok || !((e.w && tick) || f.checkValidity()))
-            return fail('invalid', k)
+          if (!ok || !f.checkValidity()) return refuse(k)
         }
         // what is no parameter is the visitor's to put right, where the form waits
         if (e.w) {
           on(form, 'querySelector', '[type=submit]')?.focus()
           return { pending: 'visitor' }
         }
-        if (!on(form, 'checkValidity')) return fail('invalid')
+        if (!on(form, 'checkValidity')) return refuse()
       } else if (e.p) return fail('invalid')
       // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
       // which aborted this one: the outcome is unknown
@@ -197,7 +204,8 @@ export function hostAgent(d: Document, w: Window) {
             if (!e.x) return { state: v }
             // `innerText` skips what is not displayed and never holds a control's value. At most 4,000 UTF-16 code units, and never half a character
             const all = on(x, 'checkVisibility')
-              ? Reflect.get(own(x), 'innerText', x)
+              ? // without the words of the spam trap, which are laid out off the screen
+                Reflect.get(own(x), 'innerText', x).replace(e.x, '')
               : ''
             return {
               state: v,
@@ -245,13 +253,14 @@ export function hostAgent(d: Document, w: Window) {
   const again = () => {
     q ||= setTimeout(() => {
       q = 0
+      // a layer that closes with a transition is displayed until that ends, by an event that varies.
+      // shortcut: the browser does not list the slide of a `details`, so its tool stays listed until the next change; a call is refused
+      if (d.getAnimations().some(a => (a as any).transitionProperty)) again()
       if (names() != last) register()
     }, 99)
   }
   register()
-  // a layer that closes with a transition is displayed until that ends
-  for (const t of ['resize', 'toggle', 'transitionend'])
-    w.addEventListener(t, again, true)
+  for (const t of ['resize', 'toggle']) w.addEventListener(t, again, true)
   new MutationObserver(again).observe(d.documentElement, {
     attributes: true,
     childList: true,

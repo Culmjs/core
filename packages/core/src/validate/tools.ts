@@ -52,6 +52,10 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   sharedName: 'Two of its visible fields post under one name',
   sharedControl: 'Two of its parameters fill one field',
   undescribed: 'A field of it has no description, label or placeholder',
+  consent:
+    'A form it sends has a required checkbox or switch, which only the visitor may set: set confirm: "visitor" on the tool of the form (a tool on a node a trigger loads cannot wait: move it to the form, or remove it)',
+  unfillable:
+    'A required field of its form has no starting value and is no parameter, so every call would be refused: add it to live.send, or on a form set confirm: "visitor"',
   password:
     'A tool cannot be on, inside or run through a form that holds a password',
 }

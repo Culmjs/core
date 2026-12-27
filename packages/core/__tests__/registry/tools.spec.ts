@@ -166,7 +166,7 @@ test("a static form's parameters follow posted names, with the description falli
     properties: {
       email: { ...str('Email'), format: 'email' },
       message: str('Say hello'),
-      subject: str('What it is about'),
+      subject: { ...str('What it is about'), maxLength: 200 },
     },
   })
   assert.equal(t!.class, 'send')

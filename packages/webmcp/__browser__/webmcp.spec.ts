@@ -897,7 +897,11 @@ test('a call on a busy button says so', async t => {
 
 /** A booking form on the account page: every kind of choice, a number with no step, and the reply shown in the form. */
 const booking =
-  (form: Record<string, unknown> = {}, source = 'save') =>
+  (
+    form: Record<string, unknown> = {},
+    source = 'save',
+    ok: Record<string, unknown> = {},
+  ) =>
   async (dir: string) => {
     const words = (id: string, value: string) => ({
       id,
@@ -940,8 +944,8 @@ const booking =
         else: [{ store: 'why', field: 'error' }],
       },
       children: [
-        field('password', { label: 'Code' }),
-        field('ok', { input: 'checkbox', required: true }),
+        field('password', { label: 'Code', name: 'subject' }),
+        field('ok', { input: 'checkbox', ...ok }),
         field('news', { input: 'switch', checked: true }),
         field('room', { input: 'radio', options: rooms }),
         field('table', { input: 'select', options: rooms }),
@@ -969,6 +973,8 @@ test('a form’s tool ticks, switches and chooses as a visitor does, and returns
   })) as { state: string; text: string; truncated: boolean }
   assert.equal(got.state, 'ready')
   assert.match(got.text, /R-42/)
+  // the spam trap is laid out off the screen
+  assert.doesNotMatch(got.text, /Leave this empty/)
   assert.equal(got.truncated, false)
   assert.deepEqual(saves(site), [
     {
@@ -1006,8 +1012,7 @@ test('a refused call names the parameter, also when only the browser’s own che
     [{ ok: true, guests: 16.5 }, 'guests'],
     [{ ok: true, guests: 40 }, 'guests'],
     [{ ok: true, room: 'roof' }, 'room'],
-    [{ ok: false }, 'ok'],
-    [{}, 'ok'],
+    [{ ok: 'yes' }, 'ok'],
     [{ ok: true, party: 2 }, 'party'],
   ] as const)
     assert.deepEqual(
@@ -1020,11 +1025,14 @@ test('a refused call names the parameter, also when only the browser’s own che
 
 test('a form that waits leaves a required tick to the visitor, whose press then sends it', async t => {
   const site = await serveSite(t, {
-    prepare: booking({
-      tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
-    }),
+    prepare: booking(
+      { tool: { name: 'book', description: 'Books.', confirm: 'visitor' } },
+      'save',
+      { required: true },
+    ),
   })
   const p = await openPage(t, site.origin + '/account/')
+  assert.deepEqual(await call(p, 'book', { ok: true }), failed('invalid', 'ok'))
   assert.deepEqual(await call(p, 'book', { password: 'R-1', room: 'bar' }), {
     pending: 'visitor',
   })
@@ -1035,6 +1043,56 @@ test('a form that waits leaves a required tick to the visitor, whose press then 
   await p.evaluate(click('[data-t=book] [data-key=ok]'))
   await p.evaluate(press)
   await until(() => saves(site).length, 'the visitor’s press sent nothing')
+})
+
+test('a refused call leaves the form as the visitor had it, so the next call sends none of it', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  const form = () =>
+    p.evaluate(
+      `[...document.querySelectorAll('[data-t=book] [data-key]')].map(c => [c.dataset.key, c.value, c.checked])`,
+    )
+  await p.evaluate(click('[data-t=book] [value=bar]'))
+  const before = await form()
+  for (const [input, field] of [
+    // only the browser's own check refuses the half guest, once the rest is filled
+    [
+      { password: 'x', ok: true, news: false, room: 'hall', guests: 1.5 },
+      'guests',
+    ],
+    [{ password: 'a'.repeat(201), ok: true }, 'password'],
+  ] as const) {
+    assert.deepEqual(await call(p, 'book', input), failed('invalid', field))
+    assert.deepEqual(await form(), before)
+  }
+  await call(p, 'book', { guests: 2 })
+  const [sent] = saves(site) as Record<string, unknown>[]
+  assert.equal(sent!.ok, false)
+  assert.equal(sent!.password || '', '')
+  assert.equal(sent!.room, 'bar')
+})
+
+test('a tick or a choice in a step the visitor has not reached is not made for them', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  await p.evaluate(
+    `for (const k of ['ok', 'room']) document.querySelector('[data-t=book] [data-key=' + k + ']').closest('fieldset,label').parentNode.querySelectorAll('[data-key=' + k + ']').forEach(c => (c.closest('label').style.display = 'none'))`,
+  )
+  for (const [k, v] of [
+    ['ok', true],
+    ['room', 'hall'],
+  ] as const)
+    assert.deepEqual(
+      await call(p, 'book', { password: 'R', [k]: v }),
+      failed('invalid', k),
+    )
+  assert.deepEqual(saves(site), [])
+  assert.deepEqual(
+    await p.evaluate(
+      `document.querySelectorAll('[data-t=book] :is([data-key=ok],[data-key=room]):checked').length`,
+    ),
+    0,
+  )
 })
 
 test('a second call while the form is sending is busy, and the first gets its answer', async t => {
@@ -1053,27 +1111,47 @@ test('a second call while the form is sending is busy, and the first gets its an
   assert.equal(saves(site).length, 1)
 })
 
-for (const layer of ['dialog', 'popover-auto'] as const)
-  test(`a tool in a ${layer} that closes with a transition is taken off the list once it has closed`, async t => {
+// the browser ends the closing fade of a layer that starts with a field with `transitioncancel`
+for (const [layer, first] of [
+  ['dialog', 'text'],
+  ['dialog', 'field'],
+  ['popover-auto', 'text'],
+  ['popover-auto', 'field'],
+] as const)
+  test(`a tool in a ${layer} that starts with a ${first} and closes with a transition is taken off the list once it has closed`, async t => {
+    const transition = {
+      what: 'opacity',
+      ms: 300,
+      ease: 'out',
+      opening: true,
+    }
     const site = await serveSite(t, {
       prepare: dir =>
         edit(dir, 'pages/items.json', ['root', 'children', 6, 'children', 99], {
           id: 'fade',
           kind: 'column',
           props: { layer },
-          style: {
-            base: {
-              opacity: 0,
-              transition: {
-                what: 'opacity',
-                ms: 300,
-                ease: 'out',
-                opening: true,
-              },
-            },
-            open: { opacity: 1 },
-          },
+          style: { base: { opacity: 0, transition }, open: { opacity: 1 } },
           children: [
+            // the field comes before the heading that names the layer
+            ...(first === 'field'
+              ? [
+                  {
+                    id: 'fadeform',
+                    kind: 'form',
+                    // else the layer may not hide them
+                    required: false,
+                    children: [
+                      {
+                        id: 'fadefield',
+                        kind: 'field',
+                        required: false,
+                        props: { label: 'M' },
+                      },
+                    ],
+                  },
+                ]
+              : []),
             {
               id: 'fadehead',
               kind: 'text',
@@ -1093,14 +1171,18 @@ for (const layer of ['dialog', 'popover-auto'] as const)
     const listed = async () => (await names(p)).includes('inFade')
     const layerIs = (m: string) =>
       p.evaluate(
-        `document.querySelector('[data-t=inFade]').closest('dialog,[popover]').${m}()`,
+        `document.querySelector('[data-t=inFade]').closest('dialog,[popover]').${m}`,
       )
     assert.equal(await listed(), false)
-    await layerIs(layer === 'dialog' ? 'showModal' : 'showPopover')
+    const [open, close] = {
+      dialog: ['showModal()', 'close()'],
+      'popover-auto': ['showPopover()', 'hidePopover()'],
+    }[layer] as [string, string]
+    await layerIs(open)
     await within(listed, 'not listed once open')
     await sleep(500)
-    await layerIs(layer === 'dialog' ? 'close' : 'hidePopover')
-    // the fade is really there: without it the plain toggle would do
+    await layerIs(close)
+    // the transition is really there: without it the plain toggle would do
     assert.equal(
       await p.evaluate(
         `document.querySelector('[data-t=inFade]').checkVisibility()`,

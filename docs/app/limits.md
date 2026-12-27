@@ -440,7 +440,7 @@ Beta.6, the tool script changed: `aria-busy="false"` is not busy (only `"true"` 
 
 0.0.1-beta.9, the tool script was hardened: `<form>` calls go through `Element.prototype` / `HTMLFormElement.prototype` (preventing DOM clobbering), `.s-trap` honeypot inputs are skipped, and click timeouts are cleared on settle. `byteLength(AGENT_SOURCE)` is 3,443 B (ceiling 3,456).
 
-0.0.1-beta.11, the tool script changed: it fills a checkbox, a switch and a radio, names the parameter an `invalid` call got wrong, answers `busy` while a `POST` is on its way, marks cut text with `truncated`, and checks its list when a transition ends. It was shortened to pay for that: it is written for ES2022, which every browser with `document.modelContext` has, and a click and a live request share one wait of at most 10 s (a busy list button had 2 s). `byteLength(AGENT_SOURCE)` is 3,447 B (ceiling 3,456), up from 3,443 B.
+0.0.1-beta.11, the tool script changed: it fills a checkbox, a switch and a radio that the visitor can see, puts every field back when a call is refused, names the parameter an `invalid` call got wrong, answers `busy` while a `POST` is on its way, marks cut text with `truncated`, and checks its list while a transition runs. It was shortened to pay for that: it is written for ES2022, which every browser with `document.modelContext` has, and a click and a live request share one wait of at most 10 s (a busy list button had 2 s). `byteLength(AGENT_SOURCE)` is 3,456 B (ceiling 3,456), up from 3,443 B.
 
 ## `@culmjs/surface`
 
