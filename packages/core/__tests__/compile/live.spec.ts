@@ -285,7 +285,7 @@ test('a live-row image with bind.src and no fallback src keeps its width, height
   const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
   assert.match(
     tpl,
-    /<a href="https:\/\/example\.com"[^>]*style="display:contents"><img [^>]*data-l-src="title"[^>]*alt="Cover"[^>]*width="320"[^>]*height="180"><\/a>/,
+    /<a href="https:\/\/example\.com"[^>]*style="display:contents"><img [^>]*data-l-src="title"[^>]*alt="Cover"[^>]*width="320"[^>]*height="180"[^>]*><\/a>/,
   )
   assert.ok(!/<img [^>]* src=/.test(tpl))
 })

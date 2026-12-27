@@ -47,6 +47,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Buttons side by side that set one state to each of its values say which is chosen (`aria-pressed`), on sites and surfaces.
 - `surface.setScheme` and `view.setScheme` switch a live surface between light, dark and automatic.
 - `culm add font <family> [--weights 400,700] [--italic]` fetches a Google font and its licence into `fonts/`, and `culm add icon <set:name> …` fetches Iconify icons into `assets/icons/`.
+- A smaller copy beside a picture (`photo-800w.jpg` beside `photo.jpg`) is offered to small screens.
+- Core: `CompileOptions.pictures` and the type `Picture`.
 
 ### Changed
 
@@ -83,6 +85,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The default CSS limit of a page is 40,000 bytes (was 16,000), and the refusal names `limits.css` in `culm.json`.
 - A tool, operation or setting that an MCP profile does not have is refused with the name of the profile or file that does.
 - Popovers with an `anchor`, and buttons with an `expanded` style, share one class when they look the same. The anchor's name is now an inline style on the button and the layer.
+- A picture below the top of the page, or hidden as the page opens, now loads when it comes near the window (`loading="lazy"`). One in a dialog, a popover, a scrolling block or a moved track still loads with the page, at a low priority.
 
 ### Fixed
 
@@ -137,6 +140,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A fetched icon or font never replaces a file in `assets/icons/` or `fonts/` that a person made or linked: the fetch is refused and names the file.
 - An MCP write that leaves a page over a limit is kept and says so in its reply, with or without a browser.
 - Equal declarations in one rule, and the rule of an icon's size, are written once.
+- The size of a PNG, JPEG, GIF or WebP file in `assets/` is read at build, so a page keeps the picture's room while it loads, also for pictures from data.
+- In Safari a picture with a width and `height: "fit"` is now drawn in its file's own shape, not as high as the file. A page built around the old height will look different there.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

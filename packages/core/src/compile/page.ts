@@ -109,6 +109,7 @@ import {
 } from './elements.ts'
 import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
+import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { TOOLS_CSS } from './stylesRules.ts'
 import { motionCss } from './motion.ts'
@@ -144,6 +145,9 @@ export type CompileOptions = {
   /** Confirmed local media pathnames. A missing poster keeps the authored background.
    * Without an inventory, posters use the checked local Links.file result. */
   availableMedia?: ReadonlySet<string>
+  /** The size of each picture file, by the address the page names it with, and the `srcset` of one with smaller copies. A published
+   * page then holds a picture's place while it loads and offers the copies. Core opens no file: the tools read these from the headers. */
+  pictures?: ReadonlyMap<string, Picture>
   lang?: string
   fontBase?: string
   /** The fonts the site's folder holds (`up:<name>`), read by the tools; core opens no file. */
@@ -534,6 +538,7 @@ export function resolve(doc: SiteDocument, o: CompileOptions) {
     mode: o.mode === 'edit' ? ('edit' as const) : ('live' as const),
     ids: o.mode === 'measure',
     availableMedia: o.availableMedia,
+    pictures: o.pictures,
     links: {
       // wrapped, not spread: a class instance keeps its prototype methods and their `this`
       page: (slug: string) => (L ? L.page(slug) : slug),
@@ -728,6 +733,10 @@ export function siteElement(
     lang: p.lang,
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
+    ...(p.pictures ? { pictures: p.pictures } : {}),
+    ...(mode === 'live' && !p.surface
+      ? { picturePlans: planPictures(root, header, footer, p.ids, doc.values) }
+      : {}),
     ...(missingMedia ? { missingMedia } : {}),
     ...(barred ? { barred } : {}),
     ...(formTo ? { formTo } : {}),
@@ -1204,13 +1213,17 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code` or `label`: only what the page itself writes carries their classes)
+  // (not `skip`, `code`, `label` or `picture`: only what the page itself writes carries their classes)
   const base = (every: boolean) =>
     baseCss(
       new Set([
         ...(every
           ? BASE_GROUPS.filter(
-              g => g !== 'skip' && g !== 'code' && g !== 'label',
+              g =>
+                g !== 'skip' &&
+                g !== 'code' &&
+                g !== 'label' &&
+                g !== 'picture',
             )
           : []),
         ...baseGroups(site),
