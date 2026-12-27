@@ -366,9 +366,10 @@ export function hostGpu(
             : row[2] === full
         const show = valid && (live || !pending)
         el.toggleAttribute('data-gpu-painted', show)
-        row[2] = pending ? (valid ? row[2] : '') : show ? shape : full
+        row[2] = pending && !valid ? '' : show ? shape : full
         if (show) path += clip
-        if (!pending) row[4] = at
+        // kept while an answer is awaited too: what left the region then has shown something else, and must start again
+        row[4] = at
         draws.push([x, y, R2 - x, T - y, i, ok[1], show])
       })
       if (!draws.length)

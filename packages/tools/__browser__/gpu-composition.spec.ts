@@ -460,6 +460,92 @@ test('a scroll that uncovers nothing new keeps the drawing; one that does starts
   assert.deepEqual(await p.evaluate(marked), [true, false])
   assert.equal(await p.evaluate('workerCount'), 1)
 })
+// Two regions of one flat colour that touch, both under an orange shader: a pixel of the window is flat (34) or on its way to orange (255), whichever region holds it.
+async function touching(t: TestContext) {
+  const { p, start, tick } = await setup(
+    t,
+    'vec4 shade(vec2 uv){return vec4(1.0,0.6,0.0,1.0);}',
+  )
+  await p.setViewport(320, 600)
+  await p.evaluate(`(()=>{
+    owners.forEach((e,i)=>{
+      e.style.cssText+=';background:#224466;height:'+(i?1400:600)+'px';
+      e.querySelector('p').style.display='none';
+      e.querySelector('h1').style.cssText='margin:0;padding-top:'+(i?200:450)+'px;font:20px/24px Arial;color:#224466'});
+    // the host gives up on an answer after 1.5 s of real time, and screenshots take their own
+    const wait=setTimeout;window.setTimeout=(f,ms)=>ms===1500?1e9:wait(f,ms)
+  })()`)
+  await start()
+  const column = Array.from({ length: 30 }, (_, i): Point => [310, i * 20 + 5])
+  // every pixel in sight at the shader's own colour, at this place on the page
+  const grow = async (y: number) => {
+    await p.evaluate(
+      `(scrollTo(0,${y}),window.release&&(release(),release=null),held=false)`,
+    )
+    await tick(420, 24)
+    const full = (await samples(p, column)) as number[]
+    assert.ok(
+      full.every(v => v === 255),
+      JSON.stringify(full),
+    )
+    return full
+  }
+  await grow(0)
+  const step = async (y: number, late: boolean) => {
+    await p.evaluate(
+      `(scrollTo(0,${y}),window.release&&!${late}&&(release(),release=null),held=${late})`,
+    )
+    await tick(1, 16)
+    return (await samples(p, column)) as number[]
+  }
+  return { p, step, grow }
+}
+
+test('a region that scrolls into view during a late answer never shows what its neighbour drew', async t => {
+  const { p, step } = await touching(t)
+  const seen: number[][] = []
+  // its first drawing is sent at 250; the answer comes three frames later, after two more scrolls
+  for (const [y, late] of [
+    [250, true],
+    [330, true],
+    [335, true],
+    [340, false],
+    [340, false],
+    [340, false],
+  ] as const)
+    seen.push(await step(y, late))
+  // the strip that went from the first region to the second one between the drawing and the answer
+  const strip = seen.map(v => v[15]!)
+  assert.deepEqual(strip.slice(1, 4), [34, 34, 34], JSON.stringify(strip))
+  assert.ok(strip[5]! <= 36, JSON.stringify(strip))
+  assert.deepEqual(await p.evaluate(marked), [true, true])
+})
+
+test('scrolling to and fro with late answers never brings a shader back at once', async t => {
+  const { p, step, grow } = await touching(t)
+  for (const [from, frames, path] of [
+    // away and back before one answer
+    [0, 3, [0, 300, 0, 0, 0]],
+    [330, 4, [330, 250, 330, 340, 330, 330]],
+    // and across the edge again and again, with answers one to three frames late
+    [0, 2, [250, 330, 340, 250, 330, 0, 300, 0, 260, 340, 0]],
+    [330, 3, [340, 250, 330, 0, 340, 200, 340, 250, 330, 0, 330]],
+    [250, 4, [330, 340, 250, 340, 330, 250, 0, 250, 330, 340, 250]],
+  ] as const) {
+    let last: number[] = await grow(from)
+    for (const [n, y] of path.entries()) {
+      const now = await step(y, n % frames !== frames - 1)
+      now.forEach((v, i) =>
+        assert.ok(
+          v <= last[i]! + 1,
+          JSON.stringify({ from, n, y, i, was: last[i], v }),
+        ),
+      )
+      last = now
+    }
+  }
+  assert.equal(await p.evaluate('workerCount'), 1)
+})
 test('overlapping foreground layers stay static; a clipped background does not seed an opaque padding fringe', async t => {
   const { p, start, tick } = await setup(t, middle)
   await p.evaluate(
