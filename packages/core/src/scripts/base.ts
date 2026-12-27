@@ -129,8 +129,9 @@ var d=document,on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true)
 shows=x=>x.checkVisibility?x.checkVisibility({visibilityProperty:1}):x.getClientRects().length,
 lost=()=>!d.activeElement||d.activeElement==d.body||!shows(d.activeElement),
 to=x=>x.focus({preventScroll:true}),
-back=(id,n)=>id&&n&&[...d.querySelectorAll("[commandfor="+JSON.stringify(id)+"],[popovertarget="+JSON.stringify(id)+"]")].some(b=>{
-if(d.getElementById(id).contains(b))return;
+used={},
+back=(id,n)=>id&&n&&[used[id],...d.querySelectorAll("[commandfor="+JSON.stringify(id)+"],[popovertarget="+JSON.stringify(id)+"]")].some(b=>{
+if(!b||!b.isConnected||d.getElementById(id).contains(b))return;
 if(shows(b))return to(b),1;
 var p=b.parentElement.closest("[popover],dialog");
 return p&&back(p.id,n-1)
@@ -139,7 +140,8 @@ keys=b=>((b.getAttribute("data-s-on")||"")+" "+(b.getAttribute("data-l-on")||"")
 menus=".s-dd[open]";
 on("close",e=>{e.target.localName=="dialog"&&setTimeout(()=>lost()&&back(e.target.id,4))});
 on("click",e=>{
-var b=e.target.closest&&e.target.closest("button"),k=b&&d.activeElement==b?keys(b):[];
+var b=e.target.closest&&e.target.closest("button"),k=b&&d.activeElement==b?keys(b):[],o=b&&(b.getAttribute("commandfor")||b.getAttribute("popovertarget"));
+if(o)used[o]=b;
 if(k[0])setTimeout(()=>{
 if(shows(b)||!lost())return;
 for(var p=b;p=p.parentElement;){var x=[...p.querySelectorAll("button")].find(x=>shows(x)&&keys(x).some(y=>k.includes(y)));if(x)return to(x)}

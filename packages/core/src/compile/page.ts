@@ -861,7 +861,9 @@ export function build(
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
     // A name some node of the site holds as a state is that state's attribute wherever it is written, as before the list tools.
     const held = new Set<string>()
-    // a button that a `when` hides or shows may hide itself
+    // a button that a `when` hides or shows, itself or with the block around it, may hide itself
+    const pressable = (w: Node): boolean =>
+      (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
     let swaps = false
     for (const t of [
       doc.header,
@@ -871,12 +873,11 @@ export function build(
     ])
       walk(t, w => {
         swaps ||=
-          w.kind === 'button' &&
-          !!w.on?.length &&
           Array.isArray(w.style?.when) &&
           w.style.when.some(x =>
             whenDecls(x).some(([, d]) => d.hidden !== undefined),
-          )
+          ) &&
+          pressable(w)
         for (const x of Array.isArray(w.state) ? w.state : [])
           if (isObj(x) && typeof x.name === 'string') held.add(x.name)
       })
@@ -1108,11 +1109,15 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`: only a page that writes the link needs its rule)
+  // (not `skip`, `code` or `label`: only what the page itself writes carries their classes)
   const base = (every: boolean) =>
     baseCss(
       new Set([
-        ...(every ? BASE_GROUPS.filter(g => g !== 'skip') : []),
+        ...(every
+          ? BASE_GROUPS.filter(
+              g => g !== 'skip' && g !== 'code' && g !== 'label',
+            )
+          : []),
         ...baseGroups(site),
       ]),
     )

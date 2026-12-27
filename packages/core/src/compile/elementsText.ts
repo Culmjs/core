@@ -499,10 +499,14 @@ function button(b: Build): HtmlNode {
       ? ctx.doc.pages.find(pg => pg.id === ctx.current)
       : undefined
   const mail = linkProps(to, ctx.mail, name)
+  const { labelFont, labelCase } = ctx.doc.look ?? {}
   return el(
     'a',
     {
       ...outerAttrs,
+      ...((labelFont || labelCase) && {
+        class: ['s-lb', attrs.class].filter(Boolean).join(' '),
+      }),
       ...mail.props,
       download: p.download ? '' : undefined,
       'aria-current':

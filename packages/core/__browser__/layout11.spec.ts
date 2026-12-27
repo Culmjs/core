@@ -657,3 +657,157 @@ test("a menu's own colour reaches its links", async t => {
   })
   assert.equal(await r.p.evaluate(css('nav a', 'color')), 'rgb(0, 255, 0)')
 })
+
+test('a height in one layer leaves a least height of another', async t => {
+  const r = await open(
+    t,
+    [
+      styled(
+        { ...node('b', 'button'), props: { label: 'Go' } } as Node,
+        { minHeight: px(44) },
+        { phone: { height: px(30) } },
+      ),
+    ],
+    { w: 390 },
+  )
+  assert.equal((await r.box('main button')).h, 44)
+})
+
+const folding = (style: object, state?: object[]): Node =>
+  ({
+    ...node('r', 'row', [
+      { ...text('k', 'Kid'), slot: { basis: px(200) } } as Node,
+    ]),
+    ...(state && { state }),
+    style: { base: {}, ...style },
+  }) as Node
+
+test('a row that is a row again on the phone gives the basis back', async t => {
+  const r = await open(
+    t,
+    [folding({ tablet: { direction: 'column' }, phone: { direction: 'row' } })],
+    { w: 390 },
+  )
+  assert.equal((await r.box('main p')).w, 200)
+})
+
+test('a row that a state folds takes the basis from its blocks', async t => {
+  const r = await open(t, [
+    folding(
+      { when: [{ state: 'v', is: 'on', decl: { direction: 'column' } }] },
+      [{ name: 'v', values: 'on-off', initial: 'on' }],
+    ),
+  ])
+  assert.ok((await r.box('main p')).h < 200)
+})
+
+test('a dialog that a state places opens at that side', async t => {
+  for (const decl of [{ place: 'end' }, { inset: { right: px(0) } }]) {
+    const d = dialog({})
+    const r = await open(t, [
+      {
+        ...node('h', 'box', [
+          opener,
+          {
+            ...d,
+            style: { ...d.style, when: [{ state: 'v', is: 'on', decl }] },
+          },
+        ] as Node[]),
+        state: [{ name: 'v', values: 'on-off', initial: 'on' }],
+      } as Node,
+    ])
+    await r.press('Open')
+    assert.equal((await r.box('dialog')).r, 1200, JSON.stringify(decl))
+  }
+})
+
+test('a code block in a column of a one-track grid scrolls in its cell', async t => {
+  const r = await open(
+    t,
+    [
+      styled(
+        node('g', 'grid', [
+          node('c', 'column', [
+            {
+              ...text('t', ''),
+              props: { level: 'code', runs: [{ text: 'x'.repeat(300) }] },
+            } as Node,
+          ]),
+        ]),
+        { columns: [{ fr: 1 }] } as Decl,
+      ),
+    ],
+    { w: 390 },
+  )
+  assert.ok((await r.box('pre')).w <= 390, String((await r.box('pre')).w))
+})
+
+test('a phone with the count of the base keeps its widths when the tablet has another', async t => {
+  const r = await open(
+    t,
+    [
+      {
+        ...styled(node('g', 'grid', [text('a', 'A'), text('b', 'B')]), {
+          columns: [px(56), { fr: 1 }],
+        } as Decl),
+        props: { cols: 2, tabletCols: 1, phoneCols: 2 },
+      } as Node,
+    ],
+    { w: 390 },
+  )
+  assert.match(
+    await r.p.evaluate<string>(
+      css('main > div > div', 'grid-template-columns'),
+    ),
+    /^56px /,
+  )
+})
+
+test('the last slice of a donut differs from the first, and every slice has its colour', async t => {
+  const donut = (values: number[], more: object = {}, of: object = {}) =>
+    shape('c', {
+      type: 'chart',
+      chart: 'donut',
+      view: [480, 200],
+      series: [{ values, ...of }],
+      ...more,
+    })
+  for (const [n, of] of [
+    [6, { color: 'brand' }],
+    [13, {}],
+  ] as const) {
+    const r = await open(t, [donut(Array(n).fill(1), {}, of)])
+    const looks = await r.p.evaluate<string[]>(
+      `[...document.querySelectorAll('main svg path')].map(e=>getComputedStyle(e).fill+getComputedStyle(e).opacity)`,
+    )
+    assert.equal(looks.length, n)
+    looks.forEach((x, i) => assert.notEqual(x, looks[(i + 1) % n], `${n} ${i}`))
+  }
+  const short = compilePage(
+    siteWith([donut([1, 2, 3], { colors: ['ink'] })]),
+    'home',
+    { registry: sampleRegistry() },
+  )
+  assert.ok(!short.ok)
+})
+
+test('the words of a radio take their weight in the dark too', async t => {
+  const r = await open(t, [
+    form({
+      ...field('a', {
+        input: 'radio',
+        options: [{ value: 'x', label: 'X' }],
+      }),
+      style: { base: {}, dark: { input: { weight: 600 } } },
+    } as Node),
+  ])
+  await r.p.evaluate(
+    `document.querySelector('.s-site').classList.replace('s-scheme-auto','s-scheme-dark')`,
+  )
+  assert.equal(
+    await r.p.evaluate(
+      `getComputedStyle(document.querySelector('[type=radio]').closest('label')).fontWeight`,
+    ),
+    '600',
+  )
+})

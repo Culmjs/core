@@ -43,7 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A code block is drawn in the font of its block**, and two runs of code that differ only in weight or colour keep their own.
 - **A linked button takes the look's label face and case**, as a button without a link does.
 - **A menu with no links is not written.** It left an empty `nav` on the page.
-- **In a menubar, a side arrow inside an open menu opens the next button's menu**, and Tab closes the menu and goes on from its button.
+- **In a menubar, a side arrow inside an open menu opens the next button's menu.** In any open menu that holds only `keys` items, Tab closes it and goes on from its button.
 
 ### Fixed
 
@@ -64,10 +64,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A dialog with `place` or a one-sided `inset` opens at that side.** It stayed in the middle: the browser centres a dialog with a margin on every side and holds it to every edge.
 - **Under `centreMaxWidth`, a popover with an `anchor` and a `maxWidth` opens at its button**, and a form or a list with a `maxWidth` is centred as a box is.
 - **`phone`, `tablet`, `md` and `sm` win over a `when` on a site value**, as they do over a `when` on a local state.
-- **A row's or a column's `align` places blocks whose slot says `stretch`**, which every added block's does. It worked only under `centreMaxWidth`.
+- **A row's or a column's `align` places blocks whose slot says `stretch`**, which every added block's does. It worked only under `centreMaxWidth`. So in a parent with an `align`, a block's own `stretch` no longer sets it apart from the others.
 - **Equal `fr` columns stay equal beside a block with an `aspect`.**
 - **`tabletCols` or `phoneCols` equal to `cols` keeps the widths in `columns`.**
-- **The keyboard keeps its place.** It was lost when a dialog opened from a menu closed, and when a button hid itself (a Collapse that becomes an Expand). The menu's button, or the button that took the place, now gets the focus.
+- **The keyboard keeps its place.** It was lost when a dialog opened from a menu closed, and when a button hid itself, or the block around it (a Collapse that becomes an Expand). The menu's button, or the button that took the place, now gets the focus.
 - **A menu folded into a button closes on Escape and on a press outside it.**
 - **A link to a text inside a closed details that opens slowly scrolls to it.** It stopped short, before the details had made room.
 - **A row that folds to a column on a phone drops the `basis` of its blocks.** The width became a height.

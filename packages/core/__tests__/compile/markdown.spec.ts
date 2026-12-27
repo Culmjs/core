@@ -541,3 +541,27 @@ test('a bar in a code span of a table does not part the cell', () => {
   ])
   assert.match(md, /^\| `string \\\| number` \| a \\\| b \|$/m)
 })
+
+test('no wrapper or empty piece lets two code spans meet, and a backslash before a bar is no way out of a cell', () => {
+  const evil = '<img src=x onerror=alert(1)>'
+  const e = (tag: string, ...children: (HtmlNode | string)[]): HtmlNode => ({
+    tag,
+    children,
+  })
+  const said = (n: HtmlNode) =>
+    writeMarkdown(e('div', n), { title: 'T' }).split('\n')[2]
+  const a = e('code', 'a')
+  const b = e('code', evil)
+  for (const n of [
+    e('p', a, '', b),
+    e('p', e('a', a), b),
+    e('p', e('span', a), e('span', b)),
+    e('div', a, '', b),
+  ])
+    assert.equal(said(n), `\`a\` \`${evil}\``)
+  for (const slashes of ['\\', '\\\\'])
+    assert.doesNotMatch(
+      said(e('table', e('tr', e('td', e('code', `a${slashes}|${evil}`)))))!,
+      /`|(?<!\\)</,
+    )
+})

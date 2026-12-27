@@ -15,7 +15,6 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { EMBEDS } from '../document/embed.ts'
-import { LABEL_TYPE } from '../style/baseCss.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
   LAYERS,
@@ -259,10 +258,45 @@ const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
   w.props?.as !== 'breadcrumb' &&
   !(['md', 'sm', 'phone'] as const).some(v => w.style?.[v]?.direction)
 
-/** Whether a block, or one inside it, scrolls sideways. */
-const scrolls = (w: Node): boolean =>
+/** Whether a block, or one inside it, scrolls sideways. A code text does by itself; under `centreMaxWidth` containment already keeps its line out of the track. */
+const scrolls = (w: Node, centre: boolean | undefined): boolean =>
   declsOf(w.style ?? {}).some(d => d.overflow === 'scroll-x') ||
-  !!w.children?.some(scrolls)
+  (!centre && w.kind === 'text' && w.props?.level === 'code') ||
+  !!w.children?.some(c => scrolls(c, centre))
+
+/** What lets go of the edges a dialog or a popover is held to (the browser centres it with a margin on every side and holds it to every edge): the side across from a place or an edge the author names. */
+const letGo = (d: Decl | undefined, base: Decl | undefined): string[] => {
+  const { place: at, margin, inset } = d ?? {}
+  const own = { ...base?.inset, ...inset }
+  return [
+    ...((at === 'start' || at === 'end') &&
+    margin === undefined &&
+    base?.margin === undefined
+      ? [`margin-inline-${at}:0`]
+      : []),
+    ...(
+      [
+        ['left', 'right'],
+        ['top', 'bottom'],
+      ] as const
+    ).flatMap(([a, b]) =>
+      inset && !own[a] !== !own[b] ? [`${own[a] ? b : a}:auto`] : [],
+    ),
+  ]
+}
+
+/** Whether a layer is to drop the 44 px a control is tall at least: a height the author sets is the height, unless a wider layer sets a least height (one of the same layer is written after). */
+const dropsFloor = (st: NonNullable<Node['style']>, v: Variant): boolean =>
+  v === 'base' ||
+  !(
+    [
+      'base',
+      ...WIDTH_LAYERS.slice(
+        0,
+        Math.max(0, WIDTH_LAYERS.indexOf(v as WidthLayer)),
+      ),
+    ] as const
+  ).some(l => st[l]?.minHeight !== undefined)
 
 /** `centreMaxWidth`: the only child of a row that has a max width and no slot align or grow of its own sits in the middle of the row. */
 function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
@@ -502,25 +536,25 @@ export function prepareStyles(
     }
     if (w.kind === 'grid') {
       // a column that holds a sideways scroller may be narrower than its content, or nothing would scroll
-      const whole = ctx.centre && !scrolls(w)
+      const whole = ctx.centre && !scrolls(w, true)
       r.base.push(cols(n(props.cols, 1), whole))
       // the same count keeps the widths the author gave the columns
       const same = (n: unknown) => !!st.base?.columns && n === props.cols
       if (posInt(props.tabletCols) && !same(props.tabletCols))
         r.tablet.push(cols(props.tabletCols as number, whole))
-      if (
-        posInt(props.phoneCols) &&
-        !(
-          same(props.phoneCols) &&
-          (!posInt(props.tabletCols) || same(props.tabletCols))
-        )
-      )
-        r.phone.push(cols(props.phoneCols as number, whole))
+      if (posInt(props.phoneCols)) {
+        if (!same(props.phoneCols))
+          r.phone.push(cols(props.phoneCols as number, whole))
+        // the tablet's count would carry down to the phone
+        else if (posInt(props.tabletCols) && !same(props.tabletCols))
+          r.phone.push(declCss(pick(st.base, ['columns']), declStyle, true))
+      }
     }
-    // a form's own button is 44 px tall at least (style/baseCss.ts): a height the author sets is the height
-    if (w.kind === 'button' && !props.link && !w.on?.length)
+    // a form's own button is 44 px tall at least (style/baseCss.ts): a height the author sets is the height. Written for every button, so that buttons of one look share one rule
+    if (w.kind === 'button')
       for (const v of VARIANTS)
-        if (st[v]?.height !== undefined) r[v].push('min-height:0')
+        if (st[v]?.height !== undefined && dropsFloor(st, v))
+          r[v].push('min-height:0')
     const marker =
       w.kind === 'list' ? (props.marker ?? w.repeat?.marker) : undefined
     const start = Number.isInteger(props.start)
@@ -549,13 +583,6 @@ export function prepareStyles(
     // room for the markers inside the list's own box; a padding of the author's is written after
     if (w.kind === 'list' && MARKERS.has(marker))
       r.base.push('padding-inline-start:1.5em')
-    // a linked button is an `a`, which the base rule of the label tokens does not reach
-    if (
-      w.kind === 'button' &&
-      props.link &&
-      (ctx.look.labelFont || ctx.look.labelCase)
-    )
-      r.base.push(LABEL_TYPE)
     // a linked block is an `a`: it keeps the text colour, takes no underline, and a box is block as a div is (a row and a column are flex already)
     if (link)
       r.base.push(
@@ -589,24 +616,9 @@ export function prepareStyles(
     const folds = foldsAlone(w, ctx.centre)
     if (phoneKey && !ownPhone)
       r.phone.push(navRow ? 'flex-wrap:wrap' : 'flex-direction:column')
-    // The browser centres a dialog and a popover with a margin on every side and holds them to every edge: a place or an edge the author names lets go of the other side.
-    if (typeof props.layer === 'string' && LAYERS.includes(props.layer))
-      for (const v of VARIANTS) {
-        const { place: at, margin, inset } = st[v] ?? {}
-        if (
-          (at === 'start' || at === 'end') &&
-          margin === undefined &&
-          st.base?.margin === undefined
-        )
-          r[v].push(`margin-inline-${at}:0`)
-        for (const [a, b] of [
-          ['left', 'right'],
-          ['top', 'bottom'],
-        ] as const) {
-          const own = { ...st.base?.inset, ...inset }
-          if (inset && !own[a] !== !own[b]) r[v].push(`${own[a] ? b : a}:auto`)
-        }
-      }
+    const layered =
+      typeof props.layer === 'string' && LAYERS.includes(props.layer)
+    if (layered) for (const v of VARIANTS) r[v].push(...letGo(st[v], st.base))
     // where the centred button's reset goes, before the author's declarations; -1 for none
     let resetAt = -1
     if (ctx.centre && w.kind === 'button') {
@@ -672,15 +684,24 @@ export function prepareStyles(
           `flex:${grow ?? 0} 1 ${basis ? basis.slice('width:'.length) : '0%'}`,
         )
       // a row that folds to a column has no width left to share: a child sizes by its content or its height, not from 0 or from a basis that was a width
-      if (basis || (ctx.centre && grow))
-        for (const v of WIDTH_LAYERS)
-          if (
-            p.kind === 'row' &&
-            p.style?.base?.direction !== 'column' &&
-            (p.style?.[v]?.direction === 'column' ||
-              (v === 'phone' && basis && foldsAlone(p, ctx.centre)))
+      if (
+        (basis || (ctx.centre && grow)) &&
+        p.kind === 'row' &&
+        p.style?.base?.direction !== 'column'
+      ) {
+        let folded = false
+        for (const v of WIDTH_LAYERS) {
+          const to =
+            p.style?.[v]?.direction ??
+            (v === 'phone' && foldsAlone(p, ctx.centre) ? 'column' : undefined)
+          if (to === undefined || (to === 'column') === folded) continue
+          folded = !folded
+          // a narrower layer that is a row again shares its width as the base does
+          r[v].push(
+            `flex-basis:${folded ? 'auto' : basis ? basis.slice('width:'.length) : '0%'}`,
           )
-            r[v].push('flex-basis:auto')
+        }
+      }
       const wd = w.style?.base?.width
       if (typeof wd === 'object' && wd.unit === 'px')
         r.base.push('flex-shrink:0')
@@ -715,7 +736,7 @@ export function prepareStyles(
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]
       // an `fr` track is as wide as its content at least, and a height the row stretches makes one through the ratio
       if (
-        (w.style?.base?.aspect !== undefined || scrolls(w)) &&
+        (w.style?.base?.aspect !== undefined || scrolls(w, ctx.centre)) &&
         !w.style?.base?.minWidth
       )
         r.base.push('min-width:0')
@@ -1232,6 +1253,8 @@ export function prepareStyles(
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
         if (shows) css = withBeside(css, x.d, under)
+        if (shows && layered && part === 'decl')
+          css = [...letGo(x.d, st.base), css].filter(Boolean).join(';')
         const turn = shows && turnOf(x.d)
         // Showing and hiding go after the phone block, so a state hides or shows on every layout.
         const sum =
@@ -1254,6 +1277,21 @@ export function prepareStyles(
         ]
       })
     const whens = whenRules(keysOf, true, isCode ? 'code' : w.kind)
+    // a row that a state folds takes the basis from its blocks, as one a width folds does
+    if (
+      p?.kind === 'row' &&
+      p.style?.base?.direction !== 'column' &&
+      (w.slot as FlowSlot).basis
+    )
+      for (const x of Array.isArray(p.style?.when) ? p.style.when : []) {
+        const where = x?.decl?.direction === 'column' && whenAt(x)
+        if (where)
+          whens.push({
+            at: where.at,
+            css: 'flex-basis:auto',
+            ...(where.site && { site: true }),
+          })
+      }
     // `atWidth`: one `@container` rule per entry, after every state layer (the `when` slot) and before the width layers of the viewport.
     const ats0 = Array.isArray(st.atWidth) ? st.atWidth : []
     // what an entry inherits: the base, and each earlier entry that holds wherever it does
@@ -1336,6 +1374,8 @@ export function prepareStyles(
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
         if (own) css = withBeside(css, x.decl, underAt(i))
+        if (own && layered)
+          css = [...letGo(x.decl, underAt(i)), css].filter(Boolean).join(';')
         if (own && isList && (aligns(x.decl) || x.decl.justify !== undefined))
           css = [css, listAt(i, 'base').css].filter(Boolean).join(';')
         const turn = own && turnOf(x.decl)
@@ -1968,7 +2008,9 @@ export function prepareStyles(
         for (const v of ['base', ...WIDTH_LAYERS] as const) {
           const s = declCss(pick(st[v], ['gap']), declStyle, v !== 'base')
           if (s) opt[v].push(s)
-          // the words of the choices beside a bolder question
+        }
+        // the words of the choices beside a bolder question
+        for (const v of VARIANTS) {
           const weight = st[v]?.input?.weight
           if (weight) opt[v].push(`font-weight:${weight}`)
         }
@@ -2045,9 +2087,20 @@ export function prepareStyles(
           )
         )
           control[v].push('border:0')
-        if (!ticked && !range && v === 'base' && st.base?.height !== undefined)
+        if (
+          !ticked &&
+          !range &&
+          v === 'base' &&
+          st.base?.height !== undefined &&
+          dropsFloor(st, v)
+        )
           control[v].push('min-height:0')
-        if (!ticked && !range && st[v]?.input?.height !== undefined)
+        if (
+          !ticked &&
+          !range &&
+          st[v]?.input?.height !== undefined &&
+          dropsFloor(st, v)
+        )
           control[v].push('min-height:0')
         // small caps are the label's: what a person types is drawn as it is
         if (!ticked && !range && st[v]?.smallCaps)

@@ -90,6 +90,57 @@ test('a dialog opened from a menu gives the focus back to the button of the menu
   assert.equal(await r.now(), 'Help')
 })
 
+test('of two menus that open one dialog, the button of the menu that was used gets the focus', async t => {
+  const menu = (id: string, item: string): Node =>
+    ({
+      ...node(id, 'column', [opens(item, 'dlg')]),
+      props: { layer: 'popover-auto', keys: 'arrows' },
+    }) as Node
+  const r = await open(t, [
+    opens('First', 'm1'),
+    opens('Second', 'm2'),
+    menu('m1', 'One'),
+    menu('m2', 'Two'),
+    {
+      ...node('dlg', 'column', [text('dt', 'Keys')]),
+      props: { layer: 'dialog', labelledBy: 'dt' },
+    } as Node,
+  ])
+  await r.focus('Second')
+  await r.press('Enter')
+  await r.focus('Two')
+  await r.press('Enter')
+  await r.press('Escape')
+  assert.equal(await r.now(), 'Second')
+})
+
+test('a button in a block that its click hides hands the focus on too', async t => {
+  const half = (id: string, to: string): Node =>
+    ({
+      ...node(`${id.toLowerCase()}b`, 'box', [
+        button(id, {
+          on: [{ on: 'click', do: { set: 'nav', to } }] as Node['on'],
+        }),
+      ]),
+      style: {
+        base: {},
+        when: [{ state: 'nav', is: to, decl: { hidden: true } }],
+      },
+    }) as Node
+  const r = await open(t, [
+    {
+      ...node('side', 'row', [
+        half('Collapse', 'rail'),
+        half('Expand', 'open'),
+      ]),
+      state: [{ name: 'nav', values: ['open', 'rail'], initial: 'open' }],
+    } as Node,
+  ])
+  await r.focus('Collapse')
+  await r.press('Enter')
+  assert.equal(await r.now(), 'Expand')
+})
+
 test('a button that its own click hides hands the focus to the one that took its place', async t => {
   const pair = (site: boolean): Node[] => {
     const half = (id: string, to: string): Node =>

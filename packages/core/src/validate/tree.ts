@@ -1198,6 +1198,10 @@ export function geometryBad(v: unknown): string | null {
           v.colors.some(x => checkColor(x) === undefined)
         )
           return 'names a slice colour that is not allowed.'
+        if (
+          v.colors.length < (v.series[0] as { values: unknown[] }).values.length
+        )
+          return 'has fewer colors than values: give a donut one colour for each slice.'
       }
       for (const s of v.series)
         if (

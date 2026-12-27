@@ -47,13 +47,13 @@ const text = (s: string) =>
   (/^\s/.test(s) ? ' ' : '') + escapeMarkdown(s) + (/\s$/.test(s) ? ' ' : '')
 const isA = (c: unknown): boolean => isEl(c) && c.tag === 'a'
 const isInline = (c: unknown): boolean => isEl(c) && INLINE.has(c.tag)
-const isCode = (c: unknown): boolean => isEl(c) && c.tag === 'code'
-/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together, and between two code spans, whose backticks would join. Inside one text the runs (styled spans, links)
+/** One space before a link that follows a link, so `[A](x)[B](y)` is not run together. Inside one text the runs (styled spans, links)
  * may be the pieces of a word, so nothing else is parted there. */
 const gap = (cs: Child[], i: number) =>
-  (isA(cs[i]) && isA(cs[i - 1])) || (isCode(cs[i]) && isCode(cs[i - 1]))
-    ? ' '
-    : ''
+  isA(cs[i]) && isA(cs[i - 1]) ? ' ' : ''
+/** Two pieces of a line, a space between two backticks that would meet: they would read as one longer run, and what a code span holds would be out of it. Read from the text written so far, since an empty child or a wrapper may stand between two spans. */
+const join = (a: string, b: string) =>
+  a + (a.endsWith('`') && b.startsWith('`') ? ' ' : '') + b
 /** One space before an inline element that follows one among the children of a block: they are separate nodes (two `span` texts side by side), not runs of one text. */
 const apart = (cs: Child[], i: number) =>
   isInline(cs[i]) && isInline(cs[i - 1]) ? ' ' : ''
@@ -80,7 +80,7 @@ function line(c: Child, inLink = false): string {
   const ks = kids(c)
   const inner = ks
     .map((k, i) => gap(ks, i) + line(k, inLink || c.tag === 'a'))
-    .join('')
+    .reduce(join, '')
   if (c.tag === 'br') return ' '
   if (c.tag === 'code') return codeSpan(rawText(c))
   if (c.tag === 'a') {
@@ -96,7 +96,7 @@ function line(c: Child, inLink = false): string {
 const inline = (e: HtmlNode) =>
   kids(e)
     .map((k, i, ks) => gap(ks, i) + line(k))
-    .join('')
+    .reduce(join, '')
 
 /** The strings under a node as they are (line breaks `\n`), without hidden, raw or template elements. */
 function rawText(e: HtmlNode): string {
@@ -122,6 +122,8 @@ const ticks = (s: string) =>
 function codeSpan(code: string): string {
   const s = code.replace(/\s+/g, ' ')
   if (!s.trim()) return s
+  // in a table a bar is escaped, and parsers differ on a backslash before it: such code is written as words
+  if (s.includes('\\|')) return text(s)
   const f = '`'.repeat(ticks(s) + 1)
   const pad = /^`|`$/.test(s) ? ' ' : ''
   return f + pad + s + pad + f
@@ -207,7 +209,7 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         out.push(`Live content: ${escapeMarkdown(src)}`)
       }
     } else if (hidden(c)) continue
-    else if (INLINE.has(c.tag)) run += apart(cs, i) + line(c)
+    else if (INLINE.has(c.tag)) run = join(run, apart(cs, i) + line(c))
     else {
       flush()
       const sp = special(c)

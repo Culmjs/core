@@ -430,13 +430,16 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
       const clamped = Math.max(0, v)
       const span = (clamped / total) * 360
       // the series' own colour in steps, or the four of a chart and then the same four paler: no two neighbours look alike
+      // the last slice touches the first
+      const round = only?.color ? 5 : SERIES_COLORS.length * 3
+      const k = i && i === vals.length - 1 && i % round === 0 ? i + 1 : i
       const color =
-        g.colors?.[i] ?? only?.color ?? SERIES_COLORS[i % SERIES_COLORS.length]!
+        g.colors?.[i] ?? only?.color ?? SERIES_COLORS[k % SERIES_COLORS.length]!
       const step = g.colors?.[i]
         ? 0
         : only?.color
-          ? i % 5
-          : Math.floor(i / SERIES_COLORS.length) % 3
+          ? k % 5
+          : Math.floor(k / SERIES_COLORS.length) % 3
       const pale = step
         ? { opacity: only?.color ? r2(1 - step * 0.18) : r2(1 - step * 0.35) }
         : {}

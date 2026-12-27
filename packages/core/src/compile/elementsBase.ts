@@ -20,7 +20,8 @@ import type { RegisteredIsland } from '../registry/index.ts'
 
 export type ElementCtx = {
   classOf: ReadonlyMap<string, string>
-  doc: Pick<SiteDocument, 'pages' | 'languages'>
+  doc: Pick<SiteDocument, 'pages' | 'languages'> &
+    Partial<Pick<SiteDocument, 'look'>>
   links: Links
   /** The page in each of the site's languages, which a `languages` menu lists. */
   alternates?: readonly Alternate[]

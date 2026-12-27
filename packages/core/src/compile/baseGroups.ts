@@ -14,6 +14,7 @@ const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-error': 'help',
   's-skip': 'skip',
   's-code': 'code',
+  's-lb': 'label',
 }
 
 /** The base rule groups the markup uses: a page writes the rules of these and no others. A `template` is walked as the elements it holds, since a script copies them into the page. */

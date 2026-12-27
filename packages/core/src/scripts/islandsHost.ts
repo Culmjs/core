@@ -86,14 +86,9 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
       }),
     ),
     go = (e: Element, s: J) => {
-      if (s.on) return
-      s.on = 1
-      const kids = [...e.childNodes],
-        // the fallback stands for good: put back whole, and the height kept for the module is let go. A kept island (`u` false) mounts over its fallback, and a failure leaves what it holds as mount left it
-        back = () => {
-          if (s.u) e.replaceChildren(...kids)
-          ;(e as J).style.minHeight = 0
-        }
+      if (s.f) return
+      // what the element held, and the sign that the module was asked for
+      s.f = [...e.childNodes]
       import(s.m)
         .then((m: J) => {
           if (!all.has(e)) return
@@ -113,7 +108,11 @@ export function hostIslands(d: Document, w: Window & typeof globalThis): void {
           if ((s.c = m.default(e, s.k, ctx)) && s.c.then)
             return s.c.then((f: J) => (all.has(e) ? (s.c = f) : call(f)))
         })
-        .catch(back)
+        .catch(() => {
+          // the fallback stands for good: put back whole, and the height kept for the module is let go. A kept island (`u` false) mounts over its fallback, and a failure leaves what it holds as mount left it
+          if (s.u) e.replaceChildren(...s.f)
+          ;(e as J).style.minHeight = 0
+        })
     },
     sweep = () => {
       const watch = (e: Element, s: J) => (
