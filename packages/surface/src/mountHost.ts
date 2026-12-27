@@ -190,8 +190,7 @@ export function mountSurface(
     const holds = (x: Element | null | undefined) =>
       x && attr(x, 'type') === 'radio' ? x.closest('fieldset') : x
     const old = at !== stand && key ? holds(at) : undefined
-    const typed =
-      old && ([valueOf(old), valueOf(old, true), givenOf(old)] as const)
+    const typed = old && ([valueOf(old), givenOf(old)] as const)
     return () => {
       const usable = (x: Element) =>
         x.isConnected && !x.matches(':disabled') && x.checkVisibility()
@@ -224,7 +223,7 @@ export function mountSurface(
         }
         if (root.activeElement !== to) continue
         stand = i > 1 ? to : undefined
-        // what was typed goes along to the same field of the same form, unless it was sent: then a new id or value is how a patch empties it
+        // what was typed goes along to the same field drawn again; one with another id or start may be another record's
         const c = holds(to)
         if (
           typed &&
@@ -233,14 +232,11 @@ export function mountSurface(
           !old.isConnected &&
           to.localName === first.localName &&
           attr(to, 'type') === attr(first, 'type') &&
-          typed[0] !== typed[1] &&
-          (!/^(select|fieldset)$/.test(c.localName) || offers(c, typed[0])) &&
-          !(
-            taken.has(old) &&
-            (typed[2] !== givenOf(c) ||
-              attr(to.closest('[data-id]')!, 'data-id') !==
-                trail.find(([, id]) => id !== null)?.[1])
-          )
+          attr(to.closest('[data-id]')!, 'data-id') ===
+            trail.find(([, id]) => id !== null)?.[1] &&
+          typed[1] === givenOf(c) &&
+          typed[0] !== valueOf(c) &&
+          (!/^(select|fieldset)$/.test(c.localName) || offers(c, typed[0]))
         ) {
           setValue(c, typed[0])
           if (taken.has(old)) taken.add(c)

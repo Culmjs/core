@@ -448,26 +448,73 @@ test('what is typed goes with a field that is drawn again in its form while it h
   await typeIn('aq', 'typed')
   await change(s, { op: 'setProps', id: 'aq', props: { label: '' } })
   assert.equal(await value('aq'), 'typed')
+})
 
-  // under another id, with the same key
-  s = await shown([form('a')])
-  await typeIn('aq', 'typed')
-  const again = { ...form('a').children[0]!, id: 'new' }
-  await change(
-    s,
-    { op: 'remove', id: 'aq' },
-    { op: 'add', parent: 'a', index: 0, node: again },
-  )
-  assert.equal(await value('new'), 'typed')
+test('what is typed or ticked never goes to another record: a field with another id, or one that starts with something else', async () => {
+  const record = (id: string, props: object) => ({
+    ...form('a').children[0]!,
+    id,
+    props: { ...form('a').children[0]!.props, ...props },
+  })
+  const next = async (s: Surface, node: object) => {
+    await change(
+      s,
+      { op: 'remove', id: 'aq' },
+      { op: 'add', parent: 'a', index: 0, node },
+    )
+    return read(
+      `(() => { const c = window.root.querySelector('[data-key]'); return [c.value, c.checked, c === window.root.activeElement] })()`,
+    )
+  }
+  const open = async (props: object) =>
+    shown([
+      { ...form('a'), children: [record('aq', props), form('a').children[1]!] },
+    ])
 
-  // once sent, that is how a field is emptied
-  await read(`window.root.querySelector('form').requestSubmit()`)
-  await change(
-    s,
-    { op: 'remove', id: 'new' },
-    { op: 'add', parent: 'a', index: 0, node: { ...again, id: 'new2' } },
+  let s = await open({ value: 'Alice' })
+  await typeIn('aq', 'Alicia')
+  assert.deepEqual(await next(s, record('new', { value: 'Bob' })), [
+    'Bob',
+    false,
+    true,
+  ])
+
+  // two records that start the same, empty or not, cannot be told from one
+  for (const props of [{}, { value: '1' }]) {
+    s = await open(props)
+    const start = await value('aq')
+    await typeIn('aq', 'typed')
+    assert.deepEqual(await next(s, record('new', props)), [start, false, true])
+  }
+
+  // the same id, moved and given another start in one patch
+  s = await shown([
+    {
+      ...two(),
+      children: [record('aq', { value: 'Alice' }), ...two().children.slice(1)],
+    },
+  ])
+  await typeIn('aq', 'Alicia')
+  await change(s, move('aq', 'side'), {
+    op: 'setProps',
+    id: 'aq',
+    props: { value: 'Bob' },
+  })
+  assert.equal(await value('aq'), 'Bob')
+
+  s = await open({ input: 'checkbox' })
+  await read(
+    `{ const c = window.root.querySelector('[data-key]'); c.focus(); c.click() }`,
   )
-  assert.equal(await value('new2'), '')
+  assert.deepEqual(
+    (
+      (await next(
+        s,
+        record('new', { input: 'checkbox', label: 'I agree to pay' }),
+      )) as unknown[]
+    ).slice(1),
+    [false, true],
+  )
 })
 
 test('the pick of a radio group goes with it, and a pick that is gone does not empty a select', async () => {
