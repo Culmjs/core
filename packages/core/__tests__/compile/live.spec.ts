@@ -431,6 +431,33 @@ test('secret_never_in_html', () => {
   assert.match(r.html, /<html [^>]*data-v-token="unset"/)
 })
 
+test('a store map is written out as single entries, which the live script reads', () => {
+  const node = (then: unknown[]) =>
+    ({
+      ...liveList(),
+      live: { source: 'items', load: 'view', rows: 'rows', then },
+    }) as Node
+  const values = [THEME, { ...THEME, name: 'eta' }]
+  const last = { clear: 'theme' }
+  assert.equal(
+    compile(
+      withApp([node([{ store: { theme: 'a', eta: 'b' } }, last])], { values }),
+    ).html,
+    compile(
+      withApp(
+        [
+          node([
+            { store: 'theme', field: 'a' },
+            { store: 'eta', field: 'b' },
+            last,
+          ]),
+        ],
+        { values },
+      ),
+    ).html,
+  )
+})
+
 test('form_has_no_action', () => {
   const form: Node = {
     id: 'f',

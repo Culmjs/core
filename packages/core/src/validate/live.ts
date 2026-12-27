@@ -21,6 +21,8 @@ const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
 const LOADS = ['view', 'enter-view', 'trigger', 'submit']
 const MAX_REPLIES = 8
 const MAX_SEND = 16
+/** The most values one `store` map keeps. */
+const MAX_STORE = 32
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 /** A name of a field of an answer: plain, and never one that reaches a prototype. */
 const fieldNameOk = (v: unknown): v is string =>
@@ -280,6 +282,16 @@ function checkReplies(
     )
   const goTos = new Set<unknown>()
   let viewStore: string | undefined
+  // the values stored so far, and whether a map stored each: two single entries for one value are allowed, as before maps
+  const kept = new Map<string, boolean>()
+  const store = (name: string, at: string, map: boolean) => {
+    const v = c.app.values.get(name)
+    if (!v) return say('It stores into a value the site has not declared.', at)
+    if (kept.has(name) && (map || kept.get(name)))
+      say(`${key} stores into the value "${name}" twice.`, at)
+    kept.set(name, map || !!kept.get(name))
+    if (v.keep === 'view') viewStore ??= at
+  }
   list.forEach((reply: unknown, i) => {
     const at = `${base}.${i}`
     if (!isObj(reply)) return say('A reply must be an object.', at)
@@ -298,13 +310,31 @@ function checkReplies(
           : 'status is the status of the refusal, 300 to 599, or 0 for no answer or one that cannot be read.',
         `${at}.status`,
       )
-    if ('store' in r) {
+    if ('store' in r && isObj(r.store)) {
+      const pairs = Object.entries(r.store)
+      if (r.field !== undefined)
+        say('A store map names its fields itself: remove field.', `${at}.field`)
+      else if (!only(r, ['store']) || !pairs.length || pairs.length > MAX_STORE)
+        say(
+          `A store map is { store: { value: field } }, with 1 to ${MAX_STORE} values and nothing beside it.`,
+          at,
+        )
+      else if (status !== undefined)
+        say(
+          'A reply for one status stores one value: { status, store, field }.',
+          `${at}.status`,
+        )
+      else
+        for (const [name, field] of pairs) {
+          const here = `${at}.store.${name.slice(0, 40)}`
+          if (!fieldNameOk(field))
+            say('A store map gives each value a field of the answer.', here)
+          else store(name, here, true)
+        }
+    } else if ('store' in r) {
       if (!only(r, ['store', 'field']) || !fieldNameOk(r.field))
         say('A store reply is { store, field }.', at)
-      else if (typeof r.store !== 'string' || !c.app.values.has(r.store))
-        say('It stores into a value the site has not declared.', `${at}.store`)
-      else if (c.app.values.get(r.store)!.keep === 'view')
-        viewStore ??= `${at}.store`
+      else store(String(r.store), `${at}.store`, false)
     } else if ('clear' in r) {
       if (!only(r, ['clear'])) say('A clear reply is { clear }.', at)
       else if (typeof r.clear !== 'string' || !c.app.values.has(r.clear))

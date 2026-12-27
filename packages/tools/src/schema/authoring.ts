@@ -430,8 +430,17 @@ const actions: Schema[] = [
   declaration({ scheme: { enum: ['light', 'dark', 'auto', 'toggle'] } }),
 ]
 // a live node's reply; one in `else` may name the one status it runs for
-const replies = (more: Record<string, Schema> = {}): Schema[] =>
-  [
+const replies = (more: Record<string, Schema> = {}): Schema[] => [
+  // a whole record: each site value, and the field of the answer it keeps
+  declaration({
+    store: {
+      type: 'object',
+      minProperties: 1,
+      maxProperties: 32,
+      additionalProperties: str,
+    },
+  }),
+  ...[
     { store: str, field: str },
     { clear: str },
     { show: str, is: str },
@@ -440,7 +449,8 @@ const replies = (more: Record<string, Schema> = {}): Schema[] =>
   ].map(p => ({
     ...declaration({ ...p, ...more }),
     required: Object.keys(p),
-  }))
+  })),
+]
 const trigger = declaration({
   on: {
     enum: [

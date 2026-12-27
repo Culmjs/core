@@ -213,3 +213,20 @@ test('catalogue lists backend names without their addresses, and values without 
     false,
   )
 })
+
+test('a value that a store map still keeps is not dropped', async () => {
+  const store = memoryStore({ s: base() })
+  const map = FULL.map(o =>
+    o.op === 'setLive'
+      ? { ...o, live: { ...o.live!, then: [{ store: { who: 'name' } }] } }
+      : o,
+  )
+  assert.ok((await apply(store, reg, req(map, 'm1'))).ok)
+  const r = await apply(
+    store,
+    reg,
+    req([{ op: 'setValues', values: [] }], 'm2', 1),
+  )
+  assert.ok(!r.ok)
+  assert.match(JSON.stringify(r), /still stores|stores into it/)
+})

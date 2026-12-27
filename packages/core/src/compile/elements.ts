@@ -9,7 +9,7 @@ import {
 } from '../document/index.ts'
 import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
-import { nameOk } from '../document/app.ts'
+import { flatReplies, nameOk } from '../document/app.ts'
 import {
   dialogName,
   droppedSampleText,
@@ -285,7 +285,12 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   if (own.length) out['data-l-on'] = own.join(' ')
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
   if (isObj(w.live)) {
-    out['data-l'] = JSON.stringify(w.live)
+    const { live } = w
+    out['data-l'] = JSON.stringify({
+      ...live,
+      ...(Array.isArray(live.then) ? { then: flatReplies(live.then) } : {}),
+      ...(Array.isArray(live.else) ? { else: flatReplies(live.else) } : {}),
+    })
     out['data-s-live'] = 'loading'
     const max = w.repeat?.max
     if (typeof max === 'number' && Number.isInteger(max) && max >= 0)

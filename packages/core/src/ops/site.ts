@@ -1,4 +1,5 @@
 import { ID_RE } from '../document/kinds.ts'
+import { flatReplies } from '../document/app.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
 import type { Page, Problem, SiteDocument } from '../document/index.ts'
@@ -370,7 +371,7 @@ function stored(doc: SiteDocument): Map<string, string> {
       const live: unknown = n.live
       if (!isObj(live)) return
       for (const key of ['then', 'else'])
-        for (const r of Array.isArray(live[key]) ? live[key] : [])
+        for (const r of flatReplies(Array.isArray(live[key]) ? live[key] : []))
           if (isObj(r) && typeof r.store === 'string' && !out.has(r.store))
             out.set(r.store, n.id)
     })
