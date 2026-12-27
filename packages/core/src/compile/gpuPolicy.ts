@@ -58,24 +58,30 @@ export const inlineScripts = (scripts: PageScript[]): InlineScript[] =>
 export const joinScripts = (inline: InlineScript[]) =>
   inline.map(s => s.code).join(';')
 
-/** Every text each inline script can have. The base script has optional parts, each there or not, always in this order. */
-const KNOWN: Record<InlineScript['name'], ReadonlySet<string>> = {
-  base: new Set(
-    [
-      OPEN_SCRIPT,
-      EMAIL_SCRIPT,
-      KEYS_SCRIPT,
-      HOVER_SCRIPT,
-      FORM_SCRIPT,
-      LAYER_SCRIPT,
-    ].reduce(
-      (texts, part) => [...texts, ...texts.map(t => t + part)],
-      [BASE_SCRIPT],
-    ),
-  ),
-  states: new Set([STATES_SCRIPT]),
-  timeline: new Set([TIMELINE_SCRIPT, PLAYBACK_TIMELINE_SCRIPT]),
-  gpuLoader: new Set([GPU_LOADER_SCRIPT]),
+/** The optional parts of the base script, in the order `build` writes them. No part starts with the whole text of another. */
+export const BASE_PARTS: readonly string[] = [
+  OPEN_SCRIPT,
+  EMAIL_SCRIPT,
+  KEYS_SCRIPT,
+  HOVER_SCRIPT,
+  FORM_SCRIPT,
+  LAYER_SCRIPT,
+]
+/** Whether a text is the base script and then any of its parts, each at most once and in order, and not a character more. */
+const baseKnown = (code: string) => {
+  if (!code.startsWith(BASE_SCRIPT)) return false
+  let at = BASE_SCRIPT.length
+  for (const part of BASE_PARTS)
+    if (code.startsWith(part, at)) at += part.length
+  return at === code.length
+}
+/** Whether an inline script's text is one Culm ships. */
+const KNOWN: Record<InlineScript['name'], (code: string) => boolean> = {
+  base: baseKnown,
+  states: code => code === STATES_SCRIPT,
+  timeline: code =>
+    code === TIMELINE_SCRIPT || code === PLAYBACK_TIMELINE_SCRIPT,
+  gpuLoader: code => code === GPU_LOADER_SCRIPT,
 }
 // one entry for each selection of known texts that a page has used
 const hashes = new Map<string, string>()
@@ -85,9 +91,9 @@ export function executableHashes(scripts: PageScript[]): string[] {
   const files = scripts.flatMap(s => (s.integrity ? [s.integrity] : []))
   const inline = inlineScripts(scripts)
   if (!inline.length) return files
-  if (inline[0]!.name !== 'base' || !KNOWN.base.has(inline[0]!.code))
+  if (inline[0]!.name !== 'base' || !KNOWN.base(inline[0]!.code))
     throw new Error('Unknown base script.')
-  if (!inline.every(s => KNOWN[s.name]?.has(s.code)))
+  if (!inline.every(s => KNOWN[s.name]?.(s.code)))
     throw new Error('Unknown script.')
   const text = joinScripts(inline)
   let hash = hashes.get(text)
