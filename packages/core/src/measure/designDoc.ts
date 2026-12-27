@@ -116,8 +116,6 @@ const layers = (n: Node): Decl[] =>
   (['base', ...WIDTH_LAYERS] as const)
     .map(k => n.style?.[k])
     .filter((d): d is Decl => !!d)
-const kindName = (n: Node) => `${n.kind[0]!.toUpperCase()}${n.kind.slice(1)}`
-const label = (n: Node) => `${kindName(n)} "${n.name}"`
 const wordsOf = (n: Node): string => {
   const runs = Array.isArray(n.props?.runs)
     ? (n.props.runs as { text?: string }[])
@@ -250,6 +248,7 @@ function tells(
   doc: SiteDocument,
   roots: Node[],
   sections: Set<string>,
+  label: (id: string) => string,
 ): DocHit[] {
   const out: DocHit[] = []
   const T = THRESHOLDS
@@ -313,7 +312,7 @@ function tells(
               nodes: [n.id],
               observed: `${b.width} px ${side}`,
               expected: 'no one-sided coloured border',
-              message: `${label(n)} has a ${b.width} px coloured border on its ${side} side only.`,
+              message: `${label(n.id)} has a ${b.width} px coloured border on its ${side} side only.`,
             })
         }
         // glow
@@ -336,7 +335,7 @@ function tells(
               nodes: [n.id],
               observed: `${s.blur} px blur`,
               expected: 'a shadow with an offset, or none',
-              message: `${label(n)} has a coloured shadow with no offset and ${s.blur} px of blur, a glow.`,
+              message: `${label(n.id)} has a coloured shadow with no offset and ${s.blur} px of blur, a glow.`,
             })
         // gradient-text
         if (d.textFill && ['text', 'button'].includes(n.kind))
@@ -345,7 +344,7 @@ function tells(
             nodes: [n.id],
             observed: 'textFill',
             expected: 'text in one colour',
-            message: `${label(n)} is set in a gradient.`,
+            message: `${label(n.id)} is set in a gradient.`,
           })
       }
       if (n.kind === 'text' || n.kind === 'button') {
@@ -357,7 +356,7 @@ function tells(
             nodes: [n.id],
             observed: said.trim(),
             expected: 'an icon or a shape, not an emoji',
-            message: `${label(n)} holds only emoji (${said.trim()}).`,
+            message: `${label(n.id)} holds only emoji (${said.trim()}).`,
           })
         const c = said.match(EMOJI)?.length ?? 0
         if (c) {
@@ -373,7 +372,7 @@ function tells(
         nodes: [n.id],
         observed: emojiCount,
         expected: `fewer than ${T.emojiCount} emoji on a page`,
-        message: `${label(n)} holds emoji, one of ${emojiCount} on this page.`,
+        message: `${label(n.id)} holds emoji, one of ${emojiCount} on this page.`,
       })
   return out
 }
@@ -414,6 +413,8 @@ export function docDesign(
   page: string,
   trees: Node[],
   registry: Registry,
+  /** how a message names a block */
+  label: (id: string) => string,
 ): DocHit[] {
   const doc = withPluginStyles(site, registry)
   const pageRoot = doc.pages.find(p => p.id === page)?.root.id
@@ -423,7 +424,7 @@ export function docDesign(
   const na = root && noAccent(doc, root, footer)
   if (na) out.push(na)
   const sections = new Set(trees.flatMap(t => t.children?.map(c => c.id) ?? []))
-  out.push(...tells(doc, trees, sections))
+  out.push(...tells(doc, trees, sections, label))
   // A header or footer block, still as inserted, on a site where the person has added nothing of their own.
   const pristine = doc.pages.every(p => {
     let ok = true

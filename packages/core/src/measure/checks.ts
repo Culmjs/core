@@ -625,7 +625,7 @@ export function runChecks(input: Input): Finding[] {
   }
 
   // The design findings of the document. `chrome-as-inserted` waits until the layouts are read.
-  const design = docDesign(doc, page, trees, input.registry)
+  const design = docDesign(doc, page, trees, input.registry, label)
   const pushDoc = (h: (typeof design)[number]) =>
     push(
       h.check,

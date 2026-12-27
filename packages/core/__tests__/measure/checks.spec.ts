@@ -4191,6 +4191,15 @@ test('a finding names a block nobody named by its words, else by its id, and a p
     )
   assert.match(wide(button('Button'), 'go'), /Button "Get started"/)
   assert.match(wide(button('Main action'), 'go'), /Button "Main action"/)
+  // a design finding names it the same way
+  const faded = text('gt', 'Tide tables', {
+    name: KINDS.text.label,
+    style: { base: { textFill: { from: 'brand', to: 'ink', angle: 90 } } },
+  } as Partial<Node>)
+  assert.match(
+    one(run([], page(faded)), 'gradient-text').message,
+    /^Text "Tide tables" is set in a gradient/,
+  )
   const column = page(w('column', 'col', [], { name: KINDS.column.label }))
   assert.match(wide(column, 'col'), /id "col"/)
   const use = page(
