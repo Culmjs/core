@@ -49,6 +49,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm add font <family> [--weights 400,700] [--italic]` fetches a Google font and its licence into `fonts/`, and `culm add icon <set:name> …` fetches Iconify icons into `assets/icons/`.
 - A smaller copy beside a picture (`photo-800w.jpg` beside `photo.jpg`) is offered to small screens.
 - Core: `CompileOptions.pictures` and the type `Picture`.
+- `surface.apply` takes an op without `tree`.
+- In the outline spelling, bare text may start with any currency sign.
+- `mountSurface` takes an element cloned from a `<template>`.
+- `mcpAppsResource` takes `http://localhost` and `http://127.0.0.1`, with a port, for development.
 
 ### Changed
 
@@ -86,6 +90,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A tool, operation or setting that an MCP profile does not have is refused with the name of the profile or file that does.
 - Popovers with an `anchor`, and buttons with an `expanded` style, share one class when they look the same. The anchor's name is now an inline style on the button and the layer.
 - A picture below the top of the page, or hidden as the page opens, now loads when it comes near the window (`loading="lazy"`). One in a dialog, a popover, a scrolling block or a moved track still loads with the page, at a low priority.
+- `createSurface` and `describeSurface` refuse a profile with an unknown kind, or with a kind listed without the kinds it holds (`table` needs `table-row` and `table-cell`).
+- A surface's refusal holds at most 50 problems and says how many it leaves out.
 
 ### Fixed
 
@@ -142,6 +148,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Equal declarations in one rule, and the rule of an icon's size, are written once.
 - The size of a PNG, JPEG, GIF or WebP file in `assets/` is read at build, so a page keeps the picture's room while it loads, also for pictures from data.
 - In Safari a picture with a width and `height: "fit"` is now drawn in its file's own shape, not as high as the file. A page built around the old height will look different there.
+- A surface refusal names the setting, its `path` and what to do, and offers no kind, unit or setting a surface refuses.
+- A tab's `current` style layer shows while its panel is open.
+- A look refused for contrast gives both colours, the ratio and the ratio needed.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

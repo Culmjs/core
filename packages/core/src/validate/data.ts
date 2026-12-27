@@ -68,18 +68,39 @@ export function lookup(
     : 'shape'
 }
 
-export const refsFor =
-  (items: readonly Schema[], values?: ReadonlyMap<string, SiteValue>): Refs =>
-  r => {
-    const t = lookup(r, items, values)
-    return t === 'shape'
-      ? 'shape'
-      : t === undefined
-        ? 'unknown'
-        : t === 'secret'
-          ? 'secret'
-          : 'ok'
-  }
+export const refsFor = (
+  items: readonly Schema[],
+  values?: ReadonlyMap<string, SiteValue>,
+): Refs =>
+  Object.assign(
+    (r: unknown) => {
+      const t = lookup(r, items, values)
+      return t === 'shape'
+        ? 'shape'
+        : t === undefined
+          ? 'unknown'
+          : t === 'secret'
+            ? 'secret'
+            : 'ok'
+    },
+    {
+      missing: (r: unknown) => {
+        const { from, field, outer } = r as Obj
+        if (from !== 'item') return `The site has no value ${choices([field])}.`
+        const row = items[(outer as number | undefined) ?? 0]
+        if (!row && items.length)
+          return `There is no row ${String(outer)} levels out from here. ${items.length > 1 ? `Write "outer" from 0 to ${items.length - 1}, where 0 is the nearest row, or remove it.` : 'Remove "outer".'}`
+        if (!row)
+          return `There is no row here to read ${choices([field])} from: put the node inside a list that repeats a source.`
+        const names = Object.keys(row)
+        return `The row has no field ${choices([field])}; it has ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}.`
+      },
+    },
+  )
+
+/** What a run that shows a field looks like, for the refusals of one that does not. */
+export const RUN_BIND =
+  'A run shows a field with {"text":"","bind":{"from":"item","field":"<field>"}}.'
 
 /** The row a repeat reads: a registered source's fields, or the collection of the enclosing row. With `grouped`, a group's own row. */
 export function rowOf(
@@ -138,7 +159,7 @@ export function checkData(
     if (k === 'shape') say(`${what} is not a reference to a field.`, path)
     else if (k === 'unknown')
       say(
-        `${what} points at a field that no source here provides.`,
+        `${what} points at a field that no source here provides. ${refs.missing?.(r) ?? ''}`.trimEnd(),
         path,
         'UNKNOWN_SOURCE',
       )
@@ -178,8 +199,8 @@ export function checkData(
 /** What a kind, or the component of a use, may bind instead. A text binds in its runs. */
 function bindBad(c: Ctx, w: Entry['w'], spec: KindSpec, k: string) {
   const said = `Its binding for "${k.slice(0, 40)}" is not allowed.`
-  if (w.kind === 'text' && (k === 'text' || k === 'link'))
-    return `${said} A text binds in its runs: "props": { "runs": [{ "text": "", "${k === 'text' ? 'bind' : 'bindHref'}": { "from": "item", "field": "<field>" } }] }.`
+  if (w.kind === 'text' && ['text', 'runs', 'link'].includes(k))
+    return `${said} A text binds in its runs: "props": { "runs": [{ "text": "", "${k === 'link' ? 'bindHref' : 'bind'}": { "from": "item", "field": "<field>" } }] }.`
   const can = bindable(c, w, spec)
   return `${said} ${can.length ? `This ${w.kind === 'instance' ? 'component' : w.kind} binds ${choices(can)}` : `A ${w.kind === 'instance' ? 'use of this component' : w.kind} binds nothing`}.`
 }

@@ -35,9 +35,8 @@ Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs
 ## Server mode
 
 ```ts
-import { createRegistry } from '@culmjs/core'
+import { createRegistry, type Look } from '@culmjs/core'
 import { createSurface } from '@culmjs/surface'
-import { loadFolder, openProject } from '@culmjs/tools'
 
 const registry = createRegistry()
 const profile = {
@@ -48,9 +47,18 @@ const profile = {
   depth: 6,
 }
 
-// `look` is a Culm site's `look`. A site.json may hold comments, so `@culmjs/tools` reads the site's folder (here the working folder)
-const project = await openProject('.')
-const look = (await loadFolder('.', project.registry)).doc!.look
+const look: Look = {
+  id: 'house',
+  name: 'House',
+  family: 'Minimal', // one of LOOK_FAMILIES, which `@culmjs/core` exports
+  brand: '#2255aa', // six-digit hex; brand and ink need 4.5 to 1 on bg
+  ink: '#111111',
+  bg: '#ffffff',
+  headingFont: 'sys:serif',
+  bodyFont: 'sys:sans',
+  corners: 4,
+  dark: 'auto',
+}
 const made = createSurface({ registry, profile, look })
 if (!made.ok) throw new Error(made.problems[0].message)
 const { surface } = made
@@ -58,7 +66,6 @@ const { surface } = made
 const result = surface.apply([
   {
     op: 'add',
-    tree: surface.page.tree,
     parent: surface.page.root,
     index: 0,
     node: { kind: 'text', props: { runs: [{ text: 'Hello' }] } },
@@ -71,7 +78,7 @@ if (result.ok) {
 }
 ```
 
-The sample reads the look with `@culmjs/tools` (`npm install @culmjs/tools@beta`); a product that has its look from elsewhere does not need it. When the look names a font of the site's own (`up:<slug>`), pass it too: `fonts: { '<slug>': JSON.parse(await readFile('fonts/<slug>/font.json', 'utf8')) }`, with `fontBase` where the files are served. `createSurface`, `apply`, `setData`, `setLayout` and `setScheme` are synchronous and return problems. They never throw.
+To use the look of a Culm site, read it with `@culmjs/tools` (`npm install @culmjs/tools@beta`): `const project = await openProject('.')`, then `(await loadFolder('.', project.registry)).doc!.look`. When the look names a font of the site's own (`up:<slug>`), pass it too: `fonts: { '<slug>': JSON.parse(await readFile('fonts/<slug>/font.json', 'utf8')) }`, with `fontBase` where the files are served. An op may name its `tree` (`surface.page.tree`) or leave it out: a surface has one. `createSurface`, `apply`, `setData`, `setLayout` and `setScheme` are synchronous and return problems. They never throw.
 
 Options of `createSurface`:
 
@@ -108,6 +115,8 @@ const view = mountSurface(el, {
 ```
 
 **Serve the mount of the same release as the server, and deploy the mount first.** A newer mount draws what an older server sends. An older mount throws on a patch that holds something it does not know. Before 0.0.1-beta.11 that is a select, checkbox, radio, switch or range field, a bound, a number field (its `step`), and a button that is one choice of a state (`aria-pressed`). In 0.0.1-beta.9 and before it is also `disabled`, `value`, `data-off` or `aria-disabled`, which a disabled field, button, text or block and a field's starting text write. While the document holds one, it throws on every snapshot too; once the prop is cleared, a snapshot draws again. A page that is open during the deploy keeps its old mount until it is reloaded. The frame of `@culmjs/surface/mcp-apps` carries its own mount, so the same holds for a frame a host has cached.
+
+An element cloned from a `<template>` can be mounted before it is put in the page: the mount moves it to this page's document. An element of another page, such as a frame's, is refused.
 
 How a patch gets from the server to `view.patch` is the product's own transport. Send each `patch` from `apply` or `setData` to `view.patch`.
 

@@ -1086,7 +1086,7 @@ export function contrastHint(
   p: Problem,
   look?: { brand?: string; ink?: string; bg?: string },
 ): Problem {
-  const m = /^In (light|dark), the (.*) is too faint on the background\.$/.exec(
+  const m = /^In (light|dark), the (.*) is too faint on the background: /.exec(
     p.message,
   )
   if (!m) return p
@@ -1109,7 +1109,7 @@ export function contrastHint(
   }
   return {
     ...p,
-    message: `${p.message} It needs a contrast of at least 4.5 to 1: pick a darker colour or a lighter background (in dark, the reverse).${fix ? ` For example ${key} ${fix} on ${bg}.` : ''}`,
+    message: `${p.message} Pick a darker colour or a lighter background (in dark, the reverse).${fix ? ` For example ${key} ${fix} on ${bg}.` : ''}`,
   }
 }
 

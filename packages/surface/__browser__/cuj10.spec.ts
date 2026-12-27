@@ -169,7 +169,7 @@ test('CUJ 10: refused.jsonl gives REFUSED_EXPECTED, each refusal with its code, 
     bad.map(x => [x.problems[0]!.nodeId, x.problems[0]!.path]),
     [
       [undefined, 'line'],
-      ['fpw', undefined],
+      ['fpw', 'props.input'],
       ['fpw', 'id'],
     ],
   )

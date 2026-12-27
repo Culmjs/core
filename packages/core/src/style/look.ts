@@ -22,7 +22,7 @@ import {
   shadowText,
   STYLE_ID_RE,
 } from './decl.ts'
-import { isObj } from '../document/rules.ts'
+import { choices, isObj } from '../document/rules.ts'
 
 const MIN = 4.5
 
@@ -641,6 +641,21 @@ export function badTokens(look: Record<string, unknown>): string[] {
   })
 }
 
+/** What a token of a look takes, for the refusal of another value. */
+const tokenTakes = (k: string): string =>
+  k in LOOK_VOCAB
+    ? LOOK_VOCAB[k as keyof typeof LOOK_VOCAB].map(v => `"${v}"`).join(', ')
+    : ({
+        labelFont:
+          'a font: "sys:sans", "sys:serif", "sys:mono", or "cat:" or "up:" and the id of a font',
+        edge: '{ width: 1, 2 or 3, color?: a six-digit hex colour }',
+        styles:
+          '{ colors?: [{ id, value, darkValue? }], shadows?: [{ id, value }] }, with the ids of a plug-in',
+        textureStrength: 'a whole number from 2 to 30',
+        headingWeight: 'a whole hundred from 100 to 900',
+        headingTracking: 'a number from -0.1 to 0.3',
+      }[k] ?? 'a six-digit hex colour, such as #1f2937')
+
 /** Problems with a look, in plain words; empty when it passes. Checks contrast in light and dark, and the family name. */
 export function checkLook(look: Look): string[] {
   const problems: string[] = []
@@ -658,14 +673,30 @@ export function checkLook(look: Look): string[] {
     .map(([k]) => k)
   for (const k of bad)
     problems.push(`The ${k} colour is not a six-digit hex colour.`)
-  if (!LOOK_FAMILIES.includes(look.family))
-    problems.push(
-      `The family "${typeof look.family === 'string' ? look.family : String(typeof look.family)}" is not one of the known families.`,
+  if (!LOOK_FAMILIES.includes(look.family)) {
+    const given = String(
+      typeof look.family === 'string' ? look.family : typeof look.family,
     )
+    const near = LOOK_FAMILIES.find(
+      f => f.toLowerCase() === given.toLowerCase(),
+    )
+    problems.push(
+      `The family ${choices([given])} is not one of the known families. Write ${near ? `"${near}"` : 'one of LOOK_FAMILIES, such as "Minimal", "Editorial" or "Bold"'}.`,
+    )
+  }
   for (const k of badTokens(look))
-    problems.push(`The ${k} setting is not a value a look can use.`)
+    problems.push(
+      `The ${k} setting is not a value a look can use. It takes ${tokenTakes(k)}.`,
+    )
   if (bad.length) return problems
-  const low = (a: string, b: string) => contrast(a, b) < MIN
+  /** What is too faint on the background, with both colours, the contrast and the one it needs; cut, never rounded up to the limit. */
+  const faint = (scheme: string, what: string, a: string, b: string) => {
+    const is = contrast(a, b)
+    if (is < MIN)
+      problems.push(
+        `In ${scheme}, the ${what} is too faint on the background: ${a} on ${b} is ${Math.floor(is * 100) / 100} to 1, and it needs ${MIN}.`,
+      )
+  }
   const { light, dark } = siteColors(look)
   // A look whose background is already dark has one palette (siteColors returns the same object), so its problems are reported once.
   // The derived dark palette can fail even when light passes: it lightens the brand by a fixed amount, and a very dark brand stays under 4.5.
@@ -674,18 +705,9 @@ export function checkLook(look: Look): string[] {
     ['dark', dark],
   ] as const) {
     if (name === 'dark' && dark === light) continue
-    if (low(c.ink, c.bg))
-      problems.push(
-        `In ${name}, the text colour is too faint on the background.`,
-      )
-    if (low(c.brand, c.bg))
-      problems.push(
-        `In ${name}, the brand colour is too faint on the background.`,
-      )
-    if (low(mutedOf(c), c.bg))
-      problems.push(
-        `In ${name}, the muted text is too faint on the background.`,
-      )
+    faint(name, 'text colour', c.ink, c.bg)
+    faint(name, 'brand colour', c.brand, c.bg)
+    faint(name, 'muted text', mutedOf(c), c.bg)
     // No separate button-label check: the native button has no brand fill by default, and a fill the user picks is a named pair of brand, ink and bg, so brand-on-bg and ink-on-bg above already cover it.
   }
   return problems

@@ -496,7 +496,7 @@ test('a contrast refusal of the look says how to fix it', async () => {
   assert.equal(r.error, true)
   assert.match(
     messages(r)[0]!,
-    /^In light, the brand colour is too faint on the background\. It needs a contrast of at least 4\.5 to 1: pick a darker colour or a lighter background/,
+    /^In light, the brand colour is too faint on the background: #cf4e2f on #f5f2e9 is \d\.\d+ to 1, and it needs 4\.5\. Pick a darker colour or a lighter background/,
   )
   // the other profiles keep the core text, byte for byte
   const full = await connect(blank(), false)
@@ -510,9 +510,9 @@ test('a contrast refusal of the look says how to fix it', async () => {
     ],
   })
   assert.equal(f.error, true)
-  assert.equal(
-    messages(f)[0],
-    'In light, the brand colour is too faint on the background.',
+  assert.match(
+    messages(f)[0]!,
+    /^In light, the brand colour is too faint on the background: .* it needs 4\.5\.$/,
   )
 })
 

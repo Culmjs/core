@@ -41,7 +41,10 @@ export const isStr = (v: unknown, max = 200): v is string =>
 export { choices, fieldsOf, isInt, isNum, oneOf } from '../document/rules.ts'
 
 export type Schema = Record<string, FieldType>
-export type Refs = (r: unknown) => 'ok' | 'shape' | 'unknown' | 'secret'
+export type Refs = ((r: unknown) => 'ok' | 'shape' | 'unknown' | 'secret') & {
+  /** Why a reference that reached nothing did, with the fields there are. */
+  missing?: (r: unknown) => string
+}
 /** What a live node and a trigger may name: the site's values, its live sources and its page ids. */
 export type AppScope = {
   values: ReadonlyMap<string, SiteValue>

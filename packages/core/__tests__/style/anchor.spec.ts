@@ -1148,7 +1148,7 @@ test('a menu inside a menu is accepted: an anchored layer whose one opener sits 
 
 // --- a surface
 
-test("a surface refuses the layer under surface.overlay, so an anchor never reaches one; on a block with no layer the sentence is the site's", () => {
+test('a surface refuses the layer under surface.overlay, so an anchor never reaches one; on a block with no layer it is told to go, not to become a popover', () => {
   const refused = found(
     surfaceDoc(
       n('b', 'button', {
@@ -1179,7 +1179,13 @@ test("a surface refuses the layer under surface.overlay, so an anchor never reac
     surfaceRegistry(),
     PROFILE,
   ).map(p => [p.nodeId, p.path, p.message])
-  assert.deepEqual(plain, [['b', 'style.base.anchor', ONLY]])
+  assert.deepEqual(plain, [
+    [
+      'b',
+      'style.base.anchor',
+      'A surface opens no layer, so anchor does nothing here. Remove anchor.',
+    ],
+  ])
   // a surface that compiles writes nothing of it
   const ok = compileSurface(
     surfaceDoc(

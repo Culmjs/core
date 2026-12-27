@@ -14,6 +14,8 @@ import {
   at,
   bad,
   checkSafe,
+  badId,
+  badIndex,
   indexOk,
   isRefusal,
   lostRequired,
@@ -50,10 +52,7 @@ export const insertBlock: OpFn<'insertBlock'> = (doc, registry, op) => {
       path: 'parent',
     })
   if (!indexOk(o.index, parent.children?.length ?? 0))
-    return bad(
-      'The index must be a whole number from 0 to the number of children.',
-      { nodeId: parent.id, path: 'index' },
-    )
+    return badIndex(parent.id, parent.children?.length ?? 0)
   if (typeof o.block !== 'string')
     return bad('The block must be a string.', { path: 'block' })
   if (typeof o.look !== 'string')
@@ -64,10 +63,7 @@ export const insertBlock: OpFn<'insertBlock'> = (doc, registry, op) => {
   )
     return bad('settings must be an object.', { path: 'settings' })
   if (o.id !== undefined && (typeof o.id !== 'string' || !ID_RE.test(o.id)))
-    return bad(`"${String(o.id)}" is not a valid id.`, {
-      nodeId: String(o.id),
-      path: 'id',
-    })
+    return badId(o.id, 'id')
   if (typeof o.id === 'string' && usedIds(doc, tree, root).has(o.id))
     return bad(`The id "${o.id}" is already used.`, {
       nodeId: o.id,
