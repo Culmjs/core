@@ -36,6 +36,7 @@ export const CHECK_IDS = [
   'glow',
   'emoji-icon',
   'fonts',
+  'motion-refused',
 ] as const
 
 export type CheckId = (typeof CHECK_IDS)[number]

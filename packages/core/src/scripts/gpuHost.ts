@@ -3,6 +3,9 @@ import type { Binding, Region } from './gpuWorker.ts'
 type Box = [number, number, number, number]
 type Row = [HTMLElement, Binding, string, number?, Box?]
 declare const WORKER_SOURCE: string
+/** Set by scripts/gen-scripts.ts: true only in the copy that `culm check` runs, which writes on each region why it stays static. A visitor's copy holds none of it. */
+declare const REFUSALS: boolean
+let refusal: [reason: string, by: Element]
 
 const { min, max } = Math
 const box = (r: DOMRect): Box => [r.left, r.top, r.right, r.bottom]
@@ -152,6 +155,7 @@ export function hostGpu(
     live: boolean,
   ): [string, number[]] | undefined {
     const own = getComputedStyle(el)
+    if (REFUSALS) refusal = ['border', el]
     if (bdr(own)) {
       if (!builtin) return
       'Left Top Right Bottom'
@@ -168,6 +172,7 @@ export function hostGpu(
         )
       if (!(vis = cut(vis, clip) as Box)) return
     }
+    if (REFUSALS) refusal = ['covered', el]
     const F = [0.01, 0.5, 0.99]
     if (!F.some(px => F.some(py => sample(vis, px, py) === el))) return
     const color = own.backgroundColor
@@ -183,6 +188,7 @@ export function hostGpu(
       inside = 1
     for (let n: Element | null = el, p: Element | null; n; n = p) {
       const s = getComputedStyle(n)
+      if (REFUSALS) refusal = ['around', n]
       p = n.parentElement
       if (n !== el) {
         if (inside && !opaque) sig += ';' + s.background
@@ -204,7 +210,10 @@ export function hostGpu(
         return
       // what lies beside main (a sticky header) is painted over the canvas, which stays in main's own layer
       for (const peer of inside ? p!.children : [])
-        if (peer !== n && peer !== canvas && cut(vis, bounds(peer))) return
+        if (peer !== n && peer !== canvas && cut(vis, bounds(peer))) {
+          if (REFUSALS) refusal = ['over', peer]
+          return
+        }
     }
     if (builtin)
       for (const n of el.querySelectorAll('*')) {
@@ -223,6 +232,7 @@ export function hostGpu(
     while ((node = walk.nextNode())) {
       const text = node.nodeType === 3,
         n = text ? node.parentElement! : (node as HTMLElement)
+      if (REFUSALS) refusal = ['inside', n]
       if (text) {
         if (!node.textContent!.trim()) continue
         if (inScope(n)) return
@@ -288,9 +298,11 @@ export function hostGpu(
         })
       }
     }
+    if (REFUSALS) refusal = ['content', el]
     if (!witness) return
     if (!live) {
       el.toggleAttribute('data-gpu-p', true)
+      if (REFUSALS) refusal = ['inside', el]
       const ok = kids.every(s => order(s) === promoted)
       el.toggleAttribute('data-gpu-p', false)
       if (!ok) return
@@ -330,10 +342,20 @@ export function hostGpu(
           (k < 2 ? Math.ceil : Math.floor)(sc(v, k)),
         )
         const at = cut([x, y, R2, T], [0, 0, dw, dh])
+        if (REFUSALS)
+          refusal = [forms.some(f => cut(f, vis)) ? 'form' : 'size', el]
         const ok =
           !forms.some(f => cut(f, vis)) &&
           at &&
           backdrop(el, vis, b, mode === 2, live)
+        if (REFUSALS) {
+          if (ok) delete el.dataset.gpuRefused
+          else
+            el.dataset.gpuRefused =
+              refusal[0] +
+              ' ' +
+              refusal[1].closest<HTMLElement>('[data-id]')!.dataset.id
+        }
         if (!ok) return (hide(row), (blocked = 1))
         const clip = `M${b[0]} ${b[1]}H${b[2]}V${b[3]}H${b[0]}Z`
         // The limiter reads back the window's own pixels. So a scroll keeps the drawing while it uncovers none that this region did not draw last; else it starts again, as a resize does.

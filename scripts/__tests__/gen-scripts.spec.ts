@@ -11,6 +11,8 @@ import {
   renderAgentSource,
   plainAgentCode,
   renderProbe,
+  renderGpuHost,
+  renderGpuRefusals,
   renderGpuWorker,
   renderMount,
   renderFrame,
@@ -485,6 +487,21 @@ test('the hover script puts its listeners on document, once, even when document.
   } finally {
     EventTarget.prototype.addEventListener = add
   }
+})
+
+test('gpuRefusalMin.ts is current, and only that copy of the GPU host holds the reasons', () => {
+  assert.equal(
+    readFileSync(
+      new URL(
+        '../../packages/core/src/measure/gpuRefusalMin.ts',
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+    renderGpuRefusals(),
+  )
+  assert.match(renderGpuRefusals(), /gpuRefused/)
+  assert.doesNotMatch(renderGpuHost(), /gpuRefused|"covered"/)
 })
 
 test('probeMin.ts is current', () => {

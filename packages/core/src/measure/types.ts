@@ -44,6 +44,16 @@ export type LayoutRaw = {
 /** What the in-page probe returns: the runner adds `layout`. */
 export type ProbeRaw = Omit<LayoutRaw, 'layout'>
 
+/** A shader region or a split text that the page's own script left static at one width, once in view. */
+export type RefusedRaw = {
+  id: string
+  width: number
+  /** a word the GPU host notes (scripts/gpuHost.ts), or `split` for a text whose lines, words or letters could not be taken apart */
+  reason: string
+  /** the block that gives the reason, when it is another one */
+  by?: string
+}
+
 export type ContrastRaw = {
   id: string
   scheme: 'light' | 'dark'

@@ -30,6 +30,7 @@ import { outlineOf } from './outline.ts'
 import { shellOf, unrolledTrees } from './unrolled.ts'
 import type {
   ContrastRaw,
+  RefusedRaw,
   Finding,
   LayoutRaw,
   MeasuredBox as Box,
@@ -147,6 +148,48 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
   glow: 2,
   'emoji-icon': 2,
   fonts: 2,
+  'motion-refused': 2,
+}
+
+/** What keeps a shader region or a split text static, by the word the page's script gives, and what to do about it. */
+const REFUSED: Record<string, [cause: string, fix: string]> = {
+  form: [
+    'a form or a form control lies over it',
+    'Move the form out of the region.',
+  ],
+  size: ['it is less than a pixel high or wide', 'Give it a height.'],
+  border: [
+    'it has a border, which a custom shader cannot keep clear of',
+    'Put the border on a block around the region, or drop it.',
+  ],
+  covered: [
+    'other content covers it',
+    'Move what covers it, or put the shader on that block.',
+  ],
+  around: [
+    'its own style or a block around it clips, rounds, fades, moves, filters, layers or paints over it',
+    'Take border radius, opacity, transform, filter, overflow, z-index, sticky or fixed position and background off the region and the blocks around it.',
+  ],
+  over: [
+    'another block overlaps it',
+    'Space the two blocks apart, or put the second one inside the region.',
+  ],
+  inside: [
+    'a block in it cannot be drawn above the shader: one that is placed freely, transformed, faded, shadowed, split into words or letters, laid out in rows and columns at once, or bare text',
+    'Keep the region to one row or one column of plain blocks, with no motion that splits text.',
+  ],
+  content: [
+    'none of its text or pictures is in sight',
+    'Put a text or a loaded picture in the region, clear of anything that covers it.',
+  ],
+  page: [
+    'the page has 2,000 elements or more',
+    'Put the shader on a shorter page.',
+  ],
+  split: [
+    'its lines, words or letters would not stay in place when taken apart at this width',
+    'Target "self" or "children", split the text into shorter ones, or give it a little more room.',
+  ],
 }
 
 /** The advice that goes with each class 2 finding. */
@@ -233,6 +276,8 @@ type Input = {
   dir: 'ltr' | 'rtl'
   layouts: LayoutRaw[]
   contrast: ContrastRaw[]
+  /** the shader regions and split texts the page left static, with motion on */
+  refused?: RefusedRaw[]
   /** the page, its header and footer are read from this, with component instances unrolled */
   doc: SiteDocument
   registry: Registry
@@ -577,6 +622,22 @@ export function runChecks(input: Input): Finding[] {
       h.message,
     )
   for (const h of design) if (h.check !== 'chrome-as-inserted') pushDoc(h)
+
+  for (const r of input.refused ?? []) {
+    const [cause, fix] = REFUSED[r.reason]!
+    const text = r.reason === 'split'
+    push(
+      'motion-refused',
+      2,
+      { width: r.width, theme: 'light' },
+      [r.id],
+      r.by && r.by !== r.id ? `${r.reason} ${r.by}` : r.reason,
+      text ? 'text that splits' : 'a shader that paints',
+      `${label(r.id)} ${text ? 'is not split, so it does not move' : 'shows its flat background, not its shader'}: ${cause}${r.by && r.by !== r.id ? ` (${label(r.by)})` : ''}.`,
+      undefined,
+      fix,
+    )
+  }
 
   for (const c of contrast) {
     const seen = Math.floor(c.ratio * 10) / 10 // never rounds up to the threshold
