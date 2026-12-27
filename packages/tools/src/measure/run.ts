@@ -162,6 +162,8 @@ export function measureAnswers(
       )
     : page.html
   const generated = new Map(page.assets?.map(f => ['/' + f.path, f.content]))
+  // a page is opened again for its motion, and at each width: a file is read once for all of them
+  const read = new Map<string, Promise<Uint8Array | undefined>>()
   return async (url: string): Promise<Answer | undefined> => {
     let u: URL
     try {
@@ -179,9 +181,13 @@ export function measureAnswers(
     if (!m || !assets) return undefined
     const rest = decodePathSegments(m[2]!)
     if (rest === undefined || /(^|\/)\.\.?(\/|$)/.test(rest)) return undefined
-    const body = await assets(
-      `${m[1] === '_fonts' ? 'fonts' : 'assets'}/${rest}`,
-    ).catch(() => undefined)
+    const path = `${m[1] === '_fonts' ? 'fonts' : 'assets'}/${rest}`
+    if (!read.has(path))
+      read.set(
+        path,
+        assets(path).catch(() => undefined),
+      )
+    const body = await read.get(path)
     if (!body) {
       missing.n++
       return undefined
@@ -363,9 +369,8 @@ async function measurePage(
   try {
     page = await browser.newPage()
     await page.setReducedMotion(true)
-    await page.answer(
-      measureAnswers(compiled, node!, i.assets, missing, policy),
-    )
+    const answers = measureAnswers(compiled, node!, i.assets, missing, policy)
+    await page.answer(answers)
     const went = await page.goto(ORIGIN + node!.slug, LOAD_MS)
     if (!went.ok)
       throw new Error(
@@ -474,7 +479,7 @@ async function measurePage(
       try {
         refused = await refusedMotion(
           browser,
-          measureAnswers(compiled, node!, i.assets, missing, policy),
+          answers,
           ORIGIN + node!.slug,
           widths,
           probeTheme,
