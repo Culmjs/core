@@ -26,7 +26,7 @@ export type ElementCtx = {
   /** The texts and buttons whose `fitWidth` is sized by a hidden copy of the words: `true` where the copy is an element. */
   fits?: ReadonlyMap<string, boolean>
   doc: Pick<SiteDocument, 'pages' | 'languages'> &
-    Partial<Pick<SiteDocument, 'look' | 'values' | 'header'>>
+    Partial<Pick<SiteDocument, 'look' | 'values' | 'header' | 'print'>>
   links: Links
   /** The page in each of the site's languages, which a `languages` menu lists. */
   alternates?: readonly Alternate[]

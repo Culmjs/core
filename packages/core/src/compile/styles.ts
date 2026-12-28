@@ -16,7 +16,7 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { joinsFirst } from '../document/names.ts'
-import { tabsOf } from '../document/tabs.ts'
+import { panelShows, tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
@@ -1258,14 +1258,22 @@ export function prepareStyles(
           'overflow:visible!important;height:auto!important;max-height:none!important;flex-wrap:wrap!important',
         )
     }
+    // every panel of a set of tabs prints, each under its tab's name (`data-tab`), which stands over a row and not beside its first block
+    const panel =
+      ctx.print &&
+      ctx.mode === 'live' &&
+      tabsOf(w) === 'panel' &&
+      !!panelShows(w)
+    if (panel && isRow(w)) r.print.push('flex-wrap:wrap!important')
     if (
       st.print?.hidden ??
       (ctx.print && ctx.mode === 'live' && (floats || NOT_PRINTED.has(w.kind)))
     )
       r.print.push('display:none!important')
     else if (
-      st.print?.hidden === false &&
-      (w.hide || declsOf(st).some(d => d.hidden))
+      panel ||
+      (st.print?.hidden === false &&
+        (w.hide || declsOf(st).some(d => d.hidden)))
     )
       r.print.push(
         `display:${

@@ -771,7 +771,11 @@ export function toElements(
       fragment: id =>
         targets.has(id) && id !== 'top' && SAFE_ID.test(id) ? domId(id) : id,
     },
-    tabs: tabInfo(node, id => (SAFE_ID.test(id) ? domId(id) : undefined)),
+    tabs: tabInfo(
+      node,
+      id => (SAFE_ID.test(id) ? domId(id) : undefined),
+      ctx.mode === 'live' && ctx.doc.print,
+    ),
     ...(ctx.mode === 'live' && {
       choices: choiceInfo(node, ctx.doc.header?.state),
     }),

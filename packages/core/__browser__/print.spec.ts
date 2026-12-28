@@ -326,3 +326,83 @@ test('a printed page shows what a motion holds back as the motion leaves it, and
       )
     },
   ))
+
+test('every panel of a set of tabs prints under the name of its tab, and a panel left out of print does not', () => {
+  const tab = (id: string, label: string, to: string): Node => ({
+    ...node(id, 'button'),
+    props: { tabs: 'tab', label },
+    on: [{ on: 'click', do: { set: 'v', to } }],
+  })
+  const panel = (
+    id: string,
+    kind: 'column' | 'row',
+    is: string,
+    print?: Style['print'],
+  ): Node => ({
+    ...node(id, kind, [
+      text(`${id}t`, `Words of ${is}`),
+      text(`${id}u`, 'More'),
+    ]),
+    props: { tabs: 'panel' },
+    style: {
+      base: { hidden: true },
+      when: [{ state: 'v', is, decl: { hidden: false } }],
+      ...(print ? { print } : {}),
+    },
+  })
+  return openDoc(
+    browser,
+    [
+      {
+        ...node('set', 'column', [
+          {
+            ...node('bar', 'row', [
+              tab('ta', 'Prices', 'a'),
+              tab('tb', 'Hours "now"', 'b'),
+              tab('tc', 'Map', 'c'),
+            ]),
+            props: { tabs: 'list' },
+            style: { base: { padding: 8 } },
+          },
+          panel('pa', 'column', 'a'),
+          panel('pb', 'row', 'b'),
+          panel('pc', 'column', 'c', { hidden: true }),
+        ]),
+        state: [{ name: 'v', values: ['a', 'b', 'c'], initial: 'a' }],
+      },
+    ],
+    { site, width: 718 },
+    async p => {
+      const high = async (is: string) =>
+        (await box(p, at(`Words of ${is}`))).height
+      const name = async (is: string) =>
+        await css(
+          p,
+          `${at(`Words of ${is}`)}.parentElement`,
+          ['content', 'display'],
+          '::before',
+        )
+      assert.ok((await high('a')) > 0)
+      assert.equal(await high('b'), 0)
+      assert.equal((await name('a')).content, 'none')
+      await p.setPrint(true)
+      assert.ok((await high('a')) > 0 && (await high('b')) > 0)
+      assert.equal(await high('c'), 0)
+      // its tabs are buttons: an empty bar would be left
+      assert.equal(
+        (await box(p, `document.querySelector('[role=tablist]')`)).height,
+        0,
+      )
+      assert.equal((await name('a')).content, '"Prices"')
+      assert.equal((await name('b')).content, '"Hours \\"now\\""')
+      // in a row the name stands over the blocks, which stay side by side
+      const [words, more, whole] = [
+        await box(p, at('Words of b')),
+        await box(p, `${at('Words of b')}.nextElementSibling`),
+        await box(p, `${at('Words of b')}.parentElement`),
+      ]
+      assert.equal(words.y, more.y)
+      assert.ok(words.y >= whole.y + 15, `${words.y} in ${whole.y}`)
+    },
+  )
+})

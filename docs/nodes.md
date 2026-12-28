@@ -318,6 +318,7 @@ A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A lay
 - The ground is white, and each block keeps its own colours. A site with a light scheme prints light, also for a visitor in dark; a site that is only dark prints dark.
 - A `button`, a `menu`, a `video`, an `embed`, a block with `pin` or `position: "fixed"`, the skip link and the cookie prompt are left out. `"print": { "hidden": false }` on the block brings it back.
 - An open dialog or popover is left out too: a person who prints from inside a dialog gets the page without it. Put what must be printed, such as a receipt, on the page.
+- Every panel of a set of [tabs](states.md) prints, each under the name of its tab, and the bar of tabs does not. `"print": { "hidden": true }` on a panel leaves it out. A form in steps prints the step that is open and no other.
 - A closed `details` prints open, a block that scrolls prints whole (a row wraps), a sticky block stays in its place, and what a motion moves prints as the motion leaves it: a dim, moved or hidden block, a text split into letters and a drawn line are all there. A block that its motion takes away is not.
 - No page ends right after a heading, or inside a picture or a table row.
 
