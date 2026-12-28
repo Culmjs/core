@@ -9,7 +9,7 @@ const isTick = (w: Node) =>
   w.kind === 'field' &&
   (w.props?.input === 'checkbox' || w.props?.input === 'switch')
 
-/** Why a field of a site may not start as it does: a required box is a consent, which only the visitor gives, and a password is typed. */
+/** Why a field, of a site or of a surface, may not start as it does: a required box is a consent, which only the visitor gives, and a password is typed. */
 export function startBad(w: Node): [string, string] | undefined {
   if (isTick(w) && w.props?.required === true) {
     if (w.bind?.checked)

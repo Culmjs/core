@@ -16,6 +16,7 @@ import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
+import { startBad } from './consent.ts'
 import {
   ANCHOR_ONLY,
   anchorsOf,
@@ -238,11 +239,13 @@ export const isMoot = (p: Problem, own: readonly Problem[]) =>
     o =>
       o.nodeId !== undefined &&
       o.nodeId === p.nodeId &&
-      // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
-      (o.path === 'kind'
-        ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
-        : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
-          MOOT.test(p.message)),
+      // the binding of a required box, which the tree's checks refuse in the same words
+      ((o.rule === 'surface.consent' && o.path === p.path) ||
+        // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
+        (o.path === 'kind'
+          ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
+          : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
+            MOOT.test(p.message))),
   )
 
 /** The list of choices in a sentence without those a surface refuses. */
@@ -591,6 +594,10 @@ export function surfaceProblems(
         'props.input',
         'Remove the field: a password is asked for on a page of the product.',
       )
+    else {
+      const start = startBad(w as unknown as Node)
+      if (start) refuse('consent', start[1], id, { path: start[0] })
+    }
     // a surface posts nothing, so a post name has nowhere to go
     if (kind === 'field' && p.post !== undefined)
       refuse(
