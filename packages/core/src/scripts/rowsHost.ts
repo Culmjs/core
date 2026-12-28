@@ -44,7 +44,11 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         .normalize('NFD')
         .replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f]/g, '')
         .toLowerCase()
-        .replace(/ß/g, 'ss'),
+        .replace(/ß/g, 'ss')
+        // Persian on an Arabic keyboard, and the signs that only shape a word
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/[\u0640\u200c]/g, ''),
     // the words of a row, without those of its buttons, once for each row
     words = new WeakMap<Element, string>(),
     said = (r: Element) => {
@@ -160,7 +164,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       picked: J = Object.create(null),
       tests: ((o: J, r: J) => J)[] = []
     for (const [e, { field: f, is, bound }] of l.f) {
-      const i = e.matches('button')
+      const i = e.matches('button,a')
         ? e
         : [...e.querySelectorAll('input,select')].find(
             (x: J) => x.type != 'radio' || x.checked,
@@ -264,7 +268,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       wired.set(e, back)
       for (const [verb, id, s] of js(e, 'data-r-do')) {
         const t = d.getElementById(id),
-          b = e.matches('button')
+          b = e.matches('button,a')
         if (!t) continue
         let l = lists.get(t)
         if (!l) {

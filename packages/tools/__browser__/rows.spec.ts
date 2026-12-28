@@ -2249,3 +2249,56 @@ test('a number too long to be kept exactly is never sent: its button is off, and
   await pause(80)
   assert.deepEqual(sentTo(calls), [{ code: long, seats: 0 }])
 })
+
+test('a link that filters or sorts a list works as a button does', async t => {
+  const link = { link: { url: '#trains' } }
+  const as = (id: string, d: object): Node => ({
+    ...pressing(id, d),
+    props: { label: id, ...link },
+  })
+  const { p } = await open(t, [
+    as('Late', { filter: 'trains', field: 'status', is: 'Delayed' }),
+    as('All', { filter: 'trains', field: 'status' }),
+    as('Dear', { sort: 'trains', field: 'price', dir: 'desc' }),
+    trains([said('t', 'code')]),
+    counting,
+  ])
+  const go = (label: string) =>
+    click(p, `[...document.querySelector('main')${what(label)}`)
+  await go('Late')
+  assert.equal(await seen(p), 'N1 1 of 3')
+  await go('All')
+  await go('Dear')
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+  await p.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow'))`)
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+  assert.deepEqual(p.errors, [])
+})
+
+test('a search finds Persian words typed on an Arabic keyboard, and the other way', async t => {
+  const { p } = await open(
+    t,
+    [
+      choice('find', { input: 'search' }, { filter: 'trains', field: 'to' }),
+      trains([said('t', 'code')]),
+      counting,
+    ],
+    {
+      rows: ['كرمان', 'علي', 'می\u200cروم', 'تهـران'].map((to, i) => ({
+        code: `N${i + 1}`,
+        to,
+      })),
+    },
+  )
+  for (const [asked, found] of [
+    ['کرمان', 'N1'],
+    ['كرمان', 'N1'],
+    ['علی', 'N2'],
+    ['میروم', 'N3'],
+    ['مي\u200cروم', 'N3'],
+    ['تهران', 'N4'],
+  ]) {
+    await write(p, 'input', asked!)
+    assert.equal(await seen(p), `${found} 1 of 4`, asked)
+  }
+})

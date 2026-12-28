@@ -248,7 +248,7 @@ A search box or a tick box that moves something on the page needs no form around
 
 - **Tick boxes of one field add up:** Fault or Charging. Everything else narrows, a `tag` too.
 - **A `select` or a `radio`** keeps the rows whose field is the chosen option. A select's `placeholder` is its empty choice, which keeps every row.
-- **A search** finds every typed word, in any order, without regard to capitals or accents; "strasse" finds "Straße".
+- **A search** finds every typed word, in any order, without regard to capitals or accents; "strasse" finds "Straße". Persian typed with the ي and ك of an Arabic keyboard is found, and the other way, with or without the zero-width non-joiner. Digits are compared as they are written: "12" does not find "۱۲".
 - **Buttons with the same `field`** are one choice, and the chosen one is `aria-pressed`.
 - A `date` compares the day: a field such as `2026-03-01T10:00` is in the first of March.
 - An empty or disabled field does not filter. A row without the field fails a bound.
