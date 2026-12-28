@@ -1,3 +1,4 @@
+import { itemStateOk } from './app.ts'
 import { CHAIN, whenDecls } from './layers.ts'
 import type { Layout, Node, Style } from './index.ts'
 
@@ -47,6 +48,24 @@ export const nodeShownByLayout = (w: Node): [boolean, boolean, boolean] => [
   shownAtLayout(w, 'tablet'),
   shownAtLayout(w, 'phone'),
 ]
+
+/** Whether a layer on a field of the row hides a node of a written row, or leaves it hidden. False where another state can show it: the build does not know that one. */
+export function hiddenByRow(w: Node): boolean {
+  const all = (w.style?.when ?? []).filter(x => x.decl?.hidden !== undefined)
+  if (
+    !w.rowLayers ||
+    !all.some(x => itemStateOk(x.state)) ||
+    all.some(x => !itemStateOk(x.state) && !x.decl!.hidden)
+  )
+    return false
+  const held = w.rowLayers.flatMap(i => w.style!.when![i]!.decl?.hidden ?? [])
+  return (
+    held.at(-1) ??
+    (['desktop', 'tablet', 'phone'] as const).every(l =>
+      styleHidden(w.style, l),
+    )
+  )
+}
 
 /** Whether a node can be shown on at least one layout/scheme/state. */
 export const nodeCanShow = (w: Node): boolean =>

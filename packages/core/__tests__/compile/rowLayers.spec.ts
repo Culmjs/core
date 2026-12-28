@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { hiddenByRow } from '../../src/document/visibility.ts'
 import test from 'node:test'
 import { plan, type Node } from '../../src/index.ts'
 import { node, siteWith } from '../kit.ts'
@@ -221,4 +222,43 @@ test('a question that follows a choice is also hidden by its row, in every row b
   ]
   // the train that is full says "always", after the choice
   assert.deepEqual(tables, [[...own, ['', '', { o: 1 }]], own, own])
+})
+
+test('what a row hides: its last layer that holds decides, and nothing is said where another state can show it', () => {
+  const layer = (state: string, hidden: boolean) => ({
+    state,
+    is: 'on',
+    decl: { hidden },
+  })
+  const a = layer('item.a', true),
+    b = layer('item.b', false)
+  const cases: [
+    when: object[],
+    held: number[] | undefined,
+    base: boolean,
+    is: boolean,
+  ][] = [
+    [[a, b], [0], false, true],
+    [[a, b], [0, 1], false, false],
+    [[b, a], [0, 1], false, true],
+    [[a], [], false, false],
+    [[b], [], true, true],
+    [[b], [0], true, false],
+    // a template, whose row is not known
+    [[a], undefined, false, false],
+    // no layer of the row
+    [[layer('more', true)], [], true, false],
+    [[a, layer('more', false)], [0], false, false],
+    [[a, layer('more', true)], [0], false, true],
+  ]
+  for (const [when, rowLayers, hidden, is] of cases)
+    assert.equal(
+      hiddenByRow({
+        ...node('f', 'field'),
+        style: { base: { hidden }, when },
+        ...(rowLayers && { rowLayers }),
+      } as Node),
+      is,
+      JSON.stringify([when, rowLayers, hidden]),
+    )
 })

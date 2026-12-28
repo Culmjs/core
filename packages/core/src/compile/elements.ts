@@ -21,7 +21,7 @@ import { isObj, wellFormed } from '../document/rules.ts'
 import { isSample } from '../document/samples.ts'
 import { choiceInfo } from '../document/choices.ts'
 import { tabInfo } from '../document/tabs.ts'
-import { styleHidden } from '../document/visibility.ts'
+import { hiddenByRow, styleHidden } from '../document/visibility.ts'
 import { shownOn } from '../layout/placement.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
@@ -297,6 +297,7 @@ function draw(
         w.kind === 'island' &&
         !!ctx.islands?.get(String(p.island))?.keep),
     inForm: w.kind === 'form' || ctx.inForm,
+    rowHid: ctx.rowHid || (ctx.surface && hiddenByRow(w)),
     marks: p.current === 'auto' || ctx.marks,
     inActionForm:
       (w.kind === 'form' && w.action !== undefined) || ctx.inActionForm,

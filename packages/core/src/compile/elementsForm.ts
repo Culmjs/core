@@ -4,6 +4,7 @@ import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk, usedAlone } from '../document/app.ts'
 import { foldsOn } from '../document/layers.ts'
 import { langOf } from '../document/languages.ts'
+import { hiddenByRow } from '../document/visibility.ts'
 import { PAGE_MENUS } from '../document/pageMenus.ts'
 import { DETAILS_NAME, isObj, oneOf } from '../document/rules.ts'
 import {
@@ -284,7 +285,14 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
     // while a followed state hides it, a field must not hold the form back: the script says `required` when it shows
-    required: p.required && !ctx.follow?.asked.has(w.id) ? '' : undefined,
+    // (a surface runs no such script, and its build knows each row)
+    required:
+      p.required &&
+      !ctx.follow?.asked.has(w.id) &&
+      !ctx.rowHid &&
+      !(ctx.surface && hiddenByRow(w))
+        ? ''
+        : undefined,
     'data-req': p.required && ctx.follow?.asked.has(w.id) ? '' : undefined,
     dir:
       !NO_TEXT.includes(p.input as string) &&

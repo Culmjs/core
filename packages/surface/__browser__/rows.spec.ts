@@ -147,3 +147,65 @@ test('a row that a change of data dresses anew keeps its element, so the focus s
   await p.send(r.patch)
   assert.deepEqual(await seen(), ['0.25', true, true])
 })
+
+test('a required question that its row hides does not hold the form back, and does once a change of data shows it', async () => {
+  const hide = (is: string, hidden: boolean) => ({
+    when: [{ state: 'item.title', is, decl: { hidden } }],
+  })
+  const ask = (id: string, more: object = {}) =>
+    n(id, 'field', {
+      props: { name: 'subject', label: id, key: id, required: true },
+      ...more,
+    })
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('l', 'list', {
+        repeat: { source: 'tasks' },
+        children: [
+          n('row', 'column', {
+            children: [
+              n('fm', 'form', {
+                action: { name: 'save', description: 'Save the row' },
+                children: [
+                  // hidden itself, in a hidden block, and shown by a row only
+                  ask('own', { style: hide('A', true) }),
+                  n('box', 'column', {
+                    style: hide('A', true),
+                    children: [ask('deep')],
+                  }),
+                  ask('off', {
+                    style: { base: { hidden: true }, ...hide('B', false) },
+                  }),
+                  n('b', 'button', { props: { label: 'Send' } }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ),
+    data: rows(A, B),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const send = async (row: string) => {
+    const before = (await p.events()).length
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id="b~k6${row}"]').click()`,
+    )
+    return (await p.events()).slice(before)
+  }
+  const sent = (row: string, input: object) => [
+    { host: 'host', kind: 'submit', node: 'fm', row, action: 'save', input },
+  ]
+  assert.deepEqual(await send('1'), sent('a', {}))
+  assert.deepEqual(await send('2'), [])
+  // the rows change places in what they say, so what was hidden is asked and the other way round
+  const r = s.setData(rows(['a', 'B'], ['b', 'A']))
+  assert.ok(r.ok)
+  await p.send(r.patch)
+  assert.deepEqual(await send('1'), [])
+  assert.deepEqual(await send('2'), sent('b', {}))
+})
