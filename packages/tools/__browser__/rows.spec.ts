@@ -2544,6 +2544,95 @@ for (const bound of [false, true])
     assert.deepEqual(p.errors, [])
   })
 
+for (const [what, changed] of [
+  ['a question that is hidden by then', 'why'],
+  ['a day chosen in a Persian calendar', 'day'],
+] as const)
+  test(`the site value of ${what} goes back with the form of a sheet`, async t => {
+    const sets = (id: string, props: object) =>
+      choice(id, { key: id, post: id, ...props }, { value: id, from: id })
+    const form = {
+      ...node('fm', 'form', [
+        {
+          ...node('tick', 'field'),
+          props: { label: 'More', post: 'tick', input: 'checkbox' },
+        },
+        {
+          ...sets('why', { value: 'Pre' }),
+          required: false,
+          style: {
+            base: { hidden: true },
+            when: [{ state: 'more', is: 'on', decl: { hidden: false } }],
+          },
+        } as Node,
+        sets('day', {
+          input: 'date',
+          calendar: 'persian',
+          value: '2027-03-03',
+        }),
+      ]),
+      state: [
+        { name: 'more', values: 'on-off', initial: 'off', follows: 'tick' },
+      ],
+      required: false,
+      props: { formId: 'F' },
+    } as Node
+    const value = (name: string) => ({
+      name,
+      type: 'text' as const,
+      initial: '',
+      keep: 'view' as const,
+    })
+    const { p } = await open(
+      t,
+      [trains([details()], {}, LIVE), sheet([heading, form])],
+      { site: { values: [...LIVE_SITE.values, value('why'), value('day')] } },
+    )
+    await three(p)
+    const show = async (row: number) => {
+      await p.evaluate(`document.querySelector('dialog').close()`)
+      await click(p, inRow(row, 'Details'))
+      await pause(60)
+    }
+    const tick = async () => {
+      await p.evaluate(`document.querySelector('dialog [name=tick]').click()`)
+      await pause(60)
+    }
+    const now = () => p.evaluate(`__culm.get('${changed}')`)
+    const field = () =>
+      p.evaluate(`document.querySelector('dialog [name=${changed}]').value`)
+    await show(0)
+    if (changed == 'why') {
+      await tick()
+      await type(p, 'why', 'Berlin')
+      assert.equal(await now(), 'Berlin')
+      await tick()
+      await show(1)
+      // not asked, so the value is the one of the site
+      assert.equal(await now(), '')
+      await tick()
+      assert.equal(await field(), 'Pre')
+    } else {
+      const parts = `[...document.querySelectorAll('dialog .s-cal select')].map(s => s.selectedIndex)`
+      const built = await p.evaluate(parts)
+      await p.evaluate(
+        `(s => { s.selectedIndex = s.selectedIndex == 5 ? 6 : 5; s.dispatchEvent(new Event('change', { bubbles: true })) })(document.querySelector('dialog .s-cal select'))`,
+      )
+      const chosen = await now()
+      assert.equal(chosen, await field())
+      assert.match(String(chosen), /^\d{4}-\d\d-\d\d$/)
+      assert.notEqual(chosen, '2027-03-03')
+      await show(0)
+      assert.equal(await now(), chosen)
+      await show(1)
+      assert.deepEqual(
+        [await now(), await field(), await p.evaluate(parts)],
+        ['2027-03-03', '2027-03-03', built],
+      )
+    }
+    assert.deepEqual(p.errors, [])
+  })
+
 test('after Back the sheet of a page loaded anew, and the values its fields set, are of no row', async t => {
   for (const first of [2, 0]) {
     const { children, site } = wordsInValues('visits', false)

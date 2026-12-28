@@ -149,6 +149,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A block goes along a line.** A motion step takes `path`, the id of a path shape, and its frames `along`, 0 to 1. The middle of the block stays on the line, also after a resize.
 - New check, as advice: `pinned-clip`, a pinned row in a block with `overflow: clip`, which nobody can reach past its side when motion is off.
 - A video can play by itself: `autoplay`, with `muted`. It plays while it is in view, stops when it leaves or the tab is hidden, does not start under reduced motion or Save-Data, and stays stopped once the visitor stopped it. `playing` names an on-off state that says whether it plays, for a pause and a play button. A film with no controls and no pause button is refused ([docs/nodes.md](docs/nodes.md)).
+- `culm build` and `culm check` name a field that sets a value kept for the tab or between visits, which a request sends, and does not show it: after a new load the old answer would be sent unseen ([live-data.md](docs/app/live-data.md#values-and-their-three-lifetimes)).
 
 ### Changed
 

@@ -1,7 +1,13 @@
 import { MAX_JSON_LD } from '../document/each.ts'
 import { fieldsNamed, imageBad, ROW_TEXTS } from '../document/each.ts'
 import { scalar } from './data.ts'
-import { walk, type Problem, type SiteDocument } from '../document/index.ts'
+import {
+  walk,
+  type Node,
+  type Problem,
+  type SiteDocument,
+} from '../document/index.ts'
+import { chromeRoots } from '../document/languages.ts'
 import {
   MAX_BACKENDS,
   MAX_GRANTS,
@@ -495,6 +501,43 @@ export function linkTextNotices(doc: SiteDocument): string[] {
         shown.has(v.name),
     )
     .map(v => `Anyone can write this text in a link: give ${v.name} a pattern.`)
+}
+
+/** One notice for each field that sets a kept value a request sends, and does not show it: after a new load the field is empty and the old words are sent. */
+export function unshownValueNotices(doc: SiteDocument): string[] {
+  const kept = new Map(
+    (doc.values ?? []).flatMap(v =>
+      v.keep === 'view' || v.secret ? [] : [[v.name, v] as const],
+    ),
+  )
+  const sent = new Set<unknown>()
+  const fields: Node[] = []
+  const see = (w: Node) => {
+    if (w.kind === 'field') fields.push(w)
+    if (isObj(w.live?.send))
+      for (const s of Object.values(w.live.send))
+        if (isObj(s) && 'value' in s) sent.add(s.value)
+  }
+  if (kept.size)
+    for (const root of [
+      ...chromeRoots(doc),
+      ...doc.pages.map(p => p.root),
+      ...doc.components.map(c => c.root),
+    ])
+      walk(root, see)
+  const out = new Set<string>()
+  for (const w of fields)
+    for (const t of Array.isArray(w.on) ? w.on : []) {
+      const d = t?.do as { value?: string; from?: unknown } | undefined
+      const v = d?.from !== undefined && sent.has(d.value) && kept.get(d.value!)
+      if (!v) continue
+      const prop = v.type === 'boolean' ? 'checked' : 'value'
+      if (w.bind?.[prop]?.field === v.name) continue
+      out.add(
+        `The field "${w.id}" sets "${v.name}", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give the field "bind": { "${prop}": { "from": "value", "field": "${v.name}" } }, or the value "keep": "view".`,
+      )
+    }
+  return [...out]
 }
 
 /** The problems of the `values` and `liveSources` keys. Run after the backends are known to be a list. */

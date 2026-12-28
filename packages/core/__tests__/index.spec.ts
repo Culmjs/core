@@ -160,6 +160,7 @@ const PUBLIC_NAMES = [
   'toolsOf',
   'treeKey',
   'twinPath',
+  'unshownValueNotices',
   'validateSite',
   'walk',
   'writeHtml',
