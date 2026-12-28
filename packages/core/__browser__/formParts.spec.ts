@@ -286,6 +286,110 @@ test('a tick, a select and a text that hide give no answer either', async () => 
     )
 })
 
+test('a state follows each kind of control, and a block, by what is filled and right', async () => {
+  const maybe = ['yes', 'no', 'maybe'].map(value => ({ value, label: value }))
+  const onOff = (name: string, follows: string) => ({
+    name,
+    values: 'on-off',
+    initial: 'off',
+    follows,
+  })
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          node('blk', 'column', [
+            ask('a'),
+            field('h', { required: true }, when('sa', 'yes')),
+            field('em', { input: 'email', required: true }),
+          ]),
+          field('sel', { input: 'select', options: yesNo }),
+          field('r', { input: 'radio', options: maybe }),
+          field('dis', { disabled: true }, when('sa', 'yes')),
+          {
+            ...node('out', 'column', [field('in', {}, when('sr', 'yes'))]),
+            style: when('sa', 'yes'),
+          } as Node,
+          field(
+            'lock',
+            {},
+            {
+              when: [{ state: 'sr', is: 'yes', props: { disabled: true } }],
+            },
+          ),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [
+          onOff('ok', 'blk'),
+          onOff('mail', 'em'),
+          after1('a'),
+          after1('sel'),
+          after1('r'),
+        ],
+      } as Node,
+    ],
+    {},
+    async p => {
+      await p.evaluate(watch)
+      const is = (state: string) =>
+        p.evaluate(
+          `document.querySelector('main form').dataset['s-${state}'.replace(/-(.)/g, (_, c) => c.toUpperCase())]`,
+        )
+      const off = (name: string) => p.evaluate(`${q(name)}.disabled`)
+      // a text that is filled but wrong is not right
+      await p.evaluate(type('em', 'ada'))
+      assert.deepEqual([await is('mail'), await is('ok')], ['off', 'off'])
+      // the block is right although the question in it that hides is required and empty
+      await p.evaluate(type('em', 'ada@a.example'))
+      assert.deepEqual([await is('mail'), await is('ok')], ['on', 'on'])
+      await p.evaluate(choose('a', 'yes'))
+      assert.equal(await is('ok'), 'off')
+      await p.evaluate(type('h', 'x'))
+      assert.equal(await is('ok'), 'on')
+      // a select, and an option the state has no value for
+      await p.evaluate(type('sel', 'yes'))
+      assert.equal(await is('ssel'), 'yes')
+      await p.evaluate(choose('r', 'maybe'))
+      assert.equal(await is('sr'), 'none')
+      // a field its author switched off stays off when its question shows
+      assert.equal(await off('dis'), true)
+      // a when entry switches a field off, and it is not sent
+      assert.equal(await off('lock'), false)
+      await p.evaluate(choose('r', 'yes'))
+      assert.equal(await off('lock'), true)
+      // of two blocks that hide a field, each is enough
+      assert.equal(await off('in'), false)
+      await p.evaluate(choose('a', 'no'))
+      assert.equal(await off('in'), true)
+      await p.evaluate(`${q('em')}.value = 'b@a.example'`)
+      assert.deepEqual(await p.evaluate(send), {
+        form: 'F',
+        website: '',
+        a: 'no',
+        em: 'b@a.example',
+        sel: 'yes',
+        r: 'yes',
+      })
+      // a page kept in memory is looked at again when it comes back
+      await p.evaluate(
+        `(document.querySelector('[name=a][value=yes]').checked = true, dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))`,
+      )
+      assert.equal(await is('sa'), 'yes')
+      // a form that comes later, with controls named like the methods of a form
+      await p.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', \`
+        <form id="new" data-s-n="off" data-sf="n:t:off.on"><input name="getAttribute"><input name="querySelectorAll"><input name="setAttribute">
+          <label data-fo="t"><input type="checkbox" name="tick"></label>
+          <label data-w='[["","",{"o":1}],["s-n","on",{"o":0}]]'><input name="late"></label></form>\`)`)
+      assert.equal(await off('late'), true)
+      await p.evaluate(`${q('tick')}.click()`)
+      assert.equal(await off('late'), false)
+    },
+  )
+})
+
 test('a page whose states wait for each other still answers', async () => {
   await openDoc(browser, [street()], {}, async p => {
     // validation refuses such a document; a page may still get one from elsewhere
@@ -774,6 +878,114 @@ test('a page the visitor comes back to has what they typed, in a question that w
   )
 })
 
+test('a bound select shows nothing for a value it does not have', async () => {
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          {
+            ...field('fit', { input: 'select', options: yesNo }),
+            bind: { value: { from: 'value', field: 'size' } },
+          } as Node,
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {
+      site: {
+        values: [{ name: 'size', type: 'text', initial: 'yes', keep: 'view' }],
+      },
+    },
+    async p => {
+      const at = `(s => [s.value, s.selectedIndex])(${q('fit')})`
+      assert.deepEqual(await p.evaluate(at), ['yes', 1])
+      await p.evaluate(
+        `(__culm.set('size', 'xl'), new Promise(r => setTimeout(r, 20)))`,
+      )
+      // the blank choice, not none at all: a required select then says so
+      assert.deepEqual(await p.evaluate(at), ['', 0])
+    },
+  )
+})
+
+test('words are said once, where the visitor is, and leave; none are said for what was there', async () => {
+  const say = (id: string, words: string): Node => ({
+    ...text(id, words),
+    props: { level: 'p', runs: [{ text: words }], announce: true },
+  })
+  await openDoc(
+    browser,
+    [
+      say('out', 'Total 10'),
+      {
+        ...node('app', 'column', [
+          button('save', { label: 'Save' }, set('saved', 'on')),
+        ]),
+        state: [
+          { name: 'saved', values: 'on-off', initial: 'off', lasts: 3000 },
+        ],
+      } as Node,
+      {
+        ...node('dlg', 'column', [
+          say('inn', 'Total 20'),
+          button('x', { label: 'Close', command: 'close', opens: 'dlg' }),
+        ]),
+        props: { layer: 'dialog', labelledBy: 'inn' },
+      } as Node,
+      button('open', { label: 'Pay', command: 'show-modal', opens: 'dlg' }),
+    ],
+    {},
+    async p => {
+      const wait = (ms: number) =>
+        p.evaluate(`new Promise(r => setTimeout(r, ${ms}))`)
+      const said = `[...document.querySelectorAll('[role=status]')].flatMap(s => [...s.children].map(c => [!!s.closest('dialog'), c.textContent]))`
+      const put = (at: string, words: string) =>
+        p.evaluate(
+          `document.querySelector('${at} [data-say], ${at}[data-say]').textContent = '${words}'`,
+        )
+      await wait(200)
+      assert.deepEqual(await p.evaluate(said), [], 'nothing at load')
+      await put('main p', 'Total 12')
+      await wait(150)
+      assert.deepEqual(await p.evaluate(said), [[false, 'Total 12']])
+      // the same words, written again
+      await put('main p', 'Total 12')
+      await wait(150)
+      assert.deepEqual(await p.evaluate(said), [[false, 'Total 12']])
+      const size = `(r => [r.width, r.height])(document.querySelector('[role=status]').getBoundingClientRect())`
+      assert.ok(
+        (await p.evaluate<number[]>(size)).every(n => n <= 1),
+        'not seen on the page',
+      )
+      await p.evaluate(`document.querySelector('dialog').showModal()`)
+      await wait(150)
+      await put('dialog', 'Total 25')
+      await wait(150)
+      assert.ok(
+        (await p.evaluate<unknown[][]>(said)).some(
+          x => x[0] === true && x[1] === 'Total 25',
+        ),
+        'inside the dialog, which alone can be reached',
+      )
+      await p.evaluate(`document.querySelector('dialog').close()`)
+      await wait(5200)
+      assert.deepEqual(await p.evaluate(said), [], 'the words left')
+      // a tab nobody looks at keeps its message until they come back
+      await p.evaluate(
+        `Object.defineProperty(document, 'hidden', { configurable: true, value: true }), 0`,
+      )
+      await p.evaluate(`document.querySelector('main button').click()`)
+      const state = `document.querySelector('[data-ls]').getAttribute('data-s-saved')`
+      await wait(3300)
+      assert.equal(await p.evaluate(state), 'on')
+      await p.evaluate(`delete document.hidden`)
+      await wait(1200)
+      assert.equal(await p.evaluate(state), 'off')
+    },
+  )
+})
+
 test('words that change are said, and a toast leaves by itself unless it is in use', async () => {
   await openDoc(
     browser,
@@ -987,6 +1199,93 @@ test('a Persian date is chosen in three lists and sent as its day', async () => 
       await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
       assert.deepEqual(await read('birth'), ['1979-02-11', '22', '11', '1357'])
       assert.deepEqual(await read('from'), ['', '', '', ''])
+    },
+  )
+})
+
+test('the three lists of a Persian date carry what the control said, and tell the page', async () => {
+  const cal = (id: string, props: object = {}, style?: object) =>
+    field(id, { input: 'date', calendar: 'persian', ...props }, style)
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          cal(
+            'full',
+            { label: 'Born', hint: 'As in your pass', error: 'Not a day' },
+            { base: { input: { bg: '#ff0000' } } },
+          ),
+          cal('bare', { label: 'Trip' }),
+          cal('off', { disabled: true }),
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {},
+    async p => {
+      const group = (id: string) => `${q(id)}.nextElementSibling`
+      const words = (id: string, k: string) =>
+        p.evaluate(
+          `(${group(id)}.getAttribute('${k}') || '').split(' ').map(i => document.getElementById(i)?.textContent).join('|')`,
+        )
+      assert.equal(await words('full', 'aria-labelledby'), 'Born')
+      assert.equal(
+        await words('full', 'aria-describedby'),
+        'As in your pass|Not a day',
+      )
+      assert.equal(
+        await p.evaluate(`${group('bare')}.getAttribute('aria-label')`),
+        'Trip',
+      )
+      assert.equal(await p.evaluate(`${group('bare')}.role`), 'group')
+      const each = (id: string, what: string) =>
+        p.evaluate(`[...${group(id)}.children].map(s => ${what})`)
+      assert.deepEqual(
+        await each('full', 'getComputedStyle(s).backgroundColor'),
+        Array(3).fill('rgb(255, 0, 0)'),
+      )
+      assert.deepEqual(
+        await each('full', `s.getAttribute('aria-invalid')`),
+        Array(3).fill('true'),
+      )
+      assert.deepEqual(await each('off', 's.disabled'), Array(3).fill(true))
+      // the page hears one input and one change of the field, with its day
+      await p.evaluate(
+        `(window.heard = [], ['input', 'change'].forEach(n => document.querySelector('main form').addEventListener(n, e => e.target.name && heard.push([n, e.target.name, e.target.value]))))`,
+      )
+      const pick3 = (id: string, day: number, month: number, year: number) =>
+        p.evaluate(
+          `[[2, ${year}], [1, ${month}], [0, ${day}]].forEach(([i, v]) => { const s = ${group(id)}.children[i]; s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })) })`,
+        )
+      await pick3('bare', 30, 12, 1403)
+      assert.deepEqual(await p.evaluate(`heard`), [
+        ['input', 'bare', '2025-03-20'],
+        ['change', 'bare', '2025-03-20'],
+      ])
+      // 1403 has a 30 Esfand, 1404 has none: the day is taken back
+      const days = `${group('bare')}.children[0].options.length - 1`
+      assert.equal(await p.evaluate(days), 30)
+      await pick3('bare', 30, 12, 1404)
+      assert.equal(await p.evaluate(days), 29)
+      assert.equal(await p.evaluate(`${q('bare')}.value`), '')
+      // a field that comes later gets its lists; in a browser with no such calendar the control stays as it is
+      const add = (name: string) =>
+        p.evaluate(
+          `(document.querySelector('main form').insertAdjacentHTML('beforeend', '<label>L<input type="date" name="${name}" data-cal="persian" required></label>'), new Promise(r => setTimeout(r, 20)))`,
+        )
+      await add('later')
+      assert.equal(await p.evaluate(`${group('later')}.children.length`), 3)
+      await p.evaluate(
+        `(R => { Intl.DateTimeFormat.prototype.resolvedOptions = function () { return { ...R.call(this), calendar: 'gregory' } } })(Intl.DateTimeFormat.prototype.resolvedOptions)`,
+      )
+      await add('plain')
+      assert.deepEqual(
+        await p.evaluate(
+          `(i => [i.nextElementSibling, i.required, getComputedStyle(i).display !== 'none'])(${q('plain')})`,
+        ),
+        [null, true, true],
+      )
     },
   )
 })

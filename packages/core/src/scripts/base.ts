@@ -209,7 +209,7 @@ all("[data-sf]",h=>A(h,"data-sf").split(" ").forEach(s=>{
 var p=s.split(":"),k="data-s-"+p[0],l=p[2].split("."),t=E.querySelector.call(h,'[data-fo="'+p[1]+'"]'),v=t&&val(t);
 if(!t)return;
 if(!l.includes(v))v=l[0];
-if(A(h,k)!=v){m=1;d._P?d._P(h,k,v):S(h,k,v)}
+if(A(h,k)!=v){m=1;S(h,k,v)}
 }));
 var off=new Map;
 all("[data-w]",e=>{

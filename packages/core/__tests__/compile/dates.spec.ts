@@ -99,6 +99,72 @@ test('a day a field cannot take says why', () => {
   )
 })
 
+/** Runs the days part on one date control, and what it does when the page tells it of a change. */
+function days(rule: object, value = '', lang = 'en') {
+  const heard: Record<string, () => void> = {}
+  let grown = () => {}
+  const control = (value: string) => {
+    const e = {
+      value,
+      said: '',
+      min: '',
+      max: '',
+      getAttribute: () => JSON.stringify(rule),
+      setCustomValidity: (x: string) => void (e.said = x),
+    }
+    return e
+  }
+  const list = [control(value)]
+  new Function('document', 'MutationObserver', 'EventTarget', DAYS_SCRIPT)(
+    { documentElement: { lang }, querySelectorAll: () => list },
+    class {
+      constructor(f: () => void) {
+        grown = f
+      }
+      observe() {}
+    },
+    {
+      prototype: {
+        addEventListener: (n: string, f: () => void) => void (heard[n] = f),
+      },
+    },
+  )
+  return { list, heard, grown: () => grown(), control }
+}
+
+test('today is the day of the visitor, in every time zone, for min and for max', () => {
+  const was = process.env.TZ
+  try {
+    // at any moment the date in one of these is not the date in UTC
+    for (const zone of ['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'UTC']) {
+      process.env.TZ = zone
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: zone,
+      }).format(new Date())
+      const [e] = days({ min: 1, max: 1 }).list
+      assert.deepEqual([e!.min, e!.max], [today, today], zone)
+      assert.equal(days({ max: 1 }).list[0]!.min, '')
+    }
+  } finally {
+    if (was === undefined) delete process.env.TZ
+    else process.env.TZ = was
+  }
+})
+
+test('a day that days leave out is said in the language of the page, and no more once it is changed', () => {
+  // a Wednesday
+  const rule = { days: [1, 5], say: 'Nur {days}.' }
+  const { list, heard, grown, control } = days(rule, '2026-03-25', 'de')
+  assert.equal(list[0]!.said, 'Nur Montag oder Freitag.')
+  list[0]!.value = '2026-03-27'
+  heard.change!()
+  assert.equal(list[0]!.said, '')
+  // one that a page swap brings
+  list.push(control('2026-03-24'))
+  grown()
+  assert.equal(list[1]!.said, 'Nur Montag oder Freitag.')
+})
+
 test('a tool names the days a date takes', () => {
   const doc = siteWith([
     form(
