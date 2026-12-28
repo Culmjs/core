@@ -118,8 +118,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
 
   /** What works on the rows of a list: `f` its filters, `q` its sorts, `p` the choice of each field's buttons, `s` the order, `z` the order drawn, `b` the order they were built in, `o` the rows as built. */
   const lists = new WeakMap<Element, J>(),
-    // a row that a sort moves is seen again as added
-    wired = new WeakSet<Element>()
+    // a row that a sort moves is seen again as added; for a field that works on a list, what follows it when the browser gives it its text back
+    wired = new WeakMap<Element, (() => void)[]>()
 
   const draw = (t: J) => {
     const l = lists.get(t),
@@ -211,7 +211,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     const now = new Set<J>()
     each(r, '[data-r-do]', e => {
       if (wired.has(e)) return
-      wired.add(e)
+      const back: (() => void)[] = []
+      wired.set(e, back)
       for (const [verb, id, s] of js(e, 'data-r-do')) {
         const t = d.getElementById(id),
           b = e.matches('button')
@@ -234,6 +235,9 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         }
         now.add(t)
         l[verb == 'sort' ? 'q' : 'f'].push([e, s])
+        const pick = !b && verb == 'sort' ? e.querySelector('select') : 0
+        // what a select that sorts was last read as: another order may have been chosen by a button since
+        let read = ''
         const go = () => {
           if (verb == 'sort') {
             const [f, way] = b
@@ -242,14 +246,18 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
                   s.dir ||
                     (l.s?.[0] == s.field && l.s[1] != 'desc' ? 'desc' : 'asc'),
                 ]
-              : e.querySelector('select').value.split(' ')
+              : (read = pick.value).split(' ')
             l.s = f ? [f, way] : l.b
           } else if (b) l.p[s.field] = s.is
           draw(t)
         }
         e.addEventListener(b ? 'click' : 'input', go)
-        // a select that starts on an order, or that the browser gave its last choice back
-        if (!b && verb == 'sort' && e.querySelector('select').value) go()
+        // a select that starts on an order
+        const look = () => {
+          if (pick ? pick.value != read : !b) go()
+        }
+        back.push(look)
+        if (pick) look()
       }
     })
     now.forEach(draw)
@@ -275,7 +283,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
     each(r, '[data-r-n]', e => {
       if (wired.has(e)) return
-      wired.add(e)
+      wired.set(e, [])
       const t = d.getElementById(ga(e, 'data-r-n')!.split(':')[0]) as J
       if (!t) return
       const count = () => {
@@ -296,6 +304,12 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
+  // after Back a browser gives the fields what was typed in them, which some do when this has run
+  w.addEventListener('pageshow', () =>
+    each(d.documentElement, '[data-r-do]', e =>
+      wired.get(e)?.forEach(f => f()),
+    ),
+  )
   // before the button's own listeners: what the click then loads sends this row
   d.addEventListener(
     'click',

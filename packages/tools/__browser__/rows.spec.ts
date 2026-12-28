@@ -1270,3 +1270,59 @@ test('a link in a sheet is the link the row has, and a word that is no address i
   ])
   assert.ok(!html.includes('ada@example.com'))
 })
+
+test('after Back the rows follow what the fields show again', async t => {
+  const { p } = await open(t, [
+    choice(
+      'find',
+      { input: 'search', label: 'Find' },
+      { filter: 'trains', field: 'to' },
+    ),
+    choice(
+      'by',
+      {
+        input: 'select',
+        label: 'Sort',
+        placeholder: 'As built',
+        options: [
+          { label: 'Price', value: 'price' },
+          { label: 'Seats', value: 'seats desc' },
+        ],
+      },
+      { sort: 'trains' },
+    ),
+    choice(
+      'full',
+      { input: 'checkbox', label: 'Full' },
+      { filter: 'trains', field: 'full', is: false },
+    ),
+    trains([said('t', 'code')]),
+    counting,
+  ])
+  await write(p, 'input[type=search]', 'r')
+  await write(p, 'select', 'seats desc')
+  await p.evaluate(`document.querySelector('input[type=checkbox]').click()`)
+  assert.equal(await seen(p), 'N3,N2 2 of 3')
+  await p.evaluate(`location.href = '/b'`)
+  await until(
+    p,
+    `location.pathname == '/b' && document.readyState == 'complete'`,
+  )
+  await p.evaluate(`history.back()`)
+  await until(
+    p,
+    `location.pathname == '/' && document.readyState == 'complete'`,
+  )
+  // whichever way the browser brings the page back, with what was typed or without it
+  const shown = () =>
+    p.evaluate(
+      `[document.querySelector('input[type=search]').value, document.querySelector('select').value, document.querySelector('input[type=checkbox]').checked, performance.getEntriesByType('navigation')[0].type]`,
+    )
+  assert.deepEqual(await shown(), ['r', 'seats desc', true, 'back_forward'])
+  await until(
+    p,
+    `document.querySelectorAll('main ul > li:not([hidden])').length == 2`,
+  )
+  assert.equal(await seen(p), 'N3,N2 2 of 3')
+  assert.deepEqual(p.errors, [])
+})
