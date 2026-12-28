@@ -87,7 +87,10 @@ const givenOf = (x: Element) =>
   x.localName === 'input' && attr(x, 'type') !== 'checkbox'
     ? attr(x, 'value')
     : valueOf(x, true)
+/** The controls that hold what the person did, not what the document or a reset put there. */
+const byHand = new WeakSet<Element>()
 const setValue = (x: Element, v: string | boolean) => {
+  byHand.delete(x)
   const c = x as HTMLInputElement
   if (x.localName === 'fieldset')
     radios(x).forEach(r => (r.checked = r.value === v))
@@ -184,21 +187,13 @@ export function mountSurface(
         ),
       )
   }
-  // what a patch changes is read out once the patches stop; it is hidden by properties, as a host's policy may refuse a style attribute
+  // what a patch changes is read out once the patches stop; it is hidden through `style`, as a host's policy may refuse a style attribute
   const status =
     options.announce === false ? undefined : doc.createElement('div')
   if (status) {
     status.setAttribute('role', 'status')
-    for (const [n, v] of [
-      ['position', 'absolute'],
-      ['top', '0'],
-      ['left', '0'],
-      ['width', '1px'],
-      ['height', '1px'],
-      ['overflow', 'hidden'],
-      ['clip-path', 'inset(50%)'],
-    ] as const)
-      status.style.setProperty(n, v)
+    status.style.cssText =
+      'position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)'
   }
   const said = new Set<string>()
   let spoken = new Map<string, string>() // what was last read of each
@@ -308,6 +303,7 @@ export function mountSurface(
         ) {
           setValue(c, typed[0])
           if (taken.has(old)) taken.add(c)
+          if (byHand.has(old)) byHand.add(c)
           // what waited to be told of the old one is told of this one
           if (told.has(old)) told.set(c, told.get(old)!)
           const f = to.closest(FIELD)
@@ -917,18 +913,26 @@ export function mountSurface(
     e.preventDefault()
     const action = attr(form, 'data-a')
     if (!action) return
+    // a question nobody sees is not asked, but a box that gives consent holds the form back while it is hidden, ticked or not
+    const wrong = [...(form as HTMLFormElement).elements].find(c =>
+      // what a closed `details` folds away has a box still, what is hidden has none
+      c.getClientRects()[0]
+        ? !(c as HTMLInputElement).checkValidity()
+        : c.matches('[type=checkbox]:required'),
+    ) as HTMLInputElement | undefined
+    if (wrong) return void wrong.reportValidity()
     const input: [string, string | number | boolean][] = []
-    for (const i of form.querySelectorAll('[data-key]'))
-      if (
-        /^(input|textarea|select)$/.test(i.localName) &&
-        !i.matches(':disabled') &&
-        i.checkVisibility()
-      ) {
+    for (const i of form.querySelectorAll('[data-key]:enabled'))
+      if (i.getClientRects()[0]) {
         const type = attr(i, 'type')
         const { value, checked } = i as HTMLInputElement
         // a group with no choice made is left out, as an empty number is
         if (type === 'radio' && !checked) continue
-        const v = type === 'checkbox' ? checked : typedValue(type, value)
+        // a tick is given by the person, or left where they can see it: one that starts folded away is neither
+        const v =
+          type === 'checkbox'
+            ? checked && (byHand.has(i) || i.checkVisibility() || undefined)
+            : typedValue(type, value)
         if (v !== undefined) input.push([attr(i, 'data-key')!, v])
       }
     controls(form).forEach(c => taken.add(c))
@@ -948,6 +952,7 @@ export function mountSurface(
     else wait(f)
   }
   on('input', (e, t) => {
+    byHand.add(t)
     taken.delete(t)
     const group = t.closest('fieldset')
     if (group) taken.delete(group)
@@ -971,6 +976,12 @@ export function mountSurface(
   )
   on('click', (e, t) => {
     link(e, t)
+    // for this press the `submit` above judges what the form holds
+    const f = t.closest('button')?.form
+    if (f) {
+      f.noValidate = true
+      setTimeout(() => (f.noValidate = false))
+    }
     const b = t.closest('button[data-a]')
     if (b && !b.matches('[data-move]')) {
       const value = attr(b, 'value')

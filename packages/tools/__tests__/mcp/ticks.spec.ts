@@ -1,7 +1,10 @@
 // The boxes a visitor has to tick ("I agree"), as the replies of a folder site tell them.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { parse } from 'jsonc-parser'
 import { copyFixture } from '../fixtures.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -41,10 +44,26 @@ async function folder(jsonOps: boolean) {
     undefined,
     { local: true },
   )
-  const call = await connectClient(createMcpServer({ ...options, jsonOps }))
+  const reads = { get: 0, snapshot: 0 }
+  const { store, snapshot } = options
+  // as `culm mcp` does: a spread would keep the rows of this moment as `data`
+  Object.assign(options, {
+    jsonOps,
+    store: {
+      ...store,
+      get: (site: string, n: number) => (reads.get++, store.get(site, n)),
+    },
+    snapshot: (h: Parameters<typeof snapshot>[0]) => (
+      reads.snapshot++,
+      snapshot(h)
+    ),
+  })
+  const call = await connectClient(createMcpServer(options))
   let revision = (await call(jsonOps ? 'find' : 'describe')).json
     .revision as number
   return {
+    dir,
+    reads,
     at: () => revision,
     send: async (name: string, args: Obj): Promise<string> => {
       const r = await call(name, { baseRevision: revision, ...args })
@@ -168,4 +187,112 @@ test('a data file that takes a box away says so, and so does putting an old file
   await file(two, one)
   const none = await file(rows(), two)
   assert.ok(none.startsWith(gone('about', '2 boxes')), none)
+})
+
+test('a page made from a row that loses its box is told, though a row with a box is put in front of it', async () => {
+  const { send } = await folder(true)
+  const path = 'data/terms.json'
+  const rows = (...all: [string, boolean][]) =>
+    JSON.stringify({
+      fields: { at: 'text', asks: 'boolean' },
+      rows: all.map(([at, asks]) => ({ at, asks })),
+    })
+  const old = rows(['b', true])
+  await send('write', { ops: [{ op: 'file', path, text: old }] })
+  const more = { each: 'terms', slug: '/t/{at}', inMenu: false }
+  await send('write', {
+    ops: [{ op: 'addPage', page: 'term', title: 'Term {at}', ...more }],
+  })
+  const { slot: _s, ...node } = form(box('ok'))
+  void _s
+  const showIf = { from: 'item', field: 'asks' }
+  await send('write', {
+    page: 'term',
+    ops: [{ op: 'insert', node: { ...node, showIf } }],
+  })
+  const put = (text: string, was: string) =>
+    send('write', { ops: [{ op: 'file', path, text, replaces: sha(was) }] })
+  const lost = rows(['a', true], ['b', false])
+  assert.equal(await put(lost, old), gone('term'))
+  const both = rows(['a', true], ['b', true])
+  assert.equal(await put(both, lost), '')
+  // only another place: nothing is lost
+  assert.equal(await put(rows(['b', true], ['a', true]), both), '')
+})
+
+test('a data file changed by hand between two writes is seen, and a write reads nothing twice', async () => {
+  const list = block('ls', 'list', {
+    repeat: { source: 'menu', max: 6 },
+    children: [block('one', 'column', { children: [box('ok')] })],
+  })
+  const node = form(block('in', 'column', { children: [list] }))
+  const free = { required: false }
+  for (const jsonOps of [false, true]) {
+    const { dir, reads, send } = await folder(jsonOps)
+    const plain: Obj = { ...node }
+    delete plain.slot
+    await send(
+      jsonOps ? 'write' : 'apply',
+      jsonOps
+        ? { page: 'about', ops: [{ op: 'insert', node: plain }] }
+        : { key: 'a', ops: [add(node)] },
+    )
+    const file = join(dir, 'data/menu.json')
+    const { rows, ...rest } = parse(await readFile(file, 'utf8'))
+    await writeFile(
+      file,
+      JSON.stringify({ ...rest, rows: rows.slice(0, 3) }, null, 2),
+    )
+    Object.assign(reads, { get: 0, snapshot: 0 })
+    const said = await send(
+      jsonOps ? 'write' : 'apply',
+      jsonOps
+        ? { page: 'about', ops: [{ op: 'update', id: 'ok', props: free }] }
+        : {
+            key: 'b',
+            ops: [{ op: 'setProps', tree: ABOUT, id: 'ok', props: free }],
+          },
+    )
+    assert.match(said, /had to tick these 3 boxes/)
+    // the one read is of the revision just written
+    assert.ok(reads.get <= 1, JSON.stringify(reads))
+    assert.equal(reads.snapshot, 0)
+  }
+  const { reads, send } = await folder(false)
+  Object.assign(reads, { get: 0, snapshot: 0 })
+  await send('write', { page: 'two', json: { kind: 'column', children: [] } })
+  // the snapshot is of the measurement in the reply of a full write
+  assert.deepEqual(reads, { get: 1, snapshot: 1 })
+})
+
+test('a box that is moved to another form is told in both profiles', async () => {
+  const one = (id: string, ...children: Obj[]) =>
+    block(id, 'form', { children })
+  const name = (id: string) =>
+    box(id, { label: 'Name', input: 'text', post: id })
+  const want =
+    '"I agree" (id "ok") on page "about": a visitor had to tick this box to send what the form "fm" sends without it now.'
+  for (const jsonOps of [false, true]) {
+    const { send } = await folder(jsonOps)
+    const forms = [
+      one('fm', box('ok'), name('n')),
+      one('f3', name('n3')),
+    ].reverse()
+    const bare = (n: Obj): Obj => {
+      const { slot: _, ...rest } = n
+      void _
+      if (rest.children) rest.children = (rest.children as Obj[]).map(bare)
+      return rest
+    }
+    const go = { op: 'move', id: 'ok', parent: 'f3', index: 0 }
+    if (jsonOps) {
+      const ops = forms.map(n => ({ op: 'insert', node: bare(n) }))
+      await send('write', { page: 'about', ops })
+      assert.equal(await send('write', { page: 'about', ops: [go] }), want)
+    } else {
+      await send('apply', { key: 'a', ops: forms.map(n => add(n)) })
+      const ops = [{ ...go, tree: ABOUT }]
+      assert.equal(await send('apply', { key: 'b', ops }), want)
+    }
+  }
 })

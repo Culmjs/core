@@ -812,6 +812,73 @@ test('sign_out_clears: clearing the token removes it, and the next list request 
   )
 })
 
+test('one press sends the sign-out and clears the key: its answer still clears, shows, closes and goes', async t => {
+  const children: Node[] = [
+    {
+      ...node('dlg', 'column', [
+        text('dh', 'Leave?'),
+        {
+          ...node('bye', 'column', [
+            button('out', 'Sign out', [
+              { on: 'click', do: { load: 'bye' } },
+              { on: 'click', do: { clear: 'token' } },
+            ]),
+          ]),
+          state: [{ name: 'gone', values: 'on-off', initial: 'off' }],
+          live: {
+            source: 'save',
+            load: 'trigger',
+            then: [
+              { clear: 'q' },
+              { show: 'gone', is: 'on' },
+              { close: true },
+              { goTo: 'two' },
+            ],
+          },
+        },
+      ]),
+      props: { layer: 'dialog', labelledBy: 'dh' },
+    },
+  ]
+  const [home] = siteWith(children).pages
+  const two = siteWith().pages[0]
+  const r = await open(
+    t,
+    children,
+    {
+      pages: [
+        home,
+        {
+          ...two,
+          id: 'two',
+          slug: '/two',
+          title: 'Two',
+          root: { ...two.root, id: 'tworoot' },
+        },
+      ],
+    },
+    { '/save': 300 },
+  )
+  // the page stays, to be read after the answer
+  await r.p.evaluate(
+    `window.went = [], addEventListener('click', e => { const a = e.target.closest('a'); if (a) e.preventDefault(), went.push(a.getAttribute('href')) }), document.querySelector('dialog').showModal(), __culm.set('token', 'T1'), __culm.set('q', 'cart')`,
+  )
+  await r.p.evaluate(click('Sign out'))
+  assert.deepEqual(
+    await r.p.evaluate(`[__culm.get('token'), __culm.get('q')]`),
+    ['unset', 'cart'],
+  )
+  await until(r.p, 'went.length')
+  assert.equal(r.calls('/save')[0]!.auth, 'Bearer T1')
+  assert.deepEqual(
+    await r.p.evaluate(
+      `[__culm.get('q'), ${live('save')}.getAttribute('data-s-gone'), document.querySelector('dialog').open, went]`,
+    ),
+    ['', 'on', false, ['/two']],
+  )
+  assert.deepEqual(r.p.errors, [])
+})
+
 test('password_never_stored: no storage entry and no data-v attribute holds the password', async t => {
   const r = await open(t, [signIn()])
   await r.p.evaluate(`${fill('pw', 'ok')};${submit('pw')}`)

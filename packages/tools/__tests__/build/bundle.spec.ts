@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
@@ -415,10 +416,22 @@ test('a folder that appears at the output during the build, not written by Culm,
   )
 })
 
-test('a build that cannot take the folder lock says so and writes nothing', async () => {
+test('a build that cannot take the folder lock says so and writes nothing', async t => {
   const dir = await site()
   await writeFile(join(dir, '.culm'), 'not a folder')
-  const r = await buildSite(await openProject(dir))
+  const file = await buildSite(await openProject(dir))
+  assert.ok(!file.ok)
+  assert.match(
+    file.problems[0]!.message,
+    /^\.culm is not a folder, .* Move it out/,
+  )
+  await rm(join(dir, '.culm'))
+  if (process.platform === 'win32' || process.getuid?.() === 0)
+    return t.skip('a folder is always writable here')
+  await chmod(dir, 0o555)
+  const r = await buildSite(await openProject(dir)).finally(() =>
+    chmod(dir, 0o755),
+  )
   assert.ok(!r.ok)
   assert.match(
     r.problems[0]!.message,

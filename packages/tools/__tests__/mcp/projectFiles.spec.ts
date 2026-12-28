@@ -542,8 +542,9 @@ test('a kept copy goes through no link that came with the folder, and none is re
     writeFileSync(join(home, '.zshrc'), 'export MINE=1\n')
     mkdirSync(join(dir, 'assets'))
     writeFileSync(join(dir, path), evil)
-    link(dir, home)
+    // a session does not start on a folder with such a link, so it comes after
     const { write } = await open(dir)
+    link(dir, home)
     const w = await write({
       op: 'file',
       path,

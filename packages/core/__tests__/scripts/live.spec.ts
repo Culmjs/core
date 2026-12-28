@@ -472,6 +472,63 @@ test('replies_run_in_order_goTo_last', async () => {
   r2.calls[0]!.ok({})
   await flush()
   assert.deepEqual(r2.nav, [])
+  // of two that both run, the last one goes, and only that one
+  const two = new El('form', {
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'submit',
+      then: [{ goTo: 'next' }, { goTo: 'last' }],
+      else: [{ goTo: 'last' }, { status: 401, goTo: 'next' }],
+    }),
+  })
+  const pages = { next: '/next/', last: '/last/' }
+  const r3 = rig({ config: { ...cfg(), pages }, html: [two] })
+  two.fire('submit')
+  r3.calls[0]!.ok({})
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/'])
+  two.fire('submit')
+  r3.calls[1]!.bad(401)
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/', '/next/'])
+  two.fire('submit')
+  r3.calls[2]!.bad(500)
+  await flush()
+  assert.deepEqual(r3.nav, ['/last/', '/next/', '/last/'])
+})
+
+test('an empty text, 0 and false are three values: each is set, kept and sent as its own type', () => {
+  const r = rig({
+    config: cfg({
+      t: ['text', 'x', 'visits'],
+      m: ['number', 5, 'visits'],
+      b: ['boolean', true, 'visits'],
+    }),
+    html: [],
+  })
+  const { get, set } = r.culm()
+  const kept = (n: string) => r.store.local.m.get('culm-v-' + n)
+  // [the value, what is set, what it then holds, what is kept]; a value at its start is not kept
+  const steps: [string, unknown, unknown, string | undefined][] = [
+    ['t', '', '', '""'],
+    ['t', 0, '0', '"0"'],
+    ['t', '', '', '""'],
+    ['t', false, 'false', '"false"'],
+    ['t', 'x', 'x', undefined],
+    ['m', 0, 0, '0'],
+    ['m', '', 0, '0'],
+    ['m', '0', 0, '0'],
+    ['m', 5, 5, undefined],
+    ['b', false, false, 'false'],
+    ['b', 0, false, 'false'],
+    ['b', '', false, 'false'],
+    ['b', 'true', true, undefined],
+  ]
+  for (const [n, x, held, stored] of steps) {
+    set(n, x)
+    assert.strictEqual(get(n), held, `${n} set to ${JSON.stringify(x)}`)
+    assert.strictEqual(kept(n), stored, `${n} set to ${JSON.stringify(x)}`)
+  }
 })
 
 test('view_tab_visits', () => {
@@ -633,6 +690,31 @@ test('a reply that clears what its own block sent keeps the rows it brought; a r
   }
 })
 
+test('a reply that clears what its own block sent takes the rows of an earlier answer when its own were not drawn', async () => {
+  const ul = list({
+    source: 'save',
+    load: 'trigger',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+    then: [{ clear: 'q' }],
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-list' })
+  const r = rig({ config: cfg(), html: [ul, go] })
+  const q = (x: string) => r.culm().set('q', x)
+  q('Ada')
+  go.fire('click')
+  r.calls[0]!.ok({ rows: [{ title: 'Ada' }] })
+  await flush()
+  assert.deepEqual(titles(ul), ['Ada'])
+  q('Bob')
+  go.fire('click')
+  q('Ada')
+  r.calls[1]!.ok({ rows: [{ title: 'Bob' }] })
+  await flush()
+  assert.equal(r.culm().get('q'), '')
+  assert.deepEqual(titles(ul), [])
+})
+
 test('an answer does not store over a value its block sent that has changed since', async () => {
   const box = new El('div', {
     id: 'w-box',
@@ -676,6 +758,206 @@ test('an answer does not store over a value its block sent that has changed sinc
   assert.equal(await press(() => r.culm().set('q', 'x' + n)), 'Ada L')
   assert.equal(await press(() => {}), 'Ada L')
   assert.equal(r.culm().get('n'), 5)
+})
+
+test('an answer to before a key was cleared or changed does not store over it', async () => {
+  const box = new El('div', {
+    id: 'w-box',
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'trigger',
+      then: [
+        { clear: 'q' },
+        { store: 'token', field: 'token' },
+        { store: 'who', field: 'name' },
+      ],
+      else: [
+        { store: 'token', field: 'token' },
+        { store: 'q', field: 'error' },
+      ],
+    }),
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+  const r = rig({
+    config: cfg({
+      token: ['text', '', 'tab', 'api'],
+      who: ['text', '', 'visits'],
+    }),
+    html: [box, go],
+  })
+  const set = (x: string) => r.culm().set('token', x)
+  const late = { token: 'T2', name: 'Ada', error: 'no' }
+  const press = async (
+    meanwhile: () => void,
+    answer = (c: Call) => c.ok(late),
+  ) => {
+    set('T1')
+    r.culm().set('who', '')
+    r.culm().set('q', 'a')
+    go.fire('click')
+    meanwhile()
+    answer(r.calls.at(-1)!)
+    await flush()
+    // the key as this tab keeps it and as it is sent, the name, and a reply that stores nothing
+    const kept = r.store.session.m.get('culm-v-token')
+    // before the next press, whose refusal clears it too
+    const q = r.culm().get('q')
+    go.fire('click')
+    const sent = r.calls.at(-1)!.init.headers.Authorization
+    r.calls.at(-1)!.bad(500)
+    await flush()
+    return [
+      kept && JSON.parse(kept),
+      sent,
+      r.store.local.m.get('culm-v-who'),
+      q,
+    ]
+  }
+  // an ordinary refresh
+  assert.deepEqual(await press(() => {}), ['T2', 'Bearer T2', '"Ada"', ''])
+  // a sign-out: neither the key nor the name comes back, and what stores nothing still runs
+  assert.deepEqual(await press(() => set('')), [
+    undefined,
+    undefined,
+    undefined,
+    '',
+  ])
+  // a refusal may still say why
+  set('T1')
+  go.fire('click')
+  set('')
+  r.calls.at(-1)!.bad(403, late)
+  await flush()
+  assert.equal(r.culm().get('token'), 'unset')
+  assert.equal(r.culm().get('q'), 'no')
+  // another person has signed in, after a sign-out and without one
+  const other = () => (set(''), set('G1'))
+  assert.deepEqual(await press(other), ['G1', 'Bearer G1', undefined, ''])
+  assert.deepEqual(await press(other, c => c.bad(401, late)), [
+    'G1',
+    'Bearer G1',
+    undefined,
+    'no',
+  ])
+  // a key that only changed, as by another refresh, holds back no more than itself
+  assert.deepEqual(await press(() => set('T3')), [
+    'T3',
+    'Bearer T3',
+    '"Ada"',
+    '',
+  ])
+})
+
+test('after a key was cleared a late answer stores nothing, and its other replies run', async () => {
+  const more = [
+    { clear: 'q' },
+    { show: 'step', is: 'done' },
+    { close: true },
+    { goTo: 'next' },
+  ]
+  for (const then of [
+    [{ store: 'token', field: 'token' }, ...more, { store: 'n', field: 'n' }],
+    more,
+    // a word that every object knows names no page
+    [{ goTo: 'constructor' }, ...more.slice(0, 3)],
+  ]) {
+    const box = new El('div', {
+      id: 'w-box',
+      'data-l': JSON.stringify({ source: 'save', load: 'trigger', then }),
+    })
+    const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+    const dialog = new El('dialog', { 'data-s-step': 'asked' }, [box])
+    let closed = 0
+    Object.assign(dialog, { close: () => closed++ })
+    const r = rig({ config: cfg(), html: [dialog, go] })
+    r.culm().set('token', 'T1')
+    r.culm().set('q', 'a')
+    go.fire('click')
+    r.culm().set('token', '')
+    r.calls[0]!.ok({ token: 'T2', n: 3 })
+    await flush()
+    assert.equal(r.culm().get('token'), 'unset')
+    assert.equal(r.culm().get('n'), 0)
+    assert.equal(r.culm().get('q'), '')
+    assert.equal(dialog.getAttribute('data-s-step'), 'done')
+    assert.equal(closed, 1)
+    assert.deepEqual(r.nav, then.includes(more[3]!) ? ['/next/'] : [])
+  }
+})
+
+test('a cleared key takes the rows off the lists that ask with it, and a late answer draws none', async () => {
+  const mine = list({ source: 'items', load: 'view', rows: 'rows' })
+  const other = list({ source: 'otherItems', load: 'view', rows: 'rows' }, 3, {
+    id: 'w-other',
+  })
+  const refresh = new El('div', {
+    id: 'w-box',
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'trigger',
+      then: [{ store: 'token', field: 'token' }],
+    }),
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+  const again = new El('button', { 'data-l-on': 'click:load:w-list' })
+  const r = rig({ config: cfg(), html: [mine, other, refresh, go, again] })
+  const key = (x: string) => r.culm().set('token', x)
+  const rows = { rows: [{ title: 'a' }] }
+  key('T1')
+  r.calls[0]!.ok(rows)
+  r.calls[1]!.ok(rows)
+  await flush()
+  assert.deepEqual([titles(mine), titles(other)], [['a'], ['a']])
+  // an ordinary refresh, twice: nothing is emptied and nothing asks again
+  for (const token of ['T2', 'T3']) {
+    go.fire('click')
+    r.calls.at(-1)!.ok({ token })
+    await r.tick(1000)
+    assert.equal(r.calls.at(-1)!.init.headers.Authorization !== undefined, true)
+    assert.deepEqual([titles(mine), titles(other)], [['a'], ['a']])
+  }
+  assert.equal(r.calls.length, 4)
+  // a sign-out: the rows go at once, and nothing asks by itself
+  again.fire('click')
+  key('')
+  assert.deepEqual([titles(mine), titles(other)], [[], ['a']])
+  r.calls.at(-1)!.ok(rows)
+  await r.tick(1000)
+  assert.deepEqual([titles(mine), titles(other)], [[], ['a']])
+  assert.equal(r.calls.length, 5)
+  // the next sign-in, and a request of its own
+  key('G1')
+  again.fire('click')
+  r.calls.at(-1)!.ok(rows)
+  await flush()
+  assert.deepEqual(titles(mine), ['a'])
+})
+
+test('a sign-in that clears the key before it stores its own leaves nothing of the person before', async () => {
+  const mine = list({ source: 'items', load: 'view', rows: 'rows' })
+  const form = new El('form', {
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'submit',
+      then: [{ clear: 'token' }, { store: 'token', field: 'token' }],
+    }),
+  })
+  const again = new El('button', { 'data-l-on': 'click:load:w-list' })
+  const r = rig({ config: cfg(), html: [mine, form, again] })
+  r.culm().set('token', 'T1')
+  r.calls[0]!.ok({ rows: [{ title: 'Ada' }] })
+  await flush()
+  again.fire('click')
+  form.fire('submit')
+  r.calls[2]!.ok({ token: 'G1' })
+  await flush()
+  assert.equal(r.culm().get('token'), 'set')
+  assert.deepEqual(titles(mine), [])
+  r.calls[1]!.ok({ rows: [{ title: 'Ada' }] })
+  await flush()
+  assert.deepEqual(titles(mine), [])
+  again.fire('click')
+  assert.equal(r.calls[3]!.init.headers.Authorization, 'Bearer G1')
 })
 
 test('value_change_reloads_once_after_300ms', async () => {
@@ -793,7 +1075,7 @@ test('rows: text, checked links and images, the ceiling, and a bad reply is an e
 })
 
 test('an address that is not a web address is dropped, however it is written, and the good ones in the same reply are kept', async () => {
-  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 20)
+  const ul = list({ source: 'items', load: 'view', rows: 'rows' }, 30)
   const r = rig({ config: cfg(), html: [ul] })
   const bad = [
     'javascript:alert(1)',
@@ -803,6 +1085,12 @@ test('an address that is not a web address is dropped, however it is written, an
     'data:text/html,<b>x</b>',
     'vbscript:x',
     'file:///etc/passwd',
+    // a good word that is not at the start, or not the whole of the scheme
+    'javascript:"https://a.test/"',
+    'javascript:"mailto:a@b.test"',
+    'x-https://a.test/',
+    'httpsx:a',
+    'mailtox:a@b.test',
     42,
     null,
     { a: 1 },
@@ -832,6 +1120,14 @@ test('an address that is not a web address is dropped, however it is written, an
     ],
     // a link may be mailto, an image may not
     ['mailimg', '/ok', 'mailto:a@b.test', 'https://x.test/ok', null],
+    ['upper', 'MAILTO:a@b.test', 'MailTo:a@b.test', 'mailto:a@b.test', null],
+    [
+      'space',
+      ' HTTPS://A.test/x',
+      '\n HTTP://img.test/r.png',
+      'https://a.test/x',
+      'http://img.test/r.png',
+    ],
   ]
   r.calls[0]!.ok({
     rows: [

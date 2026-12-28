@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Node, SiteDocument, TriggerDo } from '../../src/index.ts'
 import { rowValue } from '../../src/document/rules.ts'
+import { ACTIONS } from '../../src/validate/states.ts'
 import { node } from '../kit.ts'
 import {
   item,
@@ -67,6 +68,94 @@ test('a trigger that reads the row is refused outside one, for a field the row l
   assert.deepEqual(one(press({ from: 'value', field: 'train' })), [
     'A trigger takes a value from a field of the row: write "to": { "from": "item", "field": "…" }.',
   ])
+})
+
+test('an action of a trigger is known whatever the order of its keys', () => {
+  const button = (id: string, d: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: id, type: 'button' },
+    on: [{ on: 'click', do: d as TriggerDo }],
+  })
+  const clicks: object[] = [
+    { set: 'step', to: 'b', valid: true },
+    { step: 'step', by: 1, over: ['a', 'b'], valid: true },
+    { toggle: 'more' },
+    { scrollTo: 'h' },
+    { goTo: { url: '/a' } },
+    { open: 'menu' },
+    { close: 'menu' },
+    { play: 'film' },
+    { pause: 'film' },
+    { value: 'train', to: 'x' },
+    { value: 'seats', by: 1 },
+    { clear: 'train' },
+    { load: 'live' },
+    { copy: 'address' },
+    { filter: 'trains', field: 'code', is: 'N1' },
+    { sort: 'trains', field: 'code', dir: 'asc' },
+    { more: 'trains' },
+    { turn: 'trains', by: 1 },
+    { scheme: 'toggle' },
+  ]
+  const others: [string, object][] = [
+    ['scroll', { progress: 'page' }],
+    ['change', { value: 'train', from: 'q' }],
+    ['change', { filter: 'trains', field: 'seats', bound: 'min' }],
+  ]
+  assert.deepEqual(
+    new Set([...clicks, ...others.map(o => o[1])].map(d => Object.keys(d)[0])),
+    new Set(ACTIONS),
+  )
+  const turned = (d: object) => Object.fromEntries(Object.entries(d).reverse())
+  const told = (turn: (d: object) => object) =>
+    problems(
+      [
+        {
+          ...node('fm', 'form', [
+            ...clicks.map((d, i) => button(`b${i}`, turn(d))),
+            {
+              ...node('q', 'field'),
+              props: { label: 'Q', post: 'q', key: 'q' },
+              on: [{ on: 'change', do: turn(others[1]![1]) as TriggerDo }],
+            },
+            {
+              ...node('least', 'field'),
+              props: { label: 'Least', post: 'least', input: 'number' },
+              on: [{ on: 'change', do: turn(others[2]![1]) as TriggerDo }],
+            },
+          ]),
+          props: { formId: 'F' },
+          state: [
+            { name: 'step', values: ['a', 'b'], initial: 'a' },
+            { name: 'more', values: 'on-off', initial: 'off' },
+          ],
+        },
+        {
+          ...node('bar', 'box'),
+          on: [{ on: 'scroll', do: turn(others[0]![1]) as TriggerDo }],
+        },
+        { ...node('h', 'text'), props: { level: 'p', runs: [{ text: 'x' }] } },
+        { ...node('film', 'video'), props: {} },
+        {
+          ...node('menu', 'column', [node('dv', 'divider')]),
+          props: { layer: 'popover-auto' },
+        },
+        trains([node('tv', 'divider')], {}, { props: { chunk: 2 } }),
+        {
+          ...node('live', 'column', [node('lv', 'divider')]),
+          live: { source: 'trains', load: 'trigger' },
+        },
+      ],
+      site,
+    )
+  assert.deepEqual(
+    told(turned),
+    told(d => d),
+  )
+  assert.deepEqual(
+    told(d => d),
+    [],
+  )
 })
 
 // Row data comes from outside: a file, a source, a backend.

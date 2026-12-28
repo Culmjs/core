@@ -101,7 +101,7 @@ createServer(async (req, res) => {
 }).listen(port)
 ```
 
-The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, not a spread: a spread copies `data` once. With the options' `snapshot`, `measure`, `render` and `build` still read the folder live through a spread; what it freezes is `options.data` itself, which the server reads only without a snapshot, or for a `render` of a node whose head cannot be read, and which your own code sees as it was when you spread.
+The options object reads the folder's data live (`data` is a getter), so extend it with `Object.assign`, not a spread: a spread copies `data` once. With the options' `snapshot`, `measure`, `render` and `build` still read the folder live through a spread; what it freezes is `options.data` itself, which your own code then sees as it was when you spread, and which the server reads to compare the boxes a visitor must tick before and after a write ([mcp.md](mcp.md)): with old rows that warning can be wrong or missing. It also reads it without a snapshot, and for a `render` of a node whose head cannot be read.
 
 A package the site uses that is changed, or approved, after `folderMcpOptions` was built refuses `measure`, `render`, `describe` and `build` in every session of those options, with `POLICY_VIOLATION`, until the options are built again: the registry they carry was made from the packages as they were. A package the site does not use is not looked at. A hand edit to `analytics`, `head` or `features.gpu` in `culm.json` after startup likewise refuses reads, writes, `measure`, `render` and `build` until the options are built again.
 

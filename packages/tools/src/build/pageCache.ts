@@ -12,6 +12,7 @@ import {
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { KeptPage, PageReuse } from '@culmjs/core'
+import { linkedFolder } from '../folder/links.ts'
 import type { Project } from '../folder/project.ts'
 
 const sha256 = (s: string | Buffer) =>
@@ -57,13 +58,15 @@ export async function coreHash(
 
 /**
  * The pages of the last `culm build`, a file each in `node_modules/.cache/culm/pages/`. None for a project with no `node_modules`, or
- * with a code plug-in, whose code can change with no new version. A file that is missing or damaged is a page to compile.
+ * with a code plug-in, whose code can change with no new version, or whose cache folder is or lies in a link (`node_modules` itself may
+ * be one). A file that is missing or damaged is a page to compile.
  */
 export async function pagesOnDisk(
   project: Project,
 ): Promise<(PageReuse & { keep(): Promise<void> }) | undefined> {
   const modules = join(project.dir, 'node_modules')
   if (project.plugins.loaded.length || !existsSync(modules)) return undefined
+  if (await linkedFolder(modules, '.cache/culm/pages')) return undefined
   const dir = join(modules, '.cache', 'culm', 'pages')
   const used = new Set<string>()
   const made = new Map<string, KeptPage>()
@@ -96,8 +99,13 @@ export async function pagesOnDisk(
           await rename(file, join(dir, `${key}.json`))
           used.add(`${key}.json`)
         }
-        for (const name of await readdir(dir))
-          if (!used.has(name)) await rm(join(dir, name), { force: true })
+        for (const e of await readdir(dir, { withFileTypes: true }))
+          if (
+            e.isFile() &&
+            /^[0-9a-f]{64}\.json$/.test(e.name) &&
+            !used.has(e.name)
+          )
+            await rm(join(dir, e.name), { force: true })
       } catch {
         // the next build compiles these pages
       } finally {

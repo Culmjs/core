@@ -163,6 +163,7 @@ const PUBLIC_NAMES = [
   'treeKey',
   'twinPath',
   'unrolledTrees',
+  'unshownValueNotices',
   'validateSite',
   'walk',
   'writeHtml',

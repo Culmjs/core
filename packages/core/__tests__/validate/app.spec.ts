@@ -5,6 +5,7 @@ import {
   linkTextNotices,
   plan,
   sharedHostNotices,
+  unshownValueNotices,
   validateSite,
 } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
@@ -404,6 +405,59 @@ test('a text of the address that is shown with no pattern gets a notice', () => 
     'Anyone can write this text in a link: give parcel a pattern.',
   ])
   assert.deepEqual(notes({ pattern: undefined }, [text('x', 'Hi')]), [])
+})
+
+test('a field that sets a kept value a request sends, and does not show it, gets a notice', () => {
+  const notes = (
+    value: object,
+    field: Partial<Node> = {},
+    send: object = { note: { value: 'note' } },
+  ) =>
+    unshownValueNotices(
+      siteWith(
+        [
+          {
+            ...text('f', ''),
+            kind: 'field',
+            props: { key: 'why', label: 'Why' },
+            on: [{ on: 'change', do: { value: 'note', from: 'why' } }],
+            ...field,
+          } as Node,
+          {
+            ...text('b', ''),
+            kind: 'box',
+            props: {},
+            live: { source: 'book', load: 'trigger', send },
+          } as Node,
+        ],
+        {
+          values: [
+            { name: 'note', type: 'text', initial: '', keep: 'tab', ...value },
+          ],
+        } as Partial<SiteDocument>,
+      ),
+    )
+  const said = (prop: string) => [
+    `The field "f" sets "note", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give ${prop === 'value' ? 'the field "bind": { "value": { "from": "value", "field": "note" } }, or ' : ''}the value "keep": "view".`,
+  ]
+  const bound = (prop: string) =>
+    ({ bind: { [prop]: { from: 'value', field: 'note' } } }) as Partial<Node>
+  assert.deepEqual(notes({}), said('value'))
+  assert.deepEqual(notes({ keep: 'visits' }), said('value'))
+  assert.deepEqual(notes({ type: 'boolean', initial: false }), said('checked'))
+  // shown, gone with the page, or sent by nothing
+  assert.deepEqual(notes({}, bound('value')), [])
+  assert.deepEqual(
+    notes({ type: 'boolean', initial: false }, bound('checked')),
+    [],
+  )
+  assert.deepEqual(notes({ keep: 'view' }), [])
+  assert.deepEqual(notes({}, {}, {}), [])
+  // a fixed word is no answer that was typed
+  assert.deepEqual(
+    notes({}, { on: [{ on: 'change', do: { value: 'note', to: 'x' } }] }),
+    [],
+  )
 })
 
 test('a link cannot start a write with the cookies of the visitor', () => {

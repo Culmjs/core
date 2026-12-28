@@ -9,18 +9,21 @@ import type { HtmlNode } from './html.ts'
 
 /**
  * What the rows of a published page carry for the rows script: `data`, the text of a row's `data-r`, by the row's node, with only the fields
- * that a filter or a sort of its list compares, or that a sheet its button opens reads; `sheets`, the ids of the layers that are filled so (`each`); `sorted`, the lists something sorts; and `counted`, those a filter works on and a text counts. A live row keeps its data in memory.
+ * that a filter or a sort of its list compares, or that a sheet its button opens reads; `sheets`, the ids of the layers that are filled so (`each`), with the key of their source; `sorted`, the lists something sorts; and `counted`, those a filter works on and a text counts. A live row keeps its data in memory.
  * `file` gives the address of a file of the site: a picture's field may hold its name.
  */
 export function rowMarks(
   shell: Node,
   file: (id: string) => string | undefined,
+  sources: readonly { name: string; key?: string }[],
 ): RowMarks {
   const data = new Map<Node, string>()
   /** By sheet: the fields it reads, and whether each is a picture's address. */
   const sheets = new Map<string, Map<string, boolean>>()
+  const keys = new Map<string, string | undefined>()
   walk(shell, w => {
     if (w.each === undefined) return
+    keys.set(w.id, sources.find(s => s.name === w.each)?.key)
     const fields = new Map<string, boolean>()
     const read = (x: Node) => {
       const src = x.bind?.src
@@ -94,7 +97,7 @@ export function rowMarks(
   rowsIn(shell, undefined)
   return {
     data,
-    sheets: new Set(sheets.keys()),
+    sheets: keys,
     sorted,
     counted: new Set([...filtered].filter(id => counts.has(id))),
   }

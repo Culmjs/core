@@ -41,6 +41,7 @@ import {
   type MediaFile,
 } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
+import { linkedHistory } from '../folder/links.ts'
 import { journalDamaged, withFolderLock } from '../folder/store.ts'
 import { inFileOrder, type Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
@@ -177,6 +178,10 @@ export const damagedJournal: Located = {
   message:
     'The commit journal .culm/journal.json is damaged and cannot be read, so the folder was not read. Check that your files are as you want them, delete that file, then run it again.',
 }
+/** Why the folder's `.culm/` stops a build or a check: a link in it, or a damaged journal. */
+const historyProblem = async (dir: string): Promise<Located | undefined> =>
+  (await linkedHistory(dir)) ??
+  ((await journalDamaged(dir)) ? damagedJournal : undefined)
 /** Whether two reads list the same files, in the same order, with the same bytes. */
 export const sameMedia = (
   a: { path: string; sha256: string }[],
@@ -752,7 +757,8 @@ export async function buildPreflight(
   const doc = loaded.doc!
   const target = resolve(dir, opts?.out ?? project.config.out)
   const problems: Located[] = []
-  if (await journalDamaged(dir)) problems.push(damagedJournal)
+  const history = await historyProblem(dir)
+  if (history) problems.push(history)
 
   // the folder build may clear is never the project folder or one that holds it
   if (await outRefused(dir, target))
@@ -885,8 +891,8 @@ export async function buildSite(
   | { ok: false; problems: Located[] }
 > {
   const { dir, loaded, registry } = project
-  if (await journalDamaged(dir))
-    return { ok: false, problems: [damagedJournal] }
+  const history = await historyProblem(dir)
+  if (history) return { ok: false, problems: [history] }
   const target = resolve(dir, out ?? project.config.out)
   const doc = loaded.doc
   if (!doc || loaded.problems.length)
@@ -954,8 +960,8 @@ export async function buildSite(
     let backup: string | undefined
     try {
       // run again under the folder lock: a `culm add` or an interrupted commit can land while the build waits for it
-      if (await journalDamaged(dir))
-        return { ok: false, problems: [damagedJournal] }
+      const damaged = await historyProblem(dir)
+      if (damaged) return { ok: false, problems: [damaged] }
       const late = await packageDrift(dir, held)
       if (late.length) return { ok: false, problems: late }
       await mkdir(dirname(target), { recursive: true })

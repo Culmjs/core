@@ -23,6 +23,18 @@ export async function linkedFolder(
 }
 
 const FOLDERS = ['revisions', 'blobs', 'tmp', 'replaced']
+const KEPT =
+  'The edit history cannot be read without what it leads to: if you made the link yourself, move that here in its place.'
+/** What goes with a link that is removed. */
+const LOST: Record<string, string> = {
+  '.culm':
+    'The edit history it leads to is then no longer used and a new one starts; if you made the link yourself and want to keep the history, move the folder it leads to here in its place.',
+  '.culm/revisions': KEPT,
+  '.culm/blobs': KEPT,
+  '.culm/head': KEPT,
+  '.culm/replaced':
+    'The copies of replaced files it leads to are then no longer in the site; if you made the link yourself, move that folder here in its place.',
+}
 const FILES = ['head', 'journal.json', 'lock', 'lock.takeover']
 
 /**
@@ -30,11 +42,19 @@ const FILES = ['head', 'journal.json', 'lock', 'lock.takeover']
  * somebody else, and Culm reads, writes and deletes by fixed names in there. Asked before anything in `.culm/` is touched.
  */
 export async function linkedHistory(dir: string): Promise<Located | undefined> {
-  const no = (file: string, kind: string): Located => ({
-    code: 'POLICY_VIOLATION',
-    message: `${file} is a symbolic link or is not a ${kind}, and Culm reads, writes and deletes nothing through one. Delete it, or put a real ${kind} in its place, then run this again.`,
-    file,
-  })
+  const no = async (file: string, kind: string): Promise<Located> => {
+    const link = (
+      await lstat(join(dir, file)).catch(() => undefined)
+    )?.isSymbolicLink()
+    // no slash at the end: with one, a recursive removal empties the folder the link leads to
+    return {
+      code: 'POLICY_VIOLATION',
+      message: link
+        ? `${file} is a symbolic link, and Culm does not use its history through a link, as it could lead to files outside the site. Remove only the link: "rm ${file}", with no slash at the end. ${LOST[file] ?? 'No history is lost with it.'}`
+        : `${file} is not a ${kind}, and Culm needs that name for a ${kind} of its own. Move it out of the site or give it another name.`,
+      file,
+    }
+  }
   for (const name of FOLDERS) {
     const at = await linkedFolder(dir, `.culm/${name}`)
     if (at) return no(at, 'folder')

@@ -26,6 +26,7 @@ const hosts = [
  *   a live node of a sheet that another row opens
  * - `_L`, `_k`: on the document the run-once marks of the layer and keys parts of `base`, on an element a write on its way and the tools
  *   script's own; they never meet. (`_K` is the same inside `base`: the days part's on the document, the keys part's on a popover.)
+ * - `_W`, `_fu`: the run-once mark of the follow part of `base` and its mark on a field the visitor changed, which `rowsHost` only reads
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
@@ -46,6 +47,8 @@ const shared: Record<string, string[]> = {
   _R: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
   _L: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
   _k: ['toolsHost.ts', 'base.ts'],
+  _W: ['base.ts', 'rowsHost.ts'],
+  _fu: ['base.ts', 'rowsHost.ts'],
   _N: ['toolsHost.ts', 'rowsHost.ts'],
   _V: ['toolsHost.ts', 'rowsHost.ts'],
   _b: ['toolsHost.ts', 'rowsHost.ts'],

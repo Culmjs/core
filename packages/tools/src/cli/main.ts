@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { shown as readable } from '@culmjs/core/internal/projection'
-import { access, readFile, stat, writeFile } from 'node:fs/promises'
+import { access, readFile, stat } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
@@ -22,7 +22,11 @@ import { checkNotices, loadFolder } from '../folder/load.ts'
 import { tryPlugin } from '../folder/pluginCheck.ts'
 import { nameHint } from './blank.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
-import { linkTextNotices, sharedHostNotices } from '@culmjs/core'
+import {
+  linkTextNotices,
+  sharedHostNotices,
+  unshownValueNotices,
+} from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
 import { openProject, type Project } from '../folder/project.ts'
@@ -899,9 +903,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
 
     if (command === 'schema') {
-      await writeFile(
-        join(cwd, 'culm.schema.json'),
-        `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`,
+      await withFolderLock(cwd, () =>
+        writeAtomic(
+          cwd,
+          'culm.schema.json',
+          `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`,
+        ),
       )
       out('Wrote culm.schema.json\n')
       return 0
@@ -915,6 +922,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       for (const n of [
         ...sharedHostNotices(loaded.doc!),
         ...linkTextNotices(loaded.doc!),
+        ...unshownValueNotices(loaded.doc!),
       ])
         err(`${n}\n`)
       const widened = widenedNotice(
@@ -987,6 +995,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       for (const n of [
         ...sharedHostNotices(loaded.doc!),
         ...linkTextNotices(loaded.doc!),
+        ...unshownValueNotices(loaded.doc!),
       ])
         err(`${n}\n`)
       const widened = widenedNotice(

@@ -1076,7 +1076,7 @@ export async function measureSince(
     return {
       ok: false,
       problems: [
-        {
+        (await store.damaged?.(site, since)) ?? {
           code: 'UNSUPPORTED_CAPABILITY',
           message: `The store does not hold revision ${since} of "${site}".`,
           path: 'since',

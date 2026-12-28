@@ -736,7 +736,7 @@ export function prepare(
     ...(follow && { follow }),
     ...(r.mode === 'live' &&
       parts && {
-        rows: parts.rowMarks(shell, r.links.file),
+        rows: parts.rowMarks(shell, r.links.file, o.registry.sources()),
         valueChoices: parts.valueChoices(shell, doc.values),
       }),
     trees: shell.children!,
