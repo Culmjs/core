@@ -852,10 +852,19 @@ export function createMcpServer(o: McpOptions): Server {
     tools: exposed(!compact || (await withLive())),
   }))
 
-  const fail = (problems: Problem[]) => refuse(problems.map(byHand), locate)
+  /** `ops`: what was sent, when the problems are about that. */
+  const fail = (problems: Problem[], ops?: unknown) =>
+    refuse(
+      problems.map(p => byHand(p, ops)),
+      locate,
+    )
   /** Core says how to release what must stay; here that is a person's to do, in the file. */
-  const byHand = (p: Problem): Problem => {
-    if (/^The language .* is no block of the header/.test(p.message))
+  const byHand = (p: Problem, ops?: unknown): Problem => {
+    // the block was changed, and what a language changes in it was not
+    const sent =
+      Array.isArray(ops) &&
+      ops.some(op => isObj(op) && op.languages !== undefined)
+    if (/^languages\.\d+\.overrides\b/.test(p.path ?? '') && !sent)
       return {
         ...p,
         message: `${p.message} ${compact ? 'Send op site first, in the same write, with languages:[{code,overrides}]: the overrides describe {languages:true} gives and that change taken out.' : 'Send setSite first, in the same apply, with the languages describe {languages:true} gives and that change taken out.'}`,
@@ -1376,7 +1385,7 @@ export function createMcpServer(o: McpOptions): Server {
         },
         allow,
       )
-      if (!r.ok) return fail(r.problems)
+      if (!r.ok) return fail(r.problems, a.ops)
       const problems = await f.publish?.(true)
       return problems?.length
         ? fail(problems)
@@ -1484,7 +1493,7 @@ export function createMcpServer(o: McpOptions): Server {
           over ?? (await overLimits(doc, r.revision, f.ops)),
         )
       }
-      return r.ok ? written(r, a.baseRevision, f.ops) : fail(r.problems)
+      return r.ok ? written(r, a.baseRevision, f.ops) : fail(r.problems, a.ops)
     },
 
     async write(a) {
@@ -1618,7 +1627,7 @@ export function createMcpServer(o: McpOptions): Server {
       const rejected = (problems: Problem[]) =>
         refuseMany(
           problems.map(p => {
-            const q = byHand(p)
+            const q = byHand(p, a.ops)
             if (!compact) return q
             return contrastHint(q, lookWritten())
           }),

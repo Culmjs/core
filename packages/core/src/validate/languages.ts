@@ -84,7 +84,7 @@ function shapeProblems(doc: SiteDocument): Problem[] {
           )
         else if (part === undefined && !use && node.kind !== 'text')
           bad(
-            `"text" is for a text, and "${id}" is ${kindSaid(node.kind)}. Write "props".`,
+            `The language "${l.code}" gives "${id}" a "text", and "${id}" is ${kindSaid(node.kind)}, not a text. Write "props", or take it out of its overrides.`,
             `${here}.text`,
           )
       }
@@ -117,6 +117,9 @@ export function languageProblems(
     // a page whose top block may not be empty is refused for that alone, which may hide a real problem: then all pages are judged whole
     if (found.length && check({ ...doc, languages, pages }).length)
       found = check({ ...l.doc, languages })
-    return found.map(p => languageProblem(l, p))
+    return found.map(p => ({
+      ...languageProblem(l, p),
+      message: `${p.message} This is with what the language "${code}" changes.`,
+    }))
   })
 }

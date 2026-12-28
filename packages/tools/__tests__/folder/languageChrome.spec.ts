@@ -421,7 +421,7 @@ test('what a language changes is refused where it cannot be, with the place in s
     [
       { go: { text: 'x' } },
       'languages.1.overrides.go.text',
-      /^"text" is for a text/,
+      /^The language "en" gives "go" a "text"/,
     ],
     [
       { brand: { text: 'x', props: { runs: [] } } },

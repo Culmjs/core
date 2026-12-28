@@ -175,3 +175,68 @@ test('with apply, a header block a language changes goes with setSite in the sam
     /"en" no longer has these, .*: labels \(menu\), overrides \(logo\)/,
   )
 })
+
+test('a header text a language changes becomes a button once the language gives the change up, in the order the refusal names', async () => {
+  const node = { kind: 'button', props: { label: 'Home', link: { page: '/' } } }
+  // each change is wrong on a button in its own way: the words, a setting, a style of a text
+  const changes: [Obj, RegExp][] = [
+    [{ text: 'Hi' }, /The language "en" gives "logo" a "text"/],
+    [{ props: { textStyle: 'body' } }, /language "en"/],
+    [{ style: { base: { columns: 2 } } }, /language "en"/],
+  ]
+  for (const jsonOps of [true, false])
+    for (const [change, says] of changes) {
+      const { send, languages } = await connect(jsonOps, {
+        logo: change,
+        tag: HI,
+      })
+      const replace = { op: 'replace', id: 'logo', node }
+      const write = (ops: Obj[], refused = false) =>
+        jsonOps
+          ? send('write', { baseRevision: 0, page: 'header', ops }, refused)
+          : send(
+              'apply',
+              {
+                baseRevision: 0,
+                key: 'k',
+                ops: ops.map(o =>
+                  o.op === 'replace' ? { ...o, tree: 'header' } : o,
+                ),
+              },
+              refused,
+            )
+      const { message } = (await write([replace], true)).problems[0]
+      assert.match(message, says)
+      assert.match(
+        message,
+        jsonOps
+          ? /Send op site first, in the same write, with languages:/
+          : /Send setSite first, in the same apply, with the languages/,
+      )
+      // what the refusal says to send, from what describe gives
+      const { languages: list } = await send('describe', { languages: true })
+      const less = list.map((l: Obj) =>
+        l.code === 'en' ? { ...l, overrides: { tag: HI } } : l,
+      )
+      const first = jsonOps
+        ? { op: 'site', languages: less }
+        : { op: 'setSite', languages: less }
+      await write([first, replace])
+      assert.deepEqual((await languages())![1]!.overrides, { tag: HI })
+      // a write that gives the languages itself is told what is wrong in them, and not to send them
+      const own = await connect(jsonOps, { tag: HI })
+      const wrong = { ...first, languages: list }
+      const said = await own.send(
+        jsonOps ? 'write' : 'apply',
+        jsonOps
+          ? { baseRevision: 0, page: 'header', ops: [wrong, replace] }
+          : {
+              baseRevision: 0,
+              key: 'k',
+              ops: [wrong, { ...replace, tree: 'header' }],
+            },
+        true,
+      )
+      assert.doesNotMatch(said.problems[0].message, /first, in the same/)
+    }
+})
