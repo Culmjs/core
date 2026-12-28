@@ -22,6 +22,7 @@ import {
   textOf,
   walk,
   type Data,
+  type Node,
   type Problem,
   type Registry,
   type SiteDocument,
@@ -523,18 +524,28 @@ type NodeLike = {
   kind?: unknown
   props?: unknown
   children?: unknown
+  component?: unknown
+  set?: unknown
+  overrides?: unknown
 }
 /** The icon names a node names, by the prop its kind reads: an icon's `name`, a button's `icon`. */
 const iconProp = (kind: unknown) =>
   kind === 'icon' ? 'name' : kind === 'button' ? 'icon' : undefined
 
-/** Every `set:name` the batch gives to an icon or a button: in an `add` (at any depth), or in a `setProps` of one (held or added earlier). */
-function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
+/** Every `set:name` the batch gives to an icon or a button: in an `add` (at any depth), in a `setProps` of one (held or added earlier), or in a use of a piece it writes. */
+function iconNames(
+  doc: SiteDocument,
+  ops: unknown[],
+  /** A use with the parts of its piece filled in. */
+  fill: (use: Node) => Node,
+): Map<string, number> {
   const out = new Map<string, number>()
   const kinds = new Map<string, Set<string>>()
-  const note = (id: unknown, kind: unknown) => {
-    if (typeof id !== 'string' || typeof kind !== 'string') return
-    kinds.set(id, (kinds.get(id) ?? new Set()).add(kind))
+  const uses = new Map<string, NodeLike>()
+  const note = (n: NodeLike, id = n.id) => {
+    if (typeof id !== 'string' || typeof n.kind !== 'string') return
+    kinds.set(id, (kinds.get(id) ?? new Set()).add(n.kind))
+    if (n.kind === 'instance') uses.set(id, n)
   }
   const walk = (n: unknown, fn: (n: NodeLike) => void, depth = 0) => {
     if (!isObj(n) || depth > 64) return
@@ -548,7 +559,7 @@ function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
     doc.footer,
     ...(doc.components ?? []).map(c => c.root),
   ]
-  for (const r of roots) walk(r, n => note(n.id, n.kind))
+  for (const r of roots) walk(r, n => note(n))
   const take = (kind: unknown, props: unknown, op: number) => {
     const key = iconProp(kind)
     if (!key || !isObj(props)) return
@@ -561,24 +572,51 @@ function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
     )
       out.set(v, op)
   }
+  /** The icons of a use as the page draws it, so a value is an icon only where its setting ends at one. */
+  const takeUse = (n: NodeLike, op: number, given = n) => {
+    const both = (k: 'set' | 'overrides') => ({
+      ...(isObj(n[k]) ? n[k] : {}),
+      ...(isObj(given[k]) ? given[k] : {}),
+    })
+    try {
+      const tree = fill({
+        id: 'use',
+        kind: 'instance',
+        name: '',
+        slot: {},
+        component: n.component as string,
+        set: both('set') as Node['set'],
+        overrides: both('overrides') as Node['overrides'],
+      })
+      walk(tree, x => take(x.kind, x.props, op))
+    } catch {
+      // a use that cannot be filled in is for `plan` to refuse, with its place
+    }
+  }
   ops.forEach((op, i) => {
     if (!isObj(op)) return
     if (op.op === 'add' || op.op === 'replace')
       walk(op.node, n => {
-        note(n.id ?? op.id, n.kind)
+        note(n, n.id ?? op.id)
         take(n.kind, n.props, i)
+        if (n.kind === 'instance') takeUse(n, i)
       })
+    else if (op.op === 'setInstance' && uses.has(op.id as string))
+      takeUse(uses.get(op.id as string)!, i, op)
     else if (op.op === 'setProps' && typeof op.id === 'string')
       for (const k of kinds.get(op.id) ?? []) take(k, op.props, i)
     else if (op.op === 'setSite' && Array.isArray(op.languages))
       for (const l of op.languages)
         for (const [id, o] of Object.entries(
           isObj(l) && isObj(l.overrides) ? l.overrides : {},
-        ))
+        )) {
           for (const k of kinds.get(id) ??
             kinds.get(id.split('.').at(-1)!) ??
             [])
             take(k, isObj(o) && o.props, i)
+          if (isObj(o) && isObj(o.set) && uses.has(id))
+            takeUse(uses.get(id)!, i, o)
+        }
   })
   return out
 }
@@ -961,9 +999,30 @@ export async function fetchFor(
   const need = new Set(
     o.offline ? ['latin'] : ['latin', ...scriptsIn(said.join(' '))],
   )
-  const wantIcons = [...iconNames(doc, ops)].filter(
-    ([n]) => !Object.hasOwn(heldAll.icons, n),
-  )
+  // a part shown only for some data, or once for each row, is drawn as well
+  const pieces = (doc.components ?? []).map(c => {
+    const root = structuredClone(c.root)
+    walk(root, n => {
+      delete n.repeat
+      delete n.showIf
+      delete n.showIfAny
+    })
+    return { ...c, root }
+  })
+  const wantIcons = [
+    ...iconNames(
+      doc,
+      ops,
+      use =>
+        expand(use, {
+          data: { rows: {} },
+          components: pieces,
+          fonts: doc.fonts,
+          styles,
+          kinds: o.registry?.kinds(),
+        }).tree,
+    ),
+  ].filter(([n]) => !Object.hasOwn(heldAll.icons, n))
   if (wantIcons.length > MAX_ICONS)
     return {
       ok: false,

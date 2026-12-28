@@ -927,6 +927,97 @@ test('setProps name on an icon fetches; setProps name on a field does not', asyn
   assert.deepEqual(await svgs(b.dir), ['lucide/a2.svg'])
 })
 
+test('an icon a use of a piece names is fetched, in set and in overrides, and words that look like one are not', async () => {
+  const part = (id: string, kind: string, more: object) =>
+    ({ id, kind, name: id, slot: {}, ...more }) as never
+  const go = part('go', 'button', {
+    props: { label: 'Go' },
+    showIf: { from: 'item', field: 'open' },
+  })
+  const setting = (key: string, more: object) => ({
+    key,
+    label: key,
+    type: 'text' as const,
+    ...more,
+  })
+  const pieces = [
+    {
+      id: 'act',
+      name: 'Act',
+      root: part('top', 'row', { children: [go, part('ic', 'icon', {})] }),
+      props: [
+        setting('picture', { part: 'go', field: 'icon' }),
+        setting('words', { part: 'go', field: 'label' }),
+      ],
+      variants: [],
+    },
+    // a piece whose setting is handed to the use inside
+    {
+      id: 'outer',
+      name: 'Outer',
+      root: part('box', 'column', {
+        children: [part('in', 'instance', { component: 'act' })],
+      }),
+      props: [setting('sign', { part: 'in', setting: 'picture' })],
+      variants: [],
+    },
+  ]
+  const use = (component: string, more: object) => ({
+    op: 'add',
+    tree: { page: 'home' },
+    parent: 'root',
+    index: 0,
+    node: { id: 'u1', kind: 'instance', component, ...more },
+  })
+  const over = { overrides: { ic: { props: { name: 'lucide:camera' } } } }
+  const held = part('u0', 'instance', { component: 'act' })
+  const cases: [string, object, string[]][] = [
+    [
+      'set',
+      use('act', { set: { picture: 'lucide:camera' } }),
+      ['lucide/camera.svg'],
+    ],
+    [
+      'handed on',
+      use('outer', { set: { sign: 'lucide:camera' } }),
+      ['lucide/camera.svg'],
+    ],
+    ['overrides', use('act', over), ['lucide/camera.svg']],
+    [
+      'setInstance',
+      {
+        op: 'setInstance',
+        tree: { page: 'home' },
+        id: 'u0',
+        set: { picture: 'lucide:camera' },
+      },
+      ['lucide/camera.svg'],
+    ],
+    [
+      'one language',
+      {
+        op: 'setSite',
+        languages: [
+          {
+            code: 'de',
+            overrides: { u0: { set: { picture: 'lucide:camera' } } },
+          },
+        ],
+      },
+      ['lucide/camera.svg'],
+    ],
+    ['words', use('act', { set: { words: 'lucide:camera' } }), []],
+  ]
+  for (const [name, op, want] of cases) {
+    const { dir, doc, o } = await site()
+    doc.components = pieces
+    doc.pages[0]!.root.children = [held]
+    const r = await fetchFor(dir, doc, [op], o)
+    assert.ok(r.ok, `${name}: ${JSON.stringify(r)}`)
+    assert.deepEqual(await svgs(dir), want, name)
+  }
+})
+
 test("an icon and words that only one language's header has are fetched", async () => {
   const { dir, doc: d0, o } = await site()
   const doc = structuredClone(d0)
