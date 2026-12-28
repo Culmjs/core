@@ -53,7 +53,7 @@ Three keys do the work.
 
 The `on` of a trigger is `click`, `hover`, `enter-view`, `leave-view` or `submit`. A `click` goes on a button and a `submit` on a form. Two more go with one action each: `scroll` with `progress`, and `change`, on a field, with `value`, `clear` or `load`. The other actions (scroll to a block, play a video, filter a list, change the colour scheme) are in the [overview](overview.md#nodes).
 
-**`style.when`** is a list of layers. Each applies while a `state` has the value `is`. Its `decl` takes the keys that `base` takes, and `hover`, `dark` and `darkHover` beside `decl` apply on top of it. To show a block with a state, hide it in `base` and set `hidden: false` in the layer.
+**`style.when`** is a list of layers. Each applies while a `state` has the value `is`. Its `decl` takes the keys that `base` takes, and `hover`, `dark` and `darkHover` beside `decl` apply on top of it. A layer may also follow a field of a repeated row, `item.<field>`: see [lists and rows](lists.md). To show a block with a state, hide it in `base` and set `hidden: false` in the layer.
 
 A [motion](motion.md) may also start on a state.
 

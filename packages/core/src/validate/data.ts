@@ -136,6 +136,30 @@ export const filterType = (row: Schema, field: unknown) => {
   return scalar(f) ? f : f === 'list' ? 'text' : undefined
 }
 
+const a = (t: unknown) =>
+  t === 'boolean' ? 'true or false' : t === 'number' ? 'a number' : 'a text'
+/** Why a `when` layer on a field of the row is wrong, or undefined: no row here, no such field, or a value of another type. */
+export function rowWhenBad(
+  items: readonly Schema[],
+  state: string,
+  is: unknown,
+): string | undefined {
+  const row = items[0]
+  if (!row)
+    return 'Its style reacts to a field of a row, and this block is in no row: put it inside a list that repeats a source.'
+  const field = state.slice(5)
+  const type = filterType(row, field)
+  if (!type)
+    return `Its style reacts to "${state.slice(0, 40)}", a field ${Object.hasOwn(row, field) ? 'that holds rows and is compared with nothing' : 'the row does not have'}. The row has ${choices(Object.keys(row).filter(k => filterType(row, k)))}.`
+  // a list may hold numbers as well as texts
+  if (
+    typeof is === (type === 'text' ? 'string' : type) ||
+    (row[field] === 'list' && typeof is === 'number')
+  )
+    return undefined
+  return `The field "${field.slice(0, 40)}" is ${a(type)}, so \`is\` is ${a(type)} too.`
+}
+
 export function checkData(
   c: Ctx,
   e: Entry,
@@ -184,12 +208,12 @@ export function checkData(
             noValue(r, `Its binding for "${k}"`, `bind.${k}`)
           else if (
             w.kind === 'button' &&
-            k === 'pressed' &&
+            ['pressed', 'current', 'disabled'].includes(k) &&
             !['boolean', 'site'].includes(lookup(r, e.items) as string)
           )
             say(
-              'Its binding for "pressed" needs a field that is true or false.',
-              'bind.pressed',
+              `Its binding for "${k}" needs a field that is true or false.`,
+              `bind.${k}`,
             )
         }
       }

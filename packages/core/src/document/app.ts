@@ -1,5 +1,5 @@
 import type { Node, Page, SiteDocument } from './types.ts'
-import { isObj } from './rules.ts'
+import { UNSAFE_FIELDS, isObj } from './rules.ts'
 import { walk } from './tree.ts'
 
 /** A web service the site's pages may call. `reports` marks the one that also receives policy violation reports. */
@@ -30,6 +30,14 @@ export const nameOk = (v: unknown): v is string =>
 /** `site.<name>`: the state a `when` layer reads to follow a site value. */
 export const siteStateOk = (v: unknown): v is string =>
   typeof v === 'string' && v.startsWith('site.') && nameOk(v.slice(5))
+
+/** `item.<field>`: the state a `when` layer reads to follow a field of the row the block is in. */
+export const itemStateOk = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  v.length > 5 &&
+  v.length <= 105 &&
+  v.startsWith('item.') &&
+  !UNSAFE_FIELDS.includes(v.slice(5))
 
 /** A value that outlives a page view: it lives as long as the view, the tab, or across visits. `secret` is sent as `Authorization: Bearer <value>` to that one backend and to nothing else. */
 export type SiteValue = {

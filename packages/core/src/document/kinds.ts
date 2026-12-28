@@ -710,7 +710,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'colorScheme',
     ],
     states: ['pressed', 'focus', 'current', 'expanded', 'disabled'],
-    bindable: ['label', 'link', 'tag', 'pressed'],
+    bindable: ['label', 'link', 'tag', 'pressed', 'current', 'disabled'],
     label: 'Button',
     icon: 'mouse-pointer',
   }),

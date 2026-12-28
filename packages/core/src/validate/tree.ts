@@ -15,7 +15,7 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import { hasSignIn, siteStateOk } from '../document/app.ts'
+import { hasSignIn, itemStateOk, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
@@ -101,7 +101,7 @@ import {
   tagProblems,
   type StateScope,
 } from './states.ts'
-import { checkData, refsFor, rowOf, RUN_BIND } from './data.ts'
+import { checkData, refsFor, rowOf, rowWhenBad, RUN_BIND } from './data.ts'
 import { UNIT_HOVER } from './surface.ts'
 import {
   appScope,
@@ -119,7 +119,8 @@ import {
   slotPart,
 } from './components.ts'
 
-export const NODE_KEYS = fieldsOf<Node>({
+// `rowLayers` is `expand`'s own, so a stored node may not hold it
+export const NODE_KEYS = fieldsOf<Omit<Node, 'rowLayers'>>({
   id: true,
   kind: true,
   name: true,
@@ -891,7 +892,7 @@ export function checkTree(c: Ctx, t0: Tree, seen: Map<string, Tree>) {
   for (const e of t.entries) checkNode(c, t, e)
   checkTabs(c, t)
   checkCurrentButton(c, t)
-  if (t.comp) checkVariantWhen(c, t.root, t.comp.variants)
+  if (t.comp) checkVariantWhen(c, t.root, t.comp.variants, t.comp.id)
   if (t.comp)
     for (const b of componentBad(c, t))
       c.out.push({
@@ -2558,8 +2559,14 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
+        if (itemStateOk(x.state)) {
+          const m = rowWhenBad(e.items, x.state, x.is)
+          if (m) say(m, 'style.when')
+          continue
+        }
+        const is = String(x.is)
         if (siteStateOk(x.state)) {
-          const m = siteWhenBad(c, x.state, x.is)
+          const m = siteWhenBad(c, x.state, is)
           if (m)
             c.out.push({
               code: 'INVALID_NODE',
@@ -2576,9 +2583,9 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
             `Its style reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
             'style.when',
           )
-        else if (!st.values.includes(x.is))
+        else if (!st.values.includes(is))
           say(
-            `Its style reacts to "${x.state}" being "${x.is}", which is not a value of that state.`,
+            `Its style reacts to "${x.state}" being "${is}", which is not a value of that state.`,
             'style.when',
           )
       }

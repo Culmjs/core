@@ -412,7 +412,7 @@ export const setStyle: OpFn<'setStyle'> = (doc, _registry, op) =>
       isObj(l) &&
       isObj(l.when) &&
       typeof l.when.state === 'string' &&
-      typeof l.when.is === 'string'
+      ['string', 'number', 'boolean'].includes(typeof l.when.is)
         ? { state: l.when.state, is: l.when.is }
         : undefined
     const name =

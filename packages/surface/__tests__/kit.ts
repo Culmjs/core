@@ -397,6 +397,9 @@ function byHand(): Node[] {
       repeat: { source: 'tasks' },
       children: [
         n('trow', 'box', {
+          style: {
+            when: [{ state: 'item.title', is: 'A', decl: { opacity: 0.5 } }],
+          },
           children: [
             word('ttitle', [
               { text: '', bind: { from: 'item', field: 'title' } },

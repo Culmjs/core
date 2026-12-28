@@ -16,12 +16,14 @@ export const closesBar = (w: Node): boolean =>
   isObj(w.props) &&
   (w.props.command === 'hide-popover' || w.props.command === 'toggle-popover')
 
-/** A node, or the patch of a look or an instance, that sets `disabled` or `pressed`. */
+/** The button settings a row's field decides, each true or false. */
+const BOUND = ['pressed', 'current', 'disabled'] as const
+/** A node, or the patch of a look or an instance, that sets `disabled` or `pressed`, or binds one of them or `current`. */
 const sets = (o: unknown) =>
   isObj(o) &&
   ((isObj(o.props) &&
     (o.props.disabled !== undefined || o.props.pressed !== undefined)) ||
-    (isObj(o.bind) && o.bind.pressed !== undefined))
+    (isObj(o.bind) && BOUND.some(k => o.bind![k as never] !== undefined)))
 
 const isLink = (w: Node) =>
   w.props?.link !== undefined ||
@@ -106,7 +108,7 @@ function pressedProblem(w: Node): string | undefined {
     return 'A tab is marked by its panel being open, not as pressed: remove pressed.'
   if (openedBy(w).length)
     return 'A button that opens a popover or a dialog says whether that is open, not whether it is pressed: remove pressed.'
-  if (w.props?.current === true)
+  if (w.props?.current === true || w.bind?.current)
     return 'A button is marked as the current page or as pressed, not both: remove pressed, or remove current.'
   return does('filter') || does('scheme')
     ? 'A filter or scheme button is already marked while it is the chosen one: remove pressed.'
@@ -157,6 +159,11 @@ export function checkDisabled(
       say(
         'The state or site value that its click sets decides whether it is pressed, so the field of the row is never used: remove the binding, or remove that click.',
         'bind.pressed',
+      )
+    if (w.kind === 'button' && w.bind?.disabled && isLink(w))
+      say(
+        'Its disabled cannot hold on a link, which has no disabled state: remove the link, or remove the binding for "disabled".',
+        'bind.disabled',
       )
     if (!isOff(w)) return
     if (isLink(w))

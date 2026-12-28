@@ -548,12 +548,13 @@ export type TriggerDo =
 /** "When this, do that": compiles to `data-s-on` entries and, for click on open/close, the browser's own command attributes. */
 export type Trigger = { on: TriggerEvent; do: TriggerDo }
 /**
- * A layer that applies while a state held by this block or an ancestor has the value `is`. `hover`, `dark` and `darkHover` hold on top of `decl` (which may
+ * A layer that applies while a state held by this block or an ancestor has the value `is`, or a site value (`site.<name>`), or a field of
+ * the row the block is in (`item.<field>`, where `is` may also be a number or a boolean). `hover`, `dark` and `darkHover` hold on top of `decl` (which may
  * be empty) while the block is hovered, in the dark scheme, or both: each takes what the layer of its name takes.
  */
 export type When = {
   state: string
-  is: string
+  is: string | number | boolean
   decl: Decl
   hover?: Decl
   dark?: Decl
@@ -999,6 +1000,8 @@ export type Node = {
   accept?: Partial<Record<CheckId, string>>
   /** Runtime surfaces only. */
   action?: SurfaceAction
+  /** Set by `expand` on a block of a row: the places in `style.when` of the layers that hold for that row. Never stored. */
+  rowLayers?: number[]
 }
 
 /** A change to one part of a component: used by looks, and by an instance for its own overrides. */

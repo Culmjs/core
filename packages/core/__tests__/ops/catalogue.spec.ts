@@ -719,7 +719,7 @@ test('the setStyle layer text lists every layer name and the when form', () => {
   for (const name of STATES) assert.ok(t.includes(`'${name}'`), name)
   assert.ok(
     t.includes(
-      "{ when: { state: string, is: string, layer?: 'hover' | 'dark' | 'darkHover' } }",
+      "{ when: { state: string, is: string | number | boolean, layer?: 'hover' | 'dark' | 'darkHover' } }",
     ),
   )
 })

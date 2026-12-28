@@ -711,7 +711,7 @@ function entry<K extends Op['op']>(
   }
 }
 
-const LAYER = `${STATES.map(l => `'${l}'`).join(' | ')} | { when: { state: string, is: string, layer?: 'hover' | 'dark' | 'darkHover' } }`
+const LAYER = `${STATES.map(l => `'${l}'`).join(' | ')} | { when: { state: string, is: string | number | boolean, layer?: 'hover' | 'dark' | 'darkHover' } }`
 const TREE = "'header' | 'footer' | { page: id } | { component: id }"
 const NODE =
   'a node: { kind, id?, name?, slot?, props?, style?, children? ... }'

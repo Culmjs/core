@@ -10,6 +10,7 @@ import {
   type SiteStyles,
   type SiteValue,
 } from '../document/index.ts'
+import { itemStateOk } from '../document/app.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
 import { tagLost, tagWords } from '../document/listTools.ts'
@@ -53,6 +54,10 @@ function suffix(w: Node, token: string) {
   walk(w, x => void (x.id = `${x.id}~${token}`))
   return w
 }
+
+/** Whether a field of a row is `is`, or for a list holds it: what a repeat's filter and a `when` layer on a row compare. */
+const fieldIs = (v: unknown, is: unknown) =>
+  Array.isArray(v) ? v.includes(is) : v === is
 
 type Pass = {
   data: Data
@@ -130,6 +135,15 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if ((k === 'label' || k === 'summary') && out.props?.sample === true)
         out.props.sample = false
     }
+  // which `when` layers on a field of the row hold; in a template the page's script says it for each row
+  const when = Array.isArray(w.style?.when) ? w.style.when : []
+  if (!c.row && when.some(x => itemStateOk(x?.state)))
+    out.rowLayers = when.flatMap((x, i) =>
+      itemStateOk(x?.state) &&
+      fieldIs(readRef({ from: 'item', field: x.state.slice(5) }, scope), x.is)
+        ? [i]
+        : [],
+    )
   // A text with a connected value is data, whatever mark it carries.
   if (
     out.props?.sample === true &&

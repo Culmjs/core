@@ -5,6 +5,7 @@ import type {
   Override,
   Problem,
 } from '../document/index.ts'
+import { itemStateOk } from '../document/app.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { applyOverride } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
@@ -105,6 +106,8 @@ const WIRED_ONCE = [
   'play',
   'pause',
 ]
+const ROW_LAYER =
+  'Its style reacts to a field of the row, but a live list does not dress its rows by data yet: remove the entry.'
 const ROW_OPENING =
   'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
 /** Whether a block of a row would play its opening again with each load. */
@@ -432,6 +435,11 @@ export function checkComposedRows(
             w.on.some(x => isObj(x) && isObj(x.do) && 'value' in x.do)
           )
             say(w, ROW_PRESSED, 'props.pressed', 'row-pressed')
+          if (Array.isArray(w.style?.when))
+            w.style.when.forEach((x, i) => {
+              if (itemStateOk(x?.state))
+                say(w, ROW_LAYER, `style.when.${i}`, 'row-layer')
+            })
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
           if (Array.isArray(w.on))

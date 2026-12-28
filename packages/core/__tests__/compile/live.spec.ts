@@ -316,8 +316,9 @@ test('every row binding is marked in the template or refused by validation', () 
         p =>
           p.nodeId === 'b' &&
           p.path === `bind.${key}` &&
-          // `pressed` takes no text field, which is told first
-          (p.code === 'UNSUPPORTED_CAPABILITY' || key === 'pressed'),
+          // these take no text field, which is told first
+          (p.code === 'UNSUPPORTED_CAPABILITY' ||
+            ['pressed', 'current', 'disabled'].includes(key)),
       )
       if (refused) continue
       const tpl = /<template>(.*)<\/template>/s.exec(compile(doc).html)![1]!

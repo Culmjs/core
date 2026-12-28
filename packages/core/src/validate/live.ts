@@ -1,5 +1,5 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
-import { MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
+import { itemStateOk, MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
 import { UNSAFE_FIELDS, choices, isNum, isObj } from '../document/rules.ts'
 import { templateIndex } from '../document/tree.ts'
 import { isListTool } from '../document/listTools.ts'
@@ -15,6 +15,7 @@ import {
   type TCtx,
   type Tree,
 } from './common.ts'
+import { rowWhenBad } from './data.ts'
 import { stateIn } from './states.ts'
 
 const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
@@ -86,10 +87,21 @@ export function siteWhenBad(
 
 type Say = (message: string, path?: string, code?: Code) => void
 
-/** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), each as a problem on `w` at `at`. */
-export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
+/** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), or a field of the row (`items`, the rows around the part), each as a problem on `w` at `at`. */
+export function siteWhenProblems(
+  c: Ctx,
+  w: Node,
+  style: unknown,
+  at: string,
+  items: Entry['items'] = [],
+) {
   if (!isObj(style) || !Array.isArray(style.when)) return
   for (const x of style.when as unknown[]) {
+    if (isObj(x) && itemStateOk(x.state)) {
+      const m = rowWhenBad(items, x.state, x.is)
+      if (m) add(c, w, m, at)
+      continue
+    }
     if (!isObj(x) || !siteStateOk(x.state) || typeof x.is !== 'string') continue
     const m = siteWhenBad(c, x.state, x.is)
     if (m)
@@ -103,8 +115,18 @@ export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
   }
 }
 
+/** The rows around a part of a component, by the part's id: none but those the component repeats itself. */
+const itemsOf = (c: Ctx, comp: unknown, part: string): Entry['items'] =>
+  c.compTrees.get(comp as string)?.entries.find(e => e.w.id === part)?.items ??
+  []
+
 /** The same check on the layers a component's looks (`variants`) carry in their patches. */
-export function checkVariantWhen(c: Ctx, w: Node, variants: unknown) {
+export function checkVariantWhen(
+  c: Ctx,
+  w: Node,
+  variants: unknown,
+  comp?: string,
+) {
   if (!Array.isArray(variants)) return
   variants.forEach((v: unknown, i) => {
     if (!isObj(v) || !isObj(v.patch)) return
@@ -115,6 +137,7 @@ export function checkVariantWhen(c: Ctx, w: Node, variants: unknown) {
           w,
           o.style,
           `variants.${i}.patch.${id.slice(0, 40)}.style.when`,
+          itemsOf(c, comp, id),
         )
   })
 }
@@ -142,6 +165,8 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
           w,
           o.style,
           `overrides.${id.slice(0, 40)}.style.when`,
+          // the part's own list first, as `expand` reads the nearest row
+          [...itemsOf(c, w.component, id), ...e.items],
         )
   if (w.live === undefined) return
   const live = w.live as unknown

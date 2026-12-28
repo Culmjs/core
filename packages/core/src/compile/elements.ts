@@ -401,6 +401,8 @@ function draw(
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
     // editor only: a sample line is marked on the canvas, since the published page leaves it out until the owner writes over it
     'data-sample': mode === 'edit' && isSample(w) ? '' : undefined,
+    // the `when` layers on a field of the row that hold
+    'data-row': w.rowLayers?.length ? w.rowLayers.join(' ') : undefined,
     // what the `disabled` layer and the contrast check read; a live button has the attribute itself, which the editor writes on every button
     'data-off':
       isOff(w) && (w.kind !== 'button' || mode === 'edit') ? '' : undefined,

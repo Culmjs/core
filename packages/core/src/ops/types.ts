@@ -71,7 +71,8 @@ export type Op =
         | {
             when: {
               state: string
-              is: string
+              /** A number or a boolean for a field of the row (`item.<field>`). */
+              is: string | number | boolean
               layer?: 'hover' | 'dark' | 'darkHover'
             }
           }
