@@ -953,7 +953,7 @@ test('a Persian date is chosen in three lists and sent as its day', async () => 
       // the years between min and max, in the digits of the page
       assert.deepEqual(
         await p.evaluate(`[...${parts('from')}[2].options].map(o => o.text)`),
-        ['', '۱۴۰۵', '۱۴۰۶'],
+        ['سال', '۱۴۰۵', '۱۴۰۶'],
       )
       await choose('from', 2, 1405)
       await choose('from', 1, 1)
@@ -987,6 +987,105 @@ test('a Persian date is chosen in three lists and sent as its day', async () => 
       await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
       assert.deepEqual(await read('birth'), ['1979-02-11', '22', '11', '1357'])
       assert.deepEqual(await read('from'), ['', '', '', ''])
+    },
+  )
+})
+
+test('a Persian date takes no day it does not offer, and an emptied one lets the form go', async () => {
+  const cal = (id: string, props: object, bind?: string) =>
+    ({
+      ...field(id, { input: 'date', calendar: 'persian', ...props }),
+      ...(bind && { bind: { value: { from: 'value', field: bind } } }),
+    }) as Node
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          cal(
+            'on',
+            { min: '2026-03-21', max: '2028-03-19', days: ['sat', 'sun'] },
+            'on',
+          ),
+          cal('free', {}, 'free'),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {
+      site: {
+        languages: [{ code: 'en', labels: { missing: 'Fill this in' } }],
+        values: ['on', 'free'].map(name => ({
+          name,
+          type: 'text',
+          initial: '',
+          keep: 'view',
+        })),
+      } as object,
+    },
+    async p => {
+      await p.evaluate(watch)
+      const lists = (id: string) =>
+        `[...${q(id)}.closest('label').querySelectorAll('select')]`
+      const read = (id: string) =>
+        p.evaluate(`[${q(id)}.value, ...${lists(id)}.map(s => s.value)]`)
+      const none = ['', '', '', '']
+      // each list says what it is before anything is chosen
+      assert.deepEqual(
+        await p.evaluate(`${lists('on')}.map(s => s.selectedOptions[0].text)`),
+        ['day', 'month', 'year'],
+      )
+      const store = (id: string, to: string) =>
+        p.evaluate(
+          `(__culm.set('${id}', '${to}'), new Promise(r => setTimeout(r, 20)))`,
+        )
+      // a Saturday, then a Monday, the day before min, the one after max, and years nobody is offered
+      await store('on', '2026-03-28')
+      assert.deepEqual(await read('on'), ['2026-03-28', '8', '1', '1405'])
+      for (const day of ['2026-03-23', '2026-03-20', '2028-03-20']) {
+        await store('on', day)
+        assert.deepEqual(await read('on'), none, day)
+        assert.deepEqual(await p.evaluate(send), {
+          form: 'F',
+          website: '',
+          on: '',
+          free: '',
+        })
+        await store('on', '2026-03-28')
+      }
+      await store('free', '1700-01-01')
+      assert.deepEqual(await read('free'), none)
+      // a script that writes the control and says so gets the same
+      await p.evaluate(type('on', '2026-03-23'))
+      assert.deepEqual(await read('on'), none)
+      // the last day and the first
+      for (const [day, ...at] of [
+        ['2028-03-19', '29', '12', '1406'],
+        ['2026-03-21', '1', '1', '1405'],
+      ]) {
+        await p.evaluate(type('on', day!))
+        assert.deepEqual(await read('on'), [day, ...at])
+      }
+      await p.evaluate(type('on', ''))
+      // one list chosen holds the form; none again lets it go
+      const choose = (to: string) =>
+        p.evaluate(
+          `(s => { s.value = '${to}'; for (const n of ['input', 'change']) s.dispatchEvent(new Event(n, { bubbles: true })) })(${lists('free')}[0])`,
+        )
+      await choose('3')
+      assert.equal(await p.evaluate(send), undefined)
+      assert.equal(
+        await p.evaluate(`${lists('free')}[1].validationMessage`),
+        'Fill this in',
+      )
+      await choose('')
+      assert.deepEqual(await p.evaluate(send), {
+        form: 'F',
+        website: '',
+        on: '',
+        free: '',
+      })
     },
   )
 })

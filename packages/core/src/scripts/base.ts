@@ -382,9 +382,9 @@ var g=d.createElement("span"),l=i.closest("label"),A=k=>i.getAttribute(k),S={},b
 a=i.min?Date.parse(i.min):-9e15,b=i.max?Date.parse(i.max):9e15,wd=JSON.parse(A("data-day")||"{}").days,
 no=t=>t<a||t>b||wd&&!wd.includes(new Date(t).getUTCDay()),
 y1=i.min?at(a)[0]:at(Date.now())[0]-100,y2=i.max?at(b)[0]:at(Date.now())[0]+10,
-opt=(s,l)=>{var v=s.value;s.replaceChildren(new Option("",""),...l.map(x=>{var o=new Option(x[1],x[0]);o.disabled=!!x[2];return o}));s.value=l.some(x=>x[0]==v&&!x[2])?v:""},
+opt=(s,l)=>{var v=s.value;s.replaceChildren(new Option(s.getAttribute("aria-label"),""),...l.map(x=>{var o=new Option(x[1],x[0]);o.disabled=!!x[2];return o}));s.value=l.some(x=>x[0]==v&&!x[2])?v:""},
 fill=()=>{var y=+S.year.value,m=+S.month.value;opt(S.day,[...Array(y&&m?size(y,m):31)].map((_,k)=>[k+1,num(k+1),y&&m&&no(day(y,m)+k*D)]))},
-need=x=>{for(var k in S)if(!dr)S[k].required=rq||!!x},
+need=x=>{for(var k in S){S[k].setCustomValidity("");if(!dr)S[k].required=rq||!!x}},
 out=()=>{
 fill();
 var y=+S.year.value,m=+S.month.value,x=+S.day.value,v=y&&m&&x?new Date(day(y,m)+(x-1)*D).toISOString().slice(0,10):"";
@@ -396,9 +396,9 @@ busy=0
 },
 show=()=>{
 if(busy)return;
-var x=i.value?at(Date.parse(i.value)):["","",""];
+var t=Date.parse(i.value),x=at(t||0);
+if(!i.value||no(t)||x[0]<y1||x[0]>y2)x=["","",i.value=""];
 S.year.value=x[0];S.month.value=x[1];fill();S.day.value=x[2];
-if(!S.day.value)i.value="";
 need(i.value)
 };
 g.className="s-cal";g.setAttribute("role","group");
