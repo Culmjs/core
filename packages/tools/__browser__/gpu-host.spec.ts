@@ -1059,8 +1059,10 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 223 more in beta.11: STATES_SCRIPT keeps `aria-pressed` at what the state is
   // and 112 more from motion in beta.11: the page's timeline 5,848 to 5,963 B, the host 9,513 to 9,510 B
   // and 271 more: STATES_SCRIPT follows a button with `pressed`
+  // and 120 more: the page has a hidden mail address, and EMAIL_SCRIPT, now 397 B, writes it as the page loads
+  // and 114 more: the timeline text for motions that play once grew 5,963 to 6,077 B
   // and 304 fewer: the pattern script and its separator, on a page with no pattern field
-  assert.equal(host + inline, 20697)
+  assert.equal(host + inline, 20931)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

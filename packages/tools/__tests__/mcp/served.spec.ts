@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 3930
+const DESCRIBE_REPLY = 4172
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -308,14 +308,14 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     instructions: 116,
     perTool: {
       describe: { description: 199, schema: 239 },
-      write: { description: 1159, schema: 4320 },
+      write: { description: 1159, schema: 4345 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 8608,
+    codexListing: 8633,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -360,7 +360,7 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
   ],
   motion: [
     // default: the guide in the describe reply
-    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,startPercent?,endPercent?,repeat?:"loop",physical?:true,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"},from:{...},to:{...},durationMs,delayMs?,with?:"previous",staggerMs?,ease?:"linear"|"ease-out"|"expo-out",mask?}]} with matching from/to keys (opacity,xPx,yPx,xPercent,scale,scaleX,rotateDeg,draw,blur); rtl pages turn move.x, xPx, xPercent unless physical:true; pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, startPercent/endPercent (0–100) are where an unpinned scroll motion runs on its way through the window, with starts a step together with the one before, mask is for split text, and draw (0–1) is for stroked path shapes. ',
+    'Motion accepts {trigger:"load"|"enter-view"|"hover"|"press"|"scroll"|"pointer-x",effect:"rise",settings?:{distance:24}} or {trigger,pinPx?,startPercent?,endPercent?,repeat?:"loop",physical?:true,steps:[{target:"self"|"children"|"lines"|"words"|"letters"|"path"|{id,part?:"path"|"children"},from:{...},to:{...},durationMs,delayMs?,with?:"previous",staggerMs?,ease?:"linear"|"ease-out"|"expo-out"|"in-out"|[x1,y1,x2,y2],mask?,path?:"<shape id>"}]}, or a list of 1–4 of these, with matching from/to keys (opacity,xPx,yPx,xPercent,yPercent,scale,scaleX,scaleY,rotateDeg,draw,blur,color,bg,clipTop,clipRight,clipBottom,clipLeft,along); rtl pages turn move.x, xPx, xPercent unless physical:true; pinPx (1–4000) needs trigger:"scroll" on a container with one visual child, startPercent/endPercent (0–100) are where an unpinned scroll motion runs on its way through the window, with starts a step together with the one before, mask is for split text, draw (0–1) is for stroked path shapes, clip… is the percent hidden of a side, and along (0–1) is the way along the line of path. ',
     // default: the example name in the describe description, and the write description
     ', motion',
     'Give motion as {trigger,effect,settings?}, {trigger,steps}',
@@ -368,8 +368,8 @@ const FEATURE_TEXT: Record<'tools' | 'motion' | 'gpu', string[]> = {
     // every profile: the describe schema's example name
     '"motion",',
     // default and full: the write schema, insert.node then update
-    '"motion":{"type":"object"},',
-    '"motion":{"anyOf":[{"type":"object"},{"type":"null"}]},',
+    '"motion":{"type":["object","array"]},',
+    '"motion":{"type":["object","array","null"]},',
   ],
   gpu: [
     // default: the write description
@@ -396,7 +396,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'describe.description': [199, 199, 191, 199],
     'describe.schema': [239, 239, 230, 239],
     'write.description': [1159, 1153, 1062, 1159],
-    'write.schema': [4320, 4242, 4238, 4320],
+    'write.schema': [4345, 4267, 4264, 4345],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
@@ -407,7 +407,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [3930, 3590, 3054, 3908],
+    'describe reply': [4172, 3832, 3054, 4150],
   },
   full: {
     instructions: [7915, 7834, 7915, 7915],
@@ -416,7 +416,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'read.description': [336, 336, 336, 336],
     'read.schema': [373, 373, 373, 373],
     'write.description': [472, 472, 472, 472],
-    'write.schema': [4946, 4868, 4864, 4946],
+    'write.schema': [4971, 4893, 4890, 4971],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
     'catalogue.description': [281, 281, 281, 281],
@@ -460,12 +460,12 @@ Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
     'write.description': [1267, 1261, 1170, 1159],
-    'write.schema': [5104, 5026, 5022, 4320],
-    'describe reply': [3954, 3614, 3078, 3932],
+    'write.schema': [5129, 5051, 5048, 4345],
+    'describe reply': [4196, 3856, 3078, 4174],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
-    'write.schema': [5730, 5652, 5648, 4946],
+    'write.schema': [5755, 5677, 5674, 4971],
     'guide reply': [5075, 5075, 5075, 4711],
   },
   'sections gpu': FEATURE_SIZES.sections,
@@ -473,11 +473,11 @@ Object.assign(FEATURE_SIZES, {
 // what each feature costs in one session: the sum over a profile's sizes of the difference
 const FEATURE_COST: Record<string, Record<string, number>> = {
   // without GPU, what is left of its cost is the shader data ceiling of the describe reply (every profile reports it)
-  default: { tools: 424, motion: 1072, gpu: 22 },
-  full: { tools: 177, motion: 91, gpu: 22 },
+  default: { tools: 424, motion: 1313, gpu: 22 },
+  full: { tools: 177, motion: 90, gpu: 22 },
   sections: { tools: 18, motion: 9, gpu: 22 },
-  'default gpu': { tools: 424, motion: 1072, gpu: 914 },
-  'full gpu': { tools: 177, motion: 91, gpu: 1170 },
+  'default gpu': { tools: 424, motion: 1313, gpu: 914 },
+  'full gpu': { tools: 177, motion: 90, gpu: 1170 },
   'sections gpu': { tools: 18, motion: 9, gpu: 22 },
 }
 

@@ -47,6 +47,8 @@ export type Page = {
   setReducedMotion(reduce: boolean): Promise<void>
   /** Emulate a system high-contrast theme (`forced-colors: active`). */
   setForcedColors(forced: boolean): Promise<void>
+  /** Draw the page as it is printed: `@media print`, at the window's own width. */
+  setPrint(print: boolean): Promise<void>
   /** Emulate a touch device's primary (coarse) pointer. */
   setTouch(enabled: boolean): Promise<void>
   /** Move focus with the browser's normal sequential keyboard navigation. */
@@ -664,9 +666,11 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   let held = false
   let scheme: 'light' | 'dark' | undefined,
     reduce = true,
-    forced = false
+    forced = false,
+    print = false
   const media = () =>
     s('Emulation.setEmulatedMedia', {
+      media: print ? 'print' : '',
       features: [
         ...(scheme ? [{ name: 'prefers-color-scheme', value: scheme }] : []),
         {
@@ -757,6 +761,10 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
     },
     setForcedColors: value => {
       forced = value
+      return media()
+    },
+    setPrint: value => {
+      print = value
       return media()
     },
     setTouch: enabled => s('Emulation.setTouchEmulationEnabled', { enabled }),

@@ -1,6 +1,7 @@
 import { chromeRoots } from '../document/languages.ts'
 import { canonicalJson, sha256 } from '../document/hash.ts'
 import type { Node, SiteDocument } from '../document/index.ts'
+import { motionsOf } from '../document/tree.ts'
 import type { Data } from '../data/query.ts'
 import type { GpuEffectDef, Registry } from '../registry/index.ts'
 import { SCRIPTS_DIGEST } from '../scripts/scriptsMin.ts'
@@ -16,11 +17,11 @@ function collectUsedGpu(doc: SiteDocument): {
   function walk(node: Node | undefined) {
     if (!node || typeof node !== 'object' || seen.has(node)) return
     seen.add(node)
-    const m = (node as { motion?: { gpu?: string } }).motion
-    if (m && typeof m === 'object' && 'gpu' in m && typeof m.gpu === 'string') {
-      active = true
-      names.add(m.gpu)
-    }
+    for (const m of motionsOf(node))
+      if ('gpu' in m && typeof m.gpu === 'string') {
+        active = true
+        names.add(m.gpu)
+      }
     if (Array.isArray(node.children)) for (const c of node.children) walk(c)
   }
   for (const p of doc.pages ?? []) walk(p?.root)

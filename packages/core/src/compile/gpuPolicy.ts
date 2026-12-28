@@ -11,9 +11,12 @@ import {
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
+  READ_SCRIPT,
+  FILM_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
   PICTURES_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_INTEGRITY,
@@ -86,6 +89,8 @@ export const BASE_PARTS: readonly string[] = [
   BACK_SCRIPT,
   DAYS_SCRIPT,
   CALENDAR_SCRIPT,
+  READ_SCRIPT,
+  FILM_SCRIPT,
 ]
 /** Whether a text is parts of the base script, one or more, each at most once and in order, and not a character more. */
 const baseKnown = (code: string) => {
@@ -100,7 +105,9 @@ const KNOWN: Record<InlineScript['name'], (code: string) => boolean> = {
   states: code => code === STATES_SCRIPT,
   pictures: code => code === PICTURES_SCRIPT,
   timeline: code =>
-    code === TIMELINE_SCRIPT || code === PLAYBACK_TIMELINE_SCRIPT,
+    code === TIMELINE_SCRIPT ||
+    code === TRIGGERS_TIMELINE_SCRIPT ||
+    code === PLAYBACK_TIMELINE_SCRIPT,
   gpuLoader: code => code === GPU_LOADER_SCRIPT,
 }
 // one entry for each selection of known texts that a page has used

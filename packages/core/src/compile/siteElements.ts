@@ -1,6 +1,7 @@
 import { searchOf } from '../document/search.ts'
 import { walk, type Kind, type Node } from '../document/index.ts'
-import { ROW_PROPS, isOff } from '../document/kinds.ts'
+import { ROW_PROPS, isOff, opensOnHover } from '../document/kinds.ts'
+import { gpuMotion } from '../document/tree.ts'
 import { flatReplies, itemStateOk, nameOk } from '../document/app.ts'
 import { isInt, isObj, urlOk, wellFormed } from '../document/rules.ts'
 import {
@@ -477,17 +478,20 @@ const readsOut = (w: Node): boolean =>
  * pictures only (a tooltip), `aria-describedby`, so a screen reader says them with the button. A layer with a link or a control is not flattened
  * into a description: the button says whether it is open, as any popover's does.
  */
-export const onHover = ({ p, ctx, attrs }: Build, cmd: Attrs): Attrs => {
+export const onHover = ({ w, p, ctx, attrs }: Build, cmd?: Attrs): Attrs => {
   if (
     ctx.mode !== 'live' ||
     ctx.surface ||
     p.openOn !== 'hover' ||
-    !['toggle', 'show'].includes(String(cmd.popovertargetaction))
+    (cmd
+      ? !['toggle', 'show'].includes(String(cmd.popovertargetaction))
+      : !opensOnHover(w))
   )
     return {}
   const layer = ctx.targets?.get(p.opens as string)
   return {
-    'data-hover': true,
+    // with a command the button names its layer itself
+    'data-hover': cmd ? true : domId(p.opens as string),
     'aria-describedby':
       layer && readsOut(layer) && !attrs['aria-description']
         ? domId(layer.id)
@@ -663,7 +667,7 @@ export function finish(element: HtmlNode, w: Node, ctx: Inner) {
   }
   // The poster is authored content, including in edit/fragment output and
   // when no GPU program is delivered. Leave other background properties alone.
-  const id = w.motion && 'poster' in w.motion && w.motion.poster
+  const id = gpuMotion(w)?.poster
   const url = id && ctx.links.file(id)
   if (
     url &&

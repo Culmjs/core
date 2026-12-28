@@ -747,6 +747,16 @@ test('bullet markers are scaled, counters are not', () => {
     compileStyles(list('decimal'), ctx()).css,
     /content:counter\(s[\w-]+,decimal\) "\. "/,
   )
+  for (const m of ['persian', 'arabic-indic']) {
+    assert.match(
+      compileStyles(list(m), ctx()).css,
+      new RegExp(`content:counter\\(s[\\w-]+,${m}\\) "\\. "`),
+    )
+    assert.equal(
+      KINDS.list.tag(null, { props: { marker: m } } as never, null),
+      'ol',
+    )
+  }
 })
 
 const compileFor = (w: Partial<Node>, mode: 'edit' | 'live' = 'live') => {
@@ -3274,4 +3284,41 @@ test('a table row takes a transition, in a plain table and in a table that repea
   assert.ok(rowIds.length >= 3, `repeated rows: ${[...classOf.keys()].join()}`)
   for (const i of rowIds)
     assert.ok(css.includes(`.${classOf.get(i)!}{${MOVE(150)}}`), i)
+})
+
+test('under centreMaxWidth a text keeps its own `hyphens: manual` until the page uses hyphens, which a container then hands down', () => {
+  const css = (base: object) =>
+    compileStyles(
+      {
+        id: 'b',
+        kind: 'box',
+        name: 'b',
+        slot: {},
+        style: { base },
+        children: [txt('t')],
+      } as Node,
+      { ...ctx(), centre: true },
+    ).css
+  assert.match(css({ padding: 4 }), /word-break:normal;hyphens:manual\}/)
+  assert.match(css({ hyphens: 'auto' }), /word-break:normal\}/)
+})
+
+test('a block that scrolls both ways is a scroller wherever one is asked for', () => {
+  const { css, classOf } = compileStyles(
+    {
+      id: 'm',
+      kind: 'menu',
+      name: 'm',
+      slot: {},
+      props: { which: 'menu' },
+      style: { base: { overflow: 'scroll' } },
+    } as Node,
+    ctx(),
+  )
+  assert.match(
+    css,
+    new RegExp(
+      `\\.${classOf.get('m')}\\{[^}]*overflow:auto;overscroll-behavior:contain;flex-wrap:nowrap`,
+    ),
+  )
 })

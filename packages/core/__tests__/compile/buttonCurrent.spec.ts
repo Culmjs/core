@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'
 import { validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
+import { READ_SCRIPT } from '../../src/scripts/index.ts'
 import { KINDS } from '../../src/document/kinds.ts'
 import {
   found,
@@ -55,10 +56,42 @@ const compiled = (node: Node, mode: 'live' | 'edit' = 'live') => {
 }
 const CURRENT = 'aria-current="page"'
 
-test('current is a switch prop of a button, and of no other kind that did not have it', () => {
-  assert.deepEqual(KINDS.button.props.current, { type: 'switch' })
+test('current is a switch prop of a button and a text; the blocks that hold links take auto alone', () => {
+  assert.deepEqual(KINDS.button.props.current, {
+    type: 'switch',
+    or: ['auto'],
+  })
   assert.ok(KINDS.text.props.current)
-  assert.equal(KINDS.box.props.current, undefined)
+  for (const kind of ['row', 'column', 'box', 'grid', 'list'] as const) {
+    assert.deepEqual(KINDS[kind].props.current?.or, ['auto'])
+    const holder = (current: unknown) =>
+      ({
+        ...button({}),
+        id: 'h',
+        kind,
+        props: { current },
+        children: [
+          {
+            ...button({}),
+            id: 'in',
+            kind: 'box',
+            props: {},
+            children: [button({})],
+          },
+        ],
+      }) as unknown as Node
+    assert.deepEqual(said(holder('auto')), [], kind)
+    assert.deepEqual(
+      validateSite(siteWith([holder(true)]), reg).map(p => [p.path, p.message]),
+      [
+        [
+          'props.current',
+          'A block is not a link: write current "auto" to mark the links inside it.',
+        ],
+      ],
+      kind,
+    )
+  }
   assert.equal(KINDS.icon.props.current, undefined)
 })
 
@@ -118,6 +151,113 @@ test("a button's current layer is written for aria-current=page and shows on a c
     /\.c\d+:where\(\[aria-current="page"\]\)\{[^}]*padding:5px/,
   )
   assert.match(r.html, new RegExp(CURRENT))
+})
+
+test('current auto on a block marks its links to the open page, and those to a part of it for the script; no other', () => {
+  const run = (words: string, url: string) => ({ text: words, link: { url } })
+  const nav = {
+    ...button({}),
+    id: 'nav',
+    kind: 'column',
+    props: { current: 'auto' },
+    children: [
+      { ...button({ label: 'here', link: { page: '/' } }), id: 'b1' },
+      { ...button({ label: 'part', link: { url: '#b1' } }), id: 'b2' },
+      { ...button({ label: 'top', link: { url: '#top' } }), id: 'b3' },
+      {
+        ...button({}),
+        id: 't',
+        kind: 'text',
+        style: { base: {}, current: { color: 'brand' } },
+        props: {
+          level: 'p',
+          runs: [
+            run('full', '/#b1'),
+            run('self', '/'),
+            run('out', 'https://x.example/#b1'),
+          ],
+        },
+      },
+      {
+        ...button({}),
+        id: 'card',
+        kind: 'row',
+        props: { link: { page: '/' } },
+        children: [
+          {
+            ...button({}),
+            id: 'ct',
+            kind: 'text',
+            props: { level: 'p', runs: [{ text: 'card' }] },
+          },
+        ],
+      },
+    ],
+  } as unknown as Node
+  const r = compiled(nav)
+  const tag = (words: string) =>
+    new RegExp(`<a [^>]*>${words}<`).exec(r.html)![0]
+  for (const w of ['here', 'self']) assert.match(tag(w), / aria-current="page"/)
+  for (const w of ['part', 'full']) assert.match(tag(w), / data-read[ >]/)
+  for (const w of ['top', 'out'])
+    assert.doesNotMatch(tag(w), /data-read|aria-current/)
+  assert.match(r.html, /<a [^>]*aria-current="page"[^>]*><p/)
+  assert.ok(r.scripts[0]!.code!.endsWith(READ_SCRIPT))
+  assert.match(
+    r.css,
+    /\.c\d+:where\(\[aria-current\],:has\(\[aria-current\]\)\)\{color:/,
+  )
+  const off = compiled({ ...nav, props: {} } as Node)
+  assert.doesNotMatch(off.html, / data-read[ >]| aria-current=/)
+  assert.ok(!off.scripts.some(s => s.code?.includes(READ_SCRIPT)))
+})
+
+test('an address with and without a closing slash is the same page', () => {
+  const run = (words: string, url: string) => ({ text: words, link: { url } })
+  const doc = siteWith([
+    {
+      ...button({}),
+      id: 't',
+      kind: 'text',
+      style: {},
+      props: {
+        level: 'p',
+        current: 'auto',
+        runs: [
+          run('bare', '/guide'),
+          run('slash', '/guide/'),
+          run('part', '/guide/#t'),
+          run('other', '/guides/'),
+        ],
+      },
+    } as unknown as Node,
+  ])
+  doc.pages[0]!.slug = '/guide'
+  const r = compilePage(doc, 'home', { registry: reg, mode: 'live' })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const tag = (words: string) =>
+    new RegExp(`<a [^>]*>${words}<`).exec(r.html)![0]
+  for (const w of ['bare', 'slash'])
+    assert.match(tag(w), / aria-current="page"/)
+  assert.match(tag('part'), / data-read[ >]/)
+  assert.doesNotMatch(tag('other'), /data-read|aria-current/)
+})
+
+test('a surface has no pages, so current auto is refused there', () => {
+  const doc = surfaceDoc(
+    n('b', 'button', {
+      props: { label: 'Go', current: 'auto', link: { url: '/a' } },
+    }),
+  )
+  assert.deepEqual(
+    validateSite(doc, surfaceRegistry(), PROFILE).map(p => [p.path, p.message]),
+    [
+      [
+        'props.current',
+        'A surface has no pages, so no link in it is the open one: remove current.',
+      ],
+    ],
+  )
 })
 
 test('a surface takes current on a button as a site does', () => {

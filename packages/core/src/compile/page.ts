@@ -9,6 +9,7 @@ import {
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { idsOn, sectionsAsked } from '../document/sections.ts'
+import { gpuMotion, stepMotions } from '../document/tree.ts'
 import {
   walk,
   type Node,
@@ -42,7 +43,13 @@ import {
   type Row,
 } from '../registry/index.ts'
 import { integrityOf } from '../registry/island.ts'
-import { SKIP_CSS, baseCss } from '../style/baseCss.ts'
+import {
+  PRINT_LIGHT_CSS,
+  PRINT_CSS,
+  SKIP_CSS,
+  baseCss,
+} from '../style/baseCss.ts'
+import { darkOnScreen } from './shareRules.ts'
 import { resolveStyles } from '../style/resolveStyles.ts'
 import { stylesOf } from '../style/siteStyles.ts'
 import type { SiteIcons } from './siteIcon.ts'
@@ -64,6 +71,8 @@ import {
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
+  READ_SCRIPT,
+  FILM_SCRIPT,
   OPEN_SCRIPT,
   SAY_SCRIPT,
   SHARE_SCRIPT,
@@ -120,6 +129,7 @@ import {
   VENDORS_PATH,
   VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   HOVER_SCRIPT,
   PICTURES_SCRIPT,
 } from '../scripts/scriptsMin.ts'
@@ -142,8 +152,9 @@ import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { SEARCH_CSS, TOOLS_CSS, type classNames } from './stylesRules.ts'
 import { lowerRows, writeCounts } from './rows.ts'
-import { motionCss } from './motion.ts'
+import { motionCss, printedColours } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
+import { printsWhite } from './printInk.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
 import {
   executableHashes,
@@ -690,7 +701,16 @@ export function prepare(
   const apart = (r.mode === 'live' && parts?.toolsApart(shell)) || []
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
-    centre: doc.centreMaxWidth === true,
+    centre: doc.centreMaxWidth,
+    exactFit: !surface,
+    print: doc.print,
+    moved:
+      doc.print && r.mode === 'live'
+        ? printedColours(shell, o.registry, {
+            rtl: r.rtl,
+            texts: doc.styles?.text,
+          })
+        : undefined,
     mode: r.mode,
     still: r.ids && !surface,
     styles: doc.styles,
@@ -782,7 +802,8 @@ function linkedHosts(site: HtmlNode, own: unknown[]): string[] {
 
 /** A published header or footer with nothing in it, or hidden, draws no strip. The editor always keeps both, so there is somewhere to drop blocks. */
 const shows = (w: Node, mode: 'edit' | 'live') =>
-  mode === 'edit' || (!!w.children?.length && nodeCanShow(w))
+  mode === 'edit' ||
+  (!!w.children?.length && (nodeCanShow(w) || w.style?.print?.hidden === false))
 
 type Prepared = ReturnType<typeof prepare>
 
@@ -808,6 +829,8 @@ export function siteElement(
       : undefined
   const ctx: ElementCtx = {
     classOf: p.classOf,
+    linkStyle: p.linkStyle,
+    fits: p.fits,
     rendered,
     doc,
     links: {
@@ -839,7 +862,9 @@ export function siteElement(
     ...(p.surface ? { surface: true, layout: p.layout } : {}),
     parts: p.parts,
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
-    ...(mode === 'live' && !p.surface ? { mail } : {}),
+    ...(mode === 'live' && !p.surface && doc.hideEmails !== false
+      ? { mail }
+      : {}),
     current: page.id,
     pageTree: root,
     ...(p.rows ? { rows: p.rows, valueChoices: p.valueChoices } : {}),
@@ -1025,10 +1050,8 @@ export function build(
             if (r?.from === 'value') readValues.add(r.field)
         if (w.kind === 'embed' && typeof w.props?.provider === 'string')
           embeds.add(w.props.provider)
-        if (w.motion) {
-          if ('gpu' in w.motion) hasGpu = page.on
-          else hasSteps = true
-        }
+        if (gpuMotion(w)) hasGpu = page.on
+        if (stepMotions(w).length) hasSteps = true
       })
   const rendered = hasGpu || hasSteps ? new Map<Node, HtmlNode>() : undefined
   // tools ship on a published page of a site that turns them on, when a plug-in supplies the script
@@ -1088,7 +1111,11 @@ export function build(
   }
   const motion =
     hasSteps && rendered
-      ? motionCss(p.trees, site, rendered, options.registry, p)
+      ? motionCss(p.trees, site, rendered, options.registry, {
+          ...p,
+          print: doc.print,
+          texts: doc.styles?.text,
+        })
       : undefined
   if (motion?.problems.length) return { ok: false, problems: motion.problems }
   // Pin meters, their table/list wrappers and compound path geometry are now
@@ -1137,9 +1164,12 @@ export function build(
   // the page needs the live script for more than what is written on it
   const liveUsed = readValues.size > 0 || islandSources.length > 0
   const scripts: PageScript[] = []
-  const timeline = motion?.playbackOnly
-    ? PLAYBACK_TIMELINE_SCRIPT
-    : TIMELINE_SCRIPT
+  const timeline =
+    motion?.profile === 'playback'
+      ? PLAYBACK_TIMELINE_SCRIPT
+      : motion?.profile === 'triggers'
+        ? TRIGGERS_TIMELINE_SCRIPT
+        : TIMELINE_SCRIPT
   if (mode === 'live') {
     const open = anyElement(site, e => e.attrs?.['data-s-open'] !== undefined)
     // a container with `keys` (not `data-s-`: that prefix is a state's and loads the states script)
@@ -1218,6 +1248,8 @@ export function build(
       site,
       e => e.attrs?.['data-s-pattern'] !== undefined,
     )
+    const reads = anyElement(site, e => e.attrs?.['data-read'] !== undefined)
+    const films = anyElement(site, e => e.attrs?.['data-auto'] !== undefined)
     const code =
       (pattern ? BASE_SCRIPT : '') +
       (open ? OPEN_SCRIPT : '') +
@@ -1232,7 +1264,9 @@ export function build(
       (tabs ? TABS_SCRIPT : '') +
       (back ? BACK_SCRIPT : '') +
       (days ? DAYS_SCRIPT : '') +
-      (calendar ? CALENDAR_SCRIPT : '')
+      (calendar ? CALENDAR_SCRIPT : '') +
+      (reads ? READ_SCRIPT : '') +
+      (films ? FILM_SCRIPT : '')
     if (code) scripts.push({ name: 'base', code })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     // a picture that waits in a block that scrolls or opens; a measured page has none
@@ -1504,9 +1538,14 @@ export function build(
         `${e.attrs?.['data-s-on'] ?? ''}`.includes(':scheme:'),
     )
   )
+  // a printed page is light where the site has a light scheme
+  const light = doc.print && doc.look.dark !== 'dark'
   const short = (css: string) =>
     mode === 'live'
-      ? shortCss(css, schemeFixed ? doc.look.dark : undefined)
+      ? shortCss(
+          light ? darkOnScreen(css) : css,
+          schemeFixed ? doc.look.dark : undefined,
+        )
       : css
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
@@ -1522,8 +1561,13 @@ export function build(
         (toolFile ? TOOLS_CSS : '') +
         (search ? SEARCH_CSS : '') +
         (motion?.css ?? '') +
-        (gpu?.css ?? ''),
-    )
+        // a printed page has the block's own ground in place of the drawing
+        (gpu?.css && doc.print
+          ? `@media screen{${gpu.css}}@media print{.culm-plane{display:none}}`
+          : (gpu?.css ?? '')),
+    ) +
+    (doc.print ? PRINT_CSS : '') +
+    (doc.print && printsWhite(doc.look) ? PRINT_LIGHT_CSS : '')
   const body: HtmlNode[] = [site]
   if (scheme)
     body.push({
@@ -1730,7 +1774,7 @@ export function build(
   // the live build failed where the measured one did not: its problems (the live page's) are what culm build would refuse
   if (twin && !twin.ok) return twin
   // what Culm adds for the visitor (the skip link, the cookie prompt) and the page's `css` limit does not count
-  const exempt = [SKIP_CSS, CONSENT_CSS].reduce(
+  const exempt = [SKIP_CSS, CONSENT_CSS, PRINT_CSS, PRINT_LIGHT_CSS].reduce(
     (n, r) => n + (css.includes(r) ? byteLength(r) : 0),
     0,
   )

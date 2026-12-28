@@ -1547,6 +1547,7 @@ test('renderImage refuses case-folded blocked folders and honors limits.css', as
         async setScheme() {},
         async setReducedMotion() {},
         async setForcedColors() {},
+        async setPrint() {},
         async setTouch() {},
         async tab() {},
         async key() {},

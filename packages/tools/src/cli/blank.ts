@@ -156,44 +156,51 @@ const HOME = {
     id: 'homeroot',
     kind: 'column',
     name: 'Page',
-    style: {
-      base: { padding: [40, 16, 40, 16], align: 'center', gap: 16 },
-      phone: { padding: [24, 16, 24, 16] },
-    },
     children: [
       {
         kind: 'column',
         id: 'intro',
+        // the padding is here and not on the page, so a colour of this block, or a band written in its place, reaches both edges
         style: {
-          base: {
-            width: 'fill',
-            maxWidth: { n: 1100, unit: 'px' },
-            gap: 16,
-          },
+          base: { padding: [40, 16, 40, 16], align: 'center' },
+          phone: { padding: [24, 16, 24, 16] },
         },
         children: [
           {
-            kind: 'text',
-            id: 'heading',
-            style: { base: { balance: true }, phone: { size: 32 } },
-            props: {
-              level: 'h1',
-              textStyle: 'h1',
-              runs: [{ text: 'My site' }],
+            kind: 'column',
+            id: 'introtext',
+            style: {
+              base: {
+                width: 'fill',
+                maxWidth: { n: 1100, unit: 'px' },
+                gap: 16,
+              },
             },
-          },
-          {
-            kind: 'text',
-            id: 'lead',
-            props: {
-              level: 'p',
-              textStyle: 'lead',
-              runs: [
-                {
-                  text: 'Start editing pages/home.json or connect an agent via culm mcp.',
+            children: [
+              {
+                kind: 'text',
+                id: 'heading',
+                style: { base: { balance: true }, phone: { size: 32 } },
+                props: {
+                  level: 'h1',
+                  textStyle: 'h1',
+                  runs: [{ text: 'My site' }],
                 },
-              ],
-            },
+              },
+              {
+                kind: 'text',
+                id: 'lead',
+                props: {
+                  level: 'p',
+                  textStyle: 'lead',
+                  runs: [
+                    {
+                      text: 'Start editing pages/home.json or connect an agent via culm mcp.',
+                    },
+                  ],
+                },
+              },
+            ],
           },
         ],
       },
@@ -219,6 +226,7 @@ ${json({
   schemaVersion: SCHEMA_VERSION,
   name: 'My site',
   centreMaxWidth: true,
+  print: true,
   look: LOOK,
   styles: STYLES,
   fonts: ['sys:sans'],

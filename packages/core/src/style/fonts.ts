@@ -7,6 +7,7 @@ import type {
 } from '../document/index.ts'
 import { STATES, whenDecls } from '../document/layers.ts'
 import { runLists } from '../document/whenProps.ts'
+import { isObj } from '../document/rules.ts'
 
 export const SYSTEM_STACKS: Record<'sans' | 'serif' | 'mono', string> = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -581,6 +582,14 @@ export function checkSiteFont(v: unknown): SiteFont | undefined {
   }
 }
 
+/** The fonts one layer names: its own, its drop cap's and its legend's. */
+export const declFonts = (d: Decl): FontRef[] =>
+  [
+    d.font,
+    isObj(d.dropCap) ? d.dropCap.font : undefined,
+    isObj(d.legend) ? d.legend.font : undefined,
+  ].filter((f): f is FontRef => typeof f === 'string')
+
 /** The fonts a block names itself: in its style's states and `when` rules, its text style, its runs and its marks. */
 export function nodeFonts(
   doc: Pick<SiteDocument, 'styles'>,
@@ -589,7 +598,7 @@ export function nodeFonts(
   const fonts: FontRef[] = []
   const s = w.style
   const add = (d?: Decl) => {
-    for (const f of [d?.font, d?.legend?.font]) if (f) fonts.push(f)
+    if (d) fonts.push(...declFonts(d))
   }
   for (const k of STATES) add(s?.[k])
   for (const x of s?.when ?? []) for (const [, d] of whenDecls(x)) add(d)

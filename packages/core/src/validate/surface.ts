@@ -1,5 +1,5 @@
 /** What differs between a site and a runtime surface: `checkDocument` runs one of these two. */
-import { whenDecls } from '../document/layers.ts'
+import { foldsOn, whenDecls } from '../document/layers.ts'
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
   Node,
@@ -112,9 +112,9 @@ const present = (v: unknown) =>
   !(typeof v === 'object' && v !== null && !Object.keys(v).length)
 const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
 /** A declaration that takes its block out of the surface and fixes it to the window. */
-/** The refusal of `toggle` on a menu that does not fold on phone: a site (`rows.ts`) and a surface give it in these words. */
+/** The refusal of `toggle` on a menu that does not fold: a site (`rows.ts`) and a surface give it in these words. */
 export const TOGGLE =
-  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
+  'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.'
 const pinned = (decl: unknown) =>
   isObj(decl) && (decl.pin !== undefined || decl.position === 'fixed')
 
@@ -377,7 +377,7 @@ export function surfaceProblems(
   for (const k of ['cache', 'dnsPrefetch'] as const)
     if ((page?.[k] ?? doc[k]) !== undefined)
       refuse('document', `A surface cannot set ${k}.`)
-  for (const k of ['url', 'redirects'] as const)
+  for (const k of ['hideEmails', 'print', 'url', 'redirects'] as const)
     if (doc[k] !== undefined) refuse('document', `A surface cannot set ${k}.`)
   for (const k of [
     'description',
@@ -741,6 +741,13 @@ export function surfaceProblems(
         id,
         { path: 'props.announce' },
       )
+    if (p.current === 'auto')
+      refuse(
+        'current',
+        'A surface has no pages, so no link in it is the open one: remove current.',
+        id,
+        { path: 'props.current' },
+      )
     if (kind === 'text' && p.anchor !== undefined)
       refuse(
         'anchor',
@@ -748,8 +755,8 @@ export function surfaceProblems(
         id,
         { path: 'props.anchor' },
       )
-    // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
-    if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+    // a surface menu folds and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
+    if (kind === 'menu' && p.toggle !== undefined && !foldsOn(p.foldOn))
       refuse('toggle', TOGGLE, id, { path: 'props.toggle' })
     if (kind === 'menu' && oneOf(p.which, PAGE_MENUS))
       refuse(
@@ -840,6 +847,17 @@ export function surfaceProblems(
         'a setting that moves focus with the arrow keys',
         'props.keys',
       )
+    // the base script starts a film, and a surface does not run it
+    if (kind === 'video') {
+      const film = setOf(['autoplay', 'playing'])
+      if (film)
+        no(
+          'trigger',
+          'a film that starts by itself',
+          film.path,
+          `${film.fix} Leave its controls on, or let a button play it.`,
+        )
+    }
     // a surface runs no pointer or list-tools script, so these would do nothing
     const tools = setOf(['tag', 'chunk', 'showFirst', 'done', 'busy'])
     const TOOLS = 'a list, clipboard, scheme or progress setting'

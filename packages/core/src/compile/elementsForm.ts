@@ -2,6 +2,7 @@ import { postedName, type Link } from '../document/index.ts'
 import { WEEKDAYS } from '../document/kinds.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk, usedAlone } from '../document/app.ts'
+import { foldsOn } from '../document/layers.ts'
 import { langOf } from '../document/languages.ts'
 import { PAGE_MENUS } from '../document/pageMenus.ts'
 import { DETAILS_NAME, isObj, oneOf } from '../document/rules.ts'
@@ -60,7 +61,7 @@ function menu(b: Build): HtmlNode | null {
   const { p, ctx, attrs } = b
   const { doc, links, mode } = ctx
   const live = mode === 'live'
-  const fold = p.foldOn === 'phone'
+  const fold = foldsOn(p.foldOn)
   const dropdown = p.as === 'dropdown' || fold
   const wrap: Wrap = (label, lang, items, aria) =>
     dropdown

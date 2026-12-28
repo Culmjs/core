@@ -499,6 +499,41 @@ test('redirects round-trip through setSite and site.json, and null removes them'
   assert.doesNotMatch(await read(gone.dir, 'site.json'), /redirects/)
 })
 
+test('a page file without inMenu is not in the menu, and putting the page there writes the key', async () => {
+  const silent = async (dir: string) => {
+    const f = join(dir, 'pages/menu.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(f, was.replace(/\s*"inMenu": \w+,/, ''))
+  }
+  const page = (r: Awaited<ReturnType<typeof run>>) =>
+    r.again.doc!.pages.find(p => p.id === 'menu')!
+  const raw = async (dir: string) =>
+    parseFile(await read(dir, 'pages/menu.json')).value as object
+  const renamed = await run(
+    [{ op: 'setPage', page: 'menu', title: 'Food' }],
+    silent,
+  )
+  assert.equal(page(renamed).inMenu, false)
+  assert.ok(!('inMenu' in (await raw(renamed.dir))))
+  const put = await run([{ op: 'setPage', page: 'menu', inMenu: true }], silent)
+  assert.equal(page(put).inMenu, true)
+  assert.equal(((await raw(put.dir)) as { inMenu?: boolean }).inMenu, true)
+})
+
+test('print round-trips through setSite, and null removes the key', async () => {
+  const site = async (dir: string) =>
+    parseFile(await read(dir, 'site.json')).value as { print?: unknown }
+  const set = await run([{ op: 'setSite', print: true }])
+  assert.equal((await site(set.dir)).print, true)
+  assert.equal(set.again.doc!.print, true)
+  const gone = await run([{ op: 'setSite', print: null }], async dir => {
+    const f = join(dir, 'site.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(f, was.replace('"name"', '"print": true,\n  "name"'))
+  })
+  assert.ok(!('print' in (await site(gone.dir))))
+})
+
 test('a page made from each row round-trips through setPage and the files, and null makes it one page again', async () => {
   const set = await run([
     {

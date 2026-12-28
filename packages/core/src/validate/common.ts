@@ -130,7 +130,7 @@ export type Ctx = {
   site?: SiteChecks
   /** The site's `centreMaxWidth`, which a surface does not honour. */
   centre: boolean
-  effects: Map<Node, Motion>
+  effects: Map<Node, Motion | Motion[]>
   gpuSettings: ReadonlyMap<string, ShaderSettings>
   kinds: ReadonlyMap<string, KindSpec>
   styles: SiteStyles

@@ -19,6 +19,8 @@ import {
   KEYS_SOURCE,
   LAYER_SOURCE,
   FOLLOW_SOURCE,
+  READ_SOURCE,
+  FILM_SOURCE,
   OPEN_SOURCE,
   SAY_SOURCE,
   SHARE_SOURCE,
@@ -67,15 +69,21 @@ function minify(src: string): string {
 }
 
 /** One priced artifact, including the invocation and its text/layout dependencies. */
-export function renderTimeline(playbackOnly = false): string {
+export function renderTimeline(
+  playbackOnly = false,
+  scenes = !playbackOnly,
+): string {
   // Specialize lexical constants in the build input, never an ambient
   // global that could alter the directly imported editor host.
   const src = readFileSync(new URL('motionHost.ts', dir), 'utf8')
   const declaration = 'const interactive = true,'
   const abortDecl = 'abortable = true'
-  if (src.split(declaration).length !== 2 || src.split(abortDecl).length !== 2)
+  const sceneDecl = 'scenes = true'
+  if ([declaration, abortDecl, sceneDecl].some(d => src.split(d).length !== 2))
     throw Error('Missing or ambiguous timeline profile declaration')
-  const shipped = src.replace(abortDecl, 'abortable = false')
+  const shipped = src
+    .replace(abortDecl, 'abortable = false')
+    .replace(sceneDecl, `scenes = ${scenes}`)
   return shareScriptKeys(
     bundle(
       (playbackOnly
@@ -255,11 +263,14 @@ export function render(checked = RELEASE_CHECKED): string {
     SHARE_SCRIPT: minify(SHARE_SOURCE),
     TABS_SCRIPT: minify(TABS_SOURCE),
     BACK_SCRIPT: minify(BACK_SOURCE),
+    READ_SCRIPT: minify(READ_SOURCE),
+    FILM_SCRIPT: minify(FILM_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),
     PICTURES_SCRIPT: shipHost('picturesHost', 'hostPictures'),
     TIMELINE_SCRIPT: renderTimeline(),
     PLAYBACK_TIMELINE_SCRIPT: renderTimeline(true),
+    TRIGGERS_TIMELINE_SCRIPT: renderTimeline(false, false),
     GPU_HOST_PATH,
     GPU_HOST_SCRIPT,
     GPU_HOST_INTEGRITY,

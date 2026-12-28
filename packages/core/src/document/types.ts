@@ -175,6 +175,7 @@ export type SiteStyles = {
       Decl,
       | 'font'
       | 'size'
+      | 'fluidSize'
       | 'weight'
       | 'lineHeight'
       | 'letterSpacing'
@@ -195,6 +196,8 @@ export type SiteStyles = {
     name: string
     value: SiteShadowValue
   }[]
+  /** How the links in the words of every text look; a block's own `links` wins for what is inside it. */
+  links?: Decl['links']
   /** Site styles › Motion: absent is Smooth; "off" leaves the default motion out. A block's own motion stays either way. */
   motion?: 'off'
   /** The allowed text size in px: every text size in the document lies inside it. Absent: no size rule. */
@@ -352,6 +355,8 @@ export type Decl = Partial<{
   underlineColor: Color
   underlineOffset: number
   baseline: 'super' | 'sub'
+  // `tabular`: every digit as wide as the next, so numbers stand in columns.
+  figures: 'tabular' | 'normal'
   smallCaps: boolean
   nowrap: boolean
   textShadow: { x: number; y: number; blur: number; color: Color }
@@ -375,13 +380,14 @@ export type Decl = Partial<{
   pulse: { kind: 'ping' | 'beat'; ms: number }
   // The footer's top block only, live pages only. The footer is pinned to the bottom of the window behind the page, which scrolls away to uncover it (CSS only).
   reveal: boolean
-  // The header's top blocks only, live pages only. At 901 px and wider the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
-  side: number
+  // The header's top blocks only, live pages only. At 901 px and wider, or past the width layer `foldOn` names, the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
+  side: number | { width: number; foldOn: 'phone' | 'sm' | 'md' | 'tablet' }
   order: number
   float: 'start' | 'end'
   sticky: 'top'
   pin: 'top' | 'bottom'
-  overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y'
+  // `scroll`: both ways.
+  overflow: 'visible' | 'clip' | 'scroll-x' | 'scroll-y' | 'scroll'
   snap: boolean
   // A scrolling block (any kind that takes `overflow`). The scrollbar is hidden (`none`) or thin.
   scrollbar: 'none' | 'thin'
@@ -430,8 +436,21 @@ export type Decl = Partial<{
   // Appears only once the page has scrolled this many viewport heights (10 to 400), where the browser supports scroll-driven animation; elsewhere, and for reduced motion, always shown.
   appearAfter: number
   fluidSize: { min: number; max: number; vw?: number }
-  textColumns: number
+  // A number keeps the gap and the rule of an earlier layer.
+  textColumns: number | { count: number; gap?: Space; rule?: SideBorder }
+  // A block inside text columns that is not split between two of them (or two printed sheets).
+  keepWhole: true
+  // A block inside text columns that goes across all of them.
+  spanColumns: true
+  // The first line set in, in em.
+  indent: number
+  // `auto` divides long words at a line's end by the rules of the text's language, where the browser has them (none has any for Persian or Arabic), and evens the last lines.
+  hyphens: 'auto' | 'manual'
   clampLines: number
+  // Text only. The first letter stands as tall as this many lines; `none` takes it back in a later layer. In a script whose letters join there is none.
+  dropCap: { lines: number; color?: Color; font?: FontRef } | 'none'
+  // Text only. An opening quote mark at the start stands outside the edge, so the first word starts at it.
+  hangQuotes: boolean
   balance: boolean
   transition: {
     what: 'colour' | 'transform' | 'opacity' | 'size' | 'all'
@@ -458,6 +477,12 @@ export type Decl = Partial<{
   // Look-token hooks label type (dates, venues, menu entries) and a card or button frame from the look.
   label: true
   surface: 'card' | 'button'
+  // How the links in the words of the texts inside look, at rest and under a pointer or the keyboard. `inherit` is the colour of the words round the link. A run's own style wins; a button, a linked block and a menu keep their own.
+  links: {
+    color?: Color | 'inherit'
+    underline?: boolean
+    hover?: { color?: Color | 'inherit'; underline?: boolean }
+  }
   // Menu only. How the links of a menu answer a pointer or the keyboard: a background, a text colour, corners, an underline, a lift in px (up is negative), and how long the change takes. `pill` gives every link room and fully round corners, so the background has a shape to fill.
   linkHover: {
     bg?: Color
@@ -637,6 +662,8 @@ export type Style = {
   focusWithin?: Decl
   /** While `disabled` is on (a field's control, a button, a text, a row, column, box or grid): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
   disabled?: Decl
+  /** The printed page (`@media print`), written after every other layer. What it has no use for (a transition, a pin) is refused. */
+  print?: Decl
 }
 
 /** The named layers of a style: everything but the lists (`when`, `atWidth` and `has`). */
@@ -691,6 +718,8 @@ export type Repeat = {
     | 'lower-roman'
     | 'upper-roman'
     | 'lower-alpha'
+    | 'persian'
+    | 'arabic-indic'
 }
 
 export type Link =
@@ -732,6 +761,7 @@ export type Run = {
     | 'radius'
     | 'strike'
     | 'baseline'
+    | 'figures'
     | 'smallCaps'
     | 'underlineColor'
     | 'underlineOffset'
@@ -1050,7 +1080,8 @@ export type Node = {
   overrides?: Record<string, UseOverride>
   state?: StateDecl[]
   on?: Trigger[]
-  motion?: Motion
+  /** One motion, or a list of 1 to 4 that each run by their own trigger. */
+  motion?: Motion | Motion[]
   /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, sending (a form's POST), ready, empty or error. */
   live?: Live
   tool?: Tool
@@ -1213,7 +1244,7 @@ export type SiteDocument = {
   look: Look
   languages?: Language[]
   /** True: a block with a max width and no slot align of its own centres in its parent (like `margin-inline:auto`). Absent: it sits at the start, as sites made before it do. */
-  centreMaxWidth?: boolean
+  centreMaxWidth?: boolean | 'all'
   /** The web services the pages may call. Only a person declares one. */
   backends?: Backend[]
   /** Where remote files may come from. With no `img`, images may come from any `https:` address. */
@@ -1230,6 +1261,10 @@ export type SiteDocument = {
   cache?: boolean | number
   /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */
   dnsPrefetch?: boolean
+  /** `false` writes each mail address as it is, in the links and the words. Absent or true: a page holds it in two parts, which its script joins, so a program that reads the file does not collect it. */
+  hideEmails?: boolean
+  /** The page prints well: a white ground, light colours, no buttons, menus, videos or embeds, folds open. A block says otherwise in its `print` layer. */
+  print?: boolean
   /** Where the site is published, as `https://example.org`: with it each page names its full address and the build writes `sitemap.xml`. */
   url?: string
   /** Old addresses of pages, each with its new one: `/guide/setup` to a page of the site, with or without a section (`/api/storage#limits`), or to an `https:` address. */

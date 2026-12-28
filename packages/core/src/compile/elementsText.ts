@@ -6,7 +6,7 @@ import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
 import { codeLanguage } from '../document/codeLanguages.ts'
 import { wordings, type WordRun } from '../document/whenProps.ts'
-import { codeRunKey } from './stylesRules.ts'
+import { codeRunKey, wordsOf } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
 import {
   SAFE_ID,
@@ -29,6 +29,25 @@ import { pictureAttrs } from './pictures.ts'
 /** The language of a text, a run or a button, where it says one; a surface writes none (`surface.lang`). */
 const langAttr = (v: unknown, ctx: Build['ctx']) =>
   !ctx.surface && typeof v === 'string' && LANG_RE.test(v) ? v : undefined
+
+/** The id of a part as an address writes it, `#top` apart. */
+const SAFE_PART = /^(?!top$)[\w.~-]+$/
+/** With `current: "auto"` on the block or one around it: a link to the open page says so, and one to a part of it is marked for the base script, which says which part is being read. */
+export function currentAttrs({ p, ctx }: Build, to: string): Attrs {
+  const page =
+    (p.current === 'auto' || ctx.marks) && !ctx.surface
+      ? ctx.doc.pages.find(pg => pg.id === ctx.current)
+      : undefined
+  if (!page) return {}
+  const bare = (x: string) => x.replace(/(.)\/$/, '$1')
+  const [path, id] = to.split('#')
+  const here =
+    !path ||
+    [ctx.links.page(page.slug), page.slug].some(x => bare(x) === bare(path))
+  if (!here) return {}
+  if (id === undefined) return { 'aria-current': 'page' }
+  return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-read': true } : {}
+}
 
 function runs(b: Build): (HtmlNode | string)[] {
   const { w, p, ctx } = b
@@ -71,15 +90,18 @@ function runs(b: Build): (HtmlNode | string)[] {
     const marked =
       lang !== undefined || Object.values(mark).some(v => v !== undefined)
     // In the editor a run that came from a field is drawn as a chip; the live page has no mark.
+    const to = r.link ? href(r.link, ctx.doc, ctx.links) : undefined
     const cls =
       [
+        ctx.linkStyle &&
+          (to !== undefined || mark['data-l-href'] !== undefined) &&
+          's-a',
         r.code === true && 's-code',
         ctx.classOf.get(`${w.id}:run${i}`),
         ctx.mode === 'edit' && r.fromData && 's-field',
       ]
         .filter(Boolean)
         .join(' ') || undefined
-    const to = r.link ? href(r.link, ctx.doc, ctx.links) : undefined
     if (to !== undefined) {
       const a = linkProps(to, ctx.mail, words ?? undefined)
       return el(
@@ -89,6 +111,7 @@ function runs(b: Build): (HtmlNode | string)[] {
           lang,
           ...a.props,
           ...(r.external ? { rel: 'noopener nofollow ugc' } : {}),
+          ...currentAttrs(b, to),
           ...onLink,
         },
         [inLink(a.text)],
@@ -127,6 +150,42 @@ const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
   return f
 }
 
+/** The marks that open a quotation. */
+const OPENS_QUOTE = /^\s*([“‘"'«‹„‚「『])/
+/** The words of a text with its opening quote mark in an element of its own, which `hangQuotes` moves out. Words the live script writes keep theirs. */
+const hangMark = (list: (HtmlNode | string)[]): (HtmlNode | string)[] => {
+  const [first, ...rest] = list
+  if (typeof first !== 'string') {
+    const a = first?.attrs
+    return !first?.children ||
+      a?.['data-l-text'] !== undefined ||
+      a?.['data-v-text'] !== undefined
+      ? list
+      : [{ ...first, children: hangMark(first.children) }, ...rest]
+  }
+  const m = OPENS_QUOTE.exec(first)
+  return m
+    ? [el('span', { class: 's-hq' }, [m[1]]), first.slice(m[0].length), ...rest]
+    : list
+}
+
+/** A line of `fitWidth` in the two boxes `FIT_CSS` measures it with, and its words for the hidden copy. */
+const fit = (
+  { w, ctx, attrs }: Build,
+  body: (HtmlNode | string)[],
+): [Attrs, (HtmlNode | string)[]] => {
+  const element = ctx.fits?.get(w.id)
+  if (element === undefined || attrs['data-l-text'] !== undefined)
+    return [{}, body]
+  const line = el('span', {}, [el('span', {}, body)])
+  return element
+    ? [
+        { 'data-fit': '' },
+        [line, el('span', { 'aria-hidden': 'true' }, [wordsOf(w)])],
+      ]
+    : [{ 'data-fit': wordsOf(w) }, [line]]
+}
+
 export const FILE_NAME = /^\w[\w./ -]*\.\w+$/
 
 /** The kinds that draw their own content: text, image, icon, video and button. */
@@ -134,7 +193,12 @@ export function textElement(b: Build): HtmlNode | null {
   const { w, p, ctx, attrs, parent, grand } = b
   switch (w.kind) {
     case 'text': {
-      const body = runs(b)
+      const words = runs(b)
+      const body =
+        attrs['data-l-text'] === undefined &&
+        declsOf(w.style).some(d => d.hangQuotes)
+          ? hangMark(words)
+          : words
       // the heading's own address is its id; one that has an id already (a layer it names, a link to the block) holds a mark with it
       const anchor =
         !ctx.surface && isHeading(p.level) && ANCHOR_RE.test(str(p.anchor))
@@ -143,6 +207,7 @@ export function textElement(b: Build): HtmlNode | null {
       if (anchor && attrs.id) body.unshift(el('span', { id: anchor }))
       const tag = kindSpec('text')!.tag(parent, w, grand)
       const safe = TAGS.has(tag) ? tag : 'div'
+      const [copy, line] = fit(b, body)
       return el(
         safe,
         {
@@ -151,6 +216,7 @@ export function textElement(b: Build): HtmlNode | null {
             [attrs.class, p.visuallyHidden === true && 's-vh']
               .filter(Boolean)
               .join(' ') || undefined,
+          ...copy,
           id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
           'data-say':
@@ -186,7 +252,7 @@ export function textElement(b: Build): HtmlNode | null {
                 body,
               ),
             ]
-          : body,
+          : line,
       )
     }
     case 'image': {
@@ -256,13 +322,19 @@ export function textElement(b: Build): HtmlNode | null {
     case 'video': {
       const f = fileOf(b, p.assetId)
       if (!f) return b.plate('video')
+      const poster = fileOf(b, p.poster, 'poster')
       return {
         tag: 'video',
         attrs: {
           ...attrs,
           src: f,
-          poster: fileOf(b, p.poster, 'poster'),
-          // no autoplay, so without controls a visitor could not start it: only an explicit `false` takes them off
+          poster,
+          // the film script starts it, and writes this state: the browser's own autoplay would ignore reduced motion
+          ...(p.autoplay === true && {
+            'data-auto': p.playing ? `data-s-${str(p.playing)}` : '',
+            preload: poster ? 'none' : 'metadata',
+          }),
+          // the browser is told of no autoplay, so without controls a visitor could not start it: only an explicit `false` takes them off
           controls: p.controls === false ? undefined : '',
           loop: p.loop ? '' : undefined,
           muted: p.muted ? '' : undefined,
@@ -421,7 +493,7 @@ function button(b: Build): HtmlNode {
       : undefined
   // `current` marks the button as the open page, so its `current` layer dresses it
   const current = p.current === true ? 'page' : undefined
-  const outerAttrs = {
+  const outerAttrs: Attrs = {
     ...attrs,
     ...(innerText !== undefined ? { 'data-l-text': undefined } : {}),
     // the key is added only when set, so a link to the open page keeps its attribute order
@@ -451,14 +523,15 @@ function button(b: Build): HtmlNode {
             ]),
           ]
         : says
-  const label: (HtmlNode | string)[] = [
+  const [copy, label] = fit(b, [
     ...shapes,
     ...(svg
       ? p.iconAfter === true
         ? [...words, svg]
         : [svg, ...words]
       : words),
-  ]
+  ])
+  Object.assign(outerAttrs, copy)
   const real = (more: Attrs = {}) =>
     el('button', { ...outerAttrs, ...more, type: 'button', disabled }, label)
   if (ctx.tabs?.get(w.id)?.role === 'tab') return real()
@@ -478,6 +551,7 @@ function button(b: Build): HtmlNode {
       'button',
       {
         ...outerAttrs,
+        ...(submit && ctx.parts?.onHover(b)),
         type: submit ? 'submit' : 'button',
         // what its press carries: a surface's mount reads it here
         ...(ctx.surface && w.action?.value !== undefined
@@ -515,9 +589,11 @@ function button(b: Build): HtmlNode {
         class: ['s-lb', attrs.class].filter(Boolean).join(' '),
       }),
       ...mail.props,
+      ...ctx.parts?.onHover(b),
       download: p.download ? '' : undefined,
       'aria-current':
         here && to === ctx.links.page(here.slug) ? 'page' : current,
+      ...(to === undefined ? {} : currentAttrs(b, to)),
     },
     mail.text !== undefined && mail.text !== name && !worded.length
       ? [

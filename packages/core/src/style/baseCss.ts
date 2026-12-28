@@ -23,6 +23,8 @@ export const BASE_GROUPS = [
   'quote',
   'picture',
   'two',
+  'link',
+  'read',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -30,6 +32,13 @@ export type BaseGroup = (typeof BASE_GROUPS)[number]
 /** The skip link's rule: written only on a page that has the link, and not counted against the page's `css` limit. */
 export const SKIP_CSS =
   ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}'
+
+/** What `print` in site.json writes: the page's own part of a printed page. Not counted against the page's `css` limit. */
+export const PRINT_CSS =
+  '@media print{body{min-height:0}.s-site{-webkit-print-color-adjust:exact;print-color-adjust:exact;min-height:0}.s-site>:is(.s-header,.s-footer){position:static!important;height:auto!important}:is(.s-skip,.s-consent,dialog,:popover-open,[role=tablist]){display:none!important}[data-tab]::before{content:attr(data-tab);display:block;width:100%;flex-shrink:0;font-weight:700;break-after:avoid}.s-site,.s-site *,.s-site ::before,.s-site ::after{animation:none!important;transition:none!important}.s-site details::details-content{content-visibility:visible!important;height:auto!important}.s-site pre{white-space:pre-wrap!important;overflow:visible!important}.s-site :is(h1,h2,h3,h4,h5,h6){break-after:avoid}.s-site :is(img,svg,figure,tr){break-inside:avoid}}'
+/** A printed page is white, whatever scheme the visitor pressed, where the site has a light scheme whose words read on white (`printsWhite`); any other keeps its own ground. */
+export const PRINT_LIGHT_CSS =
+  '@media print{:root{color-scheme:light!important}.s-site,.s-site>.s-header{background:none}:where(.s-site) :where(main){background:none}}'
 
 /** What a rule that every page writes dresses. A surface writes it only when it draws that, and one of `page` never. */
 export type BasePart =
@@ -112,10 +121,19 @@ const RULES: readonly (readonly [
     undefined,
     'nav',
   ],
+  // The links of running text on a page that has a `links` style. A header and a `nav` keep theirs plain, as above, unless a block in them says.
+  [
+    ':where(.s-site) :where(header,nav){--s-lu:none;--s-lv:none}:where(.s-a){color:var(--s-lc,var(--s-brand));text-decoration-line:var(--s-lu,underline)}:where(.s-a:hover,.s-a:focus-visible){color:var(--s-lh,var(--s-lc,var(--s-brand)));text-decoration-line:var(--s-lv,var(--s-lu,underline))}',
+    'link',
+  ],
   [
     ':where(.s-site) :where([aria-current=page]){text-decoration:underline;text-underline-offset:4px}',
     undefined,
     'current',
+  ],
+  [
+    ':where(.s-site) :where([aria-current=location]){text-decoration:underline;text-underline-offset:4px}',
+    'read',
   ],
   [
     ':where(.s-pattern){position:absolute;inset:0;pointer-events:none}',

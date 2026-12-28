@@ -1,6 +1,13 @@
 import { searchOf } from './search.ts'
+import {
+  split,
+  type GpuMotion,
+  type Motion,
+  type Step,
+  type StepMotion,
+} from './motion.ts'
 import type { Component, FreeSlot, Kind, Node, Run, Slot } from './types.ts'
-import { isObj } from './rules.ts'
+import { isObj, oneOf } from './rules.ts'
 import { TOOL_TARGETS, toolWord } from './listTools.ts'
 import { runLists } from './whenProps.ts'
 
@@ -233,6 +240,27 @@ export const targetOf = (d: unknown): string | undefined => {
   return k ? (o[k] as string) : undefined
 }
 
+/** The motions of a node: one, or its list. What is no object is left out, so a tree that was not checked can be read too. */
+export const motionsOf = (w: { motion?: unknown }): Motion[] =>
+  (Array.isArray(w.motion) ? w.motion : [w.motion]).filter(isObj) as Motion[]
+
+/** The motions with steps, and the shader, of a checked node. */
+export const stepMotions = (w: { motion?: unknown }): StepMotion[] =>
+  motionsOf(w).filter((m): m is StepMotion => !('gpu' in m))
+/** Whether a motion of the node splits its text into lines, words or letters. */
+export const splitsText = (w: { motion?: unknown }): boolean =>
+  stepMotions(w).some(
+    m => 'steps' in m && m.steps.some(s => oneOf(s.target, split)),
+  )
+export const gpuMotion = (w: { motion?: unknown }): GpuMotion | undefined =>
+  motionsOf(w).find((m): m is GpuMotion => 'gpu' in m)
+
+/** The same form, one or a list, with each motion replaced. */
+export const mapMotions = (
+  m: Motion | Motion[],
+  f: (m: Motion) => Motion,
+): Motion | Motion[] => (Array.isArray(m) ? m.map(f) : f(m))
+
 /** Points internal references (`props.opens`, `props.labelledBy`, a state's `follows`, `#id` links, trigger actions, and motion targets) at new ids, and those a use gives its parts in `set` and `overrides`. */
 export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
   const swapHash = (v: unknown) => {
@@ -288,18 +316,26 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
   if (isObj(w.overrides))
     for (const o of Object.values(w.overrides))
       if (isObj(o)) retarget(o as unknown as Node, ids)
-  const m = w.motion
-  if (
-    m &&
-    typeof m === 'object' &&
-    !('gpu' in m) &&
-    'steps' in m &&
-    Array.isArray(m.steps)
-  )
-    for (const step of m.steps) {
-      const t = step?.target
-      if (t && typeof t === 'object' && ids.has(t.id)) t.id = ids.get(t.id)!
-    }
+  for (const m of stepMotions(w))
+    if ('steps' in m && Array.isArray(m.steps))
+      for (const step of m.steps) {
+        const t = step?.target
+        if (t && typeof t === 'object' && ids.has(t.id)) t.id = ids.get(t.id)!
+        if (step?.path && ids.has(step.path)) step.path = ids.get(step.path)!
+      }
+}
+
+/** The ids a step names, each with where it stands in the step. */
+export function stepRefs(s: Step): [id: string, at: string[]][] {
+  const t: unknown = s.target
+  return [
+    ...(isObj(t) && typeof t.id === 'string'
+      ? [[t.id, ['target', 'id']] as [string, string[]]]
+      : []),
+    ...(typeof s.path === 'string'
+      ? [[s.path, ['path']] as [string, string[]]]
+      : []),
+  ]
 }
 
 export function refsTo(root: Node, id: string): Node[] {

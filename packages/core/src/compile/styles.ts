@@ -1,4 +1,5 @@
 import { drawsItems } from '../document/tree.ts'
+import { LASTING, NOT_PRINTED, hasFill, printInk } from './printInk.ts'
 import {
   KINDS,
   walk,
@@ -16,7 +17,9 @@ import {
 } from '../document/index.ts'
 import { itemStateOk, siteStateOk } from '../document/app.ts'
 import type { SiteParts } from './siteParts.ts'
-import { tabsOf } from '../document/tabs.ts'
+import { joinsFirst } from '../document/names.ts'
+import { panelLooks, panelShows, tabsOf } from '../document/tabs.ts'
+import { gpuMotion, splitsText, stepMotions } from '../document/tree.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
@@ -25,9 +28,13 @@ import {
   isLinked,
   isOff,
   openedBy,
+  opensOnHover,
   specFor,
 } from '../document/kinds.ts'
 import {
+  ENDS,
+  foldsOn,
+  scrollsBy,
   whenDecls,
   WIDTH_LAYERS,
   type WhenPart,
@@ -73,6 +80,7 @@ import { SAFE_ID, domId } from './elementsBase.ts'
 import { markColours } from './tickMark.ts'
 import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
+import { motionColours } from './motionTracks.ts'
 import { ANCHORED } from './anchor.ts'
 import {
   OPEN,
@@ -100,6 +108,7 @@ import {
   EDGE_FADE,
   GRAIN,
   KIND_AFTER,
+  MARKED_SEL,
   KIND_CSS,
   MARKERS,
   ON_CONTROL,
@@ -120,8 +129,11 @@ import {
   divideRules,
   turnedAt,
   turnedLines,
-  ENDS,
+  FIT_CSS,
+  important,
+  isRow,
   fitSize,
+  fitsExactly,
   linkHoverRules,
   unitHoverRules,
   markerRules,
@@ -136,11 +148,14 @@ import {
   FLIP,
   noRules,
   OWN,
+  hasOwnBox,
   pick,
   place,
   rowRules,
   withTextStyle,
   wordsOf,
+  dropCapCss,
+  HANG_QUOTES,
   selectBox,
   underArrow,
   type CompileKind,
@@ -200,11 +215,16 @@ const CENTRED = new Set<string>([
   'form',
   'list',
 ])
-/** `centreMaxWidth`: a container with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
-function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
+/** The site's `centreMaxWidth`: `true` centres the containers, `all` every kind. */
+export type Centre = boolean | 'all'
+const centres = (on: Centre | undefined, w: Node) =>
+  on === 'all' || (!!on && CENTRED.has(w.kind))
+/** The kinds that are centred at their own width; any other is as wide as its parent up to its max width. */
+const OWN_WIDTH = new Set<string>(['image', 'button', 'icon'])
+/** `centreMaxWidth`: a block with a max width and no slot align of its own sits in the middle of its parent's cross axis (a column's width, a block's width), unless that parent sets an align of its own. */
+function centred(on: Centre | undefined, w: Node, p: Node | null): boolean {
   if (
-    !on ||
-    !CENTRED.has(w.kind) ||
+    !centres(on, w) ||
     (w.style?.base?.maxWidth ?? 'none') === 'none' ||
     // its place is its button's
     ANCHORED.some(l => w.style?.[l]?.anchor)
@@ -222,12 +242,8 @@ function centred(on: boolean | undefined, w: Node, p: Node | null): boolean {
   )
 }
 
-/** Whether a block lays its children side by side: a row, or a column whose base says so. */
-const isRow = (w: Node): boolean =>
-  (w.style?.base?.direction ?? w.kind) === 'row'
-
 /** A row that stacks on a phone by itself: no nav, no direction of its own there, and not under `centreMaxWidth`. */
-const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
+const foldsAlone = (w: Node, centre: Centre | undefined): boolean =>
   w.kind === 'row' &&
   !centre &&
   w.props?.as !== 'nav' &&
@@ -235,8 +251,10 @@ const foldsAlone = (w: Node, centre: boolean | undefined): boolean =>
   !(['md', 'sm', 'phone'] as const).some(v => w.style?.[v]?.direction)
 
 /** Whether a block, or one inside it, scrolls sideways. A code text does by itself; under `centreMaxWidth` containment already keeps its line out of the track. */
-const scrolls = (w: Node, centre: boolean | undefined): boolean =>
-  declsOf(w.style ?? {}).some(d => d.overflow === 'scroll-x') ||
+const scrolls = (w: Node, centre: Centre | undefined): boolean =>
+  declsOf(w.style ?? {}).some(
+    d => d.overflow === 'scroll-x' || d.overflow === 'scroll',
+  ) ||
   (!centre && w.kind === 'text' && w.props?.level === 'code') ||
   !!w.children?.some(c => scrolls(c, centre))
 
@@ -275,10 +293,10 @@ const dropsFloor = (st: NonNullable<Node['style']>, v: Variant): boolean =>
   ).some(l => st[l]?.minHeight !== undefined)
 
 /** `centreMaxWidth`: the only child of a row that has a max width and no slot align or grow of its own sits in the middle of the row. */
-function lone(on: boolean | undefined, w: Node, p: Node | null): boolean {
-  if (!on || p?.kind !== 'row' || p.children?.length !== 1) return false
-  if (!CENTRED.has(w.kind) || (w.style?.base?.maxWidth ?? 'none') === 'none')
+function lone(on: Centre | undefined, w: Node, p: Node | null): boolean {
+  if (!centres(on, w) || p?.kind !== 'row' || p.children?.length !== 1)
     return false
+  if ((w.style?.base?.maxWidth ?? 'none') === 'none') return false
   const s = w.slot as { align?: unknown; grow?: unknown }
   return (
     (s.align === undefined || s.align === 'stretch') &&
@@ -308,7 +326,13 @@ export function prepareStyles(
   ctx: {
     look: Look
     /** The site's `centreMaxWidth`: a block with a max width and no slot align of its own centres in its parent. */
-    centre?: boolean
+    centre?: Centre
+    /** A document's own page: a shadow root registers no properties, so a surface keeps the estimate of `fitWidth`. */
+    exactFit?: boolean
+    /** The site's `print`: what a printed page cannot use is left out, unless the block's own `print` layer says so. */
+    print?: boolean
+    /** The colours motions leave blocks in on a printed page, by node id. */
+    moved?: ReadonlyMap<string, Decl>
     mode: 'edit' | 'live'
     /** Live output that holds still: a measured site page (a surface plays its own). */
     still?: boolean
@@ -354,6 +378,14 @@ export function prepareStyles(
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
   const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
+  // on a page that marks its own links the current layer also follows a part being read
+  let marksLinks = false
+  walk(t, w => {
+    marksLinks ||= w.props?.current === 'auto'
+  })
+  /** The layers a link or a submit opens on hover: it names its layer by `data-hover` and not by `commandfor`. */
+  const hoverLinks = new Set<string>()
+  let linkStyle = ctx.styles?.links !== undefined
   const siteStyles = resolveStyles(
     stylesOf({
       styles: checkSiteStyles(stylesOf(ctx), pluginColors).styles,
@@ -363,6 +395,48 @@ export function prepareStyles(
     pluginStyles,
   )
   const textStyles = siteStyles.text
+  const prints = ctx.print && ctx.mode === 'live'
+  // a site that is dark, on which a button makes it light: the sheet is light too then, and each scheme has colours of its own
+  let turns = false
+  if (prints && ctx.look.dark === 'dark')
+    walk(t, w => void (turns ||= !!w.on?.some(x => 'scheme' in x.do)))
+  const inks = prints
+    ? [
+        {
+          at: turns ? '.s-scheme-dark ' : '',
+          ...printInk(t, ctx.look, siteStyles, undefined, ctx.moved),
+        },
+        ...(turns
+          ? [
+              {
+                at: '.s-site:not(.s-scheme-dark) ',
+                ...printInk(t, ctx.look, siteStyles, 'light', ctx.moved),
+              },
+            ]
+          : []),
+      ]
+    : []
+  const inkRules = (id: string) => {
+    const moved = ctx.moved?.get(id)
+    return [
+      // `!important`, or the motion that is still running wins; first, as what reads on the sheet comes over it
+      ...(moved
+        ? [['', '', important(declCss(moved, declStyle))] as const]
+        : []),
+      ...inks.flatMap(({ at, rules }) =>
+        (rules.get(id) ?? []).map(([tail, css]) => [at, tail, css] as const),
+      ),
+    ]
+  }
+  const inkExtra = (ink: ReturnType<typeof inkRules>) =>
+    ink.length
+      ? {
+          key: `ink|${ink.join('|')}`,
+          rules: (cls: string) =>
+            `@media print{${ink.map(([at, tail, css]) => `${at}.${cls}${tail}{${css}}`).join('')}}`,
+        }
+      : undefined
+  const panels = prints ? panelLooks(t) : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
     string,
@@ -390,14 +464,21 @@ export function prepareStyles(
   const iconSized: string[] = []
   const grainy: string[] = [],
     filled: string[] = [],
+    capped: string[] = [],
     // the textFill blocks that have a fill of their own on any layer, or clip it (bgClip)
     boxed: string[] = [],
     fitted: string[] = []
+  /** The lines sized by a hidden copy of their words: `true` where the copy is an element of its own. */
+  const fits = new Map<string, boolean>()
+  let shader = false
   let edgeFaded = false
+  let hyphenated = false
+  let hung = false
   // blocks that appear after scrolling, a pinned footer, any tooltip, and any link back to the top of the page: also shared rules
   const appearing = new Map<number, string[]>(),
     revealed: string[] = [],
-    sided: { id: string; w: number }[] = []
+    // each header column with its width and the narrowest window it stands in
+    sided: { id: string; w: number; min: number }[] = []
   // the kinds of the page's disabled nodes
   const offKinds = new Set<string>()
   const tails = new Map(STATE_SEL)
@@ -493,6 +574,9 @@ export function prepareStyles(
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
     if (!spec) return
     const r = noRules()
+    linkStyle ||= declsOf(w.style).some(d => d?.links)
+    // the editor draws no shader
+    shader ||= ctx.mode !== 'edit' && !!gpuMotion(w)
     const props = w.props ?? {}
     const checked =
       checkStyle(
@@ -511,8 +595,13 @@ export function prepareStyles(
       delete st.base?.unitHover
       for (const d of declsOf(st)) if (d.cursor === 'pointer') delete d.cursor
     }
+    // a first letter cut from a word whose letters join would break the word (measure/silent.ts says so)
+    if (joinsFirst(wordsOf(w))) for (const d of declsOf(st)) delete d.dropCap
+    // the canvas is a screen
+    if (ctx.mode === 'edit') delete st.print
     // the layer a button opens; its `expanded` layer has nothing to follow without one
     const opens = openedBy(w).find(id => SAFE_ID.test(id))
+    if (opens && opensOnHover(w)) hoverLinks.add(opens)
     if (opens === undefined) delete st.expanded
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
@@ -717,7 +806,7 @@ export function prepareStyles(
       if (centred(ctx.centre, w, p))
         // a web block is as wide as its parent up to its max width, so the width is the parent's unless one is set
         r.base.push(
-          w.style?.base?.width === undefined
+          w.style?.base?.width === undefined && !OWN_WIDTH.has(w.kind)
             ? 'align-self:center;width:100%'
             : 'align-self:center',
         )
@@ -734,9 +823,13 @@ export function prepareStyles(
         )
       )
         r.base.push(`align-self:${f.align}`)
-    } else if (ctx.centre && p?.kind === 'box' && centred(true, w, null)) {
-      // a block parent: the same as `margin-inline:auto`
-      r.base.push('margin-inline:auto')
+    } else if (p?.kind === 'box' && centred(ctx.centre, w, null)) {
+      // a block parent: the same as `margin-inline:auto`, which a button's inline box does not take
+      r.base.push(
+        w.kind === 'button'
+          ? 'display:flex;width:fit-content;margin-inline:auto'
+          : 'margin-inline:auto',
+      )
     } else if (p?.kind === 'grid') {
       const g = w.slot as GridSlot
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]
@@ -768,7 +861,7 @@ export function prepareStyles(
     // a stop does nothing until its scroller snaps, so a parent that snaps in an entry needs no rule of that entry here; one that scrolls in base is the scroller, or an outer one would stop at them
     if (
       !p?.style?.base?.snap &&
-      ['scroll-x', 'scroll-y'].includes(p?.style?.base?.overflow ?? '') &&
+      scrollsBy(p?.style?.base) &&
       [p?.style?.when, p?.style?.atWidth].some(
         l =>
           Array.isArray(l) && l.some(x => whenDecls(x).some(([, d]) => d.snap)),
@@ -907,13 +1000,12 @@ export function prepareStyles(
     const ownList = (d: Decl) => !!(d.transition || d.follow?.lag)
     const ownTransition =
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
-    const hasBox =
-      !!st.base?.textFill &&
-      declsOf(st).some(d =>
-        (['bg', 'gradient', 'bgImage', 'bgClip'] as const).some(
-          k => d[k] !== undefined,
-        ),
-      )
+    const hasBox = !!st.base?.textFill && hasOwnBox(st)
+    const bare = inks.some(x => x.bare.has(w.id))
+    if (bare) r.base.push('--s-pf:0px')
+    /** A look whose fill a printed page leaves out is outlined there instead: how wide the line is. */
+    const mark = (css: string, d: Decl) =>
+      bare && hasFill(d) ? [css, '--s-pf:2px'].filter(Boolean).join(';') : css
     // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
     const layerCss = (d: Decl, over: boolean) => {
       // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient
@@ -948,7 +1040,9 @@ export function prepareStyles(
       const ta = w.kind === 'button' ? d?.textAlign : undefined
       return [
         // A menu that scrolls sideways (tabs) stays on one line: `wrap` can only turn wrapping on, and a menu wraps by default.
-        w.kind === 'menu' && d?.overflow === 'scroll-x' && 'flex-wrap:nowrap',
+        w.kind === 'menu' &&
+          (d?.overflow === 'scroll-x' || d?.overflow === 'scroll') &&
+          'flex-wrap:nowrap',
         // a field in a row has its words centred on its control; back to a column, the label stretches again
         w.kind === 'field' &&
           d?.direction &&
@@ -972,10 +1066,12 @@ export function prepareStyles(
       if (v === 'base' || (WIDTH_LAYERS as readonly string[]).includes(v))
         delete d.z
       // Dark's hiding is written late (see `Extra.dark`), after the tablet and phone display restores that would otherwise show it again.
-      if (v === 'dark') delete d.hidden
+      if (v === 'dark' || v === 'print') delete d.hidden
       // A transform is one declaration, so a layer that sets any part restates the parts it inherits (state layers and dark take base; a width layer takes base then each wider width layer).
       if (v !== 'base' && TF.some(k => d[k] !== undefined)) {
-        const wide = (WIDTH_LAYERS as readonly string[]).indexOf(v)
+        // a printed page is as wide as a tablet, and narrower than `md` ends
+        const wide =
+          v === 'print' ? 2 : (WIDTH_LAYERS as readonly string[]).indexOf(v)
         const from = [
           st.base,
           ...(wide < 0 ? [] : WIDTH_LAYERS.slice(0, wide).map(l => st[l])),
@@ -983,6 +1079,7 @@ export function prepareStyles(
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
       let s = layerCss(d, v !== 'base')
+      if ((LASTING as readonly string[]).includes(v)) s = mark(s, d)
       if (v !== 'base' && ownList(d) && holds) s = holds(s)
       if (s) r[v].push(s)
       if (w.kind === 'details')
@@ -1003,15 +1100,39 @@ export function prepareStyles(
       if (reset.length) r.base.splice(resetAt, 0, reset.join(';'))
     }
     if (st.base?.fitWidth) {
+      const exact = !!ctx.exactFit && fitsExactly(w, st)
       r.base.push(
         fitSize(
           wordsOf(w).length,
           !!st.base.upper ||
             (/[A-Z]/.test(wordsOf(w)) &&
               wordsOf(w) === wordsOf(w).toUpperCase()),
+          exact,
         ),
       )
       fitted.push(w.id)
+      if (exact) {
+        // split letters read an element's words as part of the line, and a shader refuses them in any case
+        fits.set(w.id, shader && !splitsText(w))
+        const level = String(props.level)
+        const loose =
+          ctx.styles?.textRange?.displayMax === undefined
+            ? undefined
+            : { h1: '-.035em', h2: '-.025em' }[level]
+        // what the look's rules give the block, said again: an em is worked out where it is declared
+        const track =
+          w.kind === 'button'
+            ? 'var(--s-label-track,normal)'
+            : !/^h[1-6]$/.test(level)
+              ? undefined
+              : ctx.look.headingTracking !== undefined
+                ? 'var(--s-head-track)'
+                : loose
+        if (track) r.base.push(`--s-ls:${track}`)
+        for (const v of VARIANTS)
+          if (st[v]?.letterSpacing !== undefined)
+            r[v].push(`--s-ls:${st[v].letterSpacing}em`)
+      }
     }
     // A list (or a repeating column) laid out as a column and aligned centre or end moves its rows as one block: they share the widest row's width and
     // left edge, instead of each row shrinking to its own text and sitting at its own place (a ragged left edge). One grid column sized to the widest
@@ -1149,6 +1270,88 @@ export function prepareStyles(
         prev = total
       }
     }
+    // Print shows or hides whatever another layer, a state or the kind says, so its display is `!important`.
+    const printed = [st.base, st.tablet, st.md]
+    const wider: [from: number, css: string][] = []
+    const floats = printed.some(d => d?.pin || d?.position === 'fixed')
+    if (ctx.print && ctx.mode === 'live') {
+      // `!important`, as a state or a width written with more weight may be on when the page is printed
+      if (floats || printed.some(d => d?.sticky || d?.position === 'sticky'))
+        r.print.push('position:relative!important;inset:auto!important')
+      // the script holds the way of a pin as a least height and a padding, which only `!important` beats: the block's own are said again
+      // (the padding for WebKit, which does not work it out again when `motion.ts` takes the way out of it)
+      if (stepMotions(w).some(m => m.pinPx)) {
+        const { minHeight, padding } = Object.assign(
+          {},
+          ...printed,
+          st.print,
+        ) as Decl
+        r.print.push(
+          `${minHeight === undefined ? 'min-height:auto' : declCss({ minHeight }, declStyle)}!important`,
+          `${padding === undefined ? 'padding-bottom:0' : declCss({ padding }, declStyle)}!important`,
+        )
+      }
+      // what is in a panel of tabs prints in the look of the entry that shows the panel; a width layer or `print` that says the same comes after it
+      // a key that a width layer sets too is the entry's on a sheet too wide for that layer
+      const holds = (k: keyof Decl) =>
+        st.tablet?.[k] !== undefined ? 1025 : st.md?.[k] !== undefined ? 768 : 0
+      for (const x of Array.isArray(st.when) ? st.when : []) {
+        if (!x?.is || panels!.get(w.id)?.get(x.state) !== x.is) continue
+        for (const [part, said] of whenDecls(x)) {
+          if (part !== 'decl' && !(part === 'dark' && ctx.look.dark === 'dark'))
+            continue
+          for (const from of [0, 768, 1025]) {
+            const d = pick(
+              said,
+              keysOf.filter(
+                k =>
+                  k !== 'hidden' &&
+                  st.print?.[k] === undefined &&
+                  holds(k) === from,
+              ),
+            )
+            if (TF.some(k => d[k] !== undefined))
+              Object.assign(d, pick(st.base, TF), pick(said, TF))
+            const css = layerCss(d, true)
+            if (css && !from) r.print.push(important(css))
+            else if (css) wider.push([from, important(css)])
+          }
+        }
+      }
+      if (declsOf(st).some(d => d.clampLines) && !st.print?.clampLines)
+        r.print.push(
+          '-webkit-line-clamp:none!important;overflow:visible!important',
+        )
+      if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
+        r.print.push(
+          'overflow:visible!important;height:auto!important;max-height:none!important;flex-wrap:wrap!important',
+        )
+    }
+    // every panel of a set of tabs prints, each under its tab's name (`data-tab`), which stands over a row and not beside its first block
+    const panel =
+      ctx.print &&
+      ctx.mode === 'live' &&
+      tabsOf(w) === 'panel' &&
+      !!panelShows(w)
+    if (panel && isRow(w)) r.print.push('flex-wrap:wrap!important')
+    if (
+      st.print?.hidden ??
+      (ctx.print && ctx.mode === 'live' && (floats || NOT_PRINTED.has(w.kind)))
+    )
+      r.print.push('display:none!important')
+    else if (
+      panel ||
+      (st.print?.hidden === false &&
+        (w.hide || declsOf(st).some(d => d.hidden)))
+    )
+      r.print.push(
+        `display:${
+          r.base
+            .findLast(x => x.startsWith('display:') && x !== 'display:none')
+            ?.slice(8)
+            .split(';')[0] ?? displayOf(spec, w)
+        }!important`,
+      )
     // Visibility wins over wrapping's display changes, including inherited phone visibility.
     if (st.base?.hidden) r.base.push('display:none')
     // Hidden in the base and shown in dark (the dark half of a light/dark pair): the dark layer restates the display.
@@ -1271,7 +1474,7 @@ export function prepareStyles(
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
-        if (shows) css = withBeside(css, x.d, under)
+        if (shows) css = mark(withBeside(css, x.d, under), x.d)
         if (shows && layered && part === 'decl')
           css = [...letGo(x.d, st.base), css].filter(Boolean).join(';')
         const turn = shows && turnOf(x.d)
@@ -1662,7 +1865,7 @@ export function prepareStyles(
           ? props.markerMs
           : 0
       const fold =
-        props.foldOn === 'phone' || props.foldOn === 'never'
+        foldsOn(props.foldOn) || props.foldOn === 'never'
           ? props.foldOn
           : undefined
       const slide = opening
@@ -1694,15 +1897,15 @@ export function prepareStyles(
     }
     if (
       w.kind === 'menu' &&
-      (props.as === 'dropdown' || props.foldOn === 'phone')
+      (props.as === 'dropdown' || foldsOn(props.foldOn))
     ) {
-      const fold = props.foldOn === 'phone' ? 'phone' : undefined
+      const fold = foldsOn(props.foldOn) ? props.foldOn : undefined
       const toggle =
         fold && ['icon', 'box', 'outline'].includes(props.toggle as string)
           ? (props.toggle as string)
           : undefined
       more.push({
-        key: `${fold ? 'dropdown|phone' : 'dropdown'}${toggle ? `|${toggle}` : ''}`,
+        key: `${fold ? `dropdown|${fold}` : 'dropdown'}${toggle ? `|${toggle}` : ''}`,
         rules: dropdownRules(fold, toggle),
       })
     }
@@ -1793,6 +1996,19 @@ export function prepareStyles(
       more.push({
         key: `unithover|${!!uh.color}`,
         rules: unitHoverRules(!!uh.color),
+      })
+    const ink = inkRules(w.id)
+    if (ink.length) more.push(inkExtra(ink)!)
+    if (wider.length)
+      more.push({
+        key: `wider|${wider.join('|')}`,
+        rules: cls =>
+          wider
+            .map(
+              ([from, css]) =>
+                `@media print and (min-width:${from}px){.${cls}{${css}}}`,
+            )
+            .join(''),
       })
     const ownAll = more.reduce<typeof own>(
       (acc, x) => ({
@@ -1990,7 +2206,9 @@ export function prepareStyles(
       extra,
       // a filter or scheme button the tools script marks aria-pressed, a button with `pressed`, a tab the states script marks aria-selected
       w.kind !== 'button'
-        ? undefined
+        ? marksLinks && w.kind === 'text'
+          ? MARKED_SEL
+          : undefined
         : schemes ||
             props.pressed !== undefined ||
             w.action?.moves ||
@@ -1998,7 +2216,9 @@ export function prepareStyles(
           ? PRESSED_SEL
           : tabsOf(w) === 'tab'
             ? SELECTED_SEL
-            : undefined,
+            : marksLinks
+              ? MARKED_SEL
+              : undefined,
       VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
       opens,
     )
@@ -2010,6 +2230,9 @@ export function prepareStyles(
     const decls = declsOf(st)
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (decls.some(d => d.edgeFade)) edgeFaded = true
+    if (decls.some(d => d.hyphens)) hyphenated = true
+    if (decls.some(d => d.dropCap)) capped.push(w.id)
+    hung ||= decls.some(d => d.hangQuotes !== undefined)
     if (st.base?.textFill) (hasBox ? boxed : filled).push(w.id)
     if (ctx.mode === 'live') {
       if (st.base?.appearAfter !== undefined)
@@ -2018,7 +2241,13 @@ export function prepareStyles(
           w.id,
         ])
       if (st.base?.reveal) revealed.push(w.id)
-      if (st.base?.side) sided.push({ id: w.id, w: st.base.side })
+      const side = st.base?.side
+      if (side !== undefined)
+        sided.push(
+          typeof side === 'number'
+            ? { id: w.id, w: side, min: 901 }
+            : { id: w.id, w: side.width, min: ENDS[side.foldOn] + 1 },
+        )
     }
     if (
       ((typeof props.tip === 'string' && props.tip) || w.bind?.tip) &&
@@ -2480,12 +2709,18 @@ export function prepareStyles(
             declStyle,
             true,
           )
-        if (s || override)
-          add(`${w.id}:run${i}`, 'run', {
-            ...noRules(),
-            base: s ? [s] : [],
-            phone: override ? [override] : [],
-          })
+        const ink = inkExtra(inkRules(`${w.id}:run${i}`))
+        if (s || override || ink)
+          add(
+            `${w.id}:run${i}`,
+            'run',
+            {
+              ...noRules(),
+              base: s ? [s] : [],
+              phone: override ? [override] : [],
+            },
+            ink && { key: ink.key, base: ink.rules },
+          )
       })
     }
   })
@@ -2592,6 +2827,13 @@ export function prepareStyles(
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::before`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:${GRAIN};mix-blend-mode:overlay;opacity:var(--s-grain,0)}`
     }
     if (edgeFaded) css += EDGE_FADE
+    if (hung) css += HANG_QUOTES
+    if (capped.length) {
+      const c = clsOf(capped)
+        .map(x => `.${x}::first-letter`)
+        .join(',')
+      css += dropCapCss(c)
+    }
     // the base sheet gives every button the hand; no weight, so a cursor the author chooses wins (the editor disables every button)
     if (offKinds.has('button') && ctx.mode !== 'edit')
       css += ':where(.s-site button:disabled){cursor:default}'
@@ -2600,6 +2842,7 @@ export function prepareStyles(
       css += `:has(${clsOf(fitted)
         .map(c => `>.${c}`)
         .join(',')}){container-type:inline-size}`
+    if (fits.size) css += FIT_CSS
     // a details' summary: the state is the summary's own, except `open`, which is the item's
     const summaryOf = (v: Variant, c: string) =>
       v === 'open'
@@ -2647,7 +2890,7 @@ export function prepareStyles(
               [...(opens ?? [])]
                 .map(
                   id =>
-                    `:where(:root:has(#${domId(id).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}${opens!.size > 1 ? `:where([commandfor="${domId(id)}"])` : ''}`,
+                    `:where(:root:has(#${domId(id).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}${opens!.size > 1 ? `:where([commandfor="${domId(id)}"]${hoverLinks.has(id) ? `,[data-hover="${domId(id)}"]` : ''})` : ''}`,
                 )
                 .join(',')
           : (c, k, p) => stateSel(v, c, k, p),
@@ -2719,8 +2962,8 @@ export function prepareStyles(
     )
     // A word is never split across lines: `anywhere` and `break-word` break "Permissions" in a narrow track, so the word stays whole and a word too wide for its box overflows (the overflow and off-screen checks report it).
     if (ctx.centre)
-      css +=
-        ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:normal;word-break:normal;hyphens:manual}'
+      // `manual` is what a text has anyway: written on the text itself it would keep a container's `hyphens` from it
+      css += `:where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:normal;word-break:normal${hyphenated ? '' : ';hyphens:manual'}}`
     if (tablet) css += `@media (max-width: 1024px){${tablet}}`
     // md and sm end below Tailwind's `md:` and `sm:` (768 and 640 px): 767 and 639, a whole number as the surface's width answer reads (`forLayout`).
     for (const [v, width] of [
@@ -2763,6 +3006,12 @@ export function prepareStyles(
       }),
       nodes,
     )
+    const onPrint = rules(
+      'print',
+      c => `.${c}`,
+      c => summaryOf('base', c),
+    )
+    if (onPrint) css += `@media print{${onPrint}}`
     // textFill: the gradient (--s-tf, set by the block's layers) is painted into the letters only where the browser can clip a background to text and forced colours are off; elsewhere the plain colour shows. Last, so a colour set by any layer, state or width does not undo the transparent fill. Only a fill set on the base layer paints (a layer alone would leave the letters with nothing to show).
     if (filled.length)
       css += `@supports ((-webkit-background-clip:text) or (background-clip:text)){@media (forced-colors:none){${clsOf(
@@ -2855,14 +3104,16 @@ export function prepareStyles(
       css +=
         '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}'
     const own = escapeCss(css)
-    // A shape writes its paint inline, so the site colours and shadows it points at are named here for the look's variables.
-    let shapeRefsOf = ''
+    // A shape writes its paint inline and a motion its colours in its keyframes, so the site colours and shadows they point at are named here for the look's variables.
+    let inlineRefs = ''
     walk(t, w => {
-      if (w.kind === 'shape' && w.props) shapeRefsOf += shapeRefs(w.props)
+      if (w.kind === 'shape' && w.props) inlineRefs += shapeRefs(w.props)
+      for (const m of stepMotions(w))
+        if ('steps' in m) inlineRefs += motionColours(m.steps)
     })
     return {
       css:
-        lookCss(ctx.look, siteStyles, css + shapeRefsOf, ctx.style.fontFamily) +
+        lookCss(ctx.look, siteStyles, css + inlineRefs, ctx.style.fontFamily) +
         own,
       rules: own,
     }
@@ -2871,12 +3122,14 @@ export function prepareStyles(
     sheet: emit,
     anchors,
     classOf,
+    linkStyle,
+    fits,
     appearByClass: new Map(
       [...appearing].flatMap(([vh, ids]) =>
         clsOf(ids).map(cls => [cls, vh] as const),
       ),
     ),
-    sideClasses: new Set(clsOf(sided.map(s => s.id))),
+    sideClasses: new Map(sided.map(s => [classOf.get(s.id)!, s.min])),
     pulseClasses: new Set(clsOf(pulsing)),
     inlineRestores: new Set(
       all.filter(e => e.inline || e.extra?.restoresInline).map(e => e.cls),

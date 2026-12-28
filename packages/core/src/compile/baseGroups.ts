@@ -15,6 +15,7 @@ const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-skip': 'skip',
   's-code': 'code',
   's-lb': 'label',
+  's-a': 'link',
   's-pic': 'picture',
   's-pic-w': 'picture',
   's-two': 'two',
@@ -39,6 +40,7 @@ export function baseGroups(tree: HtmlNode | HtmlNode[]): Set<BaseGroup> {
     const { tag, attrs } = n
     if (attrs?.['data-s-pattern'] !== undefined) used.add('pattern')
     if (attrs?.['data-cal'] !== undefined) used.add('calendar')
+    if (attrs?.['data-read'] !== undefined) used.add('read')
     if (tag === 'dialog' || attrs?.popover !== undefined) used.add('layer')
     if (tag === 'form') used.add('form')
     if (tag === 'th' || tag === 'caption') used.add('table')

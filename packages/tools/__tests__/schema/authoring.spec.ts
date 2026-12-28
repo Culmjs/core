@@ -1587,7 +1587,7 @@ test('a bad style value, look, repeat or trigger fails at its path', () => {
       '/root/style/base/size',
     ],
     [
-      node({ style: { base: { overflow: 'scroll' } } }),
+      node({ style: { base: { overflow: 'auto' } } }),
       '/root/style/base/overflow',
     ],
     [

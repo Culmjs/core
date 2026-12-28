@@ -16,7 +16,9 @@ export type PackedTrack = [
   instances: [token: number, startMs: number][],
   frames: Keyframe[],
   options: KeyframeAnimationOptions & { duration: number },
-  revealFrames?: Keyframe[],
+  revealFrames?: Keyframe[] | null,
+  /** The token of the line these two frames follow, from `along` to `along`. */
+  line?: number,
 ]
 export type Scene = {
   trigger:
@@ -67,9 +69,11 @@ export function hostMotion(
   signal?: AbortSignal,
 ): void {
   // gen-scripts specializes this literal for stationary load/entrance pages.
+  // `scenes`: a pin, or a block that goes along a line.
   // Direct imports, including the editor's abortable host, always get full support.
   const interactive = true,
-    abortable = true
+    abortable = true,
+    scenes = true
   type Realm = Window & typeof globalThis
   const RO = (w as Realm).ResizeObserver,
     IO = (w as Realm).IntersectionObserver,
@@ -106,12 +110,19 @@ export function hostMotion(
   const schedule = (r: () => void) => (pending.add(r), drive())
   const cancel = (r: () => void) => pending.delete(r) && drive()
 
-  doc.querySelectorAll('[' + attr + ']').forEach(owner => {
-    const s: Scene = JSON.parse(owner.getAttribute(attr)!)
+  doc
+    .querySelectorAll('[' + attr + ']')
+    .forEach(owner =>
+      ([] as Scene[])
+        .concat(JSON.parse(owner.getAttribute(attr)!))
+        .forEach(s => scene(owner, s)),
+    )
+  // `_on` counts the programs of the owner that run: `data-cm-on` stays until the last one stops.
+  function scene(owner: Element & { _on?: number }, s: Scene) {
     if (interactive && s.native && clock('view')) return
     const tr = s.trigger,
       parts = s.parts,
-      pin = s.pin,
+      pin = scenes ? s.pin : 0,
       layout = s.layout,
       fonts = parts && doc.fonts
     const state = interactive && Array.isArray(tr),
@@ -151,7 +162,13 @@ export function hostMotion(
         owned.set(k || a, a),
         animations.push(a)
       )
-      const marked = (v: boolean) => owner.toggleAttribute('data-cm-on', v)
+      let held = false
+      const marked = (v: boolean) => {
+        if (v != held) owner._on = (owner._on || 0) + (v ? 1 : -1)
+        held = v
+        owner.toggleAttribute('data-cm-on', !!owner._on)
+        return v
+      }
       const watchSize = (r: () => void, els: Element[] = [owner]) => {
         sizes = new RO(r)
         els.forEach(e => sizes!.observe(e))
@@ -173,6 +190,37 @@ export function hostMotion(
       const start = () => {
         marked(true)
         const origin = doc.timeline.currentTime
+        // Read before anything moves: 65 places of the line, each from where the target rests.
+        const routes = new Map<unknown, Keyframe[]>()
+        if (scenes)
+          s.tracks
+            .concat(...(parts || []).map(p => p.tracks))
+            .forEach(([refs, frames, , , line]) => {
+              const e = line && (locate(line) as SVGPathElement | null),
+                // a line drawn in several strokes is a group, the whole line first in it
+                g = e && (e.matches('path') ? e : e.querySelector('path')),
+                m = g && g.getScreenCTM()
+              if (m)
+                refs.forEach(ref => {
+                  const el = locate(ref[0])
+                  if (!el) return
+                  const b = rect(el),
+                    [p0, p1] = frames.map(f => +(f.along as number))
+                  routes.set(
+                    ref,
+                    Array.from({ length: 65 }, (_, i) => {
+                      const p = g
+                        .getPointAtLength(
+                          g.getTotalLength() * (p0 + ((p1 - p0) * i) / 64),
+                        )
+                        .matrixTransform(m)
+                      return {
+                        translate: `${p.x - b.x - b.width / 2}px ${p.y - b.y - b.height / 2}px`,
+                      }
+                    }),
+                  )
+                })
+            })
         const apply = (
           tracks: PackedTrack[] | undefined,
           off: number,
@@ -180,8 +228,10 @@ export function hostMotion(
         ) =>
           tracks &&
           tracks.forEach(([refs, frames, timing, reveal]) => {
-            const keys = reveal && clock('scroll') ? reveal : frames
             refs.forEach(ref => {
+              const keys =
+                (scenes && routes.get(ref)) ||
+                (reveal && clock('scroll') ? reveal : frames)
               const id = ref[0],
                 el = (member || locate(id)) as
                   (Element & Partial<SVGGeometryElement>) | null
@@ -236,6 +286,15 @@ export function hostMotion(
           s.tracks.forEach(t => (t[2].duration = duration))
         }
         apply(s.tracks, 0)
+        // a pinned scene is built again by the window's resize
+        if (scenes && routes.size && !pin && !sizes) {
+          restore = restore || (() => {})
+          let w0 = owner.clientWidth
+          watchSize(() => {
+            if (w0 !== owner.clientWidth) re()
+            w0 = -1
+          })
+        }
         if (resume >= 0) seek(resume)
         // A newer run ignores this one's wait. A cancelled clock rejects it, but a
         // clock a rebuild keeps (a fixed block of a split) can still resolve it.
@@ -259,7 +318,7 @@ export function hostMotion(
           return
         }
         sizes = disc(sizes)
-        if (interactive && pin) {
+        if (scenes && pin) {
           const bal: [HTMLElement, number][] = [],
             hold = (e: Element, f: Keyframe) =>
               keep(e.animate([f, f], { fill: 'both' })),
@@ -327,6 +386,19 @@ export function hostMotion(
         // where a pinned block's top was when the page was last drawn, and how wide the window
         seen = 1,
         wide = 0
+      // Find in page, an address or the focus scrolls the block around a wide moving row, and the scene moves the row too: only the scene does. A list of cards is left as the visitor put it.
+      let home: () => void
+      if (scenes)
+        home = () =>
+          animations.forEach(a => {
+            const t = (a.effect as KeyframeEffect).target
+            if (owner.contains(t))
+              for (let n = t!; n !== owner;) {
+                n = n.parentElement!
+                if (n.scrollLeft && t!.scrollWidth > n.clientWidth)
+                  n.scrollLeft = 0
+              }
+          })
       function syncView(ev?: IntersectionObserverEntry[] | Event) {
         if (scope.aborted) return
         if (ev)
@@ -387,6 +459,7 @@ export function hostMotion(
             if (!area(r) || (pin && hidden(child!))) stop()
             else if (!pointer || x != null) {
               play()
+              if (scenes && pin) home()
               seek(
                 duration *
                   unit(
@@ -450,7 +523,7 @@ export function hostMotion(
             'scroll resize',
             e => {
               const rs = e.type[0] === 'r'
-              if (pin && rs && animations.length) {
+              if (scenes && pin && rs && animations.length) {
                 // The room a pin holds is measured without it, taking it away scrolls the page, and at another width a text above wraps again: put the visitor back where they were. At the same width that is where they are now: they may have scrolled since the page was drawn.
                 // shortcut: a scroll in the very frame in which the width changes is lost
                 const inside =
@@ -480,6 +553,51 @@ export function hostMotion(
             },
             true,
           )
+        if (scenes && pin) {
+          // the page goes to the part of the scene that shows this block
+          const show = (q: string) =>
+            w.requestAnimationFrame(() => {
+              const el = owner.querySelector(q)
+              play()
+              if (!animations.length || !el) return
+              home()
+              const now = unit(-rect(owner).top / pin),
+                // how much of it is past the window's sides, then how far its middle is from the window's
+                miss = (t: number) => {
+                  seek(duration * t)
+                  const { left, right } = rect(el),
+                    W = w.innerWidth
+                  return el.checkVisibility &&
+                    !el.checkVisibility({ opacityProperty: true })
+                    ? Infinity
+                    : (max(0, -left) + max(0, right - W)) * 1e4 +
+                        abs(left + right - W)
+                }
+              let at = now,
+                best = miss(now)
+              if (best >= 1e4)
+                for (let t = 0; t <= 60; t++) {
+                  const m = miss(t / 60)
+                  if (m < best) {
+                    best = m
+                    at = t / 60
+                  }
+                }
+              seek(duration * now)
+              if (at !== now)
+                w.scrollBy({
+                  top: rect(owner).top + at * pin,
+                  behavior: 'instant',
+                })
+            })
+          on(owner, 'focusin', () => show(':focus-visible'))
+          on(w, 'hashchange', () => show(':target'))
+          // a page that is loaded again, or gone back to, is where the visitor left it
+          const nav = w.performance.getEntriesByType(
+            'navigation',
+          )[0] as PerformanceNavigationTiming
+          if (nav && nav.type === 'navigate') show(':target')
+        }
         if (scrub) {
           if (pointer)
             on(
@@ -553,6 +671,6 @@ export function hostMotion(
     media.addEventListener('change', cfg, abortable ? { signal } : undefined)
     if (abortable) abort(signal, clear)
     cfg()
-  })
+  }
   if (abortable) abort(signal, () => delete doc._cm)
 }

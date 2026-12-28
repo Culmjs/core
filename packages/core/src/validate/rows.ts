@@ -8,6 +8,7 @@ import type {
 } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { applyOverride, settingEnd } from '../document/components.ts'
+import { foldsOn } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { itemRefs } from '../document/app.ts'
@@ -28,7 +29,7 @@ import {
 
 /**
  * What a published page cannot honour, refused at the edit rather than dropped when it is written. Site-only (`SITE`), so these sentences
- * never reach a surface's client (but for the menu toggle's, which a surface refuses in the same words, `surface.toggle`): a top block's show condition, a menu's `toggle` where the menu does not fold on phone, and what a live list's row, which the page script copies and fills, cannot realise.
+ * never reach a surface's client (but for the menu toggle's, which a surface refuses in the same words, `surface.toggle`): a top block's show condition, a menu's `toggle` where the menu does not fold, and what a live list's row, which the page script copies and fills, cannot realise.
  */
 const UC = 'UNSUPPORTED_CAPABILITY'
 const WHO: Record<Which, string> = {
@@ -98,6 +99,8 @@ const ROW_ANNOUNCE =
   'A live list draws its rows anew with each load, so a row cannot say what changed: put announce on a block around the list.'
 const ROW_STATE =
   'A live list copies its row after the page scripts have run, so a row cannot hold its own state. Move the state to a block outside the list.'
+const ROW_FILM =
+  'A live list copies its rows after the page scripts have run, so a video in a row cannot start by itself. Remove autoplay, or move the video out of the list.'
 /** The trigger verbs of `data-s-on` that the list tools do not own (a list action in a row is refused by `checkComposedLive`). */
 const WIRED_ONCE = [
   'set',
@@ -150,8 +153,8 @@ const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
   const out: Wrong[] = []
   const say = (tag: string, message: string, path: string) =>
     void out.push({ tag, message, path })
-  // the compiler draws the toggle glyph only on a menu that folds on phone
-  if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+  // the compiler draws the toggle glyph only on a menu that folds
+  if (w.kind === 'menu' && p.toggle !== undefined && !foldsOn(p.foldOn))
     say('toggle', TOGGLE, 'props.toggle')
   if (Array.isArray(p.runs))
     (p.runs as unknown[]).forEach((x, ri) => {
@@ -167,6 +170,8 @@ const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
     runsHave(p.runs, x => fromItem(x.bind) || fromItem(x.bindHref))
   )
     say('row-code', ROW_CODE, 'props.runs')
+  if (w.kind === 'video' && p.autoplay === true)
+    say('row-film', ROW_FILM, 'props.autoplay')
   // a block a state shows is drawn anew with each load, and a block that is new starts from its starting rule; a details has none, and a layer opens only when told to
   if (replays(c, w)) say('row-opening', ROW_OPENING, 'style.base.transition')
   return out
@@ -184,7 +189,9 @@ const mayBeWrong = (
     runs.some(r => runsHave(r, x => fromValue(x.bindHref))) ||
     (props.some(p => p.level === 'code') &&
       runs.some(r => runsHave(r, x => !!x.bind || !!x.bindHref))) ||
-    (row && parts.some(o => o.style?.base?.transition?.opening === true))
+    (row &&
+      (parts.some(o => o.style?.base?.transition?.opening === true) ||
+        props.some(p => p.autoplay === true)))
   )
 }
 /** The looks that apply by default (`byDefault`), and those that apply when a use makes the pick of look `i` (`picked[i]`), by index and in order. */

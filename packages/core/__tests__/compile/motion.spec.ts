@@ -20,6 +20,7 @@ import { split } from '../../src/compile/subtree.ts'
 import type { Scene } from '../../src/scripts/motionHost.ts'
 import {
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   TIMELINE_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
@@ -346,7 +347,10 @@ test('native fallback membership is per rendered owner, including when a scrollp
   )
   const rendered = new Map<Node, HtmlNode>()
   const site = siteElement(doc, home, p, { used: false }, rendered)
-  const result = motionCss(p.trees, site, rendered, registry, p)
+  const result = motionCss(p.trees, site, rendered, registry, {
+    ...p,
+    texts: undefined,
+  })
   assert.deepEqual(result.problems, [])
   assert.deepEqual(
     [...result.nativeScroll].map(n => n.id),
@@ -374,7 +378,14 @@ test('scrollport and visibility must coincide in the same theme, including for t
   header.style = { base: { side: 240 } }
   const withHeader = siteWith([], { header })
   assert.match(page(withHeader).css, /animation-timeline:view\(\)/)
-  delete phone.hide
+  // folded on phone alone, it is a scrollport at 601 px too, where the target shows
+  header.style = { base: { side: { width: 240, foldOn: 'phone' } } }
+  phone.hide = undefined
+  phone.style = { base: { hidden: true }, md: { hidden: false } }
+  assert.equal(compilePage(withHeader, 'home', { registry }).ok, false)
+  header.style = { base: { side: { width: 240, foldOn: 'tablet' } } }
+  assert.match(page(withHeader).css, /animation-timeline:view\(\)/)
+  delete phone.style
   assert.equal(compilePage(withHeader, 'home', { registry }).ok, false)
 })
 test('a scrollport and the complete target path need a common declared-state assignment', () => {
@@ -604,10 +615,10 @@ test('stationary entrances ship only playback; one interactive shared-root scene
     }),
   ]
   const mixed = page(doc)
-  assert.equal(mixed.scripts.at(-1)?.code, TIMELINE_SCRIPT)
+  assert.equal(mixed.scripts.at(-1)?.code, TRIGGERS_TIMELINE_SCRIPT)
   assert.equal(
     mixed.stats.scriptBytes.timeline,
-    Buffer.byteLength(TIMELINE_SCRIPT),
+    Buffer.byteLength(TRIGGERS_TIMELINE_SCRIPT),
   )
 })
 

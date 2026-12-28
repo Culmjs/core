@@ -107,7 +107,7 @@ export type Op =
       state?: StateDecl[] | null
       on?: Trigger[] | null
     } & At)
-  | ({ op: 'setMotion'; motion: Motion | null } & At)
+  | ({ op: 'setMotion'; motion: Motion | Motion[] | null } & At)
   | ({ op: 'setLive'; live: Live | null } & At)
   | {
       op: 'insertBlock'
@@ -183,10 +183,12 @@ export type Op =
       op: 'setSite'
       name?: string
       languages?: Language[]
-      centreMaxWidth?: boolean
+      centreMaxWidth?: boolean | 'all'
       navigation?: 'swap' | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
+      hideEmails?: boolean | null
+      print?: boolean | null
       url?: string | null
       redirects?: Record<string, string> | null
     }

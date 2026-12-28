@@ -6,6 +6,8 @@ import {
   defaultSiteStyles,
   insertBlock,
   kindSpec,
+  motionsOf,
+  stepRefs,
   readSettings,
   targetOf,
   walk,
@@ -655,14 +657,9 @@ export function fileEdits(
       }
       for (const v of Object.values(n.set ?? {}))
         if (typeof v === 'string') targets.push(v)
-      if (n.motion && 'steps' in n.motion)
-        for (const s of n.motion.steps)
-          if (
-            typeof s.target === 'object' &&
-            s.target !== null &&
-            typeof s.target.id === 'string'
-          )
-            targets.push(s.target.id)
+      for (const m of motionsOf(n))
+        for (const s of 'steps' in m ? m.steps : [])
+          targets.push(...stepRefs(s).map(([id]) => id))
       for (const target of targets)
         if (inAfter.has(target)) pinTarget(target, tree)
     })
@@ -742,6 +739,8 @@ export function fileEdits(
       | 'navigation'
       | 'cache'
       | 'dnsPrefetch'
+      | 'hideEmails'
+      | 'print'
       | 'url'
       | 'redirects',
   ) => {
@@ -767,6 +766,8 @@ export function fileEdits(
     'navigation',
     'cache',
     'dnsPrefetch',
+    'hideEmails',
+    'print',
     'url',
     'redirects',
   ] as const)
@@ -937,7 +938,7 @@ export function fileEdits(
       sync(
         file,
         [],
-        { icon: '', on: true, inMenu: true, inFooter: false, ...own },
+        { icon: '', on: true, inMenu: false, inFooter: false, ...own },
         aFields,
       )
     syncNode(file, ['root'], bRoot, aRoot, undefined)

@@ -29,8 +29,12 @@ import type { RegisteredIsland } from '../registry/index.ts'
 
 export type ElementCtx = {
   classOf: ReadonlyMap<string, string>
+  /** The site or a block has a `links` style: each link of a text takes the class its base rule names. */
+  linkStyle?: boolean
+  /** The texts and buttons whose `fitWidth` is sized by a hidden copy of the words: `true` where the copy is an element. */
+  fits?: ReadonlyMap<string, boolean>
   doc: Pick<SiteDocument, 'pages' | 'languages'> &
-    Partial<Pick<SiteDocument, 'look' | 'values' | 'header'>>
+    Partial<Pick<SiteDocument, 'look' | 'values' | 'header' | 'print'>>
   links: Links
   /** The page in each of the site's languages, which a `languages` menu lists. */
   alternates?: readonly Alternate[]
@@ -117,6 +121,8 @@ export type Inner = ElementCtx & {
   /** Inside a kept island's fallback: every node whose id is safe carries its DOM id, so the module finds it. */
   stableIds?: boolean
   inForm?: boolean
+  /** Inside a block with `current: "auto"`: each link marks itself (`currentAttrs`). */
+  marks?: boolean
 }
 export type Attrs = NonNullable<HtmlNode['attrs']>
 export type Props = Record<string, unknown>

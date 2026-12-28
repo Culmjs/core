@@ -112,7 +112,7 @@ export function scrollRules({
 }: {
   appearing: ReadonlyMap<number, string[]>
   revealed: string[]
-  sided: { id: string; w: number }[]
+  sided: { id: string; w: number; min: number }[]
   spotty: string[]
   classOf: ReadonlyMap<string, string>
   clsOf: (ids: string[]) => string[]
@@ -136,10 +136,11 @@ export function scrollRules({
   // reveal: the footer's wrapper stays at the foot of the window and the page, opaque and above it, scrolls off to uncover it. Wide and tall windows only: a footer taller than the window could not be read.
   if (revealed.length)
     css += `@media (min-width:601px) and (min-height:561px){${revealed.map(id => `.s-site:has(.${classOf.get(id)})`).join(',')}{isolation:isolate}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>.s-footer`).join(',')}{position:sticky;bottom:0;z-index:-1;background-color:var(--s-bg)}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>main`).join(',')}{position:relative;background-color:var(--s-bg)}}`
-  // side: from 901 px up the header is a sticky left column and the page and footer stack beside it; narrower, the header stays the bar it is.
+  // side: from its `min` up (901 px, or past the layer `foldOn` names) the header is a sticky left column and the page and footer stack beside it; narrower, the header stays the bar it is.
   // A column covers nothing above an anchor, so the page's scroll-padding for a header bar is taken back.
-  if (sided.length)
-    css += `@media (min-width:901px){${sided
+  for (const at of new Set(sided.map(s => s.min)))
+    css += `@media (min-width:${at}px){${sided
+      .filter(s => s.min === at)
       .map(({ id, w }) => {
         const c = `:has(.${classOf.get(id)})`
         const s = `.s-site${c}`

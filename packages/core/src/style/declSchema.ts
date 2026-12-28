@@ -1,6 +1,7 @@
 // The JSON Schema of each style value. Kept apart from PROPS so a client bundle that checks styles does not carry it.
 // A schema may be looser than the property's `check` (a rule across fields), never stricter.
 import type { Decl } from '../document/index.ts'
+import { WIDTH_LAYERS } from '../document/layers.ts'
 import {
   ANCHOR_ALIGNS,
   ANCHOR_SIDES,
@@ -12,6 +13,7 @@ import {
   EASES,
   FILTERS,
   FONT_RE,
+  MAX_TEXT,
   NAME_RE,
   OFFSET_RANGE,
   POINTS,
@@ -263,7 +265,7 @@ export const DECL_SCHEMAS = {
   opacity: num(0, 1),
   label: { const: true },
   font: matches(FONT_RE),
-  size: num(8, 240),
+  size: num(8, MAX_TEXT),
   weight: num(100, 900),
   lineHeight: num(0.8, 4),
   letterSpacing: num(-0.1, 0.5),
@@ -273,6 +275,7 @@ export const DECL_SCHEMAS = {
   underlineColor: color,
   underlineOffset: num(0, 20),
   baseline: word('baseline'),
+  figures: word('figures'),
   smallCaps: bool,
   nowrap: bool,
   textShadow: obj({
@@ -357,18 +360,35 @@ export const DECL_SCHEMAS = {
     ['shape', 'size'],
   ),
   appearAfter: num(10, 400),
-  fluidSize: obj({ min: num(8, 240), max: num(8, 240), vw: num(0, 100) }, [
-    'min',
-    'max',
-  ]),
-  textColumns: num(1, 4),
+  fluidSize: obj(
+    { min: num(8, MAX_TEXT), max: num(8, MAX_TEXT), vw: num(0, 100) },
+    ['min', 'max'],
+  ),
+  textColumns: any(
+    num(1, 4),
+    obj({ count: num(1, 4), gap: any(...space(0, 200)), rule: sideBorder }, [
+      'count',
+    ]),
+  ),
+  keepWhole: { const: true },
+  spanColumns: { const: true },
+  dropCap: any(
+    { const: 'none' },
+    obj({ lines: num(2, 6), color, font: matches(FONT_RE) }, ['lines']),
+  ),
+  hangQuotes: bool,
+  indent: num(0, 8),
+  hyphens: word('hyphens'),
   clampLines: num(1, 10),
   balance: bool,
   grain: num(0, 1),
   pulse: obj({ kind: oneOf(['ping', 'beat']), ms: num(600, 4000) }),
   spotlight: obj({ size: num(40, 1600), color, strength: num(0.05, 1) }),
   reveal: bool,
-  side: num(160, 480),
+  side: any(
+    num(160, 480),
+    obj({ width: num(160, 480), foldOn: oneOf(WIDTH_LAYERS) }),
+  ),
   follow: some({
     x: num(-200, 200),
     y: num(-200, 200),
@@ -389,6 +409,11 @@ export const DECL_SCHEMAS = {
   animate: oneOf(['pulse', 'spin', 'shimmer']),
   fit: word('fit'),
   focus: obj({ x: num(0, 100), y: num(0, 100) }),
+  links: some({
+    color: any({ const: 'inherit' }, color),
+    underline: bool,
+    hover: some({ color: any({ const: 'inherit' }, color), underline: bool }),
+  }),
   linkHover: some({
     bg: color,
     color,

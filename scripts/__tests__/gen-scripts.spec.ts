@@ -34,10 +34,12 @@ import {
   HOVER_SCRIPT,
   KEYS_SCRIPT,
   OPEN_SCRIPT,
+  READ_SCRIPT,
   STATES_SCRIPT,
   PICTURES_SCRIPT,
   TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   LIVE_SCRIPT,
   LIVE_INTEGRITY,
   NAV_SCRIPT,
@@ -212,6 +214,7 @@ test('every selection of inline scripts authorizes exactly the executable bytes 
             '',
             TIMELINE_SCRIPT,
             PLAYBACK_TIMELINE_SCRIPT,
+            TRIGGERS_TIMELINE_SCRIPT,
           ])
             for (const gpu of [false, true]) {
               const scripts: PageScript[] = [
@@ -264,10 +267,12 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     EMAIL_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
     PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
   ]) {
     // esbuild lowers newer syntax instead of throwing: if es2017 output differs from esnext output, something was lowered
     const out = (target: string) =>
@@ -338,6 +343,7 @@ function listenersOnPage(script: string): {
     setAttribute() {},
     addEventListener: () => void onElements++,
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    dataset: {},
     style: { setProperty() {} },
     querySelectorAll: () => [],
     showPopover() {},
@@ -351,6 +357,7 @@ function listenersOnPage(script: string): {
   const document = {
     querySelectorAll: () => list,
     getElementById: () => el,
+    createTreeWalker: () => ({ nextNode() {} }),
     addEventListener: (t: string) => void onPage.push('document ' + t),
   }
   const window = {
@@ -419,10 +426,12 @@ test('the premises of the nav script hold: no other shipped script has the email
     OPEN_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
     PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
     GPU_LOADER_SCRIPT,
     LIVE_SCRIPT,
     ROWS_SCRIPT,
@@ -535,6 +544,31 @@ test('the hover script puts its listeners on document, once, even when document.
       'focusin',
       'focusout',
     ])
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
+test('the reading script puts its listeners on window, once: a swap runs the page text again, which only marks the page', () => {
+  const on: string[] = []
+  const add = EventTarget.prototype.addEventListener
+  EventTarget.prototype.addEventListener = function (type) {
+    on.push(type)
+  }
+  try {
+    let frames = 0
+    const doc = {}
+    const run = () =>
+      new Function('document', 'window', 'requestAnimationFrame', READ_SCRIPT)(
+        doc,
+        {},
+        () => ++frames,
+      )
+    run()
+    run()
+    assert.deepEqual(on, ['scroll', 'resize', 'hashchange', 'load'])
+    // one frame is asked for at a time
+    assert.equal(frames, 1)
   } finally {
     EventTarget.prototype.addEventListener = add
   }

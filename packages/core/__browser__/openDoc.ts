@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   compilePage,
   validateSite,
+  type CompileOptions,
   type Node,
   type Registry,
   type SiteDocument,
@@ -15,14 +16,17 @@ export type Opening = {
   width?: number
   scheme?: 'light' | 'dark'
   forced?: boolean
-  centre?: boolean
+  centre?: SiteDocument['centreMaxWidth']
   /** The page as it is with scripts off: none is in it. */
   scripts?: false
   /** An image at the end of the page that takes so many ms, so the page is there well before it has loaded. */
   slow?: number
   site?: Partial<SiteDocument>
+  compile?: Partial<CompileOptions>
   registry?: Registry
 }
+/** A picture of 200 by 40, all dark, which the page can ask for. */
+export const PICTURE = `${URL}picture.svg`
 
 export async function openDoc(
   browser: Browser,
@@ -32,11 +36,15 @@ export async function openDoc(
 ) {
   const doc = siteWith(nodes, {
     ...o.site,
-    ...(o.centre ? { centreMaxWidth: true } : {}),
+    ...(o.centre ? { centreMaxWidth: o.centre } : {}),
   })
   const registry = o.registry ?? sampleRegistry()
   assert.deepEqual(validateSite(doc, registry), [])
-  const r = compilePage(doc, 'home', { registry, mode: 'live' })
+  const r = compilePage(doc, 'home', {
+    registry,
+    mode: 'live',
+    ...o.compile,
+  })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const files = new Map((r.assets ?? []).map(a => [URL + a.path, a.content]))
   const p = await browser.newPage()
@@ -58,9 +66,14 @@ export async function openDoc(
           }
         : files.has(u)
           ? { type: 'text/javascript', body: files.get(u)! }
-          : u === URL + 'favicon.ico' || u.startsWith(URL + 'slow')
-            ? { type: 'image/x-icon', body: '' }
-            : undefined
+          : u === PICTURE
+            ? {
+                type: 'image/svg+xml',
+                body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><rect width="200" height="40" fill="#123"/></svg>',
+              }
+            : u === URL + 'favicon.ico' || u.startsWith(URL + 'slow')
+              ? { type: 'image/x-icon', body: '' }
+              : undefined
     })
     await p.setViewport(o.width ?? 1200, 800)
     await p.setReducedMotion(false)

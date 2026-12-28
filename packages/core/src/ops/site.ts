@@ -277,19 +277,23 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     o.navigation === undefined &&
     o.cache === undefined &&
     o.dnsPrefetch === undefined &&
+    o.hideEmails === undefined &&
+    o.print === undefined &&
     o.url === undefined &&
     o.redirects === undefined
   )
     return bad(
-      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, url, redirects, or any of them.',
+      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, hideEmails, print, url, redirects, or any of them.',
     )
   const wrong = checkTypes(o, {
     name: isStr,
     languages: Array.isArray,
-    centreMaxWidth: isBool,
+    centreMaxWidth: v => v === 'all' || isBool(v),
     navigation: v => v === null || v === 'swap',
     cache: v => v === null || isCache(v),
     dnsPrefetch: v => v === null || isBool(v),
+    hideEmails: v => v === null || isBool(v),
+    print: v => v === null || isBool(v),
     url: v => v === null || isStr(v),
     redirects: v => v === null || isObj(v),
   })
@@ -358,10 +362,18 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   }
   // off is the key left out, as a folder or JSX site reads it back
   if (o.centreMaxWidth === false) delete next.centreMaxWidth
-  else if (o.centreMaxWidth !== undefined) next.centreMaxWidth = true
+  else if (o.centreMaxWidth !== undefined)
+    next.centreMaxWidth = o.centreMaxWidth
   if (o.navigation === null) delete next.navigation
   else if (o.navigation !== undefined) next.navigation = o.navigation
-  for (const k of ['cache', 'dnsPrefetch', 'url', 'redirects'])
+  for (const k of [
+    'cache',
+    'dnsPrefetch',
+    'hideEmails',
+    'print',
+    'url',
+    'redirects',
+  ])
     if (o[k] === null) delete next[k]
     else if (o[k] !== undefined) next[k] = o[k]
   return { ...done(next as SiteDocument), ...(notes.length && { notes }) }
@@ -458,16 +470,14 @@ export const setFonts: OpFn<'setFonts'> = (doc, _registry, op) => {
   )
 }
 
+const OPTIONAL_STYLE_KEYS = ['links', 'motion', 'textRange', 'code']
 const STYLE_KEYS = [
   'colors',
   'text',
   'space',
   'shadows',
-  'motion',
-  'textRange',
-  'code',
+  ...OPTIONAL_STYLE_KEYS,
 ]
-const OPTIONAL_STYLE_KEYS = ['motion', 'textRange', 'code']
 
 export const setSiteStyles: OpFn<'setSiteStyles'> = (doc, _registry, op) => {
   const o = op as unknown as Fields

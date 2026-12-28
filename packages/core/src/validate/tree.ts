@@ -29,9 +29,10 @@ import {
   WEEKDAYS,
   isLinked,
   isOff,
+  opensOnHover,
 } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS, tooNarrow } from '../document/scene.ts'
-import { drawsItems, templateIndex, walk } from '../document/tree.ts'
+import { drawsItems, motionsOf, templateIndex, walk } from '../document/tree.ts'
 import { intoOf, landed } from '../document/components.ts'
 import { unrollInstances } from './unroll.ts'
 import {
@@ -100,6 +101,8 @@ import {
 import { checkComposedQuery } from './query.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
+import { declFonts } from '../style/fonts.ts'
+import { checkLettering } from './lettering.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
 import { checkDisabled, closesBar, OPEN_BAR } from './disabled.ts'
 import { checkLinked } from './linked.ts'
@@ -225,6 +228,7 @@ export const RUN_STYLE = [
   'radius',
   'strike',
   'baseline',
+  'figures',
   'smallCaps',
   'underlineColor',
   'underlineOffset',
@@ -383,7 +387,7 @@ export function checkTrees(
   const c: Ctx = {
     reg,
     site,
-    centre: doc.centreMaxWidth === true,
+    centre: !!doc.centreMaxWidth,
     effects: new Map(),
     gpuSettings,
     kinds: reg.kinds(),
@@ -502,6 +506,7 @@ export function checkTrees(
   checkSummaries(c, trees, composed)
   checkOpenings(c, trees, composed, components)
   checkAnimates(c, trees, composed, components)
+  checkLettering(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)
   checkLinked(c, trees, composed, components)
   checkDisabled(c, trees, composed, components)
@@ -853,8 +858,9 @@ function checkComposedTrees(
       if (
         w.kind === 'button' &&
         typeof pr.opens === 'string' &&
-        typeof pr.command === 'string'
+        (typeof pr.command === 'string' || opensOnHover(w))
       ) {
+        const hover = opensOnHover(w)
         const target = targets.get(pr.opens)
         const layer = isObj(target?.props) ? target.props.layer : undefined
         if (!target)
@@ -868,8 +874,10 @@ function checkComposedTrees(
             : !(layer === 'popover-auto' || layer === 'popover-manual')
         )
           say(
-            'It points at a node that cannot take that command.',
-            givesOpens(c, t, authored, tree, w)
+            hover
+              ? HOVER_TARGET
+              : 'It points at a node that cannot take that command.',
+            hover || givesOpens(c, t, authored, tree, w)
               ? 'props.opens'
               : 'props.command',
           )
@@ -1171,11 +1179,8 @@ export function styleBad(
           'Its transition opening applies on the base layer only: move it to base.',
         path: `${path}.transition`,
       })
-  for (const f of declsOf(r.style).flatMap(d => [
-    d.font as unknown,
-    d.legend?.font,
-  ])) {
-    if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
+  for (const f of declsOf(r.style).flatMap(declFonts)) {
+    if (!f.startsWith('sys:') && !c.fonts.has(f))
       out.push({
         message: `Its style uses the font ${choices([f])}, which the site does not have: it takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...c.fonts].filter((x, i, a) => a.indexOf(x) === i))}.`,
         path: 'style',
@@ -1797,7 +1802,13 @@ export function propBad(
         ? null
         : bad(`is not ${f.int ? 'a whole number' : 'a number'}${span(f)}.`)
     case 'switch':
-      return typeof v === 'boolean' ? null : bad('must be on or off.')
+      return typeof v === 'boolean' || f.or?.includes(v as string)
+        ? null
+        : bad(
+            f.or
+              ? `must be on, off or ${choices(f.or)}.`
+              : 'must be on or off.',
+          )
     case 'select':
       return typeof v === 'string' && f.options?.includes(v)
         ? null
@@ -2506,9 +2517,14 @@ export function listBad(
         )
     }
     if (r.style !== undefined) {
-      if (!isObj(r.style) || !only(r.style, RUN_STYLE))
+      if (!isObj(r.style))
         return bad(
-          `has a run style with a key a run does not take. It takes ${choices(RUN_STYLE)}.`,
+          `has a run style that is not an object. It takes ${choices(RUN_STYLE)}.`,
+        )
+      const odd = Object.keys(r.style).find(k => !RUN_STYLE.includes(k))
+      if (odd !== undefined)
+        return bad(
+          `has a run style with a key a run does not take: ${shown(odd.slice(0, 40)).slice(0, 40)}. It takes ${choices(RUN_STYLE)}.`,
         )
       const [wrong] = checkStyle('text', { base: r.style }, c.styles).problems
       if (wrong)
@@ -3088,7 +3104,7 @@ const linkDropped = (w: Node) => {
   )
 }
 
-/** An `openOn` with nothing to open: it goes beside a command that shows a popover. A bad value has the sentence of a select. */
+/** An `openOn` with nothing to open: it goes beside a command that shows a popover, or beside `opens` on a link or a submit. A bad value has the sentence of a select. */
 const openOnDropped = (w: Node) => {
   const pr = isObj(w.props) ? w.props : {}
   return (
@@ -3097,11 +3113,15 @@ const openOnDropped = (w: Node) => {
     !(
       typeof pr.opens === 'string' &&
       (pr.command === 'toggle-popover' || pr.command === 'show-popover')
-    )
+    ) &&
+    !opensOnHover(w)
   )
 }
 const OPEN_ON =
-  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or remove openOn.'
+  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or give it a link beside its opens, or remove openOn.'
+
+const HOVER_TARGET =
+  'A link or a submit button opens a popover on hover, and this node is none: give it the layer popover-auto or popover-manual.'
 
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
@@ -3169,15 +3189,23 @@ export function checkSettings(
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
     if (openOnDropped(w)) say(OPEN_ON, 'props.openOn')
+    const hover = opensOnHover(w)
     // a piece may leave the target to a setting: each use is held to giving it
     const asked =
       pr.command !== undefined &&
       t.comp?.props.some(
         p => isObj(p) && p.field === 'opens' && p.part === w.id,
       )
-    if (!asked && (pr.command === undefined) !== (pr.opens === undefined))
+    if (
+      !hover &&
+      !asked &&
+      (pr.command === undefined) !== (pr.opens === undefined)
+    )
       say('Its command and its target go together.', 'props.command')
-    else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
+    else if (
+      typeof pr.opens === 'string' &&
+      (hover || typeof pr.command === 'string')
+    ) {
       // a close button follows its link too: the states script shuts the dialog, the browser follows the link
       if (linkDropped(w)) say(LINK_COMMAND, 'props.link')
       const target = t.targets.get(pr.opens)
@@ -3193,8 +3221,10 @@ export function checkSettings(
           : !(layer === 'popover-auto' || layer === 'popover-manual')
       )
         say(
-          'It points at a node that cannot take that command.',
-          'props.command',
+          hover
+            ? HOVER_TARGET
+            : 'It points at a node that cannot take that command.',
+          hover ? 'props.opens' : 'props.command',
         )
       else if (otherRow(t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
       else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
@@ -3380,12 +3410,10 @@ function unitHoverSplit(c: Ctx, e: Entry): void {
 
 /** Whether a step of the text's motion, its own or its effect's, targets one of these units of it. */
 function splitsText(c: Ctx, w: Node, units: string[]): boolean {
-  const m: unknown = w.motion
-  const steps: unknown =
-    isObj(m) && Object.hasOwn(m, 'steps')
-      ? m.steps
-      : (c.effects.get(w) as { steps?: unknown } | undefined)?.steps
-  return (
-    Array.isArray(steps) && steps.some(s => isObj(s) && oneOf(s.target, units))
+  return motionsOf({ motion: c.effects.get(w) ?? w.motion }).some(
+    m =>
+      'steps' in m &&
+      Array.isArray(m.steps) &&
+      m.steps.some(s => isObj(s) && oneOf(s.target, units)),
   )
 }

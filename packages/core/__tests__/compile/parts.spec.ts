@@ -205,6 +205,19 @@ const NEEDS: Record<string, [Node[], Partial<SiteDocument>?][]> = {
     ]),
   ],
   DAYS: [[[form([field('f', { input: 'date', min: 'today' })])]]],
+  READ: [
+    [[text('part', 'x'), button({ current: 'auto', link: { url: '#part' } })]],
+  ],
+  FILM: [
+    [
+      [
+        {
+          ...node('reel', 'video'),
+          props: { assetId: 'walk.mp4', muted: true, autoplay: true },
+        } as Node,
+      ],
+    ],
+  ],
   CALENDAR: [[[form([field('f', { input: 'date', calendar: 'persian' })])]]],
 }
 
@@ -213,6 +226,11 @@ const code = (nodes: Node[], more: Partial<SiteDocument> = {}) => {
     registry: nodes.some(n => n.kind === 'island')
       ? registryWith(counter({ sources: ['items'] }))
       : sampleRegistry(),
+    links: {
+      page: s => s,
+      file: id => `/f/${id}`,
+      form: () => '/_forms',
+    },
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   return {

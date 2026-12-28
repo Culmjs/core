@@ -17,7 +17,7 @@ import { knowsNumbers } from '../document/numbers.ts'
 import { CHAIN } from '../document/layers.ts'
 import { isRequired } from '../document/required.ts'
 import { onlyScheme } from '../document/scheme.ts'
-import { orderedChildren, walk } from '../document/tree.ts'
+import { orderedChildren, stepMotions, walk } from '../document/tree.ts'
 import { shownAtLayout } from '../document/visibility.ts'
 import {
   effectivePlacement,
@@ -180,6 +180,7 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
   'cut-layer': 2,
   'chart-label': 2,
   'chart-language': 2,
+  'pinned-clip': 2,
 }
 
 /** What keeps a shader region or a split text static, by the word the page's script gives, and what to do about it. */
@@ -278,6 +279,8 @@ export const FIX: Partial<Record<CheckId, string>> = {
     'If that is right for your readers, keep it with "accept" on the chart. If not, leave the numbers out ("grid": false; on a donut, no labels) and write them in a text beside the chart.',
   'cut-layer':
     'Place the layer inside the block that cuts it, or let that block show what passes its edge (overflow visible).',
+  'pinned-clip':
+    'Give the block overflow scroll-x, with scrollbar none if no bar should show: the scene plays the same, and without motion a visitor can scroll it.',
 }
 
 /** Whether a finding makes `culm check` fail: class 1 or 2, not advice, not allowed by a plug-in and not accepted by its node. */
@@ -1271,7 +1274,9 @@ export function runChecks(input: Input): Finding[] {
     /** Whether a motion on a block, one around it or one it holds moves something sideways. */
     const slides = (id: string) =>
       [id, ...ancestors(id), ...(kids.get(id) ?? [])].some(x =>
-        /"xP(x|ercent)"/.test(JSON.stringify(widgets.get(x)?.motion ?? '')),
+        /"(xP(x|ercent)|along)"/.test(
+          JSON.stringify(widgets.get(x)?.motion ?? ''),
+        ),
       )
     /** The words of a block, less a run of blocks that a visitor sees go by: one that scrolls (a rail), or that a block clips and a motion moves (a marquee). */
     const gutterInk = (
@@ -1444,6 +1449,43 @@ export function runChecks(input: Input): Finding[] {
           `${label(n.id)} is in a layer placed over the page, and ${n.cut} px of its words are cut off ${on} by a block that clips.`,
         )
     }
+
+    // A pinned row runs past its block, and the block lets nobody scroll it when motion is off.
+    const runsSideways = (id: string) =>
+      [id, ...ancestors(id)].some(x => {
+        const w = widgets.get(x)
+        return (
+          w &&
+          stepMotions(w).some(
+            m => m.pinPx && /"(xP(x|ercent)|along)"/.test(JSON.stringify(m)),
+          )
+        )
+      })
+    const past = (id: string, b: Box): boolean =>
+      (kids.get(id) ?? []).some(k => {
+        const box = at.get(k)?.visible && at.get(k)!.box
+        return (
+          (!!box &&
+            box.w > 0 &&
+            (box.x >= right(b) - 1 || right(box) <= b.x + 1)) ||
+          past(k, b)
+        )
+      })
+    for (const n of L.nodes)
+      if (
+        n.box &&
+        n.clip &&
+        !n.scroll &&
+        runsSideways(n.id) &&
+        past(n.id, n.box)
+      )
+        add(
+          'pinned-clip',
+          [n.id],
+          'overflow clip',
+          'a row a visitor can scroll when motion is off',
+          `Without motion, what ${label(n.id)} holds past its side cannot be reached ${on}: a pinned scene moves it into view, and its overflow is clip.`,
+        )
 
     // Headings that end on a lone word.
     for (const n of L.nodes) {

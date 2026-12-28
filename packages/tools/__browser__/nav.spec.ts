@@ -490,6 +490,28 @@ async function arrowFrom(p: Page, who: string) {
   return p.evaluate<string>(`document.activeElement.textContent.trim()`)
 }
 
+test('email_words: the words of a hidden address are the address as the page loads, and after a swap, with no address in the link', async t => {
+  const mail = text('addr', '', {
+    props: {
+      level: 'p',
+      runs: [{ text: 'hi@example.com', link: { email: 'hi@example.com' } }],
+    },
+  })
+  const doc = site()
+  doc.pages.find(p => p.id === 'mail')!.root.children!.push(mail)
+  for (const start of ['/', '/mail/']) {
+    const { p } = await open(t, doc, start)
+    if (start === '/') await visit(p, '/mail/', 'Mail page')
+    assert.deepEqual(
+      await p.evaluate(
+        `(() => { const a = document.querySelector('main p a[data-u]'); return [a.textContent, a.getAttribute('href')] })()`,
+      ),
+      ['hi@example.com', '#'],
+      start,
+    )
+  }
+})
+
 test('keys_listener_once: a menu with `keys` on two pages that swap: after three swaps no keydown listener was added, and one arrow key moves focus one item', async t => {
   const doc = site()
   doc.pages[0]!.root.children!.push(keysMenu('hm'))

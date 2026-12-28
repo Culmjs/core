@@ -718,7 +718,7 @@ test('the setStyle layer text lists every layer name and the when form', () => {
   const t = op.fields.find(f => f.name === 'layer')!.type
   const [names, when] = t.split(' | ', 2)
   assert.deepEqual(names!.split('|'), [...STATES, 'atWidth', 'has'])
-  assert.equal(when, '{ when: { state, is, layer?: hover|dark|darkHover } }')
+  assert.equal(when, '{when:{state,is,layer?:hover|dark|darkHover}}')
 })
 
 test('a site without pages refuses nothing: blocks fall back to home and homeroot', () => {

@@ -491,3 +491,12 @@ test('an edgeFade in an atWidth or a has entry is refused beside a mask or a fad
     ['motion.steps.0'],
   )
 })
+
+test('the refusal of an overflow says which value is the auto of CSS', () => {
+  assert.deepEqual(
+    checkStyle('box', { base: { overflow: 'auto' } } as never).problems,
+    [
+      'style.base.overflow has a value that is not allowed; it takes one of visible, clip, scroll-x, scroll-y, scroll: scroll is what CSS calls auto and clip what it calls hidden, for example "clip"',
+    ],
+  )
+})

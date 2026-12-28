@@ -104,7 +104,7 @@ const MAIN: Readonly<Record<string, string>> = {
 }
 /** The settings of the built-in kinds a surface refuses or does nothing with, or no line can set (`sample`, `chrome`): no text names them. A plug-in kind keeps its own of these names, but for those of `NOT_PLUGIN`. */
 const NOT_HERE = new Set(
-  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce under levels search anchor lang sample chrome'.split(
+  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce autoplay playing under levels search anchor lang sample chrome'.split(
     ' ',
   ),
 )
@@ -128,8 +128,11 @@ const inMain = (kind: string, key: string, keys: string[]) =>
 const NO_INPUT = new Set(['password', 'tel'])
 /** The `which` choices of a menu the texts leave out: a surface has no set of pages (`surface.menu`). */
 const NO_MENU = new Set(['groups', 'next', 'page'])
+/** The widths a menu or a details may fold at beside `phone`: a surface takes them, and the texts leave them out. */
+const NO_FOLD = new Set(['sm', 'md', 'tablet'])
 /** Whether a text names a choice of a setting. */
 const named = (kind: string, key: string, o: string) =>
+  !(Object.hasOwn(MAIN, kind) && key === 'foldOn' && NO_FOLD.has(o)) &&
   !(kind === 'field' && key === 'input' && NO_INPUT.has(o)) &&
   !(kind === 'menu' && key === 'which' && NO_MENU.has(o))
 /** The kinds a surface refuses wherever they are (`surface.kind`). */

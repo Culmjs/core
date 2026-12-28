@@ -371,6 +371,15 @@ test('every boundary refusal has a path and says what to do', () => {
       'on.0.do.scheme',
     ],
     [
+      {
+        id: 'x',
+        kind: 'video',
+        props: { assetId: 'v', muted: true, autoplay: true },
+      },
+      'surface.trigger',
+      'props.autoplay',
+    ],
+    [
       { id: 'x', kind: 'row', props: { keys: 'arrows' } },
       'surface.trigger',
       'props.keys',

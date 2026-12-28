@@ -15,6 +15,46 @@ const MIN = 3
 const MARKS = ['bg', 'brand', 'ink'] as const
 type Mark = (typeof MARKS)[number]
 
+/** A colour as a hex and its strength in one scheme; undefined for a site colour that cannot be read. */
+export function hexOf(
+  c: Color,
+  look: Look,
+  colours: SiteStyles['colors'],
+  scheme: 'light' | 'dark',
+): { hex: string; alpha: number } | undefined {
+  const pal = siteColors(look)[scheme]
+  const site = (id: string) => {
+    const c = colours.find(x => x.id === id)
+    if (!c || !SITE_HEX.test(c.value)) return
+    return scheme === 'light' ? c.value : (c.darkValue ?? darkOf(look, c.value))
+  }
+  const deep = luminance(pal.ink) < luminance(pal.bg)
+  const accent = look.accent ?? pal.brand
+  const named: Record<string, string> = {
+    ...pal,
+    muted: mutedOf(pal),
+    line: lineOf(pal),
+    accent,
+    'on-accent': look.accent ? onAccent(look) : pal.bg,
+    accentSoft: mix(pal.bg, accent, 0.12),
+    deep: deep ? pal.ink : pal.bg,
+    'on-deep': deep ? pal.bg : pal.ink,
+  }
+  let hex: string | undefined
+  let alpha = 1
+  if (typeof c === 'string') hex = c.startsWith('#') ? c : named[c]
+  else if ('mix' in c) {
+    const [a, b] = [site(c.mix[0].style), site(c.mix[1].style)]
+    hex = a && b && mix(a, b, c.mix[2] / 100)
+  } else {
+    hex = site(c.style)
+    if ('alpha' in c) alpha = c.alpha
+  }
+  if (!hex) return
+  if (hex.length === 9) alpha *= parseInt(hex.slice(7), 16) / 255
+  return { hex: hex.slice(0, 7), alpha }
+}
+
 /**
  * The colour of a drawn control's mark where its author sets none and the kind's own (`own`) would not show on the fill the ticked control has: the
  * `checked` fill, or the `base` one, and in dark the `dark` one, which is written after both. `light` goes with the fill it is for, `dark` is for the
@@ -40,40 +80,14 @@ export function markColours(
     scheme: 'light' | 'dark',
   ) => {
     const pal = palette[scheme]
-    const site = (id: string) => {
-      const c = colours.find(x => x.id === id)
-      if (!c || !SITE_HEX.test(c.value)) return
-      return scheme === 'light'
-        ? c.value
-        : (c.darkValue ?? darkOf(look, c.value))
-    }
-    const deep = luminance(pal.ink) < luminance(pal.bg)
-    const accent = look.accent ?? pal.brand
-    const named: Record<string, string> = {
-      ...pal,
-      muted: mutedOf(pal),
-      line: lineOf(pal),
-      accent,
-      'on-accent': look.accent ? onAccent(look) : pal.bg,
-      accentSoft: mix(pal.bg, accent, 0.12),
-      deep: deep ? pal.ink : pal.bg,
-      'on-deep': deep ? pal.bg : pal.ink,
-    }
-    let hex: string | undefined
-    let alpha = 1
-    if (fill === undefined) hex = own === 'bg' ? pal.brand : pal.bg
-    else if (typeof fill === 'string')
-      hex = fill.startsWith('#') ? fill : named[fill]
-    else if ('mix' in fill) {
-      const [a, b] = [site(fill.mix[0].style), site(fill.mix[1].style)]
-      hex = a && b && mix(a, b, fill.mix[2] / 100)
-    } else {
-      hex = site(fill.style)
-      if ('alpha' in fill) alpha = fill.alpha
-    }
-    if (!hex) return MIN
-    if (hex.length === 9) alpha *= parseInt(hex.slice(7), 16) / 255
-    return contrast(pal[mark], mix(pal.bg, hex.slice(0, 7), alpha))
+    const paint = hexOf(
+      fill ?? (own === 'bg' ? 'brand' : 'bg'),
+      look,
+      colours,
+      scheme,
+    )
+    if (!paint) return MIN
+    return contrast(pal[mark], mix(pal.bg, paint.hex, paint.alpha))
   }
   const order = [own, ...MARKS.filter(m => m !== own)]
   const best = (score: (m: Mark) => number) =>

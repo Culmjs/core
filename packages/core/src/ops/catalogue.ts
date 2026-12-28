@@ -718,11 +718,11 @@ function entry<K extends Op['op']>(
   }
 }
 
-const LAYER = `${[...STATES, 'atWidth', 'has'].join('|')} | { when: { state, is, layer?: hover|dark|darkHover } }`
-const TREE = 'header|footer|{ page: id }|{ component: id }'
-const NODE = '{ kind, id?, name?, slot?, props?, style?, children? ... }'
-const UNSET = '{ key: value }, null unsets'
-const VALUE_T = 'string|number|boolean|list|object, as the setting takes'
+const LAYER = `${[...STATES, 'atWidth', 'has'].join('|')} | {when:{state,is,layer?:hover|dark|darkHover}}`
+const TREE = 'header|footer|{page:id}|{component:id}'
+const NODE = '{kind,id?,name?,slot?,props?,style?,children?...}'
+const UNSET = '{key:value}, null unsets'
+const VALUE_T = "the setting's type"
 const T = { page: 'home' }
 const ROOT = 'homeroot'
 const tree: [string, false] = [TREE, false]
@@ -885,7 +885,7 @@ export const OPERATIONS: readonly Entry[] = [
   ),
   entry(
     'setMotion',
-    { tree, id, motion: ['Motion|null', false] },
+    { tree, id, motion: ['object|list|null', false] },
     {
       op: 'setMotion',
       tree: T,
@@ -1020,10 +1020,12 @@ export const OPERATIONS: readonly Entry[] = [
     {
       name: ['string', true],
       languages: ['list', true],
-      centreMaxWidth: ['boolean', true],
+      centreMaxWidth: ['boolean|string', true],
       navigation: ['string', true],
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],
+      hideEmails: ['boolean|null', true],
+      print: ['boolean|null', true],
       url: ['string|null', true],
       redirects: ['object|null', true],
     },

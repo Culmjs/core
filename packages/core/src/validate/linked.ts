@@ -2,6 +2,7 @@ import { drawsItems } from '../document/tree.ts'
 import type { Component, Node, Run } from '../document/index.ts'
 import { isLinked } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
+import { motionsOf } from '../document/tree.ts'
 import { type Ctx, type Tree } from './common.ts'
 import { judge } from './opening.ts'
 import { runLists } from '../document/whenProps.ts'
@@ -19,7 +20,7 @@ const hasLink = (w: Node) =>
 export function control(w: Node): string | undefined {
   const p = isObj(w.props) ? w.props : {}
   // a press owner that is not a button or link gets tabindex="0" (compile/motion.ts keyboardOwner)
-  if (w.motion?.trigger === 'press') return 'a pressed motion'
+  if (motionsOf(w).some(m => m.trigger === 'press')) return 'a pressed motion'
   switch (w.kind) {
     case 'button':
       return 'a button'

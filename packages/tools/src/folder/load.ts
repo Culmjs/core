@@ -12,6 +12,8 @@ import {
   insertBlock,
   kindSpec,
   migrate,
+  motionsOf,
+  stepRefs,
   targetOf,
   walk,
   languageTarget,
@@ -1017,9 +1019,10 @@ async function build(
     bad('"languages" must be a list of languages.', 'site.json', ['languages'])
   if (
     site.centreMaxWidth !== undefined &&
+    site.centreMaxWidth !== 'all' &&
     typeof site.centreMaxWidth !== 'boolean'
   )
-    bad('"centreMaxWidth" must be true or false.', 'site.json', [
+    bad('"centreMaxWidth" must be true, false or "all".', 'site.json', [
       'centreMaxWidth',
     ])
   // ---- the Markdown pages: how the site draws them, and the lines between `---` of each, which say the address of the page
@@ -1231,7 +1234,7 @@ async function build(
     pages.push({
       icon: '',
       on: true,
-      inMenu: true,
+      inMenu: false,
       inFooter: false,
       ...fields,
       root,
@@ -1309,14 +1312,19 @@ async function build(
         ))
           if (isObj(o)) take(o, ['overrides', k])
       } else take(n, [])
-      if (n.motion && 'steps' in n.motion)
-        for (const [i, s] of n.motion.steps.entries())
-          if (
-            typeof s.target === 'object' &&
-            s.target !== null &&
-            typeof s.target.id === 'string'
-          )
-            refs.push([s.target.id, ['motion', 'steps', i, 'target', 'id']])
+      for (const [j, m] of motionsOf(n).entries())
+        for (const [i, s] of ('steps' in m ? m.steps : []).entries())
+          for (const [id, at] of stepRefs(s))
+            refs.push([
+              id,
+              [
+                'motion',
+                ...(Array.isArray(n.motion) ? [j] : []),
+                'steps',
+                i,
+                ...at,
+              ],
+            ])
       for (const [target, rel] of refs) {
         // only the list tools are held to the header and footer too: a folder may already name those otherwise
         const there =
@@ -1391,7 +1399,9 @@ async function build(
     ...(isObj(site.styles)
       ? { styles: { ...defaultSiteStyles(look), ...site.styles } }
       : {}),
-    ...(site.centreMaxWidth === true ? { centreMaxWidth: true } : {}),
+    ...(site.centreMaxWidth === true || site.centreMaxWidth === 'all'
+      ? { centreMaxWidth: site.centreMaxWidth }
+      : {}),
     ...(Array.isArray(site.languages)
       ? { languages: site.languages as SiteDocument['languages'] }
       : {}),
@@ -1422,6 +1432,12 @@ async function build(
       : {}),
     ...(site.dnsPrefetch !== undefined
       ? { dnsPrefetch: site.dnsPrefetch as SiteDocument['dnsPrefetch'] }
+      : {}),
+    ...(site.hideEmails !== undefined
+      ? { hideEmails: site.hideEmails as SiteDocument['hideEmails'] }
+      : {}),
+    ...(site.print !== undefined
+      ? { print: site.print as SiteDocument['print'] }
       : {}),
     ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
     ...(site.redirects !== undefined

@@ -698,7 +698,7 @@ test('a linked block is no button: current and iconSize are refused on it as on 
       [
         'lk',
         'props.current',
-        'It has a setting "current" that this kind does not have.',
+        'A block is not a link: write current "auto" to mark the links inside it.',
       ],
     ])
     assert.deepEqual(

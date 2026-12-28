@@ -761,7 +761,11 @@ export const setStates: OpFn<'setStates'> = (doc, _registry, op) =>
   edit(doc, op, setFields({ state: list, on: list }))
 
 export const setMotion: OpFn<'setMotion'> = (doc, _registry, op) =>
-  edit(doc, op, setFields({ motion: isObj }))
+  edit(
+    doc,
+    op,
+    setFields({ motion: v => isObj(v) || (Array.isArray(v) && v.length > 0) }),
+  )
 
 export const setLive: OpFn<'setLive'> = (doc, _registry, op) =>
   edit(doc, op, setFields({ live: isObj }))

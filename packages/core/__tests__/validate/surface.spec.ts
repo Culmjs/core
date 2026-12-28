@@ -286,6 +286,7 @@ const rows: Row[] = [
     'surface.document',
     undefined,
   ],
+  ['print', withDoc({ print: true }), 'surface.document', undefined],
   [
     'dnsPrefetch',
     withDoc({ dnsPrefetch: false }),
@@ -881,7 +882,7 @@ test('a surface menu with toggle that does not fold on phone is refused; one tha
           'POLICY_VIOLATION',
           'surface.toggle',
           'm',
-          'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.',
+          'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.',
         ],
       ],
       JSON.stringify(props),
