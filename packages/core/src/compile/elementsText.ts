@@ -591,6 +591,8 @@ function button(b: Build): HtmlNode {
       ...mail.props,
       ...ctx.parts?.onHover(b),
       download: p.download ? '' : undefined,
+      // as the button is `disabled`: followed before its row is known, it would open a page that names the row pressed before
+      inert: attrs['data-r-set'] !== undefined ? '' : undefined,
       'aria-current':
         here && to === ctx.links.page(here.slug) ? 'page' : current,
       ...(to === undefined ? {} : currentAttrs(b, to)),

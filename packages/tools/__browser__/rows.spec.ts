@@ -1762,7 +1762,7 @@ test('a header cell is as built until the live script says the value', async t =
       edit: h => h.replace(/<script[^>]*live\.js[^>]*><\/script>/, ''),
     },
   )
-  assert.equal(await p.evaluate('!!document._W && !window.__culm'), true)
+  assert.equal(await p.evaluate('!!document._U && !window.__culm'), true)
   assert.equal(
     await p.evaluate(`document.querySelector('th').getAttribute('aria-sort')`),
     'ascending',
@@ -1930,27 +1930,387 @@ test('a link whose row has no value for its click is not followed and sends noth
   assert.deepEqual(sentTo(calls), [{ code: 'N1' }, { code: 'N3' }])
 })
 
-test('without the rows script a live row sends nothing: its button is off, and its link is a link', async t => {
+/** A press on what `js` finds as a visitor makes it: with the mouse, its middle button, or Enter on what holds the focus. */
+const hit = async (p: Page, js: string, how: 'click' | 'Enter' | 'middle') => {
+  if (how === 'Enter') {
+    await p.evaluate(`${js}.focus()`)
+    return key(p, 'Enter')
+  }
+  await p.evaluate(
+    how === 'click'
+      ? `(e => e.closest('[inert]') || e.click())(${js})`
+      : `(e => { if (e.matches('a:not([inert])')) window.passed = e.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 })) })(${js})`,
+  )
+}
+
+for (const [live, lost] of [
+  [true, 'rows'],
+  [false, 'live'],
+] as const)
+  test(`where ${lost}.js did not arrive a press in ${live ? 'a live row' : 'a row of the page'} sends nothing and its link is not followed`, async t => {
+    const { p, calls } = await open(
+      t,
+      [
+        trains(
+          [pressable('Book', act), pressable('Go', act, toHash)],
+          {},
+          live ? LIVE : {},
+        ),
+        book,
+      ],
+      {
+        rows: HASHED,
+        answers: { '/trains': HASHED },
+        edit: h =>
+          h.replace(
+            new RegExp(`<script[^>]*${lost}\\.js[^>]*><\\/script>`),
+            '',
+          ),
+      },
+    )
+    await three(p)
+    for (const label of ['Book', 'Go'])
+      for (const how of ['click', 'Enter', 'middle'] as const)
+        await hit(p, inRow(1, label), how)
+    await pause(80)
+    assert.equal(await p.evaluate('location.hash'), '')
+    // the browser is told not to open the new tab
+    assert.notEqual(await p.evaluate('window.passed'), true)
+    // the button of a live row looks off, and no pointer or key reaches its link
+    if (live)
+      assert.deepEqual(
+        await p.evaluate(
+          `[${inRow(1, 'Book')}.disabled, ${inRow(1, 'Go')}.inert]`,
+        ),
+        [true, true],
+      )
+    assert.deepEqual(sentTo(calls), [])
+  })
+
+const rowsOf = (label: string) =>
+  `[0, 1, 2].map(n => [...${ROW}[n]${what(label)}).map(b => b.getAttribute('aria-disabled'))`
+
+test('while a sheet sends, the buttons of the other rows say that they do nothing, until the answer', async t => {
+  const wait: Record<string, number> = { '/book': 500 }
+  const rows = [HASHED[0]!, HASHED[1]!, { to: 'Oslo', link: '#none' }]
   const { p, calls } = await open(
     t,
     [
-      pressing('Old', { value: 'train', to: 'older' }),
-      trains([pressable('Book', act), pressable('Go', act, toHash)], {}, LIVE),
-      book,
+      trains(
+        [
+          details({
+            style: {
+              base: { opacity: 1 },
+              disabled: { opacity: 0.5 },
+            } as Node['style'],
+          }),
+          pressable('Go', [act[0]!], toHash),
+        ],
+        {},
+        LIVE,
+      ),
+      sheet([heading, pressable('Book', act), book]),
     ],
-    {
-      answers: { '/trains': HASHED },
-      edit: h => h.replace(/<script[^>]*rows\.js[^>]*><\/script>/, ''),
-    },
+    { answers: { '/trains': rows }, wait },
   )
   await three(p)
-  await press(p, 'Old')
-  assert.equal(await p.evaluate(`${inRow(1, 'Book')}.disabled`), true)
-  await click(p, inRow(1, 'Book'))
-  await click(p, inRow(1, 'Go'))
-  await pause(80)
-  assert.equal(await p.evaluate('location.hash'), '#N2')
-  assert.deepEqual(sentTo(calls), [])
+  const look = `[...document.querySelectorAll('main li > div button, main li button')].map(b => getComputedStyle(b).opacity).join()`
+  const said = () =>
+    p.evaluate(`[${rowsOf('Details')}, ${rowsOf('Go')}, ${look}]`)
+  const calm = [[null, null, null], [null, null, 'true'], '1,1,1']
+  assert.deepEqual(await said(), calm)
+  const send = async () => {
+    await click(p, inRow(0, 'Details'))
+    await click(p, inDialog('Book'))
+    await p.evaluate(`document.querySelector('dialog').close()`)
+    await pause(60)
+  }
+  const over = (state: string) =>
+    until(
+      p,
+      `document.querySelector('#w-book').dataset.sLive == '${state}' && !document.querySelector('main [aria-disabled]:not([href$="#none"])')`,
+    )
+  await send()
+  // the row that was sent opens its sheet again; the link of the last row was off before
+  const busy = [[null, 'true', 'true'], [null, 'true', 'true'], '1,0.5,0.5']
+  assert.deepEqual(await said(), busy)
+  await click(p, inRow(1, 'Details'))
+  assert.equal(await p.evaluate(`document.querySelector('dialog').open`), false)
+  await over('ready')
+  assert.deepEqual(await said(), calm)
+  await click(p, inRow(1, 'Details'))
+  assert.equal(await p.evaluate(`document.querySelector('dialog').open`), true)
+  await p.evaluate(`document.querySelector('dialog').close()`)
+  // a write that fails lets them go too
+  wait['/book'] = 400
+  await send()
+  assert.deepEqual(await said(), busy)
+  await p.evaluate(
+    `(window.gone = ${ROW}[1], window.gone.remove(), document.querySelector('#w-book')._a.abort())`,
+  )
+  await over('error')
+  assert.deepEqual(
+    await p.evaluate(
+      `[...document.querySelectorAll('main li [data-r-open]')].concat(window.gone.querySelector('button')).map(b => b.getAttribute('aria-disabled'))`,
+    ),
+    [null, null, null],
+  )
+  assert.equal(sentTo(calls).length, 2)
+  assert.deepEqual(p.errors, [])
+})
+
+test('what said it was off before a write, or came to be off during it, still says so after', async t => {
+  const rows = [HASHED[0]!, HASHED[1]!, { to: 'Oslo', link: '#none' }]
+  const { p } = await open(
+    t,
+    [
+      pressing('Other', { value: 'train', to: 'other' }),
+      trains(
+        [details(), pressable('Book', act), pressable('Mark', [act[0]!])],
+        {},
+        LIVE,
+      ),
+      sheet([heading, pressable('Go', [act[0]!], toHash)]),
+      book,
+    ],
+    { answers: { '/trains': rows }, wait: { '/book': 500 } },
+  )
+  await three(p)
+  const said = (js: string) => p.evaluate(`${js}.getAttribute('aria-disabled')`)
+  await click(p, inRow(1, 'Details'))
+  await p.evaluate(`document.querySelector('dialog').close()`)
+  await click(p, inRow(0, 'Book'))
+  await pause(50)
+  // the sheet still shows the second row, whose link would change what was sent
+  assert.equal(await said(inDialog('Go')), 'true')
+  assert.equal(await said(inRow(1, 'Book')), 'true')
+  // a button that is off says so by itself
+  assert.deepEqual(
+    await p.evaluate(
+      `(b => [b.disabled, b.getAttribute('aria-disabled')])(${inRow(2, 'Book')})`,
+    ),
+    [true, null],
+  )
+  // the row that is being sent may be set again, until another button sets the value
+  assert.equal(await said(inRow(0, 'Mark')), null)
+  await press(p, 'Other')
+  await pause(20)
+  assert.equal(await said(inRow(0, 'Mark')), 'true')
+  await click(p, inRow(2, 'Details'))
+  await until(
+    p,
+    `document.querySelector('#w-book').dataset.sLive == 'ready' && !${inRow(1, 'Book')}.hasAttribute('aria-disabled')`,
+  )
+  assert.equal(await said(inDialog('Go')), 'true')
+  await p.evaluate(`document.querySelector('dialog').close()`)
+  await click(p, inRow(1, 'Details'))
+  assert.equal(await said(inDialog('Go')), null)
+  assert.deepEqual(p.errors, [])
+})
+
+const ask = (style: object): Node =>
+  ({
+    ...node('why', 'field'),
+    props: { label: 'Why', post: 'why', required: true },
+    style,
+  }) as Node
+const asks = (style: object, more: Partial<Node> = {}, about: Node[] = []) =>
+  ({
+    ...node('fm', 'form', [...about, ask(style)]),
+    // a field that may be hidden
+    required: false,
+    props: { formId: 'F' },
+    ...more,
+  }) as Node
+const FULL = {
+  when: [{ state: 'item.full', is: true, decl: { hidden: true } }],
+}
+/** For each form that `js` finds: whether it can be sent, and what it would send of the question. */
+const sendable = (p: Page, forms: string) =>
+  p.evaluate(
+    `new Promise(ok => setTimeout(() => ok([...document.querySelectorAll('${forms}')].map(f => { f.elements.why.value ||= 'x'; const says = new FormData(f).has('why'); f.elements.why.value = ''; return [f.checkValidity(), says] })), 60))`,
+  )
+
+test('a question that the data of a row hides is not asked: in a row of the page, a live row and a sheet', async t => {
+  const HIDDEN = [true, false],
+    ASKED = [false, true]
+  for (const live of [LIVE, {}]) {
+    const { p } = await open(t, [trains([asks(FULL)], {}, live)])
+    await three(p)
+    assert.deepEqual(await sendable(p, 'main li form'), [HIDDEN, ASKED, ASKED])
+    // one that is hidden until its row shows it
+    const { p: q } = await open(t, [
+      trains(
+        [
+          asks({
+            base: { hidden: true },
+            when: [{ state: 'item.full', is: true, decl: { hidden: false } }],
+          }),
+        ],
+        {},
+        live,
+      ),
+    ])
+    await three(q)
+    assert.deepEqual(await sendable(q, 'main li form'), [ASKED, HIDDEN, HIDDEN])
+  }
+  const tick = {
+    ...node('gift', 'field'),
+    props: { label: 'Gift', post: 'gift', input: 'checkbox' },
+  } as Node
+  const state: Partial<Node> = {
+    state: [
+      { name: 'gift', values: 'on-off', initial: 'off', follows: 'gift' },
+    ] as Node['state'],
+  }
+  const { p } = await open(t, [
+    trains([details()]),
+    sheet([
+      heading,
+      asks(
+        {
+          base: { hidden: true },
+          when: [
+            { state: 'gift', is: 'on', decl: { hidden: false } },
+            ...FULL.when,
+          ],
+        },
+        state,
+        [tick],
+      ),
+    ]),
+  ])
+  const at = async (row: number) => {
+    await p.evaluate(`document.querySelector('dialog').close()`)
+    await click(p, inRow(row, 'Details'))
+    return sendable(p, 'dialog form')
+  }
+  assert.deepEqual(await at(1), [HIDDEN])
+  await p.evaluate(`document.querySelector('dialog [name=gift]').click()`)
+  assert.deepEqual(await at(1), [ASKED])
+  assert.deepEqual(await at(0), [HIDDEN])
+  assert.deepEqual(await at(2), [ASKED])
+  assert.deepEqual(p.errors, [])
+})
+
+test('a button of a row with no value to send stays off whatever a when entry says, and the others follow it', async t => {
+  const rows = [HASHED[0]!, { to: 'Oslo' }]
+  const site = {
+    values: [
+      ...LIVE_SITE.values,
+      {
+        name: 'open',
+        type: 'boolean' as const,
+        initial: false,
+        keep: 'view' as const,
+      },
+    ],
+  }
+  for (const live of [LIVE, {}])
+    for (const [is, disabled] of [
+      ['false', true],
+      ['true', false],
+    ] as const) {
+      const { p, calls } = await open(
+        t,
+        [
+          pressing('Open', { value: 'open', to: true }),
+          pressing('Shut', { value: 'open', to: false }),
+          trains(
+            [
+              pressable('Book', act, {
+                props: { label: 'Book', disabled: !disabled },
+                style: {
+                  when: [{ state: 'site.open', is, props: { disabled } }],
+                },
+              }),
+            ],
+            {},
+            live,
+          ),
+          book,
+        ],
+        { site, rows, answers: { '/trains': rows } },
+      )
+      await until(p, `${ROW}.length == 2`)
+      const off = () =>
+        p.evaluate(
+          `new Promise(ok => setTimeout(() => ok([...document.querySelectorAll('main li button')].map(b => b.disabled)), 60))`,
+        )
+      assert.deepEqual(await off(), [true, true])
+      await press(p, 'Open')
+      assert.deepEqual(await off(), [false, true])
+      await click(p, inRow(1, 'Book'))
+      await click(p, inRow(0, 'Book'))
+      await until(
+        p,
+        `document.querySelector('#w-book').dataset.sLive == 'ready'`,
+      )
+      await press(p, 'Shut')
+      assert.deepEqual(await off(), [true, true])
+      assert.deepEqual(sentTo(calls), [{ code: 'N1' }])
+      assert.deepEqual(p.errors, [])
+    }
+})
+
+test('a form that follows an answer, a filter, a count, a live button and a sheet work on one page', async t => {
+  const tick = {
+    ...node('gift', 'field'),
+    props: { label: 'Gift', post: 'gift', input: 'checkbox' },
+  } as Node
+  const { p, calls } = await open(t, [
+    asks(
+      {
+        base: { hidden: true },
+        when: [{ state: 'gift', is: 'on', decl: { hidden: false } }],
+      },
+      {
+        state: [
+          { name: 'gift', values: 'on-off', initial: 'off', follows: 'gift' },
+        ] as Node['state'],
+      },
+      [tick],
+    ),
+    pressing('Late', { filter: 'trains', field: 'full', is: true }),
+    trains([details()]),
+    counting,
+    sheet([heading]),
+    {
+      ...node('live', 'list', [
+        node('lrow', 'column', [said('lc', 'code'), pressable('Book', act)]),
+      ]),
+      repeat: { source: 'trains' },
+      ...LIVE,
+    },
+    book,
+  ])
+  await until(
+    p,
+    `[...document.querySelectorAll('main ul')].at(-1).querySelectorAll('li').length == 3`,
+  )
+  assert.deepEqual(await sendable(p, 'main form'), [[true, false]])
+  await p.evaluate(`document.querySelector('[name=gift]').click()`)
+  assert.deepEqual(await sendable(p, 'main form'), [[false, true]])
+  await press(p, 'Late')
+  await pause(60)
+  assert.match(
+    (await p.evaluate<string>(`document.querySelector('main').textContent`))!,
+    /1 of 3/,
+  )
+  await click(
+    p,
+    `[...document.querySelectorAll('main ul')].at(-1).querySelectorAll('button')[1]`,
+  )
+  await until(p, `document.querySelector('#w-book').dataset.sLive == 'ready'`)
+  assert.deepEqual(sentTo(calls), [{ code: 'N2' }])
+  await click(p, `document.querySelector('main li [data-r-open]')`)
+  assert.deepEqual(
+    await p.evaluate(
+      `[document.querySelector('dialog').open, document.querySelector('dialog h2').textContent]`,
+    ),
+    [true, 'N1'],
+  )
+  assert.deepEqual(p.errors, [])
 })
 
 test('the actions of a press run in the order they are written, in a live row as in one of the page', async t => {
@@ -2396,5 +2756,85 @@ test('on a page with no rows a button that loads what is being sent does nothing
   await until(p, `document.querySelector('#w-book').dataset.sLive == 'ready'`)
   await go('Three')
   assert.deepEqual(await now(), ['three', '#three'])
+  // the request is made at the press and reaches the server a little later
+  await until(p, `document.querySelector('#w-book').dataset.sLive == 'ready'`)
   assert.deepEqual(sentTo(calls), [{ code: 'one' }, { code: 'three' }])
+})
+
+test('whatever a live row holds, a press sends its own value or nothing, never that of the row before', async t => {
+  const odd = [true, false, null, '', [7], { a: 7 }]
+  const types = {
+    number: { field: 'seats', good: 41, own: [] },
+    text: {
+      field: 'code',
+      good: 'N1',
+      own: [
+        [true, 'true'],
+        [false, 'false'],
+        ['', ''],
+      ],
+    },
+    boolean: {
+      field: 'full',
+      good: true,
+      own: [
+        [true, true],
+        [false, false],
+      ],
+    },
+  } as const
+  for (const [type, { field, good, own }] of Object.entries(types)) {
+    const { p, calls } = await open(
+      t,
+      [
+        trains(
+          [
+            pressable('Book', [
+              { on: 'click', do: { value: 'train', to: item(field) } },
+              act[1]!,
+            ]),
+          ],
+          {},
+          LIVE,
+        ),
+        book,
+      ],
+      {
+        site: {
+          values: [
+            {
+              name: 'train',
+              type: type as 'text',
+              initial: (type === 'number'
+                ? 0
+                : type === 'text'
+                  ? ''
+                  : false) as '',
+              keep: 'view',
+            },
+          ],
+        },
+        answers: { '/trains': [good, ...odd].map(v => ({ [field]: v })) },
+      },
+    )
+    await until(p, `${ROW}.length == ${odd.length + 1}`)
+    const idle = `document.querySelector('#w-book').dataset.sLive != 'sending'`
+    for (const [i, v] of odd.entries()) {
+      calls.length = 0
+      await click(p, inRow(0, 'Book'))
+      await until(p, idle)
+      await click(p, inRow(i + 1, 'Book'))
+      await pause(60)
+      await until(p, idle)
+      const mine = (own as readonly (readonly unknown[])[]).find(
+        ([x]) => x === v,
+      )
+      assert.deepEqual(
+        sentTo(calls),
+        [{ code: good }, ...(mine ? [{ code: mine[1] }] : [])],
+        `${JSON.stringify(v)} for a ${type}`,
+      )
+    }
+    assert.deepEqual(p.errors, [])
+  }
 })
