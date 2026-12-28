@@ -98,6 +98,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `describeSurface` takes a `topic`: a text of its own, of at most 6,000 characters, on actions, charts, forms, layout, lists, states or styles, or on every setting of one kind. The result lists them in `topics`. With `document` the text names the colours and text styles of the site. The main text has a chart line and a field's `value`, and a new setting of a built-in kind no longer makes it longer. `DESCRIBE_VERSION` and `OUTLINE_VERSION` are 3.
 - `bind.tip` takes the tooltip and the description of a block from a field of its row, on a site, on a surface and in a live list, and `bind.label` names a chart from one.
 - `culm build` and `culm check` print the size of the surface script and its ceiling for a site with a surface in a page, and the `measure` tool returns it as `surface`.
+- A page says on `document` when a surface in it is drawn, replaced or gone: the event `culm:surface`, with `{ el, view }`. A script that makes tools of a surface drops its old ones each time ([docs](docs/app/surface-in-a-page.md#in-the-page)).
 
 ### Changed
 
@@ -266,7 +267,7 @@ const made = createSurface({
 ```
 
 - **A surface in a page has a new sentence of its own, `restarted`, beside `failed`.** Both are English unless the site gives them, so a site in another language adds `restarted` to the settings of its island: in the `settings` list of the plug-in, and in each block. It says "This part of the page had to start again. Nothing was sent. Please type it again."
-- **A page left open over the update needs a reload, or `surface.snapshot()`.** The mount of 0.0.1-beta.10 throws on a change of style of a surface, and on a control it cannot report, and keeps what it shows. Catch what `view.patch` throws and draw the whole state, and answer an event that has no `v` with it: the [README of `@culmjs/surface`](packages/surface/README.md#when-a-patch-is-missed-or-refused) has both in a few lines. `answerPage` does its half itself. A surface that holds a new control needs the reload.
+- **A page left open over the update needs a reload, or `surface.snapshot()`.** The mount of 0.0.1-beta.10 throws on a change of style of a surface, and on a control it cannot report, and keeps what it shows. Catch what `view.patch` throws and draw the whole state, and answer an event that has no `v` with it: the [README of `@culmjs/surface`](packages/surface/README.md#when-a-patch-is-missed-or-refused) has both in a few lines. `answerPage` does its half itself. **When the person changes, reload such a page, or destroy the view and mount again:** that mount does not know `reset`, so what the first person typed stays in its field and is sent with the next person's form. A surface that holds a new control needs the reload.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

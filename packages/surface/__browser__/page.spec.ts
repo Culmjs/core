@@ -171,16 +171,18 @@ async function start(
     const hash = createHash('sha256').update(tools).digest('base64')
     await writeFile(join(built.out, 'tools.js'), tools)
     header = header.replace('script-src ', `script-src 'sha256-${hash}' `)
-    const about = join(built.out, 'about/index.html')
-    await writeFile(
-      about,
-      (await readFile(about, 'utf8'))
-        .replace('script-src ', `script-src 'sha256-${hash}' `)
-        .replace(
-          '</head>',
-          `<script type="module" src="/tools.js" integrity="sha256-${hash}"></script></head>`,
-        ),
-    )
+    for (const name of ['about/index.html', 'index.html']) {
+      const page = join(built.out, name)
+      await writeFile(
+        page,
+        (await readFile(page, 'utf8'))
+          .replace('script-src ', `script-src 'sha256-${hash}' `)
+          .replace(
+            '</head>',
+            `<script type="module" src="/tools.js" integrity="sha256-${hash}"></script></head>`,
+          ),
+      )
+    }
   }
   let loads = 0
   const site = await listen(
@@ -617,28 +619,86 @@ test('a page the browser kept whole and shows again on Back loads again when the
   assert.equal(loads(), 2)
 })
 
-test('a script of tools hears of the view of a surface in the page when it is drawn, and when it goes', async t => {
-  const { p, go } = await start(t, 1, {
+/** A script of tools as the docs ask for: each time it hears of a surface it drops its old tools, then makes new ones. */
+const TOOLS = `window.told = []; window.tools = []
+document.addEventListener('culm:surface', ({ target, detail: { el, view } }) => {
+  tools = view ? view.actions().map(a => a.name) : []
+  told.push([target === document, el.dataset.i, el.isConnected, tools.join()])
+})`
+
+test('a script of tools hears of each surface in the page: drawn, replaced and gone', async t => {
+  const { api, p, go } = await start(t, 1, {
     key: true,
-    tools: `document.addEventListener('culm:surface', e => (window.told ??= []).push([
-      e.target.dataset.i,
-      e.detail && e.detail.actions().map(a => a.name),
-      !!e.target.firstChild.shadowRoot,
-    ]))`,
+    kept: true,
+    tools: TOOLS,
   })
+  /** A server whose surfaces each have an action of their own. */
+  const server = () =>
+    answerPage({
+      open({ person }) {
+        const s = make({ id: undefined })
+        const name = `for-${person}-${++made}`
+        const r = s.apply([
+          text('q', name),
+          {
+            op: 'add',
+            parent: 'homeroot',
+            index: 1,
+            node: button('b', 'Next', {
+              action: { name, description: name },
+            }) as never,
+          },
+        ])
+        assert.ok(r.ok, JSON.stringify(r))
+        return s
+      },
+      onEvent() {},
+    })
+  let made = 0
+  let who = 'alice'
+  let answer = server()
+  api.answer = body => answer(body, who)
+  const told = async (n: number) => {
+    await until(p, `told.length >= ${n}`)
+    await rest()
+    const all = await p.evaluate<unknown[][]>('told.splice(0)')
+    assert.equal(all.length, n, JSON.stringify(all))
+    assert.ok(all.every(x => x[0] && x[1] === 'practice'))
+    return all.map(x => x.slice(2))
+  }
   await go()
-  await until(p, 'window.told')
-  assert.deepEqual(await p.evaluate('window.told'), [
-    ['practice', ['next'], true],
+  assert.deepEqual(await told(1), [[true, 'for-alice-1']])
+  // an answer of the same surface is no news
+  await p.evaluate(click)
+  await rest()
+  assert.deepEqual(await p.evaluate('told'), [])
+
+  // another person, whom the page cannot see
+  who = 'bob'
+  await p.evaluate(click)
+  assert.deepEqual(await told(1), [[true, 'for-bob-2']])
+  // a restart
+  answer = server()
+  await p.evaluate(click)
+  assert.deepEqual(await told(1), [[true, 'for-bob-3']])
+  // a person the page sees, by the sign-in key: the surface goes, and another comes
+  await p.evaluate(sign('bob'))
+  assert.deepEqual(await told(2), [
+    [true, ''],
+    [true, 'for-bob-4'],
   ])
-  // another person: the surface of the one before goes
-  await p.evaluate(sign('alice'))
-  await until(p, 'window.told.length === 3')
-  assert.deepEqual(await p.evaluate('window.told.map(x => x[1])'), [
-    ['next'],
-    null,
-    ['next'],
-  ])
+
+  // the page changes in place, to one with no such island
+  await p.evaluate(
+    `{ const a = document.createElement('a'); a.href = '/'; document.querySelector('main').append(a); a.click() }`,
+  )
+  assert.deepEqual(await told(1), [[false, '']])
+  // the island is taken out
+  await go()
+  await told(1)
+  await p.evaluate(`document.querySelector('[data-i=practice]').remove()`)
+  assert.deepEqual(await told(1), [[false, '']])
+  assert.deepEqual(p.errors, [])
 })
 
 /** A server whose surface has a text to write and a button; `got` is what `onEvent` was given. */

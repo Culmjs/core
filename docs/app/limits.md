@@ -567,7 +567,7 @@ A scroll range, steps that run together, a resize that keeps the visitor's place
 
 ## A surface in a page
 
-`BUDGETS.surface` is 30,000: the page module of `@culmjs/surface`, on a page with a [surface](surface-in-a-page.md). It is 29,625 bytes (11,950 Brotli), most of it the mount, so it could not be an ordinary island module: those stop at 20,000 and count in `appScripts`. It is reported as `scriptBytes.surface`, once for a page however many surfaces it has, and is not part of `appScripts`, as the tool script is not. A built page with one surface and no other live part has 4,000 bytes and more of `appScripts` free. No other limit moved. Only the folder loader marks a module as this one, from the installed package: a file of the site cannot.
+`BUDGETS.surface` is 30,000: the page module of `@culmjs/surface`, on a page with a [surface](surface-in-a-page.md). It is 29,683 bytes (11,978 Brotli), most of it the mount, so it could not be an ordinary island module: those stop at 20,000 and count in `appScripts`. It is reported as `scriptBytes.surface`, once for a page however many surfaces it has, and is not part of `appScripts`, as the tool script is not. A built page with one surface and no other live part has 4,000 bytes and more of `appScripts` free. No other limit moved. Only the folder loader marks a module as this one, from the installed package: a file of the site cannot.
 
 ## 0.0.1-beta.10: the timeline script
 

@@ -42,10 +42,14 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
   const layout = () =>
     ctx.size.w < 600 ? 'phone' : ctx.size.w < 900 ? 'tablet' : 'desktop'
 
-  /** For the script of tools, which a page loads before the islands: the view once it is drawn, and nothing when it goes. */
+  /**
+   * For the script of tools, which a page loads before the islands: the view when it is drawn and when another surface takes its place, and none
+   * when it goes. The view of the next surface is the same object, so whoever makes tools of a surface drops all its old ones each time it hears this,
+   * before it makes new ones. On `document`, as an island that has left the page has nothing above it.
+   */
   const tell = (view?: SurfaceView) =>
-    el.dispatchEvent(
-      new CustomEvent('culm:surface', { bubbles: true, detail: view }),
+    document.dispatchEvent(
+      new CustomEvent('culm:surface', { detail: { el, view } }),
     )
 
   /** The surface of one person: `leave` when its island goes, `end` when the person does. */
@@ -85,7 +89,9 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
           throw e
         }
         if (!took) throw Error('A patch is missing.')
+        const other = at.surface && at.surface !== p.surface
         at = { surface: p.surface, v: p.v }
+        if (other) tell(view)
       }
       if (!at.surface) throw Error('Nothing is drawn.')
       const again =

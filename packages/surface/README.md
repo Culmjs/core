@@ -217,7 +217,9 @@ const answerTo = (event: SurfaceEvent, patch: Patch) =>
   event.v === undefined ? surface.snapshot() : patch
 ```
 
-`answerPage` does this for you. A view of `@culmjs/surface/mcp-apps` sends its events to a tool of yours, so there the answer is yours to choose.
+A mount of 0.0.1-beta.10 does not know `reset` either: what one person typed stays in its field when the surface of another is drawn, and is sent with that person's next form. So when the person changes, reload such a page, or destroy the view and mount again.
+
+`answerPage` does the server's half for you. A view of `@culmjs/surface/mcp-apps` sends its events to a tool of yours, so there the answer is yours to choose.
 
 Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-patch), [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).
 
