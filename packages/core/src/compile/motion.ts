@@ -5,6 +5,7 @@ import type {
   Motion,
   Node,
   Problem,
+  SiteStyles,
   Step,
   StepMotion,
 } from '../document/index.ts'
@@ -23,7 +24,7 @@ import type { Scene } from '../scripts/motionHost.ts'
 import { textRules } from '../scripts/motionText.ts'
 import { prepareTracks, type BoundStep } from './motionTracks.ts'
 import { directPath } from './elementsShape.ts'
-import { heldAside, isRow, neg } from './stylesRules.ts'
+import { heldAside, isRow, neg, withTextStyle } from './stylesRules.ts'
 import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
@@ -679,11 +680,20 @@ const lies = (w: Node) =>
   [w.style?.base, w.style?.tablet].some(
     d => d?.position === 'absolute' || d?.position === 'fixed',
   )
-/** Whether a block is drawn up over the one before it by a margin of a line or more; less is a nudge, which covers nothing. */
-const drawnUp = (w: Node) => {
+/** Whether a block is drawn up over the one before it by a margin of `by` px or more; less is a nudge, which covers nothing. */
+const drawnUp = (w: Node, by = 16) => {
   const m = w.style?.base?.margin
   const top = Array.isArray(m) ? m[0] : m
-  return typeof top === 'number' && top <= -16
+  return typeof top === 'number' && top <= -by
+}
+/** The size of the largest text in a block. One that sets none has what a browser gives its level. */
+const textSize = (w: Node, texts: SiteStyles['text']): number => {
+  const d = withTextStyle(w, texts).base
+  const level = { h1: 32, h2: 24, h3: 19 }[String(w.props?.level)] ?? 16
+  return Math.max(
+    d?.fluidSize?.max ?? d?.size ?? (w.kind === 'text' ? level : 0),
+    ...(w.children ?? []).map(c => textSize(c, texts)),
+  )
 }
 /** How many letters a printed page has of a block. */
 const letters = (w: Node): number =>
@@ -766,7 +776,11 @@ function isCover(
  * the motion leaves it, but in its own place and no larger than it is, or it would lie over what is beside it or be cut. A target that the motion takes away
  * prints as it starts, unless another one comes in its place or it is a cover (`isCover`); so does a loop, which has no end. `read` gives the lowered steps of a node's motions.
  */
-export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
+export function startsUnseen(
+  tree: Node,
+  read: (w: Node) => Read,
+  texts: SiteStyles['text'] = [],
+): Held[] {
   type Seen = Held & { owner: Node; start: Frame; loops?: boolean }
   const out = new Map<string, Seen>()
   const above = new Map<Node, Node | null>()
@@ -819,7 +833,11 @@ export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
     const [i, j] = [a, b]
       .map(x => kids.indexOf(x[x.indexOf(both) - 1]!))
       .sort((x, y) => x - y) as [number, number]
-    if (g.owner === h.owner && kids.slice(i + 1, j + 1).every(drawnUp))
+    if (
+      g.owner === h.owner &&
+      // by about a line of its own: by less, both can be read
+      kids.slice(i + 1, j + 1).every(x => drawnUp(x, 1.2 * textSize(x, texts)))
+    )
       return true
     const lie = [a, b].map(x => x.slice(0, x.indexOf(both)).some(lies))
     return g.owner === h.owner ? lie[0]! || lie[1]! : lie[0]! && lie[1]!
@@ -931,6 +949,8 @@ export function motionCss(
     rtl?: boolean
     /** The site's `print`. */
     print?: boolean
+    /** The site's text styles, which may hold the size of a text. */
+    texts?: SiteStyles['text']
   },
 ) {
   const ends = new Map<string, string>()
@@ -968,19 +988,23 @@ export function motionCss(
   if (style.print)
     for (const root of trees)
       printEnds(
-        startsUnseen(root, w => {
-          const m = w.motion
-          // a hover, press, pointer or state motion holds nothing at rest
-          return m &&
-            !('gpu' in m) &&
-            ['load', 'enter-view', 'scroll'].includes(m.trigger as string)
-            ? {
-                steps: lowered(w, m).steps,
-                loops: !!m.repeat,
-                pinned: !!m.pinPx,
-              }
-            : { steps: [] }
-        }),
+        startsUnseen(
+          root,
+          w => {
+            const m = w.motion
+            // a hover, press, pointer or state motion holds nothing at rest
+            return m &&
+              !('gpu' in m) &&
+              ['load', 'enter-view', 'scroll'].includes(m.trigger as string)
+              ? {
+                  steps: lowered(w, m).steps,
+                  loops: !!m.repeat,
+                  pinned: !!m.pinPx,
+                }
+              : { steps: [] }
+          },
+          style.texts,
+        ),
         rendered,
         ends,
       )

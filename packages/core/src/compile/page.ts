@@ -939,6 +939,7 @@ export function build(
       ? motionCss(p.trees, site, rendered, options.registry, {
           ...p,
           print: doc.print,
+          texts: doc.styles?.text,
         })
       : undefined
   if (motion?.problems.length) return { ok: false, problems: motion.problems }

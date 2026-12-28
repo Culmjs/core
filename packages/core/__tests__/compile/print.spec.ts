@@ -7,6 +7,7 @@ import type {
   Motion,
   Node,
   SiteDocument,
+  SiteStyles,
   Step,
   Style,
 } from '../../src/index.ts'
@@ -512,5 +513,54 @@ test('a panel prints with the dark part of its entry on a site that is only dark
   assert.match(
     page(siteWith(nodes, more)).css,
     /@media print and \(min-width:1025px\)\{\.c\w+\{color:#ffffff!important\}\}/,
+  )
+})
+
+test('a caption drawn up by less than a line of its own does not take the place of the one before', () => {
+  const left = (second: Node, texts: SiteStyles['text'] = []) => {
+    const root = node('set', 'column', [text('a', 'First'), second])
+    const step = (id: string, from: number, to: number): Step => ({
+      target: { id },
+      from: { opacity: from },
+      to: { opacity: to },
+      durationMs: 300,
+    })
+    return startsUnseen(
+      root,
+      w => ({ steps: w === root ? [step('a', 1, 0), step('b', 0, 1)] : [] }),
+      texts,
+    )[0]!.end.opacity
+  }
+  const up = (margin: number, more: Style['base'] = {}): Node =>
+    styled(text('b', 'Second'), {
+      base: { margin: [margin, 0, 0, 0], ...more },
+    })
+  const big = { id: 'big', name: 'Big', decl: { size: 40 } }
+  const named = (n: Node): Node => ({
+    ...n,
+    props: { ...n.props, textStyle: 'big' },
+  })
+  assert.deepEqual(
+    {
+      'as much as a line': left(up(-45, { size: 28 })),
+      'less than a line': left(up(-24, { size: 30 })),
+      'less than a line of its text style': left(named(up(-24)), [big]),
+      'a line of its text style': left(named(up(-48)), [big]),
+      'less than a line of what is in it': left(
+        styled(
+          node('b', 'box', [styled(text('c', 'In'), { base: { size: 40 } })]),
+          { base: { margin: [-24, 0, 0, 0] } },
+        ),
+      ),
+      'no size': left(up(-20)),
+    },
+    {
+      'as much as a line': 0,
+      'less than a line': 1,
+      'less than a line of its text style': 1,
+      'a line of its text style': 0,
+      'less than a line of what is in it': 1,
+      'no size': 0,
+    },
   )
 })
