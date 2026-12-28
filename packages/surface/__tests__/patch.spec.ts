@@ -427,6 +427,43 @@ test('one style on one of 40 cards is a small patch, and a card put first sends 
   assert.deepEqual(Object.keys(gone.nodes), ['homeroot'])
 })
 
+test('a block put first gives no other element another class', () => {
+  // the two names that a place could decide: of a color in a code block, and of a style attribute
+  const pair = (id: string, color: string, iconAfter: boolean) => [
+    n(`${id}c`, 'text', {
+      props: { level: 'code', runs: [{ text: 'let', style: { color } }] },
+    }),
+    n(`${id}b`, 'button', { props: { label: 'x', icon: 'mail', iconAfter } }),
+  ]
+  const find = (e: HtmlNode, id: string): HtmlNode | undefined => {
+    if (e.attrs?.['data-id'] === id) return e
+    for (const c of e.children ?? []) {
+      const hit = typeof c === 'string' ? undefined : find(c, id)
+      if (hit) return hit
+    }
+    return undefined
+  }
+  const classes = (...blocks: ReturnType<typeof pair>) => {
+    const made = tree(surfaceDoc(...blocks))
+    return new Map(
+      ['ac', 'ab'].map(id => [
+        id,
+        JSON.stringify(find(made, id))
+          .match(/"class":"[^"]*"/g)
+          ?.join(),
+      ]),
+    )
+  }
+  const was = classes(...pair('a', '#aa0000', false))
+  assert.match(was.get('ac')!, /[" ]k[0-9a-z]+"/)
+  assert.match(was.get('ab')!, /[" ]s-at[0-9a-z]+/)
+  const now = classes(
+    ...pair('z', '#0000aa', true),
+    ...pair('a', '#aa0000', false),
+  )
+  for (const id of ['ac', 'ab']) assert.equal(now.get(id), was.get(id), id)
+})
+
 test('the patches of each recorded stream, one after the other, give the CSS of the snapshot', () => {
   let edits = 0
   for (const name of STREAMS) {

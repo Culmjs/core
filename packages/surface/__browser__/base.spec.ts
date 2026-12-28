@@ -2,6 +2,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { compileSurface } from '@culmjs/core'
+import { n } from '../../core/__tests__/surfaceKit.ts'
 import { baseGroups, baseParts } from '../../core/src/compile/baseGroups.ts'
 import { forLayout } from '../../core/src/compile/surfaceCss.ts'
 import { BASE_CSS, surfaceBaseCss } from '../../core/src/style/baseCss.ts'
@@ -18,7 +19,11 @@ after(async () => {
 
 /** Every computed value of every element and its two generated boxes. */
 const computed = () =>
-  p.page.evaluate<Record<string, string>>(`(() => {
+  p.page.evaluate<Record<string, string>>(`(async () => {
+  // a picture or a video has its size once it has loaded or failed
+  const ready = e => e.localName === 'img' ? e.complete : e.readyState > 0 || e.error || e.networkState === 3 || !(e.src || e.querySelector('source'))
+  for (let n = 0; n < 200 && ![...window.root.querySelectorAll('img,video')].every(ready); n++)
+    await new Promise(r => setTimeout(r, 20))
   const out = {}
   const all = [...window.root.querySelectorAll('*')].filter(e => e.role !== 'status')
   all.forEach((e, i) => {
@@ -59,6 +64,70 @@ test('everything a surface draws looks as it does with every base rule of a page
   const whole = await computed()
   for (const k of new Set([...Object.keys(small), ...Object.keys(whole)]))
     assert.equal(small[k], whole[k], k)
+})
+
+test('no block, drawn alone, has an element that a base rule left out would dress', async () => {
+  const { doc, options } = everything()
+  const { layout } = options.profile
+  const page = doc.pages[0]!
+  const whole = forLayout(BASE_CSS, layout)
+  await p.load()
+  await p.mount()
+  const tags = new Set<string>()
+  let v = 0
+  // a form has a hidden input of its own, which would bring the rules of a select
+  const alone = n('alone', 'field', {
+    props: {
+      input: 'select',
+      label: 'Size',
+      key: 'size',
+      options: [{ value: 's', label: 'S' }],
+    },
+    action: { name: 'size', description: 'Size' },
+  })
+  for (const block of [...page.root.children!, alone]) {
+    const made = compileSurface(
+      {
+        ...doc,
+        pages: [{ ...page, root: { ...page.root, children: [block] } }],
+      },
+      options,
+    )
+    // two buttons that play a video of another block
+    if (!made.ok) {
+      assert.match(
+        made.problems[0]!.message,
+        /that is not a video/,
+        `${block.id} ${JSON.stringify(made.problems)}`,
+      )
+      continue
+    }
+    const own = forLayout(
+      surfaceBaseCss(baseGroups(made.tree), baseParts(made.tree)),
+      layout,
+    )
+    assert.ok(made.css.includes(own))
+    await p.send({ ...fullState(made), v: ++v })
+    const { seen, bare } = await p.page.evaluate<{
+      seen: string[]
+      bare: string[]
+    }>(`(() => {
+      const rules = css => {
+        const sheet = new CSSStyleSheet()
+        sheet.replaceSync(css)
+        const flat = list => [...list].flatMap(r => r.selectorText ? [r.selectorText] : flat(r.cssRules ?? []))
+        return flat(sheet.cssRules)
+      }
+      const own = new Set(rules(${JSON.stringify(own)}))
+      const bare = rules(${JSON.stringify(whole)}).filter(s => !own.has(s) &&
+        window.root.querySelector(s.replace(/::[a-z-]+(\\([^)]*\\))?|:(hover|focus-visible|focus|active)\\b/g, '') || '*'))
+      return { seen: [...new Set([...window.root.querySelectorAll('*')].map(e => e.localName))], bare }
+    })()`)
+    assert.deepEqual(bare, [], `${block.kind} ${block.id}`)
+    for (const t of seen) tags.add(t)
+  }
+  for (const t of ['span', 'select', 'video', 'textarea', 'th', 'summary'])
+    assert.ok(tags.has(t), t)
 })
 
 test("a column's align places its children, as it does on a page", async () => {

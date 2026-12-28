@@ -271,6 +271,57 @@ test('an app that passes two icons draws two, and a third is a notice', async ()
     const drawn = JSON.stringify(r.patch.nodes)
     assert.equal(drawn.split('"svg"').length - 1, 2)
     assert.ok(drawn.includes('m22 7-8.991 5.727'))
+    // with no drawing a link and a button keep their words, and the icon of a field is a notice too, one for each name in each setting
+    const words = m.createSurface({
+      registry: m.createRegistry(),
+      look: LOOK,
+      profile: { ...P, blocks: [], kinds },
+    })
+    assert.ok(words.ok)
+    const w = words.surface.apply(
+      [
+        {
+          id: 'link',
+          kind: 'icon',
+          props: {
+            name: 'mail',
+            label: 'Write',
+            link: { url: 'https://e.org' },
+          },
+        },
+        {
+          id: 'go',
+          kind: 'button',
+          props: { icon: 'mail', iconOnly: true, label: 'Go' },
+        },
+        {
+          id: 'size',
+          kind: 'field',
+          props: {
+            input: 'select',
+            icon: 'mail',
+            label: 'Size',
+            key: 'size',
+            options: [{ value: 's', label: 'S' }],
+          },
+          style: { base: { appearance: 'none' } },
+          action: { name: 'size', description: 'Size' },
+        },
+      ].map(node => ({
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node,
+      })) as never,
+    )
+    assert.ok(w.ok, JSON.stringify(w))
+    assert.deepEqual(w.notices?.map(n => [n.nodeId, n.path]).sort(), [
+      ['link', 'props.name'],
+      ['size', 'props.icon'],
+    ])
+    assert.equal(w.patch.nodes.link!.tag, 'a')
+    assert.deepEqual(w.patch.nodes.link!.content, ['Write'])
+    assert.deepEqual(w.patch.nodes.go!.content, ['Go'])
     // what is no drawing is not drawn
     for (const mail of ['<script/>', '<path onload="x"/>', '<path', '', null]) {
       const bad = m.createSurface({

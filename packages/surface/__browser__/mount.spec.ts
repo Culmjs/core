@@ -2042,7 +2042,8 @@ test('style edits draw what the whole text would, and one out of place changes n
   })
   await p.load()
   await p.mount()
-  await p.send(s.snapshot())
+  const before = s.snapshot()
+  await p.send(before)
   const color = () =>
     p.page.evaluate<string>(
       `getComputedStyle(root.querySelector('[data-id=b]')).borderTopColor`,
@@ -2060,13 +2061,20 @@ test('style edits draw what the whole text would, and one out of place changes n
   const dom = await p.dom()
   const face =
     '@font-face{font-family:"X";src:url(/fonts/x.woff2) format("woff2")}'
+  // the page has a font of the surface, and keeps it
+  await p.send({ ...before, fonts: face.replaceAll('X', 'Y') })
+  const fonts = () =>
+    p.page.evaluate<string[]>(
+      `document.adoptedStyleSheets.flatMap(s => [...s.cssRules].map(r => r.style.getPropertyValue('font-family')))`,
+    )
+  assert.deepEqual(await fonts(), ['Y'])
   assert.match(
     (await p.throws({ ...r.patch, fonts: face, css: [[1e6, 1, 'x']] })) ?? '',
     /^The patch has a style edit out of place\.$/,
   )
   assert.equal(await color(), was)
   assert.deepEqual(await p.dom(), dom)
-  assert.equal(await p.page.evaluate('document.adoptedStyleSheets.length'), 0)
+  assert.deepEqual(await fonts(), ['Y'])
   // a patch that is not drawn is not read for its places
   assert.equal(
     await p.send({ ...r.patch, from: 90, v: 91, css: [[1e6, 1, 'x']] }),
@@ -2186,6 +2194,17 @@ test('appear: a fade does not move, less motion stops both, a function gets the 
     await p.send(add(s, 'a'))
     assert.deepEqual(await coming(), [], appear)
   }
+  // another surface in the same place is a first drawing too
+  s = await start(`'rise'`)
+  await p.send(
+    make({
+      id: 'other',
+      document: listDoc(),
+      look: undefined,
+      data: rows(['a', 'One']),
+    }).snapshot(),
+  )
+  assert.deepEqual(await coming(), [])
   s = await start(
     `l => { come.push(l.map(x => x.dataset.id + ' ' + x.isConnected)); throw Error('mine') }`,
     true,
