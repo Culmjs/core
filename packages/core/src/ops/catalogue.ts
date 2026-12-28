@@ -715,12 +715,11 @@ function entry<K extends Op['op']>(
 }
 
 const LAYER = `${[...STATES, 'atWidth', 'has'].join('|')} | { when: { state, is, layer?: hover|dark|darkHover } }`
-const TREE = "'header' | 'footer' | { page: id } | { component: id }"
+const TREE = 'header|footer|{ page: id }|{ component: id }'
 const NODE =
   'a node: { kind, id?, name?, slot?, props?, style?, children? ... }'
-const UNSET = 'object: key -> value | null (null unsets)'
-const VALUE_T =
-  'string | number | boolean | list | object (as the setting takes)'
+const UNSET = 'object: key -> value|null (null unsets)'
+const VALUE_T = 'string|number|boolean|list|object (as the setting takes)'
 const T = { page: 'home' }
 const ROOT = 'homeroot'
 const tree: [string, false] = [TREE, false]
@@ -813,7 +812,7 @@ export const OPERATIONS: readonly Entry[] = [
       layer: [LAYER, false],
       decl: [UNSET, true],
       list: ['list|null', true],
-      props: ['object | null', true],
+      props: ['object|null', true],
     },
     {
       op: 'setStyle',

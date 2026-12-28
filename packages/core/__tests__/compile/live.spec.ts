@@ -23,6 +23,7 @@ import {
   LIVE_INTEGRITY,
   LIVE_PATH,
   LIVE_SCRIPT,
+  BACK_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import {
   agentRegistry,
@@ -143,9 +144,11 @@ test('live_page_adds_one_script', () => {
   assert.ok(r.html.includes(`integrity="${computed}"`))
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['states', 'live'],
+    ['base', 'states', 'live'],
   )
-  const live = r.scripts[1]!
+  // the site keeps a value for longer than the view, so a page the browser held for Back asks again
+  assert.equal(r.scripts[0]!.code, BACK_SCRIPT)
+  const live = r.scripts[2]!
   assert.deepEqual(live, {
     name: 'live',
     src: `/${LIVE_PATH}`,
@@ -565,7 +568,7 @@ test('values_and_whens: a when layer on a site value is a root-scoped rule, its 
   // only this layer needs the script: no live node, but the values are in the config
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['live'],
+    ['base', 'live'],
   )
   assert.deepEqual(configOf(r.html).v, { theme: ['text', 'light', 'tab'] })
   // a page that reads no value carries nothing
@@ -594,7 +597,7 @@ test('values_and_whens: a text bound to a value shows its initial and is marked'
   assert.match(r.html, /<[a-z]+ [^>]*data-v-text="theme">light<\//)
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['live'],
+    ['base', 'live'],
   )
 })
 

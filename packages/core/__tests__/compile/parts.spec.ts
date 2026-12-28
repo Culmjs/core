@@ -215,7 +215,10 @@ const code = (nodes: Node[], more: Partial<SiteDocument> = {}) => {
       : sampleRegistry(),
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
-  return { html: r.html, base: r.scripts.find(s => s.name === 'base')!.code! }
+  return {
+    html: r.html,
+    base: r.scripts.find(s => s.name === 'base')?.code ?? '',
+  }
 }
 const min = scripts as unknown as Record<string, string>
 
@@ -246,7 +249,8 @@ test('no part is left out of the list above or of the policy', () => {
   // the hover part is written in a file of its own (hoverHost.ts)
   assert.deepEqual([...names, 'HOVER'].sort(), Object.keys(NEEDS).sort())
   assert.deepEqual(
-    [...BASE_PARTS].sort(),
+    // the first is the pattern script, on a page with a pattern alone
+    BASE_PARTS.slice(1).sort(),
     Object.keys(NEEDS)
       .map(n => min[`${n}_SCRIPT`])
       .sort(),
