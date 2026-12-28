@@ -139,13 +139,19 @@ const partsOf = (n: Obj): Obj =>
   isObj(n.layers)
     ? { ...(n.extras as Obj), props: n.props, style: n.layers }
     : n
+/** A box a visitor cannot send the form without: "I agree". */
+const mustTick = (n: Node) =>
+  n.kind === 'field' &&
+  n.props?.input === 'checkbox' &&
+  n.props.required === true
 /** How many blocks inside a replaced one a warning names. */
 const NAMED = 5
 const AGAIN = 'Write them again if they should stay.'
+const UNTICKED = 'It was a box a visitor had to tick, and the new one is not.'
 
 /**
  * One warning for each block these operations replaced, naming the settings it had that the new block does not give, and one for the
- * blocks inside that were written again with less. A field a page write leaves without its `required` or its `input` is named too.
+ * blocks inside that were written again with less. A field a page write leaves without its `required`, `input` or `name` is named too, and a box that no longer must be ticked is told in words.
  */
 export function replacedLosses(
   entries: Pick<Entry, 'op' | 'want'>[],
@@ -170,20 +176,23 @@ export function replacedLosses(
       ? [partsOf(want as unknown as Obj), op.node]
       : [op.node]
     const gone = lostSettings(was, now, written.filter(isObj), registry)
+    const tick = mustTick(was) && !mustTick(now) ? ` ${UNTICKED}` : ''
     if (op.op === 'setProps') {
-      const asks = gone.filter(k => k === 'required' || k === 'input')
+      const asks = gone.filter(k => ['required', 'input', 'name'].includes(k))
       if (was.kind === 'field' && asks.length)
         out.set(
           was.id,
-          `"${was.id}" is written without these settings it had, so they are gone: ${asks.join(', ')}. ${AGAIN}`,
+          `"${was.id}" is written without these settings it had, so they are gone: ${asks.join(', ')}. ${AGAIN}${tick}`,
         )
+      else if (tick) out.set(was.id, `"${was.id}":${tick}`)
       continue
     }
     if (gone.length)
       out.set(
         was.id,
-        `"${was.id}" was replaced (${was.kind} to ${now.kind}), and the new block does not give these settings of the old one, so they are gone: ${gone.join(', ')}. ${AGAIN}`,
+        `"${was.id}" was replaced (${was.kind} to ${now.kind}), and the new block does not give these settings of the old one, so they are gone: ${gone.join(', ')}. ${AGAIN}${tick}`,
       )
+    else if (tick) out.set(was.id, `"${was.id}":${tick}`)
     const less: string[] = []
     const inner = (n: unknown) => {
       if (!isObj(n) || !Array.isArray(n.children)) return
@@ -193,6 +202,8 @@ export function replacedLosses(
         if (old && here && !replaced.has(old.id)) {
           const lost = lostSettings(old, here, [partsOf(c)], registry)
           if (lost.length) less.push(`"${old.id}" (${lost.join(', ')})`)
+          if (mustTick(old) && !mustTick(here))
+            out.set(old.id, `"${old.id}": ${UNTICKED}`)
         }
         inner(c)
       }

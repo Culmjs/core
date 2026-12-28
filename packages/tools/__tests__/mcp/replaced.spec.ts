@@ -283,6 +283,7 @@ test('an agreement does not become optional without a word, and a block inside t
     id: 'cta',
     label: 'I agree',
     input: 'checkbox',
+    name: 'subject',
     required: true,
   }
   const other = { kind: 'field', label: 'Something' }
@@ -297,21 +298,39 @@ test('an agreement does not become optional without a word, and a block inside t
     page: 'home',
     ops: [{ op: 'replace', id, node }],
   })
-  assert.deepEqual(gone(await op('write', swap('cta', other))), [
+  const TICK = 'It was a box a visitor had to tick, and the new one is not.'
+  const less = await op('write', swap('cta', other))
+  assert.deepEqual(gone(less), [
     'field to field',
-    ['input', 'required'],
+    ['input', 'name', 'required'],
   ])
+  assert.ok(less.endsWith(TICK), less)
   // a page write that leaves them out keeps the block, and says it as well
   const json = await connect()
   await json('write', form(agree))
-  assert.match(
+  assert.equal(
     await json('write', form({ ...other, id: 'cta' })),
-    /^"cta" is written without these settings it had, so they are gone: input, required\. Write them again if they should stay\.$/m,
+    `"cta" is written without these settings it had, so they are gone: input, name, required. Write them again if they should stay. ${TICK}`,
   )
-  // said in so many words, nothing is quiet about it
+  // a box that is made optional in so many words is told in words too, and one that stays is not
   const said = await connect()
   await said('write', form(agree))
-  assert.equal(await said('write', form({ ...agree, required: false })), '')
+  assert.equal(await said('write', form({ ...agree, label: 'Yes' })), '')
+  assert.equal(
+    await said('write', form({ ...agree, required: false })),
+    `"cta": ${TICK}`,
+  )
+  // written again inside a form that is replaced
+  const inner = await connect(true)
+  await inner('write', {
+    page: 'home',
+    ops: [{ op: 'insert', node: form(agree).json }],
+  })
+  const deep = await inner(
+    'write',
+    swap('fm', { kind: 'form', children: [{ ...agree, required: false }] }),
+  )
+  assert.ok(deep.includes(`"cta": ${TICK}`), deep)
   // inside a block that is replaced
   const box = await connect(true)
   await box('write', {
