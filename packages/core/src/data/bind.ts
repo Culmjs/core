@@ -11,7 +11,7 @@ import {
   type SiteValue,
 } from '../document/index.ts'
 import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
-import { SEARCH_SLOTS, searchOf, type Search } from '../document/search.ts'
+import { searchOf, type Search } from '../document/search.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
 import { tagLost, tagWords } from '../document/listTools.ts'
 import { keyHex } from '../registry/dataSource.ts'
@@ -24,6 +24,9 @@ import {
 import { readRef, rowsOf, textOf, type Data } from './query.ts'
 
 export { unrollInstances }
+
+/** The rows of a search list before anything is typed, and what its template holds in place of each field. */
+type SearchParts = { rows: (s: Search) => Row[]; slots: Row }
 
 // ponytail: `isObj` refuses arrays; expand has always taken an array in these places as an object whose keys are its indexes (unvalidated input only), so the sites that read keys or spread keep `|| Array.isArray`.
 
@@ -69,8 +72,7 @@ type Pass = {
   /** The registry's sources by name: one that declares a key names its copies by it. */
   sources?: ReadonlyMap<string, DataSource>
   seen: Budget
-  /** The rows of a search list before anything is typed. */
-  search?: (s: Search) => Row[]
+  search?: SearchParts
   /** Bound tags that lost a word, by node id. */
   lost: Map<string, Set<string>>
 }
@@ -170,11 +172,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       const k = node(kids[0]!, { ...c, items: [row, ...c.items] }, depth + 1)
       return k ? [suffix(k, token)] : []
     }
-    out.children = (c.search?.(search) ?? []).flatMap((r, i) =>
+    out.children = (c.search?.rows(search) ?? []).flatMap((r, i) =>
       copy(r, String(i)),
     )
     // the row the page's script copies for each hit, last as a live list's is
-    if (c.lower) out.children.push(...copy(SEARCH_SLOTS, 'q'))
+    if (c.lower && c.search) out.children.push(...copy(c.search.slots, 'q'))
     return out
   }
   if (!repeat) {
@@ -253,8 +255,8 @@ export function expand(
     lower?: boolean
     /** A surface passes the registry's sources; without them every copy is named by position. */
     sources?: ReadonlyMap<string, DataSource>
-    /** The rows of a search list before anything is typed; none without it. */
-    search?: (s: Search) => Row[]
+    /** None without it: a surface has no search list. */
+    search?: SearchParts
     /** The row a page is made from: what an item reference outside every list reads. */
     row?: Row
   },

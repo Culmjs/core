@@ -1,6 +1,7 @@
 import { langOf } from '../document/languages.ts'
 import {
   isSearched,
+  SEARCH_FIELDS,
   searchPages,
   SEARCH_MAX,
   type Search,
@@ -37,6 +38,11 @@ export const searchRows =
       text: p.description ?? '',
       url: href({ page: p.slug }, doc, links) ?? '',
     }))
+
+/** What the row template holds in place of each field: an address too, so it may stand in a link. */
+export const SEARCH_SLOTS: Record<string, string> = Object.fromEntries(
+  Object.entries(SEARCH_FIELDS).map(([k, v]) => [k, `/_culm/-${v}-`]),
+)
 
 /** What the page's script reads from the list. */
 export function searchAttr(s: Search, ctx: ElementCtx): string {

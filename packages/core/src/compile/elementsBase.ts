@@ -12,6 +12,7 @@ import { isObj } from '../document/rules.ts'
 import { type TabAttrs } from '../document/tabs.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import { type HtmlNode } from './html.ts'
+import type { SiteParts } from './siteParts.ts'
 import { ICONS } from './icons.ts'
 import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
 import { type Alternate, type Links } from './links.ts'
@@ -61,6 +62,8 @@ export type ElementCtx = {
   mail?: { used: boolean }
   /** A runtime surface: nothing posts, and a button carries its action's name. */
   surface?: boolean
+  /** What only a site draws; absent on a surface. */
+  parts?: SiteParts
   /** Below a form that has an `action`. */
   inActionForm?: boolean
   /** The id of the page being shown, so its menu link gets aria-current. */

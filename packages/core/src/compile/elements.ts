@@ -1,5 +1,4 @@
 import { searchOf } from '../document/search.ts'
-import { searchAttr } from './search.ts'
 import {
   kindSpec,
   walk,
@@ -297,7 +296,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       out['data-l-max'] = String(max)
   }
   const search = ctx.mode === 'live' && searchOf(w)
-  if (search) out['data-q'] = searchAttr(search, ctx)
+  if (search && ctx.parts) out['data-q'] = ctx.parts.searchAttr(search, ctx)
   // inside a live list's row: the fields the script writes into the copy
   for (const [k, r] of Object.entries(isObj(w.bind) ? w.bind : {}))
     if (

@@ -3,7 +3,6 @@ import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { langOf } from '../document/languages.ts'
 import { PAGE_MENUS } from '../document/pageMenus.ts'
-import { pageMenu } from './pageMenus.ts'
 import { DETAILS_NAME, isObj, oneOf, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
 import {
@@ -146,7 +145,7 @@ function menu(b: Build): HtmlNode | null {
     )
   }
   if (oneOf(p.which, PAGE_MENUS)) {
-    const m = pageMenu(p, ctx)
+    const m = ctx.parts?.pageMenu(p, ctx)
     // the editor keeps the block in reach; a page has no landmark with nothing in it
     if (!m) return live ? null : el('nav', attrs)
     const word = labelOf(ctx, p.which === 'page' ? 'onThisPage' : 'menu')

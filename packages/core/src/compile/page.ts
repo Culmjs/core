@@ -1,4 +1,4 @@
-import { searchRows } from './search.ts'
+import { SITE_PARTS, type SiteParts } from './siteParts.ts'
 import { translations } from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
@@ -12,7 +12,6 @@ import {
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
 import { resolveHas } from '../document/has.ts'
-import { colourCode } from './codeColours.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import {
   choices,
@@ -602,8 +601,8 @@ export function prepare(
   surface?: { sources: ReadonlyMap<string, DataSource> },
   /** The row the page, the first of the roots, is made from. */
   row?: Row,
-  /** `colourCode` for a page: a surface passes none, so its client leaves the languages out. */
-  colour?: typeof colourCode,
+  /** `SITE_PARTS` for a page; a surface passes none. */
+  parts?: SiteParts,
 ) {
   const r = resolve(doc, o)
   const plugin = o.registry.styles()
@@ -619,7 +618,10 @@ export function prepare(
       // a published page keeps one template for a live list; the editor draws sample rows
       lower: r.mode === 'live',
       sources: surface?.sources,
-      search: surface ? undefined : searchRows(doc, r.links, r.lang ?? 'en'),
+      search: parts && {
+        rows: parts.searchRows(doc, r.links, r.lang ?? 'en'),
+        slots: parts.SEARCH_SLOTS,
+      },
       row: i === 0 ? row : undefined,
     }),
   )
@@ -633,7 +635,7 @@ export function prepare(
     slot: {},
     children: done.map(d => d.tree),
   })
-  colour?.(shell, doc.look, styles)
+  parts?.colourCode(shell, doc.look, styles)
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -643,6 +645,7 @@ export function prepare(
     plugin,
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
+    parts,
     prefix,
     style: {
       fileUrl: r.links.file,
@@ -653,6 +656,7 @@ export function prepare(
   return {
     ...r,
     surface: !!surface,
+    parts,
     shell,
     trees: shell.children!,
     ...stylesForPage,
@@ -772,6 +776,7 @@ export function siteElement(
     islands: p.islands,
     look: doc.look,
     ...(p.surface ? { surface: true } : {}),
+    parts: p.parts,
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
@@ -907,7 +912,7 @@ export function build(
     undefined,
     undefined,
     page.row,
-    colourCode,
+    SITE_PARTS,
   )
   const { mode } = p
   const mail = { used: false }
