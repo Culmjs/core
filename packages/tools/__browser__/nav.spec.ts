@@ -2317,7 +2317,8 @@ test('back: the page the browser really kept is never blank for good, with the s
   }
 })
 
-test('back: nothing of a page that left for the cache is painted, whatever its own styles say', async t => {
+/** A page with everything that could still be painted while it is hidden, all of it open. */
+const showy = async (t: TestContext) => {
   const doc = cookied()
   const box = (id: string, more: object) =>
     ({ ...node(id, 'box', [text(id + 't', 'Ada owes 40')]), ...more }) as Node
@@ -2363,15 +2364,56 @@ test('back: nothing of a page that left for the cache is painted, whatever its o
     scrollTo(0, 300)
   })()`)
   await sleep(100)
-  const seen = async () => Buffer.from(await p.screenshot()).toString('base64')
-  const before = await seen()
+  return p
+}
+const picture = async (p: Page) =>
+  Buffer.from(await p.screenshot()).toString('base64')
+/** The link comes after 2 s: held back, the picture is what stands there before it. */
+const HOLD = `void document.documentElement.lastElementChild.getAnimations()[0].pause()`
+
+test('back: nothing of a page that left for the cache is painted, whatever its own styles say', async t => {
+  const p = await showy(t)
+  const before = await picture(p)
   await p.evaluate(
-    `dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })), document.documentElement.lastElementChild.getAnimations()[0].pause()`,
+    `dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))`,
   )
-  const hidden = await seen()
+  await p.evaluate(HOLD)
+  const hidden = await picture(p)
   assert.notEqual(hidden, before)
   await p.evaluate(`document.body.textContent = ''`)
-  assert.equal(hidden, await seen(), 'an empty page looks the same')
+  assert.equal(hidden, await picture(p), 'an empty page looks the same')
+})
+
+test('back: with scripts off, the page the browser really kept paints nothing of before, also when it left in a view transition', async t => {
+  for (const moving of [false, true]) {
+    const p = await showy(t)
+    await p.evaluate(
+      `addEventListener('pagehide', e => sessionStorage.setItem('kept', e.persisted))`,
+    )
+    if (moving)
+      await p.evaluate(`(async () => {
+        const s = document.createElement('style')
+        s.textContent = '::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 60s }'
+        document.head.append(s)
+        await document.startViewTransition(() => document.body.append('Ada')).ready
+      })()`)
+    await leave(p, `location.href = '/'`)
+    await until(p, `document.title.startsWith('Home') && window.__culm`)
+    if ((await p.evaluate(`sessionStorage.getItem('kept')`)) !== 'true')
+      return t.skip(NO_BACK)
+    await p.setScripts(false)
+    await leave(p, `history.back()`)
+    await until(p, `document.title.startsWith('About')`)
+    await p.evaluate(HOLD)
+    const hidden = await picture(p)
+    assert.ok(await p.evaluate(`document.body.textContent.includes('Ada')`))
+    await p.evaluate(`document.body.textContent = ''`)
+    assert.equal(
+      hidden,
+      await picture(p),
+      moving ? 'in a transition' : 'at rest',
+    )
+  }
 })
 
 for (const swap of [false, true])
