@@ -645,7 +645,7 @@ test('a text, a table, a page or a nesting past its limit is refused at its line
   ])
   assert.doesNotMatch((await at(long)).join(), /This text has/)
   const many =
-    /^pages\/a\.md:(\d+) This text has 201 groups of "\*", "_" or "~"/
+    /^pages\/a\.md:(\d+) This text has 101 groups of "\*", "_" or "~"/
   for (const [body, line] of [
     [`a\n\n${marks}_`, 6],
     [`# ${marks}_`, 4],
@@ -671,9 +671,9 @@ test('a text, a table, a page or a nesting past its limit is refused at its line
     'pages/a.md:4 This address has more than 2,000 characters.',
   ])
   const deep = (line: number) => [
-    `pages/a.md:${line} This is nested more than 32 deep. Put fewer lists, quotes or styles inside each other.`,
+    `pages/a.md:${line} This is nested more than 10 deep. Put fewer lists, quotes or styles inside each other.`,
   ]
-  for (const n of [40, 1200, 20_000]) {
+  for (const n of [11, 1200, 20_000]) {
     assert.deepEqual(await at(`a\n\n${'> '.repeat(n)}b`), deep(6))
     assert.deepEqual(await at(`a\n\n${'- '.repeat(n)}b`), deep(6))
   }
@@ -684,7 +684,7 @@ test('a text, a table, a page or a nesting past its limit is refused at its line
   )
   assert.match(
     (await at(callouts.join('\n'))).join(),
-    /nested more than 32 deep/,
+    /nested more than 10 deep/,
   )
   assert.deepEqual(await at('```culm\n' + '[\n'.repeat(5000) + '\n```'), [
     'pages/a.md:205 Invalid JSON: it is nested more than 200 deep, so put fewer blocks inside each other.',
@@ -699,9 +699,62 @@ test('a text, a table, a page or a nesting past its limit is refused at its line
   )
   // what a page cannot draw, but the reader can hold, is told by the page itself
   assert.match(
-    (await at(`${'> '.repeat(20)}b`)).join(),
+    (await at(`${'- '.repeat(8)}b`)).join(),
     /^pages\/a\.md:4 .*more than 12 deep/,
   )
+})
+
+test('a list item or a quote that is too long, or a quote broken too often, is refused at its line', async () => {
+  const at = (body: string) => refusals({ pages: { 'a.md': T + body } })
+  const lines = (line: string, n: number) =>
+    line.repeat(Math.ceil(n / line.length))
+  const long = (line: number) =>
+    new RegExp(
+      `^pages/a\\.md:${line} This list item or quote has [\\d,]+ characters; one holds 50,000 at most\\. Make several of it, or put a part of it outside\\.$`,
+    )
+  for (const [body, line] of [
+    [`- a\n${lines('b\n', 50_000)}`, 4],
+    [`a\n\n1. a\n2. b\n${lines('b\n', 50_000)}`, 7],
+    [`- a\n${lines('\n  b\n', 50_000)}`, 4],
+    [`- a\n${lines('  - b\n', 90_000)}`, 4],
+    [`a\n\n${lines('> b\n', 50_001)}`, 6],
+    [`> - a\n${lines('b\n', 50_000)}`, 4],
+    [`> [!NOTE]\n${lines('> b\n', 110_000)}`, 4],
+  ] as const) {
+    const said = await at(body)
+    assert.equal(said.length, 1, said.join('\n').slice(0, 300))
+    assert.match(said[0]!, long(line))
+  }
+  // what follows is read again, at its own line
+  const after = await at(`- a\n${lines('b\n', 50_000)}\n<b>x</b>\n`)
+  assert.match(after[1]!, /^pages\/a\.md:25006 HTML is not read/)
+  // a list of many items is no long item
+  assert.doesNotMatch(
+    (await at(lines(`- ${'a'.repeat(300)}\n`, 100_000))).join(),
+    /This list item or quote/,
+  )
+  // many short lines take as long as many characters
+  assert.deepEqual(await at(`a\n\n- a\n- a\n${'b\n'.repeat(1000)}`), [
+    'pages/a.md:7 This list item or quote has 1,001 lines; one holds 1,000 at most. Make several of it, or put a part of it outside.',
+  ])
+  assert.deepEqual(await at(`- a\n${'b\n'.repeat(999)}`), [])
+  const broken = (n: number) => `a\n\n${'> a\nb\n'.repeat(n)}`
+  assert.deepEqual(await at(broken(51)), [])
+  assert.deepEqual(await at(broken(52)), [
+    'pages/a.md:6 This quote goes on 51 times after a line with no ">". Put ">" before each of its lines.',
+  ])
+  // each of these is a quote of its own
+  assert.deepEqual(await at('> a\n# b\n'.repeat(60)), [])
+})
+
+test('code in a list keeps its tabs', async () => {
+  const l = await load({
+    pages: { 'a.md': `${T}- a\n\n  \`\`\`\n  all:\n  \tcc a.c\n  \`\`\`\n` },
+  })
+  const all: Node[] = []
+  walk(l.doc!.pages.find(p => p.id === 'a')!.root, w => void all.push(w))
+  const code = all.find(w => w.props?.level === 'code')!
+  assert.deepEqual(code.props!.runs, [{ text: 'all:\n\tcc a.c' }])
 })
 
 test('a text that changes its style too often is refused at its line, in the words of a writer', async () => {
@@ -804,14 +857,14 @@ test('a mark in code, in an address or inside a word is not counted, and one bes
     assert.equal(await counted(body), undefined, body.slice(0, 12))
   // what looks like code and is none, and marks beside code
   for (const body of [
-    '\\`_x=\\` '.repeat(201),
-    '`' + '_x= '.repeat(201),
-    '[a](/`x) _x= '.repeat(201),
-    '`a_b` _x= '.repeat(201),
-    'a_b *x= '.repeat(201),
-    '[_x=](/a) '.repeat(201),
+    '\\`_x=\\` '.repeat(101),
+    '`' + '_x= '.repeat(101),
+    '[a](/`x) _x= '.repeat(101),
+    '`a_b` _x= '.repeat(101),
+    'a_b *x= '.repeat(101),
+    '[_x=](/a) '.repeat(101),
   ])
-    assert.equal(await counted(body), '201', body.slice(0, 12))
+    assert.equal(await counted(body), '101', body.slice(0, 12))
 })
 
 test('a JSON page nested too deep is refused at its line, not by the stack', async () => {
@@ -870,6 +923,33 @@ test('the time to read a page grows in a line with its length, whatever is repea
       const two = cost(fill(`${text}\n\n`, SIZE * 2))
       assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
     }
+  // the lines of one item, or of one quote, just under what it may hold
+  const item = (head: string, line: string) => (n: number) =>
+    head + fill(line, n - head.length)
+  for (const [name, body] of [
+    ['an item', item('- a\n', `${'b'.repeat(49)}\n`)],
+    ['a numbered item', item('1. a\n', `${'b'.repeat(49)}\n`)],
+    ['an item in a quote', item('> - a\n', `> ${'b'.repeat(49)}\n`)],
+    ['an item with paragraphs', item('- a\n', `\n  ${'b'.repeat(98)}\n`)],
+  ] as const) {
+    const one = cost(body(12_000))
+    const two = cost(body(48_000))
+    // four times the lines: a square would give 16
+    assert.ok(two < one * 9, `${name}: ${one} and ${two}`)
+  }
+  // and past it: no time at all
+  for (const unit of ['b\n', 'b'.repeat(25) + '\n', '> b\nc\n'])
+    for (const head of ['- a\n', '1. a\n- a\n', '> - a\n', '> [!NOTE]\n> a\n'])
+      assert.ok(
+        cost(item(head, unit)(MD_LIMITS.file - 99)) < most,
+        `${head}${unit}`,
+      )
+  // lists and rules that take turns: the lines ahead are gone through once
+  for (const unit of ['- - -\n', '- a\n+ a\n', '> b\n# c\n']) {
+    const one = cost(fill(unit, SIZE))
+    const two = cost(fill(unit, SIZE * 2))
+    assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
+  }
   // on one line they are refused, in less time than those took
   for (const unit of UNITS)
     assert.ok(cost(fill(unit, MD_LIMITS.text)) < most, `${unit}, one text`)
