@@ -125,6 +125,15 @@ const scrolls = (decl: unknown) => isObj(decl) && decl.appearAfter !== undefined
 const notAsset = (v: unknown) =>
   v !== undefined && !(typeof v === 'string' && ASSET_RE.test(v))
 const badFile = (link: unknown) => isObj(link) && notAsset(link.file)
+/** Whether a setting of an island the product draws could hand its code an address; one of type text is only words, which the docs tell it. */
+const settingAddress = (type: string | undefined, v: unknown) =>
+  type === 'asset'
+    ? notAsset(v)
+    : type === 'link'
+      ? !isObj(v) || badFile(v)
+      : type === 'color' &&
+        (typeof v !== 'string' ||
+          /url|image|src|\/\/|[^\w#%.,\s()+/-]/i.test(v))
 
 const linked = (w: Obj) =>
   (isObj(w.props) && w.props.link !== undefined) ||
@@ -717,6 +726,25 @@ export function surfaceProblems(
     const FILE =
       'Name a file the product supplies by its plain id (an image takes it as assetId), or leave it out.'
     if (file) no('src', 'an image or file address', file, FILE)
+    if (kind === 'island' && isObj(p.settings)) {
+      const types = new Map(
+        registry
+          .island(p.island as string)
+          ?.settings?.map(s => [s.key, s.type] as const),
+      )
+      for (const [key, v] of Object.entries(p.settings))
+        if (settingAddress(types.get(key), v))
+          no(
+            'src',
+            types.get(key) === 'color'
+              ? 'an address in a colour'
+              : 'an image or file address',
+            `props.settings.${key}`,
+            types.get(key) === 'color'
+              ? 'Write a colour, or leave it out.'
+              : FILE,
+          )
+    }
     const LAYER = ['layer', 'opens', 'command']
     if (kind === 'button') LAYER.push('openOn')
     // what is left behind without the layer is refused next, so it is named with it

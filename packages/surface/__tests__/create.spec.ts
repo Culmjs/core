@@ -1880,3 +1880,92 @@ test('a surface holds an island the page draws, only one its profile lists, and 
     assert.match(bad.problems[0]!.path!, /^profile/)
   }
 })
+
+test('no address reaches the page through the settings of an island it draws, whichever way they come', () => {
+  const addresses = [
+    'https://evil.test/x.png',
+    'javascript:alert(1)',
+    '//evil.test/x',
+    'data:image/svg+xml,<svg/>',
+    '/x.png',
+    '../x',
+    '',
+  ]
+  const bad: [key: string, value: unknown][] = [
+    ...addresses.map((v): [string, unknown] => ['pin', v]),
+    ['pin', { file: 'photo' }],
+    ...addresses.map((v): [string, unknown] => ['more', v]),
+    ...addresses.map((v): [string, unknown] => ['more', { file: v }]),
+    ...addresses.slice(0, 4).map((v): [string, unknown] => ['line', v]),
+    ['line', 'url(x)'],
+    ['line', 'u\\72l(//evil.test)'],
+    ['line', 'image-set("x" 1x)'],
+  ]
+  const good = {
+    pin: 'photo_1',
+    more: { file: 'photo_1' },
+    line: 'rgb(0 0 0 / 50%)',
+  }
+  const holding = trip()
+  accepted(holding, [put('m', 'island', { props: mapNode(good).props })])
+  const stored = holding.state().document
+  for (const [key, value] of bad) {
+    const settings = { ...good, [key]: value }
+    const props = { island: 'map', settings }
+    for (const [how, surface, op] of [
+      ['add', trip(), put('m', 'island', { props })],
+      ['setProps', holding, { op: 'setProps', id: 'm', props: { settings } }],
+      [
+        'replace',
+        holding,
+        { op: 'replace', id: 'm', node: { kind: 'island', props } },
+      ],
+    ] as const) {
+      const p = refusal(surface, [op])
+      assert.deepEqual(
+        [p.rule, p.path, p.nodeId],
+        ['surface.src', `props.settings.${key}`, 'm'],
+        `${how} ${key} ${JSON.stringify(value)}`,
+      )
+    }
+    const document = structuredClone(stored)
+    document.pages[0]!.root.children![0]!.props = props as never
+    const r = registry()
+    r.use(TRIP)
+    const kept = createSurface({
+      registry: r,
+      profile: { ...P, islands: ['map'] },
+      document,
+    })
+    assert.equal(kept.ok || kept.problems[0]!.rule, 'surface.src')
+  }
+  // a link takes what every link of a surface takes
+  for (const url of ['javascript:alert(1)', '//evil.test', 'data:text/html,x'])
+    assert.equal(
+      refusal(holding, [
+        {
+          op: 'setProps',
+          id: 'm',
+          props: { settings: { more: { url } } },
+        },
+      ]).path,
+      'props.settings.more',
+    )
+  // and nothing of it is bound to the rows
+  refusal(holding, [
+    {
+      op: 'bindData',
+      id: 'm',
+      bind: { settings: { from: 'item', field: 'title' } },
+    },
+  ])
+  accepted(holding, [
+    {
+      op: 'setProps',
+      id: 'm',
+      props: {
+        settings: { more: { url: 'https://ok.test/' }, line: '#0a0' },
+      },
+    },
+  ] as never)
+})

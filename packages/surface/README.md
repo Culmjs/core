@@ -191,7 +191,7 @@ Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core
 
 ## A map, or anything the page draws itself
 
-List an island in `profile.islands`, register it with `drawn: 'host'`, and give `mountSurface` the function that draws it: `mountSurface(el, { onAction, islands: { map(box, settings, ctx) { ... } } })`. The model can only place an island you listed and choose settings of the types you declared. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#what-the-page-draws-itself).
+List an island in `profile.islands`, register it with `drawn: 'host'`, and give `mountSurface` the function that draws it: `mountSurface(el, { onAction, islands: { map(box, settings, ctx) { ... } } })`. The model can only place an island you listed and choose settings of the types you declared. A `text` setting can hold anything: write it with `textContent`, never as HTML or an address. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#what-the-page-draws-itself).
 
 ## In a page of a Culm site
 
