@@ -13,7 +13,7 @@ import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
 import { kindSpec } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
-import { ASSET_RE } from '../style/decl.ts'
+import { ASSET_RE, checkColor } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
 import {
@@ -131,9 +131,7 @@ const settingAddress = (type: string | undefined, v: unknown) =>
     ? notAsset(v)
     : type === 'link'
       ? !isObj(v) || badFile(v)
-      : type === 'color' &&
-        (typeof v !== 'string' ||
-          /url|image|src|\/\/|[^\w#%.,\s()+/-]/i.test(v))
+      : type === 'color' && checkColor(v) === undefined
 
 const linked = (w: Obj) =>
   (isObj(w.props) && w.props.link !== undefined) ||
@@ -737,11 +735,11 @@ export function surfaceProblems(
           no(
             'src',
             types.get(key) === 'color'
-              ? 'an address in a colour'
+              ? 'a colour Culm does not know'
               : 'an image or file address',
             `props.settings.${key}`,
             types.get(key) === 'color'
-              ? 'Write a colour, or leave it out.'
+              ? 'Write #rrggbb, #rrggbbaa or a colour name of the look such as brand, or leave it out.'
               : FILE,
           )
     }

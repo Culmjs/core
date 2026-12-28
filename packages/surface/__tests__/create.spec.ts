@@ -1896,7 +1896,9 @@ test('no address reaches the page through the settings of an island it draws, wh
     ['pin', { file: 'photo' }],
     ...addresses.map((v): [string, unknown] => ['more', v]),
     ...addresses.map((v): [string, unknown] => ['more', { file: v }]),
-    ...addresses.slice(0, 4).map((v): [string, unknown] => ['line', v]),
+    ...addresses.map((v): [string, unknown] => ['line', v]),
+    ['line', 'var(--x)'],
+    ['line', '__proto__'],
     ['line', 'url(x)'],
     ['line', 'u\\72l(//evil.test)'],
     ['line', 'image-set("x" 1x)'],
@@ -1904,7 +1906,7 @@ test('no address reaches the page through the settings of an island it draws, wh
   const good = {
     pin: 'photo_1',
     more: { file: 'photo_1' },
-    line: 'rgb(0 0 0 / 50%)',
+    line: '#00000080',
   }
   const holding = trip()
   accepted(holding, [put('m', 'island', { props: mapNode(good).props })])
@@ -1964,7 +1966,7 @@ test('no address reaches the page through the settings of an island it draws, wh
       op: 'setProps',
       id: 'm',
       props: {
-        settings: { more: { url: 'https://ok.test/' }, line: '#0a0' },
+        settings: { more: { url: 'https://ok.test/' }, line: 'brand' },
       },
     },
   ] as never)
