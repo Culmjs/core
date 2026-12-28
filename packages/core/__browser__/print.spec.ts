@@ -509,7 +509,7 @@ test('a printed page leaves out a video, an embed and a fixed bar, and keeps a s
     },
   ))
 
-test('a row that scrolls wraps in print, code wraps, and an overflow of the print layer wins', () => {
+test('a row that scrolls wraps in print, code wraps, clamped words print whole, and an overflow of the print layer wins', () => {
   const wide = (id: string, print?: Style['print']): Node =>
     styled(
       node(
@@ -532,6 +532,12 @@ test('a row that scrolls wraps in print, code wraps, and an overflow of the prin
     [
       wide('wraps'),
       wide('kept', { overflow: 'clip' }),
+      ...(['whole', 'cut'] as const).map(id =>
+        styled(text(id, `${id} ${'many words '.repeat(80)}`), {
+          base: { clampLines: 2 },
+          ...(id === 'cut' && { print: { clampLines: 1 } }),
+        }),
+      ),
       {
         ...text('code', ''),
         props: { level: 'code', runs: [{ text: 'const x = 1; '.repeat(40) }] },
@@ -545,7 +551,16 @@ test('a row that scrolls wraps in print, code wraps, and an overflow of the prin
         p.evaluate<boolean>(`${code}.scrollWidth > ${code}.clientWidth + 1`)
       assert.equal(await y('wraps 1'), await y('wraps 3'))
       assert.ok(await wide())
+      const hides = (id: string) =>
+        p.evaluate<boolean>(
+          `(e => e.scrollHeight > e.clientHeight + 4)([...document.querySelectorAll('.s-site p')].find(e => e.textContent.startsWith('${id} ')))`,
+        )
+      assert.deepEqual([await hides('whole'), await hides('cut')], [true, true])
       await p.setPrint(true)
+      assert.deepEqual(
+        [await hides('whole'), await hides('cut')],
+        [false, true],
+      )
       assert.ok((await y('wraps 3')) > (await y('wraps 1')))
       assert.equal(await y('kept 1'), await y('kept 3'))
       assert.equal(

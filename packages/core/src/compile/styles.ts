@@ -1262,6 +1262,10 @@ export function prepareStyles(
           `${minHeight === undefined ? 'min-height:auto' : declCss({ minHeight }, declStyle)}!important`,
         )
       }
+      if (declsOf(st).some(d => d.clampLines) && !st.print?.clampLines)
+        r.print.push(
+          '-webkit-line-clamp:none!important;overflow:visible!important',
+        )
       if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
         r.print.push(
           'overflow:visible!important;height:auto!important;max-height:none!important;flex-wrap:wrap!important',
