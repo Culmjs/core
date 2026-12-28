@@ -131,6 +131,9 @@ export function compareReports(
   const old = new Set(before.findings.map(f => f.key))
   return {
     was: before.findings.map(finding => ({ finding, status: status(finding) })),
-    added: after.findings.filter(f => !old.has(f.key)),
+    // a state there was no time for before may have had the fault then
+    added: after.findings.filter(
+      f => !old.has(f.key) && !before.late?.includes(`${f.page} ${f.state}`),
+    ),
   }
 }

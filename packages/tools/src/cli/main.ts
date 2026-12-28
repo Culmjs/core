@@ -672,6 +672,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     }
   }
 
+  const began = performance.now()
   /** Prints what a check measured, and gives its exit code. */
   const measuredLines = (
     report: Report,
@@ -682,17 +683,29 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       err(`${readable(i.page)}: ${formatLocated(i.problem)}\n`)
     const states = report.measured.filter(c => c.state).length
     if (report.compiled) {
+      const bad = new Set(report.incomplete.map(i => i.page))
       out(
-        `Compiled ${report.compiled.length} pages: ${report.findings.length} findings. Class 1 only: nothing was measured in a browser.\n`,
+        `Compiled ${report.compiled.filter(p => !bad.has(p)).length} pages: ${report.findings.length} findings. Class 1 only: nothing was measured in a browser.\n`,
       )
-      return report.findings.length ? 1 : 0
+      return bad.size ? 2 : report.findings.length ? 1 : 0
     }
     out(
       `Measured ${report.measured.length - states} cells${states ? ` and ${states} other states of them` : ''}: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
     )
+    if (states) {
+      const s = Math.round((performance.now() - began) / 1000)
+      out(
+        `It took ${s} s${s < 10 ? '' : '; --no-states looks at each page only as it first opens, and is quicker'}.\n`,
+      )
+    }
     if (report.skipped?.length)
       out(
-        `Not looked at${values['no-states'] ? ', since a page is measured as it first opens' : ''}: ${report.skipped.slice(0, 20).join(', ')}${report.skipped.length > 20 ? ` and ${report.skipped.length - 20} more` : ''}.\n`,
+        `Not looked at${values['no-states'] ? ', since a page is measured as it first opens' : ''}:\n${report.skipped
+          .slice(0, 20)
+          .map(s => `  ${s}\n`)
+          .join(
+            '',
+          )}${report.skipped.length > 20 ? `  and ${report.skipped.length - 20} more\n` : ''}`,
       )
     return report.incomplete.length
       ? 2

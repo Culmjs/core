@@ -26,6 +26,7 @@ import {
   PROBE_SCRIPT,
   buildReport,
   compareReports,
+  findingKey,
   runChecks,
   unrolledTrees,
   type ContrastRaw,
@@ -38,6 +39,7 @@ import {
 import type { SiteStore } from '@culmjs/core/ops'
 import { openBrowser, type Answer, type Browser, type Page } from './browser.ts'
 import { contrastOf } from './contrast.ts'
+import { worse } from './worst.ts'
 import {
   HANDS,
   MAX_STATES,
@@ -85,6 +87,8 @@ export type MeasureInput = {
   classes?: (1 | 2 | 3)[]
   /** Whether the page's other states are looked at too: an open layer, a chosen tab, a live list with its sample rows. Default false; `culm check` and the MCP tool `measure` ask for it. */
   states?: boolean
+  /** When to stop looking at other states, in ms of `performance.now()`: what is left is named in `skipped`. Default: never. */
+  until?: number
   /** One already open (not closed by the run); else the run opens one and closes it. */
   browser?: Browser
   /** The Chrome to open when no `browser` is given (else `CULM_CHROME`, Playwright's Chromium, the system Chrome). */
@@ -109,6 +113,8 @@ const incomplete = (message: string): Problem => ({
   code: 'MEASUREMENT_INCOMPLETE',
   message,
 })
+/** The checks whose findings may be accepted down to a floor. */
+const FLOORED = ['contrast', 'tap-target']
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** A probe's first line of trouble: the probe's own timer says it ran past the limit, and Chrome says only "Internal error" for a loop it stopped; any other throw is the probe's own. */
@@ -293,6 +299,7 @@ const probeAt = async (page: Page, width: number): Promise<LayoutRaw> => ({
 })
 
 type Look = {
+  cells: { width: number; theme: 'light' | 'dark' }[]
   layouts: LayoutRaw[]
   contrast: ContrastRaw[]
   covered: CoveredRaw[]
@@ -302,25 +309,36 @@ type Look = {
 
 /**
  * Looks at the open page in each of the states, at each width, and puts it back after each. A state that could not be set is in `failed`,
- * with why. The lists are filled once and last: the live script wires an element once.
+ * with why, and one there was no time for in neither. The lists are filled once and last: the live script wires an element once.
  */
 async function lookAtStates(
   page: Page,
-  { lists, bare }: PageStates,
+  { lists, bare, openers, shownLater }: PageStates,
   scenarios: Scenario[],
   widths: number[],
   themes: ('light' | 'dark')[],
   probeTheme: 'light' | 'dark',
   loaded: { fonts: boolean },
-): Promise<{ looks: Map<Scenario, Look>; failed: Map<string, string> }> {
+  until: number,
+): Promise<{ looks: Map<Scenario, Look>; failed: Map<Scenario, string> }> {
   const looks = new Map<Scenario, Look>()
-  const failed = new Map<string, string>()
-  const go = async (list: Scenario[]) => {
+  const failed = new Map<Scenario, string>()
+  const at = (width: number, theme: string) => `${width} ${theme}`
+  /** The layers no visitor can open at a width in a scheme: every block that opens them is hidden there. */
+  const shut = new Map<string, Set<string>>()
+  const cells = widths.flatMap(width => themes.map(theme => ({ width, theme })))
+  const opens = (s: Scenario, { width, theme }: Look['cells'][number]) =>
+    s.steps.every(
+      x => x.do !== 'open' || !shut.get(at(width, theme))!.has(x.id),
+    )
+  const some = async (list: Scenario[]) => {
     for (const width of list.length ? widths : []) {
       await page.setViewport(width, HEIGHT)
       for (const s of list) {
-        if (failed.has(s.token)) continue
-        await page.setScheme(probeTheme)
+        const on = themes.filter(theme => opens(s, { width, theme }))
+        if (failed.has(s) || !on.length) continue
+        let scheme = on.includes(probeTheme) ? probeTheme : on[0]!
+        await page.setScheme(scheme)
         const set = await page.evaluate<{ why?: string; inside: string[] }>(
           `__culmStates.set(${JSON.stringify(s.steps)})`,
         )
@@ -328,6 +346,7 @@ async function lookAtStates(
           await page.evaluate(SETTLE)
           if (!(await fontsLoaded(page))) loaded.fonts = false
           const look = looks.get(s) ?? {
+            cells: [],
             layouts: [],
             contrast: [],
             covered: [],
@@ -335,28 +354,61 @@ async function lookAtStates(
           }
           looks.set(s, look)
           for (const id of set.inside) look.inside.add(id)
-          look.layouts.push(await probeAt(page, width))
-          for (const theme of themes) {
-            await page.setScheme(theme)
-            await page.evaluate(SETTLE)
+          if (scheme === probeTheme)
+            look.layouts.push(await probeAt(page, width))
+          for (const theme of on) {
+            look.cells.push({ width, theme })
+            if (theme !== scheme) {
+              await page.setScheme(theme)
+              await page.evaluate(SETTLE)
+              scheme = theme
+            }
             const seen = await contrastOf(page, theme, width)
             look.contrast.push(...seen.contrast)
             look.covered.push(...seen.covered)
           }
-        } else failed.set(s.token, set.why)
+        } else failed.set(s, set.why)
         await page.evaluate('__culmStates.undo()')
       }
     }
   }
+  /** With an end to keep, a few at a time: each is looked at in every width or not at all. */
+  const go = async (list: Scenario[]) => {
+    const n = until === Infinity ? list.length : 4
+    for (let i = 0; i < list.length && performance.now() < until; i += n)
+      await some(list.slice(i, i + n))
+  }
   await page.evaluate(`${HANDS},0`)
+  for (const width of widths) {
+    await page.setViewport(width, HEIGHT)
+    for (const theme of themes) {
+      await page.setScheme(theme)
+      shut.set(
+        at(width, theme),
+        new Set(
+          await page.evaluate<string[]>(
+            `__culmStates.shut(${JSON.stringify(Object.fromEntries(openers))})`,
+          ),
+        ),
+      )
+    }
+  }
+  for (const [id, by] of openers)
+    if ([...shut.values()].every(x => x.has(id))) {
+      // hidden everywhere as the page opens, since only a state shows it: that says nothing of the width
+      if (by.some(b => shownLater.has(b))) shut.forEach(x => x.delete(id))
+    }
+  for (const s of scenarios)
+    if (!cells.some(c => opens(s, c)))
+      failed.set(s, 'every button that opens it is hidden at these widths')
   await go(scenarios.filter(s => !needsRows(s)))
   const filled = scenarios.filter(needsRows)
-  if (filled.length) {
+  if (filled.length && performance.now() < until) {
     const why = await page.evaluate<string | undefined>(
       `__culmStates.fill(${JSON.stringify(lists)}, ${JSON.stringify(bare)})`,
     )
     if (why === undefined) await go(filled)
-    else for (const s of filled) failed.set(s.token, why)
+    else for (const s of filled) failed.set(s, why)
     await page.evaluate('__culmStates.empty()')
   }
   return { looks, failed }
@@ -376,6 +428,8 @@ async function measurePage(
   classes: (1 | 2 | 3)[],
   /** The states of the header and footer an earlier page was looked at in, or none when the run looks at no other state. */
   chromeDone: Set<string> | undefined,
+  /** When this page stops looking at them. */
+  until: () => number,
 ): Promise<{
   findings: Finding[]
   measured: Report['measured']
@@ -383,6 +437,8 @@ async function measurePage(
   blocked: string[]
   /** What was not looked at, when the run looks at the page's other states. */
   skipped?: string[]
+  /** The states there was no time for. */
+  late?: string[]
   /** The bytes of the page module of `@culmjs/surface`, on a page that loads it. */
   surface?: number | undefined
 }> {
@@ -608,9 +664,10 @@ async function measurePage(
     i.onLayouts?.(pageId, dir, layouts)
     const findings = checks(compiled.problems, layouts, contrast, loaded)
     let skipped: string[] | undefined
+    let late: string[] = []
     if (chromeDone && probeTheme)
       try {
-        const known = new Set(findings.map(f => f.key))
+        const known = new Map(findings.map(f => [f.key, f]))
         const states = pageStates(
           unrolledTrees(asDrawn(doc, { lang }), pageId, registry),
           doc,
@@ -635,7 +692,11 @@ async function measurePage(
           themes,
           probeTheme,
           loaded,
+          until(),
         )
+        late = run
+          .filter(s => !looks.has(s) && !failed.has(s))
+          .map(s => s.token)
         const shown = new Set(
           [layouts, ...[...looks.values()].map(l => l.layouts)].flatMap(ls =>
             ls.flatMap(l => l.nodes.filter(n => n.box).map(n => n.id)),
@@ -651,7 +712,7 @@ async function measurePage(
             refused: [],
             state: { token: s.token, words: s.words },
           })) {
-            if (f.class > 2 || f.advice || known.has(f.key)) continue
+            if (f.class > 2 || f.advice) continue
             if (
               s.within &&
               !(f.nodes.length && f.nodes.every(n => look.inside.has(n)))
@@ -663,18 +724,33 @@ async function measurePage(
               f.nodes.every(n => states.chrome.has(n))
             )
               continue
-            known.add(f.key)
+            let shared = f.key
+            // the header is the same on every page, so its fault is one whichever page it was looked at on
+            if (
+              s.chrome.size &&
+              f.nodes.length &&
+              f.nodes.every(n => states.chrome.has(n))
+            )
+              shared = findingKey({ ...f, page: '' })
+            if (!known.has(f.key)) f.key = shared
+            const had = known.get(f.key)
+            if (had) {
+              // a text or a target that is worse here than what is said already is said too: what is accepted, or mild, there hides nothing here
+              if (!FLOORED.includes(f.check) || worse(had, f) === had) continue
+              const stays =
+                had.state === 'default' || had.accepted !== undefined
+              const key = stays ? `${f.key}|worse` : f.key
+              const last = known.get(key)
+              if (last && worse(last, f) === last) continue
+              if (had.accepted !== undefined) delete f.accepted
+              if (last) findings.splice(findings.indexOf(last), 1)
+              f.key = key
+            }
+            known.set(f.key, f)
             findings.push(f)
           }
-          for (const l of look.layouts)
-            for (const theme of themes)
-              measured.push({
-                page: pageId,
-                width: l.width,
-                theme,
-                dir,
-                state: s.token,
-              })
+          for (const c of look.cells)
+            measured.push({ page: pageId, ...c, dir, state: s.token })
         }
         // blocks no state shows, the outermost of each; those of the header are said on the page its states were looked at
         const hidden = new Set(
@@ -688,12 +764,13 @@ async function measurePage(
         const unseen = [...hidden].filter(
           id =>
             !hidden.has(states.parent.get(id) ?? '') &&
-            !left.includes(`open:${id}`),
+            !left.includes(`open:${id}`) &&
+            !late.includes(`open:${id}`),
         )
         skipped = [
           ...new Set(left),
           ...states.skipped,
-          ...[...failed].map(([token, why]) => `${token}: ${why}`),
+          ...[...failed].map(([s, why]) => `${s.token}: ${why}`),
           ...(unseen.length
             ? [
                 `blocks no state shows: ${unseen.slice(0, 5).join(', ')}${unseen.length > 5 ? ` and ${unseen.length - 5} more` : ''}`,
@@ -715,6 +792,7 @@ async function measurePage(
       incomplete: pluginIncomplete,
       blocked: [...new Set([...blocked, ...page.blocked])],
       ...(skipped ? { skipped } : {}),
+      ...(late.length ? { late } : {}),
       surface: compiled.stats.scriptBytes.surface,
     }
   } catch (e) {
@@ -865,7 +943,18 @@ async function measureAll(input: MeasureInput): Promise<Report> {
     const onSurface = new Map<string, number>()
     const chromeDone =
       input.states && classes.includes(2) ? new Set<string>() : undefined
-    for (const page of pages) {
+    const began = performance.now()
+    const late = new Map<string, string[]>()
+    let looking = 0
+    for (const [nth, page] of pages.entries()) {
+      /** An even share of the time left for the pages to come, once each has been measured as it opens, which takes as long as it did so far. */
+      const until = () => {
+        if (input.until === undefined) return Infinity
+        const now = performance.now()
+        const after = pages.length - nth - 1
+        const opening = (now - began - looking) / (nth + 1)
+        return now + (input.until - now - after * opening) / (after + 1)
+      }
       const one = {
         page,
         findings: [] as Finding[],
@@ -882,6 +971,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
         one.incomplete.push({ page, problem: none[0]! })
       else
         for (const { dir, lang } of runsOf(page)) {
+          let from = 0
           const r = await measurePage(
             browser,
             input,
@@ -894,7 +984,13 @@ async function measureAll(input: MeasureInput): Promise<Report> {
             themes,
             classes,
             chromeDone,
+            () => {
+              from = performance.now()
+              return until()
+            },
           )
+          looking += from ? performance.now() - from : 0
+          if (r.late) late.set(page, [...(late.get(page) ?? []), ...r.late])
           one.skipped.push(...(r.skipped ?? []))
           if (r.surface) onSurface.set(page, r.surface)
           one.findings.push(...r.findings)
@@ -922,6 +1018,18 @@ async function measureAll(input: MeasureInput): Promise<Report> {
         .measures()
         .map(m => ({ name: m.plugin, version: m.version })),
     )
+    if (late.size) {
+      report.late = [...late].flatMap(([p, tokens]) =>
+        tokens.map(t => `${p} ${t}`),
+      )
+      const rest = [...late].map(
+        ([p, t]) =>
+          `"${p}" (${t.slice(0, 3).join(', ')}${t.length > 3 ? ` and ${t.length - 3} more` : ''})`,
+      )
+      report.skipped.unshift(
+        `no time was left for ${report.late.length} states: ${rest.slice(0, 8).join(', ')}${rest.length > 8 ? ` and ${rest.length - 8} more pages` : ''}. Measure ${pages.length > 1 ? `one page at a time, such as pages: ["${[...late.keys()][0]}"]` : `one width at a time, such as widths: [${widths.at(-1)}]`}`,
+      )
+    }
     if (compileOnly) report.compiled = pages
     if (onSurface.size)
       report.surface = {
@@ -997,6 +1105,10 @@ export async function measureSince(
     const nowAt = await store.limitsAt?.(site, head.revision)
     const report = await runMeasure({
       ...judged(nowAt ?? rest.limits),
+      // half of the time each
+      ...(rest.until === undefined
+        ? {}
+        : { until: (performance.now() + rest.until) / 2 }),
       doc: head.doc,
       revision: head.revision,
     })

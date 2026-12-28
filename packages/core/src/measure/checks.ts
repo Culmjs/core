@@ -821,14 +821,16 @@ export function runChecks(input: Input): Finding[] {
     const shownKids = (id: string) => (kids.get(id) ?? []).filter(k => shown(k))
 
     const wide = new Set(L.wide.map(x => x.id))
-    for (const { id, by } of L.wide) {
+    for (const { id, by, in: layer } of L.wide) {
       if (ancestors(id).some(a => wide.has(a))) continue // the outermost block past the edge is the one to fix
       add(
         'off-screen',
         [id],
         by,
-        `the block ends within the ${L.width} px window`,
-        `${label(id)} is ${px(shown(id)?.w ?? 0)} px wide ${on} (${by} past the screen).`,
+        layer === undefined
+          ? `the block ends within the ${L.width} px window`
+          : 'the block ends within the layer it is in',
+        `${label(id)} is ${px(shown(id)?.w ?? 0)} px wide ${on} (${by} past ${layer === undefined ? 'the screen' : label(layer)}).`,
       )
     }
     if (L.docWidth > L.width)
@@ -855,6 +857,22 @@ export function runChecks(input: Input): Finding[] {
       }
       if (x1 <= x0) continue
       const by = Math.max(p.box.x - x0, x1 - right(p.box))
+      // Pulled out by its own margin, as a close button is to line its cross up with an edge, it only stands in the padding of the surface
+      // around: nobody sees the edge of a parent that paints none.
+      const surface = [parent!, ...ancestors(parent!)].find(a => {
+        const c = at.get(a)
+        return c && (c.bg || c.clip || c.scroll || c.fixedOrSticky)
+      })
+      const s = surface === parent ? undefined : at.get(surface ?? '')?.box
+      if (
+        s &&
+        n.pull &&
+        p.box.x - n.box.x <= n.pull[0] + 1 &&
+        right(n.box) - right(p.box) <= n.pull[1] + 1 &&
+        n.box.x >= s.x - 1 &&
+        right(n.box) <= right(s) + 1
+      )
+        continue
       if (by > 1)
         add(
           'overflow',

@@ -351,6 +351,238 @@ test('of 33 states one is left out and said', async () => {
   assert.equal(r.measured.filter(c => c.state).length, 32)
 })
 
+const px = (n: number) => ({ n, unit: 'px' as const })
+const styled = (n: Node, style: object, more: object = {}): Node =>
+  ({ ...n, ...more, style }) as Node
+
+test('the ground of a text is not a fixed bar the page passes under', async () => {
+  const later = {
+    base: { color: '#606966', hidden: true },
+    when: [{ state: 'tab', is: 'b', decl: { hidden: false } }],
+  }
+  const nearlyWhite = {
+    angle: 180,
+    stops: [
+      { color: '#ffffff', at: 0 },
+      { color: '#fefefe', at: 100 },
+    ],
+  }
+  const page = (z: object) => [
+    styled(node('fill', 'column'), { base: { height: px(850) } }),
+    styled(
+      node('t', 'column', [styled(words('grey', 'Grey on white'), later)]),
+      { base: { minHeight: px(200), gradient: nearlyWhite } },
+      { state: TAB.state },
+    ),
+    styled(node('bar', 'column', [words('barw', 'Overview')]), {
+      base: {
+        position: 'fixed',
+        inset: { left: px(0), right: px(0), bottom: px(0) },
+        height: px(56),
+        color: '#ffffff',
+        bg: '#13322b',
+        ...z,
+      },
+    }),
+  ]
+  assert.deepEqual(others(await measure(page({}))), [])
+})
+
+test('a close button pulled into the padding of its dialog by its margin is no overflow; past the edge of the dialog it is', async () => {
+  const at = async (margin: number) => {
+    const close = styled(
+      node('x', 'button'),
+      {
+        base: {
+          width: px(44),
+          height: px(44),
+          minHeight: px(0),
+          padding: 0,
+          margin: [0, margin, 0, 0],
+        },
+      },
+      {
+        props: {
+          label: 'Close',
+          icon: 'close',
+          iconOnly: true,
+          opens: 'd',
+          command: 'close',
+        },
+      },
+    )
+    const top = styled(node('top', 'row', [title('dh'), close]), {
+      base: { justify: 'between' },
+      phone: { direction: 'row' },
+    })
+    const d = styled(
+      node('d', 'column', [top]),
+      { base: { padding: 28, width: px(320) } },
+      { props: { layer: 'dialog', closedBy: 'any', labelledBy: 'dh' } },
+    )
+    return others(await measure([opener('o', 'd'), d]))
+  }
+  assert.deepEqual(await at(-10), [])
+  assert.ok((await at(-40)).some(x => / open:d x$/.test(x)))
+})
+
+test('a layer is opened only where a visitor can press what opens it', async () => {
+  const menu = styled(dialog('m', [words('mt', 'Overview')]), {
+    base: { color: '#eeeeee', bg: '#ffffff' },
+    phone: { color: '#111111' },
+  })
+  const hidden = (style: object) => styled(opener('o', 'm'), style)
+  const cells = (r: Report) =>
+    r.measured.filter(c => c.state).map(c => `${c.width} ${c.theme}`)
+  const over = { widths: [1280, 390] }
+  const phone = await measure(
+    [
+      menu,
+      hidden({
+        base: { hidden: true },
+        phone: { hidden: false, minHeight: px(48) },
+      }),
+    ],
+    {},
+    over,
+  )
+  assert.deepEqual(others(phone), [])
+  assert.deepEqual(cells(phone), ['390 light'])
+  const never = await measure([menu, hidden({ base: { hidden: true } })])
+  assert.deepEqual(cells(never), [])
+  assert.deepEqual(never.skipped, [
+    'open:m: every button that opens it is hidden at these widths',
+    'blocks no state shows: m, o',
+  ])
+  // a scheme can hide it as well
+  const dark = await measure(
+    [menu, hidden({ base: { minHeight: px(48) }, dark: { hidden: true } })],
+    {},
+    { themes: ['light', 'dark'] },
+  )
+  assert.deepEqual(cells(dark), ['390 light'])
+  // hidden as the page opens for want of a state, not of a width; and in a menu that is shut
+  const tab = structuredClone(TAB)
+  tab.children![1] = styled(node('two', 'column', [opener('o', 'm')]), {
+    base: { hidden: true },
+    when: [{ state: 'tab', is: 'b', decl: { hidden: false } }],
+  })
+  assert.ok(others(await measure([menu, tab])).length === 0)
+  assert.ok(
+    (await measure([menu, tab])).measured.some(c => c.state === 'open:m'),
+  )
+  const shut = await measure([
+    menu,
+    opener('p', 'outer'),
+    dialog('outer', [opener('o', 'm')]),
+  ])
+  assert.ok(shut.measured.some(c => c.state === 'open:m'))
+})
+
+test('a dialog wider than the phone is found, and so is what is cut off in one; a row made to scroll in it is not', async () => {
+  const wide = { base: { width: px(700), maxWidth: px(900) } }
+  const found = async (d: Node) => {
+    const r = await measure([opener('o', 'd'), d])
+    return r.findings
+      .filter(f => f.state === 'open:d')
+      .map(f => `${f.check}: ${f.message}`)
+  }
+  assert.deepEqual(await found(styled(dialog('d', []), wide)), [
+    'off-screen: Column "d" is 700 px wide on phone with "d" open (310 past the screen).',
+  ])
+  const box = styled(node('wide', 'column', [words('w', 'Wide words')]), {
+    base: { width: px(700) },
+  })
+  const [first, ...rest] = await found(dialog('d', [box]))
+  assert.match(
+    first!,
+    /^off-screen: .* is 700 px wide on phone with "d" open \(\d+ past Column .*\)\.$/,
+  )
+  assert.deepEqual(rest, [])
+  const rail = styled(node('rail', 'column', [box]), {
+    base: { overflow: 'scroll-x' },
+  })
+  assert.deepEqual(await found(dialog('d', [rail])), [])
+  const enlarged = styled(
+    node('zoom', 'image'),
+    { base: { width: px(700), maxWidth: px(900), height: px(500) } },
+    { props: { assetId: 'a.png', alt: 'A jumper, enlarged' } },
+  )
+  assert.deepEqual(await found(dialog('d', [enlarged])), [])
+})
+
+test('an accepted contrast covers no worse one of another state, and of several states the worst is said', async () => {
+  const text = (accept: object, colours: string[]) =>
+    styled(
+      words('x', 'Words'),
+      {
+        base: { color: colours[0], bg: '#ffffff' },
+        when: colours.slice(1).map((color, i) => ({
+          state: 'tab',
+          is: 'bc'[i],
+          decl: { color },
+        })),
+      },
+      {
+        ...accept,
+        state: [
+          {
+            name: 'tab',
+            values: ['a', 'b', 'c'].slice(0, colours.length),
+            initial: 'a',
+          },
+        ],
+      },
+    )
+  const rows = async (n: Node) =>
+    (await measure([n])).findings
+      .filter(f => f.check === 'contrast')
+      .map(f => [f.state, f.observed, f.accepted !== undefined])
+  const kept = { accept: { contrast: 'A quiet label.' } }
+  assert.deepEqual(await rows(text(kept, ['#888888', '#fafafa'])), [
+    ['default', 3.5, true],
+    ['state:tab=b', 1, false],
+  ])
+  assert.deepEqual(await rows(text(kept, ['#888888', '#808080'])), [
+    ['default', 3.5, true],
+  ])
+  assert.deepEqual(await rows(text({}, ['#111111', '#888888', '#fafafa'])), [
+    ['state:tab=c', 1, false],
+  ])
+})
+
+test('no button is pressed: one of a row that also follows a link fills its sheet and goes nowhere', async () => {
+  const go = {
+    on: [{ on: 'click', do: { goTo: { url: 'https://example.com/x' } } }],
+  }
+  const r = await measure([
+    trains([said('to', 'to'), details(go as never)]),
+    sheet([
+      title('sheeth'),
+      said('note', 'secretNote', { style: { base: WHITE } }),
+    ]),
+  ])
+  assert.deepEqual(
+    others(r).filter(x => x.includes('open:')),
+    ['contrast open:sheet note'],
+  )
+  assert.deepEqual(r.blocked, [])
+})
+
+test('with no time left the states are named, with how to ask for them, and their faults are not new to a later measure', async () => {
+  const made = input([TAB])
+  const none = await runMeasure({ ...made, until: performance.now() })
+  assert.deepEqual(others(none), [])
+  assert.deepEqual(none.late, ['home state:tab=b'])
+  assert.deepEqual(none.skipped.slice(0, 1), [
+    'no time was left for 1 states: "home" (state:tab=b). Measure one width at a time, such as widths: [390]',
+  ])
+  const all = await runMeasure({ ...made, until: performance.now() + 60_000 })
+  assert.equal(all.late, undefined)
+  assert.deepEqual(others(all), ['contrast state:tab=b two'])
+  assert.deepEqual(compareReports(none, all, made.doc).added, [])
+})
+
 // A later live script that reads one more member of the window stops here, by name: without this the rows would be missing and nothing said so.
 test('the page scripts find what they need on the window a measure gives them, and a member it lacks is named', async () => {
   const list = trains([said('to', 'to')], {}, LIVE)

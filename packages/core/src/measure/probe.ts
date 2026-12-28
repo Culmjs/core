@@ -50,7 +50,7 @@ export function measureNodes(
   const left = within ? within.left : 0
 
   const byId = new Map<string, NodeRaw>()
-  const wideBy = new Map<string, number>()
+  const wideBy = new Map<string, { by: number; in?: string }>()
   for (const el of Array.from(
     (within ? within.root : doc).querySelectorAll(
       '[data-id]:not([data-culm-skip])',
@@ -86,6 +86,8 @@ export function measureNodes(
       ['auto', 'scroll'].includes(cs.overflowY)
     )
       node.scroll = true
+    const pull = [cs.marginLeft, cs.marginRight].map(m => -parseFloat(m) || 0)
+    if (pull.some(n => n > 0)) node.pull = pull as [number, number]
     if (shown) {
       node.visible =
         !!(el.textContent || '').trim() ||
@@ -335,6 +337,31 @@ export function measureNodes(
         a = a.parentElement
       ) {
         const s = win.getComputedStyle(a)
+        // an open dialog or popover: it is judged against the window, and what is in it against its own edges, unless it means to cut
+        if (
+          (a as HTMLElement).popover ||
+          ((a as HTMLDialogElement).open === true && a.tagName === 'DIALOG')
+        ) {
+          if (a === el) break
+          const b = a.getBoundingClientRect()
+          fixed = true
+          const by = Math.ceil(Math.max(x1 - b.right, b.left - x0))
+          const at = a.getAttribute('data-id')
+          if (
+            at &&
+            by > 1 &&
+            x1 > b.left &&
+            x0 < b.right &&
+            ['auto', 'scroll'].includes(s.overflowX) &&
+            // a picture alone is one a visitor moves about in, enlarged
+            ((el.textContent || '').trim() ||
+              !(el.matches(MEDIA) || el.querySelector(MEDIA)))
+          ) {
+            if (by > (wideBy.get(id)?.by ?? 0))
+              wideBy.set(id, { by, in: at.replace(/~[^.~]+/g, '') })
+          }
+          break
+        }
         if (s.position === 'fixed') {
           fixed = true
           break
@@ -351,13 +378,12 @@ export function measureNodes(
         r.width > 0 &&
         (x1 > left + width + 1 || (x0 < left - 1 && x1 > left + 1))
       ) {
-        wideBy.set(
-          id,
-          Math.max(
-            wideBy.get(id) ?? 0,
+        wideBy.set(id, {
+          by: Math.max(
+            wideBy.get(id)?.by ?? 0,
             Math.ceil(x1 > left + width + 1 ? x1 - left - width : left - x0),
           ),
-        )
+        })
       }
     }
     const prev = byId.get(id)
@@ -385,6 +411,7 @@ export function measureNodes(
     prev.bg = prev.bg ?? node.bg
     prev.clip = prev.clip || node.clip
     if (node.scroll) prev.scroll = true
+    prev.pull = prev.pull ?? node.pull
     prev.fixedOrSticky = prev.fixedOrSticky || node.fixedOrSticky
     if (node.text)
       prev.text = prev.text
@@ -414,7 +441,7 @@ export function measureNodes(
       ? within.root.querySelector('.s-site')!.scrollWidth
       : doc.documentElement.scrollWidth,
     nodes: Array.from(byId.values()),
-    wide: Array.from(wideBy, ([id, by]) => ({ id, by })),
+    wide: Array.from(wideBy, ([id, w]) => ({ id, ...w })),
   }
 }
 

@@ -695,6 +695,47 @@ const mixOver = (fg: string, a: number, px: string) => {
   return hex(f.map((v, i) => Math.round(v * a + p[i]! * (1 - a))))
 }
 
+/**
+ * Runs in the page: for each text, which fixed or sticky blocks that do not hold it are painted over it while the page stands as the
+ * screenshot shows it, as numbers of `data-culm-over`. A bar the page scrolls under is not the ground of what passes below it.
+ */
+function barsOver(texts: { id: string; rect: Rect }[]): number[][] {
+  const doc = document
+  const bars = [...doc.body.querySelectorAll('*')].filter(
+    e =>
+      /^(fixed|sticky)$/.test(getComputedStyle(e).position) &&
+      e.checkVisibility(),
+  )
+  if (!bars.length) return texts.map(() => [])
+  const style = doc.createElement('style')
+  style.textContent = '*{pointer-events:auto!important}'
+  doc.head.appendChild(style)
+  const out = texts.map(({ id, rect: [l, t, r, b] }) => {
+    const over = new Set<number>()
+    for (let i = 0; i <= 8; i++)
+      for (let j = 0; j <= 2; j++) {
+        const x = Math.min(l + ((r - l) * i) / 8, r - 1) - scrollX
+        const y = t + ((b - t) * (j + 0.5)) / 3 - scrollY
+        const above: Element[] = []
+        for (const e of doc.elementsFromPoint(x, y)) {
+          if (e.closest('[data-id]')?.getAttribute('data-id') === id) {
+            for (const a of above) {
+              const n = bars.findLastIndex(q => q.contains(a) && !q.contains(e))
+              if (n >= 0) over.add(n)
+            }
+            break
+          }
+          above.push(e)
+        }
+      }
+    return [...over]
+  })
+  style.remove()
+  for (const n of new Set(out.flat()))
+    bars[n]!.setAttribute('data-culm-over', String(n))
+  return out
+}
+
 /** The colours of a 9 x 3 grid of pixels under each rect, in grid order, from a screenshot with all text hidden (and whatever `css` hides). */
 async function pixelsUnder(
   page: Page,
@@ -767,27 +808,49 @@ export async function contrastOf(
   const covered = read.filter(i => 'by' in i)
   const sampled = items.filter(i => i.bg === null)
   const faded = sampled.filter(i => i.groups?.length)
-  let pixels: string[][]
+  let pixels: string[][] = []
   // each group's backdrop is sampled with that group alone hidden, so another group under or around it stays (one pass a group; most pages have none or one)
   const behind = new Map<number, Map<Item, string[]>>()
   try {
-    pixels = await pixelsUnder(
-      page,
-      sampled.map(i => i.rect),
-    )
+    const over = sampled.length
+      ? await page.evaluate<number[][]>(
+          `(${barsOver})(${JSON.stringify(sampled.map(i => ({ id: i.id, rect: i.rect })))})`,
+        )
+      : []
+    /** The pixels under these texts, each with the bars over it hidden: one picture for each set of bars. */
+    const under = async (texts: Item[], css = '') => {
+      const barsOf = (i: Item) => over[sampled.indexOf(i)]!
+      const found = new Map<Item, string[]>()
+      for (const bars of new Set(texts.map(i => barsOf(i).join()))) {
+        const of = texts.filter(i => barsOf(i).join() === bars)
+        const hide = barsOf(of[0]!)
+          .map(
+            n =>
+              `[data-culm-over="${n}"]{opacity:0!important;transition:none!important}`,
+          )
+          .join('')
+        const px = await pixelsUnder(
+          page,
+          of.map(i => i.rect),
+          css + hide,
+        )
+        of.forEach((i, n) => found.set(i, px[n]!))
+      }
+      return found
+    }
+    const all = await under(sampled)
+    pixels = sampled.map(i => all.get(i)!)
     for (const k of new Set(faded.flatMap(i => i.groups!.map(g => g[0])))) {
       const of = faded.filter(i => i.groups!.some(g => g[0] === k))
-      const px = await pixelsUnder(
-        page,
-        of.map(i => i.rect),
-        `[data-culm-fade="${k}"]{opacity:0!important}`,
+      behind.set(
+        k,
+        await under(of, `[data-culm-fade="${k}"]{opacity:0!important}`),
       )
-      behind.set(k, new Map(of.map((i, n) => [i, px[n]!])))
     }
   } finally {
     await page
       .evaluate(
-        "document.querySelectorAll('[data-culm-fade],[data-culm-tf]').forEach(e=>{e.removeAttribute('data-culm-fade');e.removeAttribute('data-culm-tf')})",
+        "document.querySelectorAll('[data-culm-fade],[data-culm-tf],[data-culm-over]').forEach(e=>{e.removeAttribute('data-culm-fade');e.removeAttribute('data-culm-tf');e.removeAttribute('data-culm-over')})",
       )
       .catch(() => {})
   }

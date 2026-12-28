@@ -15,6 +15,8 @@ export type NodeRaw = {
   clip: boolean
   /** overflow is auto or scroll on either axis; written only when true */
   scroll?: true
+  /** px that its own negative margins pull its left and right side out by; written only when one does */
+  pull?: [number, number]
   fixedOrSticky: boolean
   /** the box is the union of several elements: a list's repeated rows, rolled up to one id */
   merged?: boolean
@@ -48,7 +50,8 @@ export type LayoutRaw = {
   width: number
   docWidth: number
   nodes: NodeRaw[]
-  wide: { id: string; by: number }[]
+  /** `in`: the open dialog or popover whose edge it passes, in place of the window's */
+  wide: { id: string; by: number; in?: string }[]
 }
 
 /** What the in-page probe returns: the runner adds `layout`. */
@@ -140,6 +143,8 @@ export type Report = {
   blocked: string[]
   /** what was not looked at, e.g. 'state:tab=second' */
   skipped: string[]
+  /** the states there was no time for, each as `<page> <state>`; absent when there are none */
+  late?: string[]
   /** the measure plug-ins the run used, by name and version, whether or not a probe ran; absent when there are none */
   plugins?: { name: string; version: number }[]
   /** the page module of `@culmjs/surface`: its bytes, its ceiling and the measured pages that load it; absent when none does */

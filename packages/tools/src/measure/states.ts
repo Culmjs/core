@@ -1,5 +1,5 @@
 import type { Data, Node, SiteDocument } from '@culmjs/core'
-import type { StateDecl } from '@culmjs/core/document'
+import { openedBy, type StateDecl } from '@culmjs/core/document'
 import { LIVE_SCRIPT, ROWS_SCRIPT } from '@culmjs/core/measure'
 
 /** The most states of one page a measure looks at. */
@@ -40,6 +40,10 @@ export type PageStates = {
   /** The ids of the blocks of the header and footer, and each block's parent. */
   chrome: Set<string>
   parent: Map<string, string>
+  /** The blocks that open each layer, a `details` by itself. */
+  openers: Map<string, string[]>
+  /** Those of them that a state, a value or a live list shows, so that they may be hidden as the page opens. */
+  shownLater: Set<string>
 }
 
 const tokenOf = (s: Step) =>
@@ -90,6 +94,8 @@ export function pageStates(
   const skipped = new Set<string>()
   const chrome = new Set<string>()
   const parent = new Map<string, string>()
+  const openers = new Map<string, string[]>()
+  const shownLater = new Set<string>()
   const values = new Map((doc.values ?? []).map(v => [v.name, v]))
   const startOf = (name: string) => {
     const v = values.get(name)
@@ -100,6 +106,8 @@ export function pageStates(
     is(n) || (n.children ?? []).some(k => some(k, is))
   /** The values a click or a layer of style gives a site value, besides the one it starts with. */
   const given = new Map<string, Set<string>>()
+  /** The site values a button gives a word of its row. */
+  const fromRow = new Set<string>()
   const give = (name: string, value: unknown) => {
     if (typeof value === 'object' || String(value) === startOf(name)) return
     given.set(name, (given.get(name) ?? new Set()).add(String(value)))
@@ -109,9 +117,29 @@ export function pageStates(
       for (const w of n.style?.when ?? [])
         if (w.state.startsWith('site.')) give(w.state.slice(5), w.is)
       for (const { do: d } of n.on ?? [])
-        if ('value' in d && 'to' in d) give(d.value, d.to)
+        if ('value' in d && 'to' in d) {
+          give(d.value, d.to)
+          if (typeof d.to === 'object') fromRow.add(d.value)
+        }
       return false
     })
+
+  // shortcut: named and not looked at; give the first row's word when a site needs it judged
+  for (const name of fromRow)
+    if (
+      trees.some(t =>
+        some(t, n =>
+          [n.bind, n.props?.runs].some(x =>
+            JSON.stringify(x ?? '').includes(
+              `{"from":"value","field":${JSON.stringify(name)}`,
+            ),
+          ),
+        ),
+      )
+    )
+      skipped.add(
+        `value:${name}: a button gives it a word of its row, so what shows it was not looked at with one`,
+      )
 
   const add = (needs: Step[], step: Step, root: Node) => {
     const steps = [...needs.filter(n => sets(n) !== sets(step)), step]
@@ -229,6 +257,11 @@ export function pageStates(
     }
     if (n.kind === 'island') skipped.add(`island:${String(n.props?.island)}`)
 
+    const folds = isLayer(n) && !LAYERS.includes(n.props?.layer as string)
+    for (const id of [...openedBy(n), ...(folds ? [n.id] : [])]) {
+      openers.set(id, [...(openers.get(id) ?? []), n.id])
+      if (own.needs.some(s => s.do !== 'open')) shownLater.add(n.id)
+    }
     if (isLayer(n) && n.props?.open !== true) {
       const sheet = n.each !== undefined
       const open: Step = {
@@ -286,6 +319,8 @@ export function pageStates(
     bare,
     chrome,
     parent,
+    openers,
+    shownLater,
   }
 }
 
@@ -315,7 +350,29 @@ const W=new Proxy({location,HTMLFormElement,__culm:undefined,
   IntersectionObserver:class{observe(){}},
   fetch:async u=>({ok:true,json:async()=>answers[+/\\d+$/.exec(u)[0]]})
 },{get(t,k){if(!(k in t)&&typeof k==='string')throw Error('the measure gives the page scripts no window.'+k);return t[k]}})
-const rowsScript=()=>{((document,window)=>{${ROWS_SCRIPT}})(D,W)}
+let press
+/** Runs the rows script, and keeps what it does with a click: a sheet is filled through that alone, so no button is pressed and nothing else hears of it. */
+const rowsScript=()=>{
+  D.addEventListener=(k,f)=>{if(k==='click')press=f}
+  try{((document,window)=>{${ROWS_SCRIPT}})(D,W)}finally{delete D.addEventListener}
+}
+/** Whether a visitor sees this button at this width and in this scheme, once the closed layers it is in are open. */
+const reach=(b,openers,met)=>{
+  for(let x=b;x&&x!==D;x=x.parentElement){
+    if(x.matches('dialog,[popover]')&&!isOpen(x)){
+      if(!met.includes(x)&&!pressable(idOf(x),openers,[...met,x]))return false
+      continue
+    }
+    if(getComputedStyle(x).display==='none')return false
+  }
+  return true
+}
+/** Whether a block that opens the layer can be reached; a layer no block opens is not held back. */
+const pressable=(id,openers,met=[])=>{
+  const ids=openers[id]||[]
+  const bs=all('[data-id]').filter(e=>ids.includes(idOf(e))).map(e=>idOf(e)===id?all('summary',e)[0]||e:e)
+  return !bs.length||bs.some(b=>reach(b,openers,met))
+}
 const hold=()=>{
   const log=[],opened=[],at=[scrollX,scrollY]
   const watch=new MutationObserver(r=>{log.push(...r)})
@@ -346,8 +403,7 @@ const open=(h,s)=>{
     if(!W.__culm)W.__culm={get(){},set(){}}
     const b=all('button[data-r-open]').find(b=>!b.disabled&&JSON.parse(b.getAttribute('data-r-open')).commandfor===e.id)
     if(!b)throw Error('no row has a button that opens it')
-    b.click()
-    if(isOpen(e))return e
+    press({type:'click',button:0,target:b,preventDefault(){},stopImmediatePropagation(){},stopPropagation(){}})
   }
   if(e.matches('dialog'))e.showModal()
   else if(e.matches('[popover]'))e.showPopover()
@@ -355,6 +411,8 @@ const open=(h,s)=>{
   return e
 }
 return {
+  /** The layers that no block a visitor can press opens now. */
+  shut:openers=>Object.keys(openers).filter(id=>!pressable(id,openers)),
   /** Puts the page in a state. The ids inside the innermost layer it opened, or why it could not. */
   async set(steps){
     now=hold()
@@ -372,11 +430,10 @@ return {
         }else if(!rows)all('[data-l]').forEach(e=>e.setAttribute('data-s-live',s.value))
       }
     }catch(e){return {why:e.message}}
-    await frame()
     D.activeElement?.blur()
     return {inside:layer?[layer.closest('[data-id]'),...all('[data-id]',layer)].map(idOf):[]}
   },
-  async undo(){now.undo();await frame()},
+  undo(){now.undo()},
   /** Fills the live lists with their rows, until \`empty\`; says why when the live script does not. */
   async fill(lists,bare){
     rows=hold()

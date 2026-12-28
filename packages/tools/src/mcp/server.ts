@@ -528,6 +528,9 @@ const TOOLS = [
     : { readOnlyHint: false },
 }))
 
+/** How long a measure goes on looking at other states: a client gives a call 60 s by default, and the server reports no progress. */
+const STATES_MS = 40_000
+
 /** The warnings of a write, each whole, up to about 2,000 characters; then how many more there are. */
 export const warningText = (ws: { message: string }[]) => {
   let out = ''
@@ -2158,6 +2161,7 @@ export function createMcpServer(o: McpOptions): Server {
     },
 
     async measure(a) {
+      const until = performance.now() + STATES_MS
       const c = badCursor(a)
       if (c) return c
       const lists = badLists(a)
@@ -2199,6 +2203,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(a.widths ? { widths: a.widths as number[] } : {}),
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
           states: a.states !== false,
+          until,
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile

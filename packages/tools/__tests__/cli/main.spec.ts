@@ -1841,11 +1841,15 @@ test('check: other states are looked at unless --no-states says otherwise, and a
   const on = await run()
   assert.equal(on.asked, true)
   assert.match(on.out, /^Measured 1 cells and 1 other states of them: 0/m)
-  assert.match(on.out, /^Not looked at: island:x\.$/m)
+  assert.match(on.out, /^It took 0 s\.$/m)
+  assert.match(on.out, /^Not looked at:\n  island:x$/m)
   const off = await run('--no-states')
   assert.equal(off.asked, false)
   assert.match(off.out, /^Measured 1 cells: 0 findings/m)
-  assert.match(off.out, /since a page is measured as it first opens: island:x/)
+  assert.match(
+    off.out,
+    /since a page is measured as it first opens:\n  island:x/,
+  )
   let err = ''
   assert.equal(
     await main(['build', '--no-states'], {
@@ -1895,7 +1899,8 @@ test('check: --pages and --widths are passed on, --classes 1 needs no Chrome, an
   )
   assert.equal((await run(['--pages', ','])).code, 2)
   const none = await run(['--classes', '1', '--pages', 'nope'])
-  assert.equal(none.code, 1)
+  assert.equal(none.code, 2)
+  assert.match(none.out, /^Compiled 0 pages/m)
   assert.match(
     none.err,
     /There is no page "nope"\. Name a page by its id: "home"/,
