@@ -2,7 +2,7 @@
  * A form that waits for the visitor shows each site value its press sends, whoever sets it: a tool, another page, another tab or a block that
  * comes into sight. The visitor could not see otherwise what they send.
  */
-import type { Decl, Node, SiteDocument } from '../document/index.ts'
+import type { Color, Decl, Node, SiteDocument } from '../document/index.ts'
 import type { Frame } from '../document/motion.ts'
 import { declsOf } from '../document/layers.ts'
 import { reasonOf } from '../document/required.ts'
@@ -11,6 +11,80 @@ import { resolveEffect } from '../registry/effect.ts'
 import type { Registry } from '../registry/index.ts'
 import { chain, type Spot } from './effects.ts'
 import { compose } from './origins.ts'
+
+/** How far a style or a motion may take the text from its place, at most, and still leave it to be seen. */
+const NEAR = { px: 24, '%': 10, ch: 2, vw: 2, vh: 2 }
+/** How far in from an edge an `inset` may put it: further in, it is out again on a small window. */
+const INSIDE = { px: 200, '%': 50, ch: 20, vw: 50, vh: 50 }
+const TURN = 10
+const SMALLEST = 0.75
+const LARGEST = 1.5
+const FAINTEST = 0.5
+
+const turned = (deg = 0) => Math.abs(deg - 360 * Math.round(deg / 360)) > TURN
+const sized = (x = 1) => x < SMALLEST || x > LARGEST
+/** Whether a length, a number of px or one of the site's spacing steps takes the text too far back, or forward if `max` says how far. */
+const far = (x: unknown, max?: Record<string, number>): boolean => {
+  if (x === 'fill') return max !== undefined
+  const { n, unit } = (typeof x === 'number' ? { n: x, unit: 'px' } : x) as {
+    n?: number
+    unit?: keyof typeof NEAR
+  }
+  return n !== undefined && (n < -NEAR[unit!] || (!!max && n > max[unit!]!))
+}
+const faint = (c: Color | undefined, alpha = 1) =>
+  alpha *
+    (typeof c === 'string' && c.length === 9
+      ? parseInt(c.slice(7), 16) / 255
+      : isObj(c) && 'alpha' in c
+        ? c.alpha
+        : 1) <
+  FAINTEST
+
+/** Whether a style takes the text away from where it stands, turns or mirrors it, or paints it so that it is not to be read. */
+const displaced = (d: Decl) =>
+  Object.values(d.inset ?? {}).some(x => far(x, INSIDE)) ||
+  far(d.move?.x ?? 0, NEAR) ||
+  far(d.move?.y ?? 0, NEAR) ||
+  [d.margin ?? 0].flat().some(x => far(x)) ||
+  turned(d.rotate) ||
+  turned(d.skew?.x) ||
+  turned(d.skew?.y) ||
+  sized(d.scale) ||
+  d.flip ||
+  (d.z ?? 0) < 0 ||
+  (d.filter?.brightness ?? 1) < FAINTEST ||
+  faint(d.color) ||
+  (d.textFill &&
+    (faint(d.textFill.from, d.textFill.fromAlpha) ||
+      faint(d.textFill.to, d.textFill.toAlpha)))
+
+/** Whether blocks inside each other make the text too faint or too small together. */
+const faded = (blocks: Spot[]) =>
+  (
+    [
+      ['opacity', FAINTEST],
+      ['scale', SMALLEST],
+    ] as const
+  ).some(
+    ([key, least]) =>
+      blocks.reduce(
+        (all, { node }) =>
+          all * Math.min(1, ...declsOf(node.style).map(d => d[key] ?? 1)),
+        1,
+      ) < least,
+  )
+
+/** Whether the end of a motion leaves the text to be seen. */
+const rests = (f: Frame) =>
+  (f.opacity ?? 1) >= FAINTEST &&
+  !sized(f.scale) &&
+  !sized(f.scaleX) &&
+  !far(f.xPx ?? 0, NEAR) &&
+  !far(f.yPx ?? 0, NEAR) &&
+  !far({ n: f.xPercent ?? 0, unit: '%' }, NEAR) &&
+  !turned(f.rotateDeg) &&
+  (f.blur ?? 0) <= 1
 
 const cropped = (d: Decl) => d.clip || d.cut || d.mask || d.fade
 
@@ -34,7 +108,8 @@ function drawn(n: Node): boolean {
         d.nowrap ||
         d.appearAfter !== undefined ||
         (d.overflow ?? 'visible') !== 'visible' ||
-        cropped(d),
+        cropped(d) ||
+        displaced(d),
     )
   )
 }
@@ -56,19 +131,6 @@ const cutOff = (up: Spot[], form: number) =>
           up.slice(0, i + 1).some(a => declsOf(a.node.style).some(limits))))
     )
   })
-
-const REST: Frame = {
-  opacity: 1,
-  scale: 1,
-  scaleX: 1,
-  xPx: 0,
-  yPx: 0,
-  xPercent: 0,
-  rotateDeg: 0,
-  blur: 0,
-}
-const rests = (f: Frame) =>
-  Object.entries(REST).every(([k, v]) => (f[k as keyof Frame] ?? v) === v)
 
 /**
  * Whether a motion can leave the text, the form or a block between them faded, moved or scaled. One that plays once is judged by where it ends;
@@ -127,6 +189,7 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
       ) &&
       at >= 0 &&
       up.slice(0, at).every(a => drawn(a.node)) &&
+      !faded(up.slice(0, at)) &&
       !cutOff(up, at) &&
       !strays(up, at, spots, registry)
     )

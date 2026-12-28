@@ -2173,6 +2173,83 @@ test('a clip cuts the text off where any block from it to the text has a limited
   for (const [what, doc, cuts] of cases) assert.equal(unseen(doc), cuts, what)
 })
 
+test('a style that takes the text out of sight is no proof, and a small one is', () => {
+  const len = (n: number, unit = 'px') => ({ n, unit })
+  const shift = (x: object, y: object = len(0)) => ({ move: { x, y } })
+  const fill = { from: 'ink', to: 'brand', angle: 90 }
+  const away: object[] = [
+    { position: 'absolute', inset: { left: len(-2000) } },
+    { position: 'absolute', inset: { left: len(-100, '%') } },
+    { position: 'absolute', inset: { left: len(100, '%') } },
+    { position: 'fixed', inset: { top: len(-400) } },
+    shift(len(-100, '%')),
+    shift(len(2000)),
+    shift(len(0), len(-90, 'vh')),
+    { margin: [0, 0, 0, -400] },
+    { margin: { n: -100, unit: '%' } },
+    { rotate: 90 },
+    { rotate: -180 },
+    { skew: { x: 45, y: 0 } },
+    { scale: 0.1 },
+    { scale: 3 },
+    { position: 'relative', z: -1 },
+    { textFill: { ...fill, fromAlpha: 0, toAlpha: 0 } },
+    { textFill: { ...fill, to: '#11223300' } },
+    { color: '#11223300' },
+    { filter: { brightness: 0 } },
+    { opacity: 0.05 },
+    { flip: { x: true, blur: 20 } },
+  ]
+  const near: object[] = [
+    { position: 'absolute', inset: { top: len(8), right: len(8) } },
+    { position: 'relative', inset: { top: len(-4) } },
+    shift(len(3), len(-4)),
+    { margin: -8 },
+    { margin: [40, 0, 0, -8] },
+    { rotate: 2 },
+    { rotate: 358 },
+    { scale: 0.9 },
+    { scale: 1.05 },
+    { position: 'relative', z: 0 },
+    { position: 'relative', z: 2 },
+    { textFill: fill },
+    { color: '#112233cc' },
+    { filter: { brightness: 0.9 } },
+    { opacity: 0.5 },
+  ]
+  const onText = (style: object) => ({ ...says('code'), style: style as never })
+  const onBox = (style: object, inner: Node = says('code')): Node => ({
+    ...node('bx', 'column', [inner]),
+    style: style as never,
+  })
+  // these are a text's own
+  const textOnly = (d: object) => 'textFill' in d
+  for (const [list, hides] of [
+    [away, true],
+    [near, false],
+  ] as const)
+    for (const d of list) {
+      const what = JSON.stringify(d)
+      assert.equal(unseen(app([waiting([onText({ base: d })])])), hides, what)
+      if (textOnly(d)) continue
+      assert.equal(
+        unseen(app([waiting([onBox({ base: d })])])),
+        hides,
+        `around: ${what}`,
+      )
+    }
+  // in one width or scheme only
+  assert.ok(unseen(app([waiting([onText({ phone: { opacity: 0.05 } })])])))
+  assert.ok(unseen(app([waiting([onText({ dark: { rotate: 90 } })])])))
+  // together
+  const twice = (d: object) =>
+    unseen(app([waiting([onBox({ base: d }, onText({ base: d }))])]))
+  assert.ok(twice({ opacity: 0.6 }))
+  assert.ok(!twice({ opacity: 0.8 }))
+  assert.ok(twice({ scale: 0.8 }))
+  assert.ok(!twice({ scale: 0.9 }))
+})
+
 test('a motion that can leave the text faded, moved or scaled is no proof, and an entrance is', () => {
   const ms = { durationMs: 300 }
   const step = (to: object, from: object = {}, target: unknown = 'self') => ({
@@ -2193,6 +2270,19 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
     ['fades out in sight', plays([out], 'enter-view'), true],
     ['scaled away', plays([step({ scale: 0 }, { scale: 1 })]), true],
     ['moved away', plays([step({ xPx: 900 }, { xPx: 0 })]), true],
+    [
+      'a lift',
+      plays([step({ yPx: -4, scale: 1.02 }, { yPx: 0, scale: 1 })], 'hover'),
+      false,
+    ],
+    [
+      'half clear',
+      plays([step({ opacity: 0.5, scale: 0.9 }, { opacity: 1, scale: 1 })]),
+      false,
+    ],
+    ['turned away', plays([step({ rotateDeg: 90 }, { rotateDeg: 0 })]), true],
+    ['a full turn', plays([step({ rotateDeg: 360 }, { rotateDeg: 0 })]), false],
+    ['blurred', plays([step({ blur: 20 }, { blur: 0 })]), true],
     [
       'out and in again',
       plays([out, step({ opacity: 1 }, { opacity: 0 })]),

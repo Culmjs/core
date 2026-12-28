@@ -43,6 +43,13 @@ test('client.js is self-contained and deterministic', t => {
   )
 })
 
+test('the checks of a page’s tools stay out of client.js: a surface has no tools', () => {
+  assert.doesNotMatch(
+    renderClient(),
+    /waits for the visitor and sends|asks the visitor to confirm/,
+  )
+})
+
 test('client.js exports emptySite and the core SCHEMA_VERSION, and a surface seeds from emptySite', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-client-'))
   try {
