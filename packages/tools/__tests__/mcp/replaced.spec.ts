@@ -274,3 +274,62 @@ test('no way to write loses a width rule or a has list by leaving it out, and an
     '',
   )
 })
+
+test('an agreement does not become optional without a word, and a block inside that is written again says what it lost', async () => {
+  const agree = {
+    kind: 'field',
+    id: 'cta',
+    label: 'I agree',
+    input: 'checkbox',
+    required: true,
+  }
+  const other = { kind: 'field', label: 'Something' }
+  const form = (...children: Obj[]) =>
+    page({ kind: 'form', id: 'fm', children })
+  const op = await connect(true)
+  await op('write', {
+    page: 'home',
+    ops: [{ op: 'insert', node: form(agree).json }],
+  })
+  const swap = (id: string, node: Obj) => ({
+    page: 'home',
+    ops: [{ op: 'replace', id, node }],
+  })
+  assert.deepEqual(gone(await op('write', swap('cta', other))), [
+    'field to field',
+    ['input', 'required'],
+  ])
+  // a page write that leaves them out keeps the block, and says it as well
+  const json = await connect()
+  await json('write', form(agree))
+  assert.match(
+    await json('write', form({ ...other, id: 'cta' })),
+    /^"cta" is written without these settings it had, so they are gone: input, required\. Write them again if they should stay\.$/m,
+  )
+  // said in so many words, nothing is quiet about it
+  const said = await connect()
+  await said('write', form(agree))
+  assert.equal(await said('write', form({ ...agree, required: false })), '')
+  // inside a block that is replaced
+  const box = await connect(true)
+  await box('write', {
+    page: 'home',
+    ops: [
+      {
+        op: 'insert',
+        node: page({ kind: 'column', id: 'box', children: [BUTTON] }).json,
+      },
+    ],
+  })
+  const { kind, id, label, link } = BUTTON
+  assert.equal(
+    await box(
+      'write',
+      swap('box', {
+        kind: 'row',
+        children: [{ kind, id, label, link }],
+      }),
+    ),
+    'Blocks inside "box" were written again without settings they had, so those are gone: "cta" (motion, on, style, style.hover). Write them again if they should stay.',
+  )
+})

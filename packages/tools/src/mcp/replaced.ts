@@ -92,7 +92,61 @@ export function lostLists(
   return out
 }
 
-/** One warning for each block these operations replaced, naming the settings it had that the new block does not give. */
+/** The settings `was` had that `now`, or what was written for it, does not give. */
+function lostSettings(
+  was: Node,
+  now: Node,
+  written: unknown[],
+  registry: Registry,
+): string[] {
+  // an empty value is how a write says the block has none, so what was written counts beside what is stored
+  const given = new Set(
+    [now, ...(written as Part[])]
+      .flatMap(n => [...said(n), ...Object.keys(n.bind ?? {})])
+      .map(same),
+  )
+  const fields = kindSpec(was.kind, registry.kinds())?.props ?? {}
+  // what moved into a block inside is not gone: a button's label is the text of a row's child
+  const inside = new Set<string>()
+  walk(now, n => {
+    const { runs, ...rest } = n.props ?? {}
+    for (const v of [runs, ...Object.values(rest)])
+      inside.add(JSON.stringify(v))
+    for (const r of Array.isArray(runs) ? (runs as unknown[]) : [])
+      if (isObj(r))
+        for (const v of [r.text, r.link]) inside.add(JSON.stringify(v))
+  })
+  // a number, a switch or a choice is how a kind is laid out, not what it says; on a field it is what a visitor must give
+  const content = Object.entries(was.props ?? {}).filter(([k, v]) =>
+    was.kind === 'field'
+      ? !(k === 'input' && v === 'text')
+      : !['number', 'switch', 'select'].includes(fields[k]?.type ?? '') &&
+        !inside.has(JSON.stringify(v)),
+  )
+  const full = (o: object | undefined) =>
+    Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => holds(v)))
+  const gone = said({
+    ...full(was),
+    props: full(Object.fromEntries(content)) as Node['props'],
+    // `lostLists` refuses to lose these: one that is gone was taken away on purpose
+    style: full({ ...was.style, atWidth: undefined, has: undefined }),
+  }).filter(k => !given.has(same(k)))
+  return [...new Set(gone)]
+}
+
+/** A written element as the parts of a block. */
+const partsOf = (n: Obj): Obj =>
+  isObj(n.layers)
+    ? { ...(n.extras as Obj), props: n.props, style: n.layers }
+    : n
+/** How many blocks inside a replaced one a warning names. */
+const NAMED = 5
+const AGAIN = 'Write them again if they should stay.'
+
+/**
+ * One warning for each block these operations replaced, naming the settings it had that the new block does not give, and one for the
+ * blocks inside that were written again with less. A field a page write leaves without its `required` or its `input` is named too.
+ */
 export function replacedLosses(
   entries: Pick<Entry, 'op' | 'want'>[],
   before: SiteDocument,
@@ -104,51 +158,54 @@ export function replacedLosses(
     return root && find(root, op.id as string)
   }
   const out = new Map<string, string>()
+  const replaced = new Set(
+    entries.filter(e => isReplace(e.op)).map(e => e.op.id),
+  )
   for (const { op, want } of entries) {
-    if (op.op !== 'replace') continue
+    if (op.op !== 'replace' && !(op.op === 'setProps' && want)) continue
     const was = at(before, op)
     const now = at(after, op)
     if (!was || !now) continue
-    // an empty value is how a write says the block has none, so what was written counts beside what is stored
-    const given = new Set(
-      [
-        now,
-        op.node as Part,
-        { ...want?.extras, props: want?.props, style: want?.layers } as Part,
-      ]
-        .flatMap(n => [...said(n), ...Object.keys(n.bind ?? {})])
-        .map(same),
-    )
-    const fields = kindSpec(was.kind, registry.kinds())?.props ?? {}
-    // what moved into a block inside is not gone: a button's label is the text of a row's child
-    const inside = new Set<string>()
-    walk(now, n => {
-      const { runs, ...rest } = n.props ?? {}
-      for (const v of [runs, ...Object.values(rest)])
-        inside.add(JSON.stringify(v))
-      for (const r of Array.isArray(runs) ? (runs as unknown[]) : [])
-        if (isObj(r))
-          for (const v of [r.text, r.link]) inside.add(JSON.stringify(v))
-    })
-    // a number, a switch or a choice is how a kind is laid out, not what it says
-    const content = Object.entries(was.props ?? {}).filter(
-      ([k, v]) =>
-        !['number', 'switch', 'select'].includes(fields[k]?.type ?? '') &&
-        !inside.has(JSON.stringify(v)),
-    )
-    const full = (o: object | undefined) =>
-      Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => holds(v)))
-    const gone = said({
-      ...full(was),
-      props: full(Object.fromEntries(content)) as Node['props'],
-      // `lostLists` refuses to lose these: one that is gone was taken away on purpose
-      style: full({ ...was.style, atWidth: undefined, has: undefined }),
-    }).filter(k => !given.has(same(k)))
+    const written = want
+      ? [partsOf(want as unknown as Obj), op.node]
+      : [op.node]
+    const gone = lostSettings(was, now, written.filter(isObj), registry)
+    if (op.op === 'setProps') {
+      const asks = gone.filter(k => k === 'required' || k === 'input')
+      if (was.kind === 'field' && asks.length)
+        out.set(
+          was.id,
+          `"${was.id}" is written without these settings it had, so they are gone: ${asks.join(', ')}. ${AGAIN}`,
+        )
+      continue
+    }
     if (gone.length)
       out.set(
         was.id,
-        `"${was.id}" was replaced (${was.kind} to ${now.kind}), and the new block does not give these settings of the old one, so they are gone: ${[...new Set(gone)].join(', ')}. Write them again if they should stay.`,
+        `"${was.id}" was replaced (${was.kind} to ${now.kind}), and the new block does not give these settings of the old one, so they are gone: ${gone.join(', ')}. ${AGAIN}`,
+      )
+    const less: string[] = []
+    const inner = (n: unknown) => {
+      if (!isObj(n) || !Array.isArray(n.children)) return
+      for (const c of n.children) {
+        const old = isObj(c) && typeof c.id === 'string' && find(was, c.id)
+        const here = old && find(now, old.id)
+        if (old && here && !replaced.has(old.id)) {
+          const lost = lostSettings(old, here, [partsOf(c)], registry)
+          if (lost.length) less.push(`"${old.id}" (${lost.join(', ')})`)
+        }
+        inner(c)
+      }
+    }
+    inner(want ?? op.node)
+    if (less.length)
+      out.set(
+        `${was.id} inside`,
+        `Blocks inside "${was.id}" were written again without settings they had, so those are gone: ${less.slice(0, NAMED).join(', ')}${less.length > NAMED ? ` and ${less.length - NAMED} more blocks` : ''}. ${AGAIN}`,
       )
   }
-  return [...out].map(([nodeId, message]) => ({ nodeId, message }))
+  return [...out].map(([id, message]) => ({
+    nodeId: id.replace(' inside', ''),
+    message,
+  }))
 }
