@@ -126,6 +126,7 @@ import {
   turnedAt,
   turnedLines,
   FIT_CSS,
+  isRow,
   fitSize,
   fitsExactly,
   linkHoverRules,
@@ -267,10 +268,6 @@ function centred(on: Centre | undefined, w: Node, p: Node | null): boolean {
     (base?.align === undefined || base.align === 'stretch')
   )
 }
-
-/** Whether a block lays its children side by side: a row, or a column whose base says so. */
-const isRow = (w: Node): boolean =>
-  (w.style?.base?.direction ?? w.kind) === 'row'
 
 /** A row that stacks on a phone by itself: no nav, no direction of its own there, and not under `centreMaxWidth`. */
 const foldsAlone = (w: Node, centre: Centre | undefined): boolean =>

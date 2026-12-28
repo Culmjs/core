@@ -530,6 +530,10 @@ export const fitsExactly = (w: Node, st: Style): boolean => {
 export const FIT_CSS =
   '@property --s-f0{syntax:"<length>";inherits:true;initial-value:8px}@property --s-f1{syntax:"<length>";inherits:true;initial-value:0px}@property --s-f2{syntax:"<length>";inherits:true;initial-value:0px}[data-fit]>[aria-hidden]{display:none}@supports (color:rgb(from red r g b)){[data-fit]{display:flex;width:100%;container-type:inline-size}[data-fit]:not([data-fit=""])::after{content:attr(data-fit);content:attr(data-fit)/""}[data-fit]::after,[data-fit]>[aria-hidden]{visibility:hidden;font-size:var(--s-f0);letter-spacing:var(--s-ls,inherit)}[data-fit]>[aria-hidden]{display:block}[data-fit]>:first-child{flex:1 0 0;min-width:0;container-type:inline-size;--s-f1:100cqi}[data-fit]>:first-child>span{display:block;--s-f2:100cqi;width:var(--s-f1);font-size:clamp(8px,var(--s-f0)*tan(atan2(var(--s-f1),var(--s-f1) - var(--s-f2))),1000px);letter-spacing:var(--s-ls,inherit)}}'
 
+/** Whether a block lays its children side by side: a row, or a column whose base says so. */
+export const isRow = (w: Node): boolean =>
+  (w.style?.base?.direction ?? w.kind) === 'row'
+
 /** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: past the end of the width layer it names, everywhere for "never". */
 export const detailsRules =
   (

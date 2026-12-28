@@ -22,7 +22,7 @@ import type { Scene } from '../scripts/motionHost.ts'
 import { textRules } from '../scripts/motionText.ts'
 import { prepareTracks, type BoundStep } from './motionTracks.ts'
 import { directPath } from './elementsShape.ts'
-import { heldAside, neg } from './stylesRules.ts'
+import { heldAside, isRow, neg } from './stylesRules.ts'
 import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
@@ -645,11 +645,14 @@ type Held = {
   node: Node
   part: 'block' | 'units' | 'path'
   end: Frame
+  /** A row that its pinned scene moves sideways: the blocks round it, the scene's own first. */
+  strip?: Node[]
 }
 /** A block's motions as they are read for a printed page. */
 type Read = {
   steps: Step[]
   loops?: boolean
+  pinned?: boolean
 }
 
 /** The value of a frame's key where nothing is moved. Every key is here: one that rests elsewhere than at 0 would print a block unseen. */
@@ -685,7 +688,7 @@ export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
   const above = new Map<Node, Node | null>()
   walk(tree, (w, parent) => {
     above.set(w, parent)
-    const { steps, loops } = read(w)
+    const { steps, loops, pinned } = read(w)
     for (const { target: t, from, to } of steps) {
       const inner = typeof t === 'object' ? (t.part ?? 'self') : t
       const part =
@@ -708,13 +711,15 @@ export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
         held.start = { ...from, ...held.start }
         Object.assign(held.end, to)
         held.loops ||= loops
+        if (pinned && node !== w && isRow(node) && away(to)) held.strip = []
         out.set(key, held)
       }
     }
   })
-  const chain = (w: Node) => {
+  const chain = (w: Node, to?: Node | null) => {
     const list: Node[] = []
-    for (let a: Node | null | undefined = w; a; a = above.get(a)) list.push(a)
+    for (let a: Node | null | undefined = w; a && a !== to; a = above.get(a))
+      list.push(a)
     return list
   }
   const comes = (g: Seen) =>
@@ -741,7 +746,13 @@ export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
       if (!seen || k === 'xPx' || k === 'yPx' || k === 'xPercent')
         end[k] = REST[k]
       else if (k === 'scale' || k === 'scaleX') end[k] = Math.min(end[k]!, 1)
-    return { ...h, end }
+    return {
+      ...h,
+      end,
+      ...(h.strip && {
+        strip: chain(h.node, above.get(h.owner)).slice(1).reverse(),
+      }),
+    }
   })
 }
 
@@ -766,9 +777,27 @@ function printEnds(
     rules.set(rule, name)
     classOn(el, name)
   }
-  for (const { node, part, end } of held) {
+  for (const { node, part, end, strip } of held) {
     const drawn = rendered.get(node)
     if (!drawn) continue
+    if (strip) {
+      // it wraps, as a row that scrolls does, and what is round it takes the height of its lines
+      for (const w of strip) {
+        const el = rendered.get(w)
+        if (el)
+          put(
+            el,
+            '',
+            'overflow:visible!important;height:auto!important;max-height:none!important;break-inside:auto!important',
+          )
+      }
+      put(
+        drawn,
+        '',
+        'flex-wrap:wrap!important;width:auto!important;max-width:100%!important;height:auto!important',
+      )
+      put(drawn, '>*', 'max-width:100%!important;break-inside:avoid')
+    }
     if (part === 'units') {
       const rest: Frame = {}
       for (const k of Object.keys(end) as (keyof Frame)[]) rest[k] = REST[k]
@@ -856,6 +885,7 @@ export function motionCss(
             ? {
                 steps: lowered(w, m).steps,
                 loops: !!m.repeat,
+                pinned: !!m.pinPx,
               }
             : { steps: [] }
         }),
