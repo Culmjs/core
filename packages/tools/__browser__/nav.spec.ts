@@ -1502,7 +1502,9 @@ test('back: after a sign-out in this tab or another, the page the browser kept s
     )
     // the headless shell keeps no page: the two tests above stand in for it there
     if ((await p.evaluate(`sessionStorage.getItem('back')`)) === null)
-      return t.skip('this browser keeps no page for Back')
+      return t.skip(
+        'not proven here: a real Back needs full Chromium (CULM_CHROME), the headless shell keeps no page for it',
+      )
     assert.equal(await p.evaluate(`sessionStorage.getItem('back')`), 'truenone')
     assert.ok(
       !(await p.evaluate<string>(`document.body.innerText`)).includes('Ada'),

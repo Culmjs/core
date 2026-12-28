@@ -228,6 +228,8 @@ Another day is refused with "Choose Tuesday, Wednesday, or Sunday.": the browser
 
 `checked` needs a field that is true or false. A `value` that is none of the options chooses nothing. A field takes `value` or a binding of it, not both. A required checkbox or switch takes no binding and no `"checked": true`, since only the visitor may tick it, and a secret fills no field. With scripts off the field holds the value's `initial`.
 
+**Do not bind a box that means consent, even one that is not required.** Where the value has a `query`, a link ticks the box. Where it is kept for `visits`, another tab does.
+
 ## A question that depends on an answer
 
 A [state](states.md) with `follows` takes its value from a field inside its block. A question is then hidden until the answer that asks for it.
