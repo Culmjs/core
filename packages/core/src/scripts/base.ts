@@ -373,14 +373,14 @@ if(no)l.map(i=>{clearTimeout(i._t);H.includes(i)||H.push(i)})
 
 /**
  * Added only for a page with the live script that asks a source with cookies, or on a site that has a secret or a value kept for the tab or between visits. A page that Back brings
- * from the browser's cache still holds what it had, though the visitor may have signed out since. It is hidden as it leaves, and looks before it shows:
+ * from the browser's cache still holds what it had, though the visitor may have signed out since. It is hidden as it leaves, all of it: a block with its own `visible`, a mark, a tip or a dialog too, so a style of its own takes them; and it looks before it shows:
  * a secret that changed, that is gone, or that was never stored (nobody can say if it holds), a value that is gone, any change on a page with live data, or
  * a source that sends cookies: it loads again (a text that is gone parses to null, which is no value). Other new values are set in place, and what was typed stays, but never a password.
  * It never stays blank: as it leaves it gets an empty state, its title as a link to itself, which an animation shows after 2 s. That needs no script, so it comes too
  * when scripts are off by then, and when the new load brings no page. What the page held is taken out first.
  */
 export const BACK_SOURCE = `;(function(){
-var w=window,d=document,h=d.documentElement,R,N,wait=()=>N.animate({visibility:["hidden","visible"]},{delay:2e3,duration:1,fill:"both"});
+var w=window,d=document,h=d.documentElement,R,N,S,wait=()=>N.animate({visibility:["hidden","visible"]},{delay:2e3,duration:1,fill:"both"});
 if(d._J)return;
 d._J=1;
 var conf=()=>JSON.parse(d.getElementById("culm-live").textContent),
@@ -392,7 +392,8 @@ R=0;
 try{
 N=d.createElement("a");N.href=location.pathname+location.search;N.textContent=d.title;
 N.style.cssText="position:fixed;inset:0;z-index:99999;display:grid;place-content:center;background:Canvas;color:LinkText";
-h.append(N);wait();
+S=d.createElement("style");S.textContent="body{opacity:0!important}:is(#a,body,body *),:is(#a,body *)::before,:is(#a,body *)::after,::backdrop{visibility:hidden!important;transition:none!important}";
+h.append(S,N);wait();
 var v=conf().v,r={};for(var n in v)r[n]=text(n,v[n]);R=r}catch(e){}
 });
 addEventListener("pageshow",e=>{
@@ -410,7 +411,7 @@ put.push([n,x])
 if(ok){
 put.map(p=>w.__culm.set(p[0],p[1]));
 d.querySelectorAll("[type=password]").forEach(i=>i.value="");
-N.remove();h.style.visibility=""
+N.remove();S.remove();h.style.visibility=""
 }
 }catch(e){ok=0}
 if(!ok){location.reload();d.body.textContent="";wait()}

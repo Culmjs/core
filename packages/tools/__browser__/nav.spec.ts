@@ -1835,3 +1835,56 @@ test('back: the page the browser really kept is never blank for good, with the s
     }
   }
 })
+
+test('back: nothing of a page that left for the cache is painted, whatever its own styles say', async t => {
+  const doc = cookied()
+  const box = (id: string, more: object) =>
+    ({ ...node(id, 'box', [text(id + 't', 'Ada owes 40')]), ...more }) as Node
+  doc.pages[1]!.root.children!.unshift(
+    box('late', { style: { base: { appearAfter: 10 } } }),
+    box('fix', { props: { layer: 'popover-manual' } }),
+    box('dlg', { props: { layer: 'dialog', labelledBy: 'dlgt' } }),
+    {
+      ...node('mf', 'form', [
+        {
+          ...node('mk', 'field'),
+          props: {
+            label: 'Mark',
+            input: 'checkbox',
+            post: 'mk',
+            checked: true,
+          },
+          style: {
+            base: { appearance: 'none', mark: { color: 'brand', size: 16 } },
+          },
+        } as Node,
+      ]),
+      props: { formId: 'M' },
+      required: false,
+    } as Node,
+  )
+  const { p } = await open(t, doc, '/about/')
+  await p.evaluate(`(() => {
+    // as a block whose animation has made it visible, and parts with a style of their own
+    const s = document.createElement('style')
+    s.textContent = '.own, .own::before { visibility: visible; transition: all 5s } .own::before { content: "Ada" } .own { position: fixed; left: 40%; bottom: 0; background: red }'
+    const o = document.createElement('div')
+    o.className = 'own', o.textContent = 'Ada owes 40'
+    document.head.append(s), document.body.append(o)
+    document.querySelector('[popover]').showPopover()
+    const g = document.querySelector('dialog')
+    g.style.transition = 'visibility 5s'
+    g.showModal()
+    scrollTo(0, 300)
+  })()`)
+  await sleep(100)
+  const seen = async () => Buffer.from(await p.screenshot()).toString('base64')
+  const before = await seen()
+  await p.evaluate(
+    `dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })), document.documentElement.lastElementChild.getAnimations()[0].pause()`,
+  )
+  const hidden = await seen()
+  assert.notEqual(hidden, before)
+  await p.evaluate(`document.body.textContent = ''`)
+  assert.equal(hidden, await seen(), 'an empty page looks the same')
+})
