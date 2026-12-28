@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -30,7 +31,13 @@ import {
   createSurface,
   type Surface,
 } from '../../packages/surface/src/index.ts'
-import { renderClient, renderClientIcons } from '../build-client.ts'
+import { SITE_PARTS } from '../../packages/core/src/compile/siteParts.ts'
+import { SITE } from '../../packages/core/src/validate/siteChecks.ts'
+import {
+  clientParts,
+  renderClient,
+  renderClientIcons,
+} from '../build-client.ts'
 
 test('client.js is self-contained and deterministic', async t => {
   const text = await renderClient()
@@ -144,6 +151,58 @@ test('the checks only a site needs stay out of the client', async () => {
     assert.ok(!text.includes(words), what)
   // and what a language changes in the header, which a surface does not have
   assert.doesNotMatch(text, /structuredClone\(\w+\.overrides\?\./)
+})
+
+/** Files of core that only a site needs, whole. A file that a surface needs a part of is not here: the names below hold what is in it. */
+const SITE_FILES = [
+  'compile/codeColours.ts',
+  'compile/frame.ts',
+  'compile/islands.ts',
+  'compile/math.ts',
+  'compile/motion.ts',
+  'compile/pageHead.ts',
+  'compile/pageMenus.ts',
+  'compile/printInk.ts',
+  'compile/search.ts',
+  'compile/siteElements.ts',
+  'compile/siteParts.ts',
+  'compile/siteStyleRules.ts',
+  'data/rowPages.ts',
+  'validate/app.ts',
+  'validate/conditioned.ts',
+  'validate/dialogs.ts',
+  'validate/languages.ts',
+  'validate/motion.ts',
+  'validate/rows.ts',
+  'validate/siteChecks.ts',
+  'validate/tools.ts',
+]
+
+test('no file and no part that only a site needs is in the client', async () => {
+  const { files, homes, text } = await clientParts()
+  assert.ok(homes.size > 10)
+  const short = (f: string) => f.replace('packages/core/src/', '')
+  const core = new URL('../../packages/core/src/', import.meta.url)
+  // a file that is moved is moved here too, or it is held no longer
+  for (const f of SITE_FILES) assert.ok(existsSync(new URL(f, core)), f)
+  const inside = [...files]
+    .filter(([f]) => SITE_FILES.includes(short(f)))
+    .map(([f, by]) => `${short(f)}, imported by ${by.map(short).join(', ')}`)
+  // `SITE_PARTS` and `SITE` name the parts, also those in a file a surface shares; esbuild writes the file above its code, and a number after a name used twice
+  const names = new Set(Object.keys({ ...SITE_PARTS, ...SITE }))
+  const parts: string[] = []
+  let at = ''
+  for (const line of text.split('\n')) {
+    at = /^\/\/ (packages\/\S+)$/.exec(line)?.[1] ?? at
+    const name =
+      /^(?:async )?(?:function\*?|var|let|const|class) (\w+?)\d*\b/.exec(
+        line,
+      )?.[1]
+    if (name && names.has(name) && homes.has(at))
+      parts.push(`${name} of ${short(at)}`)
+  }
+  assert.match(at, /^packages\//)
+  assert.deepEqual({ inside, parts }, { inside: [], parts: [] })
 })
 
 type Applied = ReturnType<Surface['apply']>

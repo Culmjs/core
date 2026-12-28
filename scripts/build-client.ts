@@ -45,8 +45,9 @@ const surfaceOnly: Plugin = {
   },
 }
 
-async function render(entry: string, plugins: Plugin[] = []): Promise<string> {
-  const r = await build({
+const bundle = (entry: string, plugins: Plugin[] = [], minify = true) =>
+  build({
+    absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
     entryPoints: [
       fileURLToPath(
         new URL(`../packages/surface/src/${entry}`, import.meta.url),
@@ -56,7 +57,8 @@ async function render(entry: string, plugins: Plugin[] = []): Promise<string> {
     format: 'esm',
     target: 'es2022',
     platform: 'browser',
-    minify: true,
+    minify,
+    metafile: true,
     conditions: ['@culmjs/source'],
     legalComments: 'none',
     // both files hold shapes of core's icon table, and products copy them to their own path
@@ -66,10 +68,30 @@ async function render(entry: string, plugins: Plugin[] = []): Promise<string> {
     plugins,
     write: false,
   })
-  return r.outputFiles![0]!.text
+const textOf = (r: Awaited<ReturnType<typeof bundle>>) => r.outputFiles[0]!.text
+export const renderClient = async () =>
+  textOf(await bundle('client.ts', [surfaceOnly]))
+export const renderClientIcons = async () =>
+  textOf(await bundle('clientIcons.ts'))
+
+/** What the client is made of: each file with code in it, the files in it that import that one, the files that hold what only a site needs, and the bundle with its names kept. */
+export async function clientParts() {
+  const r = await bundle('client.ts', [surfaceOnly], false)
+  const inputs = Object.values(r.metafile.outputs)[0]!.inputs
+  const used = Object.keys(inputs).filter(f => inputs[f]!.bytesInOutput > 0)
+  const files = new Map(
+    used.map(f => [
+      f,
+      used.filter(by => r.metafile.inputs[by]!.imports.some(i => i.path === f)),
+    ]),
+  )
+  const homes = new Set(
+    ['compile/siteParts.ts', 'validate/siteChecks.ts'].flatMap(f =>
+      r.metafile.inputs[`packages/core/src/${f}`]!.imports.map(i => i.path),
+    ),
+  )
+  return { files, homes, text: textOf(r) }
 }
-export const renderClient = () => render('client.ts', [surfaceOnly])
-export const renderClientIcons = () => render('clientIcons.ts')
 
 if (
   process.argv[1] &&
