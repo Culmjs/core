@@ -39,7 +39,7 @@ export const MD_LIMITS = {
   file: 500_000,
   /** characters of a paragraph, a heading or a cell */
   text: 20_000,
-  /** groups of `*`, `_` and `~` in one */
+  /** groups of `*`, `_` and `~` in one that could start or end a style */
   marks: 200,
   /** cells of a table: a page holds as many blocks */
   cells: 2000,
@@ -223,6 +223,12 @@ const CALLOUT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)(?:\n|$)/i
 const unread = (raw: string, why: string): Token =>
   ({ type: 'unread', raw, text: why }) as Tokens.Generic
 
+/** `*`, `_` and `~` where they may start or end a style: a `_` inside a word cannot. */
+const marksIn = (s: string) =>
+  s
+    .replace(/(?<=[\p{L}\p{N}\p{M}\p{Cf}])_+(?=[\p{L}\p{N}])/gu, '')
+    .match(/[*_~]+/g)?.length ?? 0
+
 /** The lexer of `marked`, which reads no text it would take long over and goes no deeper than a page can. */
 class Reader extends Lexer {
   constructor(
@@ -246,17 +252,40 @@ class Reader extends Lexer {
     )
   }
   override inlineTokens(src: string, tokens: Token[] = []) {
-    const marks = src.match(/[*_~]+/g)?.length ?? 0
-    const why =
-      src.length > MD_LIMITS.text
-        ? `This text has ${count(src.length)} characters with its marks and addresses; a paragraph, a heading or a cell is read up to ${count(MD_LIMITS.text)}, and draws 5,000. Split it with an empty line.`
-        : marks > MD_LIMITS.marks
-          ? `This text has ${count(marks)} groups of "*", "_" or "~"; a paragraph, a heading or a cell holds ${MD_LIMITS.marks} at most. Split it with an empty line, or put it in a fence.`
-          : undefined
+    if (this.tokenizer instanceof Plain)
+      return this.deeper(src, tokens, () => super.inlineTokens(src, tokens))
+    const long = src.length > MD_LIMITS.text
+    let marks = marksIn(src)
+    if (!long && marks > MD_LIMITS.marks) marks = this.marksOutside(src)
+    const why = long
+      ? `This text has ${count(src.length)} characters with its marks and addresses; a paragraph, a heading or a cell is read up to ${count(MD_LIMITS.text)}, and draws 5,000. Split it with an empty line.`
+      : marks > MD_LIMITS.marks
+        ? `This text has ${count(marks)} groups of "*", "_" or "~"; a paragraph, a heading or a cell holds ${MD_LIMITS.marks} at most. Split it with an empty line, or put it in a fence.`
+        : undefined
     if (why === undefined)
       return this.deeper(src, tokens, () => super.inlineTokens(src, tokens))
     tokens.push(unread(src, why))
     return tokens
+  }
+  /** The marks of a text outside its code and addresses, which only the lexer itself can tell apart: it reads the text once with no style. */
+  private marksOutside(src: string) {
+    const { tokenizer } = this
+    const state = { ...this.state }
+    // the lexer gives its own tokenizer these when it is made
+    this.tokenizer = Object.assign(new Plain(), { rules: tokenizer.rules })
+    try {
+      let n = 0
+      const add = (tokens: Token[]) => {
+        for (const t of tokens)
+          if ('tokens' in t && t.tokens) add(t.tokens)
+          else if (t.type === 'text' || t.type === 'unread') n += marksIn(t.raw)
+      }
+      add(this.inlineTokens(src))
+      return n
+    } finally {
+      this.tokenizer = tokenizer
+      Object.assign(this.state, state)
+    }
   }
   private deeper<T extends Token[]>(src: string, tokens: T, read: () => T): T {
     if (this.level >= MD_LIMITS.depth) {
@@ -274,6 +303,15 @@ class Reader extends Lexer {
     } finally {
       this.level--
     }
+  }
+}
+/** Reads no style, so it takes no time over a mark. */
+class Plain extends Tokenizer {
+  override emStrong() {
+    return undefined
+  }
+  override del() {
+    return undefined
   }
 }
 /** A row of a table is filled up to the cells of its head, so a wide head over many rows is counted before a cell is made. */

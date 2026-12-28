@@ -704,6 +704,37 @@ test('a text, a table, a page or a nesting past its limit is refused at its line
   )
 })
 
+test('a mark in code, in an address or inside a word is not counted, and one beside them is', async () => {
+  const counted = async (body: string) =>
+    /This text has ([\d,]+) groups/.exec(
+      (await refusals({ pages: { 'a.md': T + body } })).join(),
+    )?.[1]
+  const names = 'snake_case_name a__b نام_خانوادگی 1_000, '.repeat(100)
+  assert.deepEqual(await refusals({ pages: { 'a.md': T + names } }), [])
+  assert.deepEqual(
+    await refusals({ pages: { 'a.md': `${T}|a|\n|-|\n|${names}|\n` } }),
+    [],
+  )
+  for (const body of [
+    '`snake_case` '.repeat(300),
+    '`a * b ~ c` '.repeat(300),
+    '``a ` _b`` '.repeat(300),
+    '[a](/b_/_c) '.repeat(300),
+    '\\_ '.repeat(300),
+  ])
+    assert.equal(await counted(body), undefined, body.slice(0, 12))
+  // what looks like code and is none, and marks beside code
+  for (const body of [
+    '\\`_x=\\` '.repeat(201),
+    '`' + '_x= '.repeat(201),
+    '[a](/`x) _x= '.repeat(201),
+    '`a_b` _x= '.repeat(201),
+    'a_b *x= '.repeat(201),
+    '[_x=](/a) '.repeat(201),
+  ])
+    assert.equal(await counted(body), '201', body.slice(0, 12))
+})
+
 test('a JSON page nested too deep is refused at its line, not by the stack', async () => {
   const page = (n: number) =>
     `{"id":"a","title":"A","slug":"/a","root":\n${'{"id":"x","kind":"column","children":[\n'.repeat(n)}${']}'.repeat(n)}}`
@@ -752,6 +783,14 @@ test('the time to read a page grows in a line with its length, whatever is repea
     // a square would give 4
     assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
   }
+  // marks that are not counted, alone and before as many as may be
+  for (const unit of ['a_', '`_` ', '`***x` ', '\\_ '])
+    for (const marks of ['', '***x='.repeat(MD_LIMITS.marks - 1)]) {
+      const text = marks + fill(unit, MD_LIMITS.text - marks.length - 9)
+      const one = cost(fill(`${text}\n\n`, SIZE))
+      const two = cost(fill(`${text}\n\n`, SIZE * 2))
+      assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
+    }
   // on one line they are refused, in less time than those took
   for (const unit of UNITS)
     assert.ok(cost(fill(unit, MD_LIMITS.text)) < most, `${unit}, one text`)
