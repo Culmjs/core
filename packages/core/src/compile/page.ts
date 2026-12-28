@@ -106,6 +106,7 @@ import { beaconOf, type Analytics } from './beacon.ts'
 import { CONSENT_CSS, consentPrompt, vendorsOf } from './vendors.ts'
 import { nameAnchors } from './anchor.ts'
 import { baseGroups, scriptGroups } from './baseGroups.ts'
+import { heaviest, shortCss } from './shortCss.ts'
 import { el, labelOf, refusable } from './elementsBase.ts'
 import {
   stateAttrs,
@@ -1271,19 +1272,36 @@ export function build(
     ].flatMap(scriptGroups),
     ...islands.flatMap(u => u.def.creates ?? []),
   ])
+  // a script of the page may change the site's scheme: a scheme button's, and maybe one that is not Culm's
+  const schemeFixed = !(
+    options.hostScripts?.length ||
+    (tools && agent) ||
+    anyElement(
+      site,
+      e =>
+        e.attrs?.['data-i'] !== undefined ||
+        `${e.attrs?.['data-s-on'] ?? ''}`.includes(':scheme:'),
+    )
+  )
+  const short = (css: string) =>
+    mode === 'live'
+      ? shortCss(css, schemeFixed ? doc.look.dark : undefined)
+      : css
   const css =
     fontFaceCss(fontsOf(doc, p.shell), p.fontBase, p.fonts) +
-    baseCss(groups) +
     // the cookie prompt's rule, on a page that has the prompt (not in the base rules, so the surface client carries none of it)
     (asks ? CONSENT_CSS : '') +
-    // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
-    (p.mode === 'live' && shows(p.trees[1], p.mode)
-      ? 'html{scroll-padding-top:6em}'
-      : '') +
-    p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
-    (toolFile ? TOOLS_CSS : '') +
-    (motion?.css ?? '') +
-    (gpu?.css ?? '')
+    short(
+      baseCss(groups) +
+        // the live header is sticky, so a focused field or an anchor scrolls in below it; its height is the content's, known only at run time, so 6em covers a usual header (57 to 84 px in the examples)
+        (p.mode === 'live' && shows(p.trees[1], p.mode)
+          ? 'html{scroll-padding-top:6em}'
+          : '') +
+        p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
+        (toolFile ? TOOLS_CSS : '') +
+        (motion?.css ?? '') +
+        (gpu?.css ?? ''),
+    )
   const body: HtmlNode[] = [site]
   if (scheme)
     body.push({
@@ -1589,9 +1607,13 @@ export function build(
       ...lostTagProblems(p.lostTags),
       ...(mode === 'live' ? persistentProblems(p.trees, p.islands) : []),
       // a cut page already says so: its elements ceiling is the same cause
-      ...checkBudgets(stats, options.limits, options.registry).filter(
-        b => !(p.over && b.path === 'elements'),
-      ),
+      ...checkBudgets(stats, options.limits, options.registry)
+        .filter(b => !(p.over && b.path === 'elements'))
+        .map(b =>
+          b.path === 'css'
+            ? { ...b, message: b.message + heaviest(css, p.trees, p.classOf) }
+            : b,
+        ),
     ],
   }
 }

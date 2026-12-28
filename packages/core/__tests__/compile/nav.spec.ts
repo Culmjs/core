@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { withPattern } from '../withPattern.ts'
 import { createHash } from 'node:crypto'

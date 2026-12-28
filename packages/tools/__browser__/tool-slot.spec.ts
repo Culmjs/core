@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import '../../core/__tests__/asWritten.ts'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'

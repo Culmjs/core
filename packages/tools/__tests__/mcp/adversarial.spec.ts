@@ -293,7 +293,7 @@ test('MCP render forwards limits.css from server options to renderImage', async 
   const dir = await mkdtemp(join(tmpdir(), 'culm-render-limits-'))
   dirs.push(dir)
   // Build a page whose compiled CSS exceeds the default ceiling (~40 KB)
-  const children = Array.from({ length: 40 }, (_, i) => {
+  const children = Array.from({ length: 60 }, (_, i) => {
     const layer = (shift: number) => ({
       padding: [
         (i + shift) % 32,

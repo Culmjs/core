@@ -1,4 +1,5 @@
 // Task 1.23: a textarea's `rows` (1 to 20), a field's `fieldSizing: 'content'` and a textarea's `resize` (`none`, `vertical`).
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, compileSurface } from '../../src/compile/index.ts'

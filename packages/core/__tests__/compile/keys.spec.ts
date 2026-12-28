@@ -1,4 +1,5 @@
 // Task 1.35: `props.keys: 'arrows'` on a container moves focus between its buttons and links with the arrow keys, Home and End.
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'

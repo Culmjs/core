@@ -1,3 +1,4 @@
+import '../../../core/__tests__/asWritten.ts'
 import test from 'node:test'
 import { withPattern } from '../../../core/__tests__/withPattern.ts'
 import assert from 'node:assert/strict'

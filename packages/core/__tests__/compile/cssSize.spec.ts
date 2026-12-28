@@ -1,3 +1,4 @@
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compilePage } from '../../src/index.ts'

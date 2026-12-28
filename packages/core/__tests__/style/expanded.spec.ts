@@ -1,4 +1,5 @@
 // The `expanded` layer: a button while the popover or dialog it opens is open.
+import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage } from '../../src/compile/index.ts'

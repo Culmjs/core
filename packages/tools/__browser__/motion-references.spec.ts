@@ -13,6 +13,7 @@ import {
 } from '@culmjs/core'
 import { createMcpServer } from '@culmjs/tools'
 import { BASE_SCRIPT } from '../../core/src/scripts/scriptsMin.ts'
+import { shortening } from '../../core/src/compile/shortCss.ts'
 import { withPattern } from '../../core/__tests__/withPattern.ts'
 import { openBrowser, type Browser, type Page } from '../src/measure/browser.ts'
 import { scenes } from '../__tests__/fixtures/motion-scenes.ts'
@@ -292,6 +293,9 @@ for (const width of [1280, 390])
     })
 
 test('pre-stage control bytes, script-free editor and the shipped feature mixes', async t => {
+  // the text as it is before beta.11 makes it shorter
+  shortening.on = false
+  t.after(() => void (shortening.on = true))
   const plain = await scenes.control()
   const sha = (s: string) => createHash('sha256').update(s).digest('hex')
   // Preserve the original goldens (pre-motion commit a1ca779). Removing only
@@ -436,9 +440,14 @@ test('measure reports the actual over-budget CSS on a timeline page', async t =>
       check: 'invalid',
       nodes: [],
       at: ['1280'],
-      message: `css is ${n}, the ceiling is 40000: raise it with limits.css in culm.json (the limits option of a compile).`,
+      message: r.problems[0]!.message,
     },
   ])
+  assert.ok(
+    report.json.findings[0].message.startsWith(
+      `css is ${n}, the ceiling is 40000: raise it with limits.css in culm.json (the limits option of a compile). The most is from "`,
+    ),
+  )
   t.diagnostic(report.json.findings[0].message)
 })
 

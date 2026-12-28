@@ -1,3 +1,4 @@
+import '../../../core/__tests__/asWritten.ts'
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import {
