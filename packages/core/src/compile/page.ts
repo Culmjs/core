@@ -129,7 +129,13 @@ import {
   withPolicy,
   type PageScript,
 } from './gpuPolicy.ts'
-import { addressValues, countElements, isLive, lowerLive } from './live.ts'
+import {
+  addressValues,
+  countElements,
+  isLive,
+  lowerLive,
+  sourceOf,
+} from './live.ts'
 import {
   islandAssets,
   islandScripts,
@@ -1084,11 +1090,18 @@ export function build(
       site,
       e => !!e.attrs?.['data-say'] || !!e.attrs?.['data-ls'],
     )
-    // on a page whose live script holds the site's values: one that is kept between visits, and one that a page the browser keeps for Back may show too long
+    // on a page whose live script holds the site's values: one that is kept between visits, and one that a page the browser keeps for Back may show too long, as it may what a source answered to the visitor's cookies
     const holds = !p.ids && (liveUsed || anyElement(site, isLive))
     const tabs =
       holds && !!doc.values?.some(v => v.keep === 'visits' && !v.secret)
-    const back = holds && !!doc.values?.some(v => v.keep !== 'view' || v.secret)
+    const cookied = new Set(
+      doc.liveSources?.flatMap(s => (s.cookies ? [s.name] : [])),
+    )
+    const back =
+      holds &&
+      (!!doc.values?.some(v => v.keep !== 'view' || v.secret) ||
+        islandSources.some(s => cookied.has(s)) ||
+        anyElement(site, e => cookied.has(sourceOf(e) ?? '')))
     const days = anyElement(site, e => !!e.attrs?.['data-day'])
     const calendar = anyElement(site, e => !!e.attrs?.['data-cal'])
     scripts.push({

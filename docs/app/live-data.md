@@ -81,12 +81,12 @@ A value is `text`, `number` or `boolean`. The page keeps a value current only in
 
 ### A page that comes back
 
-A browser may keep a page as it was and show it again on Back. A visitor who signed out in the meantime would leave their data to the next person. So such a page, when it holds a secret or a `tab` or `visits` value, checks before it shows anything:
+A browser may keep a page as it was and show it again on Back. A visitor who signed out in the meantime would leave their data to the next person. So such a page, when it has a secret or a `tab` or `visits` value, or asks a source that sends `cookies`, checks before it shows anything:
 
-- **It loads again** when a secret changed or is gone, when it holds a key kept for the `view` or one the browser would not store, when a value is back at `initial`, when any value changed on a page that uses a live source, and always when one of its sources sends `cookies`. What was typed is then lost.
+- **It loads again** when a secret changed or is gone, when it holds a key kept for the `view` or one the browser would not store, when a value is back at `initial`, when any value changed on a page that uses a live source, and always when one of its sources sends `cookies`. What was typed is then lost, in a form too: the next person may not be the one who typed it.
 - **It stays** in every other case, with what was typed. New values are set in place. A typed password is always emptied.
 
-The page sees only what is stored in the browser. When a backend ends the session by itself, the page learns of it at its next request. A page with no secret and no `tab` or `visits` value does not check, also when its sources send `cookies`: let the host send that page with `Cache-Control: no-store`.
+The page sees only what is stored in the browser. When a backend ends the session by itself, the page learns of it at its next request. A page with only public live data does not check, and stays as it was.
 
 ## The key (a secret value)
 

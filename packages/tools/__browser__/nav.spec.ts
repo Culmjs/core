@@ -1480,6 +1480,39 @@ test('back: a key kept for the view, and a source that sends cookies, always loa
   assert.equal(await backAgain(cookies.p, ''), 'loads')
 })
 
+/** A page that shows what a source answers to the visitor's cookies, and nothing else of its own; the page beside it shows none. */
+const cookied = () => {
+  const doc = typing({
+    backends: [{ name: 'api', url: '/api' }],
+    // a value of the view alone asks for no part
+    values: [{ name: 'q', type: 'text', initial: '', keep: 'view' }],
+  })
+  doc.liveSources![0]!.cookies = true
+  return doc
+}
+test('back: a page with a source that sends cookies loads again, also with no value and after a swap; a public one is left alone', async t => {
+  const alone = await open(t, cookied(), '/about/')
+  assert.equal(await backAgain(alone.p, ''), 'loads')
+  // where links swap the page in place, the document began on a page without the part
+  const doc = cookied()
+  doc.navigation = 'swap'
+  const { p } = await open(t, doc)
+  await mark(p)
+  await leave(p, `document.querySelector('a[href="/about/"]').click()`)
+  await until(p, `document.title.startsWith('About') && window.__culm`)
+  assert.ok(await same(p), 'changed in place')
+  assert.equal(await backAgain(p, ''), 'loads')
+  const open_ = cookied()
+  delete open_.liveSources![0]!.cookies
+  const pub = await open(t, open_, '/about/')
+  await mark(pub.p)
+  await pub.p.evaluate(
+    `['pagehide', 'pageshow'].map(n => dispatchEvent(new PageTransitionEvent(n, { persisted: true }))), void 0`,
+  )
+  await sleep(300)
+  assert.ok(await same(pub.p))
+})
+
 test('back: after a sign-out in this tab or another, the page the browser kept shows nothing of before', async t => {
   const { doc, reg } = asking()
   const { p, tab } = await open(t, doc, '/', reg)

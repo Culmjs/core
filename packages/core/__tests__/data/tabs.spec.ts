@@ -8,7 +8,7 @@ import {
   type SiteDocument,
 } from '../../src/index.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
-import { node, sampleRegistry, siteWith } from '../kit.ts'
+import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 const shown = (field: string): Node =>
   ({
@@ -78,6 +78,32 @@ test('only a page that holds a secret or a kept value looks again when Back brin
     !html([], [value('a', 'tab', secret)]).includes(BACK_SCRIPT),
     'no live script, so nothing holds the value',
   )
+})
+
+test('a page that asks a source with cookies looks again too, from a block or an island; one with public live data does not', () => {
+  const asks = (source: string) =>
+    ({
+      ...node('l', 'column', [text('t', 'x')]),
+      live: { source, load: 'view' },
+    }) as Node
+  const has = (child: Node, cookies: boolean) => {
+    const page = html([child], [], {
+      more: {
+        liveSources: [
+          { name: 'items', backend: 'api', path: '/items', cookies },
+          // the site has it, and this page asks it nothing
+          { name: 'mine', backend: 'api', path: '/mine', cookies: true },
+        ],
+      },
+      registry: registryWith(counter({ sources: ['items'] })),
+    })
+    assert.ok(page.includes('live.js'))
+    return page.includes(BACK_SCRIPT)
+  }
+  for (const child of [asks('items'), island('a')]) {
+    assert.ok(has(child, true))
+    assert.ok(!has(child, false))
+  }
 })
 
 test('an island that loads a source brings the live script, and the sharing with it', () => {

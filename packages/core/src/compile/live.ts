@@ -57,6 +57,12 @@ export function addressValues(doc: SiteDocument): string | undefined {
 
 /** The attributes that make a page need the live script. */
 const LIVE_ATTRS = ['data-l', 'data-l-on', 'data-v-text']
+/** The live source an element asks. */
+export const sourceOf = (e: HtmlNode): string | undefined => {
+  const l = e.attrs?.['data-l']
+  const source = typeof l === 'string' ? parse(l).source : undefined
+  return typeof source === 'string' ? source : undefined
+}
 /** Whether an element makes its page need the live script. */
 export const isLive = (e: HtmlNode): boolean =>
   LIVE_ATTRS.some(k => e.attrs?.[k] !== undefined)
@@ -113,9 +119,10 @@ export function lowerLive(
     if (typeof e === 'string') return
     const a = e.attrs ?? {}
     if (isLive(e)) used = true
+    const source = sourceOf(e)
+    if (source) sources.add(source)
     if (typeof a['data-l'] === 'string') {
       const live = parse(a['data-l'])
-      if (typeof live.source === 'string') sources.add(live.source)
       for (const key of ['then', 'else'])
         for (const r of Array.isArray(live[key]) ? live[key] : [])
           if (isObj(r) && typeof r.goTo === 'string') goTos.add(r.goTo)
