@@ -1496,59 +1496,70 @@ test('a form that waits shows all it would send: words in a field that a style h
 })
 
 /** The booking form in three steps, its button in the last. `next` and `back` are tools too, and press the visitor's own buttons. */
-const inSteps = booking({
-  tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
-  required: false,
-  state: [{ name: 'step', values: ['one', 'two', 'three'], initial: 'one' }],
-  live: {
-    source: 'save',
-    load: 'submit',
-    send: Object.fromEntries(
-      ['password', 'table', 'guests'].map(k => [k, { field: k }]),
-    ),
-    then: [],
-    else: [],
-  },
-  children: [
-    ...(
-      [
-        ['one', 'password', {}],
+/** A form in three steps, with a field in each step that sends one of `keys`, and else some words. */
+const stepped = (keys: string[]) =>
+  booking({
+    tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
+    required: false,
+    state: [{ name: 'step', values: ['one', 'two', 'three'], initial: 'one' }],
+    live: {
+      source: 'save',
+      load: 'submit',
+      send: Object.fromEntries(keys.map(k => [k, { field: k }])),
+      then: [],
+      else: [],
+    },
+    children: [
+      ...(
         [
-          'two',
-          'table',
-          { input: 'select', options: [{ value: 'bar', label: 'The bar' }] },
-        ],
-        ['three', 'guests', { input: 'number' }],
-      ] as const
-    ).map(([is, key, props]) => ({
-      id: `pane${is}`,
-      kind: 'column',
-      style: {
-        when: ['one', 'two', 'three']
-          .filter(v => v !== is)
-          .map(v => ({ state: 'step', is: v, decl: { hidden: true } })),
-      },
-      children: [
-        { id: `bk${key}`, kind: 'field', props: { key, label: key, ...props } },
-        ...(is === 'three'
-          ? [{ id: 'bkgo', kind: 'button', props: { label: 'Book' } }]
-          : []),
-      ],
-    })),
-    ...[1, -1].map(by => ({
-      id: by > 0 ? 'bknext' : 'bkback',
-      kind: 'button',
-      props: { label: by > 0 ? 'Next' : 'Back', type: 'button' },
-      on: [
-        {
-          on: 'click',
-          do: { step: 'step', by, over: ['one', 'two', 'three'] },
+          ['one', 'password', {}],
+          [
+            'two',
+            'table',
+            { input: 'select', options: [{ value: 'bar', label: 'The bar' }] },
+          ],
+          ['three', 'guests', { input: 'number' }],
+        ] as const
+      ).map(([is, key, props]) => ({
+        id: `pane${is}`,
+        kind: 'column',
+        style: {
+          when: ['one', 'two', 'three']
+            .filter(v => v !== is)
+            .map(v => ({ state: 'step', is: v, decl: { hidden: true } })),
         },
-      ],
-      tool: { name: by > 0 ? 'next' : 'back', description: 'Moves.' },
-    })),
-  ],
-})
+        children: [
+          keys.includes(key)
+            ? {
+                id: `bk${key}`,
+                kind: 'field',
+                props: { key, label: key, ...props },
+              }
+            : {
+                id: `bk${key}`,
+                kind: 'text',
+                props: { level: 'p', runs: [{ text: 'Almost there.' }] },
+              },
+          ...(is === 'three'
+            ? [{ id: 'bkgo', kind: 'button', props: { label: 'Book' } }]
+            : []),
+        ],
+      })),
+      ...[1, -1].map(by => ({
+        id: by > 0 ? 'bknext' : 'bkback',
+        kind: 'button',
+        props: { label: by > 0 ? 'Next' : 'Back', type: 'button' },
+        on: [
+          {
+            on: 'click',
+            do: { step: 'step', by, over: ['one', 'two', 'three'] },
+          },
+        ],
+        tool: { name: by > 0 ? 'next' : 'back', description: 'Moves.' },
+      })),
+    ],
+  })
+const inSteps = stepped(['password', 'table', 'guests'])
 
 test('while a form in steps waits, no tool moves its steps or presses another button, and Enter in a step sends nothing the visitor has yet to see', async t => {
   const site = await serveSite(t, { prepare: inSteps })
@@ -1571,6 +1582,11 @@ test('while a form in steps waits, no tool moves its steps or presses another bu
   assert.deepEqual(saves(site), [], 'sent from the first step')
   // the visitor is led to the words instead, and the next press sends them
   assert.equal(await step(), 'three')
+  assert.equal(
+    await p.evaluate(`document.activeElement.dataset.key`),
+    'guests',
+    'the focus is not on the words',
+  )
   await sleep(200)
   await p.evaluate(click('[data-t=book] [type=submit]'))
   await until(() => saves(site).length, 'the visitor’s press sent nothing')
@@ -1732,6 +1748,62 @@ test('a press that starts nothing, or whose answer is an error, leaves the form 
   await p.evaluate(send)
   await live('ready')
   assert.notDeepEqual(await other(), BUSY)
+})
+
+test('words for the step before one that shows none of the tool’s fields: the press leads back to them', async t => {
+  const site = await serveSite(t, {
+    prepare: stepped(['password', 'guests']),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const step = () => p.evaluate(attr('[data-t=book]', 'data-s-step'))
+  await call(p, 'next')
+  assert.equal(await step(), 'two')
+  assert.deepEqual(await call(p, 'book', { password: 'R', guests: 2 }), {
+    pending: 'visitor',
+    unseen: ['password', 'guests'],
+  })
+  await p.evaluate(click('[data-t=next]'))
+  await sleep(250)
+  await p.evaluate(send)
+  await sleep(250)
+  assert.deepEqual(saves(site), [], 'sent with words nobody saw')
+  assert.equal(await step(), 'one')
+})
+
+test('a tool whose reply stores a value is busy while a form waits, also where it only asks', async t => {
+  const site = await serveSite(t, {
+    prepare: async dir => {
+      await inSteps(dir)
+      await edit(dir, 'pages/account.json', ['root', 'children', 99], {
+        id: 'peek',
+        kind: 'column',
+        tool: { name: 'peek', description: 'Looks it up.' },
+        live: {
+          source: 'items',
+          load: 'trigger',
+          then: [{ store: 'ref', field: 'title' }],
+          else: [],
+        },
+        children: [
+          {
+            id: 'peekt',
+            kind: 'text',
+            props: { level: 'p', runs: [{ text: 'It' }] },
+          },
+        ],
+      })
+      await edit(dir, 'pages/account.json', ['root', 'children', 99], {
+        id: 'peekgo',
+        kind: 'button',
+        props: { label: 'Look' },
+        on: [{ on: 'click', do: { load: 'peek' } }],
+      })
+    },
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  assert.ok((await names(p)).includes('peek'))
+  await call(p, 'book', { password: 'R' })
+  assert.deepEqual(await call(p, 'peek'), BUSY)
 })
 
 test('words for a step that a tool has passed: refused beside the button, and before it the visitor is led back to them', async t => {
