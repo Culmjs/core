@@ -135,21 +135,17 @@ In client mode it is the same, with `createRegistry` and `API_VERSION` from the 
 
 ### Draw from your own state
 
-You need not work out which operations a change takes. Build the whole tree from your state, and take the old one out and put the new one in with one batch:
+You need not work out which operations a change takes. Build the whole tree from your state and put it in the place of the one there:
 
 ```ts
-import type { Node } from '@culmjs/core'
+import type { SurfaceOp } from '@culmjs/core'
 
-function render(node: Node) {
-  const { tree, root } = surface.page
-  return surface.apply([
-    { op: 'remove', tree, id: node.id },
-    { op: 'add', tree, parent: root, index: 0, node },
-  ])
-}
+type Tree = Extract<SurfaceOp, { op: 'replace' }>['node']
+const render = (node: Tree) =>
+  surface.apply([{ op: 'replace', id: 'homeroot', node }])
 ```
 
-Where the ids are the same, the patch holds only the elements that differ, and the mount keeps the focus and the typed text of the rest. The first time there is nothing to remove, so send the `add` alone.
+`node` is a `column` with everything below it. Where the ids are the same, the patch holds only the elements that differ, and the mount keeps the focus, the typed text, the chosen tab and the open details of the rest. Leave `required` out: a block you marked must be in the tree, and keeps its mark. The id may also be that of one block.
 
 ## In the browser
 

@@ -130,6 +130,9 @@ const SURFACE_TABLE = {
   setAction: nodes.setAction,
   insertBlock: blocks.insertBlock,
   setBlockSetting: blocks.setBlockSetting,
+  replace: nodes.replace,
+  setStates: nodes.setStates,
+  bindData: nodes.bindData,
 } satisfies Record<SurfaceOp['op'], unknown>
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [

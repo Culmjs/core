@@ -62,7 +62,9 @@ const made = createSurface({
 
 ## Operations
 
-Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `remove`, `setAction`, `insertBlock` and `setBlockSetting`. They work on the one page `home`, whose root is `homeroot` (`surface.page` on a created surface); an op may leave `tree` out, in `apply` as in a stream. Any other operation is `INVALID_OPERATION`, and the refusal lists the nine that are allowed.
+Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `remove`, `setAction`, `insertBlock`, `setBlockSetting`, `replace`, `setStates` and `bindData`. They work on the one page `home`, whose root is `homeroot` (`surface.page` on a created surface); an op may leave `tree` out, in `apply` as in a stream. Any other operation is `INVALID_OPERATION`, and the refusal lists those that are allowed.
+
+`replace` puts another block in the place of `id`, which may be `homeroot`: `{ "op": "replace", "id": "homeroot", "node": { "kind": "column", "children": [...] } }` makes the surface look like a tree. The patch holds only what differs, and what the person typed or opened stays where the ids are the same. A block the product marked must be in the new tree, with its id and kind (`surface.required`); its mark is kept, and the tree may not write `required`. `setStates` changes `state` and `on` of a block that exists, `bindData` its `repeat`, `bind`, `showIf` and `showIfAny`, and `setStyle` with `list` its `atWidth` and `has`. A new `initial` alone does not move a state the person changed.
 
 `insertBlock` is limited to the profile's `blocks`; a block the profile does not list is refused with rule `surface.block`. Untouched sample text in an inserted block is not drawn. In the outline spelling a block id may contain dots, and the `&` line reads the name as the longest block the profile lists, so `&ui.card.c1` is block `ui.card`, id `c1`. A bare name two listed blocks could both read (`&ui.card` with `ui` and `ui.card` listed: block `ui.card`, or block `ui` with id `card`) is refused, naming both; give the id.
 

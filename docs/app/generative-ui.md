@@ -23,7 +23,7 @@ const last = stream.close() // also { applied, refused }
 - `write` takes text. A chunk may end anywhere, even inside a line: the writer keeps the part after the last newline until the next chunk. `close` takes that last part as a line. When the answer stopped before its end (a token limit, a lost connection), call `close({ cut: true })`: the line it stopped in is refused with that reason instead of drawn half-written, and every line before it stays.
 - A line ends at `\n`. A `\r` just before it is dropped.
 - A blank or whitespace-only line is skipped. It is not counted and changes nothing.
-- Every other line must be one op written as a JSON object: one of the nine operations in [surfaces.md](surfaces.md#operations). Each line is run through `apply` on its own, as a batch of one op.
+- Every other line must be one op written as a JSON object: one of the operations in [surfaces.md](surfaces.md#operations). Each line is run through `apply` on its own, as a batch of one op.
 - `tree` may be left out. A line with no `tree` is for the home page (`{ "page": "home" }`), the only page a surface has.
 - A line may be at most 1,000,000 characters long (core's request cap, `MAX_REQUEST_CHARS`, counted as JavaScript string length). A longer line is refused once, the rest of it up to its newline is dropped, and the next line is read as usual; an indented one under a section already dropped is dropped with the section, with no refusal of its own.
 - A stream counts at most 500 lines. Refused lines count; skipped blank lines do not.
@@ -65,7 +65,7 @@ The same lines written into surfaces made with the same `id` give the same steps
 
 ## The outline spelling
 
-`surface.stream({ spelling: 'outline' })` reads an indented outline, one line per node, and turns it into the same nine operations, run through the same checks as JSON lines. The default, `{ spelling: 'core' }` or no option, is the JSON lines above, unchanged. The outline is in the Node entry only: `client.js` leaves the decoder out, and its `stream({ spelling: 'outline' })` throws a `TypeError`.
+`surface.stream({ spelling: 'outline' })` reads an indented outline, one line per node, and turns it into nine of those operations, run through the same checks as JSON lines. The default, `{ spelling: 'core' }` or no option, is the JSON lines above, unchanged. The outline is in the Node entry only: `client.js` leaves the decoder out, and its `stream({ spelling: 'outline' })` throws a `TypeError`.
 
 Use it when the model's output tokens are the cost that matters. The 102 recorded good outputs of the Stage 9 comparison take 106,659 characters as JSON lines and 33,168 as outlines, the same ops. Keep JSON lines when the product writes or stores ops as JSON, when each line must apply the moment it ends, or in client mode.
 
@@ -134,7 +134,7 @@ To restore a surface, do not replay its stream. Use `surface.snapshot()` for a n
 The text holds, in order:
 
 1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, a `field`'s `post`, `value`, `icon`, `hint`, `error` and `autocomplete` (a plug-in kind keeps its own settings of those names), and the `password` and `tel` options of `field.input`. The Stage 9 figures were measured on version 1.
-2. The grammar: one op per line, a JSON object, one of the nine, with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
+2. The grammar: one op per line, a JSON object, one of the nine it teaches (a line may also hold `replace`, `setStates` or `bindData`), with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
 3. The id rule: 1 to 20 lower-case letters or digits.
 4. The order rules (`ORDER_RULES`, exported), as above.
 5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`. A kind a surface never takes (`embed`, `island`) is left out.

@@ -82,7 +82,10 @@ type Said = {
   message: string
   nodeId?: string
   path?: string
+  allowed?: string[]
 }
+/** Operations a surface has taken since beta.11: the refusal of an unknown one offers them too. */
+const NEW_OPS = ['replace', 'setStates', 'bindData']
 const UNIT_HOVER =
   'A per-unit hover needs a motion that splits this text into letters or words.'
 /**
@@ -91,6 +94,11 @@ const UNIT_HOVER =
  */
 const asBefore = (now: Said, was: Said | undefined): Said => {
   if (!was || now.nodeId !== was.nodeId) return now
+  if (was.message.startsWith('Unknown operation '))
+    return {
+      ...now,
+      allowed: now.allowed?.filter(o => !NEW_OPS.includes(o)),
+    }
   if (was.message === UNIT_HOVER && now.rule === 'surface.motion') return was
   const same = now.message.startsWith(`${was.message} `)
   return was.rule?.startsWith('surface.') &&

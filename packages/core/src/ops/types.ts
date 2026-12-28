@@ -317,6 +317,9 @@ export type SurfaceOp =
           | 'remove'
           | 'insertBlock'
           | 'setBlockSetting'
+          | 'replace'
+          | 'setStates'
+          | 'bindData'
       }
     >
   | SetActionOp

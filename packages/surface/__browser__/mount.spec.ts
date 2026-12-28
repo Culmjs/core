@@ -1900,3 +1900,65 @@ test('fill makes a surface and its top block as high as the host, with a height 
     )) > 15,
   )
 })
+
+test('a whole tree given with replace keeps the focus, the typed text, the tab and the open details of the same ids', async () => {
+  const s = make()
+  const tree = (words: string) => ({
+    op: 'replace' as const,
+    id: 'homeroot',
+    node: {
+      kind: 'column',
+      children: [
+        { id: 't', kind: 'text', props: { runs: [{ text: words }] } },
+        {
+          id: 'tabs',
+          kind: 'column',
+          state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+          children: ['a', 'b'].map(v => ({
+            id: `tab${v}`,
+            kind: 'button',
+            props: { label: v },
+            on: [{ on: 'click', do: { set: 'tab', to: v } }],
+          })),
+        },
+        {
+          id: 'more',
+          kind: 'details',
+          props: { summary: 'More' },
+          children: [
+            { id: 'in', kind: 'text', props: { runs: [{ text: 'in' }] } },
+          ],
+        },
+        {
+          id: 'fm',
+          kind: 'form',
+          action: act('send'),
+          children: [field('note', 'note', { name: 'message' }), send],
+        },
+      ],
+    } as never,
+  })
+  await p.load()
+  await p.mount()
+  ok(s.apply([tree('one')]))
+  await p.send(s.snapshot())
+  await click('tabb')
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id=more]').open = true`,
+  )
+  await p.page.evaluate(`{
+    const f = window.root.querySelector('[data-id=note] [data-key]')
+    f.focus()
+    f.value = 'typed'
+  }`)
+  const { patch } = ok(s.apply([tree('two')]))
+  assert.deepEqual(Object.keys(patch.nodes), ['t'])
+  await p.send(patch)
+  assert.deepEqual(
+    await p.page.evaluate(`(() => {
+      const q = i => window.root.querySelector('[data-id=' + i + ']')
+      return [q('t').textContent, q('tabs').getAttribute('data-s-tab'), q('more').open, q('note').querySelector('[data-key]').value, window.root.activeElement.getAttribute('data-key')]
+    })()`),
+    ['two', 'b', true, 'typed', 'note'],
+  )
+})

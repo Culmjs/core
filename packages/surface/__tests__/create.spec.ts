@@ -414,6 +414,9 @@ test('ops outside the surface are refused', () => {
     'setAction',
     'insertBlock',
     'setBlockSetting',
+    'replace',
+    'setStates',
+    'bindData',
   ])
   const node = { id: 'x', kind: 'box' }
   const page = refusal(surface, [add('homeroot', node, { page: 'x' })])
@@ -1129,4 +1132,118 @@ test('every patch says the revision it draws, and the surface its id, v and revi
   assert.throws(() => {
     ;(surface as { revision: number }).revision = 1
   }, TypeError)
+})
+
+const said = (id: string, words: string) => ({
+  id,
+  kind: 'text',
+  props: { runs: [{ text: words }] },
+})
+
+test('replace makes a surface look like a tree, and keeps what the product marked', () => {
+  const surface = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('pay', 'form', {
+        required: true,
+        children: [n('go', 'button', { props: { label: 'Go' } })],
+      }),
+      n('t', 'text', { props: { runs: [{ text: 'one' }] } }),
+    ),
+  })
+  const pay = {
+    id: 'pay',
+    kind: 'form',
+    children: [{ id: 'go', kind: 'button', props: { label: 'Go' } }],
+  }
+  const tree = (...children: object[]) => ({
+    op: 'replace',
+    id: 'homeroot',
+    node: { kind: 'column', children },
+  })
+  const r = accepted(surface, [tree(pay, said('t', 'two'))])
+  // only what differs is sent
+  assert.deepEqual(ids(r), ['t'])
+  const root = surface.state().document.pages[0]!.root
+  assert.deepEqual(
+    root.children!.map(c => [c.id, c.required]),
+    [
+      ['pay', true],
+      ['t', undefined],
+    ],
+  )
+  const keep =
+    '"pay" must stay on this surface. Keep a block with this id and kind.'
+  for (const [why, node] of [
+    ['left out', tree(said('t', 'two'))],
+    ['of another kind', tree({ ...pay, kind: 'column' })],
+  ] as const) {
+    const p = refusal(surface, [node])
+    assert.deepEqual(
+      [p.rule, p.nodeId, p.message],
+      ['surface.required', 'pay', keep],
+      why,
+    )
+  }
+  const marked = refusal(surface, [
+    tree({ ...said('t', 'x'), required: true }, pay),
+  ])
+  assert.deepEqual(
+    [marked.code, marked.path],
+    ['INVALID_OPERATION', 'node.children.0.required'],
+  )
+  const released = refusal(surface, [tree({ ...pay, required: false })])
+  assert.deepEqual(
+    [released.code, released.path],
+    ['INVALID_OPERATION', 'node.children.0.required'],
+  )
+  // the final tree is held to the profile, as after `add`
+  assert.equal(
+    refusal(surface, [
+      tree(pay, { id: 'x', kind: 'icon', props: { name: 'star' } }),
+    ]).rule,
+    'surface.kind',
+  )
+  assert.equal(
+    refusal(surface, [tree(pay, { id: 'm', kind: 'island' })]).rule,
+    'surface.island',
+  )
+  assert.deepEqual(surface.state().document.pages[0]!.root, root)
+})
+
+test('setStates and bindData change a block that exists, and are judged as a surface', () => {
+  const surface = listed()
+  accepted(surface, [
+    {
+      op: 'setStates',
+      id: 'row',
+      state: [{ name: 'wide', values: 'on-off', initial: 'on' }],
+    },
+  ])
+  assert.equal(surface.snapshot().nodes['row~k61']!.attrs['data-s-wide'], 'on')
+  accepted(surface, [
+    {
+      op: 'bindData',
+      id: 'plain',
+      showIf: { from: 'item', field: 'title' },
+    },
+  ])
+  assert.ok(surface.snapshot().nodes['plain~k61'])
+  assert.ok(!surface.snapshot().nodes['plain~k62'])
+  assert.equal(
+    refusal(surface, [
+      {
+        op: 'setStates',
+        id: 'plain',
+        on: [{ on: 'hover', do: { toggle: 'wide' } }],
+      },
+    ]).rule,
+    'surface.trigger',
+  )
+  // rows a person can use still need a key
+  assert.equal(
+    refusal(surface, [{ op: 'bindData', id: 'l', repeat: { source: 'loose' } }])
+      .rule,
+    'surface.rowKey',
+  )
 })

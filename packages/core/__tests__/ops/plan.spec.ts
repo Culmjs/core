@@ -1366,6 +1366,9 @@ const SURFACE_OPS = [
   'setAction',
   'insertBlock',
   'setBlockSetting',
+  'replace',
+  'setStates',
+  'bindData',
 ]
 
 test('a renamed site lists every page in the receipt', () => {
