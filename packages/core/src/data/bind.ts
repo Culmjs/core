@@ -10,7 +10,13 @@ import {
   type SiteStyles,
   type SiteValue,
 } from '../document/index.ts'
-import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
+import { itemStateOk } from '../document/app.ts'
+import {
+  UNSAFE_FIELDS,
+  isObj,
+  VALUE_WORD_MAX,
+  wellFormed,
+} from '../document/rules.ts'
 import { SEARCH_SLOTS, searchOf, type Search } from '../document/search.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
 import { tagLost, tagWords } from '../document/listTools.ts'
@@ -55,6 +61,10 @@ function suffix(w: Node, token: string) {
   return w
 }
 
+/** Whether a field of a row is `is`, or for a list holds it: what a repeat's filter and a `when` layer on a row compare. */
+const fieldIs = (v: unknown, is: unknown) =>
+  Array.isArray(v) ? v.includes(is) : v === is
+
 type Pass = {
   data: Data
   values: Record<string, unknown>
@@ -73,6 +83,8 @@ type Pass = {
   search?: (s: Search) => Row[]
   /** Bound tags that lost a word, by node id. */
   lost: Map<string, Set<string>>
+  /** Fields too long for the site value a click sets from them, with in how many rows, by node id. */
+  long: Map<string, { field: string; rows: number }>
 }
 
 /** Whether a reference reads the row a live list's script fills. */
@@ -84,6 +96,11 @@ const held = (c: Pass, r: Ref | undefined): Ref | undefined =>
 
 function node(w: Node, c: Pass, depth: number): Node | null {
   if (depth > DEPTH_GUARD) return ((c.seen.over = true), null)
+  // a sheet: the page's script fills it as it does a live row, and the editor draws it with the first row of its source
+  if (typeof w.each === 'string')
+    c = c.lower
+      ? { ...c, row: true }
+      : { ...c, items: [c.data.rows[w.each]?.[0] ?? {}, ...c.items] }
   const scope = { items: c.items, values: c.values, app: c.app }
   // `showIf` and `showIfAny` together read as "or": the node goes when every one of those fields is empty.
   const conds = [w.showIf, ...(Array.isArray(w.showIfAny) ? w.showIfAny : [])]
@@ -104,7 +121,28 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   delete out.showIfAny
   if (w.props) out.props = structuredClone(w.props)
   // Internal targets are renamed per copy, so each copy owns its programs.
-  if (w.on) out.on = structuredClone(w.on)
+  if (w.on) {
+    out.on = structuredClone(w.on)
+    // a site value set from the row: written as this row's own word, and kept as a reference in a template
+    for (const t of Array.isArray(out.on) ? out.on : []) {
+      const d = isObj(t) ? (t.do as { value?: unknown; to?: unknown }) : null
+      if (isObj(d) && 'value' in d && isObj(d.to)) {
+        const r = d.to as Ref
+        if (fromLiveRow(c, r)) continue
+        const v = scalar(readRef(held(c, r), scope))
+        d.to = typeof v === 'string' ? wellFormed(v) : v
+        if (String(v).length <= VALUE_WORD_MAX) continue
+        const id = w.id.split('~')[0]!
+        c.long.set(id, {
+          field: r.field,
+          rows: (c.long.get(id)?.rows ?? 0) + 1,
+        })
+        // a cut word could be another row's; and with only the value left out, a load of the same click would send the row chosen before
+        out.on = out.on.filter(x => x.on !== t.on)
+        break
+      }
+    }
+  }
   if (w.motion) out.motion = structuredClone(w.motion)
   if (isObj(w.bind) || Array.isArray(w.bind))
     for (const [k, ref] of Object.entries(w.bind)) {
@@ -133,6 +171,15 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if ((k === 'label' || k === 'summary') && out.props?.sample === true)
         out.props.sample = false
     }
+  // which `when` layers on a field of the row hold; in a template the page's script says it for each row
+  const when = Array.isArray(w.style?.when) ? w.style.when : []
+  if (!c.row && when.some(x => itemStateOk(x?.state)))
+    out.rowLayers = when.flatMap((x, i) =>
+      itemStateOk(x?.state) &&
+      fieldIs(readRef({ from: 'item', field: x.state.slice(5) }, scope), x.is)
+        ? [i]
+        : [],
+    )
   // A text with a connected value is data, whatever mark it carries.
   if (
     out.props?.sample === true &&
@@ -145,7 +192,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if (!(isObj(run) || Array.isArray(run))) return run
       const { bind: b, bindHref: bh, ...rest } = run
       const r: Run = rest
-      if (b) {
+      // a count is written when the whole page is known (compile/rows.ts)
+      if (b?.from === 'list') {
+        r.bind = b
+        r.fromData = true
+      } else if (b) {
         r.text = fromLiveRow(c, b) ? '' : textOf(readRef(held(c, b), scope))
         r.fromData = true
         // published pages keep the reference as a mark: a row's field, or a site value, which the page's script writes
@@ -186,6 +237,10 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   // A table repeats its last row and keeps earlier rows as headers; otherwise the first child repeats.
   const at = templateIndex(w)
   const tpl = kids[at]
+  const all: NonNullable<Node['repeated']> = { count: 0 }
+  // with groups the order is of the rows in each
+  if (repeat.sort && !repeat.group) all.sort = repeat.sort
+  out.repeated = all
   out.children = build(kids.slice(0, at))
   if (tpl && c.lower && w.live) {
     // A live list: the script fetches the rows, so the page keeps one template (the last child) and no row.
@@ -220,7 +275,15 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       }
       const copy = node(tpl, { ...c, items: [rows[n], ...c.items] }, depth + 1)
       if (!copy) continue
+      all.count++
       const row = rows[n]
+      if (c.lower)
+        copy.rowOf = {
+          row,
+          ...(typeof repeat.source === 'string' && !repeat.group
+            ? { source: repeat.source }
+            : {}),
+        }
       const hex = key && Object.hasOwn(row, key) ? keyHex(row[key]) : undefined
       // a missing or unusable key keeps its position; distinct keys are `checkRows(…, true)`'s to ensure, before this
       out.children.push(suffix(copy, hex === undefined ? String(n) : `k${hex}`))
@@ -264,8 +327,10 @@ export function expand(
   depth: number
   over: boolean
   lostTags: { id: string; words: string[] }[]
+  longWords: { id: string; field: string; rows: number }[]
 } {
   const lost = new Map<string, Set<string>>()
+  const long: Pass['long'] = new Map()
   const seen: Budget = { n: 0, over: false }
   const unroll: Budget = { n: 0, over: false }
   const unrolled = unrollInstances(
@@ -294,6 +359,7 @@ export function expand(
       search: ctx.search,
       seen,
       lost,
+      long,
     },
     1,
   )!
@@ -310,5 +376,6 @@ export function expand(
     depth,
     over: seen.over,
     lostTags: [...lost].map(([id, words]) => ({ id, words: [...words] })),
+    longWords: [...long].map(([id, x]) => ({ id, ...x })),
   }
 }

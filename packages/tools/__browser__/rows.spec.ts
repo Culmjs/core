@@ -1,0 +1,908 @@
+// What the rows of a list do in Chrome: every page here is compiled from a document that passes validation.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import test, { after, before, type TestContext } from 'node:test'
+import type { Node, SiteDocument } from '@culmjs/core'
+import { node } from '../../core/__tests__/kit.ts'
+import {
+  details,
+  item,
+  LIVE,
+  LIVE_SITE,
+  page,
+  said,
+  sheet,
+  TRAINS,
+  trains,
+} from '../../core/__tests__/rowsKit.ts'
+import { openBrowser, type Browser, type Page } from '../src/measure/browser.ts'
+
+let browser: Browser
+before(async () => {
+  const b = await openBrowser()
+  assert.ok(b.ok, JSON.stringify(b))
+  browser = b.browser
+})
+after(() => browser?.close())
+
+type Call = { path: string; body?: unknown }
+/** Builds a page, serves it and what its live nodes ask for on one address, and opens it. */
+async function open(
+  t: TestContext,
+  children: Node[],
+  o: {
+    site?: Partial<SiteDocument>
+    rows?: readonly object[]
+    /** What an address answers instead of the trains. */
+    answers?: Record<string, unknown>
+    scripts?: false
+    /** Changes the page as it is served. */
+    edit?: (html: string) => string
+  } = {},
+): Promise<{ p: Page; calls: Call[]; html: string }> {
+  const calls: Call[] = []
+  const files = new Map<string, string>()
+  const server = createServer(async (req, res) => {
+    const file = files.get(req.url!)
+    if (file !== undefined)
+      return void res
+        .writeHead(200, {
+          'content-type': req.url!.endsWith('.js')
+            ? 'text/javascript'
+            : 'text/html; charset=utf-8',
+        })
+        .end(file)
+    if (req.url === '/favicon.ico') return void res.writeHead(204).end()
+    let body = ''
+    for await (const c of req) body += c
+    calls.push({ path: req.url!, ...(body ? { body: JSON.parse(body) } : {}) })
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify(o.answers?.[req.url!] ?? TRAINS))
+  })
+  await new Promise<void>(ok => server.listen(0, 'localhost', ok))
+  t.after(() => void server.close())
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`
+  const r = page(
+    children,
+    { ...LIVE_SITE, backends: [{ name: 'api', url }], ...o.site },
+    o.rows,
+  )
+  files.set('/', o.edit ? o.edit(r.html) : r.html)
+  // the same page at a second address, for a change of page in place
+  files.set('/b', r.html)
+  for (const a of r.assets ?? []) files.set(`/${a.path}`, String(a.content))
+  const p = await browser.newPage()
+  t.after(() => p.close())
+  await p.unblock()
+  await p.setViewport(1000, 800)
+  await p.setReducedMotion(true)
+  if (o.scripts === false) await p.setScripts(false)
+  assert.ok((await p.goto(url, 15000)).ok)
+  return { p, calls, html: r.html }
+}
+const all = <T>(p: Page, selector: string, read: string) =>
+  p.evaluate<T[]>(
+    `[...document.querySelectorAll(${JSON.stringify(selector)})].map(e => ${read})`,
+  )
+
+/** Waits until a page's expression is true. */
+const until = (p: Page, js: string) =>
+  p.evaluate(
+    `new Promise((ok, no) => { const end = Date.now() + 5000, look = () => (${js}) ? ok(1) : Date.now() > end ? no(Error('never')) : setTimeout(look, 20); look() })`,
+  )
+/** A key press on what holds the focus, as a person at a keyboard makes it. */
+const key = async (p: Page, k: 'Enter' | 'Escape') => {
+  await p.key(k, true)
+  await p.key(k, false)
+}
+
+test('rows are dressed by their data with no script, and so is the control of a field in one', async t => {
+  const row: Partial<Node> = {
+    style: {
+      base: { bg: '#ffffff' },
+      when: [
+        { state: 'item.status', is: 'Delayed', decl: { bg: '#ffeeee' } },
+        { state: 'item.seats', is: 4, decl: { bg: '#eeffee' } },
+      ],
+    },
+  }
+  const { p } = await open(
+    t,
+    [
+      trains(
+        [
+          said('t', 'to'),
+          node('fm', 'form', [
+            {
+              ...node('f', 'field'),
+              props: { label: 'Note' },
+              style: {
+                when: [
+                  {
+                    state: 'item.full',
+                    is: true,
+                    decl: { input: { bg: '#ddddff' } },
+                  },
+                ],
+              },
+            },
+          ]),
+        ],
+        row,
+      ),
+    ],
+    { scripts: false },
+  )
+  assert.deepEqual(
+    await all(p, 'main li', 'getComputedStyle(e).backgroundColor'),
+    ['rgb(255, 238, 238)', 'rgb(238, 255, 238)', 'rgb(255, 255, 255)'],
+  )
+  const inputs = await all(
+    p,
+    'main label:not([inert]) > input',
+    'getComputedStyle(e).backgroundColor',
+  )
+  assert.equal(inputs[0], 'rgb(221, 221, 255)')
+  assert.notEqual(inputs[1], inputs[0])
+})
+
+const choose: Node = {
+  ...node('b', 'button'),
+  props: { label: 'Choose' },
+  bind: { disabled: item('full'), current: item('full') },
+  on: [
+    { on: 'click', do: { value: 'train', to: item('code') } },
+    { on: 'click', do: { load: 'book' } },
+  ],
+}
+const book: Node = {
+  ...node('book', 'column', []),
+  live: { source: 'book', load: 'trigger', send: { code: { value: 'train' } } },
+}
+
+test('a live row is dressed when its first answer comes at once, and its button sends the row that was pressed', async t => {
+  const { p, calls } = await open(t, [
+    trains(
+      [said('t', 'to'), choose],
+      {
+        style: {
+          base: { bg: '#ffffff' },
+          when: [
+            { state: 'item.status', is: 'Delayed', decl: { bg: '#ffeeee' } },
+            { state: 'item.tags', is: 'seat', decl: { opacity: 0.5 } },
+          ],
+        },
+      },
+      LIVE,
+    ),
+    book,
+  ])
+  await p.evaluate(
+    `new Promise(ok => { const f = () => document.querySelectorAll('main li').length == 3 ? requestAnimationFrame(() => ok()) : setTimeout(f, 10); f() })`,
+  )
+  assert.deepEqual(
+    await all(
+      p,
+      'main li',
+      `[getComputedStyle(e).backgroundColor, getComputedStyle(e).opacity, e.querySelector('button').disabled, e.querySelector('button').getAttribute('aria-current')]`,
+    ),
+    [
+      ['rgb(255, 238, 238)', '0.5', true, 'page'],
+      ['rgb(255, 255, 255)', '1', false, null],
+      ['rgb(255, 255, 255)', '1', false, null],
+    ],
+  )
+  const press = (n: number) =>
+    p.evaluate(
+      `new Promise(ok => { document.querySelectorAll('main li button')[${n}].click(); setTimeout(ok, 700) })`,
+    )
+  await press(0)
+  await press(1)
+  await press(2)
+  // one request for each press, though the value it sends changed after it
+  assert.deepEqual(
+    calls.filter(c => c.path === '/book').map(c => c.body),
+    [{ code: 'N2' }, { code: 'N3' }],
+  )
+  assert.deepEqual(p.errors, [])
+})
+
+test('a live row takes its tooltip from its data, and has none where the field is empty', async t => {
+  // the mark is written by hand: the setting that writes it is not in the format yet
+  const { p } = await open(
+    t,
+    [trains([said('t', 'to'), choose], {}, LIVE), book],
+    {
+      edit: h =>
+        h.replace(
+          /(<template><li[^>]*?) data-r=""/,
+          '$1 data-r="" data-r-tip="secretNote"',
+        ),
+      answers: {
+        '/trains': [
+          { code: 'A', to: 'Wien', secretNote: 'x'.repeat(130) },
+          { code: 'B', to: 'Rome' },
+        ],
+      },
+    },
+  )
+  await p.evaluate(
+    `new Promise(ok => { const f = () => document.querySelectorAll('main li').length == 2 ? ok() : setTimeout(f, 10); f() })`,
+  )
+  assert.deepEqual(
+    await all(
+      p,
+      'main li',
+      `[e.getAttribute('data-tip'), e.getAttribute('aria-description')]`,
+    ),
+    [
+      ['x'.repeat(120), 'x'.repeat(120)],
+      [null, null],
+    ],
+  )
+})
+
+test('a menu in each row opens at its own button with scripts off', async t => {
+  const { p } = await open(
+    t,
+    [
+      trains([
+        {
+          ...node('more', 'button'),
+          props: { label: 'More', opens: 'menu', command: 'toggle-popover' },
+        },
+        {
+          ...node('menu', 'column', [said('m', 'code')]),
+          props: { layer: 'popover-auto' },
+          style: { base: { anchor: { side: 'bottom', gap: 4 } } },
+        },
+      ]),
+    ],
+    { scripts: false },
+  )
+  const [x, y] = await p.evaluate<[number, number]>(
+    `(() => { const r = document.querySelectorAll('main li > button')[1].getBoundingClientRect(); return [r.x + 5, r.y + 5] })()`,
+  )
+  await p.pointer(x, y, true)
+  assert.deepEqual(
+    await all(
+      p,
+      '[popover]:popover-open',
+      `[e.id, e.textContent, Math.round(e.getBoundingClientRect().top - document.querySelectorAll('main li > button')[1].getBoundingClientRect().bottom)]`,
+    ),
+    [['w-menu~1', 'N2', 4]],
+  )
+})
+
+const SHEET = [
+  {
+    ...node('sh', 'text'),
+    props: {
+      level: 'h2',
+      runs: [
+        { text: 'To ' },
+        { text: '', bind: item('to') },
+        { text: ' page', bindHref: item('link') },
+      ],
+    },
+  },
+  {
+    ...node('photo', 'image'),
+    bind: { src: item('photo'), alt: item('to') },
+  },
+  {
+    ...node('book', 'button'),
+    props: { label: 'Book' },
+    bind: { disabled: item('full') },
+    style: {
+      when: [{ state: 'item.status', is: 'Delayed', decl: { opacity: 0.5 } }],
+    },
+  },
+] as Node[]
+const readSheet = `(() => { const s = document.querySelector('dialog'), b = s.querySelector('button'), i = s.querySelector('img'), a = s.querySelector('h2 a');
+  return [s.open, s.querySelector('h2').textContent, a?.getAttribute('href') ?? null, i?.getAttribute('src') ?? null, i?.alt, b.disabled, getComputedStyle(b).opacity] })()`
+
+for (const live of [false, true])
+  test(`a sheet shows the row of the button that opened it, by keyboard, and gives the focus back: ${live ? 'a live' : 'a static'} list`, async t => {
+    const rows = TRAINS.map((x, i) => ({
+      ...x,
+      link: i ? 'https://example.com/' + x.code : 'javascript:alert(1)',
+      photo: 'https://example.com/' + x.code + '.jpg',
+    }))
+    const { p } = await open(
+      t,
+      [trains([details()], {}, live ? LIVE : {}), sheet(SHEET)],
+      live ? { answers: { '/trains': rows } } : { rows },
+    )
+    const buttons = `[...document.querySelectorAll('main li > button')]`
+    await until(p, `${buttons}.filter(b => b.command).length == 3`)
+    const press = async (i: number) => {
+      await p.evaluate(`${buttons}[${i}].focus()`)
+      await key(p, 'Enter')
+      return p.evaluate(readSheet)
+    }
+    assert.deepEqual(await press(0), [
+      true,
+      'To Wien page',
+      null,
+      'https://example.com/N1.jpg',
+      'Wien',
+      true,
+      '0.5',
+    ])
+    await key(p, 'Escape')
+    assert.deepEqual(
+      await p.evaluate(
+        `[document.querySelector('dialog').open, ${buttons}.indexOf(document.activeElement)]`,
+      ),
+      [false, 0],
+    )
+    assert.deepEqual(await press(1), [
+      true,
+      'To Århus page',
+      'https://example.com/N2',
+      'https://example.com/N2.jpg',
+      'Århus',
+      false,
+      '1',
+    ])
+  })
+
+test('a button in a sheet acts on the row it shows, a live list in it keeps its own rows, and with scripts off no empty sheet opens', async t => {
+  const nodes: Node[] = [
+    trains([details()]),
+    sheet([
+      SHEET[0]!,
+      {
+        ...node('book', 'button'),
+        props: { label: 'Book' },
+        on: [
+          { on: 'click', do: { value: 'train', to: item('code') } },
+          { on: 'click', do: { load: 'sent' } },
+        ],
+      },
+      {
+        ...node('sent', 'box', [node('dv', 'divider')]),
+        live: {
+          source: 'book',
+          load: 'trigger',
+          send: { code: { value: 'train' } },
+        },
+      },
+      trains([said('p', 'code')], { id: 'inrow' }, { ...LIVE, id: 'inner' }),
+    ]),
+  ]
+  const { p, calls } = await open(t, nodes)
+  const buttons = `[...document.querySelectorAll('main ul:not(dialog ul) > li > button')]`
+  await until(p, `document.querySelector('dialog')`)
+  await p.evaluate(`${buttons}[1].click()`)
+  await until(p, `document.querySelectorAll('dialog li').length == 3`)
+  assert.deepEqual(await all(p, 'dialog li', 'e.textContent'), [
+    'N1',
+    'N2',
+    'N3',
+  ])
+  await p.evaluate(
+    `document.querySelector('dialog').close(), ${buttons}[2].click()`,
+  )
+  assert.equal(
+    await p.evaluate(`document.querySelector('dialog h2').textContent`),
+    'To Berlin page',
+  )
+  assert.deepEqual(await all(p, 'dialog li', 'e.textContent'), [
+    'N1',
+    'N2',
+    'N3',
+  ])
+  await p.evaluate(`document.querySelector('dialog button').click()`)
+  await until(p, `document.querySelector('dialog [data-s-live=ready]:not(ul)')`)
+  assert.deepEqual(
+    calls.filter(c => c.body),
+    [{ path: '/book', body: { code: 'N3' } }],
+  )
+
+  const off = await open(t, nodes, { scripts: false })
+  assert.deepEqual(
+    await off.p.evaluate(
+      `(() => { document.querySelector('main li > button').click(); return document.querySelector('dialog').open })()`,
+    ),
+    false,
+  )
+})
+
+test('a field outside a form sets its value and loads what sends it, and a radio in one row leaves the others alone', async t => {
+  const pick: Node = {
+    ...node('pick', 'field'),
+    props: {
+      label: 'Class',
+      key: 'pick',
+      input: 'radio',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ] as never,
+    },
+    on: [{ on: 'change', do: { value: 'train', from: 'pick' } }],
+  }
+  const { p, calls } = await open(t, [
+    {
+      ...node('find', 'field'),
+      props: { label: 'Find', key: 'q', input: 'search' },
+      on: [{ on: 'change', do: { value: 'train', from: 'q' } }],
+    },
+    trains(
+      [said('t', 'to')],
+      { id: 'liverow' },
+      {
+        id: 'live',
+        live: {
+          source: 'trains',
+          load: 'view',
+          send: { q: { value: 'train' } },
+        },
+      },
+    ),
+    trains([pick]),
+  ])
+  await until(
+    p,
+    `document.querySelectorAll('[data-s-live=ready] li').length == 3`,
+  )
+  await p.evaluate(
+    `(() => { const i = document.querySelector('input[type=search]'); i.value = 'wi'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+  )
+  await until(
+    p,
+    `document.documentElement.getAttribute('data-v-train') == 'wi'`,
+  )
+  await new Promise(ok => setTimeout(ok, 600))
+  assert.deepEqual(
+    calls.map(c => c.path),
+    ['/trains?q=', '/trains?q=wi'],
+  )
+  await p.evaluate(
+    `document.querySelectorAll('input[type=radio]').forEach((e, i) => { if (i == 0 || i == 3) e.click() })`,
+  )
+  assert.deepEqual(await all(p, 'input[type=radio]:checked', 'e.value'), [
+    'a',
+    'b',
+  ])
+})
+
+test('a grid that repeats lays its rows out as before and is read as a list, with no marker or indent', async t => {
+  const { p } = await open(
+    t,
+    [
+      {
+        ...node('g', 'grid', [node('row', 'box', [said('t', 'code')])]),
+        props: { cols: 3 },
+        repeat: { source: 'trains' },
+      },
+    ],
+    { scripts: false },
+  )
+  assert.deepEqual(
+    await p.evaluate(
+      `(() => { const g = document.querySelector('main ul'), s = getComputedStyle(g), at = [...g.children].map(e => e.getBoundingClientRect()); return [s.display, s.paddingLeft, s.marginTop, s.listStyleType, g.children.length, new Set(at.map(r => r.top)).size, at[0].left < at[1].left] })()`,
+    ),
+    ['grid', '0px', '0px', 'none', 3, 1, true],
+  )
+})
+
+const pressing = (id: string, d: object): Node => ({
+  ...node(id.toLowerCase(), 'button'),
+  props: { label: id },
+  on: [{ on: 'click', do: d as never }],
+})
+const choice = (id: string, props: object, d: object): Node => ({
+  ...node(id, 'field'),
+  props: { label: id, ...props },
+  on: [{ on: 'change', do: d as never }],
+})
+const counting: Node = {
+  ...node('n', 'text'),
+  props: {
+    level: 'p',
+    runs: [
+      { text: '', bind: { from: 'list', list: 'trains', field: 'shown' } },
+      { text: ' of ' },
+      { text: '', bind: { from: 'list', list: 'trains', field: 'total' } },
+    ],
+  },
+}
+/** The rows that show, and what the count says. */
+const seen = (p: Page) =>
+  p.evaluate<string>(
+    `new Promise(ok => setTimeout(() => ok([...document.querySelectorAll('main ul > li, main tbody > tr')].filter(e => e.offsetHeight).map(e => e.textContent.slice(0, 2)).join() + ' ' + document.querySelector('[role=status]')?.textContent), 40))`,
+  )
+const press = (p: Page, label: string) =>
+  p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '${label}').click()`,
+  )
+const write = (p: Page, selector: string, value: string | boolean) =>
+  p.evaluate(
+    `(() => { const e = document.querySelector('${selector}'); e.${typeof value === 'boolean' ? 'checked' : 'value'} = ${JSON.stringify(value)}; e.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+  )
+
+test('fields and buttons filter a list by its data, and the count follows', async t => {
+  const { p } = await open(t, [
+    choice(
+      'find',
+      { input: 'search' },
+      { filter: 'trains', field: ['code', 'to'] },
+    ),
+    choice(
+      'late',
+      { input: 'checkbox' },
+      { filter: 'trains', field: 'status', is: 'Delayed' },
+    ),
+    choice(
+      'time',
+      { input: 'checkbox' },
+      { filter: 'trains', field: 'status', is: 'On time' },
+    ),
+    choice(
+      'most',
+      { input: 'range', min: 0, max: 100, value: 100 },
+      { filter: 'trains', field: 'price', bound: 'max' },
+    ),
+    pressing('Any', { filter: 'trains', field: 'full' }),
+    pressing('Full', { filter: 'trains', field: 'full', is: true }),
+    counting,
+    trains([said('t', 'code')]),
+  ])
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  await write(p, 'input[type=search]', ' arhus n2')
+  assert.equal(await seen(p), 'N2 1 of 3')
+  await write(p, 'input[type=search]', '')
+  await write(p, 'input[type=checkbox]', true)
+  assert.equal(await seen(p), 'N1 1 of 3')
+  await p.evaluate(
+    `(() => { const e = document.querySelectorAll('input[type=checkbox]')[1]; e.click() })()`,
+  )
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  await write(p, 'input[type=range]', '60')
+  assert.equal(await seen(p), 'N2,N3 2 of 3')
+  await press(p, 'Full')
+  assert.equal(await seen(p), ' 0 of 3')
+  assert.deepEqual(
+    await all(p, 'main button', `e.getAttribute('aria-pressed')`),
+    ['false', 'true'],
+  )
+  await press(p, 'Any')
+  assert.equal(await seen(p), 'N2,N3 2 of 3')
+  assert.deepEqual(p.errors, [])
+})
+
+test('a table is sorted from its header, a few rows at a time, and its header stays', async t => {
+  const rows = [
+    ...TRAINS.map(r => ({ ...r })),
+    { ...TRAINS[0]!, code: 'N4', price: undefined },
+    { ...TRAINS[0]!, code: 'N5', price: 100 },
+  ]
+  const { p } = await open(
+    t,
+    [
+      choice(
+        'by',
+        {
+          input: 'select',
+          placeholder: 'As built',
+          options: [{ label: 'Dear', value: 'price desc' }],
+        },
+        { sort: 'trains' },
+      ),
+      counting,
+      {
+        ...node('trains', 'table', [
+          node('hr', 'table-row', [
+            node('th', 'table-cell', [
+              pressing('Price', { sort: 'trains', field: 'price' }),
+            ]),
+          ]),
+          node('tr', 'table-row', [
+            node('td', 'table-cell', [said('t', 'code')]),
+          ]),
+        ]),
+        props: { header: true, chunk: 2 },
+        repeat: { source: 'trains' },
+      },
+      pressing('More', { more: 'trains' }),
+    ],
+    { rows },
+  )
+  const order = () =>
+    p.evaluate(`document.querySelector('th').getAttribute('aria-sort')`)
+  assert.equal(await seen(p), 'N1,N2 2 of 5')
+  assert.equal(await order(), null)
+  await press(p, 'Price')
+  assert.equal(await seen(p), 'N2,N3 2 of 5')
+  assert.equal(await order(), 'ascending')
+  await press(p, 'More')
+  await press(p, 'More')
+  // a price that is missing is last, both ways
+  assert.equal(await seen(p), 'N2,N3,N1,N5,N4 5 of 5')
+  await press(p, 'Price')
+  assert.equal(await seen(p), 'N5,N1 2 of 5')
+  assert.equal(await order(), 'descending')
+  await write(p, 'select', '')
+  assert.equal(await seen(p), 'N1,N2 2 of 5')
+  assert.equal(await order(), null)
+  await write(p, 'select', 'price desc')
+  assert.equal(await seen(p), 'N5,N1 2 of 5')
+  assert.equal(
+    await p.evaluate(`document.querySelectorAll('thead tr').length`),
+    1,
+  )
+  assert.deepEqual(p.errors, [])
+})
+
+test('a header cell follows the order a site value asks the server for', async t => {
+  const by = (id: string, to: string): Node => ({
+    ...node(id, 'button'),
+    props: { label: id },
+    on: [{ on: 'click', do: { value: 'train', to } }],
+  })
+  const { p } = await open(t, [
+    by('up', 'eta'),
+    by('down', 'late'),
+    by('none', 'code'),
+    {
+      ...node('trains', 'table', [
+        node('hr', 'table-row', [
+          {
+            ...node('th', 'table-cell'),
+            props: { sorted: { value: 'train', asc: 'eta', desc: 'late' } },
+          },
+        ]),
+        node('tr', 'table-row', [
+          node('td', 'table-cell', [said('t', 'code')]),
+        ]),
+      ]),
+      props: { header: true },
+      repeat: { source: 'trains' },
+      ...LIVE,
+    },
+  ])
+  const says = async (label?: string) => {
+    if (label) await press(p, label)
+    return p.evaluate(
+      `new Promise(ok => setTimeout(() => ok(document.querySelector('th').getAttribute('aria-sort')), 40))`,
+    )
+  }
+  assert.equal(await says(), null)
+  assert.equal(await says('up'), 'ascending')
+  assert.equal(await says('down'), 'descending')
+  assert.equal(await says('none'), null)
+  assert.deepEqual(p.errors, [])
+})
+
+test('after a change of page in place each press does one thing, and no listener is left on the window', async t => {
+  const { p } = await open(
+    t,
+    [
+      choice('find', { input: 'search' }, { filter: 'trains', field: 'code' }),
+      pressing('Price', { sort: 'trains', field: 'price' }),
+      counting,
+      trains([said('t', 'code'), details({ id: 'open' })]),
+      sheet([
+        {
+          ...said('name', 'to'),
+          props: { level: 'h2', runs: [{ text: '', bind: item('to') }] },
+        },
+      ]),
+    ],
+    { site: { navigation: 'swap' } },
+  )
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  await p.evaluate(
+    `(() => { window.was = 1; window.added = 0; const add = window.addEventListener; window.addEventListener = function (...a) { window.added++; return add.apply(this, a) }; const a = document.createElement('a'); a.href = '/b'; a.id = 'go'; document.querySelector('main').append(a) })()`,
+  )
+  for (const to of ['/b', '/']) {
+    await p.evaluate(
+      `(() => { let a = document.querySelector('#go'); if (!a) { a = document.createElement('a'); a.id = 'go'; document.querySelector('main').append(a) } a.href = '${to}'; a.click() })()`,
+    )
+    await until(
+      p,
+      `location.pathname === '${to}' && !document.querySelector('#go')`,
+    )
+    // the same window: the page was not loaded in full
+    assert.equal(await p.evaluate('window.was'), 1)
+    assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+    // a press wired twice would sort up and turn round
+    await press(p, 'Price')
+    assert.equal(await seen(p), 'N2,N3,N1 3 of 3')
+    await write(p, 'input[type=search]', 'n3')
+    assert.equal(await seen(p), 'N3 1 of 3')
+    await p.evaluate(
+      `[...document.querySelectorAll('li')].find(e => e.offsetHeight).querySelector('button').click()`,
+    )
+    assert.deepEqual(
+      await p.evaluate(
+        `[document.querySelector('dialog').open, document.querySelector('dialog h2').textContent]`,
+      ),
+      [true, 'Berlin'],
+    )
+    await p.evaluate(`document.querySelector('dialog').close()`)
+  }
+  assert.equal(await p.evaluate('window.added'), 0)
+  assert.deepEqual(p.errors, [])
+})
+
+test('with scripts off a filtered list shows every row and the counts are right', async t => {
+  const { p } = await open(
+    t,
+    [
+      choice('find', { input: 'search' }, { filter: 'trains', field: 'code' }),
+      counting,
+      trains([said('t', 'code')]),
+    ],
+    { scripts: false },
+  )
+  assert.deepEqual(
+    await all(
+      p,
+      'main li, [role=status]',
+      'e.offsetHeight ? e.textContent : null',
+    ),
+    ['3 of 3', 'N1', 'N2', 'N3'],
+  )
+})
+
+test('the keyboard sorts from the header, and Tab follows the new order', async t => {
+  const { p } = await open(t, [
+    pressing('Price', { sort: 'trains', field: 'price' }),
+    trains([
+      {
+        ...node('go', 'button'),
+        props: { label: 'x' },
+        bind: { label: item('code') },
+        on: [{ on: 'click', do: { value: 'train', to: item('code') } }],
+      },
+    ]),
+  ])
+  await p.evaluate(`document.querySelector('main button').focus()`)
+  await key(p, 'Enter')
+  assert.equal(await p.evaluate(`document.activeElement.textContent`), 'Price')
+  // the rows moved in the page itself, so the next stop is the first of the new order
+  assert.deepEqual(await all(p, 'main button', 'e.textContent'), [
+    'Price',
+    'N2',
+    'N3',
+    'N1',
+  ])
+})
+
+test('a sort button inside a row that moved still sorts once, and the empty choice goes back to the order as built', async t => {
+  const { p } = await open(t, [
+    choice(
+      'by',
+      {
+        input: 'select',
+        placeholder: 'As built',
+        options: [{ label: 'Seats', value: 'seats' }],
+      },
+      { sort: 'trains' },
+    ),
+    {
+      ...node('trains', 'table', [
+        node('hr', 'table-row', [
+          node('th', 'table-cell', [
+            pressing('Dear', { sort: 'trains', field: 'price' }),
+          ]),
+        ]),
+        node('tr', 'table-row', [
+          node('td', 'table-cell', [
+            said('t', 'code'),
+            pressing('Turn', { sort: 'trains', field: 'price' }),
+          ]),
+        ]),
+      ]),
+      props: { header: true },
+      repeat: { source: 'trains', sort: { field: 'price', dir: 'desc' } },
+    },
+    counting,
+  ])
+  const order = () =>
+    p.evaluate(`document.querySelector('th').getAttribute('aria-sort')`)
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+  await write(p, 'select', 'seats')
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  assert.equal(await order(), null)
+  await write(p, 'select', '')
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+  assert.equal(await order(), 'descending')
+  await press(p, 'Turn')
+  assert.equal(await seen(p), 'N2,N3,N1 3 of 3')
+  await press(p, 'Turn')
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+})
+
+for (const kind of ['table', 'grid'] as const)
+  test(`turn and more page a ${kind}, and a turn past its end goes round`, async t => {
+    const cell: Node =
+      kind === 'table'
+        ? node('tr', 'table-row', [
+            node('td', 'table-cell', [said('t', 'code')]),
+          ])
+        : node('tr', 'box', [said('t', 'code')])
+    const { p } = await open(t, [
+      {
+        ...node('trains', kind, [cell]),
+        props: { chunk: 2, ...(kind === 'grid' && { cols: 2 }) },
+        repeat: { source: 'trains' },
+      },
+      pressing('Next', { turn: 'trains', by: 1 }),
+      pressing('More', { more: 'trains' }),
+      counting,
+    ])
+    /** The rows that show, in the order they are seen: down, then across. */
+    const placed = () =>
+      p.evaluate<string>(
+        `[...document.querySelectorAll('main ul > li, main tbody > tr')].filter(e => e.offsetHeight).map(e => [e.getBoundingClientRect(), e.textContent.slice(0, 2)]).sort(([a], [b]) => a.top - b.top || a.left - b.left).map(x => x[1]).join()`,
+      )
+    assert.equal(await placed(), 'N1,N2')
+    await press(p, 'Next')
+    assert.equal(await placed(), 'N2,N3')
+    await press(p, 'Next')
+    // the rows of a table keep the order of the page, since a row takes no `order`; a grid shows its own
+    assert.equal(await placed(), kind === 'table' ? 'N1,N3' : 'N3,N1')
+    await press(p, 'Next')
+    assert.equal(await placed(), 'N1,N2')
+    await press(p, 'More')
+    assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  })
+
+test('a live row with half a character in its field is drawn, filled into a sheet and sent, and nothing throws', async t => {
+  const odd = 'a\ud800b'
+  const { p, calls } = await open(
+    t,
+    [
+      trains(
+        [
+          said('t', 'code'),
+          {
+            ...details(),
+            on: [
+              { on: 'click', do: { value: 'train', to: item('code') } },
+              { on: 'click', do: { load: 'one' } },
+            ],
+          },
+        ],
+        {},
+        LIVE,
+      ),
+      sheet([
+        {
+          ...said('name', 'code'),
+          props: { level: 'h2', runs: [{ text: '', bind: item('code') }] },
+        },
+      ]),
+      {
+        ...node('one', 'column', [node('sp', 'divider')]),
+        live: {
+          source: 'book',
+          load: 'trigger',
+          send: { code: { value: 'train' } },
+        },
+      },
+    ],
+    { answers: { '/trains': [{ ...TRAINS[0]!, code: odd }] } },
+  )
+  await until(p, `document.querySelector('main li button')`)
+  await p.evaluate(`document.querySelector('main li button').click()`)
+  await until(p, `document.querySelector('dialog').open`)
+  assert.equal(
+    await p.evaluate(`document.querySelector('dialog h2').textContent.length`),
+    3,
+  )
+  for (let i = 0; i < 100 && !calls.some(c => c.body); i++)
+    await new Promise(ok => setTimeout(ok, 20))
+  assert.deepEqual(
+    calls.find(c => c.body),
+    { path: '/book', body: { code: odd } },
+  )
+  assert.deepEqual(p.errors, [])
+})

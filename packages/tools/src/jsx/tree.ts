@@ -41,6 +41,7 @@ const EXTRAS = [
   'placement',
   'hide',
   'repeat',
+  'each',
   'bind',
   'showIf',
   'showIfAny',
@@ -699,7 +700,7 @@ function update(
     if (was !== now) push({ op: 'setHidden', layout: l, hidden: now })
   }
   for (const [opName, keys] of [
-    ['bindData', ['repeat', 'bind', 'showIf', 'showIfAny']],
+    ['bindData', ['repeat', 'each', 'bind', 'showIf', 'showIfAny']],
     ['setStates', ['state', 'on']],
     ['setMotion', ['motion']],
     ['setLive', ['live']],

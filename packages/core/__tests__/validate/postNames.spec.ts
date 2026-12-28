@@ -98,7 +98,7 @@ test('a post name on a field in a live form, or in no form, is refused; in a sta
     }),
     [['a', 'props.post']],
   )
-  // outside any form is refused already ("A field has to be inside a form"); the composed check agrees
+  // outside any form is refused already ("Nothing posts this field"); the composed check agrees
   const part = {
     ...comp('card', field('f', { label: 'F', post: 'p' })),
     props: [],
@@ -113,7 +113,7 @@ test('a post name on a field in a live form, or in no form, is refused; in a sta
   const bare = { ...put(use), components: [part] }
   assert.ok(
     validateSite(bare as never, reg).some(p =>
-      /has to be inside a form/.test(p.message),
+      /^Nothing posts this field/.test(p.message),
     ),
   )
   assert.deepEqual(

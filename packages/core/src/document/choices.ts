@@ -1,3 +1,4 @@
+import type { SiteValue } from './app.ts'
 import type { Node, StateDecl } from './types.ts'
 import { isOff } from './kinds.ts'
 import { whenDecls } from './layers.ts'
@@ -31,7 +32,9 @@ function picks(w: Node): { state: string; to: string } | undefined {
     w.props?.command !== undefined
   )
     return undefined
-  return clicks(w).some(d => 'toggle' in d || 'filter' in d || 'scheme' in d)
+  return clicks(w).some(
+    d => 'toggle' in d || 'filter' in d || 'scheme' in d || 'sort' in d,
+  )
     ? undefined
     : follows(w)
 }
@@ -116,6 +119,85 @@ export function choiceInfo(
       )
         continue
       for (const g of group) out.set(g.w.id, g.to === initial)
+    }
+  }
+  return out
+}
+
+/** The site value and the word a button's one such click sets. None where the click does something else that says more, or the button has its own answer. */
+function writes(w: Node): { value: string; to: string } | undefined {
+  const p = w.props ?? {}
+  if (
+    w.kind !== 'button' ||
+    tabsOf(w) === 'tab' ||
+    w.bind?.link !== undefined ||
+    ['link', 'command', 'opens'].some(k => p[k as keyof typeof p] !== undefined)
+  )
+    return undefined
+  const all = clicks(w)
+  const set = all.filter(d => 'value' in d)
+  const [d] = set
+  const to = d?.to
+  return set.length === 1 &&
+    all.every(x => 'value' in x || 'load' in x || 'clear' in x) &&
+    typeof d!.value === 'string' &&
+    // Back and Next are numbers
+    (typeof to === 'string' || typeof to === 'boolean')
+    ? { value: d!.value, to: String(to) }
+    : undefined
+}
+
+/** Whether a button says itself that it is the chosen one: with `pressed` or `current`, or in the `props` of a `when` entry. */
+const saysItself = (w: Node) =>
+  w.props?.pressed !== undefined ||
+  w.props?.current === true ||
+  (Array.isArray(w.style?.when) ? w.style.when : []).some(x => {
+    const props = isObj(x) && (x as { props?: unknown }).props
+    return isObj(props) && 'current' in props
+  })
+
+/**
+ * The buttons that are the choices of one site value, by node id: two or more side by side that each set it to a different word. As with a
+ * state (`choiceInfo`), nothing is said of buttons the value itself hides, or that each open a panel when none is open at first; nor in the
+ * row of a live list, whose copies the states script never wires. `root` is the whole page, since a value is the site's.
+ */
+export function valueChoices(
+  root: Node,
+  values: SiteValue[] = [],
+): Set<string> {
+  const out = new Set<string>()
+  const parents = new Map<Node, Node | null>()
+  walk(root, (w, p) => void parents.set(w, p))
+  for (const [w] of parents) {
+    const groups = new Map<string, { w: Node; to: string }[]>()
+    for (const c of w.children ?? []) {
+      const s = writes(c)
+      if (s)
+        groups.set(s.value, [
+          ...(groups.get(s.value) ?? []),
+          { w: c, to: s.to },
+        ])
+    }
+    for (const [name, group] of groups) {
+      const words = new Set(group.map(g => g.to))
+      if (words.size < 2 || words.size < group.length) continue
+      const around = group.map(g => g.w)
+      for (let a: Node | null | undefined = w; a; a = parents.get(a))
+        around.push(a)
+      const state = `site.${name}`
+      if (around.some(a => (a.live && a.repeat) || seenOn(a, state).length))
+        continue
+      const initial = String(values.find(v => v.name === name)?.initial)
+      if (
+        !words.has(initial) &&
+        [...parents.keys()].some(a =>
+          seenOn(a, state).some(
+            x => x.hidden === false && words.has(String(x.is)),
+          ),
+        )
+      )
+        continue
+      for (const g of group) if (!saysItself(g.w)) out.add(g.w.id)
     }
   }
   return out

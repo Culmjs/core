@@ -38,7 +38,7 @@ export const countElements = (e: HtmlNode | string, rows = false): number =>
           ))
 
 /** The attributes that make a page need the live script. */
-const LIVE_ATTRS = ['data-l', 'data-l-on', 'data-v-text']
+const LIVE_ATTRS = ['data-l', 'data-l-on', 'data-v-text', 'data-r-set']
 
 /** What Task 7 adds: islands with their own sources. */
 export type LiveExtra = {

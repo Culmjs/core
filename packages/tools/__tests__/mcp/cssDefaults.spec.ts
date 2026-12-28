@@ -195,7 +195,7 @@ test('menu links inherit their colour, fields stay accessible and a folded row s
     ops: b.ops as never,
   })
   assert.ok(!r.ok)
-  assert.match(JSON.stringify(r.problems), /inside a form/)
+  assert.match(JSON.stringify(r.problems), /put it in a form/)
 })
 
 test('inline text marks become runs and compile to links and styled spans', () => {

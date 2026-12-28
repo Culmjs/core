@@ -1,12 +1,11 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page config and the answers are parsed JSON, read through own-property checks
 type J = any
 type H = HTMLElement & {
-  /** The live setting, the latest request, the rows drawn, the reload timer, the values it sends. */
+  /** The live setting, the latest request, the rows drawn, the reload timer. */
   _c?: J
   _a?: AbortController
   _d?: Element[]
   _t?: number
-  _s?: string[]
   /** Marks: wired as a live node, wired for `data-l-on`; the view handlers and whether it was in view. */
   _w?: 1
   _x?: 1
@@ -84,7 +83,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         e._a &&
         e._c.load != 'submit' &&
         !writes(e) &&
-        e._s!.includes(n) &&
+        Object.values(e._c.send || {}).some((x: J) => x.value == n) &&
         (w.clearTimeout(e._t), (e._t = w.setTimeout(() => run(e), 300))),
     )
   }
@@ -183,6 +182,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         if (row)
           e._d = (bad ? [] : rs).slice(0, +mx).map((o: J) => {
             const x = row.cloneNode(true) as Element
+            // the rows script reads the row its parts follow
+            ;(x as J)._R = o
             ;[
               x,
               ...x.querySelectorAll('[data-l-text],[data-l-href],[data-l-src]'),
@@ -329,7 +330,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                     ? decodeURIComponent(x!)
                     : h == 'by'
                       ? Math.max(0, +V.get(n) + +x!)
-                      : read(cm(el, 'closest', 'form'), x!, 1)
+                      : // a field outside a form reads itself
+                        read(cm(el, 'closest', 'form') || el, x!, 1)
                 // an emptied number is no number: the value starts again
                 if (v === null) clr(n)
                 else set(n, v)
@@ -354,7 +356,6 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       e._w = 1
       const c = (e._c = JSON.parse(cm(e, 'getAttribute', 'data-l'))),
         l = c.load
-      e._s = Object.values(c.send || {}).map((x: J) => x.value)
       L.push(e)
       // a form around a live node never submits natively: the page sends what it is told to and nothing else
       const fm = cm(e, 'closest', 'form') as H | null

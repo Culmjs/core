@@ -14,6 +14,7 @@ import {
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
+import { templateIndex } from '../document/tree.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
 import type { checkAnchor } from './anchors.ts'
@@ -163,6 +164,39 @@ export type TCtx = Tree & {
   closers: Set<unknown>
   /** This tree's own nodes by id: a native open or close needs its layer here. */
   here: Map<string, Node>
+}
+
+/** What opens or closes a layer of a row from outside that row: each row has its own, so the name finds none. */
+export const OTHER_ROW =
+  'It opens a layer inside a list, and there is one of those for each row: put this button in the same row, or move the layer out of the list.'
+/** Whether the node `id` is in a repeated row that `e` is not in. */
+export const otherRow = (t: TCtx, e: Entry, id: string): boolean => {
+  const around = new Set<Node>()
+  for (let a: Entry | null = e; a; a = a.parent) around.add(a.w)
+  if (!t.here.has(id)) return false
+  for (
+    let a = t.entries.find(x => x.w.id === id)?.parent ?? null;
+    a;
+    a = a.parent
+  )
+    if (a.w.repeat !== undefined && !around.has(a.w)) return true
+  return false
+}
+
+/** Why `e` cannot open the node `id` when that is a sheet (`each`): it is in no row of the sheet's source, so there is no row to show. */
+export const sheetBad = (t: TCtx, e: Entry, id: string): string | undefined => {
+  const source = t.here.get(id)?.each
+  if (source === undefined) return undefined
+  let at = e
+  while (at.parent && at.parent.w.repeat === undefined) at = at.parent
+  const list = at.parent?.w
+  if (
+    list?.repeat?.source === source &&
+    !list.repeat.group &&
+    list.children?.[templateIndex(list)] === at.w
+  )
+    return undefined
+  return `This button opens "${id.slice(0, 40)}", which shows a row of "${String(source).slice(0, 40)}", but the button is in no row of "${String(source).slice(0, 40)}".`
 }
 
 export const add = (

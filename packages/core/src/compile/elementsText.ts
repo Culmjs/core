@@ -1,6 +1,6 @@
 import { ANCHOR_RE, isHeading } from '../document/sections.ts'
 import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
-import { COMMANDS } from '../document/kinds.ts'
+import { COMMANDS, openedBy } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
@@ -13,6 +13,7 @@ import {
   TAGS,
   str,
   domId,
+  rowsId,
   el,
   glyph,
   invoker,
@@ -114,11 +115,17 @@ function runs(b: Build): (HtmlNode | string)[] {
     }
     // A row's field, a row's address and a site value are written by the live script: the element says which.
     const live = ctx.mode === 'live'
+    const count = r.bind?.from === 'list' ? r.bind : undefined
     const from = (ref: typeof r.bind, kind: 'item' | 'value') =>
       live && isObj(ref) && ref.from === kind && typeof ref.field === 'string'
         ? ref.field
         : undefined
     const mark: Attrs = {
+      // a count of a list's rows, which the rows script keeps
+      'data-r-n':
+        live && count && SAFE_ID.test(count.list)
+          ? `${rowsId(count.list, ctx)}:${count.field}`
+          : undefined,
       'data-l-text': from(r.bind, 'item'),
       'data-l-href': from(r.bindHref, 'item'),
       'data-v-text': from(r.bind, 'value'),
@@ -191,7 +198,7 @@ const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
   return f
 }
 
-const FILE_NAME = /^\w[\w./ -]*\.\w+$/
+export const FILE_NAME = /^\w[\w./ -]*\.\w+$/
 
 /** The kinds that draw their own content: text, image, icon, video and button. */
 export function textElement(b: Build): HtmlNode | null {
@@ -213,6 +220,13 @@ export function textElement(b: Build): HtmlNode | null {
           ...attrs,
           id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
+          // a screen reader hears each new count
+          role:
+            ctx.mode === 'live' &&
+            Array.isArray(p.runs) &&
+            (p.runs as Run[]).some(r => r?.bind?.from === 'list')
+              ? 'status'
+              : attrs.role,
           lang: langAttr(p.lang, ctx),
           // a site's own: a surface refuses a text's `dir` (`surface.dir`), so the guard only keeps a client from writing it
           dir:
@@ -366,6 +380,18 @@ export const closesAlso = (
 
 const commandOf = (
   w: Node,
+  ctx: Pick<Inner, 'targets' | 'inForm' | 'surface' | 'rows'>,
+): Attrs | undefined => {
+  const cmd = ownCommand(w, ctx)
+  // a sheet is filled before it opens, so the rows script gives the button its command: with no script it opens nothing
+  return cmd &&
+    /^(show|toggle)/.test(String(cmd.command)) &&
+    openedBy(w).some(id => ctx.rows?.sheets.has(id))
+    ? { 'data-r-open': JSON.stringify(cmd) }
+    : cmd
+}
+const ownCommand = (
+  w: Node,
   ctx: Pick<Inner, 'targets' | 'inForm' | 'surface'>,
 ) => {
   const p = w.props ?? {}
@@ -400,7 +426,7 @@ const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
  */
 export function rendersButton(
   w: Node,
-  ctx: Pick<Inner, 'tabs' | 'targets' | 'inForm' | 'surface'>,
+  ctx: Pick<Inner, 'tabs' | 'targets' | 'inForm' | 'surface' | 'rows'>,
 ): boolean {
   return (
     ctx.tabs?.get(w.id)?.role === 'tab' || !!commandOf(w, ctx) || !linked(w)

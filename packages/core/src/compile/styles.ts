@@ -1,3 +1,4 @@
+import { drawsItems } from '../document/tree.ts'
 import {
   KINDS,
   walk,
@@ -13,7 +14,7 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
-import { siteStateOk } from '../document/app.ts'
+import { itemStateOk, siteStateOk } from '../document/app.ts'
 import { PAGE_MENU_BASE, pageMenuRules } from './pageMenus.ts'
 import { tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
@@ -208,6 +209,8 @@ const classStart = (p: string) => {
 }
 
 /** Where a rule of an `on` list sits relative to the class: after a details' summary, on the control's `::before`, on the thumb of a range in either vendor's pseudo-element, or on its placeholder. */
+/** How the place of a `when` layer on a field of the row is tested: `data-row` lists those that hold. */
+const ROW = '[data-row'
 const ON = {
   summary: '>summary',
   mark: '::before',
@@ -608,6 +611,8 @@ export function prepareStyles(
     )
       r.base.push(`object-fit:${props.fit}`)
     // room for the markers inside the list's own box; a padding of the author's is written after
+    if (w.kind === 'grid' && drawsItems(w))
+      r.base.push('margin:0;padding:0;list-style:none')
     if (w.kind === 'list' && MARKERS.has(marker))
       r.base.push('padding-inline-start:1.5em')
     // a linked block is an `a`: it keeps the text colour, takes no underline, and a box is block as a div is (a row and a column are flex already)
@@ -821,9 +826,15 @@ export function prepareStyles(
       string
     >
     // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
+    // A field of the row: `data-row` on the block lists the places of the entries that hold, so rows share one class and no value of theirs is in the CSS.
     const whenAt = (x: NonNullable<typeof st.when>[number]) => {
       const site = siteStateOk(x?.state)
-      return !x || !(stateNameOk(x.state) || site) || !STATE_NAME.test(x.is)
+      const state: unknown = x?.state
+      if (itemStateOk(state))
+        return { site, at: `[data-row~="${st.when!.indexOf(x)}"]` }
+      return !x ||
+        !(stateNameOk(x.state) || site) ||
+        !STATE_NAME.test(String(x.is))
         ? undefined
         : {
             site,
@@ -840,11 +851,16 @@ export function prepareStyles(
       // an entry's own hover, dark and darkHover say the two forms in one selector, which is shorter with a tail after it
       part: WhenPart = 'decl',
     ) =>
-      site
-        ? [`${at} .${cls}`]
-        : part === 'decl'
-          ? [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
-          : [`.${cls}:where(${at},${at} *)`]
+      at.startsWith(ROW)
+        ? [`.${cls}:where(${at})`]
+        : site
+          ? [`${at} .${cls}`]
+          : part === 'decl'
+            ? [`:where(${at}) .${cls}`, `.${cls}:where(${at})`]
+            : [`.${cls}:where(${at},${at} *)`]
+    // a field's control is at most two elements inside the block that carries `data-row`, and never inside another that does
+    const partAt = (at: string) =>
+      at.startsWith(ROW) ? `${at}>*,${at}>:not([data-row])>*` : at
     // each declaration of each entry, with what it is written over: the base, and the parts of its own entry before it
     const whenParts = (Array.isArray(st.when) ? st.when : []).flatMap(x => {
       const where = whenAt(x)
@@ -1264,7 +1280,8 @@ export function prepareStyles(
       k?: CompileKind
     }[] =>
       whenParts.flatMap(x => {
-        const { at, part, under } = x
+        const { part, under } = x
+        const at = shows ? x.at : partAt(x.at)
         const own = {
           ...(x.site && { site: true as const }),
           ...(part !== 'decl' && { part, k }),
@@ -1860,7 +1877,9 @@ export function prepareStyles(
     const ctlOpenCss =
       plays && w.kind === 'field' && !ticked
         ? startRules(FIELD_INPUT, (l, cls) =>
-            l.sel ? whenSels(l.sel.at, l.sel.site, cls).slice(0, 1) : [],
+            l.sel
+              ? whenSels(partAt(l.sel.at), l.sel.site, cls).slice(0, 1)
+              : [],
           )
         : undefined
     // a transform is one declaration, so a width layer that sets part of one would take the `open` layer's part too: the open look is written again in that layer's block, the parts the layer sets last, as the write order has it
@@ -1985,7 +2004,7 @@ export function prepareStyles(
         ? undefined
         : schemes ||
             props.pressed !== undefined ||
-            w.on?.some(t => 'filter' in t.do)
+            w.on?.some(t => 'filter' in t.do || 'dir' in t.do)
           ? PRESSED_SEL
           : tabsOf(w) === 'tab'
             ? SELECTED_SEL
@@ -2315,7 +2334,7 @@ export function prepareStyles(
                   'field-control',
                   where.site
                     ? [`:where(${where.at}) .${cls}`]
-                    : whenSels(where.at, false, cls, 'hover'),
+                    : whenSels(partAt(where.at), false, cls, 'hover'),
                   ON.mark,
                   sels => `${sels.join(',')}{${colour(c)}}`,
                 ),

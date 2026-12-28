@@ -1,4 +1,5 @@
 import { CODE_NAMES } from './codeLanguages.ts'
+import { drawsItems } from './tree.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
 import { PAGE_MENUS } from './pageMenus.ts'
 import { isObj } from './rules.ts'
@@ -138,6 +139,7 @@ export type PropField = {
     | 'addresses'
     | 'levels'
     | 'search'
+    | 'order'
   min?: number
   max?: number
   int?: boolean
@@ -286,6 +288,11 @@ const LAYER_PROPS: Record<string, PropField> = {
   open: { type: 'switch' },
   closedBy: sel(CLOSEDBY),
 }
+/** Of what repeats: how many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn. */
+const FEW: Record<string, PropField> = {
+  chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
+  showFirst: { type: 'switch', unlisted: true },
+}
 /** The style of a layer: the dim behind a dialog, and where a popover opens. Only the kinds that can be a layer take them. */
 const LAYER_STYLES: (keyof Decl)[] = ['backdrop', 'anchor']
 const isDialog = (w: Node) => prop(w, 'layer') === 'dialog'
@@ -326,10 +333,12 @@ const container = (
   ...o,
 })
 
+/** The settings of a button that a field of the row decides, each true or false. */
+export const ROW_PROPS = ['pressed', 'current', 'disabled'] as const
 /** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest; the compiler's `ROW_ATTR` marks these, and a test holds the two together. */
 export const ROW_FILLED: Readonly<Record<string, readonly string[]>> = {
   image: ['src', 'link'],
-  button: ['label', 'link'],
+  button: ['label', 'link', ...ROW_PROPS],
   row: ['link'],
   column: ['link'],
   box: ['link'],
@@ -477,7 +486,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     icon: 'rows',
   }),
   grid: container({
-    tag: p => (p === 'list' ? 'li' : 'div'),
+    // one that repeats is a list, so a screen reader hears how many items it has
+    tag: (p, w) => (drawsItems(w) ? 'ul' : p === 'list' ? 'li' : 'div'),
     display: () => 'grid',
     props: {
       cols: { type: 'number', min: 1, max: 12 },
@@ -488,6 +498,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       track,
       tag,
       disabled,
+      ...FEW,
     },
     styles: [
       'gap',
@@ -539,9 +550,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       start: { type: 'number', min: 1, max: 9999, int: true },
       divide: { type: 'switch' },
       keys,
-      // How many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn.
-      chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
-      showFirst: { type: 'switch', unlisted: true },
+      ...FEW,
       // the rows are the pages of the site that hold the words typed in a field
       search: { type: 'search', unlisted: true },
     },
@@ -560,6 +569,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       header: { type: 'switch' },
       rowHeader: { type: 'switch' },
       caption: { type: 'text', maxLength: 200 },
+      ...FEW,
     },
     styles: [...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
     bindable: [],
@@ -582,7 +592,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     // `th` in a header row needs the table and row index, which the renderer decides.
     tag: () => 'td',
     display: () => 'table-cell',
-    props: { span: { type: 'number', min: 1, max: 12 } },
+    props: {
+      span: { type: 'number', min: 1, max: 12 },
+      // the order a server put the rows in, said by the header cell of the column (`aria-sort`)
+      sorted: {
+        type: 'order',
+        unlisted: true,
+        hint: 'a header cell only: "asc" or "desc", or {"value":"<site value>","asc":"<its text>","desc":"<its text>"} with at least one of the two',
+      },
+    },
     styles: [...BOX, ...PAINT, ...TYPE, ...TYPE_MORE, 'cursor'],
     bindable: [],
     label: 'Table cell',
@@ -719,7 +737,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'colorScheme',
     ],
     states: ['pressed', 'focus', 'current', 'expanded', 'disabled'],
-    bindable: ['label', 'link', 'tag', 'pressed'],
+    bindable: ['label', 'link', 'tag', 'pressed', 'current', 'disabled'],
     label: 'Button',
     icon: 'mouse-pointer',
   }),
@@ -1054,11 +1072,11 @@ function deepFreeze(v: unknown, seen = new Set<unknown>()): void {
 }
 deepFreeze(KINDS)
 
-/** Whether a block of this kind may carry `repeat`: of the kinds of Culm a list and a table, and a plug-in's container that says so. */
+/** Whether a block of this kind may carry `repeat`: of the kinds of Culm a list, a table and a grid, and a plug-in's container that says so. */
 export const canRepeat = (spec: KindSpec, kind: string) =>
   spec.repeatable &&
   spec.role === 'container' &&
-  (!Object.hasOwn(KINDS, kind) || kind === 'list' || kind === 'table')
+  (!Object.hasOwn(KINDS, kind) || ['list', 'table', 'grid'].includes(kind))
 
 /** The spec of a core kind, or of a kind the caller's plug-ins add (`extra`); undefined for any other name. */
 export function kindSpec(

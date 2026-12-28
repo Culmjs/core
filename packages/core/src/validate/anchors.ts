@@ -3,6 +3,7 @@ import { openedBy } from '../document/kinds.ts'
 import { declPaths } from '../document/layers.ts'
 import { hiddenEverywhere } from '../document/names.ts'
 import { isObj } from '../document/rules.ts'
+import { walk } from '../document/tree.ts'
 import { anchorsOf } from './opening.ts'
 
 /** What an `anchor` is refused with on a layer open at load: nothing has been clicked, so there is no button to place it against. */
@@ -46,18 +47,22 @@ const once = (s: Scope, key: Node | Node[], make: () => Counts): Counts => {
   return out
 }
 
-/** How many buttons a visitor can see that open each layer, in one tree: a block hidden on every layout holds none, and one under a repeated block is one button per row (two or more). */
+/** How many buttons a visitor can see that open each layer, in one tree: a block hidden on every layout holds none, and one under a repeated block is one button per row (two or more) but for a layer in the same row, which has its own. */
 const inTree = (s: Scope, root: Node) =>
   once(s, root, () => {
     const out: Counts = new Map()
-    const read = (w: Node, rows: boolean): void => {
+    // `rows`: what the innermost row holds
+    const read = (w: Node, rows?: Set<string>): void => {
       if (hiddenEverywhere(w)) return
-      rows ||= w.repeat !== undefined
+      if (w.repeat !== undefined) {
+        const row = (rows = new Set())
+        walk(w, x => void row.add(x.id))
+      }
       for (const id of new Set(openedBy(w)))
-        out.set(id, (out.get(id) ?? 0) + (rows ? 2 : 1))
+        out.set(id, (out.get(id) ?? 0) + (rows && !rows.has(id) ? 2 : 1))
       for (const k of w.children ?? []) read(k, rows)
     }
-    read(root, false)
+    read(root)
     return out
   })
 

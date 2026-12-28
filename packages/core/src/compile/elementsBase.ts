@@ -69,10 +69,24 @@ export type ElementCtx = {
   pageTree?: Node
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */
   targets?: ReadonlyMap<string, Node>
+  /** What the page's rows carry for the rows script, and the layers it fills (`rowMarks`). */
+  rows?: RowMarks
+  /** The buttons that are the choices of one site value (`valueChoices`). */
+  valueChoices?: ReadonlySet<string>
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
   holds?: boolean
   /** Inside the site's header, where a button that links to the open page is marked. */
   header?: boolean
+}
+
+/** What the rows of a page carry (compile/rows.ts `rowMarks`). */
+export type RowMarks = {
+  /** A row's `data-r`, by its node. */
+  data: ReadonlyMap<Node, string>
+  /** The layers a row's button fills. */
+  sheets: ReadonlySet<string>
+  /** The lists something sorts. */
+  sorted: ReadonlySet<string>
 }
 
 /** The context inside the walk: the tree's tab attributes are worked out once. */
@@ -91,6 +105,10 @@ export type Props = Record<string, unknown>
 export const SAFE_ID = /^[a-z0-9.~]{1,2500}$/
 /** The DOM id of a node that something points at. The prefix keeps it clear of the page's own ids. */
 export const domId = (id: string) => `w-${id}`
+
+/** The DOM id of what holds the rows of a list: a table's body, so its header is left alone. */
+export const rowsId = (id: string, ctx: Pick<ElementCtx, 'targets'>) =>
+  ctx.targets?.get(id)?.kind === 'table' ? `${domId(id)}-rows` : domId(id)
 
 /**
  * The attributes a node's states write. Every name and value passes the same grammar as at save, so a tree that skipped

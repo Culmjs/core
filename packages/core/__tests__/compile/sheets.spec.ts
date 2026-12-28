@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { Node, SiteDocument } from '../../src/index.ts'
+import { node } from '../kit.ts'
+import {
+  details,
+  item,
+  LIVE,
+  LIVE_SITE,
+  page,
+  problems,
+  said,
+  sheet,
+  trains,
+} from '../rowsKit.ts'
+
+const title: Node = {
+  ...node('sh', 'text'),
+  props: {
+    level: 'h2',
+    runs: [{ text: 'To ' }, { text: '', bind: item('to') }],
+  },
+}
+
+test('a sheet outside the list is filled from the row whose button opens it: a row carries what the sheet reads and nothing else', () => {
+  const { html, stats } = page([
+    trains([said('t', 'code'), details()]),
+    sheet([title, said('s', 'status')]),
+  ])
+  const said1 = html
+    .match(/data-r="(\{[^"]*\})"/)![1]!
+    .replaceAll('&quot;', '"')
+  assert.deepEqual(JSON.parse(said1), { to: 'Wien', status: 'Delayed' })
+  assert.ok(!html.includes('note 0'))
+  // the browser's own command waits in a mark, so with no script no empty sheet opens
+  assert.ok(!html.includes('command="show-modal"'))
+  assert.match(html, /data-r-open="[^"]*w-sheet[^"]*show-modal/)
+  assert.match(html, /<dialog[^>]* data-r=""/)
+  assert.ok(stats.scriptBytes.rows)
+  // the same list with no sheet carries none of it
+  const plain = page([trains([said('t', 'code')])])
+  assert.ok(!plain.html.includes('data-r'))
+  assert.equal(plain.stats.scriptBytes.rows, undefined)
+})
+
+test('a live row opens a sheet, and a live list may sit in one', () => {
+  const inside: Node = {
+    ...trains([said('p', 'code')], { id: 'inrow' }),
+    id: 'inner',
+    live: { source: 'trains', load: 'trigger' },
+  }
+  const r = page(
+    [trains([details()], {}, LIVE), sheet([title, inside])],
+    LIVE_SITE,
+  )
+  assert.equal([...r.html.matchAll(/<template><li[^>]* data-r=""/g)].length, 2)
+})
+
+test('each is refused where nothing would fill the layer, and a sheet where it would stay empty', () => {
+  const at = (nodes: Node[], more: Partial<SiteDocument> = {}) =>
+    problems(nodes, more)
+  assert.deepEqual(at([sheet([title], { props: {} })]), [
+    'each fills a dialog or popover from the row that opened it: give this block a layer, or repeat the source in a list.',
+  ])
+  assert.deepEqual(
+    at([
+      sheet([{ ...title, props: { level: 'h2', runs: [{ text: 'A' }] } }], {
+        each: 'boats',
+      }),
+    ])[0],
+    'Source "boats" is not registered.',
+  )
+  const far =
+    'This button opens "sheet", which shows a row of "trains", but the button is in no row of "trains".'
+  assert.deepEqual(
+    at([trains([said('t', 'code')]), details(), sheet([title])]),
+    [far],
+  )
+  assert.deepEqual(
+    at([
+      trains([said('t', 'code')]),
+      details({
+        props: { label: 'Open' },
+        on: [{ on: 'click', do: { open: 'sheet' } }],
+      }),
+      sheet([title]),
+    ]),
+    [far],
+  )
+  // a close is allowed anywhere
+  assert.deepEqual(
+    at([
+      trains([details()]),
+      sheet([
+        title,
+        details({
+          id: 'x',
+          props: { label: 'Close', opens: 'sheet', command: 'close' },
+        }),
+      ]),
+    ]),
+    [],
+  )
+  const inside = (n: Node) => at([trains([details()]), sheet([title, n])])
+  assert.deepEqual(
+    inside({
+      ...node('l', 'list', [node('b', 'box')]),
+      repeat: { source: item('stops') },
+    }),
+    [
+      'A sheet is filled when it opens, so it cannot repeat a list of its row. Set a site value from the row and load a live list with it.',
+    ],
+  )
+  assert.deepEqual(inside(said('i', 'code', { showIf: item('full') })), [
+    'A sheet is filled when it opens, so a show condition on the row is not judged. Hide the block with a when layer on item.<field> that sets hidden.',
+  ])
+  assert.match(
+    inside({ ...node('f', 'image'), bind: { fallback: item('code') } })[0]!,
+    /^This block binds "fallback" to a field of the row, but a sheet fills only/,
+  )
+  // each row has a button for it, so it has no one button to stand beside
+  assert.deepEqual(
+    at([
+      trains([
+        details({
+          props: { label: 'Open', opens: 'sheet', command: 'show-popover' },
+        }),
+      ]),
+      sheet([title], {
+        style: { base: { anchor: { side: 'bottom' } } },
+        props: { layer: 'popover-auto' },
+      }),
+    ]).length,
+    1,
+  )
+})

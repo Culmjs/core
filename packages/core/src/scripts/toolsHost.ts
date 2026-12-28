@@ -10,6 +10,7 @@ type E = HTMLElement & {
   _k?: number
   _b?: [E, string][]
   _e?: () => void
+  _N?: boolean
 }
 
 /*
@@ -44,7 +45,8 @@ const rm = matchMedia('(prefers-reduced-motion: reduce)').matches,
   draw = (t: E) => {
     const all = rows(t),
       q = t._D || '',
-      m = all.filter(r => !q || ga(r, 'tag').split(' ').includes(q)),
+      // the rows script says which rows its own filters leave out
+      m = all.filter(r => !r._N && (!q || ga(r, 'tag').split(' ').includes(q))),
       n = +ga(t, 'chunk'),
       b = t._b!,
       k = b.some(x => x[1] != 'filter'),
@@ -199,6 +201,8 @@ const run = () => {
   fromHash()
   lists.forEach(draw)
 }
+// what the rows script has a new filter or order drawn with, so that this stays the one writer of a list these tools work on
+;(d as unknown as { _V: typeof pick })._V = pick
 run()
 w.addEventListener('hashchange', fromHash)
 w.addEventListener('resize', () =>

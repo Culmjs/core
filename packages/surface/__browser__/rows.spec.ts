@@ -98,3 +98,52 @@ test('CUJ 9a: text, caret and focus stay on B for every arrangement that keeps i
   }
   assert.deepEqual(failures, [])
 })
+
+test('a row that a change of data dresses anew keeps its element, so the focus stays on its button', async () => {
+  const full = (on: boolean) => ({
+    rows: { tasks: [{ id: 'a', title: on ? 'A' : 'B' }] },
+  })
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('l', 'list', {
+        repeat: { source: 'tasks' },
+        children: [
+          n('row', 'column', {
+            style: {
+              when: [
+                { state: 'item.title', is: 'A', decl: { opacity: 0.5 } },
+                { state: 'item.title', is: 'B', decl: { opacity: 0.25 } },
+              ],
+            },
+            children: [
+              n('b', 'button', {
+                props: { label: 'Done' },
+                action: { name: 'done', description: 'Mark done' },
+              }),
+            ],
+          }),
+        ],
+      }),
+    ),
+    data: full(true),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const seen = () =>
+    p.page.evaluate<unknown[]>(`(() => {
+      const b = window.root.querySelector('[data-id="b~k61"]'), r = window.root.querySelector('[data-id="row~k61"]')
+      return [getComputedStyle(r).opacity, r === window.row, window.root.activeElement === b]
+    })()`)
+  await p.page.evaluate(`{
+    window.row = window.root.querySelector('[data-id="row~k61"]')
+    window.root.querySelector('[data-id="b~k61"]').focus()
+  }`)
+  assert.deepEqual(await seen(), ['0.5', true, true])
+  const r = s.setData(full(false))
+  assert.ok(r.ok)
+  assert.equal(r.patch.css, undefined)
+  await p.send(r.patch)
+  assert.deepEqual(await seen(), ['0.25', true, true])
+})

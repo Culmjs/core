@@ -1,5 +1,5 @@
-import type { Node, Page, SiteDocument } from './types.ts'
-import { isObj } from './rules.ts'
+import type { Node, Page, Ref, Run, SiteDocument } from './types.ts'
+import { UNSAFE_FIELDS, isObj } from './rules.ts'
 import { walk } from './tree.ts'
 
 /** A web service the site's pages may call. `reports` marks the one that also receives policy violation reports. */
@@ -30,6 +30,14 @@ export const nameOk = (v: unknown): v is string =>
 /** `site.<name>`: the state a `when` layer reads to follow a site value. */
 export const siteStateOk = (v: unknown): v is string =>
   typeof v === 'string' && v.startsWith('site.') && nameOk(v.slice(5))
+
+/** `item.<field>`: the state a `when` layer reads to follow a field of the row the block is in. */
+export const itemStateOk = (v: unknown): v is string =>
+  typeof v === 'string' &&
+  v.length > 5 &&
+  v.length <= 105 &&
+  v.startsWith('item.') &&
+  !UNSAFE_FIELDS.includes(v.slice(5))
 
 /** A value that outlives a page view: it lives as long as the view, the tab, or across visits. `secret` is sent as `Authorization: Bearer <value>` to that one backend and to nothing else. */
 export type SiteValue = {
@@ -134,3 +142,25 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
   }
   return roots.some(holds)
 }
+
+/** Every reference of one node (not of its children) to a field of a row: its bindings, its runs, its `when` layers and what a click sets from the row. */
+export function itemRefs(w: Node): Ref[] {
+  const runs = Array.isArray(w.props?.runs) ? (w.props.runs as Run[]) : []
+  return [
+    ...Object.values(isObj(w.bind) ? w.bind : {}),
+    ...runs.flatMap(r => (isObj(r) ? [r.bind, r.bindHref] : [])),
+    ...(Array.isArray(w.style?.when) ? w.style.when : []).flatMap(x =>
+      itemStateOk(x?.state)
+        ? [{ from: 'item' as const, field: x.state.slice(5) }]
+        : [],
+    ),
+    ...(Array.isArray(w.on) ? w.on : []).flatMap(t =>
+      isObj(t?.do) && 'to' in t.do && isObj(t.do.to) ? [t.do.to as Ref] : [],
+    ),
+  ].filter((r): r is Ref => isObj(r) && r.from === 'item')
+}
+
+/** Whether a field does something with no form around it: a `change` trigger on a site, an `action` on a surface. */
+export const usedAlone = (w: Node): boolean =>
+  w.action !== undefined ||
+  (Array.isArray(w.on) && w.on.some(t => isObj(t) && t.on === 'change'))

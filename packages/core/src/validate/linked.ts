@@ -1,3 +1,4 @@
+import { drawsItems } from '../document/tree.ts'
 import type { Component, Node, Run } from '../document/index.ts'
 import { isLinked } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
@@ -88,7 +89,7 @@ export function checkLinked(
         'Its layer makes the block a popover or dialog, but a block with a link is drawn as an a: remove the link, or remove the layer.',
         'props.layer',
       )
-    if (parent?.kind === 'list')
+    if (parent && drawsItems(parent))
       say(
         'Its link cannot sit directly in a list, where the block is drawn as the list item: put the linked block inside the item.',
         at,

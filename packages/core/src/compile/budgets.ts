@@ -45,6 +45,8 @@ export type PageStats = {
     gpuHost?: number
     live?: number
     nav?: number
+    /** The rows script, on a page whose rows follow their data in the page. Reported, and not part of `appScripts`. */
+    rows?: number
     islands?: number
     /** The pointer script, on a page with a tracked container. */
     pointer?: number

@@ -57,6 +57,12 @@ export const UNSAFE_FIELDS: readonly string[] = [
 export const hasControl = (v: string) =>
   [...v].some(ch => ch.charCodeAt(0) < 32 || ch === '\x7f')
 
+/** A text with each half of a surrogate pair that stands alone replaced, as a file writes it: `encodeURIComponent` throws on one. */
+export const wellFormed = (s: string) => s.replace(/\p{Cs}/gu, '\ufffd')
+
+/** The most characters a click sets a text value to. */
+export const VALUE_WORD_MAX = 200
+
 /** Safe address schemes only; a leading `//`, a backslash or a control character can escape to another host. Used before an address is saved and before it is written. */
 export const urlOk = (v: string) =>
   !hasControl(v) &&

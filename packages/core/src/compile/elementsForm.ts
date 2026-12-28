@@ -1,6 +1,6 @@
 import { postedName, walk, type Link } from '../document/index.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
-import { nameOk } from '../document/app.ts'
+import { nameOk, usedAlone } from '../document/app.ts'
 import { langOf } from '../document/languages.ts'
 import { PAGE_MENUS } from '../document/pageMenus.ts'
 import { pageMenu } from './pageMenus.ts'
@@ -346,7 +346,13 @@ function unname(
 function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
   // a link or a trigger that points at the field lands on its control, which takes the focus (the first choice of a radio group)
   const { id: target, ...attrs } = all
-  const name = postedName(p)
+  // outside a form nothing is posted; a radio group still needs one name of its own, and in a repeated row its id carries the row
+  const name =
+    ctx.inForm || !usedAlone(w)
+      ? postedName(p)
+      : p.input === 'radio'
+        ? `r-${w.id}`
+        : undefined
   const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =

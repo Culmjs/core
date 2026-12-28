@@ -17,14 +17,22 @@ const hosts = [
  * Names shared across scripts on purpose:
  * - `_r`: `document` marker `navHost` clears so a swapped-in page re-runs `statesHost`
  * - `_P`: state write hook `statesHost` exposes, and `liveHost` and the form script in `base` call
- * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost` and `islandsHost`
+ * - `_N` on a row: the rows script's filters leave it out; `_V` on the document: the list tools' draw, which that script calls for a list they
+ *   work on (`_b`), with the tag it is filtered by (`_D`)
+ * - `_R`: the data of a row, which `liveHost` puts on the row it draws and `rowsHost` reads
+ * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost`, `islandsHost` and `rowsHost`
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
 const shared: Record<string, string[]> = {
   _r: ['statesHost.ts', 'navHost.ts'],
   _P: ['statesHost.ts', 'liveHost.ts', 'base.ts'],
-  __culm: ['liveHost.ts', 'navHost.ts', 'islandsHost.ts'],
+  _R: ['liveHost.ts', 'rowsHost.ts'],
+  _N: ['toolsHost.ts', 'rowsHost.ts'],
+  _V: ['toolsHost.ts', 'rowsHost.ts'],
+  _b: ['toolsHost.ts', 'rowsHost.ts'],
+  _D: ['toolsHost.ts', 'rowsHost.ts'],
+  __culm: ['liveHost.ts', 'navHost.ts', 'islandsHost.ts', 'rowsHost.ts'],
   __culmBeaconLocal: ['beaconHost.ts', 'vendorsHost.ts'],
   culmGpu: ['gpuHost.ts', 'gpuTrustedHost.ts'],
 }

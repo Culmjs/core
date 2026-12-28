@@ -949,7 +949,7 @@ test('compact insert and update keep current, invalid, focus, checked, pressed, 
           ...Object.fromEntries(layers.map(l => [l, { color: '#0000ff' }])),
         },
       }
-      // A field has to be inside a form.
+      // A field that nothing uses goes in a form.
       return {
         op: 'insert',
         node:
