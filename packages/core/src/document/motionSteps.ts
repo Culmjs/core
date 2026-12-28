@@ -74,7 +74,7 @@ function isTarget(v: unknown): v is MotionTarget {
     !Object.keys(v).every(k => targetKeys.has(k)) ||
     typeof v.id !== 'string' ||
     v.id.length > 41 ||
-    (Object.hasOwn(v, 'part') && v.part !== 'path')
+    (Object.hasOwn(v, 'part') && !oneOf(v.part, ['path', 'children']))
   )
     return false
   const parts = v.id.split('.')
@@ -83,8 +83,8 @@ function isTarget(v: unknown): v is MotionTarget {
 
 /** The same data grammar for authored steps, registration probes and actual factory results. */
 export function checkSteps(steps: unknown, say: Say) {
-  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 16)
-    return say('A motion sequence needs 1 to 16 steps.', 'motion.steps')
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > 64)
+    return say('A motion sequence needs 1 to 64 steps.', 'motion.steps')
   for (const [i, s] of steps.entries()) {
     const path = `motion.steps.${i}`
     if (!isObj(s)) {
@@ -145,7 +145,7 @@ export function stepsTier(steps: Step[]): 1 | 2 {
       !!staggerMs ||
       !!w ||
       (typeof t === 'object'
-        ? t.part === 'path' || typeof first !== 'object' || first.id !== t.id
+        ? !!t.part || typeof first !== 'object' || first.id !== t.id
         : (t !== 'self' && t !== 'children') || first !== t),
   )
     ? 2

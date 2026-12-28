@@ -6,6 +6,7 @@ import {
   defaultSiteStyles,
   insertBlock,
   kindSpec,
+  motionsOf,
   readSettings,
   targetOf,
   walk,
@@ -619,8 +620,8 @@ export function fileEdits(
         const id = targetOf(t?.do)
         if (id) targets.push(id)
       }
-      if (n.motion && 'steps' in n.motion)
-        for (const s of n.motion.steps)
+      for (const m of motionsOf(n))
+        for (const s of 'steps' in m ? m.steps : [])
           if (
             typeof s.target === 'object' &&
             s.target !== null &&

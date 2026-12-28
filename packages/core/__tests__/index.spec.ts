@@ -107,6 +107,7 @@ const PUBLIC_NAMES = [
   'lowerMotion',
   'memoryStore',
   'migrate',
+  'motionsOf',
   'move',
   'onlyScheme',
   'originsOf',

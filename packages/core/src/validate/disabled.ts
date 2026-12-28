@@ -2,7 +2,7 @@ import type { Component, Node } from '../document/index.ts'
 import { isOff, openedBy } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { tabInfo, tabsOf } from '../document/tabs.ts'
-import { walk } from '../document/tree.ts'
+import { motionsOf, walk } from '../document/tree.ts'
 import type { Ctx, Tree } from './common.ts'
 import { control } from './linked.ts'
 import { judge } from './opening.ts'
@@ -30,7 +30,7 @@ const isLink = (w: Node) =>
 
 /** What answers the pointer on a block that is no control: a hover motion also gives it a tab stop (compile/motion.ts). */
 const hovers = (w: Node) =>
-  w.motion?.trigger === 'hover'
+  motionsOf(w).some(m => m.trigger === 'hover')
     ? 'a hover motion'
     : Array.isArray(w.on) && w.on.some(t => t.on === 'hover')
       ? 'a hover trigger'

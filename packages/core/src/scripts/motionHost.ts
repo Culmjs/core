@@ -106,8 +106,15 @@ export function hostMotion(
   const schedule = (r: () => void) => (pending.add(r), drive())
   const cancel = (r: () => void) => pending.delete(r) && drive()
 
-  doc.querySelectorAll('[' + attr + ']').forEach(owner => {
-    const s: Scene = JSON.parse(owner.getAttribute(attr)!)
+  doc
+    .querySelectorAll('[' + attr + ']')
+    .forEach(owner =>
+      ([] as Scene[])
+        .concat(JSON.parse(owner.getAttribute(attr)!))
+        .forEach(s => scene(owner, s)),
+    )
+  // `_on` counts the programs of the owner that run: `data-cm-on` stays until the last one stops.
+  function scene(owner: Element & { _on?: number }, s: Scene) {
     if (interactive && s.native && clock('view')) return
     const tr = s.trigger,
       parts = s.parts,
@@ -151,7 +158,13 @@ export function hostMotion(
         owned.set(k || a, a),
         animations.push(a)
       )
-      const marked = (v: boolean) => owner.toggleAttribute('data-cm-on', v)
+      let held = false
+      const marked = (v: boolean) => {
+        if (v != held) owner._on = (owner._on || 0) + (v ? 1 : -1)
+        held = v
+        owner.toggleAttribute('data-cm-on', !!owner._on)
+        return v
+      }
       const watchSize = (r: () => void, els: Element[] = [owner]) => {
         sizes = new RO(r)
         els.forEach(e => sizes!.observe(e))
@@ -553,6 +566,6 @@ export function hostMotion(
     media.addEventListener('change', cfg, abortable ? { signal } : undefined)
     if (abortable) abort(signal, clear)
     cfg()
-  })
+  }
   if (abortable) abort(signal, () => delete doc._cm)
 }

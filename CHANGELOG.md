@@ -61,6 +61,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check` reports `motion-refused` as advice: a shader region or a split text that stays static, with the reason.
 - A scroll motion takes `startPercent` and `endPercent`; a step takes `with: "previous"` to start with the one before it.
 - **A shader may call `fract`, `floor`, `mod`, `pow`, `sqrt`, `step` and `atan`, and write `+=`, `-=`, `*=` and `/=`.** A call of a function that does not exist now lists the ones that do.
+- **`motion` takes a list of 1 to 4 motions, each with its own trigger**, so a card can enter and also lift under the pointer, and a shader block can have letters that rise. Two of them may not move the same thing of one target. `Node.motion` is `Motion | Motion[]` for code that reads a document; `motionsOf(node)` gives the list.
+- **`target: { "id": "lamps", "part": "children" }`** moves the blocks inside an inner block, one after the other with `staggerMs`.
 
 ### Changed
 
@@ -106,6 +108,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
 - `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
 - With `features.gpu` off, a shader is refused with what to ask the person who owns the site. It said only that GPU support is needed.
+- A motion, and an effect of a plug-in, may have 64 steps. It was 16.
 
 ### Fixed
 

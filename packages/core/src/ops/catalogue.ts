@@ -867,7 +867,7 @@ export const OPERATIONS: readonly Entry[] = [
   ),
   entry(
     'setMotion',
-    { tree, id, motion: ['Motion|null', false] },
+    { tree, id, motion: ['Motion|Motion[]|null', false] },
     {
       op: 'setMotion',
       tree: T,

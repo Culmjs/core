@@ -12,7 +12,7 @@ import { builtinOps } from '../document/shader/cost.ts'
 import { checkKeys } from '../document/motionSteps.ts'
 import { fieldsOf, isNum, isRecord } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
-import { templateIndex } from '../document/tree.ts'
+import { gpuMotion, templateIndex } from '../document/tree.ts'
 import {
   cloneSettings,
   customKeys,
@@ -23,7 +23,7 @@ import {
 import type { GpuEffectDef, Registry } from '../registry/index.ts'
 import { contours, CONTOURS_ID } from '../registry/gpuBuiltins.ts'
 import { layoutDisplays, WIDTHS } from '../layout/display.ts'
-import { add, type Ctx } from './common.ts'
+import type { Ctx } from './common.ts'
 import { visibleText } from './required.ts'
 
 /** What both a shader attachment and a new shader are refused with while the project has shaders off. */
@@ -162,8 +162,11 @@ const attachmentKeys = fieldsOf<GpuMotion>({
   settings: true,
   poster: true,
 })
-export function checkGpuMotion(c: Ctx, w: Node, m: Record<string, unknown>) {
-  const say = (message: string, path: string) => add(c, w, message, path)
+export function checkGpuMotion(
+  c: Ctx,
+  m: Record<string, unknown>,
+  say: (message: string, path: string, code?: Problem['code']) => void,
+) {
   checkKeys(m, attachmentKeys, 'motion', say)
   if (m.trigger !== 'enter-view')
     say('A GPU attachment needs an enter-view trigger.', 'motion.trigger')
@@ -176,7 +179,7 @@ export function checkGpuMotion(c: Ctx, w: Node, m: Record<string, unknown>) {
   )
     say('A GPU poster must be one local asset id.', 'motion.poster')
   if (!c.reg.gpu?.enabled)
-    return add(c, w, GPU_OFF, 'motion.gpu', 'UNSUPPORTED_CAPABILITY')
+    return say(GPU_OFF, 'motion.gpu', 'UNSUPPORTED_CAPABILITY')
   const name = m.gpu
   const settings = gpuName(name) ? c.gpuSettings.get(name) : undefined
   if (!settings)
@@ -257,7 +260,7 @@ export function gpuOwnerProblems(tree: Node, scheme: Look['dark']) {
       // An optional child or a zero-row repeat cannot supply its parent's only fallback.
       if (!k.showIf && !k.showIfAny?.length && i < template) found |= contents
     }
-    if (mask && w.motion && 'gpu' in w.motion)
+    if (mask && gpuMotion(w))
       covered.set(w.id, covered.get(w.id) !== false && found === mask)
     // an `atWidth` entry may take it away at a width nobody knows here
     return w.style?.atWidth?.some(x => x.decl.hidden) ? 0 : found
@@ -269,7 +272,7 @@ export function gpuOwnerProblems(tree: Node, scheme: Look['dark']) {
     let containsForm = form
     for (const k of w.children ?? [])
       if (scan(k, inForm || form)) containsForm = true
-    if (w.motion && 'gpu' in w.motion) {
+    if (gpuMotion(w)) {
       if (inForm || containsForm)
         problems.set(
           w,

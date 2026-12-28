@@ -16,7 +16,8 @@ export type MotionTarget =
   | 'words'
   | 'letters'
   | 'path'
-  | { id: string; part?: 'path' }
+  /** With `part`: the path of that shape, or the blocks in that block, one after the other with `staggerMs`. */
+  | { id: string; part?: 'path' | 'children' }
 
 export type Frame = {
   opacity?: number

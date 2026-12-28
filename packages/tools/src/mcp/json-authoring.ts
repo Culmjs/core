@@ -321,7 +321,7 @@ export const editSchema = (
           node: {
             ...obj,
             properties: {
-              motion: obj,
+              motion: { type: ['object', 'array'] },
               tool: obj,
               ...(live ? { live: obj } : {}),
             },
@@ -343,7 +343,7 @@ export const editSchema = (
           hide: { anyOf: [obj, { type: 'null' }] },
           state: { anyOf: [{ type: 'array' }, { type: 'null' }] },
           on: { anyOf: [{ type: 'array' }, { type: 'null' }] },
-          motion: { anyOf: [obj, { type: 'null' }] },
+          motion: { type: ['object', 'array', 'null'] },
           ...(live ? { live: { anyOf: [obj, { type: 'null' }] } } : {}),
           tool: { anyOf: [obj, { type: 'null' }] },
           style: obj,

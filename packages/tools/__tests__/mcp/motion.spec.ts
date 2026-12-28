@@ -7,6 +7,7 @@ import { API_VERSION, find } from '@culmjs/core'
 import { copyFixture } from '../fixtures.ts'
 import { folderMcpOptions, main } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
+import { buildWrite } from '../../src/jsx/write.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { connectClient, files, serve } from './serve.ts'
 
@@ -517,4 +518,69 @@ test('effect list continuation covers every name at one revision and refuses a s
   })
   assert.equal(stale.error, true)
   assert.equal(stale.json.problems[0].code, 'REVISION_CONFLICT')
+})
+
+test('a list of motions is written by insert, update and JSX, and a wrong target in it names its place and its operation', async () => {
+  const dir = await copyFixture('site-basic')
+  const call = await compact(dir)
+  let { revision } = await ok(call, 'describe')
+  const list = [
+    sequence,
+    {
+      ...sequence,
+      trigger: 'hover',
+      steps: [{ ...step, from: { yPx: 0 }, to: { yPx: -6 } }],
+    },
+  ]
+  const inner = (id: string) => [
+    sequence,
+    { ...sequence, trigger: 'hover', steps: [{ ...step, target: { id } }] },
+  ]
+  const write = async (ops: object[]) =>
+    ({ revision } = await ok(call, 'write', {
+      baseRevision: revision,
+      page: 'home',
+      ops,
+    }))
+  await write([
+    {
+      op: 'insert',
+      node: { id: 'lift', kind: 'text', text: 'Lift', motion: list },
+    },
+    {
+      op: 'insert',
+      node: {
+        id: 'later',
+        kind: 'column',
+        children: [{ id: 'leaf', kind: 'text', text: 'Leaf' }],
+      },
+    },
+  ])
+  await write([{ op: 'update', id: 'later', motion: inner('leaf') }])
+  const read = (await serve(dir)).call
+  assert.deepEqual((await readNode(read, 'lift')).motion, list)
+  assert.deepEqual((await readNode(read, 'later')).motion, inner('leaf'))
+  const bad = await call('write', {
+    baseRevision: revision,
+    page: 'home',
+    ops: [
+      { op: 'update', id: 'later', motion: inner('leaf') },
+      { op: 'remove', id: 'leaf' },
+    ],
+  })
+  assert.equal(bad.error, true)
+  assert.match(bad.json.problems[0].path, /motion\.1\.steps\.0\.target$/)
+  const { doc, registry } = await (async () => {
+    const { loaded, registry } = await openProject(dir)
+    return { doc: loaded.doc!, registry }
+  })()
+  const jsx = buildWrite(doc, registry, {
+    page: 'home',
+    append: true,
+    jsx: `<Text id="lifted" motion={${JSON.stringify(list)}}>Lifted</Text>`,
+  })
+  assert.ok(jsx.ok, JSON.stringify(jsx))
+  assert.ok(
+    JSON.stringify(jsx.ops).includes(`"motion":${JSON.stringify(list)}`),
+  )
 })

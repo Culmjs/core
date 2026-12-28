@@ -2,6 +2,7 @@ import { translations } from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { idsOn, sectionsAsked } from '../document/sections.ts'
+import { gpuMotion, stepMotions } from '../document/tree.ts'
 import {
   walk,
   type Node,
@@ -863,10 +864,8 @@ export function build(
           if (siteStateOk(x.state)) readValues.add(x.state.slice(5))
         if (w.kind === 'embed' && typeof w.props?.provider === 'string')
           embeds.add(w.props.provider)
-        if (w.motion) {
-          if ('gpu' in w.motion) hasGpu = page.on
-          else hasSteps = true
-        }
+        if (gpuMotion(w)) hasGpu = page.on
+        if (stepMotions(w).length) hasSteps = true
       })
   const rendered = hasGpu || hasSteps ? new Map<Node, HtmlNode>() : undefined
   // tools ship on a published page of a site that turns them on, when a plug-in supplies the script

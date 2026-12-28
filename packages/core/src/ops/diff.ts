@@ -1,3 +1,4 @@
+import { motionsOf } from '../document/tree.ts'
 import { canonicalJson } from '../document/hash.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { paged, tagOf } from './cap.ts'
@@ -350,11 +351,7 @@ export function diffAll(
     )
     for (const t of B.list)
       for (const { node } of index(t.root).values())
-        if (
-          isObj(node.motion) &&
-          'gpu' in node.motion &&
-          names.has(node.motion.gpu)
-        ) {
+        if (motionsOf(node).some(m => 'gpu' in m && names.has(m.gpu))) {
           dirty.add(t.key)
           break
         }

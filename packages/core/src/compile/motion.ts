@@ -7,7 +7,7 @@ import type {
   Step,
   StepMotion,
 } from '../document/index.ts'
-import { find, orderedChildren, walk } from '../document/tree.ts'
+import { find, orderedChildren, stepMotions, walk } from '../document/tree.ts'
 import { cssEase } from '../scripts/motionEase.ts'
 import { LINKABLE, isOff } from '../document/kinds.ts'
 import { hoverOnScript, motionTier } from '../document/motionSteps.ts'
@@ -192,6 +192,8 @@ type Pending = {
   steps: Step[]
   state?: Binding
   pinChild?: Node
+  /** CSS plays it where the browser can: the host then leaves it alone. */
+  native?: true
 }
 
 /** A neutral clock can move when a sibling resizes or a declared state changes
@@ -219,7 +221,6 @@ function timelines(
   programs: Pending[],
   site: HtmlNode,
   rendered: ReadonlyMap<Node, HtmlNode>,
-  native: ReadonlySet<Node>,
   style: InlineStyles,
   inlineClasses: Set<string>,
   appear: ReadonlyMap<HtmlNode, number>,
@@ -243,10 +244,19 @@ function timelines(
   const geometry = new Map<HtmlNode, HtmlNode>()
   const layoutOwners = new Set<HtmlNode>()
   const splitRules = new Set<string>()
+  const byOwner = new Map<HtmlNode, Scene[]>()
   let timeline = false
   let playbackOnly = true
   let alpha = false
-  for (const { w, motion: m, owner, steps, state, pinChild } of programs) {
+  for (const {
+    w,
+    motion: m,
+    owner,
+    steps,
+    state,
+    pinChild,
+    native,
+  } of programs) {
     const bound: BoundStep[] = []
     const draw = new Set<number>(),
       reveals = new Set<number>()
@@ -262,16 +272,11 @@ function timelines(
     }
     for (const step of steps) {
       const t = step.target
-      const part =
-        typeof t === 'object'
-          ? t.part
-          : t === 'self' || t === 'children'
-            ? undefined
-            : t
+      const inner = typeof t === 'object' ? t.part : t
+      const part = inner === 'self' || inner === 'children' ? undefined : inner
+      const at = typeof t === 'object' ? find(w, t.id) : w
       const nodes =
-        t === 'children'
-          ? orderedChildren(w)
-          : [typeof t === 'object' ? find(w, t.id) : w]
+        inner === 'children' ? (at ? orderedChildren(at) : []) : [at]
       const targets: number[] = []
       for (const n of nodes) {
         if (!n) continue
@@ -315,7 +320,7 @@ function timelines(
     const scene: Scene = {
       trigger,
       ...prepareTracks(bound, reveals),
-      ...(native.has(w) && { native: true }),
+      ...(native && { native: true }),
       ...(m.repeat && { loop: true }),
       ...(range && { range: [range[0] / 100, range[1] / 100] }),
       ...(draw.size && { draw: [...draw] }),
@@ -349,7 +354,9 @@ function timelines(
       pin!(scene, owner, visual, m.pinPx)
       transformBox(pinChild, visual, scene.child!)
     }
-    ;(owner.attrs ??= {})['data-culm-motion'] = JSON.stringify(scene)
+    const scenes = byOwner.get(owner)
+    if (scenes) scenes.push(scene)
+    else byOwner.set(owner, [scene])
     timeline = true
     playbackOnly &&=
       (trigger === 'enter-view' || trigger === 'load') &&
@@ -362,6 +369,11 @@ function timelines(
     alpha ||=
       usesReveal(scene.tracks) || !!scene.parts?.some(p => usesReveal(p.tracks))
   }
+  // one motion is written as it is, two or more as a list
+  for (const [owner, scenes] of byOwner)
+    (owner.attrs ??= {})['data-culm-motion'] = JSON.stringify(
+      scenes.length > 1 ? scenes : scenes[0],
+    )
   if (layoutOwners.size) markFlowInputs(site, layoutOwners)
   const css =
     [...splitRules].join('') +
@@ -618,10 +630,11 @@ function writeTracks(
 function aside(steps: Step[], w: Node): Step[] {
   const held = steps.some(({ target: t, from, to }) => {
     if (![from, to].some(f => f.xPx ?? f.xPercent)) return false
+    const at = typeof t === 'object' ? find(w, t.id) : w
     const on =
-      t === 'children'
-        ? (w.children ?? [])
-        : [typeof t === 'object' ? find(w, t.id) : w]
+      (typeof t === 'object' ? t.part : t) === 'children'
+        ? (at?.children ?? [])
+        : [at]
     return on.some(n => heldAside(n?.style))
   })
   if (held) return steps
@@ -631,6 +644,40 @@ function aside(steps: Step[], w: Node): Step[] {
     ...(f.xPercent !== undefined && { xPercent: neg(f.xPercent) }),
   })
   return steps.map(s => ({ ...s, from: flip(s.from), to: flip(s.to) }))
+}
+
+/** Whether a frame leaves nothing of its target to see. */
+const unseen = (f: Frame) =>
+  f.opacity === 0 || f.scale === 0 || f.scaleX === 0 || f.draw === 0
+
+/** The blocks that a motion of a composed tree starts unseen and holds so until it plays: paper has no motion, so a print sheet shows them (`opacity`, `scale`, `translate`, `clip-path` and `stroke-dashoffset`, on the block and, for split text and a drawn line, on what is inside it).
+ * A hover, press, pointer or state motion holds nothing before it plays, and one that ends unseen went away on purpose. */
+export function startsUnseen(tree: Node): Set<Node> {
+  const out = new Set<Node>()
+  walk(tree, w => {
+    for (const m of stepMotions(w)) {
+      if (!('steps' in m)) continue
+      if (!['load', 'enter-view', 'scroll'].includes(m.trigger as string))
+        continue
+      const seen = new Set<string>()
+      for (const { target: t, from, mask } of m.steps) {
+        const inner = typeof t === 'object' ? t.part : t
+        const at = typeof t === 'object' ? find(w, t.id) : w
+        for (const n of inner === 'children' ? (at?.children ?? []) : [at]) {
+          // only the first step that moves a property holds its first frame before it plays
+          const first = Object.fromEntries(
+            Object.entries(from).filter(([k]) => {
+              const key = `${n?.id} ${inner} ${k}`
+              return !seen.has(key) && seen.add(key)
+            }),
+          )
+          if (n && (unseen(first) || (mask && Object.keys(first).length)))
+            out.add(n)
+        }
+      }
+    }
+  })
+  return out
 }
 
 /** Emit only after the real builders have chosen their elements. A table's tbody, a
@@ -654,8 +701,6 @@ export function motionCss(
   const tracks: Track[] = [],
     problems: Problem[] = []
   const pending: Pending[] = []
-  // Task 4 skips fallback playback on a capable browser ONLY for owners in this set.
-  const nativeScroll = new Set<Node>()
   const appear = new Map<HtmlNode, number>(),
     pulse = new Set<HtmlNode>(),
     inline = new Set<HtmlNode>(),
@@ -678,9 +723,10 @@ export function motionCss(
     let blocker: ReturnType<typeof scrollScene> | undefined
     walk(root, (w, _p, depth) => {
       chain[depth] = w
-      const m = w.motion,
-        owner = rendered.get(w)
-      if (!m || 'gpu' in m || !owner) return
+      const owner = rendered.get(w)
+      if (owner) for (const m of stepMotions(w)) one(w, m, owner, depth)
+    })
+    function one(w: Node, m: StepMotion, owner: HtmlNode, depth: number) {
       // a disabled block answers no visitor: its hover or press motion is not written, and adds no tab stop
       if ((m.trigger === 'hover' || m.trigger === 'press') && isOff(w)) return
       // A hover owner inside a link adds no tab stop: the link's focus plays the motion.
@@ -709,6 +755,7 @@ export function motionCss(
         })
         return
       }
+      let host: Pending | undefined
       if (hostOnly || m.scrollFallback) {
         let pinChild: Node | undefined
         if (m.pinPx) {
@@ -735,7 +782,8 @@ export function motionCss(
           }
           if (!pinChild) return
         }
-        pending.push({ w, motion: m, owner, steps, state, pinChild })
+        host = { w, motion: m, owner, steps, state, pinChild }
+        pending.push(host)
       }
       if (hostOnly) return
       const t = steps[0].target
@@ -785,7 +833,7 @@ export function motionCss(
             })
           return
         }
-        nativeScroll.add(w)
+        if (host) host.native = true
       }
       const i = tracks.length + 1,
         name = `cm-t${i}`,
@@ -850,17 +898,9 @@ export function motionCss(
         inlineBox,
         inlineRestore,
       })
-    })
+    }
   }
-  const host = timelines(
-    pending,
-    site,
-    rendered,
-    nativeScroll,
-    style,
-    inlineClasses,
-    appear,
-  )
+  const host = timelines(pending, site, rendered, style, inlineClasses, appear)
   return {
     css:
       (tracks.length || host.alpha
@@ -870,7 +910,7 @@ export function motionCss(
     timeline: host.timeline,
     playbackOnly: host.playbackOnly,
     problems,
-    nativeScroll,
+    nativeScroll: pending.filter(p => p.native).map(p => p.w),
     inlineClasses,
   }
 }

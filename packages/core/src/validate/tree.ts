@@ -21,7 +21,7 @@ import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
 import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
-import { templateIndex, walk } from '../document/tree.ts'
+import { motionsOf, templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
 import {
   isObj,
@@ -2914,14 +2914,13 @@ export function checkPlacement(
 function unitHoverSplit(c: Ctx, e: Entry): void {
   const st: unknown = e.w.style
   if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
-  const m: unknown = e.w.motion
-  const steps: unknown =
-    isObj(m) && Object.hasOwn(m, 'steps')
-      ? m.steps
-      : (c.effects.get(e.w) as { steps?: unknown } | undefined)?.steps
   if (
-    !Array.isArray(steps) ||
-    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
+    !motionsOf({ motion: c.effects.get(e.w) ?? e.w.motion }).some(
+      m =>
+        'steps' in m &&
+        Array.isArray(m.steps) &&
+        m.steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words'])),
+    )
   )
     add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
 }

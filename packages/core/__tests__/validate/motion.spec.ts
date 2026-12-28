@@ -172,7 +172,7 @@ test('refusals describe the field on the stored node, including on direct compil
     ['ease', 'url(foo)'],
   ] as const)
     refused(site({ ...step(), [key]: val }), `motion.steps.0.${key}`)
-  for (const steps of [[], Array(17).fill(step()), {}, null])
+  for (const steps of [[], Array(65).fill(step()), {}, null])
     refused(raw({ trigger: 'load', steps }), 'motion.steps')
   refused(raw({ trigger: 'load', steps: [null] }), 'motion.steps.0')
   refused(raw(null), 'motion')
@@ -274,7 +274,7 @@ test('state triggers use ancestor and header context, never a sibling declaratio
   delete doc.pages[0].root.state
   doc.header.state = state
   assert.deepEqual(validateSite(doc, reg), [])
-  doc.pages[0].root.children![0].motion!.trigger = {
+  ;(doc.pages[0].root.children![0].motion as Motion).trigger = {
     state: 'mode',
     is: 'unknown',
   }

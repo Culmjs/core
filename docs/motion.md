@@ -1,6 +1,6 @@
 # Motion
 
-A node may hold one `motion`: a trigger, and either a named `effect` or a list of `steps`. It sits beside `props` and `style`, on any kind of node, in a page file, a piece, a block or an MCP `write`.
+A node may hold a `motion`: a trigger, and either a named `effect` or a list of `steps`. It may also hold [a list of motions](#several-motions-on-one-block), each with its own trigger. It sits beside `props` and `style`, on any kind of node, in a page file, a piece, a block or an MCP `write`.
 
 This page is the reference for the grammar. The JSON on it is built by a test. For motion through MCP, see [mcp.md](mcp.md#motion-on-a-heading). For shaders, see [the GPU summary](gpu/exit.md).
 
@@ -46,7 +46,7 @@ A visitor who asks for reduced motion sees the page still, in its finished state
 }
 ```
 
-A motion has 1 to 16 steps. A step has:
+A motion has 1 to 64 steps. A step has:
 
 | Key          | Value                                                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -75,14 +75,15 @@ Times are whole numbers. Steps run one after the other, unless a step has `with`
 
 ### Targets
 
-| `target`                           | What moves                                                                              |
-| ---------------------------------- | --------------------------------------------------------------------------------------- |
-| `"self"`                           | The node that holds the motion                                                          |
-| `"children"`                       | Each of its children, one after the other when there is a `staggerMs`                   |
-| `"lines"`, `"words"`, `"letters"`  | The parts of a text. The node must be a `text`                                          |
-| `"path"`                           | The line of a `shape` whose geometry is a `path`. To animate `draw` it needs a `stroke` |
-| `{ "id": "photo" }`                | A node inside this one, by its id                                                       |
-| `{ "id": "mark", "part": "path" }` | The same line of a shape inside this one                                                |
+| `target`                                | What moves                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| `"self"`                                | The node that holds the motion                                                          |
+| `"children"`                            | Each of its children, one after the other when there is a `staggerMs`                   |
+| `"lines"`, `"words"`, `"letters"`       | The parts of a text. The node must be a `text`                                          |
+| `"path"`                                | The line of a `shape` whose geometry is a `path`. To animate `draw` it needs a `stroke` |
+| `{ "id": "photo" }`                     | A node inside this one, by its id                                                       |
+| `{ "id": "mark", "part": "path" }`      | The same line of a shape inside this one                                                |
+| `{ "id": "lamps", "part": "children" }` | Each child of a node inside this one, one after the other when there is a `staggerMs`   |
 
 A node can move only itself and what is inside it. To move something from outside, put the motion on a node around both.
 
@@ -102,6 +103,76 @@ A node can move only itself and what is inside it. To move something from outsid
 A frame may not hold `xPx` with `xPercent`, or `scale` with `scaleX`. On a right-to-left page `xPx` and `xPercent` are turned around; `"physical": true` beside `trigger` keeps them as written.
 
 `blur` is refused on a target that has a `filter` of its own.
+
+## Several motions on one block
+
+`motion` takes a list of 1 to 4. Each runs by its own trigger. Here the lamps light one after the other when the card comes into view, and the title lifts while the pointer is on the card.
+
+```json node
+{
+  "id": "lampcard",
+  "kind": "column",
+  "style": { "base": { "gap": 12 } },
+  "motion": [
+    {
+      "trigger": "enter-view",
+      "steps": [
+        {
+          "target": { "id": "lamps", "part": "children" },
+          "from": { "opacity": 0 },
+          "to": { "opacity": 1 },
+          "durationMs": 400,
+          "staggerMs": 60
+        }
+      ]
+    },
+    {
+      "trigger": "hover",
+      "steps": [
+        {
+          "target": { "id": "lamptitle" },
+          "from": { "yPx": 0 },
+          "to": { "yPx": -6 },
+          "durationMs": 200
+        }
+      ]
+    }
+  ],
+  "children": [
+    {
+      "id": "lamptitle",
+      "kind": "text",
+      "props": { "level": "h3", "runs": [{ "text": "Three lamps" }] }
+    },
+    {
+      "id": "lamps",
+      "kind": "row",
+      "style": { "base": { "gap": 8 } },
+      "children": [
+        {
+          "id": "lampa",
+          "kind": "text",
+          "props": { "runs": [{ "text": "Desk" }] }
+        },
+        {
+          "id": "lampb",
+          "kind": "text",
+          "props": { "runs": [{ "text": "Wall" }] }
+        },
+        {
+          "id": "lampc",
+          "kind": "text",
+          "props": { "runs": [{ "text": "Floor" }] }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Two motions of a list may not move the same thing of the same target, whatever their triggers: each holds its first or last frame at rest, so one would hide the other. `xPx`, `xPercent` and `yPx` count as one thing, and so do the scales. To rise on enter and lift on hover, put one of the two on a block around the other. One list holds at most one motion with `pinPx`, one with `gpu` and one that splits text.
+
+An operation or an update replaces the whole value: send the list again with every motion that stays. In a live list a motion that CSS plays works in each row; one that needs the script shows its finished state.
 
 ## A card whose picture zooms
 

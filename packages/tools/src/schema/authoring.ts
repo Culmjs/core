@@ -286,7 +286,7 @@ const motionStep: Schema = {
         { enum: ['self', 'children', 'lines', 'words', 'letters', 'path'] },
         {
           type: 'object',
-          properties: { id: str, part: { const: 'path' } },
+          properties: { id: str, part: { enum: ['path', 'children'] } },
           required: ['id'],
           additionalProperties: false,
         },
@@ -303,6 +303,58 @@ const motionStep: Schema = {
   },
   required: ['target', 'from', 'to', 'durationMs'],
   additionalProperties: false,
+}
+const motion: Schema = {
+  type: 'object',
+  description:
+    'A trigger with steps, a registered preset, or a GPU effect on enter-view.',
+  properties: {
+    trigger: { anyOf: [str, { type: 'object' }] },
+    steps: { type: 'array', minItems: 1, maxItems: 64, items: motionStep },
+    effect: str,
+    gpu: str,
+    poster: str,
+    settings: { type: 'object' },
+    pinPx: { type: 'number' },
+    startPercent: { type: 'number', minimum: 0, maximum: 100 },
+    endPercent: { type: 'number', minimum: 0, maximum: 100 },
+    scrollFallback: { const: 'timeline' },
+    repeat: { const: 'loop' },
+    physical: { const: true },
+    host: { const: true },
+  },
+  required: ['trigger'],
+  oneOf: [
+    { required: ['steps'] },
+    { required: ['effect'] },
+    { required: ['gpu'] },
+  ],
+  if: { required: ['gpu'] },
+  then: {
+    properties: {
+      trigger: { const: 'enter-view' },
+      gpu: str,
+      poster: {
+        type: 'string',
+        pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$',
+      },
+      settings: {
+        type: 'object',
+        additionalProperties: {
+          anyOf: [
+            { type: 'number' },
+            { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' },
+          ],
+        },
+      },
+    },
+    additionalProperties: false,
+  },
+  else: {
+    properties: {
+      settings: { type: 'object', additionalProperties: { type: 'number' } },
+    },
+  },
 }
 // the type alone is held to a list: each type reads its own keys, and the build names a wrong one
 const geometry: Schema = {
@@ -695,56 +747,10 @@ const NODE_KEYS: Record<string, Schema> = {
     additionalProperties: false,
   },
   motion: {
-    type: 'object',
-    description:
-      'A trigger with steps, a registered preset, or a GPU effect on enter-view.',
-    properties: {
-      trigger: { anyOf: [str, { type: 'object' }] },
-      steps: { type: 'array', minItems: 1, maxItems: 16, items: motionStep },
-      effect: str,
-      gpu: str,
-      poster: str,
-      settings: { type: 'object' },
-      pinPx: { type: 'number' },
-      startPercent: { type: 'number', minimum: 0, maximum: 100 },
-      endPercent: { type: 'number', minimum: 0, maximum: 100 },
-      scrollFallback: { const: 'timeline' },
-      repeat: { const: 'loop' },
-      physical: { const: true },
-      host: { const: true },
-    },
-    required: ['trigger'],
-    oneOf: [
-      { required: ['steps'] },
-      { required: ['effect'] },
-      { required: ['gpu'] },
-    ],
-    if: { required: ['gpu'] },
-    then: {
-      properties: {
-        trigger: { const: 'enter-view' },
-        gpu: str,
-        poster: {
-          type: 'string',
-          pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$',
-        },
-        settings: {
-          type: 'object',
-          additionalProperties: {
-            anyOf: [
-              { type: 'number' },
-              { type: 'string', pattern: '^#[a-fA-F0-9]{6}$' },
-            ],
-          },
-        },
-      },
-      additionalProperties: false,
-    },
-    else: {
-      properties: {
-        settings: { type: 'object', additionalProperties: { type: 'number' } },
-      },
-    },
+    // a list is told apart by its type, so a wrong motion is named by its own fault
+    if: { type: 'array' },
+    then: { type: 'array', minItems: 1, maxItems: 4, items: motion },
+    else: motion,
   },
   required: { type: 'boolean' },
   tool: {

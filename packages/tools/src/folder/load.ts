@@ -12,6 +12,7 @@ import {
   insertBlock,
   kindSpec,
   migrate,
+  motionsOf,
   targetOf,
   validateSite,
   walk,
@@ -1003,14 +1004,24 @@ async function build(
         const k = TARGET_KEYS.find(x => targetOf({ [x]: d[x] }))
         if (k) refs.push([d[k] as string, ['on', i, 'do', k]])
       }
-      if (n.motion && 'steps' in n.motion)
-        for (const [i, s] of n.motion.steps.entries())
+      for (const [j, m] of motionsOf(n).entries())
+        for (const [i, s] of ('steps' in m ? m.steps : []).entries())
           if (
             typeof s.target === 'object' &&
             s.target !== null &&
             typeof s.target.id === 'string'
           )
-            refs.push([s.target.id, ['motion', 'steps', i, 'target', 'id']])
+            refs.push([
+              s.target.id,
+              [
+                'motion',
+                ...(Array.isArray(n.motion) ? [j] : []),
+                'steps',
+                i,
+                'target',
+                'id',
+              ],
+            ])
       for (const [target, rel] of refs) {
         // only the list tools are held to the header and footer too: a folder may already name those otherwise
         const there =

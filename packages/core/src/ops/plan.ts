@@ -7,7 +7,7 @@ import type {
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { hasAddress } from '../document/sections.ts'
-import { find, walk } from '../document/tree.ts'
+import { find, motionsOf, walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import type { SiteChecks } from '../validate/common.ts'
 import { SITE } from '../validate/siteChecks.ts'
@@ -498,9 +498,12 @@ function planWith(
         (ownerKey !== undefined ? motion.get(ownerKey) : undefined) ??
         motionById.get(p.nodeId) ??
         -1
-      const tm = /motion\.steps\.(\d+)\.target/.exec(p.path)
-      if (tm && match?.node?.motion && 'steps' in match.node.motion) {
-        const step = match.node.motion.steps[Number(tm[1])]
+      const tm = /motion\.(?:(\d+)\.)?steps\.(\d+)\.(?:target|path)/.exec(
+        p.path,
+      )
+      const m = tm && match?.node && motionsOf(match.node)[Number(tm[1] ?? 0)]
+      if (m && 'steps' in m) {
+        const step = m.steps[Number(tm[2])]
         if (step && typeof step.target === 'object') {
           const tId = step.target.id
           const targetOp =

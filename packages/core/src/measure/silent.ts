@@ -7,7 +7,7 @@ import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
 import { isObj, shown } from '../document/rules.ts'
 import { hasAddress, idsOn, sectionOf } from '../document/sections.ts'
-import { walk } from '../document/tree.ts'
+import { motionsOf, walk } from '../document/tree.ts'
 import { shownOn } from '../document/visibility.ts'
 import { cut } from '../ops/read.ts'
 import { trees } from '../ops/trees.ts'
@@ -199,11 +199,10 @@ export function silentLosses(
               `${path}.textColumns`,
               `textColumns does nothing on a ${w.kind}, which lays out its children itself. Put the text in a box and set textColumns there.`,
             )
-      const m = w.motion
       if (
-        m &&
-        'steps' in m &&
-        m.steps.some(s => s.target === 'letters') &&
+        motionsOf(w).some(
+          m => 'steps' in m && m.steps.some(s => s.target === 'letters'),
+        ) &&
         JOINED.test(textIn(w))
       )
         say(
