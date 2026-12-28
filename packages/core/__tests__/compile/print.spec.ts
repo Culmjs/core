@@ -430,3 +430,66 @@ test('a cover prints opened, and words that leave print', () => {
     [],
   )
 })
+
+test('a look that a details has while it is open is outlined where its fill is left out', () => {
+  const css = page(
+    siteWith(
+      [
+        styled(
+          node('band', 'box', [
+            {
+              ...node('d', 'details', [
+                styled(text('t', 'Inside'), { base: { color: '#ffffff' } }),
+              ]),
+              props: { summary: 'More' },
+              style: { open: { bg: '#112233' } },
+            } as Node,
+          ]),
+          { base: { bg: '#112233' }, print: { bg: '#ffffff' } },
+        ),
+      ],
+      { print: true, look: { ...LOOK, dark: 'light' } },
+    ),
+  ).css
+  assert.match(css, /outline:var\(--s-pf\) solid/)
+  assert.match(css, /\[open\][^{}]*\{[^}]*--s-pf:2px/)
+})
+
+test('a panel of a site that is only dark prints with the dark part of its entry', () => {
+  const css = paper(
+    [
+      {
+        ...node('set', 'column', [
+          {
+            ...node('tabs', 'row', [
+              {
+                ...node('b', 'button'),
+                props: { label: 'One', tabs: 'tab' },
+                on: [{ on: 'click', do: { set: 'plan', to: 'one' } }],
+              } as Node,
+            ]),
+            props: { tabs: 'list' },
+          } as Node,
+          {
+            ...node('p', 'column', [text('t', 'Panel')]),
+            props: { tabs: 'panel' },
+            style: {
+              base: { hidden: true },
+              when: [
+                {
+                  state: 'plan',
+                  is: 'one',
+                  decl: { hidden: false },
+                  dark: { bg: '#445566' },
+                },
+              ],
+            },
+          } as Node,
+        ]),
+        state: [{ name: 'plan', values: ['one', 'two'], initial: 'one' }],
+      } as Node,
+    ],
+    { print: true, look: { ...LOOK, dark: 'dark' } },
+  )
+  assert.match(css, /background-color:#445566!important/)
+})

@@ -201,3 +201,26 @@ test('a first letter, an edge, clear words, a veil, a gradient and a fixed bar a
     {},
   )
 })
+
+test('letters that a state fills with light colours are dark in print where their ground is not printed', () => {
+  const got = inks(
+    styled(
+      node('l', 'box', [
+        styled(text('t', 'Plan'), {
+          base: { color: NAVY },
+          when: [
+            {
+              state: 'plan',
+              is: 'pro',
+              decl: {
+                textFill: { angle: 0, from: '#ffffff', to: '#eeeeee' },
+              },
+            },
+          ],
+        } as Style),
+      ]),
+      LOST,
+    ),
+  )
+  assert.match(JSON.stringify(got), /text-fill-color:currentcolor/)
+})
