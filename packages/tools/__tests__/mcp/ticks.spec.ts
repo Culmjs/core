@@ -163,6 +163,9 @@ test('a data file that takes a box away says so, and so does putting an old file
   const fewer = await file(one, two)
   assert.ok(fewer.startsWith(gone('about', '2 boxes', '1')), fewer)
   assert.equal(await file(two, one), '')
+  // `one` was the file before: this puts it back.
+  assert.equal(await file(one, two), fewer)
+  await file(two, one)
   const none = await file(rows(), two)
   assert.ok(none.startsWith(gone('about', '2 boxes')), none)
 })
