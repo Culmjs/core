@@ -304,14 +304,14 @@ for (const consent of [false, true])
       assert.ok(r.ok)
       await p.send(r.patch)
       assert.deepEqual(await press('b', '1'), [])
-      // ticked while it showed, hidden now: it is valid, and is still not given
-      assert.deepEqual(await press('b', '2'), [{}])
+      // a box ticked while it showed and hidden now is not given, so the form waits for it
+      assert.deepEqual(await press('b', '2'), consent ? [] : [{}])
     } finally {
       await p.page.setScheme('light')
     }
   })
 
-test('a question folded away in a closed details still holds the form back, and a wrong answer is marked', async () => {
+test('a question folded away in a closed details still holds the form back, its answer is sent, and a wrong answer is marked', async () => {
   const s = make({
     look: undefined,
     document: surfaceDoc(
@@ -374,6 +374,11 @@ test('a question folded away in a closed details still holds the form back, and 
   )
   await p.page.evaluate(`${at('mail')}.querySelector('input').value = 'a@b.co'`)
   assert.equal(await send(), 1)
+  assert.deepEqual(
+    (await p.events()).map(e => (e as { input?: object }).input).at(-1),
+    { mail: 'a@b.co', q: 'x' },
+  )
+  assert.equal(await p.page.evaluate(`${at('d')}.open`), false)
 })
 
 test('a question that the row hides inside a closed details does not hold the form back', async () => {

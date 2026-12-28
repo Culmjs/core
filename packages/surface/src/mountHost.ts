@@ -917,12 +917,12 @@ export function mountSurface(
     e.preventDefault()
     const action = attr(form, 'data-a')
     if (!action) return
-    // the browser would refuse the form for a question nobody sees; only a box that gives consent, or a question folded away, still holds it back
-    const wrong = [...(form as HTMLFormElement).elements].find(
-      c =>
-        // what a closed `details` folds away has a box still, what is hidden has none
-        (c.getClientRects()[0] || c.matches('[type=checkbox]')) &&
-        !(c as HTMLInputElement).checkValidity(),
+    // a question nobody sees is not asked, but a box that gives consent holds the form back while it is hidden, ticked or not
+    const wrong = [...(form as HTMLFormElement).elements].find(c =>
+      // what a closed `details` folds away has a box still, what is hidden has none
+      c.getClientRects()[0]
+        ? !(c as HTMLInputElement).checkValidity()
+        : c.matches('[type=checkbox]:required'),
     ) as HTMLInputElement | undefined
     if (wrong) return void wrong.reportValidity()
     const input: [string, string | number | boolean][] = []
@@ -930,7 +930,7 @@ export function mountSurface(
       if (
         /^(input|textarea|select)$/.test(i.localName) &&
         !i.matches(':disabled') &&
-        i.checkVisibility()
+        i.getClientRects()[0]
       ) {
         const type = attr(i, 'type')
         const { value, checked } = i as HTMLInputElement
