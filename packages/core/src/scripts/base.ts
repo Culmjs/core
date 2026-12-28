@@ -124,7 +124,7 @@ if(h){h._first=h._first||{};h._first[k]=h._first[k]||h.getAttribute(k)}
 })())`
 
 /**
- * Added only when the page has a link to a part of itself that `current: "auto"` marks (`data-r`): as the page scrolls, `aria-current="location"` goes to the links of the part being read, the last one whose top has passed the header's room and an eighth of the window.
+ * Added only when the page has a link to a part of itself that `current: "auto"` marks (`data-read`): as the page scrolls, `aria-current="location"` goes to the links of the part being read, the last one whose top has passed the header's room and an eighth of the window.
  * At the foot of the page it is the last part, or the one the address names when that shows. The parts are read in the order they stand on the page.
  * Listeners on the window, put there once (see `KEYS_SOURCE`); a page swapped in runs this text again, which only marks it.
  */
@@ -132,7 +132,7 @@ export const READ_SOURCE = `;document._R||(document._R=1,(()=>{
 var d=document,w,at=a=>d.getElementById(decodeURIComponent(a.hash.slice(1))),
 mark=()=>{
 w=0;
-var r=d.documentElement,links=[...d.querySelectorAll("[data-r]")],
+var r=d.documentElement,links=[...d.querySelectorAll("[data-read]")],
 top=(parseFloat(getComputedStyle(r).scrollPaddingTop)||0)+innerHeight/8,
 end=r.scrollHeight-innerHeight-scrollY<2&&scrollY>0,
 all=links.map(at).filter((t,i,l)=>t&&t.getClientRects().length&&l.indexOf(t)==i).map(t=>[t,t.getBoundingClientRect().top]).sort((a,b)=>a[1]-b[1]),

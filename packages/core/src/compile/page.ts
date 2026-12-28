@@ -1047,7 +1047,7 @@ export function build(
         (hover ? HOVER_SCRIPT : '') +
         (forms ? FORM_SCRIPT : '') +
         (layers ? LAYER_SCRIPT : '') +
-        (anyElement(site, e => e.attrs?.['data-r'] !== undefined)
+        (anyElement(site, e => e.attrs?.['data-read'] !== undefined)
           ? READ_SCRIPT
           : ''),
     })

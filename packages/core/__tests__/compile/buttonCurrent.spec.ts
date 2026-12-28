@@ -198,9 +198,9 @@ test('current auto on a block marks its links to the open page, and those to a p
   const tag = (words: string) =>
     new RegExp(`<a [^>]*>${words}<`).exec(r.html)![0]
   for (const w of ['here', 'self']) assert.match(tag(w), / aria-current="page"/)
-  for (const w of ['part', 'full']) assert.match(tag(w), / data-r[ >]/)
+  for (const w of ['part', 'full']) assert.match(tag(w), / data-read[ >]/)
   for (const w of ['top', 'out'])
-    assert.doesNotMatch(tag(w), /data-r|aria-current/)
+    assert.doesNotMatch(tag(w), /data-read|aria-current/)
   assert.match(r.html, /<a [^>]*aria-current="page"[^>]*><p/)
   assert.ok(r.scripts[0]!.code!.endsWith(READ_SCRIPT))
   assert.match(
@@ -208,7 +208,7 @@ test('current auto on a block marks its links to the open page, and those to a p
     /\.c\d+:where\(\[aria-current\],:has\(\[aria-current\]\)\)\{color:/,
   )
   const off = compiled({ ...nav, props: {} } as Node)
-  assert.doesNotMatch(off.html, / data-r[ >]| aria-current=/)
+  assert.doesNotMatch(off.html, / data-read[ >]| aria-current=/)
   assert.ok(!off.scripts.some(s => s.code?.includes(READ_SCRIPT)))
 })
 
@@ -239,8 +239,8 @@ test('an address with and without a closing slash is the same page', () => {
     new RegExp(`<a [^>]*>${words}<`).exec(r.html)![0]
   for (const w of ['bare', 'slash'])
     assert.match(tag(w), / aria-current="page"/)
-  assert.match(tag('part'), / data-r[ >]/)
-  assert.doesNotMatch(tag('other'), /data-r|aria-current/)
+  assert.match(tag('part'), / data-read[ >]/)
+  assert.doesNotMatch(tag('other'), /data-read|aria-current/)
 })
 
 test('a surface has no pages, so current auto is refused there', () => {

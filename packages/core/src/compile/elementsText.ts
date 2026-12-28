@@ -109,7 +109,7 @@ export function currentAttrs({ p, ctx }: Build, to: string): Attrs {
     [ctx.links.page(page.slug), page.slug].some(x => bare(x) === bare(path))
   if (!here) return {}
   if (id === undefined) return { 'aria-current': 'page' }
-  return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-r': true } : {}
+  return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-read': true } : {}
 }
 
 function runs(b: Build): (HtmlNode | string)[] {
