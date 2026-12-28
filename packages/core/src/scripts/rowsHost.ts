@@ -284,21 +284,21 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         reply({ ok: false, reason, field: k }),
       does = (x: Element, r: RegExp) =>
         decodeURIComponent(r.exec(ga(x, 'data-l-on') || '')?.[1] || ''),
-      x = [...t.querySelectorAll<HTMLButtonElement>('[data-r-tool]')].find(
-        x => {
-          // a row drawn with the page has its own word in the button; the data of a live one is in memory
-          const v =
-            does(x, /click:value:[^:]+:to:(\S*)/) ||
-            txt(own(row(x), js(x, 'data-r-set')?.[0][1]))
-          return (
-            ga(x, 'data-r-tool') == name &&
-            v &&
-            v == '' + own(input, field) &&
-            // a row that is filtered out is not there
-            !x.closest('[hidden]')
-          )
-        },
-      )
+      [x, twin] = [
+        ...t.querySelectorAll<HTMLButtonElement>('[data-r-tool]'),
+      ].filter(x => {
+        // a row drawn with the page has its own word in the button; the data of a live one is in memory
+        const v =
+          does(x, /click:value:[^:]+:to:(\S*)/) ||
+          txt(own(row(x), js(x, 'data-r-set')?.[0][1]))
+        return (
+          ga(x, 'data-r-tool') == name &&
+          v &&
+          v == '' + own(input, field) &&
+          // a row that is filtered out is not there
+          !x.closest('[hidden]')
+        )
+      })
     if (!x)
       return no(
         // a row whose word is over 200 characters (`VALUE_WORD_MAX`) is drawn with no action in its button
@@ -310,6 +310,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           : 'invalid',
         field,
       )
+    // which of them is meant only the visitor can say
+    if (twin) return no('many', field)
     if (x.disabled || !x.checkVisibility({ visibilityProperty: true }))
       return no('not-ready')
     const id = does(x, /click:load:(\S+)/),
