@@ -33,6 +33,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
 import {
   formatLocated,
+  searchText,
   swapText,
   toolLines,
   toolsCount,
@@ -1239,6 +1240,14 @@ test('build says what ships: pages loaded in full on a `swap` site, the script a
     table,
   ])
   assert.doesNotMatch(swap.out, /tool-script-pkg/)
+})
+
+test('a build says how large the search index is', () => {
+  assert.equal(searchText(undefined), '')
+  assert.equal(
+    searchText([{ path: '_culm/search.en.json', bytes: 12345, sections: 40 }]),
+    'search index _culm/search.en.json: 40 sections, 12,345 bytes\n',
+  )
 })
 
 test('at most ten pages that load in full are named, and a title cannot write a line', () => {

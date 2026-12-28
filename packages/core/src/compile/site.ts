@@ -1,3 +1,7 @@
+import { langOf } from '../document/languages.ts'
+import { searchOf } from '../document/search.ts'
+import { href } from './links.ts'
+import { searchEntries, searchPath, type SearchEntry } from './search.ts'
 import { pageSource } from '../data/index.ts'
 import { feedXml, FEED_PATH, type Feed } from './feed.ts'
 import { pageUrl, sitemap } from './pageHead.ts'
@@ -60,12 +64,17 @@ export type CompiledSite = {
   swap?: { pages: number; full: { title: string; why: string[] }[] }
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
   cache?: { path: string; value: string }[]
+  /** The index of the search in each language that has a search list: its file, its bytes and its sections. */
+  search?: { path: string; bytes: number; sections: number }[]
   /** What a page draws less of than it asks for; the site is still built. */
   notices?: Problem[]
   /** Each old address with its new one, written as the site links to it: what a host is told, in its own file. */
   redirects?: { from: string; to: string }[]
   problems: Problem[]
 }
+
+/** An index of more bytes than this is advised about. */
+const SEARCH_ADVISED = 1_000_000
 
 const cacheControl = (c: boolean | number) =>
   c === false
@@ -84,6 +93,7 @@ export function compileSite(
   more?: { llms?: true; feed?: Feed },
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
+  const search: NonNullable<CompiledSite['search']> = []
   const titled: { title: string; path: string }[] = []
   const twins: { path: string; content: string }[] = []
   const manifest: Manifest = {
@@ -151,16 +161,29 @@ export function compileSite(
   }
   const urls: string[] = []
   const { links } = resolve(doc, options)
+  // the index is written only for a site with a search list
+  let searches = false
+  for (const tree of [
+    doc.header,
+    doc.footer,
+    ...doc.pages.map(p => p.root),
+    ...doc.components.map(c => c.root),
+  ])
+    walk(tree, w => void (searches ||= !!searchOf(w)))
+  const index = new Map<string, SearchEntry[]>()
+  const searched = new Set<string>()
   const asked = sectionsAsked(doc, options.data?.rows)
   for (const page of doc.pages) {
     if (!page.on) continue
     let r: CompiledPage
-    const keep: { tree?: HtmlNode } | undefined = more?.llms ? {} : undefined
+    const keep: { tree?: HtmlNode } | undefined =
+      more?.llms || searches ? {} : undefined
     let twin: string | undefined
     try {
       r = build(doc, page, live, effects, hashes, wasmModules, keep, asked)
       // inside the try: a twin that cannot be written is this page's problem, like any other page failure
-      if (keep?.tree) twin = writeMarkdown(keep.tree, { title: page.title })
+      if (more?.llms && keep?.tree)
+        twin = writeMarkdown(keep.tree, { title: page.title })
     } catch (e) {
       r = { ok: false, problems: failed(page.id, e) }
     }
@@ -188,6 +211,16 @@ export function compileSite(
         : `${page.slug.slice(1)}/index.html`
     const url = page.notFound ? undefined : pageUrl(doc, page, links)
     if (url) urls.push(url)
+    if (searches) {
+      const lang = langOf(doc, page)
+      if (r.scripts.some(s => s.name === 'search')) searched.add(lang)
+      const at = href({ page: page.slug }, doc, links)
+      if (keep?.tree && at !== undefined)
+        index.set(lang, [
+          ...(index.get(lang) ?? []),
+          ...searchEntries(page, at, keep.tree),
+        ])
+    }
     if (r.fullLoad) full.push({ title: page.title, why: r.fullLoad })
     files.push({ path, content: r.html })
     if (!page.notFound) {
@@ -239,7 +272,7 @@ export function compileSite(
     scriptHashes: hashes,
     // only a page that loaded nav can swap, and only then does a page fetch its neighbours
     navigation: loadedNav,
-    fetchSelf,
+    fetchSelf: fetchSelf || searched.size > 0,
     worker,
     wasm,
     backends: doc.backends,
@@ -269,6 +302,21 @@ export function compileSite(
   if (files.length) {
     for (const page of files) page.content = withPolicy(page.content, policy)
     for (const [path, content] of assets) files.push({ path, content })
+    for (const lang of searched) {
+      const entries = index.get(lang) ?? []
+      const file = { path: searchPath(lang), content: JSON.stringify(entries) }
+      const bytes = byteLength(file.content)
+      files.push(file)
+      search.push({ path: file.path, bytes, sections: entries.length })
+      if (bytes > SEARCH_ADVISED)
+        notices.push({
+          code: 'RESOURCE_LIMIT_EXCEEDED',
+          path: 'search',
+          measured: bytes,
+          limit: SEARCH_ADVISED,
+          message: `The search index ${file.path} is ${bytes} bytes, which each visitor who searches loads. Give the pages nobody searches for "search": false.`,
+        })
+    }
     files.push({
       path: '_headers',
       content: `/*\n  Content-Security-Policy: ${policyHeader({ policy, reportUri })}\n${cache.map(c => `${c.path}\n  Cache-Control: ${c.value}\n`).join('')}`,
@@ -300,6 +348,7 @@ export function compileSite(
       swap: { pages: manifest.pages.length, full },
     }),
     ...(cache.length && { cache }),
+    ...(search.length && { search }),
     ...(doc.redirects && {
       redirects: Object.entries(doc.redirects).map(([from, to]) => {
         const at = to.startsWith('/') ? to.search(/#|$/) : 0

@@ -78,6 +78,7 @@ export const PAGE_KEYS = fieldsOf<Page>({
   icon: true,
   navLabel: true,
   group: true,
+  search: true,
   cache: true,
   dnsPrefetch: true,
   description: true,
@@ -166,6 +167,9 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   onThisPage: true,
   previous: true,
   next: true,
+  searchCount: true,
+  searchNone: true,
+  searchFailed: true,
   skip: true,
   trap: true,
   missing: true,
@@ -280,6 +284,8 @@ export function checkDocument(
             `${at}.${k}`,
           )
       }
+      if (p.search !== undefined && typeof p.search !== 'boolean')
+        bad('A page search must be on or off.', `${at}.search`)
       for (const k of ['on', 'inMenu', 'inFooter'] as const)
         if (typeof p[k] !== 'boolean')
           bad(`A page ${k} must be on or off.`, `${at}.${k}`)
@@ -499,7 +505,7 @@ export function checkDocument(
               ))
           )
             bad(
-              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, pages, onThisPage, previous, next, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
+              "A language's labels are words a page shows for its menus and links: each is plain text of at most 60 characters (consentText, a sentence, at most 200), and only siteMenu, footerMenu, menu, languages, breadcrumb, pages, onThisPage, previous, next, searchCount, searchNone, searchFailed, skip, trap, missing, wrong, consent, consentText, accept and decline are known.",
               `${at}.labels`,
             )
         }

@@ -126,6 +126,7 @@ export type Op =
       icon?: string
       navLabel?: string
       group?: string
+      search?: boolean
       cache?: boolean | number
       dnsPrefetch?: boolean
       description?: string
@@ -150,6 +151,7 @@ export type Op =
       /** `null` takes this one and those below away. */
       navLabel?: string | null
       group?: string | null
+      search?: boolean | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
       description?: string | null

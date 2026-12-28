@@ -801,7 +801,24 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                       ? { anyOf: [str, { type: 'array', items: str }] }
                       : f.type === 'levels'
                         ? { type: 'array', items: whole(2, 6) }
-                        : {}
+                        : f.type === 'search'
+                          ? {
+                              type: 'object',
+                              properties: {
+                                field: str,
+                                max: whole(1, 50),
+                                under: {
+                                  anyOf: [str, { type: 'array', items: str }],
+                                },
+                                keys: {
+                                  type: 'array',
+                                  items: { enum: ['/', 'mod+k'] },
+                                },
+                              },
+                              required: ['field'],
+                              additionalProperties: false,
+                            }
+                          : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -1021,6 +1038,9 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   onThisPage: label,
                   previous: label,
                   next: label,
+                  searchCount: label,
+                  searchNone: label,
+                  searchFailed: label,
                   skip: label,
                   trap: label,
                   missing: label,
@@ -1378,6 +1398,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         icon: str,
         navLabel: label,
         group: label,
+        search: { type: 'boolean' },
         cache,
         dnsPrefetch: { type: 'boolean' },
         description: {

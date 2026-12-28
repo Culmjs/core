@@ -10,6 +10,7 @@ import {
 import type { SiteChecks } from './common.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { checkPageMenus } from './pageMenus.ts'
+import { checkSearch } from './search.ts'
 import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
 import { postNameProblems, toolProblems } from './tools.ts'
@@ -34,4 +35,5 @@ export const SITE: SiteChecks = {
   checkBarOff,
   checkHeadingAnchors,
   checkPageMenus,
+  checkSearch,
 }

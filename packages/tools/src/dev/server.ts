@@ -346,7 +346,7 @@ export async function startDev(
       if (js === undefined) return end(res, 404)
       return void res
         .writeHead(200, {
-          'content-type': MIME['.js']!,
+          'content-type': MIME[extname(path)] ?? MIME['.js']!,
           'content-security-policy': assetPolicy,
           'cache-control': 'no-cache',
           'x-content-type-options': 'nosniff',

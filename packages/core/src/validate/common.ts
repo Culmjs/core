@@ -20,6 +20,7 @@ import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
 import type { checkPageMenus } from './pageMenus.ts'
+import type { checkSearch } from './search.ts'
 import type {
   checkComposedDialogs,
   checkClosedby,
@@ -99,8 +100,11 @@ export type SiteChecks = {
   checkBarOff?: typeof checkBarOff
   checkHeadingAnchors?: typeof checkHeadingAnchors
   checkPageMenus?: typeof checkPageMenus
+  checkSearch?: typeof checkSearch
 }
 export type Ctx = {
+  /** The fields a search list of the site names, which then need no form. */
+  searched?: ReadonlySet<string>
   reg: Registry
   site?: SiteChecks
   /** The site's `centreMaxWidth`, which a surface does not honour. */

@@ -153,6 +153,62 @@ test('dev serves exact built host bytes as JavaScript, keeps _headers private an
   }, attachedGpuFolder)
 })
 
+test('dev serves the index of a search, as the build writes it, and the page may fetch it', async () => {
+  await withDev(
+    async ({ dev, dir }) => {
+      const built = await buildSite(await openProject(dir))
+      assert.ok(built.ok, JSON.stringify(built))
+      const { path, bytes } = built.search![0]!
+      const r = await fetch(`${dev.url}/${path}`)
+      assert.match(r.headers.get('content-type')!, /^application\/json/)
+      const text = await r.text()
+      assert.equal(text, await readFile(join(built.out, path), 'utf8'))
+      assert.equal(Buffer.byteLength(text), bytes)
+      assert.match(
+        await readFile(join(built.out, '_headers'), 'utf8'),
+        /connect-src 'self'/,
+      )
+    },
+    dir =>
+      edit(
+        dir,
+        'pages/about.json',
+        ['root', 'children'],
+        [
+          {
+            id: 'sq',
+            kind: 'field',
+            props: { input: 'search', label: 'Find' },
+          },
+          {
+            kind: 'list',
+            props: { search: { field: 'sq' } },
+            children: [
+              {
+                kind: 'column',
+                children: [
+                  {
+                    kind: 'text',
+                    props: {
+                      level: 'p',
+                      runs: [
+                        {
+                          text: '',
+                          bind: { from: 'item', field: 'title' },
+                          bindHref: { from: 'item', field: 'url' },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      ),
+  )
+})
+
 test('serves each page at its slug with the client script before </body>', async () => {
   await withDev(async ({ dev }) => {
     for (const [path, title] of [

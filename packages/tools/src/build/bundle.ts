@@ -742,6 +742,7 @@ export async function buildSite(
       notices: Located[]
       tools: ShippedTools
       swap?: CompiledSite['swap']
+      search?: CompiledSite['search']
     }
   | { ok: false; problems: Located[] }
 > {
@@ -926,6 +927,7 @@ export async function buildSite(
     ],
     tools: shippedTools(doc, project, site),
     ...(site.swap && { swap: site.swap }),
+    ...(site.search && { search: site.search }),
     files: [
       ...written.map(f => f.path),
       ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

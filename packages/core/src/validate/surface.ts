@@ -644,6 +644,13 @@ export function surfaceProblems(
         layer.path,
         `${layer.fix} To show and hide a block, let a click toggle a state.`,
       )
+    if (kind === 'list' && p.search !== undefined)
+      refuse(
+        'trigger',
+        'A surface has no pages to search: remove search.',
+        id,
+        { path: 'props.search' },
+      )
     if (isObj(p.pattern) && p.pattern.cursor !== undefined)
       no('cursor', 'a pattern that follows the pointer', 'props.pattern.cursor')
     // the arrow keys are the base script's, which a surface does not run; a plug-in kind keeps its own `keys`

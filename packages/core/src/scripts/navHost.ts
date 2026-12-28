@@ -7,7 +7,7 @@ type J = any
  * of the site fetches that page and puts its `.s-site`, `<title>` and `<style>` in place of this page's, then runs the page's own inline
  * script text again (its hash is already in the one site policy). A page marked `data-n` other than `1` (a timeline, a GPU effect,
  * a tool table) is never taken over, and a fetched page that is marked so, fails, is not HTML, or needs a `_culm/` script this page did not
- * load is loaded in full with `location.assign`. The page tools and the list tools are the exception: a swap adds their file, with its
+ * load is loaded in full with `location.assign`. The page tools, the list tools and the search are the exception: a swap adds their file, with its
  * integrity hash, once. An element with `data-n-keep` and an `id` that the fetched
  * page also has is moved into the new page, not replaced.
  * The inline text is one string the compiler hashed, so it cannot be cut: the email listeners on `document` that it adds (which cannot be
@@ -76,7 +76,8 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           !can(x) ||
           // the files a swap may add: each starts by itself on the page it finds. Any other needs a full load
           now.some(
-            (s: J) => !/^\/_culm\/(page|(list-)?tools)\.js$/.test(key(s)),
+            (s: J) =>
+              !/^\/_culm\/(page|search|(list-)?tools)\.js$/.test(key(s)),
           ) ||
           // a page of another build (a redeploy) has hashes this document's policy does not list
           pol(x) != pol(d) ||

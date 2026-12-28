@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- - Search of a site with no server: a `list` with `search` shows the sections that hold the words typed in a field. The build writes an index for each language, and `search: false` keeps a page out ([folder-sites.md](docs/folder-sites.md#search)).
 - - Three menus for a set of pages, with no script: `which: "groups"` lists the pages under the `group` each names, `"next"` links the page before and after, and `"page"` lists the headings of the open page. `under` keeps them to a part of the site, such as one version of a guide ([folder-sites.md](docs/folder-sites.md#menus-of-a-set-of-pages)).
 - - `language` on a code text colours its words in the build, with no script: `js`, `json`, `html`, `css`, `sh`, `py`, `go`, `rust`, `java`, `sql`, `yaml` and `diff`. `styles.code` sets the site's own colours, and the fence of the Markdown twin names the language ([overview.md](docs/overview.md)).
 - - `redirects` in `site.json` keeps old addresses working: each leads to a page, a section of one or an `https:` address. The build writes them for the host (`vercel.json`, `firebase.json`, `_redirects`), or a small page at each old address, and `setSite` takes them ([folder-sites.md](docs/folder-sites.md#sitejson)).

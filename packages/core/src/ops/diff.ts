@@ -197,6 +197,7 @@ const PAGE_FIELDS = [
   'icon',
   'navLabel',
   'group',
+  'search',
   'cache',
   'dnsPrefetch',
   'description',

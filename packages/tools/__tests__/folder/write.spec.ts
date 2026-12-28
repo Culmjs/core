@@ -454,6 +454,8 @@ test('a page group round-trips through setPage, and null removes it', async () =
   assert.equal(set.again.doc!.pages.find(p => p.id === 'menu')!.group, 'Food')
   const gone = await run([{ op: 'setPage', page: 'menu', group: null }])
   assert.ok(!('group' in gone.again.doc!.pages.find(p => p.id === 'menu')!))
+  const out = await run([{ op: 'setPage', page: 'menu', search: false }])
+  assert.equal(out.again.doc!.pages.find(p => p.id === 'menu')!.search, false)
 })
 
 test('redirects round-trip through setSite and site.json, and null removes them', async () => {

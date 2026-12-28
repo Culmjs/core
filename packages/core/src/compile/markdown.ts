@@ -284,6 +284,34 @@ function blocks(cs: Child[], src: string | undefined): string[] {
   return out
 }
 
+/** The words of a page by section, for the search: a section starts at each heading with an id below the `h1`, and the first is the page's own. What `writeMarkdown` leaves out is left out, and a search list with it. */
+export function sectionsOf(
+  tree: HtmlNode,
+  title: string,
+): { title: string; id?: string; text: string }[] {
+  const out: { title: string; id?: string; text: string }[] = [
+    { title, text: '' },
+  ]
+  const read = (c: Child) => {
+    const at = out.at(-1)!
+    if (typeof c === 'string') return void (at.text += c)
+    if (!isEl(c) || hidden(c) || c.tag === 'template') return
+    if (attr(c, 'data-q') !== undefined) return
+    const id = attr(c, 'id')
+    const words = tidy(rawText(c).replace(/\s+/g, ' '))
+    if (/^h[2-6]$/.test(c.tag) && id !== undefined && words)
+      return void out.push({ title: words, id, text: '' })
+    // the title is said once
+    if (c.tag === 'h1' && words === title) return
+    const apart = INLINE.has(c.tag) && c.tag !== 'br' ? '' : ' '
+    at.text += apart
+    kids(c).forEach(read)
+    out.at(-1)!.text += apart
+  }
+  read(tree)
+  return out.map(s => ({ ...s, text: s.text.replace(/\s+/g, ' ').trim() }))
+}
+
 /**
  * The page's element tree as Markdown: `# title`, then its paragraphs, lists, tables, code blocks and links. Syntax comes only
  * from the tags; every string is escaped by `escapeInline`, except the text of a `pre`, which a fence makes literal. The site's header and

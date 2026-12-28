@@ -825,7 +825,12 @@ test("a swap adds the page's tool files, once, with their hash, and no other fil
     await flush()
     assert.equal(mine().length, 1, `${f} is added once`)
   }
-  assert.deepEqual(added.sort(), ['list-tools.js', 'page.js', 'tools.js'])
+  assert.deepEqual(added.sort(), [
+    'list-tools.js',
+    'page.js',
+    'search.js',
+    'tools.js',
+  ])
   // a file of the same name on another host, one with settings, and one of a host whose own name looks like a tool file
   for (const s of [
     { src: 'https://cdn.test/_culm/page.js' },

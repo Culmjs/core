@@ -137,6 +137,7 @@ export type PropField = {
     | 'scalar'
     | 'addresses'
     | 'levels'
+    | 'search'
   min?: number
   max?: number
   int?: boolean
@@ -541,6 +542,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       // How many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn.
       chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
       showFirst: { type: 'switch', unlisted: true },
+      // the rows are the pages of the site that hold the words typed in a field
+      search: { type: 'search', unlisted: true },
     },
     styles: [...LAYOUT, ...BOX, ...PAINT, ...TYPE, ...FX, ...TYPE_MORE],
     bindable: [],

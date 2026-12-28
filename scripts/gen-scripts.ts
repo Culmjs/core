@@ -210,6 +210,14 @@ export function render(checked = RELEASE_CHECKED): string {
       true,
     ),
   )
+  // only a page with a search list loads it; its regular expressions need the syntax of ES2018, and optional chaining that of ES2020
+  const SEARCH_SCRIPT = shipHost(
+    'searchHost',
+    'hostSearch',
+    'document,window',
+    false,
+    'es2020',
+  )
   // an inline script of its own, right after the site, so the choice is on the page before it paints: its hash goes in the page policy
   const SCHEME_SCRIPT = shipHost('schemeHost', 'hostScheme', 'document')
   // not a file and not one of the inline hashes: it ends the one inline script of each frame document, whose hash goes in the site policy
@@ -260,6 +268,9 @@ export function render(checked = RELEASE_CHECKED): string {
     TOOLS_PATH: '_culm/tools.js',
     TOOLS_SCRIPT,
     TOOLS_INTEGRITY: hash(TOOLS_SCRIPT),
+    SEARCH_PATH: '_culm/search.js',
+    SEARCH_SCRIPT,
+    SEARCH_INTEGRITY: hash(SEARCH_SCRIPT),
     SCHEME_SCRIPT,
     SCHEME_INTEGRITY: hash(SCHEME_SCRIPT),
     FRAME_SCRIPT,

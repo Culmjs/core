@@ -4,7 +4,7 @@ import { HOST_LIMITS } from '../registry/limits.ts'
 import type { Registry } from '../registry/registry.ts'
 
 export const BUDGETS = {
-  /** Live, nav, islands, pointer and tools together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
+  /** Live, nav, islands, pointer, tools and search together with the frame runtime and every island module the page loads or frames. A page pays for these only when it opts in. A host may raise it (`createRegistry({ limits })`). */
   appScripts: HOST_LIMITS.appScripts.from,
   /** One island module, unless it declares less. */
   islandModule: ISLAND_MODULE_MAX,
@@ -50,6 +50,8 @@ export type PageStats = {
     pointer?: number
     /** The list tools script, on a page with a list, clipboard, scheme or progress action. */
     tools?: number
+    /** The search script, on a page with a search list. */
+    search?: number
     /** The page-view beacon, on every page of a site that names Plausible or Umami. Reported, and not part of `appScripts`: a site that counts page views pays for it on every page. */
     beacon?: number
     /** The vendor loader, on every page of a site that names a vendor script. Reported, and not part of `appScripts`. */
@@ -95,12 +97,16 @@ export function checkBudgets(
     islands = 0,
     pointer = 0,
     tools = 0,
+    search = 0,
     frame = 0,
     modules = 0,
   } = stats.scriptBytes
   const measured: [keyof typeof BUDGETS, number][] = [
     ['css', stats.styleBytes - (stats.styleExempt ?? 0)],
-    ['appScripts', live + nav + islands + pointer + tools + frame + modules],
+    [
+      'appScripts',
+      live + nav + islands + pointer + tools + search + frame + modules,
+    ],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],
     ['elements', stats.elements],
     ['depth', stats.depth],

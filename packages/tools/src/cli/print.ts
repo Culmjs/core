@@ -197,6 +197,15 @@ export function swapText(swap: CompiledSite['swap']): string {
   }`
 }
 
+/** The index a visitor who searches loads, in each language. */
+export const searchText = (search: CompiledSite['search'] = []): string =>
+  search
+    .map(
+      s =>
+        `search index ${s.path}: ${s.sections} sections, ${s.bytes.toLocaleString('en')} bytes\n`,
+    )
+    .join('')
+
 /** What a build says of the tools it shipped, or that it could ship none; empty when there is nothing to say. */
 export function shippedText({
   script,

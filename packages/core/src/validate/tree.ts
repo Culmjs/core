@@ -1,3 +1,5 @@
+import { SEARCH_KEYS, searchOf } from '../document/search.ts'
+import { SEARCH_ROW } from './search.ts'
 import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { CheckId } from '../document/checkIds.ts'
 import { CODE_NAMES } from '../document/codeLanguages.ts'
@@ -290,9 +292,11 @@ export function collect(
       return null
     }
     // A repeating node's template sees the row it repeats over; in a table that is the last child, so the header rows keep the outer context.
-    const row = isObj(e.w.repeat)
-      ? rowOf(c, e.w.repeat, e.items, true)
-      : undefined
+    const row = searchOf(e.w)
+      ? SEARCH_ROW
+      : isObj(e.w.repeat)
+        ? rowOf(c, e.w.repeat, e.items, true)
+        : undefined
     const at = templateIndex(e.w)
     for (let i = ch.length - 1; i >= 0; i--) {
       if (!isObj(ch[i])) {
@@ -402,6 +406,14 @@ export function checkTrees(
       c.compTrees.set(comp.id, t)
     }
   }
+  c.searched = new Set(
+    trees
+      .flatMap(t => t.entries)
+      .flatMap(e => {
+        const f = searchOf(e.w)?.field
+        return typeof f === 'string' ? [f, f.split('.').at(-1)!] : []
+      }),
+  )
   c.cyclic = cyclicComponents([...c.comps.values()])
   const seen = new Map<string, Tree>()
   for (const t of trees)
@@ -466,6 +478,7 @@ export function checkTrees(
   c.site?.checkComposedRows?.(c, trees, composed)
   c.site?.checkHeadingAnchors?.(c, trees, composed)
   c.site?.checkPageMenus?.(c, trees, doc)
+  c.site?.checkSearch?.(c, trees, composed)
   checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
@@ -1695,6 +1708,26 @@ export function propBad(
         : bad(
             `is not an address of the site, such as "/docs", or a list of 1 to ${f.max ?? 1} of them.`,
           )
+    case 'search':
+      return !isObj(v) || !only(v, ['field', 'max', 'under', 'keys'])
+        ? bad(
+            'is not an object of "field" and, as wanted, "max", "under" and "keys".',
+          )
+        : typeof v.field !== 'string' || !v.field
+          ? bad('has no field: name the search or text field it reads.')
+          : v.max !== undefined && !isInt(v.max, 1, 50)
+            ? bad('has a max that is not a whole number from 1 to 50.')
+            : v.keys !== undefined &&
+                !(
+                  Array.isArray(v.keys) &&
+                  v.keys.length > 0 &&
+                  new Set(v.keys).size === v.keys.length &&
+                  v.keys.every(k => oneOf(k, SEARCH_KEYS))
+                )
+              ? bad(`has keys that are not a list of ${choices(SEARCH_KEYS)}.`)
+              : v.under === undefined
+                ? null
+                : propBad(c, { type: 'addresses', max: 20 }, v.under, key, refs)
     case 'levels':
       return Array.isArray(v) &&
         v.length > 0 &&
@@ -2417,7 +2450,13 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     if (akind === 'field' && parent.kind !== 'form') {
       let x: Entry | null = e.parent
       while (x && x.w.kind !== 'form') x = x.parent
-      if (!x) say('A field has to be inside a form.')
+      // a part of a component is named by its use: `<use>.<part>`
+      if (!x && !c.searched?.has(w.id))
+        say(
+          c.searched?.size
+            ? `A field has to be inside a form, or be the one a search names: ${choices([...c.searched])}.`
+            : 'A field has to be inside a form.',
+        )
     }
     if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
       let form = akind === 'form' ? e.parent : null
@@ -2485,6 +2524,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         say(`Shapes go at most ${SHAPE_LIMITS.depth} deep.`, 'children')
     }
   }
+  if (searchOf(w) && count !== 1)
+    say('A search list has one child, the row.', 'children')
   if (w.kind === 'list' && w.repeat !== undefined && count > 1)
     say('A repeating list must hold exactly 1 node.', 'children')
   if (spec.children && (count < spec.children.min || count > spec.children.max))

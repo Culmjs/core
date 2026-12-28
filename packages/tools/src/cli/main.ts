@@ -42,6 +42,7 @@ import {
   pluginLines,
   printTools,
   shippedText,
+  searchText,
   swapText,
   toolNotices,
   toolsCount,
@@ -778,6 +779,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
             : 'This host cannot send headers: the site policy reaches visitors only in the <meta> of each page, which leaves out frame-ancestors and report-uri.\n',
       )
       out(swapText(r.swap))
+      out(searchText(r.search))
       out(shippedText(r.tools))
       return 0
     }

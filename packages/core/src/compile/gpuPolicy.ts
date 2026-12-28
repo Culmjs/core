@@ -35,6 +35,7 @@ export type PageScript =
         | 'page'
         | 'list-tools'
         | 'tools'
+        | 'search'
         | 'tool'
         | 'islands'
         | `islands/${string}`

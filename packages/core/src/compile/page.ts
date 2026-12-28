@@ -1,3 +1,4 @@
+import { searchRows } from './search.ts'
 import { translations } from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
@@ -94,6 +95,9 @@ import {
   LIST_PATH,
   LIST_SCRIPT,
   TOOLS_INTEGRITY,
+  SEARCH_INTEGRITY,
+  SEARCH_PATH,
+  SEARCH_SCRIPT,
   TOOLS_PATH,
   TOOLS_SCRIPT,
   VENDORS_INTEGRITY,
@@ -119,7 +123,7 @@ import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
-import { TOOLS_CSS } from './stylesRules.ts'
+import { SEARCH_CSS, TOOLS_CSS } from './stylesRules.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -606,6 +610,7 @@ export function prepare(
       // a published page keeps one template for a live list; the editor draws sample rows
       lower: r.mode === 'live',
       sources: surface?.sources,
+      search: surface ? undefined : searchRows(doc, r.links, r.lang ?? 'en'),
       row: i === 0 ? row : undefined,
     }),
   )
@@ -1100,6 +1105,11 @@ export function build(
             content: TOOLS_SCRIPT,
             integrity: TOOLS_INTEGRITY,
           }
+  // A list that searches the site: its own file, and the index it fetches when the field gets the focus.
+  const search =
+    mode === 'live' &&
+    !p.ids &&
+    anyElement(site, e => e.attrs?.['data-q'] !== undefined)
   // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
   const scheme = acts.has('scheme')
   // What a swap can take over, before its size is known (`swaps`).
@@ -1199,6 +1209,7 @@ export function build(
             Number(beacon) +
             Number(vendors) +
             Number(!!toolFile) +
+            Number(search) +
             Number(scheme) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
@@ -1224,11 +1235,12 @@ export function build(
     islands.reduce((n, u) => n + u.file.bytes, 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
   const roomForNav =
-    !toolFile || siteCount + islands.length + 12 < BUDGETS.elements
+    !(toolFile || search) || siteCount + islands.length + 12 < BUDGETS.elements
   const swaps =
     canSwap &&
     roomForNav &&
     toolBytes +
+      (search ? byteLength(SEARCH_SCRIPT) : 0) +
       moduleBytes +
       byteLength(NAV_SCRIPT) +
       (live?.used ? byteLength(LIVE_SCRIPT) : 0) +
@@ -1270,6 +1282,12 @@ export function build(
       name: toolFile.name,
       src: `/${toolFile.path}`,
       integrity: toolFile.integrity,
+    })
+  if (search)
+    scripts.push({
+      name: 'search',
+      src: `/${SEARCH_PATH}`,
+      integrity: SEARCH_INTEGRITY,
     })
   if (tools && agent)
     scripts.push({
@@ -1316,6 +1334,7 @@ export function build(
           : '') +
         p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
         (toolFile ? TOOLS_CSS : '') +
+        (search ? SEARCH_CSS : '') +
         (motion?.css ?? '') +
         (gpu?.css ?? ''),
     )
@@ -1392,6 +1411,16 @@ export function build(
         defer: true,
         src: `/${toolFile.path}`,
         integrity: toolFile.integrity,
+      },
+      raw: { kind: 'script', content: '' },
+    })
+  if (search)
+    body.push({
+      tag: 'script',
+      attrs: {
+        defer: true,
+        src: `/${SEARCH_PATH}`,
+        integrity: SEARCH_INTEGRITY,
       },
       raw: { kind: 'script', content: '' },
     })
@@ -1537,6 +1566,7 @@ export function build(
       ...(vendors && { vendors: byteLength(VENDORS_SCRIPT) }),
       // the scheme restore is the tools' own, so it is priced with them
       ...(toolBytes && { tools: toolBytes }),
+      ...(search && { search: byteLength(SEARCH_SCRIPT) }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
@@ -1592,6 +1622,7 @@ export function build(
       beacon ||
       vendors ||
       toolFile ||
+      search ||
       tools ||
       hasIslands) && {
       assets: [
@@ -1604,6 +1635,7 @@ export function build(
         ...(toolFile
           ? [{ path: toolFile.path, content: toolFile.content }]
           : []),
+        ...(search ? [{ path: SEARCH_PATH, content: SEARCH_SCRIPT }] : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
       ],

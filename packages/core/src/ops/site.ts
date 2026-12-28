@@ -77,6 +77,7 @@ const PAGE_FIELDS = {
   icon: isStr,
   navLabel: isStr,
   group: isStr,
+  search: isBool,
   cache: isCache,
   dnsPrefetch: isBool,
   description: isStr,
@@ -92,6 +93,7 @@ const PAGE_FIELDS = {
 const CLEARED = [
   'navLabel',
   'group',
+  'search',
   'cache',
   'dnsPrefetch',
   'description',

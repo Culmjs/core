@@ -1045,6 +1045,8 @@ export type Page = {
   navLabel?: string
   /** The heading it stands under in a menu of `groups`, 1 to 60 characters. */
   group?: string
+  /** `false` keeps the page out of the site's search. */
+  search?: boolean
   /** How long a visitor's browser keeps this page: `false` never, `true` checked with the host before each use, a number of seconds without asking. The site's `cache` when unset. */
   cache?: boolean | number
   /** `true` names the outside hosts the page links to, so a browser looks them up before a click; `false` tells it to look none up. The site's `dnsPrefetch` when unset. */
@@ -1088,6 +1090,10 @@ export type Language = {
     onThisPage?: string
     previous?: string
     next?: string
+    /** The words of a search: before the number of hits, when there is none, and when the index does not load. */
+    searchCount?: string
+    searchNone?: string
+    searchFailed?: string
     skip?: string
     /** The hidden label of a form's trap field, which only a screen reader that ignores `aria-hidden` or a robot reads. */
     trap?: string
