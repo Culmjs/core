@@ -163,6 +163,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * Added only when the page needs it: a state that follows a field, or `disabled` and `current` in a `when` entry. Listeners on the document, put there once; it finds its elements anew at each change.
  * `data-sf` on a holder: `<state>:<data-fo of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
  * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one; with an act's name in the fourth place, that act is offered (a word of `data-t`) while one such entry holds. A control in a block that is hidden so is switched off (`data-no`): it is not sent, checked or read, and gives no answer.
+ * The block is marked too (`data-nb`): nobody was asked what is in it, so a state that follows it is off, while a hidden field inside a block that shows counts as right.
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
@@ -183,7 +184,7 @@ try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
 val=t=>{
 var x,c=[...E.querySelectorAll.call(t,C)],i=c[0]||{},no=i.localName&&A(i,"data-no")!=null;
 if(t.localName=="fieldset")return !no&&(x=c.find(y=>y.checked))?x.value:"";
-if(t.localName!="label")x=c.every(y=>y.disabled||A(y,"data-no")!=null||y.validity.valid);
+if(t.localName!="label")x=!up(t,"[data-nb]")&&c.every(y=>y.disabled||A(y,"data-no")!=null||y.validity.valid);
 else if(i.localName=="select")return no?"":i.value;
 else x=!no&&(i.type=="checkbox"?i.checked:i.value&&i.validity.valid);
 return x?"on":"off"
@@ -228,13 +229,16 @@ var a=w.split(" ").filter(n=>n&&!(n in t)).concat(Object.keys(t).filter(n=>t[n])
 if(a!=w)S(e,"data-t",a);
 if("c"in o)o.c?S(e,"aria-current","page"):E.removeAttribute.call(e,"aria-current");
 if(e.localName=="button"){if("d"in o)e.disabled=!!o.d}
-else if("d"in o||"o"in o)all(C,c=>{
+else if("d"in o||"o"in o){
+if("o"in o&&(e._fh||0)!=o.o){e._fh=o.o;e.toggleAttribute("data-nb",!!o.o);m=1}
+all(C,c=>{
 if(c._fd==null)c._fd=c.disabled;
 var s=off.get(c)||[c._fd,0];
 if("d"in o)s[0]=o.d;
 s[1]=s[1]||o.o;
 off.set(c,s)
 },e)
+}
 });
 off.forEach((s,c)=>{
 var no=!!s[1],x=soft?c.disabled:!!(s[0]||no),v=A(c,"data-pre");

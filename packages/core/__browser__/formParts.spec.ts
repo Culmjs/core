@@ -439,6 +439,53 @@ test('a state follows each kind of control, and a block, by what is filled and r
   )
 })
 
+test('a block that nobody was asked is not filled in; a hidden field in a block that shows is no matter', async () => {
+  const onOff = (name: string, follows: string) => ({
+    name,
+    values: 'on-off' as const,
+    initial: 'off',
+    follows,
+  })
+  const inner = node('two', 'column', [
+    field('must', { required: true }),
+    field('may', { required: true }, when('sb', 'yes')),
+    ask('b'),
+  ])
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          ask('a'),
+          { ...node('o1', 'column', [inner]), style: when('sa', 'yes') },
+          field('w', { required: true }, when('done', 'on')),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [after1('a'), after1('b'), onOff('done', 'two')],
+      } as Node,
+    ],
+    {},
+    async p => {
+      await p.evaluate(watch)
+      assert.equal(await p.evaluate(shows('w')), false, 'nobody was asked')
+      assert.deepEqual(await p.evaluate(send), base)
+      await p.evaluate(choose('a', 'yes'))
+      assert.equal(await p.evaluate(shows('w')), false, 'asked, not filled')
+      await p.evaluate(type('must', 'x'))
+      assert.equal(await p.evaluate(shows('w')), true, 'filled; "may" hides')
+      await p.evaluate(choose('b', 'yes'))
+      assert.equal(await p.evaluate(shows('w')), false, '"may" shows')
+      await p.evaluate(choose('b', 'no'))
+      assert.equal(await p.evaluate(shows('w')), true)
+      await p.evaluate(choose('a', 'no'))
+      assert.equal(await p.evaluate(shows('w')), false, 'hidden again')
+      assert.deepEqual(await p.evaluate(send), { ...base, a: 'no' })
+    },
+  )
+})
+
 test('a page whose states wait for each other still answers', async () => {
   await openDoc(browser, [street()], {}, async p => {
     // validation refuses such a document; a page may still get one from elsewhere

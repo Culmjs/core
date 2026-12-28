@@ -301,6 +301,8 @@ A [state](states.md) with `follows` takes its value from a field inside its bloc
 | Any other field                    | `on` when it is filled and right, else `off`                      |
 | A form, row, column, grid or a box | `on` when every field in it is right, else `off`                  |
 
+A field that an answer hides does not count in the last row. A block that an answer hides is `off` itself, since nobody was asked what is in it.
+
 The values of the state are values of the field's options, and one more for "none chosen". For the last three they are `"on-off"`. Nothing else can set such a state.
 
 A question that hides gives no answer, so a third question that waits for it hides too, wherever the three stand in the form.
