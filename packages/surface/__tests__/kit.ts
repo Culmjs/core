@@ -160,6 +160,12 @@ export function merge(state: Patch, patch: Patch): Patch {
   delete rest.newer
   const actions = patch.actions ?? state.actions
   delete rest.actions
+  delete rest.reset
+  const reset = Object.fromEntries(
+    Object.entries({ ...state.reset, ...patch.reset }).filter(([id]) =>
+      Object.hasOwn(nodes, id),
+    ),
+  )
   return {
     ...rest,
     v: patch.v,
@@ -169,6 +175,7 @@ export function merge(state: Patch, patch: Patch): Patch {
     nodes,
     ...(Object.keys(newer).length && { newer }),
     ...(actions?.length && { actions }),
+    ...(Object.keys(reset).length && { reset }),
   }
 }
 
@@ -594,6 +601,11 @@ export const HOSTILE_PATCHES: {
   patch: unknown
   reason: RegExp
 }[] = [
+  ...[null, [], { a: 'x' }, { a: 1.5 }].map(reset => ({
+    name: `reset ${JSON.stringify(reset)}`,
+    patch: holding({ a: el('p') }, { reset }),
+    reason: /malformed/,
+  })),
   ...[
     {},
     [null],

@@ -119,7 +119,7 @@ const TABLE: { [K in Op['op']]: OpFn<K> } = {
   setTool: nodes.setTool,
   setActs: nodes.setActs,
 }
-/** The only operations `plan` accepts with a surface profile. `setAction` is held here, so the site's table and names stay as they are. */
+/** The only operations `plan` accepts with a surface profile. `setAction` and `reset` are held here, so the site's table and names stay as they are. */
 const SURFACE_TABLE = {
   add: nodes.add,
   setProps: nodes.setProps,
@@ -133,6 +133,7 @@ const SURFACE_TABLE = {
   replace: nodes.replace,
   setStates: nodes.setStates,
   bindData: nodes.bindData,
+  reset: nodes.reset,
 } satisfies Record<SurfaceOp['op'], unknown>
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [

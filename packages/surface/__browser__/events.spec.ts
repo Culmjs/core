@@ -429,3 +429,131 @@ test('typed text and what waits to be told go along when a field is drawn in ano
     ['ab'],
   )
 })
+
+/** A surface with one of each thing a person can change. */
+const changeable = () => {
+  const s = make()
+  ok(
+    s.apply([
+      add({
+        id: 'fm',
+        kind: 'form',
+        children: [
+          field('note', { name: 'message', value: 'start' }),
+          field('tick', { input: 'checkbox' }),
+          field('one', {
+            input: 'radio',
+            options: ['a', 'b'].map(v => ({ value: v, label: v })),
+          }),
+          { id: 'go', kind: 'button', props: { label: 'go' } },
+        ],
+        action: act('send'),
+      }),
+      add(field('q', { input: 'search' })),
+      add({
+        id: 'tabs',
+        kind: 'column',
+        state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+        action: act('tab'),
+        children: [
+          ...['a', 'b'].map(v => ({
+            id: `tab${v}`,
+            kind: 'button',
+            props: { label: v },
+            on: [{ on: 'click', do: { set: 'tab', to: v } }],
+          })),
+        ],
+      }),
+      add({
+        id: 'd',
+        kind: 'details',
+        props: { summary: 'd' },
+        action: act('d'),
+      }),
+    ]),
+  )
+  return s
+}
+const seen = () =>
+  p.page.evaluate(`(() => {
+    const q = s => window.root.querySelector(s)
+    return [q('textarea').value, q('[data-id=tick] input').checked, q('[data-id=one] input:checked')?.value ?? null, q('[data-id=q] input').value, q('[data-id=tabs]').getAttribute('data-s-tab'), q('[data-id=taba]').getAttribute('aria-pressed') ?? q('[data-id=taba]').getAttribute('aria-selected'), q('[data-id=d]').open]
+  })()`)
+const change = async () => {
+  await type('note', 'x')
+  await type('q', 'y')
+  await click('[data-id=tick] input')
+  await click('[data-id=one] input[value=b]')
+  await click('[data-id=tabb]')
+  await click('summary')
+  await wait(450)
+  await told()
+}
+const START = ['start', false, null, '', 'a', 'true', false]
+
+test('a reset puts back text never sent, a box, a choice, a tab with its mark and a details, tells nothing, and another patch leaves them', async () => {
+  const s = changeable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  assert.deepEqual(await seen(), START)
+  await change()
+  const changed = ['xstart', true, 'b', 'y', 'b', 'false', true]
+  assert.deepEqual(await seen(), changed)
+  await p.send(ok(s.apply([add(button('other'))])).patch)
+  assert.deepEqual(await seen(), changed)
+  // one block, and nothing below it or beside it
+  await p.send(ok(s.apply([{ op: 'reset', id: 'tabs' }])).patch)
+  assert.deepEqual(await seen(), ['xstart', true, 'b', 'y', 'a', 'true', true])
+  await p.send(
+    ok(s.apply(['fm', 'q', 'd'].map(id => ({ op: 'reset' as const, id }))))
+      .patch,
+  )
+  assert.deepEqual(await seen(), START)
+  await wait(450)
+  assert.deepEqual(await told(), [])
+  // the next change is told, also when it is the one told before
+  await type('q', 'y')
+  await click('[data-id=tabb]')
+  await wait(450)
+  assert.deepEqual(
+    (await told()).map(e => [e.node, e.value]),
+    [
+      ['q', 'y'],
+      ['tabs', 'b'],
+    ],
+  )
+})
+
+test('a reset in a patch that was missed is made up for by a full state, once', async () => {
+  const s = changeable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await change()
+  ok(s.apply([{ op: 'reset', id: 'q' }]))
+  const next = ok(s.apply([add(button('other'))]))
+  assert.equal(await p.send(next.patch), false)
+  await p.send(s.snapshot())
+  assert.deepEqual(await seen(), ['xstart', true, 'b', '', 'b', 'false', true])
+  await type('q', 'again')
+  await p.send(s.snapshot())
+  assert.equal(((await seen()) as unknown[])[3], 'again')
+})
+
+test('a reset with a new value draws the new one', async () => {
+  const s = changeable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await change()
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', id: 'q', props: { value: 'server' } },
+        { op: 'reset', id: 'q' },
+      ]),
+    ).patch,
+  )
+  assert.equal(((await seen()) as unknown[])[3], 'server')
+})

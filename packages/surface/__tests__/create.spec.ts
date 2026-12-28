@@ -417,6 +417,7 @@ test('ops outside the surface are refused', () => {
     'replace',
     'setStates',
     'bindData',
+    'reset',
   ])
   const node = { id: 'x', kind: 'box' }
   const page = refusal(surface, [add('homeroot', node, { page: 'x' })])
@@ -1527,4 +1528,122 @@ test('a box that must be ticked is ticked by the person alone', () => {
   accepted(surface, [
     { op: 'setProps', id: 'yes', props: { checked: true, required: false } },
   ])
+})
+
+test('reset puts back what a person changed: which rows, at which drawn state, and what holds nothing', () => {
+  const surface = make({
+    data: rows(['rye', 'Rye'], ['__proto__', 'P']),
+  })
+  accepted(surface, [
+    text('title', 'Title'),
+    put('q', 'field', { props: { label: 'Q', key: 'q' }, action: act('q') }),
+    put('l', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        {
+          id: 'row',
+          kind: 'column',
+          children: [
+            {
+              id: 'done',
+              kind: 'field',
+              props: { input: 'checkbox', label: 'Done' },
+              action: act('done'),
+            },
+          ],
+        },
+      ],
+    }),
+    put('gone', 'field', {
+      props: { label: 'G', key: 'g' },
+      action: act('g'),
+      style: { base: { hidden: true } },
+    }),
+  ])
+  const before = surface.v
+  const one = accepted(surface, [{ op: 'reset', id: 'done', row: 'rye' }], {
+    key: 'k',
+  })
+  const id = 'done~k727965'
+  assert.deepEqual(
+    [
+      one.patch.reset,
+      one.patch.nodes,
+      one.patch.from,
+      one.patch.v,
+      one.revision,
+    ],
+    [{ [id]: before + 1 }, {}, before, before + 1, 2],
+  )
+  // a retry answers with the same patch and puts nothing back again
+  assert.deepEqual(
+    accepted(surface, [{ op: 'reset', id: 'done', row: 'rye' }], { key: 'k' }),
+    one,
+  )
+  // every row, one of them named as a prototype
+  const all = accepted(surface, [{ op: 'reset', id: 'done' }]).patch
+  assert.deepEqual(Object.keys(all.reset!), [id, 'done~k5f5f70726f746f5f5f'])
+  assert.equal(
+    accepted(surface, [{ op: 'reset', id: 'done', row: '__proto__' }]).patch.v,
+    all.v + 1,
+  )
+  // with the new value, in one batch
+  const both = accepted(surface, [
+    { op: 'setProps', id: 'q', props: { value: 'new' } },
+    { op: 'reset', id: 'q' },
+  ]).patch
+  assert.deepEqual(
+    [Object.keys(both.nodes), both.reset],
+    [['q'], { q: both.v }],
+  )
+  // a full state has them all, while they are drawn
+  assert.deepEqual(
+    Object.keys(surface.snapshot().reset!).sort(),
+    [id, 'done~k5f5f70726f746f5f5f', 'q'].sort(),
+  )
+  assert.ok(surface.setData(rows(['oat', 'Oat'])).ok)
+  assert.deepEqual(Object.keys(surface.snapshot().reset!), ['q'])
+  for (const [op, message, path] of [
+    [
+      { op: 'reset', id: 'title' },
+      'reset needs a field, a form, a details or a block with a state: "title" holds nothing a person can change.',
+      'id',
+    ],
+    [
+      { op: 'reset', id: 'done', row: 'rye' },
+      '"done" has no row "rye".',
+      'row',
+    ],
+    [{ op: 'reset', id: 'q', row: 'rye' }, '"q" has no row "rye".', 'row'],
+    [{ op: 'reset', id: 'nope' }, 'No node "nope".', 'id'],
+    [{ op: 'reset', id: '__proto__' }, 'No node "__proto__".', 'id'],
+    [{ op: 'reset', id: 5 }, 'The id must be a string.', 'id'],
+    [{ op: 'reset', id: 'q', row: {} }, 'The row must be a string.', 'row'],
+  ] as const) {
+    const p = refusal(surface, [op])
+    assert.deepEqual(
+      [p.code, p.message, p.path, p.op],
+      ['INVALID_OPERATION', message, path, 0],
+    )
+  }
+  // no document change, and a restored surface starts with none
+  const { document, revision } = surface.state()
+  assert.ok(
+    !('reset' in make({ look: undefined, document, revision }).snapshot()),
+  )
+  // rows that are not there yet hold nothing to put back
+  assert.ok(surface.setData(rows()).ok)
+  assert.ok(
+    !('reset' in accepted(surface, [{ op: 'reset', id: 'done' }]).patch),
+  )
+})
+
+test('reset goes through a stream', () => {
+  const surface = make()
+  accepted(surface, [
+    put('q', 'field', { props: { label: 'Q', key: 'q' }, action: act('q') }),
+  ])
+  const { lines, patches } = surface.stream().write('{"op":"reset","id":"q"}\n')
+  assert.ok(lines[0]!.ok)
+  assert.ok(patches[0]!.reset)
 })

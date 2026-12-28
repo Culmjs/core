@@ -85,7 +85,7 @@ type Said = {
   allowed?: string[]
 }
 /** Operations a surface has taken since beta.11: the refusal of an unknown one offers them too. */
-const NEW_OPS = ['replace', 'setStates', 'bindData']
+const NEW_OPS = ['replace', 'setStates', 'bindData', 'reset']
 const UNIT_HOVER =
   'A per-unit hover needs a motion that splits this text into letters or words.'
 /**

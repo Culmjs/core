@@ -54,6 +54,9 @@ const NEW_ATTRS = new Set(
     ' ',
   ),
 )
+/** `data-s-<name>`, but for what the compiler writes under the same prefix (as in mountHost.ts). */
+export const isState = (n: string) =>
+  /^data-s-(?!(on|pattern|open)$)[a-z0-9-]+$/.test(n)
 const OLD_TAG: Record<string, string> = {
   blockquote: 'div',
   caption: 'div',

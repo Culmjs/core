@@ -1,5 +1,6 @@
 import { hostStates } from '@culmjs/core/scripts'
 import type { MountOptions, SurfaceView } from './mount.js'
+import { nodeOf } from './nodeOf.ts'
 import type { SurfaceActionInfo } from '@culmjs/core'
 import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
@@ -9,6 +10,7 @@ type Told = SurfaceEvent extends infer E
     ? Omit<E, 'v' | 'revision'>
     : never
   : never
+export { nodeOf }
 const own = Object.hasOwn
 const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
@@ -570,28 +572,31 @@ export function mountSurface(
       held = next
       acts = p.actions ?? (p.from === 0 ? [] : acts)
       refocus()
+      // nothing was drawn of another surface, so nothing of it was changed
+      const before = shown?.surface === p.surface ? shown.v : p.v
       shown = { surface: p.surface, v: p.v, revision: p.revision }
       states?.abort()
       const ac = (states = new AbortController())
       const hooked: Element[] = []
+      // ids are found only inside the shadow root; a goTo is reported, never followed
+      const page: Parameters<typeof hostStates>[0] = {
+        querySelectorAll: q => {
+          const l = root.querySelectorAll(q)
+          hooked.push(...l)
+          // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
+          l.forEach(e => {
+            e.closest = (c: string) =>
+              /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
+                ? Element.prototype.closest.call(e, c)
+                : null
+          })
+          return l
+        },
+        getElementById: id => root.getElementById(id),
+      }
       run(() =>
-        // ids are found only inside the shadow root; a goTo is reported, never followed
         hostStates(
-          {
-            querySelectorAll: q => {
-              const l = root.querySelectorAll(q)
-              hooked.push(...l)
-              // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
-              l.forEach(e => {
-                e.closest = (c: string) =>
-                  /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
-                    ? Element.prototype.closest.call(e, c)
-                    : null
-              })
-              return l
-            },
-            getElementById: id => root.getElementById(id),
-          },
+          page,
           {
             matchMedia: q => matchMedia(q),
             getComputedStyle: e => getComputedStyle(e),
@@ -609,6 +614,23 @@ export function mountSurface(
       )
       // the script asks `closest` only while it sets up; no override stays on an element the page can see
       for (const e of hooked) delete (e as { closest?: unknown }).closest
+      for (const [id, at] of Object.entries(p.reset ?? {})) {
+        const x = els.get(id)
+        if (!x || at <= before) continue
+        const { attrs } = held.get(id)!
+        if (x.matches('form,label,fieldset'))
+          for (const c of controls(x)) {
+            setValue(c, valueOf(c, true))
+            taken.delete(c)
+            told.delete(c)
+            const f = c.closest(FIELD)
+            if (f) drop(f)
+          }
+        for (const k of Object.keys(attrs))
+          if (isState(k)) page._P?.(x, k, attrs[k]!)
+        if (x.localName === 'details')
+          (x as HTMLDetailsElement).open = own(attrs, 'open')
+      }
       look(false)
       return true
     },
@@ -905,7 +927,9 @@ export function checkPatch(p: unknown): asserts p is Patch {
         )
       )) ||
     !plain(p.nodes) ||
-    (p.newer !== undefined && !plain(p.newer))
+    (p.newer !== undefined && !plain(p.newer)) ||
+    (p.reset !== undefined &&
+      !(plain(p.reset) && Object.values(p.reset).every(int)))
   )
     bad('is malformed')
   const f = (p as Patch).fonts
@@ -968,26 +992,6 @@ export function verdict(
   if (patch.from === 0) return !same || patch.v >= shown!.v ? 'apply' : 'ignore'
   if (!same || patch.from > shown!.v) return 'missed'
   return patch.from < shown!.v ? 'ignore' : 'apply'
-}
-
-/** `node` is the `data-id` before the first `~`; `row` the UTF-8 text of the `k<hex>` segment, if any. */
-export function nodeOf(dataId: string): { node: string; row?: string } {
-  const [node, ...rest] = dataId.split('~') as [string, ...string[]]
-  for (const s of rest) {
-    const hex = /^k((?:[0-9a-f]{2})*)$/.exec(s)?.[1]
-    if (hex !== undefined)
-      try {
-        return {
-          node,
-          row: new TextDecoder('utf-8', { fatal: true }).decode(
-            Uint8Array.from(hex.match(/../g) ?? [], h => parseInt(h, 16)),
-          ),
-        }
-      } catch {
-        return { node } // not UTF-8: no row
-      }
-  }
-  return { node }
 }
 
 /** `type` is the input's `type` attribute, `null` for a textarea. A number input or a range gives a number, an empty one undefined (left out); everything else the text. */

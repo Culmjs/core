@@ -20,6 +20,8 @@ export type Patch = {
   newer?: Record<string, PatchElement>
   /** Every action of the surface, when one changed; a full state has them all, or none for a surface without. Nothing of it is drawn. */
   actions?: SurfaceActionInfo[]
+  /** By `data-id`, the `v` at which what a person changed there was put back: a mount that showed an earlier one does it. */
+  reset?: Record<string, number>
 }
 
 /** What the mounted surface reports: a form submit, a button press, a field that changed, a state or a details that a person changed, or a navigation; with the state it was made on. */

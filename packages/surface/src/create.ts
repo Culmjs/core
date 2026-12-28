@@ -19,9 +19,15 @@ import {
   MAX_OPS,
   planSurface,
 } from '@culmjs/core/internal/projection'
-import { changed, entries, forMounts } from './patch.ts'
+import { changed, entries, forMounts, isState } from './patch.ts'
+import { nodeOf } from './nodeOf.ts'
 import { openStream } from './stream.ts'
-import type { Patch, StreamOptions, SurfaceStream } from './types.ts'
+import type {
+  Patch,
+  PatchElement,
+  StreamOptions,
+  SurfaceStream,
+} from './types.ts'
 
 export type SurfaceOptions = {
   registry: Registry
@@ -261,6 +267,11 @@ function readData(
   }
 }
 
+/** Whether an element holds something a person can change: a field, a form, a details or a state. */
+const changes = (e: PatchElement) =>
+  /^(label|fieldset|form|details)$/.test(e.tag) ||
+  Object.keys(e.attrs).some(isState)
+
 const randomId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), b =>
     b.toString(16).padStart(2, '0'),
@@ -405,7 +416,55 @@ export function createSurface(
     const drawn = draw(document, read.data)
     if (!drawn.ok) return drawn
     const surfaceId = id ?? randomId()
-    const held = { document, revision, rows: read.data, drawn, v: 1 }
+    const held = {
+      document,
+      revision,
+      rows: read.data,
+      drawn,
+      v: 1,
+      resets: {} as Record<string, number>,
+    }
+    /** What the `reset`s of a batch put back in the state it drew, or why one cannot. */
+    const toReset = (
+      ops: SurfaceOp[],
+      doc: SiteDocument,
+      next: typeof drawn,
+    ) => {
+      const ids: string[] = []
+      for (const [i, op] of ops.entries()) {
+        if (op.op !== 'reset') continue
+        const { id, row } = op
+        const drawnAs = [...next.nodes.keys()].filter(
+          k => nodeOf(k).node === id,
+        )
+        const at = drawnAs.filter(
+          k => row === undefined || nodeOf(k).row === row,
+        )
+        let known = drawnAs.length > 0
+        // a block that is hidden now, or repeats over no rows, holds nothing to put back
+        if (!known) walk(doc.pages[0]!.root, w => void (known ||= w.id === id))
+        const no = (path: string, message: string) =>
+          rejected('INVALID_OPERATION', path, message, {
+            nodeId: id,
+            op: i,
+          })
+        if (!known) return no('id', `No node "${id.slice(0, 200)}".`)
+        if (row !== undefined && !at.length)
+          return no(
+            'row',
+            `"${id.slice(0, 200)}" has no row "${row.slice(0, 200)}".`,
+          )
+        if (
+          at.some(k => !changes(JSON.parse(next.nodes.get(k)!) as PatchElement))
+        )
+          return no(
+            'id',
+            `reset needs a field, a form, a details or a block with a state: "${id.slice(0, 200)}" holds nothing a person can change.`,
+          )
+        ids.push(...at)
+      }
+      return { ok: true as const, ids }
+    }
     /** The latest accepted caller's key; the result as text, so each replay is a fresh copy. */
     let latest: { key: string; request: string; result: string } | undefined
 
@@ -430,21 +489,28 @@ export function createSurface(
     }
 
     /** What takes the drawn state to `next`. */
-    const patchTo = (next: typeof drawn, revision = held.revision): Patch => {
+    const patchTo = (
+      next: typeof drawn,
+      revision = held.revision,
+      ids: string[] = [],
+    ): Patch => {
       const nodes = changed(held.drawn.nodes, next.nodes)
       const css = next.css !== held.drawn.css
       const fonts = next.fonts !== held.drawn.fonts
       const actions =
         JSON.stringify(next.actions) !== JSON.stringify(held.drawn.actions)
-      const moved = css || fonts || actions || Object.keys(nodes).length
+      const moved =
+        css || fonts || actions || ids.length || Object.keys(nodes).length
+      const v = moved ? held.v + 1 : held.v
       return {
         surface: surfaceId,
         from: held.v,
-        v: moved ? held.v + 1 : held.v,
+        v,
         revision,
         ...(css && { css: next.css }),
         ...(fonts && { fonts: next.fonts }),
         ...(actions && { actions: structuredClone(next.actions) }),
+        ...(ids.length && { reset: Object.fromEntries(ids.map(k => [k, v])) }),
         ...forMounts(nodes),
       }
     }
@@ -555,7 +621,9 @@ export function createSurface(
         if (!next.ok) return next
 
         const revision = held.revision + 1
-        const patch = patchTo(next, revision)
+        const reset = toReset(parsed, doc, next)
+        if (!reset.ok) return reset
+        const patch = patchTo(next, revision, reset.ids)
         const result: Changed = { ok: true, revision, patch }
         const record =
           key === undefined
@@ -567,6 +635,7 @@ export function createSurface(
           revision: result.revision,
           drawn: next,
           v: patch.v,
+          resets: { ...held.resets, ...patch.reset },
         })
         latest = record
         return result
@@ -635,18 +704,24 @@ export function createSurface(
         setData,
         setLayout,
         setScheme,
-        snapshot: () => ({
-          surface: surfaceId,
-          from: 0,
-          v: held.v,
-          revision: held.revision,
-          css: held.drawn.css,
-          fonts: held.drawn.fonts,
-          ...(held.drawn.actions.length && {
-            actions: structuredClone(held.drawn.actions),
-          }),
-          ...forMounts(changed(new Map(), held.drawn.nodes)),
-        }),
+        snapshot: () => {
+          const reset = Object.entries(held.resets).filter(([k]) =>
+            held.drawn.nodes.has(k),
+          )
+          return {
+            surface: surfaceId,
+            from: 0,
+            v: held.v,
+            revision: held.revision,
+            css: held.drawn.css,
+            fonts: held.drawn.fonts,
+            ...(held.drawn.actions.length && {
+              actions: structuredClone(held.drawn.actions),
+            }),
+            ...(reset.length && { reset: Object.fromEntries(reset) }),
+            ...forMounts(changed(new Map(), held.drawn.nodes)),
+          }
+        },
         actions: () => structuredClone(held.drawn.actions),
         state: () => ({
           document: structuredClone(held.document),
