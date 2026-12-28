@@ -242,3 +242,30 @@ test('a target that goes prints as it starts, unless another one comes in its pl
   assert.deepEqual(ends(over, slides), [{ xPercent: -100 }, { xPercent: 0 }])
   assert.deepEqual(ends({}, slides), [{ xPercent: 0 }, { xPercent: 0 }])
 })
+
+test('a pinned block says its own padding again, which WebKit does not work out by itself', () => {
+  const pinned = (padding?: number) =>
+    paper(
+      [
+        {
+          ...node('pin', 'box', [text('t', 'Held')]),
+          ...(padding && { style: { base: { padding } } }),
+          motion: {
+            trigger: 'scroll',
+            pinPx: 900,
+            steps: [
+              {
+                target: { id: 't' },
+                from: { opacity: 0 },
+                to: { opacity: 1 },
+                durationMs: 300,
+              },
+            ],
+          },
+        } as Node,
+      ],
+      { print: true },
+    )
+  assert.match(pinned(), /min-height:auto!important;padding-bottom:0!important/)
+  assert.match(pinned(12), /min-height:auto!important;padding:12px!important/)
+})

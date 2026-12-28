@@ -1252,11 +1252,17 @@ export function prepareStyles(
       // `!important`, as a state or a width written with more weight may be on when the page is printed
       if (floats || printed.some(d => d?.sticky || d?.position === 'sticky'))
         r.print.push('position:relative!important;inset:auto!important')
-      // the script holds the way of a pin as a least height, which only `!important` beats: the block's own is said again
+      // the script holds the way of a pin as a least height and a padding, which only `!important` beats: the block's own are said again
+      // (the padding for WebKit, which does not work it out again when `motion.ts` takes the way out of it)
       if (w.motion && 'pinPx' in w.motion) {
-        const { minHeight } = Object.assign({}, ...printed, st.print) as Decl
+        const { minHeight, padding } = Object.assign(
+          {},
+          ...printed,
+          st.print,
+        ) as Decl
         r.print.push(
           `${minHeight === undefined ? 'min-height:auto' : declCss({ minHeight }, declStyle)}!important`,
+          `${padding === undefined ? 'padding-bottom:0' : declCss({ padding }, declStyle)}!important`,
         )
       }
       if (declsOf(st).some(d => d.clampLines) && !st.print?.clampLines)
