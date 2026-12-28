@@ -90,6 +90,13 @@ class El extends EventTarget {
     if (have === null) return false
     return !op || (op === '=' ? have === want : have.split(' ').includes(want!))
   }
+  get isConnected(): boolean {
+    const up = this.parent
+    return up
+      ? up.kids.includes(this) &&
+          Reflect.get(El.prototype, 'isConnected', up) === true
+      : this.tag === 'body'
+  }
   closest(sel: string): El | null {
     return this.matches(sel)
       ? this
@@ -274,6 +281,15 @@ function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
       const got = await tools.findLast(t => t.name === name)!.execute(input)
       return got === undefined ? got : JSON.parse(JSON.stringify(got))
     },
+    /** The visitor's press, as the window hears it. */
+    submit: (form: El) =>
+      w.dispatchEvent(
+        Object.defineProperty(
+          new Event('submit', { cancelable: true }),
+          'target',
+          { value: form },
+        ),
+      ),
     // the debounce runs after a resize
     resize: () => (w.dispatchEvent(new Event('resize')), mock.timers.tick(99)),
     fire: (type: string) => w.dispatchEvent(new Event(type)),
@@ -597,6 +613,86 @@ test('a confirm form refuses, by name, what it would send and the visitor cannot
     unseen: ['count'],
   })
   assert.deepEqual(page.log, [])
+})
+
+test('while a form waits, every other call that acts is busy with the name of its tool; one that reads goes through', async () => {
+  const f = formPage('name')
+  const press = h('button', { id: 'press', 'data-t': 'next look' })
+  const island = h('div', { 'data-t': 'sort' })
+  const acts: string[] = []
+  island.addEventListener('culm-act', e => {
+    acts.push('sort')
+    e.preventDefault()
+    ;(e as CustomEvent).detail.reply(1)
+  })
+  const other = h('input', { name: 'note' })
+  const page = boot(
+    [
+      save({ w: 1 }),
+      entry('next', 'c'),
+      entry('look', 'c', { c: 'r' }),
+      entry('sort', 'a'),
+      entry('tell', 'f', { i: input({ note: 'string' }), p: { note: 'note' } }),
+      entry('ask', 'f', {
+        w: 1,
+        i: input({ note: 'string' }),
+        p: { note: 'note' },
+      }),
+    ],
+    [f.form, press, island, h('form', { 'data-t': 'tell ask' }, other)],
+  )
+  const busy = { ok: false, reason: 'busy', tool: 'save' }
+  // a refused call waits for nobody
+  assert.deepEqual(await page.call('save', { title: 3 }), invalid('title'))
+  assert.deepEqual(await page.call('next'), {})
+  page.log.length = 0
+
+  await page.call('save', { title: 'Hello' })
+  for (const [name, given] of [
+    ['next', {}],
+    ['sort', {}],
+    ['tell', { note: 'x' }],
+    ['ask', { note: 'x' }],
+  ] as const)
+    assert.deepEqual(await page.call(name, given), busy, name)
+  assert.deepEqual([acts, page.log, other.value], [[], [], ''])
+  assert.deepEqual(await page.call('look'), {})
+  // its own tool may write anew; refused, the form still waits
+  assert.deepEqual(await page.call('save', { title: 3 }), invalid('title'))
+  assert.deepEqual(await page.call('next'), busy)
+
+  // the visitor sends it
+  page.submit(f.form)
+  assert.deepEqual(await page.call('sort'), 1)
+
+  // or it goes with its page
+  await page.call('save', { title: 'Hello' })
+  assert.deepEqual(await page.call('sort'), busy)
+  page.root.kids.splice(page.root.kids.indexOf(f.form), 1)
+  assert.deepEqual(await page.call('sort'), 1)
+})
+
+test('a form does not begin to wait while another call that acts is on its way', async () => {
+  const f = formPage('name')
+  const island = h('div', { 'data-t': 'sort' })
+  let reply: (v: unknown) => void = () => {}
+  island.addEventListener('culm-act', e => {
+    e.preventDefault()
+    reply = (e as CustomEvent).detail.reply
+  })
+  const page = boot([save({ w: 1 }), entry('sort', 'a')], [f.form, island])
+  const first = page.call('sort')
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    ok: false,
+    reason: 'busy',
+    tool: 'sort',
+  })
+  assert.equal(f.field.value, '')
+  reply(1)
+  assert.equal(await first, 1)
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    pending: 'visitor',
+  })
 })
 
 test('a form whose submit buttons are all switched off is not sent, and one that waits still waits', async () => {

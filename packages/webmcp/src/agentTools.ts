@@ -14,9 +14,27 @@ export function hostMore(d: Document, w: Window) {
     get = (x: Element, n: string) => Element.prototype.getAttribute.call(x, n),
     find = (mark: string, n: string) =>
       d.querySelector('[data-t' + mark + '~="' + n + '"]') as any
+  // the form that waits for the visitor `x`, with its tool's entry `e`: until it is sent or its page goes
+  let wait: any
+  // the calls on their way that are no reading
+  const acting = new Set<any>()
+  w.addEventListener(
+    'submit',
+    (ev: any) => {
+      if (ev.target == wait?.x) wait = null
+    },
+    true,
+  )
   // a form that waits: called by the first script once every answer is written and right.
   // `at` finds the control of a parameter, `refuse` puts every field back
-  const hold = (form: any, input: any, at: any, refuse: any, kept: any) => {
+  const hold = (
+    e: any,
+    form: any,
+    input: any,
+    at: any,
+    refuse: any,
+    kept: any,
+  ) => {
     const on = (n: string, ...a: any[]) =>
         (w as any).HTMLFormElement.prototype[n].apply(form, a),
       seen = (c: any) => c?.checkVisibility(),
@@ -27,6 +45,7 @@ export function hostMore(d: Document, w: Window) {
     // with the button in sight they may never come to the field; in a form of steps they pass it on their way
     if (mine[0] && (!send || seen(send))) return refuse(mine.join())
     send?.focus()
+    wait = { e, x: form }
     const all = mine.concat(unseen(kept || []))
     return {
       pending: 'visitor',
@@ -35,8 +54,24 @@ export function hostMore(d: Document, w: Window) {
     }
   }
   ;(w as any)._culmTool = (e: any, run: any) => {
-    if (e.w) e.w = hold
-    return (input: any) => call(e, run, input)
+    if (e.w) e.w = (...a: [any, any, any, any, any]) => hold(e, ...a)
+    return (input: any) => {
+      if (e.h.readOnlyHint) return call(e, run, input)
+      // while a form waits, nothing that acts may change what its press will send; nor may what is still on its way when it begins to
+      const other = [...acting, wait?.x.isConnected && wait.e].find(
+        o => o && o.n != e.n && (o.w || e.w),
+      )
+      if (other)
+        return Promise.resolve({ ok: false, reason: 'busy', tool: other.n })
+      return call(
+        e,
+        (given: any) => {
+          acting.add(e)
+          return run(given).finally(() => acting.delete(e))
+        },
+        input,
+      )
+    }
   }
   const call = async (e: any, run: any, input: any) => {
     const x = find('', e.n),
