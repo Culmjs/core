@@ -370,7 +370,7 @@ On the link itself a hover motion may have several targets, a `staggerMs` or a `
 
 `pinPx` (1 to 4,000) holds the block in place for that many pixels of scrolling while its steps play. It needs the `scroll` trigger, on a container with one child that shows.
 
-When the keyboard focus goes to something in the scene that is outside the window, or not yet to be seen, the page scrolls to the part of the scene that shows it. With motion off nothing is pinned, and what a row holds past its side is reached by scrolling the row: give the block around it `"overflow": "scroll-x"`, not `"clip"`. `culm check` says so (`pinned-clip`).
+When the keyboard focus goes to something in the scene that is outside the window, or not yet to be seen, the page scrolls to the part of the scene that shows it. An address (`#id`) of something in the scene does the same, on the page and from another page. Find in page and a screen reader that moves without the focus do not: they may show an earlier part of the scene, which goes on from there when the visitor scrolls. With motion off nothing is pinned, and what a row holds past its side is reached by scrolling the row: give the block around it `"overflow": "scroll-x"`, not `"clip"`. `culm check` says so (`pinned-clip`).
 
 ```json node
 {

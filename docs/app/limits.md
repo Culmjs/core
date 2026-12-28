@@ -567,11 +567,11 @@ A scroll range, steps that run together, a resize that keeps the visitor's place
 
 Later in the same release a block took several motions, a block could go along a line (`along`), and the keyboard focus took a pinned scene to what it is on. A third text, `TRIGGERS_TIMELINE_SCRIPT`, goes to a page with neither a pin nor an `along`, so such a page got smaller:
 
-| Text                       | Pages                        | Before | After |
-| -------------------------- | ---------------------------- | -----: | ----: |
-| `PLAYBACK_TIMELINE_SCRIPT` | `load` and `enter-view` only |  5,963 | 6,074 |
-| `TRIGGERS_TIMELINE_SCRIPT` | the other triggers           |  8,754 | 8,192 |
-| `TIMELINE_SCRIPT`          | a pin or an `along`          |  8,754 | 9,871 |
+| Text                       | Pages                        | Before |  After |
+| -------------------------- | ---------------------------- | -----: | -----: |
+| `PLAYBACK_TIMELINE_SCRIPT` | `load` and `enter-view` only |  5,963 |  6,077 |
+| `TRIGGERS_TIMELINE_SCRIPT` | the other triggers           |  8,754 |  8,195 |
+| `TIMELINE_SCRIPT`          | a pin or an `along`          |  8,754 | 10,038 |
 
 ## 0.0.1-beta.10: the timeline script
 

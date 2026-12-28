@@ -35,6 +35,7 @@ async function open(
   width: number,
   run: (p: Page) => Promise<void>,
   more: Partial<SiteDocument> = {},
+  hash = '',
 ) {
   const of = (mode: 'measure' | 'live') => {
     const c = compilePage({ ...siteWith(nodes), ...more }, 'home', {
@@ -49,13 +50,17 @@ async function open(
   const p = await browser.newPage()
   try {
     await p.answer(async url =>
-      url === 'https://site.culm.invalid/'
-        ? { type: 'text/html', body: html }
+      url.split('#')[0] === 'https://site.culm.invalid/'
+        ? {
+            type: 'text/html',
+            // a page that measures has its names in `data-id`; an address needs an `id`
+            body: html.replace(/data-id="(room\d)"/g, '$& id="$1"'),
+          }
         : { type: 'image/x-icon', body: '' },
     )
     await p.setReducedMotion(false)
     await p.setViewport(width, 800)
-    assert.ok((await p.goto('https://site.culm.invalid/', 30000)).ok)
+    assert.ok((await p.goto('https://site.culm.invalid/' + hash, 30000)).ok)
     await p.evaluate(`(()=>{${scripts.join('\n;')}})()`)
     await p.evaluate(HELP + 'void 0')
     await run(p)
@@ -270,6 +275,70 @@ for (const overflow of ['clip', 'scroll-x'] as const)
         dir === 'rtl' ? { languages: [{ code: 'ar', dir: 'rtl' }] } : {},
       )
     })
+
+for (const overflow of ['clip', 'scroll-x'] as const) {
+  test(`a jump to an address in a pinned scene shows what it names, and the scene goes on from there (${overflow})`, async () => {
+    await open(scene(overflow, [slide]), 1200, async p => {
+      for (const i of [3, 2, 1, 3]) {
+        await p.evaluate(`void(location.hash='room${i}')`)
+        const s = await p.evaluate<Seen>(SEEN(`room${i}`))
+        assert.ok(s.left >= -1 && s.right <= 1201, JSON.stringify([i, s]))
+        assert.equal(s.slid, 0)
+      }
+      const was = await p.evaluate<Seen>(SEEN('room3'))
+      await p.evaluate(`scrollBy({top:-300,behavior:'instant'})`)
+      const now = await p.evaluate<Seen>(SEEN('room3'))
+      assert.equal(Math.round(now.left - was.left), 480)
+    })
+  })
+}
+
+test('a page opened at an address in a pinned scene shows what it names', async () => {
+  await open(
+    scene('scroll-x', [slide]),
+    1200,
+    async p => {
+      const s = await p.evaluate<Seen>(SEEN('room3'))
+      assert.ok(s.y > 600 && s.left >= -1 && s.right <= 1201, JSON.stringify(s))
+      assert.equal(s.slid, 0)
+    },
+    {},
+    '#room3',
+  )
+})
+
+test('a row that the browser moved, as find in page does, is put back when the page scrolls; a list the visitor swiped is not', async () => {
+  const nodes = scene('scroll-x', [
+    slide,
+    {
+      target: { id: 'card' },
+      from: { yPx: 20 },
+      to: { yPx: 0 },
+      durationMs: 1000,
+      with: 'previous',
+    },
+  ])
+  const track = nodes[1]!.children![0]!.children![0]!
+  track.children![0]!.children!.push({
+    ...node('list', 'row', [
+      { ...dot('card'), style: { base: { width: px(200), height: px(50) } } },
+      { ...dot('wide'), style: { base: { width: px(2000), height: px(50) } } },
+    ]),
+    style: { base: { width: px(400), overflow: 'scroll-x' } },
+  })
+  await open(nodes, 1200, async p => {
+    await p.evaluate(`scrollTo({top:700,behavior:'instant'})`)
+    await p.evaluate(SEEN('go1'))
+    await p.evaluate(
+      `get('win').scrollLeft=2400;get('list').scrollLeft=100;scrollBy({top:100,behavior:'instant'})`,
+    )
+    await p.evaluate(SEEN('go1'))
+    assert.deepEqual(
+      await p.evaluate(`[get('win').scrollLeft,get('list').scrollLeft]`),
+      [0, 100],
+    )
+  })
+})
 
 test('the focus waits for a block that is unseen until late in the scene, and one in sight moves nothing', async () => {
   const steps: Step[] = [

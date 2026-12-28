@@ -567,7 +567,7 @@ Each of these validates first. If the document, the rows or an option has a prob
 | --------- | ---------------- | ------------------------------------------------------------------------- |
 | base      | 304–10,424 bytes | always (includes open, mail, keys, hover, form and layer parts when used) |
 | states    | 3,947 bytes      | a node on the page uses states or triggers                                |
-| timeline  | 6,074–9,871 B    | the rendered page needs the motion host                                   |
+| timeline  | 6,077–10,038 B   | the rendered page needs the motion host                                   |
 | gpuLoader | 892 bytes        | the page renders GPU/WASM regions in main                                 |
 | gpuHost   | 9,510 bytes      | lazy `_culm/gpu.js` asset (loaded via SRI)                                |
 
