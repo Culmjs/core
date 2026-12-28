@@ -321,20 +321,28 @@ export function textElement(b: Build): HtmlNode | null {
     case 'icon': {
       const name = str(p.name)
       const g = glyph(name, {}, ctx.icons)
-      if (!g) return null
       // A linked icon is a link named by its label (else its tooltip, else the icon's own name); a link that points nowhere leaves a plain icon.
       const to =
         p.link && typeof p.link === 'object'
           ? href(p.link as Link, ctx.doc, ctx.links)
           : undefined
-      if (to === undefined) return el('span', attrs, [g])
+      if (to === undefined) return g && el('span', attrs, [g])
+      const said = str(p.label) || str(p.tip)
+      if (!g) {
+        // with no drawing the link stays, and shows its name or its address
+        const words =
+          said ||
+          to.replace(/^(https?:\/\/|mailto:|tel:)/i, '').replace(/\/$/, '')
+        const mail = linkProps(to, ctx.mail, words)
+        return el('a', { ...attrs, ...mail.props }, [mail.text!])
+      }
       const mail = linkProps(to, ctx.mail)
       return el(
         'a',
         {
           ...attrs,
           ...mail.props,
-          'aria-label': str(p.label) || str(p.tip) || name,
+          'aria-label': said || name,
         },
         [g],
       )
@@ -464,7 +472,6 @@ const onHover = ({ p, ctx, attrs }: Build, cmd: Attrs): Attrs => {
 function button(b: Build): HtmlNode {
   const { w, p, ctx, attrs, parent } = b
   const { mode } = ctx
-  const name = str(p.label)
   const disabled = mode === 'edit' || p.disabled === true ? '' : undefined
   const only = p.iconOnly === true
   // A button whose base layer sets a `gap` spaces its icon with that gap alone, so the icon carries no margin of its own;
@@ -486,6 +493,8 @@ function button(b: Build): HtmlNode {
     },
     ctx.icons,
   )
+  // an icon button with no label and no drawing would show nothing to press
+  const name = str(p.label) || (only && !svg ? str(p.tip) || str(p.icon) : '')
   // A button with words to show once it has done its job, or while it works (scripts/toolsHost.ts), holds its label in a span the
   // script rewrites, so an icon or a shape stays. A surface runs no page script.
   const said =

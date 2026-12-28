@@ -2046,7 +2046,8 @@ test('a notice is told once, by the change that brings it, a line of a stream to
     code: 'UNSUPPORTED_CAPABILITY',
     nodeId: 'a',
     path: 'props.name',
-    message: 'There is no drawing for the icon "foo" here. Pass it in icons.',
+    message:
+      'There is no drawing for the icon "foo" here, or it cannot be read. Pass it in icons.',
   }
   const refusedOne = surface.apply([
     icon('a', 'foo'),
@@ -2081,6 +2082,38 @@ test('a notice is told once, by the change that brings it, a line of a stream to
     ),
   })
   assert.deepEqual(summary?.[0]?.[0], 'props.summaryIcon.name')
+})
+
+test('a missing drawing takes no link and no button away: its words stand in its place', () => {
+  const url = 'https://e.org/a/'
+  const { surface, told } = noted({
+    document: surfaceDoc(
+      n('a', 'icon', { props: { name: 'foo', label: 'Write', link: { url } } }),
+      n('b', 'icon', { props: { name: 'foo', link: { url } } }),
+      n('c', 'icon', { props: { name: 'foo', link: { email: 'a@b.org' } } }),
+      n('d', 'button', { props: { icon: 'foo', iconOnly: true, label: 'Go' } }),
+      n('e', 'button', {
+        props: { icon: 'foo', iconOnly: true, label: '', tip: 'Open it' },
+      }),
+      n('f', 'button', { props: { icon: 'foo', iconOnly: true, label: '' } }),
+      n('g', 'icon', { props: { name: 'foo' } }),
+    ),
+  })
+  assert.equal(told?.length, 2)
+  const { nodes } = surface.snapshot()
+  const drawn = (id: string) => [
+    nodes[id]?.tag,
+    nodes[id]?.content,
+    nodes[id]?.attrs['aria-label'],
+  ]
+  assert.deepEqual(drawn('a'), ['a', ['Write'], undefined])
+  assert.equal(nodes.a!.attrs.href, url)
+  assert.deepEqual(drawn('b'), ['a', ['e.org/a'], undefined])
+  assert.deepEqual(drawn('c'), ['a', ['a@b.org'], undefined])
+  assert.deepEqual(drawn('d'), ['button', ['Go'], undefined])
+  assert.deepEqual(drawn('e'), ['button', ['Open it'], undefined])
+  assert.deepEqual(drawn('f'), ['button', ['foo'], undefined])
+  assert.equal(nodes.g, undefined)
 })
 
 test('five rows have five descriptions from their data, and a new title changes that row alone', () => {

@@ -233,7 +233,7 @@ List an island in `profile.islands`, register it with `drawn: 'host'`, and give 
 
 Prefer server mode when you have a server: the page then loads the mount alone, about 10 KB with Brotli, where the client entry is about 170 KB, since it holds the checks and the compiler. Client mode is for a page that has to make a surface with no server to ask.
 
-The client entry has the names of Culm's own icons and not their drawings, which are about 11 KB more. Pass those your surfaces use, or all of them; an icon with no drawing leaves its place empty and is named in `notices`:
+The client entry has the names of Culm's own icons and not their drawings, which are about 11 KB more. Pass those your surfaces use, or all of them; an icon with no drawing leaves its place empty and is named in `notices`. A link or a button keeps its place, with its label, its tip or its address as words:
 
 ```ts
 import { ICONS } from '@culmjs/surface/client-icons'

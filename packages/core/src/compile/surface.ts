@@ -99,7 +99,7 @@ function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
           code: 'UNSUPPORTED_CAPABILITY',
           nodeId: w.id,
           path,
-          message: `There is no drawing for the icon "${name.slice(0, 80)}" here. Pass it in icons.`,
+          message: `There is no drawing for the icon "${name.slice(0, 80)}" here, or it cannot be read. Pass it in icons.`,
         })
     }
   })
