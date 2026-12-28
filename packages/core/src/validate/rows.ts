@@ -1,4 +1,5 @@
 import type {
+  ComponentProp,
   Component,
   FontRef,
   Node,
@@ -6,7 +7,7 @@ import type {
   Problem,
 } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
-import { applyOverride } from '../document/components.ts'
+import { applyOverride, settingEnd } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
@@ -253,6 +254,8 @@ const lookWrongs = (
   })
   return [...out.values()].sort((a, b) => a.vi - b.vi)
 }
+const endsAt = (c: Ctx, comp: Component, p: ComponentProp) =>
+  settingEnd(c.comps, comp, p)
 /** Whether a use binds the show-or-hide property of its component's top part. */
 const bindsTop = (c: Ctx, w: Node): boolean => {
   const comp =
@@ -261,10 +264,10 @@ const bindsTop = (c: Ctx, w: Node): boolean => {
     !!comp &&
     comp.props.some(
       p =>
-        p.field === 'hidden' &&
-        p.part === comp.root.id &&
         isObj(w.bind) &&
-        w.bind[p.key] !== undefined,
+        w.bind[p.key] !== undefined &&
+        endsAt(c, comp, p)?.prop.field === 'hidden' &&
+        endsAt(c, comp, p)?.id === comp.root.id,
     )
   )
 }
@@ -340,13 +343,10 @@ export function checkComposedRows(
             w.kind === 'instance'
               ? c.comps.get(w.component as string)
               : undefined
-          const p = comp
-            ? (comp.props as unknown[]).filter(isObj).find(x => x.key === k)
-            : undefined
-          const part =
-            comp && p && typeof p.part === 'string'
-              ? partsOf(c, comp).get(p.part)
-              : undefined
+          const given = comp?.props.find(x => isObj(x) && x.key === k)
+          const end = given && endsAt(c, comp!, given)
+          const p = end?.prop
+          const part = end?.part
           if (
             w.kind !== 'instance' ||
             (p &&
@@ -354,8 +354,8 @@ export function checkComposedRows(
               (p.field !== 'text' || part?.props?.level === 'code'))
           ) {
             add(c, w, valueBind(k), `bind.${k}`, UC)
-            if (comp && p && typeof p.part === 'string') {
-              const at = p.part === comp.root.id ? w.id : `${w.id}.${p.part}`
+            if (comp && p) {
+              const at = end.id === comp.root.id ? w.id : `${w.id}.${end.id}`
               if (p.field === 'text') reportedValue.add(`${at}|val-code`)
               else if (p.field === 'link' && typeof p.run === 'number')
                 reportedValue.add(`${at}|val-href.${p.run}`)

@@ -63,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The operation `replace` puts another kind of block in the place of one**, under the same id, in one write: a column becomes a row, a text a button, a block a use of a piece. Its children stay unless new ones are given.
 - **`atWidth` and `has` can be written on a block that is on the page**, by `setStyle` with `list`, a compact `update`, or a page write. The block had to be removed and added again. A page write that leaves out a list the block has is still refused; an empty list removes it.
 - **A setting of a piece can set the `summary` of a `details`, and the `icon` and the `opens` of a button**, so one piece makes every item of an accordion, and one button piece opens a different popover in each place.
+- **A setting of a piece can hand its value to a piece used inside it**, with `setting` in place of `field`. A piece made of pieces had to repeat their blocks, or each use had to reach in with `overrides`.
 
 ### Changed
 

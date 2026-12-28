@@ -1,3 +1,4 @@
+import { settingEnd } from '../document/components.ts'
 import {
   kindSpec,
   type Code,
@@ -187,9 +188,11 @@ export function givesOpens(
   while (!authored.has(id)) id = id.slice(0, id.lastIndexOf('.'))
   const use = authored.get(id)!
   const part = used.slice(used.indexOf('|') + 1)
-  const key = c.comps
-    .get(use.component as string)
-    ?.props.find(p => p.field === 'opens' && p.part === part)?.key
+  const comp = c.comps.get(use.component as string)!
+  const key = comp.props.find(p => {
+    const end = settingEnd(c.comps, comp, p)
+    return end?.id === part && end.prop.field === 'opens'
+  })?.key
   return key !== undefined && use.set?.[key] !== undefined
     ? `set.${key}`
     : undefined

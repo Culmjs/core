@@ -1021,6 +1021,8 @@ export type ComponentProp = {
   /** The master part the prop writes to (the container for a slot). */
   part?: string
   field?: ControlField
+  /** In place of `field`: the key of a setting of the piece that `part` uses, which the value is handed to. */
+  setting?: string
   /** Text and link only: the one run of the part's text this property sets or binds, so a line with several runs can have several properties. */
   run?: number
   /** Choice only: the looks. The default is `default`, or the first. */

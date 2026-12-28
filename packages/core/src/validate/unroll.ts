@@ -20,7 +20,9 @@ import {
   CONTROL_FIELDS,
   changeFor,
   applyOverride,
+  handDown,
   looksOn,
+  settingEnd,
   runChange,
 } from '../document/components.ts'
 import { blockIds, resolvePart } from '../document/tree.ts'
@@ -212,6 +214,10 @@ export function unrollInstances(
       }
     for (const p of plain)
       if (Object.hasOwn(set, p.key)) apply(p, set[p.key] as PropValue, true)
+    for (const [id, to] of handDown(c, set)) {
+      const use = parts.get(id)
+      if (use) use.set = { ...use.set, ...to }
+    }
     let rootBound = false
     const binds =
       isObj(inst.bind) || Array.isArray(inst.bind)
@@ -220,6 +226,16 @@ export function unrollInstances(
     for (const [key, ref] of Object.entries(binds)) {
       const p = plain.find(x => x.key === key)
       const part = p?.part ? parts.get(p.part) : undefined
+      if (p && part && p.setting !== undefined) {
+        // the use inside binds it in turn, in place of a value of its own
+        const own = { ...part.set }
+        delete own[p.setting]
+        part.set = own
+        part.bind = { ...part.bind, [p.setting]: ref }
+        const end = settingEnd(byId, c, p)
+        if (end?.id === tree.id && end.prop.field === 'hidden') rootBound = true
+        continue
+      }
       if (!p || !part || !p.field) continue
       if (p.run !== undefined) {
         const runs = part.props?.runs as Run[] | undefined

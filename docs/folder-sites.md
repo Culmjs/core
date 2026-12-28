@@ -374,6 +374,21 @@ Each entry of `settings` names one thing a use may change. `part` is the id of a
 
 A button of a piece may have a `command` and leave out `opens` when a setting with `"field": "opens"` points at it. Each use then gives the id, a part of the piece or a block of the page, unless the setting has a `default`. A row of data can fill `summary`; it cannot fill `icon` or `opens`.
 
+With `setting` in place of `field`, a value goes to a piece used inside this one: `part` is the id of that use, and `setting` the key of one of its settings, of the same `type`. The setting it reaches may hand it on in turn.
+
+```json fragment
+{
+  "key": "author",
+  "label": "Author",
+  "type": "text",
+  "part": "by",
+  "setting": "name",
+  "default": "Staff"
+}
+```
+
+The inner use keeps what it says itself until the outer setting has a value or a `default`. A `choice` lists some or all of the inner `options`, and always hands one down: the one given, else its `default`, else its first. A value of a row is handed down as a written one is.
+
 With `run`, a whole number from 0, a `text` or `link` setting sets one run of a text and leaves the others. A `patch` of a variant names nodes by id, and gives each `style`, `props` or `hide`.
 
 A piece is a reusable subtree. The loader makes one component per piece file and one instance per use. A change addressed to the piece's tree edits the piece file, so every use changes; a change through `setInstance` edits the one use. Two pieces with the same id are refused, with the file and line of both. A circular use, a use of a missing piece and a use whose path leaves the project are each a problem at the use. The order of components is not meaningful.

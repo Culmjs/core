@@ -2357,7 +2357,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   }
   const refs = refsFor(e.items, c.app.values)
   if (w.kind === 'instance') {
-    const ib = instanceBad(c, e, refs)
+    const ib = instanceBad(c, e, refs, t.comp)
     if (ib) say(ib.message, ib.path, ib.code)
   } else if (
     w.component !== undefined ||

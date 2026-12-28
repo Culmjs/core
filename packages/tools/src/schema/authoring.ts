@@ -381,6 +381,10 @@ const pieceSetting: Schema = {
         'hidden',
       ],
     },
+    setting: {
+      ...str,
+      description: 'In place of field: a setting of the piece that part uses.',
+    },
     run: { type: 'integer', minimum: 0 },
     options: { type: 'array', items: str },
     default: {},
