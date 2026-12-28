@@ -119,7 +119,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Fixed
 
 - **A write fetches the icons of a use of a piece it writes**, named in its `set`, its `overrides` or the piece itself. The write was accepted, and the build then refused the icon it did not have.
-- **A copy of a block opens its own dialog, also through a use of a piece.** An id that a use inside the block names in `set.opens`, as a `#id` link in `set`, or in `overrides` now follows the copy. An id outside the copied part stays as it is.
+- **A copy of a block opens its own dialog, also through a use of a piece.** An id that a use inside the block names in `set`, in a setting that ends at what a button `opens` or as a `#id` link, or in `overrides` now follows the copy; a text that equals an id stays a text. An id outside the copied part stays as it is.
 - **A compact `insert` with a `parent` keeps the `slot` it was given.** The move that follows it put the usual one in its place, without a word.
 - **A text size range that a built-in text style breaks says so**, at the range in `site.json`, and what to write. It named a text style the author had not written, at a place that is not in the file.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
