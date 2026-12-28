@@ -46,11 +46,12 @@ export const MD_LIMITS = {
   /** lists, quotes and styles inside each other */
   depth: 32,
 }
-/** The runs a text holds (`runs` of the text block): each change of style starts one. */
+/** The runs a text holds (`runs` of the text block), where each change of style starts one, and their characters. */
 const MAX_RUNS = 50
+const MAX_CHARS = 5000
 const SPLIT = {
   paragraph: 'Split it into two paragraphs or a list.',
-  heading: 'Make it plainer, and put the rest in a paragraph below it.',
+  heading: 'Make it short and plain, and put the rest in a paragraph below it.',
   'list item': 'Split it into two items.',
   'table cell':
     'Split it into two cells or rows, or write the table as a list.',
@@ -499,6 +500,17 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
   }
   /** The runs of one text, refused in a writer's words where they are more than a text holds. */
   function fit(runs: Run[], line: number, what: keyof typeof SPLIT): Run[] {
+    const chars = runs.reduce(
+      (n, r) => n + ('text' in r ? r.text.length : 0),
+      0,
+    )
+    if (chars > MAX_CHARS) {
+      no(
+        `This ${what} is too long: ${count(chars)} characters, and ${count(MAX_CHARS)} fit. ${SPLIT[what]}`,
+        line,
+      )
+      return []
+    }
     if (runs.length <= MAX_RUNS) return runs
     const pieces = runs.filter(r => 'br' in r || r.code || r.link || r.style)
     no(

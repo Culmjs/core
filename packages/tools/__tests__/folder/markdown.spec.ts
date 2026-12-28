@@ -725,7 +725,7 @@ test('a text that changes its style too often is refused at its line, in the wor
       6,
       'heading',
       26,
-      'Make it plainer, and put the rest in a paragraph below it.',
+      'Make it short and plain, and put the rest in a paragraph below it.',
     ],
     [`- a\n- ${names(26)}`, 5, 'list item', 26, item],
     // the box of a task is one more
@@ -748,6 +748,39 @@ test('a text that changes its style too often is refused at its line, in the wor
     `- [x] ${names(24)}`,
   ])
     assert.deepEqual(await said(body), [], body.slice(0, 12))
+})
+
+test('a text that is too long is refused at its line, in the words of a writer', async () => {
+  const said = (body: string) => refusals({ pages: { 'a.md': T + body } })
+  const long = (n: number) => 'a'.repeat(n)
+  for (const [head, line, what, then] of [
+    ['a\n\n', 6, 'paragraph', 'Split it into two paragraphs or a list.'],
+    [
+      '## ',
+      4,
+      'heading',
+      'Make it short and plain, and put the rest in a paragraph below it.',
+    ],
+    ['- a\n- ', 5, 'list item', 'Split it into two items.'],
+    [
+      '|a|\n|-|\n|',
+      6,
+      'table cell',
+      'Split it into two cells or rows, or write the table as a list.',
+    ],
+  ] as const) {
+    assert.deepEqual(await said(head + long(5000)), [], what)
+    assert.deepEqual(await said(head + long(5001)), [
+      `pages/a.md:${line} This ${what} is too long: 5,001 characters, and 5,000 fit. ${then}`,
+    ])
+  }
+  // the box of a task has two characters
+  assert.deepEqual(await said(`- [ ] ${long(4998)}`), [])
+  assert.deepEqual(await said(`- [ ] ${long(4999)}`), [
+    'pages/a.md:4 This list item is too long: 5,001 characters, and 5,000 fit. Split it into two items.',
+  ])
+  // both faults are told once
+  assert.equal((await said('`a_b` and '.repeat(1000))).length, 1)
 })
 
 test('a mark in code, in an address or inside a word is not counted, and one beside them is', async () => {
