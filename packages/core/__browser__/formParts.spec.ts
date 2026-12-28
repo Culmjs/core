@@ -1261,6 +1261,10 @@ test('after Back a live form too has what the visitor did, and sends no hidden a
       await p.evaluate(pick('no'))
       await put('gone', '')
       await put('city', '')
+      assert.match(
+        JSON.stringify(await p.evaluate(`history.state`)),
+        /\["city",0\]/,
+      )
       await goBack(p, `window.__culm && document.querySelector(':checked')`)
       assert.equal(await p.evaluate(`document.readyState`), 'interactive')
       const now = { a: 'no', gone: '', city: '', left: 'rome' }

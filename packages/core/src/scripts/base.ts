@@ -177,7 +177,7 @@ var d=document,E=Element.prototype,C="input,select,textarea",on=(n,g)=>EventTarg
 all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),up=(e,s)=>E.closest.call(e,s),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
 first=t=>E.querySelector.call(up(t,"fieldset")||up(t,"label")||t,C)||t,
 mark=i=>i.name||A(i,"data-key"),
-like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>!i._cs&&mark(i)==k),
+like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>mark(i)==k),
 save=()=>{
 var f=[];
 all(C,i=>{if(i._fu)f.push([mark(i),like(mark(i)).indexOf(i)])});
