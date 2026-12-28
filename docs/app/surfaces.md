@@ -376,6 +376,8 @@ In the `phone` layout a `row` is drawn as a column, whatever its `base` says and
 
 `surface.setLayout(layout)` redraws the held document and rows for `desktop`, `tablet` or `phone`, and keeps that layout for later batches and `setData`. It returns `{ ok: true, revision, patch }` with the revision unchanged, like `setData`. A layout of another word is refused with `INVALID_OPERATION`, path `layout`. A redraw past the profile's `elements` or `depth` is refused as a batch is. A refused call changes nothing. The client entry has it too.
 
+The first entry of the document's `languages` is the surface's language: a chart writes its numbers as that language does, a menu takes its words from the entry's `labels`, and `"dir": "rtl"` lays the surface out from right to left. The other entries do nothing, and numbers in a text stay as the data has them.
+
 ## Light and dark
 
 `look.dark` is what a surface starts with: `light`, `dark`, or `auto`, which follows the visitor's system. A page with a switch of its own passes it on in one of two ways.

@@ -16,10 +16,16 @@ import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { checkPageMenus } from './pageMenus.ts'
 import { checkSearch } from './search.ts'
-import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
+import {
+  checkComposedMotions,
+  checkMotion,
+  linkedHover,
+  withEffects,
+} from './motion.ts'
 import { checkComposedRows, own, ownerOf } from './rows.ts'
 import { allProblems } from './all.ts'
-import { postNameProblems, toolProblems } from './tools.ts'
+import { checkedRegistrations } from './gpu.ts'
+import { checkTools } from './tools.ts'
 
 /** The site's own checks. Imported by the site's entry points only (`checkedSite`, `plan`, `checkedInput`), never on a surface's path. */
 export const SITE: SiteChecks = {
@@ -29,8 +35,9 @@ export const SITE: SiteChecks = {
   own,
   ownerOf,
   hasSignIn,
-  toolProblems,
-  postNameProblems,
+  checkTools,
+  withEffects,
+  checkedRegistrations,
   allProblems,
   checkApp,
   imageOriginProblems,

@@ -7,6 +7,7 @@ import type {
   Motion,
   MotionTrigger,
   Node,
+  SiteDocument,
   Step,
   StepMotion,
 } from '../document/index.ts'
@@ -711,4 +712,36 @@ export function linkedHover(c: Ctx, w: Node, say: Say): void {
   }
   const hit = first(w)
   if (hit) say(hoverOnScript(hit.id), 'props.link')
+}
+
+/**
+ * The document with the steps of its registered effects written out. Only this private composition/render view has them: the authored entries are kept for
+ * diagnostics, and the original document for plug-in rules and callers.
+ */
+export function withEffects(
+  c: Ctx,
+  trees: Tree[],
+  doc: SiteDocument,
+): SiteDocument {
+  if (!c.effects.size) return doc
+  const project = (w: Node): Node => {
+    const motion = c.effects.get(w)
+    const children = w.children?.map(project)
+    if (!motion && !children?.some((n, i) => n !== w.children![i])) return w
+    return { ...w, ...(motion && { motion }), ...(children && { children }) }
+  }
+  const roots = new Map(trees.map(t => [t.root, project(t.root)]))
+  for (const t of trees) t.root = roots.get(t.root)!
+  doc = {
+    ...doc,
+    header: roots.get(doc.header)!,
+    footer: roots.get(doc.footer)!,
+    pages: doc.pages.map(p => ({ ...p, root: roots.get(p.root)! })),
+    components: doc.components.map(comp => ({
+      ...comp,
+      root: roots.get(comp.root)!,
+    })),
+  }
+  c.comps = new Map(doc.components.map(comp => [comp.id, comp]))
+  return doc
 }

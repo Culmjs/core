@@ -63,7 +63,16 @@ test('everything a surface draws looks as it does with every base rule of a page
   await p.send({ ...state, css: state.css.replace(own, () => page) })
   const whole = await computed()
   for (const k of new Set([...Object.keys(small), ...Object.keys(whole)]))
-    assert.equal(small[k], whole[k], k)
+    if (small[k] !== whole[k]) {
+      // only the properties that differ: the whole list is thousands of characters, cut off in a report
+      const [a, b] = [small[k], whole[k]].map(x => x?.split(';') ?? [])
+      assert.deepEqual(
+        a!.filter(x => !b!.includes(x)),
+        b!.filter(x => !a!.includes(x)),
+        k,
+      )
+      assert.fail(`${k}: the same properties in another order or number`)
+    }
 })
 
 test('no block, drawn alone, has an element that a base rule left out would dress', async () => {

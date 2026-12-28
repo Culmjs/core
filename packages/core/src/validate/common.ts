@@ -41,10 +41,12 @@ import type {
   checkComposedMotions,
   checkMotion,
   linkedHover,
+  withEffects,
 } from './motion.ts'
 import type { checkComposedRows, own, ownerOf } from './rows.ts'
 import type { allProblems } from './all.ts'
-import type { postNameProblems, toolProblems } from './tools.ts'
+import type { checkedRegistrations } from './gpu.ts'
+import type { checkTools } from './tools.ts'
 
 export type Obj = Record<string, unknown>
 export const isStr = (v: unknown, max = 200): v is string =>
@@ -100,8 +102,9 @@ export type SiteChecks = {
   own?: typeof own
   hasSignIn?: typeof hasSignIn
   ownerOf?: typeof ownerOf
-  toolProblems?: typeof toolProblems
-  postNameProblems?: typeof postNameProblems
+  checkTools?: typeof checkTools
+  withEffects?: typeof withEffects
+  checkedRegistrations?: typeof checkedRegistrations
   /** Every problem of a site that has some, not only those of the first stage that finds one. */
   allProblems?: typeof allProblems
   checkApp?: typeof checkApp

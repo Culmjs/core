@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -20,12 +21,23 @@ import { test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
 import { everything, P } from '../../packages/surface/__tests__/kit.ts'
-import { ask, PROBES } from '../../packages/surface/__tests__/siteOnly.ts'
+import {
+  ask,
+  askWhole,
+  PROBES,
+  WHOLE,
+} from '../../packages/surface/__tests__/siteOnly.ts'
 import {
   createSurface,
   type Surface,
 } from '../../packages/surface/src/index.ts'
-import { renderClient, renderClientIcons } from '../build-client.ts'
+import { SITE_PARTS } from '../../packages/core/src/compile/siteParts.ts'
+import { SITE } from '../../packages/core/src/validate/siteChecks.ts'
+import {
+  clientParts,
+  renderClient,
+  renderClientIcons,
+} from '../build-client.ts'
 
 test('client.js is self-contained and deterministic', async t => {
   const text = await renderClient()
@@ -34,7 +46,7 @@ test('client.js is self-contained and deterministic', async t => {
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  // provisional: 173,329 with forms, lists and surfaces together, set again when text and motion are in
+  // provisional: 174,781 with forms, lists, surfaces, text and motion together, set again at the last merge
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
@@ -141,6 +153,64 @@ test('the checks only a site needs stay out of the client', async () => {
   assert.doesNotMatch(text, /structuredClone\(\w+\.overrides\?\./)
 })
 
+/** Files of core that only a site needs, whole. A file that a surface needs a part of is not here: the names below hold what is in it. */
+const SITE_FILES = [
+  'compile/codeColours.ts',
+  'compile/fitExact.ts',
+  'compile/frame.ts',
+  'compile/islands.ts',
+  'compile/math.ts',
+  'compile/motion.ts',
+  'compile/motionTracks.ts',
+  'compile/pageHead.ts',
+  'compile/pageMenus.ts',
+  'compile/printInk.ts',
+  'compile/search.ts',
+  'compile/siteElements.ts',
+  'compile/siteParts.ts',
+  'compile/sitePrint.ts',
+  'compile/siteStyleRules.ts',
+  'data/rowPages.ts',
+  'document/shader/cost.ts',
+  'document/shader/parse.ts',
+  'registry/sha256.ts',
+  'validate/app.ts',
+  'validate/conditioned.ts',
+  'validate/dialogs.ts',
+  'validate/languages.ts',
+  'validate/motion.ts',
+  'validate/rows.ts',
+  'validate/siteChecks.ts',
+  'validate/tools.ts',
+]
+
+test('no file and no part that only a site needs is in the client', async () => {
+  const { files, homes, text } = await clientParts()
+  assert.ok(homes.size > 10)
+  const short = (f: string) => f.replace('packages/core/src/', '')
+  const core = new URL('../../packages/core/src/', import.meta.url)
+  // a file that is moved is moved here too, or it is held no longer
+  for (const f of SITE_FILES) assert.ok(existsSync(new URL(f, core)), f)
+  const inside = [...files]
+    .filter(([f]) => SITE_FILES.includes(short(f)))
+    .map(([f, by]) => `${short(f)}, imported by ${by.map(short).join(', ')}`)
+  // `SITE_PARTS` and `SITE` name the parts, also those in a file a surface shares; esbuild writes the file above its code, and a number after a name used twice
+  const names = new Set(Object.keys({ ...SITE_PARTS, ...SITE }))
+  const parts: string[] = []
+  let at = ''
+  for (const line of text.split('\n')) {
+    at = /^\/\/ (packages\/\S+)$/.exec(line)?.[1] ?? at
+    const name =
+      /^(?:async )?(?:function\*?|var|let|const|class) (\w+?)\d*\b/.exec(
+        line,
+      )?.[1]
+    if (name && names.has(name) && homes.has(at))
+      parts.push(`${name} of ${short(at)}`)
+  }
+  assert.match(at, /^packages\//)
+  assert.deepEqual({ inside, parts }, { inside: [], parts: [] })
+})
+
 type Applied = ReturnType<Surface['apply']>
 type ClientModule = {
   createSurface: typeof createSurface
@@ -221,6 +291,13 @@ test('client.js refuses every setting of a site, and takes those of forms and li
       )
     }
     assert.ok(taken > 80, `${taken} taken`)
+    // and what is set outside a block, and by each operation
+    const here = { createSurface, createRegistry }
+    for (const [name, what] of Object.entries(WHOLE)) {
+      const said = same(askWhole(m, what))
+      assert.deepEqual(said, same(askWhole(here, what)), name)
+      if ('taken' in what) assert.equal(said.ok, true, name)
+    }
   })
 })
 
@@ -382,6 +459,22 @@ test('an app that passes two icons draws two, and a third is a notice', async ()
   })
 })
 
+test('a registry of the client holds a tool script, and says that a site needs one of core', async () => {
+  await withClient(m => {
+    const r = m.createRegistry()
+    r.use({
+      name: 'agent',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['browser'],
+      trust: 'in-page',
+      toolScript: { code: 'ok' },
+    } as never)
+    assert.equal(r.toolScript()?.code, 'ok')
+    assert.throws(() => r.toolScript()?.integrity, /registry of @culmjs\/core/)
+  })
+})
+
 test('a plug-in with a GPU effect is registered by the client too', async () => {
   await withClient(m => {
     const r = m.createRegistry({ gpu: { enabled: true } } as never)
@@ -401,5 +494,12 @@ test('a plug-in with a GPU effect is registered by the client too', async () => 
       ],
     } as never)
     assert.ok(r.effect('fog'))
+    // and a surface is drawn with it
+    const made = m.createSurface({
+      registry: r,
+      look: LOOK,
+      profile: { ...P, blocks: [], kinds },
+    })
+    assert.equal(made.ok, true, JSON.stringify(made))
   })
 })
