@@ -4,22 +4,42 @@ import { isObj } from '../document/rules.ts'
 const MAX_REDIRECTS = 1000
 /** An old address: plain segments, so no host reads a character of it as a pattern, and no line or file name is broken by one. */
 const FROM = /^(?:\/(?!\.\.?(?:\/|$))(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)+$/
-const oldOk = (from: string) => {
-  if (from.length > 200 || !FROM.test(from)) return false
+/** An old address with each percent escape read once, or nothing where that is no plain path: it may be written as a file. */
+const read = (from: string) => {
   try {
-    // it may also be written as a file: no percent escape hides a slash or a character no file name has
-    return !/%(?:2f|5c|[01][0-9a-f]|7f)/i.test(from) && !!decodeURI(from)
+    const path = decodeURIComponent(from)
+    // an escape that hides a slash, dots, a second escape or a line
+    return from.length <= 200 &&
+      FROM.test(from) &&
+      !/%(?:2f|25)/i.test(from) &&
+      !/\/\.\.?(?:\/|$)|[\\\p{Cc}\p{Zl}\p{Zp}]/u.test(path)
+      ? path
+      : undefined
   } catch {
-    return false
+    return undefined
   }
 }
+/** The one way to write an old address: no escape of a character that needs none. */
+const plainly = (from: string) =>
+  from.replace(/%[0-9a-f]{2}/gi, e => {
+    const c = String.fromCharCode(parseInt(e.slice(1), 16))
+    return /[A-Za-z0-9._~-]/.test(c) ? c : e
+  })
 const outside = (to: string) => {
-  if (/[\s\\]/.test(to)) return false
+  if (!/^https:\/\/[^\s\\\p{Cc}]+$/iu.test(to)) return false
   try {
     return new URL(to).protocol === 'https:'
   } catch {
     return false
   }
+}
+/** A new address as the path it is, where it is the site's own in full. */
+const own = (to: string, site: unknown) => {
+  if (typeof site !== 'string' || !outside(to)) return to
+  const { origin, pathname, search, hash } = new URL(to)
+  return origin === site
+    ? pathname.replace(/\/{2,}/g, '/').replace(/(?<=.)\/$/, '') + search + hash
+    : to
 }
 /** The page an old or a new address names: `/a/index.html` is `/a`. */
 const pageOf = (path: string) => path.replace(/\/index\.html$/, '') || '/'
@@ -29,7 +49,7 @@ const pageOf = (path: string) => path.replace(/\/index\.html$/, '') || '/'
  * of those pages is not known, and is not said.
  */
 export function redirectProblems(
-  doc: Pick<SiteDocument, 'redirects'> & { pages: unknown },
+  doc: Pick<SiteDocument, 'redirects' | 'url'> & { pages: unknown },
   whole = false,
 ): Problem[] {
   const { redirects } = doc
@@ -53,25 +73,49 @@ export function redirectProblems(
     pages.filter(p => p.on && !p.notFound).map(p => String(p.slug)),
   )
   const unsure = !whole && pages.some(p => p.each !== undefined)
+  // each old address by the path it is, whichever way it is written
+  const olds = new Map<string, string>()
+  for (const from of Object.keys(redirects as object)) {
+    const path = read(from)
+    if (path !== undefined && !olds.has(path)) olds.set(path, from)
+  }
+  const leadsOn = (path: string) => {
+    const known = read(path)
+    return known === undefined ? undefined : olds.get(known)
+  }
   for (const [from, to] of Object.entries(redirects as object)) {
     const said = from.slice(0, 200)
-    if (!oldOk(from))
+    const path = read(from)
+    if (path === undefined)
       add(
         `"${said}" is not an address a redirect can start from: write a path such as "/guide/setup", of letters, digits, ".", "_", "~", "-" and percent escapes, with no slash at its end.`,
         said,
       )
-    else if (slugs.has(pageOf(from)))
-      add(`"${from}" is a page: a redirect cannot start there.`, from)
+    else if (slugs.has(pageOf(path)))
+      add(
+        `"${from}" is ${path === from ? 'a page' : `the page "${pageOf(path)}"`}: a redirect cannot start there.`,
+        from,
+      )
+    else if (plainly(from) !== from)
+      add(
+        `"${from}" has a percent escape that is not needed: write it as "${plainly(from)}".`,
+        from,
+      )
+    else if (olds.get(path) !== from)
+      add(`"${from}" and "${olds.get(path)}" are one address: keep one.`, from)
     else if (typeof to !== 'string' || to.length > 2000)
       add(
         `The new address of "${from}" must be text: a page, with or without a section, or an https: address.`,
         from,
       )
-    else if (to.startsWith('/') && !to.startsWith('//')) {
-      const [, path = '', section] = /^([^#]*)(?:#(.*))?$/s.exec(to)!
-      if (Object.hasOwn(redirects as object, path))
+    else if (/^\/(?!\/)/.test(own(to, doc.url))) {
+      const [, path = '', section] = /^([^#]*)(?:#(.*))?$/s.exec(
+        own(to, doc.url),
+      )!
+      const next = leadsOn(path.split('?')[0]!)
+      if (next !== undefined)
         add(
-          `"${from}" leads to "${path}", which is a redirect too: point it at ${path === from ? 'a page' : `"${String((redirects as Record<string, unknown>)[path]).slice(0, 200)}"`}.`,
+          `"${from}" leads to "${path}", which is a redirect too: point it at ${next === from ? 'a page' : `"${String((redirects as Record<string, unknown>)[next]).slice(0, 200)}"`}.`,
           from,
         )
       else if (section !== undefined && !/^[^\s"<>\\]{1,200}$/.test(section))

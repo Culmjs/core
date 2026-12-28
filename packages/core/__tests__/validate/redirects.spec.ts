@@ -5,7 +5,7 @@ import type { SiteDocument } from '../../src/document/index.ts'
 import { validateSite } from '../../src/index.ts'
 import { itemsRegistry, node, sampleRegistry, siteWith, text } from '../kit.ts'
 
-const site = (redirects: unknown): SiteDocument => {
+const site = (redirects: unknown, url?: string): SiteDocument => {
   const doc = siteWith([text('t', 'x')])
   const page = (id: string, slug: string, on = true) => ({
     ...structuredClone(doc.pages[0]!),
@@ -15,10 +15,13 @@ const site = (redirects: unknown): SiteDocument => {
     root: node(`${id}root`, 'column', [text(`${id}t`, 'y')]),
   })
   doc.pages.push(page('install', '/guide/install'), page('off', '/off', false))
-  return { ...doc, redirects } as SiteDocument
+  return { ...doc, redirects, ...(url && { url }) } as SiteDocument
 }
-const said = (redirects: unknown) =>
-  validateSite(site(redirects), sampleRegistry()).map(p => [p.path, p.message])
+const said = (redirects: unknown, url?: string) =>
+  validateSite(site(redirects, url), sampleRegistry()).map(p => [
+    p.path,
+    p.message,
+  ])
 
 test('a redirect leads to a page, a section of one or an https: address', () => {
   assert.deepEqual(
@@ -104,6 +107,17 @@ test('each refusal of a redirect names its key and says why', () => {
       '/a%0A',
       '/a%',
       '/a%ff',
+      // read once, these are no plain path
+      '/%2e%2e/%2e%2e/evil.html',
+      '/a/%2E%2e/b',
+      '/.%2e/b',
+      '/%2e',
+      '/%252e%252e/b',
+      '/a%5C..%5Cb',
+      '/a%5cb',
+      '/a%00',
+      '/a%C2%85',
+      '/a%E2%80%A8b',
     ].map(f => [f, '/', start(f)] as const),
   ] as [string, unknown, string][])
     assert.deepEqual(said({ [from]: to }), [[`redirects.${from}`, message]])
@@ -127,6 +141,79 @@ test('each refusal of a redirect names its key and says why', () => {
     ),
     [['redirects', 'A site has at most 1000 redirects, and this has 1001.']],
   )
+})
+
+test('an old address is judged by the path it is, whichever way it is written', () => {
+  const to = '/guide/install'
+  assert.deepEqual(said({ '/guide%2dinstall': to, '/%6clms.txt': to }), [
+    [
+      'redirects./guide%2dinstall',
+      '"/guide%2dinstall" has a percent escape that is not needed: write it as "/guide-install".',
+    ],
+    [
+      'redirects./%6clms.txt',
+      '"/%6clms.txt" has a percent escape that is not needed: write it as "/llms.txt".',
+    ],
+  ])
+  assert.deepEqual(said({ '/%67uide/install': '/' }), [
+    [
+      'redirects./%67uide/install',
+      '"/%67uide/install" is the page "/guide/install": a redirect cannot start there.',
+    ],
+  ])
+  assert.deepEqual(said({ '/caf%C3%A9': to, '/caf%c3%a9': to }), [
+    [
+      'redirects./caf%c3%a9',
+      '"/caf%c3%a9" and "/caf%C3%A9" are one address: keep one.',
+    ],
+  ])
+  // a joiner is a letter's own, and an escape it needs is as it was
+  assert.deepEqual(
+    said({ '/%D9%85%DB%8C%E2%80%8C%D8%B4': to, '/a%20b': to }),
+    [],
+  )
+})
+
+test('a new address that is the site itself in full is judged as the path it is', () => {
+  const at = 'https://site.example'
+  const loop = (from: string, path: string, next: string) => [
+    `redirects.${from}`,
+    `"${from}" leads to "${path}", which is a redirect too: point it at ${next}.`,
+  ]
+  for (const to of [
+    `${at}/old`,
+    `${at}/old/`,
+    `${at}//old`,
+    `${at}:443/old`,
+    'https://SITE.example/x/../old',
+  ])
+    assert.deepEqual(said({ '/old': to }, at), [loop('/old', '/old', 'a page')])
+  assert.deepEqual(said({ '/old': `${at}/%6fld?a=b` }, at), [
+    loop('/old', '/%6fld?a=b', 'a page'),
+  ])
+  // over several steps, each of them is said
+  assert.deepEqual(
+    said({ '/a': `${at}/b`, '/b': '/c', '/c': `${at}/a#x` }, at),
+    [
+      loop('/a', '/b', '"/c"'),
+      loop('/b', '/c', `"${at}/a#x"`),
+      loop('/c', '/a', `"${at}/b"`),
+    ],
+  )
+  assert.deepEqual(said({ '/a': `${at}/nope` }, at), [
+    ['redirects./a', `"${at}/nope" is no page of the site.`],
+  ])
+  assert.deepEqual(
+    said(
+      { '/a': `${at}/guide/install/#x`, '/b': at, '/c': 'https://b.example/c' },
+      at,
+    ),
+    [],
+  )
+  // with no address of its own, the site does not know the host as itself
+  assert.deepEqual(said({ '/old': `${at}/old` }), [])
+  for (const to of ['\u0001https://x.org/', 'https:x.org'])
+    assert.equal(said({ '/a': to }).length, 1)
 })
 
 test('an address of a page made from rows is judged when the rows are there', () => {

@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { basename, dirname, join, posix, resolve } from 'node:path'
+import { basename, dirname, join, posix, resolve, sep } from 'node:path'
 import {
   FONTS,
   buildIdentity,
@@ -269,6 +269,9 @@ const oldFile = (from: string) => {
   const path = decodeURIComponent(from.slice(1))
   return /\.html?$/i.test(path) ? path : `${path}/index.html`
 }
+/** A path as a disk that ignores case, or how an accent is written, reads it. */
+const onDisk = (path: string) =>
+  path.normalize('NFC').toUpperCase().toLowerCase()
 /** The hosts that read redirects from a file of their own; any other gets a page at each old address. */
 const TOLD: Project['config']['host'][] = [
   'vercel',
@@ -285,25 +288,30 @@ export function redirectFileProblems(
 ): Located[] {
   const olds = Object.keys(doc.redirects ?? {})
   if (!olds.length) return []
-  // a disk may ignore case, and then two names are one file
+  // a page's file, and its Markdown twin
   const files = new Map(
-    rowPages(doc, loaded.data?.rows).doc.pages.flatMap(p =>
-      p.on && !p.notFound
-        ? [[`${p.slug.slice(1)}/index.html`.toLowerCase(), p.slug] as const]
-        : [],
-    ),
+    rowPages(doc, loaded.data?.rows).doc.pages.flatMap(p => {
+      if (!p.on || p.notFound) return []
+      const file = `${p.slug}/index.html`.replace(/^\/+/, '')
+      return [
+        [file, p.slug] as const,
+        [`${file}.md`, `${p.slug}, in Markdown`] as const,
+      ]
+    }),
   )
   return olds.flatMap(from => {
     const say = (message: string) => [
       loaded.map.locateProblem(bad(message, { path: `redirects.${from}` })),
     ]
-    const top = from.split('/')[1]!
+    const told = TOLD.includes(host)
+    const first = from.split('/')[1]!
+    const top = told ? first : onDisk(decodeURIComponent(first))
     if (WRITTEN.includes(top) || (doc.pages.length && top === 'llms.txt'))
       return say(
         `The redirect "${from}" starts at a path the build writes ("${top}").`,
       )
-    if (TOLD.includes(host)) return []
-    const file = oldFile(from).toLowerCase()
+    if (told) return []
+    const file = onDisk(oldFile(from))
     const other =
       files.get(file) ??
       [...files].find(
@@ -724,6 +732,22 @@ export const lossNotices = (
   ].map(p => loaded.map.locateProblem(p))
 
 /**
+ * Writes one file of the output, below `dir` whatever sent its path: a path that leads out of the folder, or to the folder itself, is
+ * refused before anything is written. Every file of a build goes through here.
+ */
+export async function writeOutput(
+  dir: string,
+  path: string,
+  write: (to: string) => Promise<void>,
+): Promise<void> {
+  const to = resolve(dir, path)
+  if (!to.startsWith(resolve(dir) + sep))
+    throw new Error(`the file "${path}" is outside the output folder.`)
+  await mkdir(dirname(to), { recursive: true })
+  await write(to)
+}
+
+/**
  * Stages a complete bundle before replacing `out` (default: the project's `out`). Only a missing,
  * empty or previously built destination can be replaced.
  */
@@ -847,16 +871,20 @@ export async function buildSite(
       await writeFile(join(staging, STAGING_FILE), target)
       const next = join(staging, 'next')
       await mkdir(next)
-      for (const f of written) {
-        await mkdir(dirname(join(next, f.path)), { recursive: true })
-        await writeFile(join(next, f.path), f.content)
-      }
+      for (const f of written)
+        await writeOutput(next, f.path, to => writeFile(to, f.content))
       // regular files only: a link in the project is copied as the file it names, never written as a link
       for (const { path: rel, sha256 } of sent) {
-        const to = join(next, rel.startsWith('fonts/') ? `_${rel}` : rel)
-        await mkdir(dirname(to), { recursive: true })
-        await copyFile(media_.get(rel)!, to)
-        if ((await fileDigest(to)) !== sha256)
+        let same = false
+        await writeOutput(
+          next,
+          rel.startsWith('fonts/') ? `_${rel}` : rel,
+          async to => {
+            await copyFile(media_.get(rel)!, to)
+            same = (await fileDigest(to)) === sha256
+          },
+        )
+        if (!same)
           return {
             ok: false,
             problems: [
@@ -867,9 +895,8 @@ export async function buildSite(
             ],
           }
       }
-      await writeFile(
-        join(next, MANIFEST_FILE),
-        JSON.stringify(manifest, null, 2) + '\n',
+      await writeOutput(next, MANIFEST_FILE, to =>
+        writeFile(to, JSON.stringify(manifest, null, 2) + '\n'),
       )
       // checked again here: what is at the output now is what the swap replaces
       if (await foreign(target))

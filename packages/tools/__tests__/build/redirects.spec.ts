@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { buildSite } from '../../src/build/bundle.ts'
+import { buildSite, writeOutput } from '../../src/build/bundle.ts'
 import { startDev } from '../../src/dev/server.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { copyFixture } from '../fixtures.ts'
@@ -115,6 +116,65 @@ test('an old address may not be a path the build writes, nor one file with anoth
     await said('other', { '/a.html': '/about', '/a.html/b': '/about' }),
     [['site.json', line + 1, one('/a.html/b', '/a.html')]],
   )
+})
+
+test('an old address leads out of the output folder in no way it can be written, on any host', async () => {
+  for (const host of ['netlify', undefined])
+    for (const from of [
+      '/%2e%2e/%2e%2e/%2e%2e/escaped',
+      '/%2e%2e/%2e%2e/%2E%2E/evil.html',
+      '/%2e%2e/%2e%2e/pages/about.html',
+      '/%252e%252e/evil.html',
+      '/%61bout',
+      '/%5Fheaders',
+      '/culm-manifest%2ejson',
+    ]) {
+      const dir = await site(host, { [from]: '/about' })
+      const before = await readdir(join(dir, 'pages'))
+      const r = await buildSite(await openProject(dir))
+      assert.ok(!r.ok, from)
+      assert.deepEqual([r.problems.length, r.problems[0]!.line], [1, 6], from)
+      assert.deepEqual(await readdir(join(dir, 'pages')), before)
+      await assert.rejects(access(join(dir, 'dist')))
+    }
+})
+
+test('a disk that ignores case, or a twin, makes one file of two: that is said before the build writes', async () => {
+  for (const from of [
+    '/_Headers',
+    '/A%C5%BFsets/x.html',
+    '/about/index.html.md',
+  ]) {
+    const r = await buildSite(
+      await openProject(await site(undefined, { [from]: '/about' })),
+    )
+    assert.ok(!r.ok, from)
+    assert.match(r.problems[0]!.message, /^(The redirect|")/)
+    assert.equal(r.problems[0]!.line, 6)
+  }
+})
+
+test('the writer of the output refuses every path that leaves its folder', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'culm-out-'))
+  const out = join(dir, 'out')
+  const put = (path: string) => writeOutput(out, path, to => writeFile(to, 'x'))
+  for (const path of [
+    '../a',
+    'a/../../a',
+    '..',
+    '.',
+    '',
+    '/a',
+    join(dir, 'a'),
+    '../out2/a',
+  ])
+    await assert.rejects(put(path), {
+      message: `the file "${path}" is outside the output folder.`,
+    })
+  assert.deepEqual(await readdir(dir), [])
+  await put('b/c.html')
+  await put('b/../..d')
+  assert.deepEqual((await readdir(out)).sort(), ['..d', 'b'])
 })
 
 test('culm dev answers an old address with a redirect the browser does not remember', async t => {
