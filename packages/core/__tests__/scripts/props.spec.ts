@@ -42,7 +42,7 @@ const shared: Record<string, string[]> = {
     'base.ts',
   ],
   _R: ['liveHost.ts', 'rowsHost.ts'],
-  _L: ['liveHost.ts', 'rowsHost.ts'],
+  _L: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
   _N: ['toolsHost.ts', 'rowsHost.ts'],
   _V: ['toolsHost.ts', 'rowsHost.ts'],
   _b: ['toolsHost.ts', 'rowsHost.ts'],

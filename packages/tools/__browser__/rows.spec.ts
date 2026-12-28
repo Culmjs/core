@@ -1263,6 +1263,84 @@ for (const live of [false, true])
       )
     })
 
+for (const method of ['GET', 'POST'] as const)
+  test(`a live list in a sheet has no rows after a sign-out, in this tab or another, nor draws an answer to before: ${method}`, async t => {
+    const wait: Record<string, number> = {}
+    const { p, calls } = await open(
+      t,
+      [
+        trains([details()]),
+        sheet([
+          SHEET[0]!,
+          trains(
+            [said('p', 'code')],
+            { id: 'inrow' },
+            {
+              id: 'inner',
+              live: {
+                source: 'mine',
+                load: 'trigger',
+                send: { who: { value: 'who' } },
+              },
+            },
+          ),
+          {
+            ...node('find', 'button'),
+            props: { label: 'Find' },
+            on: [{ on: 'click', do: { load: 'inner' } }],
+          },
+        ]),
+      ],
+      {
+        wait,
+        site: {
+          liveSources: [
+            ...LIVE_SITE.liveSources,
+            { name: 'mine', backend: 'api', path: '/mine', method },
+          ],
+          values: [{ name: 'who', type: 'text', initial: '', keep: 'visits' }],
+        },
+      },
+    )
+    await p.evaluate(`document.querySelector('main li > button').click()`)
+    const now = () =>
+      p.evaluate(
+        `[document.querySelector('dialog').open, document.querySelectorAll('dialog li').length]`,
+      )
+    const find = async () => {
+      const n = calls.length
+      await p.evaluate(
+        `[...document.querySelectorAll('dialog button')].find(b => b.textContent == 'Find').click()`,
+      )
+      for (let i = 0; i < 100 && calls.length == n; i++)
+        await new Promise(ok => setTimeout(ok, 20))
+    }
+    const ada = async () => {
+      await p.evaluate(`__culm.set('who', 'Ada')`)
+      await find()
+      await until(p, `document.querySelectorAll('dialog li').length == 3`)
+    }
+    for (const out of [
+      `__culm.set('who', '')`,
+      // as another tab does it
+      `(localStorage.removeItem('culm-v-who'), dispatchEvent(new StorageEvent('storage', { key: 'culm-v-who', storageArea: localStorage })))`,
+    ]) {
+      wait['/mine'] = wait['/mine?who=Ada'] = 0
+      await ada()
+      wait['/mine'] = wait['/mine?who=Ada'] = 400
+      await find()
+      wait['/mine?who='] = -1
+      await p.evaluate(`void ${out}`)
+      assert.deepEqual(await now(), [true, 0])
+      await new Promise(ok => setTimeout(ok, 700))
+      assert.deepEqual(await now(), [true, 0])
+    }
+    assert.deepEqual(
+      p.errors.filter(e => !/status of 500/.test(e)),
+      [],
+    )
+  })
+
 test('a link in a sheet is the link the row has, and a word that is no address is none in both', async t => {
   const links = [
     'home',

@@ -331,7 +331,7 @@ go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
  * It reads what the storage holds now, not what the event says, so a tab never writes back a text that another tab has replaced:
  * `set` then finds the same text there, which makes no new event. A text of another type is not ours and changes nothing.
  * Another person may stand behind any new text, so a live block that sends the value first loses its rows and lets go of the request on its way, and then asks again.
- * A block that waits for its own submit does not ask, and loses its rows when the value is back at `initial`, as at a sign-out.
+ * A block that waits for a submit or a press does not ask, and loses its rows too. A write on its way goes on and keeps its state, for the visitor has to learn how it ended; the live script draws no rows for a value that has changed since.
  * Tabs whose replies store different texts would make each other ask for ever. So what a visitor does in any tab is stamped in the storage (`culm-t`), and under one stamp
  * a tab asks for a text once in a minute. When it comes back sooner, a block shows its error, with no rows, and asks once a visitor acts in this tab. `initial` always asks.
  * It asks through `scan`, with a load trigger of its own: `run` is the live script's.
@@ -358,10 +358,9 @@ if(t!=null){t=JSON.parse(t);if(typeof t!=typeof x||t===1/0||t===-1/0)continue;x=
 if(w.__culm.get(n)===x)continue;
 if(x!==a[1]){no=G[k+x];G[k+x]=1}
 var l=[...d.querySelectorAll("[data-l]")].filter(i=>i._a&&Object.values(i._c.send||{}).some(x=>x.value==n)).filter(i=>{
-var c=i._c,p=/^[st]/.test(c.load)&&(j.s[c.source]||[])[2]=="POST",q=p||c.load=="submit";
-if(q&&(x!==a[1]||!i._d))return;
-if(!p){i._a.abort();i._a=new AbortController}
-put(i,"data-s-live",no?i._d?"error":"ready":"loading");
+var c=i._c,q=c.load=="submit"||c.load=="trigger"&&(j.s[c.source]||[])[2]=="POST";
+if(!q){i._a.abort();i._a=new AbortController}
+if(!q||i._d&&!i._L)put(i,"data-s-live",no&&!q?i._d?"error":"ready":"loading");
 i._d=i._d&&i._d.map(r=>r.remove())&&[];
 return !q
 });
