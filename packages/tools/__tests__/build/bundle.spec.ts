@@ -988,6 +988,7 @@ async function built(culm?: string) {
 }
 // The page files and the manifest's lists are unchanged since beta.9; only the manifest's `build` field moves, with SCRIPTS_DIGEST
 // (it is hashed into the build identity). b1fb3e61 changed the beacon script, so the digest and this one hash moved.
+// beta.11: the search script joined the scripts and nav.js leaves a page with a search list alone; with the digest of before, the hash is the one of before.
 // beta.10 Task 1.33: rules of one body in one layer share a selector list, so each page's CSS, and the style sizes in the manifest, moved.
 const BEFORE = JSON.parse(
   readFileSync(
