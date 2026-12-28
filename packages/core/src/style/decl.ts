@@ -1263,7 +1263,8 @@ export const PROPS = {
       `position:fixed;inset:auto;${v}:0;left:0;right:0;margin:0;width:auto;max-width:none;z-index:50`,
   },
   overflow: {
-    forms: 'one of visible, clip, scroll-x, scroll-y, scroll',
+    forms:
+      'one of visible, clip, scroll-x, scroll-y, scroll: scroll is what CSS calls auto and clip what it calls hidden',
     example: 'clip',
     check: oneOf('visible', 'clip', 'scroll-x', 'scroll-y', 'scroll'),
     css: (v: string) =>
