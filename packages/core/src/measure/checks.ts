@@ -6,11 +6,14 @@ import type {
   Node,
   Run,
   SiteDocument,
+  ShapeGeometry,
 } from '../document/index.ts'
 import { ADVICE_CHECKS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { Problem } from '../document/problems.ts'
 import { kindSpec } from '../document/kinds.ts'
+import { langOf } from '../document/languages.ts'
 import { droppedSampleText } from '../document/names.ts'
+import { knowsNumbers } from '../document/numbers.ts'
 import { CHAIN } from '../document/layers.ts'
 import { isRequired } from '../document/required.ts'
 import { onlyScheme } from '../document/scheme.ts'
@@ -175,6 +178,7 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
   'small-label': 2,
   'cut-label': 2,
   'cut-layer': 2,
+  'chart-language': 2,
 }
 
 /** What keeps a shader region or a split text static, by the word the page's script gives, and what to do about it. */
@@ -267,6 +271,8 @@ export const FIX: Partial<Record<CheckId, string>> = {
     'Give the label a larger size, hold the drawing in a box with overflow scroll-x and a min width on phone, or show a second drawing with a narrower view on phone (a chart takes phone: {"view": [360, 240]}).',
   'cut-label':
     'Move the label inward, set its anchor to the side it is near, or make the view wider.',
+  'chart-language':
+    'If that is right for your readers, keep it with "accept" on the chart. If not, leave the numbers out ("grid": false; on a donut, no labels) and write them in a text beside the chart.',
   'cut-layer':
     'Place the layer inside the block that cuts it, or let that block show what passes its edge (overflow visible).',
 }
@@ -566,6 +572,32 @@ export function runChecks(input: Input): Finding[] {
         parts > T.shapeParts ? parts : path,
         `at most ${T.shapeParts} parts and ${T.shapePath} characters of path`,
         `${label(w.id)} has ${parts} parts and ${path} characters of path data.`,
+      )
+  }
+
+  // Charts that write numbers (a spark writes none) in a language Culm has no row for.
+  const lang = langOf(doc, doc.pages.find(p => p.id === page) ?? {})
+  if (!knowsNumbers(lang)) {
+    const charts = [...widgets.values()].filter(w => {
+      const g = w.props?.geometry as
+        Partial<Extract<ShapeGeometry, { type: 'chart' }>> | undefined
+      return (
+        w.kind === 'shape' &&
+        g?.type === 'chart' &&
+        (g.chart === 'donut'
+          ? g.labels?.some(Boolean)
+          : g.chart !== 'spark' && g.grid !== false)
+      )
+    })
+    if (charts.length)
+      push(
+        'chart-language',
+        2,
+        docCell,
+        charts.map(w => w.id),
+        lang,
+        'a language whose numbers Culm knows',
+        `${charts.length === 1 ? `${label(charts[0]!.id)} writes its` : `${charts.length} charts write their`} numbers as English does (21,000 and 33.3%): Culm does not know how "${lang}", the language of the page, writes them.`,
       )
   }
 

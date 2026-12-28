@@ -1,11 +1,15 @@
 /**
  * How languages write a number, as a table and not from `Intl`: `Intl` follows the language data of the Node or the browser that runs, so
- * two machines would build two pages (`de-CH` wrote 21’000 in Node 24.11 and 21'000 in 24.24). Taken from CLDR 49.
+ * two machines would build two pages (`de-CH` wrote 21’000 in Node 24.11 and 21'000 in 24.24).
+ *
+ * Source: CLDR 49.0, read through the `Intl` of Node 26.15.1 (ICU 79.1). The row of a language `xx-yy` is what `common/main/xx_YY.xml` says
+ * under `<numbers>`, or the file it inherits from: `<symbols>` for the marks, `<percentFormats>`, the standard `<currencyFormats>`, and
+ * `<defaultNumberingSystem>` for the digits. `numbers.spec.ts` holds every row to `Intl` where that has CLDR 49, and lists where they differ.
  *
  * Each row: the languages, the decimal mark, the thousands mark, a percentage, an amount of money (`¤` is the sign, a space does not break)
- * and the digit 0 where the digits are not 0 to 9. A language in no row is written as English is.
+ * and the digit 0 where the digits are not 0 to 9. A language in no row is written as English is, and `culm check` says so.
  */
-const WAYS: readonly (readonly [
+export const WAYS: readonly (readonly [
   langs: string,
   decimal: string,
   group: string,
@@ -13,7 +17,15 @@ const WAYS: readonly (readonly [
   money: string,
   zero?: number,
 ])[] = [
-  ['en', '.', ',', '0%', '¤0'],
+  [
+    // besides English, those that write a number as it does
+    'en ak am bem bm ceb cgg chr cy dav doi ebu fil ga gd gu guz gv haw hi ig ja jmc kam kde ki kln kn ko kw luy mas mer ml ms mt naq nd nus nyn om or pa pcm rof saq si sn so st te teo th ti tn ug vai vun yo yue zh zu',
+    '.',
+    ',',
+    '0%',
+    '¤0',
+  ],
+  ['ur', '.', ',', '0٪', '¤0'],
   ['ha mg mi mn sw yi mai ta es-pe', '.', ',', '0%', '¤ 0'],
   ['bn', '.', ',', '0%', '0¤', 0x9e6],
   ['as', '.', ',', '0%', '¤ 0', 0x9e6],
@@ -25,13 +37,15 @@ const WAYS: readonly (readonly [
   ['ar he', '.', ',', '0%', '0 ¤'],
   ['ar-dz ar-ly ar-ma ar-tn', ',', '.', '0%', '0 ¤'],
   [
-    'ar-bh ar-eg ar-iq ar-jo ar-kw ar-lb ar-om ar-ps ar-qa ar-sa ar-sd ar-sy ar-ye ckb sd',
+    'ar-bh ar-eg ar-iq ar-jo ar-kw ar-lb ar-om ar-ps ar-qa ar-sa ar-sd ar-sy ar-ye',
     '٫',
     '٬',
     '0٪',
     '0 ¤',
     0x660,
   ],
+  ['ckb', '٫', '٬', '0 ٪', '0 ¤', 0x660],
+  ['sd', '.', '٬', '0٪', '0 ¤', 0x660],
   ['fa ks', '٫', '٬', '0٪', '¤0', 0x6f0],
   ['ps pa-pk pa-arab fa-af', '٫', '٬', '0٪', '¤ 0', 0x6f0],
   ['xh', '.', ' ', '0%', '¤0'],
@@ -49,7 +63,7 @@ const WAYS: readonly (readonly [
   ['bg et hu hy ka kk ky lv pl sq tg uk uz pt-ao pt-pt', ',', ' ', '0%', '0 ¤'],
   ['be cs fi gl lt nb nn no ru sk sv tk tt fr-ca', ',', ' ', '0 %', '0 ¤'],
   ['de-at', ',', ' ', '0 %', '¤ 0'],
-  ['eo', ',', '\u202f', '0%', '0 ¤'],
+  ['eo', ',', '\u202f', '0%', '0\u202f¤'],
   ['rm', ',', '\u202f', '0%', '¤0'],
   ['fr', ',', '\u202f', '0 %', '0 ¤'],
 ]
@@ -66,7 +80,7 @@ const HOME =
   'zh CNY ¥|zh-tw TWD $|en-ca CAD $|fr-ca CAD $|en-au AUD $|en-nz NZD $|en-sg SGD $|es-mx MXN $|es-ar ARS $|es-co COP $|es-cl CLP $|' +
   'pl PLN zł|cs CZK Kč|hu HUF Ft|sv SEK kr|nb NOK kr|nn NOK kr|no NOK kr|da DKK kr.|is ISK kr.|uk UAH ₴|ru RUB ₽|tr TRY ₺|ka GEL ₾|' +
   'kk KZT ₸|az AZN ₼|hy AMD ֏|th THB ฿|id IDR Rp|ms MYR RM|bn BDT ৳|ur PKR Rs|en-za ZAR R|en-ng NGN ₦|en-ke KES Ksh|sw KES Ksh|' +
-  'fa IRR ریال|ar-eg EGP ج.م.|ar-sa SAR ر.س.|ar-ae AED د.إ.|ar-ma MAD د.م.'
+  'de-ch EUR EUR|fa IRR ریال|ar-eg EGP ج.م.|ar-sa SAR ر.س.|ar-ae AED د.إ.|ar-ma MAD د.م.'
 /** The currencies with no hundredths, and those with thousandths. */
 const WHOLE =
   'BIF CLP DJF GNF IRR ISK JPY KMF KRW PYG RWF UGX VND VUV XAF XOF XPF'
@@ -112,6 +126,12 @@ export type NumberForm = {
   unit?: string
 }
 
+const rowOf = (tags: string[]) =>
+  tags.map(t => WAYS.find(([langs]) => has(langs, t))).find(r => r)
+
+/** Whether the table has the language. */
+export const knowsNumbers = (lang: string): boolean => !!rowOf(tagsOf(lang))
+
 /** A number as a language writes it, with a thousands mark from five digits up. The same on every machine. */
 export function numberText(
   v: number,
@@ -119,9 +139,7 @@ export function numberText(
   { lang = 'en', rtl, percent, currency, unit }: NumberForm = {},
 ): string {
   const tags = tagsOf(lang)
-  const row = (t: string) => WAYS.find(([langs]) => has(langs, t))
-  const [, decimal, group, share, money, zero] =
-    tags.map(row).find(r => r) ?? WAYS[0]!
+  const [, decimal, group, share, money, zero] = rowOf(tags) ?? WAYS[0]!
   const space = (s: string) => s.replace(' ', '\u00a0')
   const [whole = '', part] = Math.abs(v).toFixed(decimals).split('.')
   const lakh = tags.some(t => has(LAKH, t))

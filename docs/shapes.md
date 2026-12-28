@@ -118,7 +118,7 @@ The values, the ends of the axis and `format` are the same in both. In the narro
 
 ### Numbers and languages
 
-The numbers of the axis, and the shares of a donut, are written as the page's language writes them: `21,000` in English, `21.000` in German, `۲۱٬۰۰۰` in Persian. The thousands mark comes from five digits up. Your `labels` and names stay as you wrote them, so a year is never changed. The way of each language is a table in Culm, so a page is the same whichever machine builds it. A language that is not in it is written as English is. `ar` writes the digits 0 to 9; `ar-EG` and other countries that use them write the Arabic ones.
+The numbers of the axis, and the shares of a donut, are written as the page's language writes them: `21,000` in English, `21.000` in German, `۲۱٬۰۰۰` in Persian. The thousands mark comes from five digits up. Your `labels` and names stay as you wrote them, so a year is never changed. The way of each language is a table in Culm, so a page is the same whichever machine builds it. It has some 145 languages. A page in another one gets English numbers, and `culm check` says so in a line of advice (`chart-language`). `ar` writes the digits 0 to 9; `ar-EG` and other countries that use them write the Arabic ones.
 
 On a right-to-left page a chart is turned round: the first value stands at the right, and so do the numbers of the axis and the start of the legend. Write your values and labels in their own order, first to last, in every language. `"dir": "ltr"` or `"dir": "rtl"` on a chart keeps one direction on every page.
 

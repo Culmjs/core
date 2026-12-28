@@ -4001,6 +4001,46 @@ test('all-stacked: a sticky block beside an article is beside it', () => {
   assert.deepEqual(at(80), ['root'])
 })
 
+test('chart-language: a chart that writes numbers in a language Culm does not know is one line of advice', () => {
+  const chart = (id: string, more: object) =>
+    shapeNode(id, {
+      geometry: {
+        type: 'chart',
+        chart: 'bar',
+        series: [{ values: [1] }],
+        ...more,
+      },
+    } as never)
+  const at = (lang: string, ...charts: Node[]) => {
+    const r = page(...charts)
+    return run([layout('phone', 390, [])], r, {
+      doc: docOf(r, { languages: [{ code: lang }] }),
+    }).filter(f => f.check === 'chart-language')
+  }
+  const [one, ...none] = at('wo', chart('a', {}))
+  assert.deepEqual(none, [])
+  assert.equal(one!.advice, true)
+  assert.match(one!.message, /as English does .*"wo", the language of the page/)
+  assert.ok(one!.fix)
+  assert.deepEqual(
+    at('wo', chart('a', {}), chart('b', { chart: 'donut', labels: ['x'] })).map(
+      f => f.nodes,
+    ),
+    [['a', 'b']],
+  )
+  // none of these writes a number
+  assert.deepEqual(
+    at(
+      'wo',
+      chart('a', { grid: false }),
+      chart('b', { chart: 'spark' }),
+      chart('c', { chart: 'donut' }),
+    ),
+    [],
+  )
+  assert.deepEqual(at('ja', chart('a', {})), [])
+})
+
 test("small-label, cut-label and cut-layer: a drawing's label under 9 px, one its view cuts, and a layer's words a block clips", () => {
   const at = (more: Partial<NodeRaw>, doc: Partial<SiteDocument> = {}) => {
     const r = page(shapeNode('s', { ...rect, fill: 'brand' }))
