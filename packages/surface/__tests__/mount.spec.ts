@@ -177,3 +177,24 @@ test('a revision is a whole number, 0 or more, or left out by an older server', 
       String(revision),
     )
 })
+
+test('newer is held to the same lists as nodes', () => {
+  for (const newer of [[], 'x', null, 3])
+    assert.throws(
+      () => checkPatch(patch({ newer: newer as never })),
+      /malformed/,
+    )
+  assert.throws(
+    () => checkPatch(patch({ newer: { a: el('script') } })),
+    /holds a tag that is not allowed: script/,
+  )
+  assert.throws(
+    () =>
+      checkPatch(
+        patch({
+          newer: { a: { ...el('a'), attrs: { href: 'javascript:x' } } },
+        }),
+      ),
+    /holds an address that is not allowed/,
+  )
+})

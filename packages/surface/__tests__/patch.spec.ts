@@ -12,7 +12,7 @@ import {
   surfaceDoc,
   surfaceRegistry,
 } from '../../core/__tests__/surfaceKit.ts'
-import { changed, entries } from '../src/patch.ts'
+import { changed, entries, forMounts } from '../src/patch.ts'
 import { make } from './kit.ts'
 
 const home = { page: 'home' }
@@ -261,4 +261,35 @@ test('on a surface an op sets none only beside a ring that draws, and takes the 
     ]),
     ['ok', 'ok', 'ok'],
   )
+})
+
+test('nodes hold what the mount of beta.10 draws, and newer the full entry only where the two differ', () => {
+  const e = (tag: string, attrs = {}, content: unknown[] = []) =>
+    ({ tag, attrs, content }) as never
+  const plain = e('p', { class: 'a' }, ['x'])
+  const cell = e('th', { scope: 'col', class: 'b' }, ['h', { id: 'p' }])
+  const inner = e('label', {}, [
+    'L',
+    e('input', { type: 'number', step: 'any' }),
+  ])
+  const tick = e('label', {}, [e('input', { type: 'checkbox', checked: '' })])
+  const quote = e('blockquote', {}, [{ id: 'p' }])
+  assert.deepEqual(forMounts({ plain }), { nodes: { plain } })
+  assert.deepEqual(forMounts({ plain, cell, inner, tick, quote }), {
+    nodes: {
+      plain,
+      cell: e('th', { class: 'b' }, ['h', { id: 'p' }]),
+      inner: e('label', {}, ['L', e('input', { type: 'number' })]),
+      tick,
+      quote: e('div', {}, [{ id: 'p' }]),
+    },
+    newer: { cell, inner, quote },
+  })
+  const odd = forMounts(
+    JSON.parse(
+      '{"__proto__":{"tag":"th","attrs":{"scope":"col"},"content":[]}}',
+    ),
+  )
+  assert.ok(Object.hasOwn(odd.nodes, '__proto__'))
+  assert.ok(Object.hasOwn(odd.newer!, '__proto__'))
 })

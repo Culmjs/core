@@ -18,7 +18,7 @@ import {
   MAX_OPS,
   planSurface,
 } from '@culmjs/core/internal/projection'
-import { changed, entries } from './patch.ts'
+import { changed, entries, forMounts } from './patch.ts'
 import { openStream } from './stream.ts'
 import type { Patch, StreamOptions, SurfaceStream } from './types.ts'
 
@@ -438,7 +438,7 @@ export function createSurface(
         revision,
         ...(css && { css: next.css }),
         ...(fonts && { fonts: next.fonts }),
-        nodes,
+        ...forMounts(nodes),
       }
     }
 
@@ -635,7 +635,7 @@ export function createSurface(
           revision: held.revision,
           css: held.drawn.css,
           fonts: held.drawn.fonts,
-          nodes: changed(new Map(), held.drawn.nodes),
+          ...forMounts(changed(new Map(), held.drawn.nodes)),
         }),
         state: () => ({
           document: structuredClone(held.document),

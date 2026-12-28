@@ -450,6 +450,7 @@ export function mountSurface(
       checkPatch(p)
       const v = verdict(p, shown)
       if (v !== 'apply') return v === 'ignore'
+      p.nodes = { ...p.nodes, ...p.newer }
       const next = mergeEntries(p, held)
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
       if (f !== fontText) {
@@ -768,7 +769,8 @@ export function checkPatch(p: unknown): asserts p is Patch {
     (p.revision !== undefined &&
       (!int(p.revision) || (p.revision as number) < 0)) ||
     [p.css, p.fonts].some(v => v !== undefined && typeof v !== 'string') ||
-    !plain(p.nodes)
+    !plain(p.nodes) ||
+    (p.newer !== undefined && !plain(p.newer))
   )
     bad('is malformed')
   const f = (p as Patch).fonts
@@ -778,7 +780,8 @@ export function checkPatch(p: unknown): asserts p is Patch {
   )
     badFont()
   try {
-    for (const e of Object.values((p as Patch).nodes)) checkElement(e)
+    const { nodes, newer } = p as Patch
+    for (const e of Object.values({ ...nodes, ...newer })) checkElement(e)
   } catch (e) {
     throw deep(e)
   }

@@ -236,14 +236,15 @@ The MCP Apps view does not follow its host's theme.
 
 ## The patch
 
-A patch is `{ surface, from, v, revision, css?, fonts?, nodes }`.
+A patch is `{ surface, from, v, revision, css?, fonts?, nodes, newer? }`.
 
 - `surface` is an id fixed for one `createSurface` instance.
 - `v` counts drawn states. It goes up on every batch, `setData`, `setLayout` or `setScheme` that changes the output, and it is separate from the document revision.
 - `revision` is the document's. Send a patch that changes nothing on the screen too: without it the mount reports the revision before.
 - `from: 0` marks a full state, so the first `v` is 1. A call that changes nothing returns `from` equal to `v` and no nodes.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
-- `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `css` and `fonts` hold only what changed. A full state holds everything.
+- `newer` holds, whole, the entries of `nodes` that a mount of this release draws more fully: a table header's `scope`, a number field's `step`, whether a choice button is pressed. There `nodes` has what the mount of 0.0.1-beta.10 can draw, so a page that is open while the server is updated goes on. Read an entry as `patch.newer?.[id] ?? patch.nodes[id]`.
+- `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `newer`, `css` and `fonts` hold only what changed. A full state holds everything.
 
 | The mount receives                                       | It does                          |
 | -------------------------------------------------------- | -------------------------------- |

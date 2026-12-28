@@ -1,5 +1,5 @@
 import type { HtmlNode } from '@culmjs/core'
-import type { PatchElement } from './types.ts'
+import type { Patch, PatchElement } from './types.ts'
 
 /** One entry per element with a `data-id`, and '' for the root, as JSON text. Throws on a repeated id or any `raw`. */
 export function entries(tree: HtmlNode): Map<string, string> {
@@ -46,4 +46,51 @@ export function changed(
       .filter(([id, text]) => prev.get(id) !== text)
       .map(([id, text]) => [id, JSON.parse(text) as PatchElement]),
   )
+}
+
+/** What the mount of 0.0.1-beta.10 refuses, and a drawing can do without: a page that was open over the server's update runs it. An attribute or a tag that the mount learns later goes here too. */
+const NEW_ATTRS = new Set(
+  'aria-describedby aria-invalid aria-pressed aria-sort clip-rule data-row fill-opacity fill-rule filterunits max min opacity scope step stroke-dasharray stroke-miterlimit stroke-opacity transform'.split(
+    ' ',
+  ),
+)
+const OLD_TAG: Record<string, string> = {
+  blockquote: 'div',
+  caption: 'div',
+  figcaption: 'div',
+  figure: 'div',
+  polyline: 'g',
+  thead: 'tbody',
+}
+/** A control that mount would report a wrong value of: its entry stays as it is, so the mount refuses it and the page can reload. */
+const isNewControl = (e: PatchElement): boolean =>
+  /^(select|fieldset)$/.test(e.tag) ||
+  (e.tag === 'input' && /^(checkbox|radio|range)$/.test(e.attrs.type ?? '')) ||
+  e.content.some(c => typeof c !== 'string' && 'tag' in c && isNewControl(c))
+const older = (e: PatchElement): PatchElement => ({
+  tag: OLD_TAG[e.tag] ?? e.tag,
+  attrs: Object.fromEntries(
+    Object.entries(e.attrs).filter(([name]) => !NEW_ATTRS.has(name)),
+  ),
+  content: e.content.map(c =>
+    typeof c !== 'string' && 'tag' in c ? older(c) : c,
+  ),
+})
+
+/** The entries as `nodes` and `newer` of a patch. */
+export function forMounts(
+  all: Record<string, PatchElement>,
+): Pick<Patch, 'nodes' | 'newer'> {
+  const nodes: [string, PatchElement][] = []
+  const newer: [string, PatchElement][] = []
+  for (const [id, e] of Object.entries(all)) {
+    const old = isNewControl(e) ? e : older(e)
+    const same = JSON.stringify(old) === JSON.stringify(e)
+    nodes.push([id, same ? e : old])
+    if (!same) newer.push([id, e])
+  }
+  return {
+    nodes: Object.fromEntries(nodes),
+    ...(newer.length && { newer: Object.fromEntries(newer) }),
+  }
 }

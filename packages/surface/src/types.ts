@@ -14,8 +14,10 @@ export type Patch = {
   revision: number
   css?: string
   fonts?: string
-  /** `''` is `div.s-site`. */
+  /** `''` is `div.s-site`. What the mount of 0.0.1-beta.10 can draw of each. */
   nodes: Record<string, PatchElement>
+  /** The entries of `nodes` that a later mount draws in full, whole: it takes these in their place, and an older one does not read them. */
+  newer?: Record<string, PatchElement>
 }
 
 /** What the mounted surface reports: a form submit, a button press, or a navigation; with the state it was made on. */

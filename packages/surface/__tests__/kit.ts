@@ -137,24 +137,35 @@ export function make(more: Partial<SurfaceOptions> = {}): Surface {
 /** The full state a mount holds after `patch`: `css`/`fonts` replaced when present, entries replaced, ids no entry reaches from '' dropped; `v` from the patch. */
 export function merge(state: Patch, patch: Patch): Patch {
   const all = { ...state.nodes, ...patch.nodes }
+  const full = {
+    ...state.nodes,
+    ...state.newer,
+    ...patch.nodes,
+    ...patch.newer,
+  }
   const nodes: Patch['nodes'] = {}
   const walk = (c: Content | PatchElement) => {
     if (typeof c === 'string') return
     if ('tag' in c) c.content.forEach(walk)
     else keep(c.id)
   }
+  const newer: Patch['nodes'] = {}
   const keep = (id: string) => {
     nodes[id] = all[id]!
+    if (full[id] !== all[id]) newer[id] = full[id]!
     walk(all[id]!)
   }
   keep('')
+  const rest = { ...state }
+  delete rest.newer
   return {
-    ...state,
+    ...rest,
     v: patch.v,
     revision: patch.revision,
     css: patch.css ?? state.css,
     fonts: patch.fonts ?? state.fonts,
     nodes,
+    ...(Object.keys(newer).length && { newer }),
   }
 }
 

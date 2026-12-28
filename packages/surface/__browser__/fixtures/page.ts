@@ -22,6 +22,10 @@ export type ProductPage = {
   below?: number
   /** A `<base href>` in the head. */
   base?: string
+  /** The published mount of beta.10 (`mount-beta10.js`) in place of this release's; `once`: for the first load only. */
+  mount?: 'beta.10' | 'beta.10 once'
+  /** Code of the page's own, after the mount is loaded. */
+  script?: string
 }
 export type Product = {
   page: Page
@@ -45,6 +49,7 @@ export type Product = {
   close(): Promise<void>
 }
 
+const OLD_MOUNT = new URL('./mount-beta10.js', import.meta.url)
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==',
   'base64',
@@ -69,6 +74,7 @@ export async function openProduct(): Promise<Product> {
   let body = ''
   let policy: string | undefined
   let loads = 0
+  let old: ProductPage['mount']
   await page.answer(async url => {
     // full Chrome asks for the favicon of every page itself (the headless shell does not): the page did not ask, so it is answered and not listed
     if (url === `${ORIGIN}/favicon.ico`)
@@ -77,7 +83,11 @@ export async function openProduct(): Promise<Product> {
     const path = url.startsWith(ORIGIN) ? url.slice(ORIGIN.length) : ''
     if (path.startsWith('/page'))
       return { type: 'text/html', body, ...(policy && { policy }) }
-    if (path === '/mount.js') return { type: 'text/javascript', body: mountJs }
+    if (path === '/mount.js') {
+      const body = old ? readFileSync(OLD_MOUNT, 'utf8') : mountJs
+      if (old === 'beta.10 once') old = undefined
+      return { type: 'text/javascript', body }
+    }
     if (path === '/client.js')
       return { type: 'text/javascript', body: (client ??= renderClient()) }
     if (path.startsWith('/f/')) return { type: 'image/png', body: PNG }
@@ -91,6 +101,7 @@ export async function openProduct(): Promise<Product> {
     async load(more = {}) {
       const hosts = more.hosts ?? ['host']
       policy = more.policy
+      old = more.mount
       body = `<!doctype html><html${more.dir ? ` dir="${more.dir}"` : ''}><head><meta charset="utf-8">${more.base ? `<base href="${more.base}">` : ''}<style>body{margin:0}${more.rules ?? ''}</style></head><body><${more.wrap ?? 'div'} id="parent"${more.wrap === 'dialog' ? ' open' : ''}>${hosts
         .map(
           h =>
@@ -102,6 +113,7 @@ export async function openProduct(): Promise<Product> {
 window.mountSurface = mountSurface
 window.events = []
 window.views = {}
+${more.script ?? ''}
 </script></body></html>`
       await page.setViewport(1400, 900)
       const r = await page.goto(`${ORIGIN}/page${loads++}`, 15_000)
