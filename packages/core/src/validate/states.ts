@@ -13,6 +13,7 @@ import {
   tagLost,
   tagWords,
   toolEvent,
+  byData,
   type ListTool,
 } from '../document/listTools.ts'
 import { RESERVED, STATE_NAME, stateNameOk } from '../style/decl.ts'
@@ -30,6 +31,7 @@ import {
   type TCtx,
   type Tree,
 } from './common.ts'
+import { filterBad, rowsBad, sortBad } from './listActions.ts'
 import { linkBad } from './tree.ts'
 import { valueTriggerBad } from './live.ts'
 
@@ -382,7 +384,13 @@ export function tagProblems(
   if (lost.length) say(tagLostMessage(lost), 'props.tag')
   if (
     Array.isArray(w.on) &&
-    w.on.some(trig => isObj(trig) && isObj(trig.do) && 'filter' in trig.do) &&
+    w.on.some(
+      trig =>
+        isObj(trig) &&
+        isObj(trig.do) &&
+        'filter' in trig.do &&
+        !byData(trig.on, trig.do),
+    ) &&
     tagWords(tag).includes(' ')
   )
     say('A filter button takes one word as its tag.', 'props.tag')
@@ -446,11 +454,14 @@ export function triggerBad(
     return 'Going to another page works on a click or when a form is sent.'
   if (trig.on === 'change' && w.kind !== 'field')
     return 'Change can only go on a field.'
-  if (trig.on === 'change' && !oneOf(verb, ['value', 'clear', 'load']))
-    return 'A change of a field sets or clears a site value, or loads a live node: { value, from } keeps what was chosen.'
+  if (
+    trig.on === 'change' &&
+    !oneOf(verb, ['value', 'clear', 'load', 'filter', 'sort'])
+  )
+    return 'A change of a field sets or clears a site value, loads a live node, or filters or sorts a list: { value, from } keeps what was chosen.'
   if (trig.on === 'scroll' && verb !== 'progress')
     return 'Scrolling only sizes a progress bar.'
-  if (isListTool(verb)) return listToolBad(t, trig.on, verb, d)
+  if (isListTool(verb)) return listToolBad(c, t, e, trig.on, verb, d)
   const target = (id: unknown) =>
     typeof id === 'string' ? t.targets.get(id) : undefined
   if (d.valid !== undefined && (verb === 'set' || verb === 'step')) {
@@ -557,23 +568,22 @@ export function triggerBad(
  * does not repeat (or repeats live rows, which arrive after the script has wired the page), a `more` with no `chunk`, or a field it does not take.
  */
 function listToolBad(
+  c: Ctx,
   t: TCtx,
+  e: Entry,
   on: unknown,
   verb: ListTool,
   d: Obj,
 ): string | { message: string; path: string } | null {
+  const node = typeof d[verb] === 'string' ? t.targets.get(d[verb]) : undefined
+  if (byData(on, d) && (on === 'click' || on === 'change'))
+    return (verb === 'sort' ? sortBad : filterBad)(c, t, e, on, d, node)
   if (on !== toolEvent(verb))
     return verb === 'progress'
       ? 'A progress bar follows scrolling.'
       : `A ${verb} action works on a click.`
   const at = (message: string) => ({ message, path: 'do' })
-  const node = typeof d[verb] === 'string' ? t.targets.get(d[verb]) : undefined
-  const list =
-    node?.kind === 'list' &&
-    node.repeat !== undefined &&
-    node.live === undefined
-      ? node
-      : undefined
+  const rows = (says: string) => rowsBad(verb, d, node, says)
   switch (verb) {
     case 'copy':
       return only(d, ['copy']) && (d.copy === 'address' || node)
@@ -584,21 +594,24 @@ function listToolBad(
         ? null
         : at('A progress bar follows a node of this page, or the "page".')
     case 'filter':
-      return only(d, ['filter']) && list
-        ? null
-        : at('A filter button filters a list that repeats its rows.')
-    case 'turn':
-      return only(d, ['turn', 'by']) && (d.by === 1 || d.by === -1) && list
-        ? null
-        : at(
-            'A turn button moves a list that repeats its rows one row forward or back (by 1 or -1).',
-          )
-    case 'more':
-      return only(d, ['more']) && list && isInt(list.props?.chunk, 1, 50)
-        ? null
-        : at(
-            'A more button needs a list that repeats its rows and has a chunk: how many it shows at a time.',
-          )
+    case 'sort': {
+      const says = 'A filter button filters a list that repeats its rows.'
+      return only(d, ['filter']) ? rows(says) : at(says)
+    }
+    case 'turn': {
+      const says =
+        'A turn button moves a list that repeats its rows one row forward or back (by 1 or -1).'
+      return only(d, ['turn', 'by']) && (d.by === 1 || d.by === -1)
+        ? rows(says)
+        : at(says)
+    }
+    case 'more': {
+      const says =
+        'A more button needs a list that repeats its rows and has a chunk: how many it shows at a time.'
+      return only(d, ['more']) && isInt(node?.props?.chunk, 1, 50)
+        ? rows(says)
+        : at(says)
+    }
     case 'scheme':
       return only(d, ['scheme']) && oneOf(d.scheme, SCHEMES)
         ? null
@@ -616,9 +629,12 @@ export function currentProblem(w: Node): string | undefined {
     return 'A tab is marked by its panel being open, not as the current page: remove current.'
   return Array.isArray(w.on) &&
     w.on.some(
-      x => isObj(x) && isObj(x.do) && ('filter' in x.do || 'scheme' in x.do),
+      x =>
+        isObj(x) &&
+        isObj(x.do) &&
+        ('filter' in x.do || 'scheme' in x.do || 'sort' in x.do),
     )
-    ? 'A filter or scheme button is marked while it is pressed, not as the current page: remove current.'
+    ? 'A filter, sort or scheme button is marked while it is pressed, not as the current page: remove current.'
     : undefined
 }
 

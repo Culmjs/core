@@ -64,7 +64,7 @@ test('a page changed in place cannot add the script, and the build says so', () 
   assert.deepEqual(
     r.notices?.map(n => n.message),
     [
-      'A row of this page follows its data in the page, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
+      'This page dresses, filters, sorts or counts rows by their data, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
     ],
   )
 })

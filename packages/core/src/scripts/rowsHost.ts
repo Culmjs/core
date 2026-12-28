@@ -10,6 +10,9 @@ type J = any
  * - `data-r-set`: the site values a click sets from the row.
  * - `data-r-open`: the browser's own command that opens a sheet, a layer with an empty `data-r`. The button gets it here, so with no script an
  *   empty sheet never opens; the press fills the sheet from the button's row first.
+ * - `data-r-do`: `[verb, list, settings]` for each filter by the data of the rows and each sort. `draw` marks the rows left out (`_N`) and moves
+ *   the rest; the list tools, where the list has them, then draw (`_V`), so there is one writer of which rows show.
+ * - `data-r-by`: the order a list is built in. `data-r-n`: a count of the rows of a list, kept by watching the list.
  * No text of a row is written as markup. The listeners are on the document, once, so a page changed in place is wired as its elements arrive.
  */
 export function hostRows(d: Document, w: Window & typeof globalThis): void {
@@ -22,6 +25,14 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     own = (o: J, k: string): J => (o && Object.hasOwn(o, k) ? o[k] : undefined),
     txt = (v: J) => (v == null || typeof v == 'object' ? '' : '' + v),
     has = (v: J, x: J) => (Array.isArray(v) ? v.includes(x) : v === x),
+    // a value a visitor picked is a text
+    like = (v: J, x: string) => [v].flat().some(y => txt(y) == x),
+    // for a search: no case and no accents
+    fold = (s: string) =>
+      s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+    order = new Intl.Collator(d.documentElement.lang || undefined, {
+      numeric: true,
+    }),
     row = (e: Element): J => {
       const r = e.closest('[data-r]') as J
       return r && (r._R ||= js(r, 'data-r'))
@@ -86,12 +97,151 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     dress(s, o)
   }
 
-  // the buttons under `r` that open a sheet
-  const wire = (r: Element) =>
+  /** What works on the rows of a list: `f` its filters, `q` its sorts, `p` the choice of each field's buttons, `s` the order, `z` the order drawn, `o` the rows as built. */
+  const lists = new WeakMap<Element, J>()
+
+  const draw = (t: J) => {
+    const l = lists.get(t),
+      picked: J = {},
+      tests: ((o: J, r: J) => J)[] = []
+    for (const [e, { field: f, is, bound }] of l.f) {
+      const i = e.matches('button')
+        ? e
+        : [...e.querySelectorAll('input,select')].find(
+            (x: J) => x.type != 'radio' || x.checked,
+          )
+      if (!i || i.disabled) continue
+      const v = i.value
+      if (i == e) {
+        // buttons of one field are one choice; one with no `is` is all of them
+        const on = l.p[f] === is
+        put(e, 'aria-pressed', true, '' + on)
+        if (on && is != null) tests.push(o => has(own(o, f), is))
+      } else if (i.type == 'checkbox') {
+        // tick boxes of one field add up
+        if (i.checked) (picked[f] ||= []).push(is ?? true)
+      } else if (!v.trim()) continue
+      else if (bound) {
+        const n = i.type == 'date' ? v : +v
+        tests.push(o => {
+          const x = own(o, f)
+          return x != null && x !== '' && (bound == 'min' ? x >= n : x <= n)
+        })
+      } else if (/text|search/.test(i.type)) {
+        const words = fold(v).trim().split(/\s+/)
+        tests.push((o, r) => {
+          const x = fold(
+            f
+              ? [f]
+                  .flat()
+                  .map(k => [own(o, k)].flat().map(txt).join(' '))
+                  .join(' ')
+              : r.textContent,
+          )
+          return words.every(q => x.includes(q))
+        })
+      } else tests.push(o => like(own(o, f), v))
+    }
+    for (const f in picked)
+      tests.push(o => picked[f].some((x: J) => has(own(o, f), x)))
+    const rows: J[] = l.o
+    rows.forEach(r => (r._N = !tests.every(q => q(row(r), r))))
+    if (l.s !== l.z) {
+      l.z = l.s
+      const [f, way] = l.s || [],
+        // a missing value is last both ways
+        no = (x: J) => +(x == null || x === '')
+      t.append(
+        ...(f
+          ? [...rows].sort((a, b) => {
+              const x = own(row(a), f),
+                y = own(row(b), f)
+              return (
+                no(x) - no(y) ||
+                (typeof x == 'number' && typeof y == 'number'
+                  ? x - y
+                  : order.compare(txt(x), txt(y))) * (way == 'desc' ? -1 : 1)
+              )
+            })
+          : rows),
+      )
+      for (const [e, s] of l.q) {
+        const on = s.field == f && (!s.dir || s.dir == way),
+          h = e.closest('th')
+        if (s.dir) put(e, 'aria-pressed', true, '' + on)
+        else if (h)
+          put(h, 'aria-sort', on, way == 'desc' ? 'descending' : 'ascending')
+      }
+    }
+    if (t._b) (d as J)._V?.(t, t._D || '')
+    else
+      rows.forEach(r => {
+        r.hidden = r._N
+        r.style.display = r._N ? 'none' : ''
+      })
+  }
+
+  /** The buttons under `r` that open a sheet, and what filters, sorts or counts the rows of a list. */
+  const wire = (r: Element) => {
     each(r, '[data-r-open]', e => {
       const c = js(e, 'data-r-open')
       for (const k in c) e.setAttribute(k, c[k])
     })
+    const now = new Set<J>()
+    each(r, '[data-r-do]', e => {
+      for (const [verb, id, s] of js(e, 'data-r-do')) {
+        const t = d.getElementById(id),
+          b = e.matches('button')
+        if (!t) continue
+        let l = lists.get(t)
+        if (!l) {
+          const by = ga(t, 'data-r-by')?.split(' ')
+          lists.set(
+            t,
+            (l = { f: [], q: [], p: {}, s: by, z: by, o: [...t.children] }),
+          )
+        }
+        now.add(t)
+        l[verb == 'sort' ? 'q' : 'f'].push([e, s])
+        const go = () => {
+          if (verb == 'sort') {
+            const [f, way] = b
+              ? [
+                  s.field,
+                  s.dir ||
+                    (l.s?.[0] == s.field && l.s[1] != 'desc' ? 'desc' : 'asc'),
+                ]
+              : e.querySelector('select').value.split(' ')
+            l.s = f ? [f, way] : undefined
+          } else if (b) l.p[s.field] = s.is
+          draw(t)
+        }
+        e.addEventListener(b ? 'click' : 'input', go)
+        // a select that starts on an order, or that the browser gave its last choice back
+        if (!b && verb == 'sort' && e.querySelector('select').value) go()
+      }
+    })
+    now.forEach(draw)
+    each(r, '[data-r-n]', e => {
+      const t = d.getElementById(ga(e, 'data-r-n')!.split(':')[0]) as J
+      if (!t) return
+      const count = () => {
+        const v =
+          '' +
+          [...t.children].filter(
+            (x: J) => !x.hidden || /l$/.test(ga(e, 'data-r-n')!),
+          ).length
+        // the same words again would be read again
+        if (e.textContent != v) e.textContent = v
+      }
+      new MutationObserver(count).observe(t, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ['hidden'],
+      })
+      count()
+    })
+  }
 
   // before the button's own listeners: what the click then loads sends this row
   d.addEventListener(

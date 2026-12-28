@@ -488,3 +488,151 @@ test('a grid that repeats lays its rows out as before and is read as a list, wit
     ['grid', '0px', '0px', 'none', 3, 1, true],
   )
 })
+
+const pressing = (id: string, d: object): Node => ({
+  ...node(id.toLowerCase(), 'button'),
+  props: { label: id },
+  on: [{ on: 'click', do: d as never }],
+})
+const choice = (id: string, props: object, d: object): Node => ({
+  ...node(id, 'field'),
+  props: { label: id, ...props },
+  on: [{ on: 'change', do: d as never }],
+})
+const counting: Node = {
+  ...node('n', 'text'),
+  props: {
+    level: 'p',
+    runs: [
+      { text: '', bind: { from: 'list', list: 'trains', field: 'shown' } },
+      { text: ' of ' },
+      { text: '', bind: { from: 'list', list: 'trains', field: 'total' } },
+    ],
+  },
+}
+/** The rows that show, and what the count says. */
+const seen = (p: Page) =>
+  p.evaluate<string>(
+    `new Promise(ok => setTimeout(() => ok([...document.querySelectorAll('main ul > li, main tbody > tr')].filter(e => e.offsetHeight).map(e => e.textContent.slice(0, 2)).join() + ' ' + document.querySelector('[role=status]')?.textContent), 40))`,
+  )
+const press = (p: Page, label: string) =>
+  p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent.trim() === '${label}').click()`,
+  )
+const write = (p: Page, selector: string, value: string | boolean) =>
+  p.evaluate(
+    `(() => { const e = document.querySelector('${selector}'); e.${typeof value === 'boolean' ? 'checked' : 'value'} = ${JSON.stringify(value)}; e.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+  )
+
+test('fields and buttons filter a list by its data, and the count follows', async t => {
+  const { p } = await open(t, [
+    choice(
+      'find',
+      { input: 'search' },
+      { filter: 'trains', field: ['code', 'to'] },
+    ),
+    choice(
+      'late',
+      { input: 'checkbox' },
+      { filter: 'trains', field: 'status', is: 'Delayed' },
+    ),
+    choice(
+      'time',
+      { input: 'checkbox' },
+      { filter: 'trains', field: 'status', is: 'On time' },
+    ),
+    choice(
+      'most',
+      { input: 'range', min: 0, max: 100, value: 100 },
+      { filter: 'trains', field: 'price', bound: 'max' },
+    ),
+    pressing('Any', { filter: 'trains', field: 'full' }),
+    pressing('Full', { filter: 'trains', field: 'full', is: true }),
+    counting,
+    trains([said('t', 'code')]),
+  ])
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  await write(p, 'input[type=search]', ' arhus n2')
+  assert.equal(await seen(p), 'N2 1 of 3')
+  await write(p, 'input[type=search]', '')
+  await write(p, 'input[type=checkbox]', true)
+  assert.equal(await seen(p), 'N1 1 of 3')
+  await p.evaluate(
+    `(() => { const e = document.querySelectorAll('input[type=checkbox]')[1]; e.click() })()`,
+  )
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  await write(p, 'input[type=range]', '60')
+  assert.equal(await seen(p), 'N2,N3 2 of 3')
+  await press(p, 'Full')
+  assert.equal(await seen(p), ' 0 of 3')
+  assert.deepEqual(
+    await all(p, 'main button', `e.getAttribute('aria-pressed')`),
+    ['false', 'true'],
+  )
+  await press(p, 'Any')
+  assert.equal(await seen(p), 'N2,N3 2 of 3')
+  assert.deepEqual(p.errors, [])
+})
+
+test('a table is sorted from its header, a few rows at a time, and its header stays', async t => {
+  const rows = [
+    ...TRAINS.map(r => ({ ...r })),
+    { ...TRAINS[0]!, code: 'N4', price: undefined },
+    { ...TRAINS[0]!, code: 'N5', price: 100 },
+  ]
+  const { p } = await open(
+    t,
+    [
+      choice(
+        'by',
+        {
+          input: 'select',
+          placeholder: 'As built',
+          options: [{ label: 'Dear', value: 'price desc' }],
+        },
+        { sort: 'trains' },
+      ),
+      counting,
+      {
+        ...node('trains', 'table', [
+          node('hr', 'table-row', [
+            node('th', 'table-cell', [
+              pressing('Price', { sort: 'trains', field: 'price' }),
+            ]),
+          ]),
+          node('tr', 'table-row', [
+            node('td', 'table-cell', [said('t', 'code')]),
+          ]),
+        ]),
+        props: { header: true, chunk: 2 },
+        repeat: { source: 'trains' },
+      },
+      pressing('More', { more: 'trains' }),
+    ],
+    { rows },
+  )
+  const order = () =>
+    p.evaluate(`document.querySelector('th').getAttribute('aria-sort')`)
+  assert.equal(await seen(p), 'N1,N2 2 of 5')
+  assert.equal(await order(), null)
+  await press(p, 'Price')
+  assert.equal(await seen(p), 'N2,N3 2 of 5')
+  assert.equal(await order(), 'ascending')
+  await press(p, 'More')
+  await press(p, 'More')
+  // a price that is missing is last, both ways
+  assert.equal(await seen(p), 'N2,N3,N1,N5,N4 5 of 5')
+  await press(p, 'Price')
+  assert.equal(await seen(p), 'N5,N1 2 of 5')
+  assert.equal(await order(), 'descending')
+  await write(p, 'select', '')
+  assert.equal(await seen(p), 'N1,N2 2 of 5')
+  assert.equal(await order(), null)
+  await write(p, 'select', 'price desc')
+  assert.equal(await seen(p), 'N5,N1 2 of 5')
+  assert.equal(
+    await p.evaluate(`document.querySelectorAll('thead tr').length`),
+    1,
+  )
+  assert.deepEqual(p.errors, [])
+})

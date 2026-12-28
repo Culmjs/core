@@ -179,3 +179,102 @@ A search box or a tick box that moves something on the page needs no form around
 ```
 
 `from` then names the field's own `key`. Such a field posts nothing and has no `name` in the page. A radio group keeps one, `r-` and the field's id, so in a repeated row a choice in one row leaves the others alone. In the row of a live list a radio group needs a form, or is a select. A field that nothing uses is refused outside a form.
+
+## Filter by a field
+
+`filter` works on a `list`, a `table` or a `grid` whose rows are in the page. A button with only `{ "filter": "<list>" }` keeps the rows that have its `tag`. With a `field`, or on a form field, the row's data is compared.
+
+```json fragment
+[
+  {
+    "id": "find",
+    "kind": "field",
+    "props": { "input": "search", "label": "Search buses" },
+    "on": [
+      {
+        "on": "change",
+        "do": { "filter": "buses", "field": ["bus", "model", "route"] }
+      }
+    ]
+  },
+  {
+    "id": "faulty",
+    "kind": "field",
+    "props": { "input": "checkbox", "label": "Faults" },
+    "on": [
+      {
+        "on": "change",
+        "do": { "filter": "buses", "field": "status", "is": "Fault" }
+      }
+    ]
+  },
+  {
+    "id": "most",
+    "kind": "field",
+    "props": {
+      "input": "range",
+      "label": "Charge up to",
+      "min": 0,
+      "max": 100,
+      "value": 100
+    },
+    "on": [
+      {
+        "on": "change",
+        "do": { "filter": "buses", "field": "charge", "bound": "max" }
+      }
+    ]
+  }
+]
+```
+
+| Key     | Value                                                                                     | When it is left out                              |
+| ------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `field` | A field of the row. A `search` or `text` field also takes a list of 1 to 8                | A search reads all the words of the row          |
+| `is`    | The text, number or boolean the field must be; it goes with a button or a tick box        | A button shows every row; a tick box asks `true` |
+| `bound` | `"min"` or `"max"`, for a `number`, `range` or `date`: the least or the most the field is | Required there                                   |
+
+- **Tick boxes of one field add up:** Fault or Charging. Everything else narrows, a `tag` too.
+- **A `select` or a `radio`** keeps the rows whose field is the chosen option. A select's `placeholder` is its empty choice, which keeps every row.
+- **A search** finds every typed word, in any order, without regard to capitals or accents.
+- **Buttons with the same `field`** are one choice, and the chosen one is `aria-pressed`.
+- An empty or disabled field does not filter. A row without the field fails a bound.
+- A new filter starts `more` and `turn` again at the first rows.
+- A row carries the fields that are compared, and no others, in its `data-r` attribute, where anyone can read them.
+
+A live list is filtered by its backend: keep the choice in a site value and send it ([live data](app/live-data.md)).
+
+## Sort
+
+`{ "sort": "buses", "field": "charge" }` on a button sorts up at the first press and turns the order round at the next. With `"dir": "asc"` or `"desc"` the button is one fixed order and is `aria-pressed` while it holds. In a header cell of the table such a button gives the cell its `aria-sort`.
+
+On a `select`, `{ "on": "change", "do": { "sort": "buses" } }` takes the order from the chosen option, whose `value` is a field, or a field and ` desc`: `"charge desc"`. The empty choice is the order the page was built in.
+
+Numbers sort as numbers and the rest by the page's language. A row without the field is last both ways, and equal rows keep the built order. The rows move in the page itself, so reading and Tab order follow.
+
+A table that is filtered, sorted, or shown a few rows at a time has one row above the one it repeats, its header, or none.
+
+## Count the rows
+
+A run of a text counts the rows of a list: `shown` those that show, `total` all of them.
+
+```json fragment
+{
+  "runs": [
+    {
+      "text": "",
+      "bind": { "from": "list", "list": "buses", "field": "shown" }
+    },
+    { "text": " of " },
+    {
+      "text": "",
+      "bind": { "from": "list", "list": "buses", "field": "total" }
+    },
+    { "text": " buses" }
+  ]
+}
+```
+
+The build writes the numbers. The text is a `role="status"`, so a screen reader hears each new count.
+
+With scripts off every row shows in the built order, and the fields and buttons do nothing. A surface refuses `filter` and `sort`: its server sends the rows.

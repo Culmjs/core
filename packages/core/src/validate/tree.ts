@@ -245,6 +245,12 @@ export const CODE_CHARS = 100_000
 export const isHex6 = (v: unknown) =>
   typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
 
+/** The shape of a count: how many rows of a list show, or how many it has. Which list is judged with the tree. */
+const countOk = (r: Obj) =>
+  only(r, ['from', 'list', 'field']) &&
+  isStr(r.list) &&
+  oneOf(r.field, ['shown', 'total'])
+
 /** Walks one tree without recursing, stopping at the node limit and the registry's depth limit; null if the tree is not made of nodes. */
 export function collect(
   c: Ctx,
@@ -2263,6 +2269,13 @@ export function listBad(
     }
     for (const ref of [r.bind, r.bindHref]) {
       if (ref === undefined) continue
+      if (isObj(ref) && ref.from === 'list') {
+        if (ref === r.bindHref || code || !countOk(ref))
+          return bad(
+            'has a count that is not allowed. A run of a text counts rows with {"text":"","bind":{"from":"list","list":"<id>","field":"shown"}}, or "total".',
+          )
+        continue
+      }
       const k = refs(ref)
       if (k === 'shape')
         return bad(
@@ -2494,6 +2507,22 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         say(`Shapes go at most ${SHAPE_LIMITS.depth} deep.`, 'children')
     }
   }
+  if (w.kind === 'text' && isObj(w.props) && Array.isArray(w.props.runs))
+    for (const r of w.props.runs) {
+      const b: unknown = isObj(r) ? (r as Obj).bind : undefined
+      if (!isObj(b) || b.from !== 'list') continue
+      const list = t.targets.get(b.list as string)
+      if (
+        !list ||
+        !['list', 'table', 'grid'].includes(list.kind) ||
+        list.repeat === undefined ||
+        list.live !== undefined
+      )
+        say(
+          'A count reads a list, a table or a grid of this page that repeats its rows, not a live one.',
+          'props.runs',
+        )
+    }
   if (w.kind === 'list' && w.repeat !== undefined && count > 1)
     say('A repeating list must hold exactly 1 node.', 'children')
   if (w.kind === 'grid' && w.repeat !== undefined) {

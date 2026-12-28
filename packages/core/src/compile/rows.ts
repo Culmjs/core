@@ -1,18 +1,21 @@
-import { walk, type Node } from '../document/index.ts'
+import { walk, type Node, type Run } from '../document/index.ts'
+import { byData } from '../document/listTools.ts'
+import { isObj } from '../document/rules.ts'
 import { openedBy } from '../document/kinds.ts'
 import { itemRefs } from '../document/app.ts'
+import type { RowMarks } from './elementsBase.ts'
 import { FILE_NAME } from './elementsText.ts'
 import type { HtmlNode } from './html.ts'
 
 /**
  * What the rows of a published page carry for the rows script: `data`, the text of a row's `data-r`, by the row's node, with only the fields
- * that a sheet its button opens reads; and `sheets`, the ids of the layers that are filled so (`each`). A live row keeps its data in memory.
+ * that a filter or a sort of its list compares, or that a sheet its button opens reads; `sheets`, the ids of the layers that are filled so (`each`); and `sorted`, the lists something sorts. A live row keeps its data in memory.
  * `file` gives the address of a file of the site: a picture's field may hold its name.
  */
 export function rowMarks(
   shell: Node,
   file: (id: string) => string | undefined,
-): { data: ReadonlyMap<Node, string>; sheets: ReadonlySet<string> } {
+): RowMarks {
   const data = new Map<Node, string>()
   /** By sheet: the fields it reads, and whether each is a picture's address. */
   const sheets = new Map<string, Map<string, boolean>>()
@@ -29,12 +32,39 @@ export function rowMarks(
     read(w)
     sheets.set(w.id, fields)
   })
-  const rowsIn = (w: Node, up: Map<string, boolean> | undefined) => {
-    const reads = w.rowOf ? new Map<string, boolean>() : up
+  /** By list: the fields a filter or a sort compares. */
+  const compared = new Map<string, Set<string>>()
+  const sorted = new Set<string>()
+  walk(shell, w => {
+    for (const t of Array.isArray(w.on) ? w.on : []) {
+      if (!isObj(t?.do) || !byData(t.on, t.do)) continue
+      const d = t.do as { filter?: string; sort?: string; field?: unknown }
+      const id = d.filter ?? d.sort!
+      const fields = compared.get(id) ?? new Set<string>()
+      compared.set(id, fields)
+      if (d.sort !== undefined) sorted.add(id)
+      // a select that sorts names the fields in its options
+      const options =
+        d.sort !== undefined && t.on === 'change'
+          ? (w.props?.options as { value?: string }[] | undefined)
+          : undefined
+      for (const f of options?.map(o => o.value?.replace(/ desc$/, '')) ??
+        [d.field].flat())
+        if (typeof f === 'string' && f) fields.add(f)
+    }
+  })
+  const rowsIn = (
+    w: Node,
+    up: Map<string, boolean> | undefined,
+    list?: Node,
+  ) => {
+    const reads = w.rowOf
+      ? new Map([...(compared.get(list!.id) ?? [])].map(k => [k, false]))
+      : up
     if (reads)
       for (const id of openedBy(w))
         sheets.get(id)?.forEach((src, k) => reads.set(k, reads.get(k) || src))
-    w.children?.forEach(k => rowsIn(k, reads))
+    w.children?.forEach(k => rowsIn(k, reads, w))
     if (!w.rowOf || !reads?.size) return
     const { row } = w.rowOf
     data.set(
@@ -56,16 +86,37 @@ export function rowMarks(
     )
   }
   rowsIn(shell, undefined)
-  return { data, sheets: new Set(sheets.keys()) }
+  return { data, sheets: new Set(sheets.keys()), sorted }
 }
 
-/** What the rows script reads on a part of a row. */
+/** Writes the counts of the page's lists into the runs that show them: as the page is drawn, with no script. */
+export function writeCounts(shell: Node): void {
+  const lists = new Map<string, Node>()
+  walk(shell, w => void (w.repeated && lists.set(w.id, w)))
+  walk(shell, w => {
+    for (const r of Array.isArray(w.props?.runs) ? (w.props.runs as Run[]) : [])
+      if (isObj(r) && r.bind?.from === 'list') {
+        const list = lists.get(r.bind.list)
+        const total = list?.repeated?.count ?? 0
+        const few = list?.props?.showFirst === true && list.props.chunk
+        r.text = String(
+          r.bind.field === 'shown' && typeof few === 'number'
+            ? Math.min(few, total)
+            : total,
+        )
+      }
+  })
+}
+
+/** What the rows script reads on a part of a row, or on what works on the rows of a list. */
 const MARKS = [
   'data-r-when',
   'data-r-prop',
   'data-r-tip',
   'data-r-set',
   'data-r-open',
+  'data-r-do',
+  'data-r-n',
 ]
 
 /**

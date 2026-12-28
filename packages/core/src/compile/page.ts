@@ -121,7 +121,7 @@ import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { TOOLS_CSS } from './stylesRules.ts'
-import { lowerRows, rowMarks } from './rows.ts'
+import { lowerRows, rowMarks, writeCounts } from './rows.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -619,6 +619,7 @@ export function prepare(
     slot: {},
     children: done.map(d => d.tree),
   })
+  writeCounts(shell)
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -1591,7 +1592,7 @@ export function build(
                 code: 'UNSUPPORTED_CAPABILITY' as const,
                 path: 'navigation',
                 message:
-                  'A row of this page follows its data in the page, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
+                  'This page dresses, filters, sorts or counts rows by their data, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
               },
             ]
           : []),

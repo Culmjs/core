@@ -6,6 +6,7 @@ import {
   type Link,
   type Node,
   type Pattern,
+  type Run,
 } from '../document/index.ts'
 import {
   CLOSEDBY,
@@ -24,6 +25,7 @@ import {
 } from '../document/names.ts'
 import { isInt, isObj, urlOk } from '../document/rules.ts'
 import {
+  byData,
   LIST_TOOLS,
   SCHEMES,
   tagWords,
@@ -42,6 +44,7 @@ import {
   TAGS,
   labelOf,
   domId,
+  rowsId,
   el,
   nativeCommand,
   stateAttrs,
@@ -95,6 +98,11 @@ export function pageTargets(
         const load = (x?.do as Record<string, unknown> | undefined)?.load
         if (typeof load === 'string') ids.add(load)
       }
+      for (const r of Array.isArray(w.props?.runs)
+        ? (w.props.runs as Run[])
+        : [])
+        if (isObj(r) && isObj(r.bind) && r.bind.from === 'list')
+          ids.add(r.bind.list as string)
       if (typeof w.props?.labelledBy === 'string') ids.add(w.props.labelledBy)
       // the layer a button opens on hover, which may describe the button
       if (w.props?.openOn === 'hover' && typeof w.props.opens === 'string')
@@ -158,7 +166,7 @@ const ROW_ATTR: Record<string, string> = {
 }
 
 /** A list tool's arm of `data-s-on` (after the event): `<verb>:<dom id>` or the verb's own word, `turn:<dom id>:<1|-1>`, `scheme:<which>`. */
-function toolArm(verb: ListTool, d: Record<string, unknown>) {
+function toolArm(verb: ListTool, d: Record<string, unknown>, ctx: Inner) {
   const v = d[verb]
   if (verb === 'scheme')
     return typeof v === 'string' && SCHEMES.includes(v)
@@ -166,9 +174,26 @@ function toolArm(verb: ListTool, d: Record<string, unknown>) {
       : undefined
   if (toolWord(verb, v)) return `${verb}:${v as string}`
   if (typeof v !== 'string' || !SAFE_ID.test(v)) return undefined
+  const at = ['filter', 'more', 'turn'].includes(verb)
+    ? rowsId(v, ctx)
+    : domId(v)
   return verb === 'turn'
-    ? `turn:${domId(v)}:${d.by === -1 ? -1 : 1}`
-    : `${verb}:${domId(v)}`
+    ? `turn:${at}:${d.by === -1 ? -1 : 1}`
+    : `${verb}:${at}`
+}
+
+/** The filters and the sorts of a button or a field that compare the data of the rows, for the rows script: `[verb, list, settings]`. */
+function rowActions(w: Node, ctx: Inner): string | undefined {
+  const out = (Array.isArray(w.on) ? w.on : []).flatMap(t => {
+    const d = isObj(t?.do) ? (t.do as Record<string, unknown>) : undefined
+    if (!d || !byData(t.on, d)) return []
+    const { filter, sort, ...how } = d
+    const id = filter ?? sort
+    return typeof id === 'string' && SAFE_ID.test(id)
+      ? [[sort === undefined ? 'filter' : 'sort', rowsId(id, ctx), how]]
+      : []
+  })
+  return out.length ? JSON.stringify(out) : undefined
 }
 
 /** What the list tools read besides `data-s-on`: the words a row or a filter button is matched by, how many rows a list shows at a time, and a button's words. */
@@ -182,7 +207,7 @@ function toolAttrs(w: Node): Attrs {
     ? tagWords(p.tag)
     : ''
   // a filter button selects one tag: the address holds one word
-  const filter = w.on?.some(x => 'filter' in x.do)
+  const filter = w.on?.some(x => 'filter' in x.do && !byData(x.on, x.do))
   if (filter) tag = tag.split(' ')[0]!
   return {
     // as the tools script draws it on a list with no filter chosen: the button with no tag is the pressed one
@@ -262,8 +287,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       const tool = LIST_TOOLS.find(v => v in d)
       if (tool)
         rest =
-          !ctx.surface && t.on === toolEvent(tool)
-            ? toolArm(tool, d)
+          !ctx.surface && !byData(t.on, d) && t.on === toolEvent(tool)
+            ? toolArm(tool, d, ctx)
             : undefined
       else
         for (const verb of ['scrollTo', 'open', 'close', 'play', 'pause'])
@@ -310,6 +335,19 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       typeof r.field === 'string'
     )
       out[ROW_ATTR[k]!] = r.field
+  const acts = ctx.surface ? undefined : rowActions(w, ctx)
+  if (acts) {
+    out['data-r-do'] = acts
+    // as the page is drawn: every row shows, in the order of the list's own sort
+    for (const t of w.kind === 'button' ? w.on! : []) {
+      const d = t.do as Record<string, unknown>
+      if (!byData(t.on, d)) continue
+      const by = ctx.targets?.get(d.sort as string)?.repeated?.sort
+      if ('filter' in d) out['aria-pressed'] = String(d.is === undefined)
+      else if (d.dir !== undefined)
+        out['aria-pressed'] = String(by?.field === d.field && by?.dir === d.dir)
+    }
+  }
   // a sheet is empty until a row's button fills it
   if (ctx.rows) out['data-r'] = w.each === undefined ? ctx.rows.data.get(w) : ''
   // and what the rows script judges for each: the layers that follow a field, and a button's own settings
@@ -441,6 +479,11 @@ function draw(
         'aria-pressed': String(p.pressed === true),
       }),
     ...dataAttrs(w, ctx),
+    // the order the list is built in, which a sort button turns round
+    'data-r-by':
+      ctx.rows?.sorted.has(w.id) && w.repeated?.sort
+        ? `${w.repeated.sort.field} ${w.repeated.sort.dir}`
+        : undefined,
     // the Markdown twin leaves out a node the style hides on every layout, as the page loads (not `data-s-`: that prefix is a state's and loads the states script)
     'data-tw-hidden':
       mode === 'live' &&
@@ -609,11 +652,13 @@ function draw(
             ? rows.splice(0, 1)
             : []
         // what the list tools and the rows script work on is the body, which holds the rows and not the header
-        const { 'data-s-chunk': chunk, ...own } = attrs
-        const id = ctx.targets?.has(w.id) && w.repeated && own.id
+        const { 'data-s-chunk': chunk, 'data-r-by': by, ...own } = attrs
         const body = {
-          ...(id ? { id: `${id}-rows` } : {}),
+          ...(ctx.targets?.has(w.id) && w.repeated
+            ? { id: rowsId(w.id, ctx) }
+            : {}),
           'data-s-chunk': chunk,
+          'data-r-by': by,
           ...firstRows(b, rows),
         }
         return el('table', own, [
@@ -682,6 +727,20 @@ function firstRows(
 const tagOf = (spec: KindSpec, b: Build) => {
   const tag = spec.tag(b.parent, b.w, b.grand)
   return TAGS.has(tag) ? tag : 'div'
+}
+
+/** The order a header cell's own sort button finds the table built in. */
+function builtOrder(w: Node, ctx: Inner): string | undefined {
+  let order: string | undefined
+  walk(w, k => {
+    for (const t of Array.isArray(k.on) ? k.on : []) {
+      if (!isObj(t?.do) || !('sort' in t.do) || 'dir' in t.do) continue
+      const by = ctx.targets?.get(t.do.sort)?.repeated?.sort
+      if (by && by.field === t.do.field)
+        order = by.dir === 'desc' ? 'descending' : 'ascending'
+    }
+  })
+  return ctx.mode === 'live' && !ctx.surface ? order : undefined
 }
 
 function container(b: Build, spec: KindSpec): HtmlNode {
@@ -769,6 +828,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       ...(w.kind === 'grid' && firstRows(b, rows)),
       ...lp,
       scope: tag === 'th' ? head : undefined,
+      'aria-sort': head === 'col' ? builtOrder(w, ctx) : undefined,
       colspan:
         w.kind === 'table-cell' && typeof p.span === 'number'
           ? p.span

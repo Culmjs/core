@@ -542,6 +542,16 @@ export type TriggerDo =
   | { copy: string }
   | { progress: string }
   | { filter: string }
+  // or, by the data of the row: a button that keeps the rows whose `field` is `is` (none: all of them), or a field whose value they are compared
+  // with (its `change`): a search reads up to 8 fields, or all the words of the row; `bound` holds a number, a range or a date to be the least or the most
+  | {
+      filter: string
+      field?: string | string[]
+      is?: string | number | boolean
+      bound?: 'min' | 'max'
+    }
+  // puts the rows in the order of a field: one way (`dir`), or up and then down with each press; a select (its `change`) names the field in its options
+  | { sort: string; field?: string; dir?: 'asc' | 'desc' }
   | { more: string }
   | { turn: string; by: 1 | -1 }
   // `scheme` makes the site light, dark or automatic (the visitor's own setting), or flips it, and remembers the choice.
@@ -621,6 +631,8 @@ export type ShapeSlot = { x: number; y: number; w: number; h: number }
 export type Slot =
   FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never>
 
+/** How many rows of a list, a table or a grid of the page show, or how many it has: only a text run reads it. */
+export type CountRef = { from: 'list'; list: string; field: 'shown' | 'total' }
 /** `outer: 0` (or omitted) is the current item; 1 is its enclosing item. `site` reads from the values the caller supplies, by dotted field name. */
 /** `value` reads a site value by name. */
 export type Ref = {
@@ -665,7 +677,7 @@ export type Run = {
   fromData?: true
   /** Set by `expand` on a link that leads off the site (an external post), so the page marks it `rel="noopener nofollow ugc"`. Never stored. */
   external?: true
-  bind?: Ref
+  bind?: Ref | CountRef
   link?: Link
   /** resolves to a URL for the run's link */
   bindHref?: Ref
@@ -1006,7 +1018,7 @@ export type Node = {
   /** Set by `expand` on a block of a row: the places in `style.when` of the layers that hold for that row. Never stored. */
   rowLayers?: number[]
   /** Set by `expand` on a block that repeats: how many rows it has. Never stored. */
-  repeated?: { count: number }
+  repeated?: { count: number; sort?: Repeat['sort'] }
   /** Set by `expand` on a published copy of a row: the row, and the name of its source. Never stored. */
   rowOf?: { row: Record<string, unknown>; source?: string }
 }

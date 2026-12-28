@@ -171,7 +171,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if (!(isObj(run) || Array.isArray(run))) return run
       const { bind: b, bindHref: bh, ...rest } = run
       const r: Run = rest
-      if (b) {
+      // a count is written when the whole page is known (compile/rows.ts)
+      if (b?.from === 'list') {
+        r.bind = b
+        r.fromData = true
+      } else if (b) {
         r.text = fromLiveRow(c, b) ? '' : textOf(readRef(held(c, b), scope))
         r.fromData = true
         // published pages keep the reference as a mark: a row's field, or a site value, which the page's script writes
@@ -199,7 +203,9 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   // A table repeats its last row and keeps earlier rows as headers; otherwise the first child repeats.
   const at = templateIndex(w)
   const tpl = kids[at]
-  const all = { count: 0 }
+  const all: NonNullable<Node['repeated']> = { count: 0 }
+  // with groups the order is of the rows in each
+  if (repeat.sort && !repeat.group) all.sort = repeat.sort
   out.repeated = all
   out.children = build(kids.slice(0, at))
   if (tpl && c.lower && w.live) {

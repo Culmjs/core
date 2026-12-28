@@ -1995,7 +1995,7 @@ export function prepareStyles(
         ? undefined
         : schemes ||
             props.pressed !== undefined ||
-            w.on?.some(t => 'filter' in t.do)
+            w.on?.some(t => 'filter' in t.do || 'dir' in t.do)
           ? PRESSED_SEL
           : tabsOf(w) === 'tab'
             ? SELECTED_SEL

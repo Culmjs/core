@@ -1,4 +1,4 @@
-import type { Component, FreeSlot, Kind, Node, Slot } from './types.ts'
+import type { Component, FreeSlot, Kind, Node, Run, Slot } from './types.ts'
 import { isObj } from './rules.ts'
 import { TOOL_TARGETS, toolWord } from './listTools.ts'
 
@@ -227,7 +227,13 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
     swapHash(w.props.viewAll)
     if (Array.isArray(w.props.runs))
       for (const r of w.props.runs)
-        if (isObj(r) && 'link' in r) swapHash(r.link)
+        if (isObj(r)) {
+          if ('link' in r) swapHash(r.link)
+          // the list a count reads
+          const b: unknown = (r as Run).bind
+          if (isObj(b) && typeof b.list === 'string' && ids.has(b.list))
+            (r as Run).bind = { ...b, list: ids.get(b.list) } as never
+        }
   }
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d = t?.do as Record<string, unknown> | undefined

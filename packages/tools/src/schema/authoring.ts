@@ -420,13 +420,25 @@ const actions: Schema[] = [
     'load',
     'copy',
     'progress',
-    'filter',
     'more',
   ].map(verb => declaration({ [verb]: str })),
   declaration({ value: str, to: scalar }),
   declaration({ value: str, from: str }),
   declaration({ value: str, by: step }),
   declaration({ turn: str, by: step }),
+  {
+    ...declaration({
+      filter: str,
+      field: { anyOf: [str, { type: 'array', items: str }] },
+      is: scalar,
+      bound: { enum: ['min', 'max'] },
+    }),
+    required: ['filter'],
+  },
+  {
+    ...declaration({ sort: str, field: str, dir: { enum: ['asc', 'desc'] } }),
+    required: ['sort'],
+  },
   declaration({ scheme: { enum: ['light', 'dark', 'auto', 'toggle'] } }),
 ]
 // a live node's reply; one in `else` may name the one status it runs for

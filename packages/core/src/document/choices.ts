@@ -31,7 +31,9 @@ function picks(w: Node): { state: string; to: string } | undefined {
     w.props?.command !== undefined
   )
     return undefined
-  return clicks(w).some(d => 'toggle' in d || 'filter' in d || 'scheme' in d)
+  return clicks(w).some(
+    d => 'toggle' in d || 'filter' in d || 'scheme' in d || 'sort' in d,
+  )
     ? undefined
     : follows(w)
 }

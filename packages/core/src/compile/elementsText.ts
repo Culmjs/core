@@ -12,6 +12,7 @@ import {
   TAGS,
   str,
   domId,
+  rowsId,
   el,
   glyph,
   invoker,
@@ -113,11 +114,17 @@ function runs(b: Build): (HtmlNode | string)[] {
     }
     // A row's field, a row's address and a site value are written by the live script: the element says which.
     const live = ctx.mode === 'live'
+    const count = r.bind?.from === 'list' ? r.bind : undefined
     const from = (ref: typeof r.bind, kind: 'item' | 'value') =>
       live && isObj(ref) && ref.from === kind && typeof ref.field === 'string'
         ? ref.field
         : undefined
     const mark: Attrs = {
+      // a count of a list's rows, which the rows script keeps
+      'data-r-n':
+        live && count && SAFE_ID.test(count.list)
+          ? `${rowsId(count.list, ctx)}:${count.field}`
+          : undefined,
       'data-l-text': from(r.bind, 'item'),
       'data-l-href': from(r.bindHref, 'item'),
       'data-v-text': from(r.bind, 'value'),
@@ -212,6 +219,13 @@ export function textElement(b: Build): HtmlNode | null {
           ...attrs,
           id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
+          // a screen reader hears each new count
+          role:
+            ctx.mode === 'live' &&
+            Array.isArray(p.runs) &&
+            (p.runs as Run[]).some(r => r?.bind?.from === 'list')
+              ? 'status'
+              : attrs.role,
           lang: langAttr(p.lang, ctx),
           // a site's own: a surface refuses a text's `dir` (`surface.dir`), so the guard only keeps a client from writing it
           dir:
