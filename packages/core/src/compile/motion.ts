@@ -711,7 +711,8 @@ export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
         held.start = { ...from, ...held.start }
         Object.assign(held.end, to)
         held.loops ||= loops
-        if (pinned && node !== w && isRow(node) && away(to)) held.strip = []
+        if (pinned && node !== w && isRow(node) && (to.xPx || to.xPercent))
+          held.strip = []
         out.set(key, held)
       }
     }

@@ -288,3 +288,19 @@ test('the drawing of a shader is not printed', () => {
   assert.ok(r.ok)
   assert.match(r.css, /@media print\{\.culm-plane\{display:none\}\}/)
 })
+
+test('a pinned row is laid out again only where its scene moves it sideways', () => {
+  const root = node('pin', 'box', [node('strip', 'row', [text('t', 'One')])])
+  const strip = (to: Frame) =>
+    startsUnseen(root, w =>
+      w === root
+        ? {
+            pinned: true,
+            steps: [{ target: { id: 'strip' }, from: {}, to, durationMs: 300 }],
+          }
+        : { steps: [] },
+    )[0]!.strip?.map(w => w.id)
+  assert.deepEqual(strip({ xPx: -900 }), ['pin'])
+  assert.deepEqual(strip({ xPercent: -50 }), ['pin'])
+  assert.equal(strip({ yPx: -40 }), undefined)
+})
