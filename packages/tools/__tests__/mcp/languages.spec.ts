@@ -132,7 +132,7 @@ test('the op site takes the whole list of languages, and a block a language chan
   )
   assert.match(
     await says([site(bare)]),
-    /Write them again to keep them, or overrides: \{\} to remove them/,
+    /Write each again to keep it, or overrides: \{\} to remove it/,
   )
   assert.match(await says([{ op: 'site', languages: 'en' }]), /whole list/)
   assert.match(
@@ -149,6 +149,11 @@ test('the op site takes the whole list of languages, and a block a language chan
   assert.deepEqual(await languages(), [list[0], { ...bare, overrides: tag }])
   await write(1, [site({ ...bare, overrides: {} })])
   assert.deepEqual(await languages(), [list[0], bare])
+  const gone = await write(2, [{ op: 'site', languages: [list[0]] }])
+  assert.match(
+    JSON.stringify(gone),
+    /The language \\"en\\" is gone, and with it its labels \(menu\)/,
+  )
 })
 
 test('with apply, a header block a language changes goes with setSite in the same batch', async () => {
@@ -160,6 +165,7 @@ test('with apply, a header block a language changes goes with setSite in the sam
     (await apply([remove], true)).problems[0].message,
     'The language "en" changes "logo", which is no block of the header or the footer. Write the id of one, or take it out of its overrides. Send setSite first, in the same apply, with the languages describe {languages:true} gives and that change taken out.',
   )
-  const languages = [{ code: 'fa' }, { code: 'en', overrides: {} }]
+  const fa = { code: 'fa', name: '', dir: '' }
+  const languages = [fa, { code: 'en', labels: {}, overrides: {} }]
   await apply([remove, { op: 'setSite', languages }], false)
 })

@@ -494,7 +494,7 @@ test('setSite refuses a list of languages that leaves out what one changes in th
   invalid(set({ code: 'fa' }, { code: 'en', name: 'English' }), {
     path: 'languages.1.overrides',
     message:
-      'The language "en" has overrides (h1) and this list leaves them out. Write them again to keep them, or overrides: {} to remove them.',
+      'The language "en" has overrides (h1) and this list leaves them out. Write each again to keep it, or overrides: {} to remove it.',
   })
   // a place in the list is not the language: the code is
   invalid(set({ code: 'en' }), { path: 'languages.0.overrides' })
@@ -506,4 +506,40 @@ test('setSite refuses a list of languages that leaves out what one changes in th
   // a language that is taken away takes them with it
   assert.deepEqual(ok(set({ code: 'fa' })).doc!.languages, [{ code: 'fa' }])
   for (const odd of [null, 'x']) set(odd as never)
+})
+
+test('setSite treats the name, direction and labels of a language as its overrides, and says what goes with a language', () => {
+  const fa = {
+    code: 'fa',
+    name: 'فارسی',
+    dir: 'rtl',
+    labels: { menu: 'فهرست' },
+    overrides: { h1: { hide: { phone: true } } },
+  }
+  const site = { ...base(), languages: [{ code: 'en' }, fa] } as SiteDocument
+  const set = (...languages: object[]) => run('setSite', site, { languages })
+  // one sentence for all that is missing
+  invalid(set({ code: 'fa' }), {
+    path: 'languages.0.name',
+    message:
+      'The language "fa" has name ("فارسی"), dir ("rtl"), labels (menu), overrides (h1) and this list leaves them out. Write each again to keep it, or name: "", dir: "", labels: {}, overrides: {} to remove it.',
+  })
+  for (const k of ['name', 'dir', 'labels'] as const) {
+    const less: Partial<typeof fa> = { ...fa }
+    delete less[k]
+    invalid(set(less), { path: `languages.0.${k}` })
+    const none = { ...fa, [k]: k === 'labels' ? {} : '' }
+    assert.deepEqual(ok(set(none)).doc!.languages, [less])
+  }
+  const kept = ok(set({ code: 'en' }, fa))
+  assert.deepEqual(kept.doc!.languages, site.languages)
+  assert.equal(kept.notes, undefined)
+  assert.deepEqual(
+    ok(set({ code: 'en' })).notes!.map(n => n.text),
+    [
+      'The language "fa" is gone, and with it its name ("فارسی"), dir ("rtl"), labels (menu), overrides (h1).',
+    ],
+  )
+  // one that held nothing goes without a word
+  assert.equal(ok(set(fa)).notes, undefined)
 })

@@ -1,7 +1,12 @@
 import { ID_RE } from '../document/kinds.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
-import type { Page, Problem, SiteDocument } from '../document/index.ts'
+import type {
+  Language,
+  Page,
+  Problem,
+  SiteDocument,
+} from '../document/index.ts'
 import { checkCustomEffects } from '../validate/gpu.ts'
 import { defaultSiteStyles } from '../style/index.ts'
 import { nextIds } from './ids.ts'
@@ -16,7 +21,7 @@ import {
   ref,
   requiredRefusal,
 } from './nodes.ts'
-import type { OpFn, OpResult } from './types.ts'
+import type { Note, OpFn, OpResult } from './types.ts'
 
 type Fields = Record<string, unknown>
 
@@ -201,6 +206,24 @@ export const movePage: OpFn<'movePage'> = (doc, _registry, op) => {
   return done({ ...doc, pages })
 }
 
+/** What a language holds beside its code, each with the empty value that removes it. */
+const LANGUAGE_PARTS = [
+  ['name', '""'],
+  ['dir', '""'],
+  ['labels', '{}'],
+  ['overrides', '{}'],
+] as const
+type LanguagePart = (typeof LANGUAGE_PARTS)[number][0]
+const holds = (v: unknown) =>
+  v !== undefined && v !== '' && !(isObj(v) && !Object.keys(v).length)
+/** `labels (menu, skip)`, `name ("English")`: at most five of the keys. */
+const partSaid = (l: Language, k: LanguagePart) => {
+  const v = l[k]
+  if (typeof v !== 'object') return `${k} (${JSON.stringify(v)})`
+  const keys = Object.keys(v)
+  return `${k} (${keys.slice(0, 5).join(', ')}${keys.length > 5 ? ` and ${keys.length - 5} more` : ''})`
+}
+
 export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   const o = op as unknown as Fields
   if (
@@ -227,28 +250,42 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   if (wrong) return wrong
   const unsafe = checkSafe(o, undefined, ['languages'])
   if (unsafe) return unsafe
+  const notes: Note[] = []
   const next = { ...doc } as Fields
   if (o.name !== undefined) next.name = o.name
   if (o.languages !== undefined) {
     const list = o.languages as unknown[]
     for (const [i, l] of list.entries()) {
-      if (!isObj(l) || l.overrides !== undefined) continue
-      const had = Object.keys(
-        doc.languages?.find(x => x.code === l.code)?.overrides ?? {},
+      if (!isObj(l)) continue
+      const had = doc.languages?.find(x => x.code === l.code)
+      const missing = LANGUAGE_PARTS.filter(
+        ([k]) => l[k] === undefined && holds(had?.[k]),
       )
-      if (had.length)
+      if (missing.length)
         return bad(
-          `The language "${l.code as string}" has overrides (${had.slice(0, 5).join(', ')}${had.length > 5 ? ` and ${had.length - 5} more` : ''}) and this list leaves them out. Write them again to keep them, or overrides: {} to remove them.`,
-          { path: `languages.${i}.overrides` },
+          `The language "${l.code as string}" has ${missing.map(([k]) => partSaid(had!, k)).join(', ')} and this list leaves ${missing.length > 1 || missing[0]![0].endsWith('s') ? 'them' : 'it'} out. Write each again to keep it, or ${missing.map(([k, none]) => `${k}: ${none}`).join(', ')} to remove it.`,
+          { path: `languages.${i}.${missing[0]![0]}` },
         )
     }
-    next.languages = list.map(l => {
-      if (!isObj(l) || !isObj(l.overrides) || Object.keys(l.overrides).length)
-        return l
-      const rest = { ...l }
-      delete rest.overrides
-      return rest
-    })
+    next.languages = list.map(l =>
+      isObj(l)
+        ? Object.fromEntries(
+            Object.entries(l).filter(
+              ([k, v]) =>
+                holds(v) || !LANGUAGE_PARTS.some(([part]) => part === k),
+            ),
+          )
+        : l,
+    )
+    for (const l of doc.languages ?? []) {
+      const went = LANGUAGE_PARTS.filter(([k]) => holds(l[k]))
+      if (went.length && !list.some(x => isObj(x) && x.code === l.code))
+        notes.push({
+          kind: 'info',
+          ids: [],
+          text: `The language "${l.code}" is gone, and with it its ${went.map(([k]) => partSaid(l, k)).join(', ')}.`,
+        })
+    }
   }
   // off is the key left out, as a folder or JSX site reads it back
   if (o.centreMaxWidth === false) delete next.centreMaxWidth
@@ -258,7 +295,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   for (const k of ['cache', 'dnsPrefetch', 'url'])
     if (o[k] === null) delete next[k]
     else if (o[k] !== undefined) next[k] = o[k]
-  return done(next as SiteDocument)
+  return { ...done(next as SiteDocument), ...(notes.length && { notes }) }
 }
 
 /** The whole list of `key`, replaced; an empty list takes the key away. The checks of the document judge each entry. */
