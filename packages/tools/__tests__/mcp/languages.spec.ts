@@ -438,7 +438,7 @@ test('a language, a page write or a restore that makes a box optional says so', 
   }
   const at = { kind: 'field' as const, name: 'ok', slot: {}, props }
   const TICK =
-    '"ok": It was a box a visitor had to tick, and the new one is not.'
+    '"I agree" (id "ok") in the header: a visitor had to tick this box, and need not now.'
   const start = (jsonOps: boolean) =>
     connect(jsonOps, { logo: HI }, doc => {
       const form = { kind: 'form' as const, name: 'fm', slot: {} }

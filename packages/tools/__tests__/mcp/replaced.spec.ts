@@ -312,19 +312,20 @@ test('an agreement does not become optional without a word, and a block inside t
     page: 'home',
     ops: [{ op: 'replace', id, node }],
   })
-  const TICK = 'It was a box a visitor had to tick, and the new one is not.'
+  const TICK =
+    'on page "home": a visitor had to tick this box, and need not now.'
   const less = await op('write', swap('cta', other))
-  assert.deepEqual(gone(less.replace(`"cta": ${TICK} `, '')), [
+  assert.deepEqual(gone(less.replace(`"I agree" (id "cta") ${TICK} `, '')), [
     'field to field',
     ['input', 'name', 'required'],
   ])
-  assert.ok(less.startsWith(`"cta": ${TICK}`), less)
+  assert.ok(less.startsWith(`"I agree" (id "cta") ${TICK}`), less)
   // a page write that leaves them out keeps the block, and says it as well
   const json = await connect()
   await json('write', form(agree))
   assert.equal(
     await json('write', form({ ...other, id: 'cta' })),
-    `"cta": ${TICK}\n"cta" is written without these settings it had, so they are gone: input, name, required. Write them again if they should stay.`,
+    `"I agree" (id "cta") ${TICK}\n"cta" is written without these settings it had, so they are gone: input, name, required. Write them again if they should stay.`,
   )
   // a box that is made optional in so many words is told in words too, and one that stays is not
   const said = await connect()
@@ -332,7 +333,7 @@ test('an agreement does not become optional without a word, and a block inside t
   assert.equal(await said('write', form({ ...agree, label: 'Yes' })), '')
   assert.equal(
     await said('write', form({ ...agree, required: false })),
-    `"cta": ${TICK}`,
+    `"Yes" (id "cta") ${TICK}`,
   )
   // written again inside a form that is replaced
   const inner = await connect(true)
@@ -344,7 +345,7 @@ test('an agreement does not become optional without a word, and a block inside t
     'write',
     swap('fm', { kind: 'form', children: [{ ...agree, required: false }] }),
   )
-  assert.ok(deep.includes(`"cta": ${TICK}`), deep)
+  assert.ok(deep.includes(`"I agree" (id "cta") ${TICK}`), deep)
   // inside a block that is replaced
   const box = await connect(true)
   await box('write', {
@@ -384,7 +385,8 @@ test('a box a visitor had to tick is told before the settings that went, so a lo
     Array.from({ length: n }, (_, i) => node(`b${i}`))
   const button = (id: string) => ({ ...BUTTON, id })
   const words = (id: string) => ({ kind: 'text', id, text: 'In' })
-  const TICK = '"ok": It was a box a visitor had to tick'
+  const TICK =
+    '"I agree" (id "ok") on page "home": a visitor had to tick this box'
   const ops = await connect(true)
   await ops('write', {
     page: 'home',
@@ -595,7 +597,8 @@ test('a move names what the new parent does not take of a slot, and keeps the re
 })
 
 test('a box that had to be ticked and no longer must is told on every way of writing, once', async () => {
-  const TICK = 'It was a box a visitor had to tick, and the new one is not.'
+  const TICK =
+    'on page "home": a visitor had to tick this box, and need not now.'
   const slot = { grow: 0, align: 'stretch' }
   const field = (props: Obj = {}) => ({
     id: 'yes',
@@ -637,8 +640,11 @@ test('a box that had to be ticked and no longer must is told on every way of wri
   for (const [jsonOps, tool, args] of ways) {
     const said = async (props: Obj, child = field()) =>
       (await connect(jsonOps, [form(child)]))(tool, args(props))
-    assert.equal(await said({ required: false }), `"yes": ${TICK}`)
-    assert.equal(await said({ input: 'text' }), `"yes": ${TICK}`)
+    assert.equal(
+      await said({ required: false }),
+      `"I agree" (id "yes") ${TICK}`,
+    )
+    assert.equal(await said({ input: 'text' }), `"I agree" (id "yes") ${TICK}`)
     // it still must be ticked, or never had to
     assert.equal(await said({ label: 'Yes' }), '')
     assert.equal(await said({ label: 'Yes' }, field({ required: false })), '')
@@ -659,7 +665,7 @@ test('a box that had to be ticked and no longer must is told on every way of wri
   assert.equal(await send('apply', set({ label: 'Yes' })), '')
   assert.equal(
     await send('apply', set({ required: false })),
-    `"u.yes": ${TICK}`,
+    `"Yes" (id "u.yes") ${TICK}`,
   )
   // and in the piece itself
   const own = { op: 'setProps', tree: { component: 'ask' }, id: 'yes' }
@@ -673,7 +679,7 @@ test('a box that had to be ticked and no longer must is told on every way of wri
       key: 'own',
       ops: [{ ...own, props: { required: false } }],
     }),
-    `"u.yes", "v.yes": ${TICK.replace('It', 'Each')}`,
+    `"I agree" (ids "u.yes", "v.yes") ${TICK.replace('this box', 'these 2 boxes')}`,
   )
 })
 
@@ -741,7 +747,7 @@ test('a block setting or a new version of a block that makes such a box optional
     return send('apply', { key: 'k', ops: [{ ...op, tree, id: 'b1' }] })
   }
   const TICK =
-    '"b1.yes": It was a box a visitor had to tick, and the new one is not.'
+    '"I agree" (id "b1.yes") on page "home": a visitor had to tick this box, and need not now.'
   const set = { op: 'setBlockSetting', key: 'must' }
   assert.equal(await said(1, { ...set, value: false }), TICK)
   assert.equal(await said(1, { ...set, value: true }), '')

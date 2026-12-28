@@ -258,7 +258,19 @@ In `--full` mode, send `{"op":"setMotion","tree":{"page":"home"},"id":"title","m
 - Every tool carries MCP annotations, so a host can tell the tools that only read. `describe`, `read`, `find`, `catalogue`, `measure` and `diff` have `readOnlyHint: true` and `openWorldHint: false`: they write nothing, and `measure` renders in a browser that reaches no network. Every other tool has `readOnlyHint: false` and leaves the other hints at their MCP defaults, which say it may replace what is there and may reach outside the site (a font or icon fetch, a package fetch, an image generation). `plan` saves no revision, but on a folder it fetches the fonts and icons its batch names into the project, so it is not marked read-only.
 - Input schemas are loose on purpose. `plan` and `apply` accept a list of objects that each have an `op` name; core decides what is valid. An agent learns each operation's arguments from `catalogue`.
 
-After every write and every `restore` each page is compared as it is drawn, in its own language, and `warning` names a box a visitor had to tick, such as "I agree" (a required checkbox or switch), that is optional now, is disabled, is another kind of field, or is in a form with `validate: "server"`, whether the write named it or changed a piece, a look or a language. A box with a new id is known by its label and name; one that is not found is counted: `Page "home" had 2 boxes a visitor must tick and has 1 now.` That count can be a false alarm. A box that a person released (`"required": false` on the field or its form) and that is taken away gets no word. The write is kept.
+After every write and every `restore`, `warning` starts with the boxes a visitor had to tick, such as "I agree" (a required checkbox or switch), and need not tick now. Each page is compared as it is drawn, in its own language, with the rows and values it has, whether the write named the box or changed a piece, a look, a language or a list. The write is kept.
+
+- A box that is optional now, disabled, another kind of field, or in a form with `validate: "server"` is named by its label, its id and its page, or as in the header or the footer: `"I agree" (id "ok") on page "home": a visitor had to tick this box, and need not now.` A label is a text of the site: it is cut at 40 characters, and a double quote in it is written as a single one.
+- A box with a new id is known by its label and name. One that is not found, because it, its row or its page is gone or the page is off, is counted: `Page "home" had 2 boxes a visitor must tick and has 1 now. Not found: "I agree" (id "ok").` That can be a false alarm.
+- With more than three such sentences, the number of all the boxes and their pages come first.
+
+It does not cover these:
+
+- A box that a person released (`"required": false` on the field or its form) can be removed or hidden without a word, unless the same write adds a field to the page, or, when the page goes, to another page.
+- Other words on a box that must still be ticked ("I agree" becomes "Send me news") get no word.
+- Hand edits, which are all changes made outside MCP, to the site's files and to `data/*.json`, are not compared.
+- `plan` does not say it: a clean `plan` is no sign that a write takes no box away.
+- A host that calls `apply` of `@culmjs/core/ops` itself, without this server, gets no such word.
 
 ## Section profile (`--sections`)
 

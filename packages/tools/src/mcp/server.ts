@@ -48,7 +48,7 @@ import {
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
 import { rowPages } from '@culmjs/core/data'
-import { hasField, lostTicks } from '@culmjs/core/internal/mustTicks'
+import { drawsData, lostTicks } from '@culmjs/core/internal/mustTicks'
 import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
@@ -944,6 +944,9 @@ export function createMcpServer(o: McpOptions): Server {
   }
   /** What `written` found over a limit, for the tool that called it: a site is compiled once for one write. */
   const overOf = new WeakMap<Result, Problem[]>()
+  /** The rows and values a page is drawn with: of the folder as it was read, or the host's; none when the folder has a problem. */
+  const dataOf = (s: FolderSnapshot | { problems: Problem[] } | undefined) =>
+    !s ? o.data : 'problems' in s ? undefined : s.data
   /** The reply of `apply` and `restore`. */
   const written = async (
     r: Extract<ApplyResult, { ok: true }>,
@@ -953,25 +956,24 @@ export function createMcpServer(o: McpOptions): Server {
     const doc = await store.get(site, r.revision)
     const over = await overLimits(doc, r.revision, ops)
     const sent = Array.isArray(ops) ? (ops as Obj[]) : []
-    // a site with no field has no box to compare, so the revision before is not read for one
-    const before =
-      sent.some(op => op.op === 'replace' || op.op === 'move') ||
-      (doc && hasField(doc))
-        ? await store.get(site, from as number)
+    const before = await store.get(site, from as number)
+    const data =
+      before && doc && drawsData(before, doc)
+        ? dataOf(await o.snapshot?.({ revision: r.revision, doc }))
         : undefined
     const warns = [
+      // first: a long list is cut from its end
+      ...(before && doc
+        ? lostTicks({ doc: before, data }, { doc, data }, registry)
+        : []),
       ...over,
       ...(before && doc
-        ? [
-            // first: a long list is cut from its end
-            ...lostTicks(before, doc, registry),
-            ...writeLosses(
-              sent.map(op => ({ op })),
-              before,
-              doc,
-              registry,
-            ),
-          ]
+        ? writeLosses(
+            sent.map(op => ({ op })),
+            before,
+            doc,
+            registry,
+          )
         : []),
     ]
     const out = reply(
@@ -1665,16 +1667,11 @@ export function createMcpServer(o: McpOptions): Server {
       const made =
         doc.pages.some(p => p.each !== undefined) ||
         b.ops.some(op => 'each' in op && typeof op.each === 'string')
-      const read = made
-        ? await o.snapshot?.({ revision: h.revision, doc })
-        : undefined
-      const rows = !made
-        ? undefined
-        : read
-          ? 'problems' in read
-            ? undefined
-            : read.data.rows
-          : o.data.rows
+      const data =
+        made || drawsData(doc, b.ops)
+          ? dataOf(await o.snapshot?.({ revision: h.revision, doc }))
+          : undefined
+      const rows = made ? data?.rows : undefined
       const lost = (site: SiteDocument) => [
         // a site value nobody supplies is for the build to say
         ...silentLosses(site, rows && { rows, values: null }),
@@ -1684,12 +1681,12 @@ export function createMcpServer(o: McpOptions): Server {
         const key = (p: Problem) => `${p.nodeId} ${p.path} ${p.message}`
         const before = new Set(lost(doc).map(key))
         return [
+          ...(committed
+            ? lostTicks({ doc, data }, { doc: committed, data }, registry)
+            : []),
           ...over,
           ...(committed
-            ? [
-                ...lostTicks(doc, committed, registry),
-                ...writeLosses(b.plan.entries, doc, committed, registry),
-              ]
+            ? writeLosses(b.plan.entries, doc, committed, registry)
             : []),
           ...b.warnings,
           ...(committed ? lost(committed) : [])
