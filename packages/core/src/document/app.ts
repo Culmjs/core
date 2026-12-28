@@ -38,6 +38,10 @@ export type SiteValue = {
   initial: string | number | boolean
   keep: 'view' | 'tab' | 'visits'
   secret?: { backend: string }
+  /** The name of the part of the page's address that gives the value: `n` for `/track?n=12`. */
+  query?: string
+  /** A regular expression the whole text from the address must match. */
+  pattern?: string
 }
 /** A request a page may make: a path under a declared backend. */
 export type LiveSource = {

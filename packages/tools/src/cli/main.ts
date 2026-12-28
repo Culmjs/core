@@ -19,7 +19,7 @@ import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { checkNotices, loadFolder } from '../folder/load.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
-import { sharedHostNotices } from '@culmjs/core'
+import { linkTextNotices, sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
 import { apply } from '@culmjs/core/ops'
 import { openProject, type Project } from '../folder/project.ts'
@@ -747,7 +747,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       const r = await buildSite(project)
       if (!r.ok) return (show(r.problems), 1)
       for (const n of r.notices) err(`${formatLocated(n)}\n`)
-      for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      for (const n of [
+        ...sharedHostNotices(loaded.doc!),
+        ...linkTextNotices(loaded.doc!),
+      ])
+        err(`${n}\n`)
       const widened = widenedNotice(
         project.config.analytics,
         loaded.doc!.origins?.img !== undefined,
@@ -811,7 +815,11 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     }
 
     if (command === 'check') {
-      for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
+      for (const n of [
+        ...sharedHostNotices(loaded.doc!),
+        ...linkTextNotices(loaded.doc!),
+      ])
+        err(`${n}\n`)
       const widened = widenedNotice(
         project.config.analytics,
         loaded.doc!.origins?.img !== undefined,

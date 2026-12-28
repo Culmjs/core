@@ -219,6 +219,8 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
   if (live.rows !== undefined && !fieldNameOk(live.rows))
     say('rows names the field of the answer that holds the rows.', at('rows'))
   checkSend(c, w, live.send, say)
+  if (load !== 'submit' && load !== 'trigger' && linkWrites(c, w))
+    say(LINK_WRITES, at('load'), 'POLICY_VIOLATION')
   for (const key of ['then', 'else'] as const)
     if (live[key] !== undefined) checkReplies(c, t, e, live[key], key, say)
   if (
@@ -243,6 +245,22 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
       )
   }
 }
+
+/** Whether what a live node asks for is a write with the visitor's own cookies that sends a value any link can set. */
+export function linkWrites(c: Ctx, w: Node | undefined): boolean {
+  const live = w?.live as unknown
+  if (!isObj(live) || !isObj(live.send)) return false
+  const s = c.app.sources.get(String(live.source))
+  return (
+    s?.method === 'POST' &&
+    s.cookies === true &&
+    Object.values(live.send).some(
+      x => isObj(x) && c.app.values.get(String(x.value))?.query !== undefined,
+    )
+  )
+}
+export const LINK_WRITES =
+  'A link could make this request as the visitor: load it on submit.'
 
 function checkSend(c: Ctx, w: Node, send: unknown, say: Say) {
   if (send === undefined) return
@@ -422,6 +440,7 @@ export function valueTriggerBad(
   t: TCtx,
   e: Entry,
   d: Record<string, unknown>,
+  on: unknown,
 ): string | { message: string; code: Code } | null {
   if ('clear' in d)
     return only(d, ['clear']) &&
@@ -432,9 +451,13 @@ export function valueTriggerBad(
   if ('load' in d) {
     const target =
       typeof d.load === 'string' ? t.targets.get(d.load) : undefined
-    return only(d, ['load']) && isObj(target?.live)
-      ? null
-      : 'A trigger loads a node that has no live setting in this tree.'
+    if (!only(d, ['load']) || !isObj(target?.live))
+      return 'A trigger loads a node that has no live setting in this tree.'
+    // these fire with no press of the visitor's
+    return ['enter-view', 'leave-view', 'hover'].includes(on as string) &&
+      linkWrites(c, target)
+      ? { message: LINK_WRITES, code: 'POLICY_VIOLATION' }
+      : null
   }
   const v = typeof d.value === 'string' ? c.app.values.get(d.value) : undefined
   if (!v) return 'A trigger changes a value the site has not declared.'

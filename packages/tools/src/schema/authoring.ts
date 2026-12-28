@@ -1097,6 +1097,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               type: { enum: ['text', 'number', 'boolean'] },
               initial: { type: ['string', 'number', 'boolean'] },
               keep: { enum: ['view', 'tab', 'visits'] },
+              query: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,32}$' },
+              pattern: { type: 'string', minLength: 1, maxLength: 200 },
               secret: {
                 type: 'object',
                 properties: { backend: str },

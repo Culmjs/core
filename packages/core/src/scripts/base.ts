@@ -268,3 +268,20 @@ if(h.getAttribute(k)!=p[2])o[k]=setTimeout(end,+p[1])
 new MutationObserver(l=>(l=l.filter(m=>m.type!="attributes"?!m.target._y1:/^(data-[sv]-|open$)/.test(m.attributeName)))[0]&&run(l)).observe(d.documentElement,{attributes:true,subtree:true,childList:true,characterData:true});
 try{run([])}catch(e){}
 })())`
+
+/**
+ * Added only on a site with a value that an address may give (`query`). `data-q` on the site element lists them:
+ * `[<value>, <name in the address>, <t, n or b>, <session or local>, <pattern>]`. It writes the value where the live script reads it, before that
+ * script starts, so the first request has it. After a page swap this runs again, and then the live script takes the value at once.
+ */
+export const SHARE_SOURCE = `;(function(){
+var w=window,e=document.querySelector("[data-q]"),q=new URLSearchParams(location.search),go=(n,x)=>w.__culm&&w.__culm.set(n,x);
+try{e&&JSON.parse(e.getAttribute("data-q")).forEach(v=>{
+var x=q.get(v[1]);
+if(!x||x.length>200||/[\\0-\\x1f\\x7f]/.test(x)||v[4]&&!RegExp("^(?:"+v[4]+")$","u").test(x))return;
+if(v[2]=="n"){x=x.trim()?+x:NaN;if(!isFinite(x))return}
+if(v[2]=="b"){if(x!="true"&&x!="false")return;x=x=="true"}
+try{w[v[3]+"Storage"].setItem("culm-v-"+v[0],JSON.stringify(x))}catch(e){}
+go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
+})}catch(e){}
+})()`

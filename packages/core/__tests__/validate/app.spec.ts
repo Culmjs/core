@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { plan, sharedHostNotices, validateSite } from '../../src/index.ts'
+import {
+  compilePage,
+  linkTextNotices,
+  plan,
+  sharedHostNotices,
+  validateSite,
+} from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { sampleRegistry, siteWith, text } from '../kit.ts'
 
@@ -317,4 +323,128 @@ test('origins.img refuses disallowed image src set via instance overrides or com
     },
   )
   assert.deepEqual(validateSite(okOverride, reg), [])
+})
+
+const parcel = {
+  name: 'parcel',
+  type: 'text',
+  initial: '',
+  keep: 'tab',
+  query: 'n',
+  pattern: 'PW-[0-9]{4}',
+} as const
+const shown = text('t', '', {
+  props: {
+    level: 'p',
+    runs: [{ text: '', bind: { from: 'value', field: 'parcel' } }],
+  },
+})
+
+test('a value from the address is listed for the page script, and only then is that script there', () => {
+  const html = (values: SiteDocument['values']) => {
+    const r = compilePage(siteWith([shown], { values }), 'home', {
+      registry: reg,
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.html
+  }
+  const page = html([parcel])
+  assert.ok(
+    page.includes(
+      'data-q="[[&quot;parcel&quot;,&quot;n&quot;,&quot;t&quot;,&quot;session&quot;,&quot;PW-[0-9]{4}&quot;]]"',
+    ),
+    /data-q="[^"]*"/.exec(page)?.[0],
+  )
+  assert.ok(page.includes('URLSearchParams(location.search)'))
+  assert.ok(
+    !html([{ ...parcel, query: undefined, pattern: undefined }]).includes(
+      'URLSearchParams(location.search)',
+    ),
+  )
+})
+
+test('what an address may not give says why', () => {
+  const said = (more: object) =>
+    validateSite(
+      siteWith([shown], {
+        backends: [{ name: 'api', url: '/api' }],
+        values: [{ ...parcel, ...more }],
+      } as Partial<SiteDocument>),
+      reg,
+    ).map(p => p.message)
+  assert.deepEqual(said({}), [])
+  const one = (more: object, message: string) =>
+    assert.ok(said(more).includes(message), JSON.stringify(said(more)))
+  one(
+    { keep: 'view' },
+    'A value from the address is kept: set keep to "tab" or "visits".',
+  )
+  one({ secret: { backend: 'api' } }, 'A secret cannot come from the address.')
+  for (const pattern of ['(', 'a)|(b', '[a-', ''])
+    one({ pattern }, 'The pattern of parcel is not a regular expression.')
+  one(
+    { query: undefined },
+    'A pattern checks a value from the address: add query.',
+  )
+  one(
+    { type: 'number', initial: 0 },
+    'A pattern checks a text: a number or a boolean from the address is checked already.',
+  )
+  one(
+    { query: 'a b' },
+    'query is 1 to 32 letters, digits, dashes and underscores: the name before the = in the address.',
+  )
+})
+
+test('a text of the address that is shown with no pattern gets a notice', () => {
+  const notes = (more: object, children = [shown]) =>
+    linkTextNotices(siteWith(children, { values: [{ ...parcel, ...more }] }))
+  assert.deepEqual(notes({}), [])
+  assert.deepEqual(notes({ pattern: undefined }), [
+    'Anyone can write this text in a link: give parcel a pattern.',
+  ])
+  assert.deepEqual(notes({ pattern: undefined }, [text('x', 'Hi')]), [])
+})
+
+test('a link cannot start a write with the cookies of the visitor', () => {
+  const told = (load: string, on?: string) => {
+    const box = (id: string, more: object): Node =>
+      ({ id, kind: 'box', name: id, slot: {}, children: [], ...more }) as Node
+    return validateSite(
+      siteWith(
+        [
+          box('b', {
+            live: {
+              source: 'order',
+              load,
+              send: { n: { value: 'parcel' } },
+            },
+          }),
+          ...(on ? [box('c', { on: [{ on, do: { load: 'b' } }] })] : []),
+        ],
+        {
+          values: [parcel],
+          backends: [{ name: 'api', url: '/api' }],
+          liveSources: [
+            {
+              name: 'order',
+              backend: 'api',
+              path: '/order',
+              method: 'POST',
+              cookies: true,
+            },
+          ],
+        },
+      ),
+      reg,
+    )
+      .map(p => p.message)
+      .filter(m => m.startsWith('A link could'))
+  }
+  const no = [
+    'A link could make this request as the visitor: load it on submit.',
+  ]
+  assert.deepEqual(told('view'), no)
+  assert.deepEqual(told('trigger', 'enter-view'), no)
+  assert.deepEqual(told('trigger'), [])
 })

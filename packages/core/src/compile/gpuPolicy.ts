@@ -3,6 +3,7 @@ import {
   EMAIL_SCRIPT,
   FOLLOW_SCRIPT,
   SAY_SCRIPT,
+  SHARE_SCRIPT,
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
@@ -70,6 +71,7 @@ export const BASE_PARTS: readonly string[] = [
   LAYER_SCRIPT,
   FOLLOW_SCRIPT,
   SAY_SCRIPT,
+  SHARE_SCRIPT,
 ]
 /** Whether a text is the base script and then any of its parts, each at most once and in order, and not a character more. */
 const baseKnown = (code: string) => {

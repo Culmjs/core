@@ -19,7 +19,15 @@ import {
 } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
 
-const VALUE_KEYS = new Set(['name', 'type', 'initial', 'keep', 'secret'])
+const VALUE_KEYS = new Set([
+  'name',
+  'type',
+  'initial',
+  'keep',
+  'secret',
+  'query',
+  'pattern',
+])
 const SOURCE_KEYS = new Set(['name', 'backend', 'path', 'method', 'cookies'])
 /** A path of a live source: plain segments under the backend, no query, fragment, `//`, `.` or `..`. */
 const PATH_RE = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*\/?)?$/
@@ -395,6 +403,96 @@ const backendNames = (backends: unknown): Set<unknown> =>
     Array.isArray(backends) ? backends.filter(isObj).map(b => b.name) : [],
   )
 
+/** What `query` and `pattern` of a value may be. */
+function checkAddress(
+  v: Record<string, unknown>,
+  at: string,
+  queries: Set<unknown>,
+  add: (code: Problem['code'], message: string, path: string) => void,
+) {
+  const { query, pattern } = v
+  if (query !== undefined) {
+    if (typeof query !== 'string' || !/^[\w-]{1,32}$/.test(query))
+      add(
+        'INVALID_DOCUMENT',
+        'query is 1 to 32 letters, digits, dashes and underscores: the name before the = in the address.',
+        `${at}.query`,
+      )
+    else if (queries.has(query))
+      add(
+        'INVALID_DOCUMENT',
+        `Two values take "${query}" from the address: give each its own name.`,
+        `${at}.query`,
+      )
+    queries.add(query)
+    if (v.secret !== undefined)
+      add(
+        'POLICY_VIOLATION',
+        'A secret cannot come from the address.',
+        `${at}.query`,
+      )
+    else if (v.keep === 'view')
+      add(
+        'INVALID_DOCUMENT',
+        'A value from the address is kept: set keep to "tab" or "visits".',
+        `${at}.keep`,
+      )
+  }
+  if (pattern === undefined) return
+  const say = (message: string) =>
+    add('INVALID_DOCUMENT', message, `${at}.pattern`)
+  if (query === undefined)
+    say('A pattern checks a value from the address: add query.')
+  else if (v.type !== 'text')
+    say(
+      'A pattern checks a text: a number or a boolean from the address is checked already.',
+    )
+  else if (
+    typeof pattern !== 'string' ||
+    !pattern ||
+    pattern.length > 200 ||
+    !patternOk(pattern)
+  )
+    say(
+      `The pattern of ${String(v.name).slice(0, 32)} is not a regular expression.`,
+    )
+}
+/** As the page script builds it. */
+const patternOk = (p: string) => {
+  try {
+    return !!new RegExp(`^(?:${p})$`, 'u') && !!new RegExp(p, 'u')
+  } catch {
+    return false
+  }
+}
+
+/** One notice for each text that any link can write where the site shows it: a value with `query`, no `pattern`, and a binding that reads it. */
+export function linkTextNotices(doc: SiteDocument): string[] {
+  const shown = new Set<unknown>()
+  const visit = (x: unknown): void => {
+    if (Array.isArray(x)) x.forEach(visit)
+    else if (isObj(x)) {
+      if (x.from === 'value') shown.add(x.field)
+      Object.values(x).forEach(visit)
+    }
+  }
+  visit([
+    doc.header,
+    doc.footer,
+    doc.pages.map(p => p.root),
+    doc.components.map(c => [c.root, c.variants]),
+  ])
+  return (doc.values ?? [])
+    .filter(
+      v =>
+        v.type === 'text' &&
+        v.query !== undefined &&
+        v.pattern === undefined &&
+        shown.has(v.name),
+    )
+    .map(v => `Anyone can write this text in a link: give ${v.name} a pattern.`)
+}
+
 /** The problems of the `values` and `liveSources` keys. Run after the backends are known to be a list. */
 function checkValues(doc: Record<string, unknown>, out: Problem[]) {
   const add = (code: Problem['code'], message: string, path: string) =>
@@ -412,6 +510,7 @@ function checkValues(doc: Record<string, unknown>, out: Problem[]) {
       )
     else {
       const names = new Set<unknown>()
+      const queries = new Set<unknown>()
       values.forEach((v: unknown, i) => {
         const at = `values.${i}`
         if (!isObj(v))
@@ -477,6 +576,7 @@ function checkValues(doc: Record<string, unknown>, out: Problem[]) {
               at,
             )
         }
+        checkAddress(v, at, queries, add)
       })
     }
   }

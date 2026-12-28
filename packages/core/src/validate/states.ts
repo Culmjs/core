@@ -598,7 +598,7 @@ export function triggerBad(
     case 'value':
     case 'clear':
     case 'load':
-      return valueTriggerBad(c, t, e, d)
+      return valueTriggerBad(c, t, e, d, trig.on)
     default:
       return 'A trigger has an action this site does not know.'
   }

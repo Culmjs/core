@@ -55,6 +55,7 @@ import {
   LAYER_SCRIPT,
   OPEN_SCRIPT,
   SAY_SCRIPT,
+  SHARE_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_SCRIPT,
@@ -124,7 +125,7 @@ import {
   withPolicy,
   type PageScript,
 } from './gpuPolicy.ts'
-import { countElements, lowerLive } from './live.ts'
+import { addressValues, countElements, lowerLive } from './live.ts'
 import {
   islandAssets,
   islandScripts,
@@ -791,6 +792,7 @@ export function siteElement(
       // The header root's states are site-wide, so they sit on this wrapper; the page and footer hold their own where they are.
       ...stateAttrs(header),
       'data-sf': p.follow?.holds.get(header.id),
+      'data-q': mode === 'live' && !p.surface ? addressValues(doc) : undefined,
     },
     [
       skip &&
@@ -1068,7 +1070,8 @@ export function build(
         (forms ? FORM_SCRIPT : '') +
         (layers ? LAYER_SCRIPT : '') +
         (follows ? FOLLOW_SCRIPT : '') +
-        (says ? SAY_SCRIPT : ''),
+        (says ? SAY_SCRIPT : '') +
+        (site.attrs?.['data-q'] ? SHARE_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

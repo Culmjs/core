@@ -9,7 +9,7 @@ The sample application in `packages/tools/__browser__/fixtures/app` uses all of 
 In `site.json`:
 
 - **`backends`**: the web services pages may call, `{ name, url, reports? }`. A url is `https://host[:port][/base]`, `http://localhost[:port]` or a path of this site such as `/api`; no user name, query or fragment. With a path, one build works on a test host and on the live one, and the browser needs no CORS headers. The server that has the pages must also answer the path: `culm dev` serves files and passes no request on.
-- **`values`**: named state that outlives a page view, `{ name, type, initial, keep, secret? }`.
+- **`values`**: named state that outlives a page view, `{ name, type, initial, keep, secret?, query?, pattern? }`.
 - **`liveSources`**: a request a page may make, `{ name, backend, path, method?, cookies? }`. `path` starts with `/` and is literal. `method` is `GET` (the default) or `POST`.
 - **`navigation: "swap"`**: pages change in place (below).
 
@@ -56,6 +56,20 @@ A live node holds the reserved state `live` with values `loading`, `sending` (a 
 - **`view`**: in the page's memory. It survives an in-place page change, and is gone on a reload, a new visit or any full page load (see [Changing pages in place](#changing-pages-in-place) for when a change is not in place).
 - **`tab`**: in `sessionStorage`. It survives a reload and is gone when the tab closes.
 - **`visits`**: in `localStorage`. It survives visits.
+
+### A value from the address
+
+`query` names the part of the address that gives the value, so a link opens the page on one record:
+
+```json fragment
+"values": [
+  { "name": "parcel", "type": "text", "initial": "", "keep": "tab", "query": "n", "pattern": "PW-[0-9]{4}-[0-9]{4}" }
+]
+```
+
+`/track/?n=PW-4471-2085` sets `parcel` before the first request goes out. The address wins over a value that was kept, and an address without the name changes nothing. The value needs `"keep": "tab"` or `"visits"`, and a `secret` takes no `query`.
+
+`pattern` is a regular expression, at most 200 characters, that the whole text must match. A text that does not, one of more than 200 characters, a number that is none and a boolean other than `true` or `false` are not taken. **Anyone can write a link**, so without a `pattern` anyone can put words of their own where the page shows the value; `culm build` and `culm check` say so. For the same reason a node that loads by itself may not send such a value to a `POST` source with `cookies`: let the visitor press a button for it.
 
 A value is `text`, `number` or `boolean`. The page keeps a value current only in the words of a paragraph (`bind` on a text run, or a text property of a component use), in a [field](../forms.md#a-field-that-starts-from-data) and in a `when` layer; a value bound to any other prop would stay at its `initial`, so that is refused (`UNSUPPORTED_CAPABILITY`). A read of the value on the page is mirrored on `<html data-v-<name>>`; a secret is mirrored only as `set` or `unset`. A `when` layer reads a site value as `{ state: "site.<name>", is }`.
 

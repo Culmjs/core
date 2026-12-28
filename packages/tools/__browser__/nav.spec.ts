@@ -238,6 +238,61 @@ test('values_survive: a view value set on one page is still set after a swap, an
   assert.deepEqual(p.errors, [])
 })
 
+test('address_gives_value: the first request has the value of the address, once, on a visit and after a swap; a wrong one is not taken', async t => {
+  const reg = createRegistry({ gpu: { enabled: true } })
+  reg.use({
+    name: 'feed',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build'],
+    trust: 'declarative',
+    sources: [{ name: 'feed', fields: { title: 'text' }, sample: [] }],
+  } as never)
+  const doc = site({
+    values: [
+      { name: 'q', type: 'text', initial: '', keep: 'view' },
+      {
+        name: 'parcel',
+        type: 'text',
+        initial: '',
+        keep: 'tab',
+        query: 'n',
+        pattern: 'PW-[0-9]{4}',
+      },
+    ],
+    backends: [{ name: 'api', url: '/api' }],
+    liveSources: [{ name: 'track', backend: 'api', path: '/track' }],
+  })
+  doc.pages[1]!.root.children!.push({
+    ...node('steps', 'list', [node('step', 'box', [text('steptext', 'x')])]),
+    repeat: { source: 'feed' },
+    live: {
+      source: 'track',
+      load: 'view',
+      send: { n: { value: 'parcel' } },
+      rows: 'rows',
+    },
+  } as Node)
+  const { p, origin } = await open(t, doc, '/about/?n=PW-4471', reg)
+  const asked = async () => {
+    await sleep(600)
+    return p.evaluate<string[]>(
+      `performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes('/api/')).map(n => new URL(n).search)`,
+    )
+  }
+  assert.deepEqual(await asked(), ['?n=PW-4471'])
+  await visit(p, '/', 'Home page')
+  await mark(p)
+  await p.evaluate(
+    `(a => { a.href = '/about/?n=PW-2085'; a.click() })(document.querySelector('a[href="/about/"]'))`,
+  )
+  await until(p, `document.querySelector('main').textContent.includes('About')`)
+  assert.ok(await same(p))
+  assert.deepEqual(await asked(), ['?n=PW-4471', '?n=PW-2085'])
+  assert.ok((await p.goto(origin + '/about/?n=PW-1<b>', 10000)).ok)
+  assert.deepEqual(await asked(), ['?n=PW-2085'])
+})
+
 test('go_to_keeps_view_value: a sign-in that stores a view key and goes to a page arrives signed in, with no new document', async t => {
   const api = await startBackend()
   t.after(() => api.close())
