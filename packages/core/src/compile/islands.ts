@@ -35,7 +35,7 @@ export function islandElement(b: Build): HtmlNode {
   const def =
     typeof p.island === 'string' ? ctx.islands?.get(p.island) : undefined
   const a: Attrs = { ...attrs }
-  const where = def ? runsIn(def, p) : 'refused'
+  const where = def && !def.drawn ? runsIn(def, p) : 'refused'
   const reserve = (h: number) =>
     `${attrs.style ? attrs.style + ';' : ''}min-height:${h}px`
   // the mount puts the element the product draws in at the slot; until then, and without it, the slot shows the fallback

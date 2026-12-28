@@ -9,7 +9,7 @@ import {
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
 import { createRegistry, plan } from '../../core/src/index.ts'
-import { createSurface } from '../src/index.ts'
+import { createSurface, describeSurface } from '../src/index.ts'
 import type { Surface } from '../src/index.ts'
 import {
   P,
@@ -22,6 +22,7 @@ import {
   rows,
   text,
   trip,
+  TRIP,
 } from './kit.ts'
 
 const create = (more: object = {}) =>
@@ -1853,6 +1854,11 @@ test('a surface holds an island the page draws, only one its profile lists, and 
     refusal(trip(), [add(map(settings))])
   // markup in a text is only text
   accepted(trip(), [add(map({ places: '<img onerror=alert(1)>' }))])
+  // the text for the model is what it is without: the product says what it draws
+  const r = registry()
+  const without = describeSurface(r, P)
+  r.use(TRIP)
+  assert.deepEqual(describeSurface(r, { ...P, islands: ['map'] }), without)
   // no profile that lists it, no island: the sentence of before
   assert.equal(
     refusal(make(), [add(map())]).message,

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   API_VERSION,
+  catalogue,
+  compileSite,
   createRegistry,
   islandProblems,
   validateSite,
@@ -430,7 +432,16 @@ test('an island the host of a surface draws is refused on a page, and takes noth
       x => x.path === 'drawn',
     ),
   )
+  // and a compile that skips validation writes only the fallback
+  const page = compileSite(siteWith([island('a', { island: 'map' })]), {
+    registry: registryWith(host()),
+  })
+  assert.ok(!page.files.some(f => /islands/.test(f.path)))
   // an agent of the site is not offered it
+  const offered = (what: 'blocks' | 'kinds') =>
+    JSON.stringify(catalogue(registryWith(host()), { what }))
+  assert.doesNotMatch(offered('blocks'), /"map"/)
+  assert.doesNotMatch(offered('kinds'), /"island"/)
   assert.deepEqual(
     one(siteWith([island('a', { island: 'nope' })]), registryWith(host()))
       .allowed,
