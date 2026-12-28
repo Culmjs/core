@@ -1,3 +1,4 @@
+import { asDrawn, inLanguage, langOf } from '../document/languages.ts'
 import { builtPage } from '../data/index.ts'
 import { choices } from '../document/rules.ts'
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
@@ -142,6 +143,8 @@ export function compileSubtree(
           path: 'pages',
         },
       ])
+    options = { ...options, lang: options.lang ?? page.lang }
+    doc = inLanguage(doc, options.lang ?? langOf(doc, page))
     if (![page.root, doc.header, doc.footer].some(root => find(root, nodeId)))
       return refused([
         {
@@ -168,6 +171,9 @@ export function compileSubtree(
       undefined,
       undefined,
       barred,
+      undefined,
+      undefined,
+      asDrawn,
     )
     const found = elementsFor(site, nodeId)
     const used = new Set<string>()

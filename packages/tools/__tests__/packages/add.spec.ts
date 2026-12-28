@@ -2042,7 +2042,7 @@ test('a package piece cannot carry acts: every file the package loads refuses th
     'used piece': [frame, 'acts', 'part.json'],
     'on a use': ['pieces/part.json has no setting "acts".', ''],
     override: [
-      'Its change to "x" has a change that is not a style, setting or hide.',
+      'Its change to "x" has a change that is not a style, setting, hide, on or tool.',
       'overrides.x',
     ],
     'unlisted file': [frame, 'acts', 'more/spare.json'],
@@ -2101,7 +2101,7 @@ test('a trusted, approved package offers no acts of its own: only a node the sit
       [
         'INVALID_NODE',
         'overrides.stock',
-        'Its change to "stock" has a change that is not a style, setting or hide.',
+        'Its change to "stock" has a change that is not a style, setting, hide, on or tool.',
       ],
     ],
   )

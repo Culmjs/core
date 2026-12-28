@@ -32,10 +32,10 @@ export const STATE_LAYERS: string[] = LAYER_NAMES.filter(
 export const STYLE_LISTS = ['when', 'atWidth', 'has']
 /** The declarations of a `when` entry. */
 export const WHEN_PARTS = ['decl', 'hover', 'dark', 'darkHover'] as const
-/** The lists no operation can change on a block that is on the page, and what a write that would change one is told. */
-export const FIXED_LISTS = ['atWidth', 'has'] as const
-export const listSaid = (k: string) =>
-  `${k} cannot be changed on a block that is on the page: remove the block and add it again with the ${k} you want.`
+/** The lists an operation writes whole, and what a page write that leaves one out is told: a person's width rules are not lost by saying nothing. */
+export const WHOLE_LISTS = ['atWidth', 'has'] as const
+export const listSaid = (k: string, id: string) =>
+  `"${id}" has ${k} and this write leaves it out. Write the list again to keep it, or ${k}: [] to remove it.`
 const EXTRAS = [
   'slot',
   'placement',
@@ -370,7 +370,11 @@ export function toNew(w: Want, deep = true): Obj {
   if (w.name !== undefined) n.name = w.name
   if (w.keep !== undefined) n.required = w.keep
   if (Object.keys(w.props).length) n.props = w.props
-  if (Object.keys(w.layers).length) n.style = w.layers
+  // an empty list is how a write says a block has none
+  const style = Object.entries(w.layers).filter(
+    ([k, v]) => !(STYLE_LISTS.includes(k) && (v as unknown[]).length === 0),
+  )
+  if (style.length) n.style = Object.fromEntries(style)
   Object.assign(n, w.extras)
   if (deep && w.children.length) n.children = w.children.map(c => toNew(c))
   return n
@@ -568,7 +572,7 @@ export type Entry = {
   editIndex?: number
   editPath?: string
 }
-const canon = (v: unknown): string =>
+export const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) =>
     isObj(x)
       ? Object.fromEntries(
@@ -651,12 +655,21 @@ function updateWhen(
   }
 }
 
+/** Refuses a want that says nothing of a list the block has. */
+const keepLists = (o: Node, w: Want, errs: JsxError[]) => {
+  for (const k of WHOLE_LISTS)
+    if (o.style?.[k]?.length && !w.layers[k])
+      errs.push(new JsxError(listSaid(k, o.id), w.at, w.path))
+}
+
 function update(
   tree: unknown,
   o: Node,
   w: Want,
   out: Entry[],
   errs: JsxError[],
+  /** It has a new parent or its parent changes kind, so the slot is written again whatever it was. */
+  reslot = false,
 ) {
   const at = { tree, id: o.id }
   const push = (op: Obj) => out.push({ op: { ...op, ...at }, want: w })
@@ -672,10 +685,10 @@ function update(
     const decl = delta((s[L] as Obj) ?? {}, (w.layers[L] as Obj) ?? {})
     if (some(decl)) push({ op: 'setStyle', layer: L, decl })
   }
-  // `setStyle` has no layer form for these two lists, so a different list would be answered and stored nowhere
-  for (const k of FIXED_LISTS)
-    if (canon(s[k] ?? []) !== canon(w.layers[k] ?? []))
-      errs.push(new JsxError(listSaid(k), w.at, w.path))
+  keepLists(o, w, errs)
+  for (const k of WHOLE_LISTS)
+    if (w.layers[k] && canon(s[k] ?? []) !== canon(w.layers[k]))
+      push({ op: 'setStyle', layer: k, list: w.layers[k] })
   updateWhen(
     (s.when as Obj[] | undefined) ?? [],
     (w.layers.when as Obj[] | undefined) ?? [],
@@ -684,6 +697,7 @@ function update(
   )
   const x = o as unknown as Obj
   const slot =
+    (reslot && w.extras.slot) ||
     canon(o.slot ?? {}) !== canon(w.extras.slot ?? {})
       ? { slot: w.extras.slot ?? {} }
       : {}
@@ -712,6 +726,24 @@ function update(
   }
   if (w.keep !== undefined && w.keep !== o.required)
     push({ op: 'setRequired', required: w.keep })
+}
+
+/** The operations that put a want of another kind in the place of `o`, which keeps its id. What it holds is written by the operations after them. */
+function swap(tree: unknown, o: Node, w: Want, out: Entry[], errs: JsxError[]) {
+  const at = { tree, id: o.id }
+  keepLists(o, w, errs)
+  // released first: a block that must stay cannot change its kind
+  if (w.keep === false && o.required !== false)
+    out.push({ op: { op: 'setRequired', required: false, ...at }, want: w })
+  const node = toNew(w, false)
+  delete node.id
+  delete node.required
+  node.slot ??= {}
+  // a page names a block of another kind by this id: nobody said it is the one that accepts a finding
+  if (o.accept) node.accept = null
+  out.push({ op: { op: 'replace', ...at, node }, want: w })
+  if (w.keep || (w.keep === false && ['form', 'field'].includes(w.kind)))
+    out.push({ op: { op: 'setRequired', required: w.keep, ...at }, want: w })
 }
 
 /** The first words of a want's own text, or of the first text below it: what its readable id is made of. */
@@ -752,8 +784,8 @@ type Renamed = { from: string; want: Want }[]
 
 /**
  * The operations that make the children of `root` into `wants`.
- * A want that names an existing node of the tree by `id` (same kind) keeps that node, wherever it was: it is moved under its new
- * parent when that differs, and only what differs in it is changed. Every other want is added, with a fresh id when it names none
+ * A want that names an existing node of the tree by `id` keeps that node, wherever it was: it is moved under its new
+ * parent when that differs, and only what differs in it is changed, or the block is replaced when its kind differs. Every other want is added, with a fresh id when it names none
  * or one it cannot have, except a dotted id `partSaid` refuses (an optional part of a block), which is an error at the want. Nodes nothing names are removed, last; so a required node can be re-parented into a new layout.
  */
 export function reconcile(
@@ -805,6 +837,20 @@ export function reconcile(
     }
   }
   walkW(wants)
+  // a want of another kind takes the place of the block with its id, once every block of the same kind has its own
+  const swapped = new Set<Want>()
+  const swaps = (ws: Want[]) => {
+    for (const w of ws) {
+      const m = w.id === undefined ? undefined : old.get(w.id)
+      if (m && !claimed.has(w) && m.id !== root.id && !taken.has(m.id)) {
+        claimed.set(w, m)
+        taken.add(m.id)
+        swapped.add(w)
+      }
+      swaps(w.children)
+    }
+  }
+  swaps(wants)
   const hasClaimed = (w: Want): boolean =>
     w.children.some(c => claimed.has(c) || hasClaimed(c))
   const kept = new Set(taken)
@@ -814,13 +860,19 @@ export function reconcile(
   const entries: Entry[] = []
   const tail: Entry[] = []
   // 1. removals that lose nothing kept; 3. (at the end) the containers whose kept nodes were moved out
-  const sweep = (n: Node) => {
+  // a leaf cannot hold, even for a moment, what the write moves out of the block it replaces: that waits at the end of the tree
+  const emptied: Node[] = []
+  for (const w of swapped)
+    if (KINDS[w.kind as 'text']?.role === 'leaf' && below(claimed.get(w)!))
+      emptied.push(claimed.get(w)!)
+  const sweep = (n: Node, whole = emptied.includes(n)) => {
     for (const c of n.children ?? []) {
       if (kept.has(c.id)) sweep(c)
       else if (!below(c)) entries.push({ op: { op: 'remove', tree, id: c.id } })
       else {
-        sweep(c)
-        tail.push({ op: { op: 'remove', tree, id: c.id } })
+        sweep(c, whole)
+        // what is left in a leaf-to-be goes before it changes, with all that is in it
+        if (!whole) tail.push({ op: { op: 'remove', tree, id: c.id } })
       }
     }
   }
@@ -902,6 +954,30 @@ export function reconcile(
     }
     return l
   }
+  // the blocks whose kind changes, and those a move brings to another parent: their children, and they, are given another slot
+  const reslotted = new Set<string>()
+  const moved = new Set<string>()
+  for (const n of emptied) {
+    const wait = listOf(root.id)
+    const out = (c: Node): void => {
+      if (!kept.has(c.id)) return c.children?.forEach(out)
+      const from = at.get(c.id)!
+      if (from === root.id) return
+      const list = listOf(from)
+      list.splice(list.indexOf(c.id), 1)
+      const op = { op: 'move', tree, id: c.id, parent: root.id }
+      entries.push({ op: { ...op, index: wait.length } })
+      wait.push(c.id)
+      moved.add(c.id)
+      at.set(c.id, root.id)
+    }
+    for (const c of n.children ?? []) {
+      out(c)
+      if (kept.has(c.id) || gone.has(c.id)) continue
+      entries.push({ op: { op: 'remove', tree, id: c.id } })
+      gone.add(c.id)
+    }
+  }
   const place = (parent: string, ws: Want[]) => {
     const list = listOf(parent)
     const stay = new Set(ws.flatMap(w => (claimed.has(w) ? [w.id!] : [])))
@@ -932,13 +1008,24 @@ export function reconcile(
           src.splice(src.indexOf(m.id), 1)
           const to = after()
           list.splice(to, 0, m.id)
+          if (at.get(m.id) !== parent) moved.add(m.id)
           at.set(m.id, parent)
           entries.push({
             op: { op: 'move', tree, id: m.id, parent, index: to },
             want: w,
           })
         }
-        update(tree, m, w, entries, errs)
+        if (swapped.has(w)) swap(tree, m, w, entries, errs)
+        else
+          update(
+            tree,
+            m,
+            w,
+            entries,
+            errs,
+            reslotted.has(parent) || moved.has(m.id),
+          )
+        if (swapped.has(w)) reslotted.add(m.id)
         place(m.id, w.children)
       }
       prev = w.id

@@ -12,6 +12,8 @@ export function onlyScheme(site: unknown): 'light' | 'dark' | undefined {
     site.footer,
     site.pages,
     site.components,
+    // a language may change the button
+    site.languages,
   ]
   while (todo.length) {
     const v = todo.pop()

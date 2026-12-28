@@ -2172,6 +2172,21 @@ test('the settings and the looks of a piece have a shape, and the schema and the
         slot: {},
         props: { runs: [{ text: 'A' }] },
       },
+      {
+        id: 'more',
+        kind: 'details',
+        name: 'More',
+        slot: {},
+        props: { summary: 'More' },
+        children: [],
+      },
+      {
+        id: 'go',
+        kind: 'button',
+        name: 'Go',
+        slot: {},
+        props: { label: 'Go' },
+      },
     ],
   }
   const cases: [unknown[], unknown[], boolean][] = [
@@ -2192,7 +2207,10 @@ test('the settings and the looks of a piece have a shape, and the schema and the
     ],
     [[4], [], false],
     [[{ ...line, type: 'switch' }], [], false],
-    [[{ ...line, field: 'summary' }], [], false],
+    [[{ ...line, field: 'heading' }], [], false],
+    [[{ ...line, part: 'more', field: 'summary' }], [], true],
+    [[{ ...line, part: 'go', field: 'icon' }], [], true],
+    [[{ ...line, part: 'go', field: 'opens' }], [], true],
     [[{ ...line, run: -1 }], [], false],
     [[{ ...line, label: undefined }], [], false],
     [[{ ...line, hint: 'What to write' }], [], false],

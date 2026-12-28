@@ -1,4 +1,6 @@
+import { asDrawn, chromeRoots } from './languages.ts'
 import type { Node, Page, SiteDocument } from './types.ts'
+import { handDown, handed } from './components.ts'
 import { isObj } from './rules.ts'
 import { walk } from './tree.ts'
 
@@ -77,17 +79,25 @@ export type Live = {
  * `input: 'password'`. With no page, any page counts. A component a tree uses counts as part of it.
  */
 export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
+  const drawn = page && asDrawn(doc, page)
+  return holdsSignIn(
+    doc,
+    drawn
+      ? [page.root, drawn.header, drawn.footer]
+      : [...doc.pages.map(p => p.root), ...chromeRoots(doc)],
+  )
+}
+
+/** `hasSignIn` of the trees given. A surface asks this one: its header and footer are empty, so its client leaves the languages out. */
+export function holdsSignIn(doc: SiteDocument, roots: Node[]): boolean {
   if (doc.values?.some(v => v.secret !== undefined)) return true
-  const roots = page
-    ? [page.root, doc.header, doc.footer]
-    : [...doc.pages.map(p => p.root), doc.header, doc.footer]
   const seen = new Set<string>()
   const setsPassword = (patches: unknown): boolean =>
     isObj(patches) &&
     Object.values(patches).some(
       o => isObj(o) && isObj(o.props) && o.props.input === 'password',
     )
-  const holds = (root: Node): boolean => {
+  const holds = (root: Node, given = (n: Node) => n): boolean => {
     let hit = false
     walk(root, n => {
       if (hit) return
@@ -100,7 +110,8 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
         if (typeof n.component !== 'string') return
         const c = doc.components.find(k => k.id === n.component)
         if (!c) return
-        const set = isObj(n.set) ? n.set : {}
+        const use = given(n)
+        const set = isObj(use.set) ? use.set : {}
         const choices: Record<string, unknown> = {}
         for (const p of Array.isArray(c.props) ? c.props : []) {
           if (!isObj(p) || p.type !== 'choice' || typeof p.key !== 'string')
@@ -111,7 +122,7 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
             Array.isArray(p.options) &&
             p.options.includes(given)
               ? given
-              : p.default
+              : (p.default ?? p.options?.[0])
         }
         for (const v of Array.isArray(c.variants) ? c.variants : []) {
           if (
@@ -124,13 +135,16 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
             return
           }
         }
-        if (!seen.has(c.id)) {
-          seen.add(c.id)
-          hit = holds(c.root)
+        // a component is read again for each set of picks it hands to the uses inside it
+        const down = handDown(c, set)
+        const key = c.id + (down.size ? JSON.stringify([...down]) : '')
+        if (!seen.has(key)) {
+          seen.add(key)
+          hit = holds(c.root, x => handed(c, set, x))
         }
       }
     })
     return hit
   }
-  return roots.some(holds)
+  return roots.some(r => holds(r))
 }

@@ -2,6 +2,7 @@
 // the server sends them through core `apply`, so every check core makes still runs.
 import {
   defaultSiteStyles,
+  find,
   FONTS,
   fontSlug,
   walk,
@@ -511,6 +512,8 @@ export function buildWrite(
     path?: string
     target?: string
     append?: boolean
+    /** Put the one block of the source in the place of this one, on `page`; with `use`, as that use of a piece. */
+    replace?: { id: string; use?: Obj }
   },
   opts: {
     convert?: boolean
@@ -977,11 +980,19 @@ export function buildWrite(
   const kept = new Set<string>()
   for (const sp of specs) {
     used.add(sp.root.id)
+    const swap = a.replace
+    const old = swap && find(sp.root, swap.id)
+    if (swap && old) {
+      const stays = !isObj(a.json) || a.json.children === undefined
+      // the ids of what goes are free for what comes
+      walk(stays ? { ...old, children: [] } : old, n => void used.delete(n.id))
+      delete sp.raw.wants[0]!.id
+    }
     entries.push(...sp.pre.map(op => ({ op })))
     // Reconcile new sections against an empty slice, not against existing siblings.
     const made = reconcile(
       sp.tree,
-      a.append ? { ...sp.root, children: [] } : sp.root,
+      a.append || swap ? { ...sp.root, children: [] } : sp.root,
       sp.raw.wants,
       used,
       errs,
@@ -1011,6 +1022,20 @@ export function buildWrite(
           e.op.parent === sp.root.id
         )
           e.op.index = (e.op.index as number) + shift
+    if (swap)
+      for (const e of made.entries) {
+        const node = e.op.node as Obj
+        delete node.id
+        if (isObj(a.json) && Array.isArray(a.json.children))
+          node.children ??= []
+        e.op = {
+          op: 'replace',
+          tree: sp.tree,
+          id: swap.id,
+          node: { ...node, ...swap.use },
+        }
+        made.byId.set(swap.id, e.want!)
+      }
     entries.push(...made.entries)
     for (const { from, want: w } of made.renamed) {
       stored.add(from)
@@ -1029,9 +1054,12 @@ export function buildWrite(
   }
   const ops = entries.map(e => e.op)
   for (const op of ops)
-    if (op.op === 'remove')
+    // of the one block of an op `replace`, `mcp/replaced.ts` says what goes
+    if (op.op === 'remove' || (op.op === 'replace' && !a.replace))
       walk(nodes.get(op.id as string)!, n => {
-        if (n.accept && !kept.has(n.id))
+        // a block of another kind in a page takes its place, not what it accepted; those in it are judged by their own operation
+        const gone = op.op === 'remove' ? !kept.has(n.id) : n.id === op.id
+        if (n.accept && gone)
           warns.push({
             message: `"${n.id}" is gone, and with it the findings it accepted (${Object.keys(n.accept).join(', ')}): ${
               byId.has(n.id) || stored.has(n.id)

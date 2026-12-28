@@ -1054,3 +1054,25 @@ test('a tool whose form holds what only the visitor may set names the file, the 
     [],
   )
 })
+
+test('a text size range that a built-in text style breaks says so at the range, and what to write', async () => {
+  const styles = (o: Obj) => ({ 'site.json': site({ styles: o }) })
+  const range = { min: 14, max: 20 }
+  const built = await said([text('t')], styles({ textRange: range }))
+  assert.ok(built.length > 0)
+  for (const l of built)
+    has([l], 'site.json:', 'The built-in text style "', 'Write your own "')
+  has(built, 'styles.textRange', '"title"', 'set "max" to 40')
+  // one the file writes is named where it is
+  const own = await said(
+    [text('t')],
+    styles({
+      textRange: range,
+      text: [{ id: 'big', name: 'Big', decl: { size: 60 } }],
+    }),
+  )
+  assert.equal(own.length, 1, own.join('\n'))
+  has(own, 'The text style "big"', '(styles.textRange)')
+  const line = (l: string) => /^site\.json:(\d+):/.exec(l)![1]
+  assert.notEqual(line(own[0]!), line(built[0]!))
+})

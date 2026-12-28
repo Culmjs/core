@@ -1,3 +1,4 @@
+import type { asDrawn } from './languages.ts'
 import { isObj } from './rules.ts'
 import type { Node, SiteDocument } from './types.ts'
 
@@ -45,14 +46,16 @@ function written(w: Node, fn: (w: Node) => void): void {
   if (!w.repeat) for (const c of w.children ?? []) written(c, fn)
 }
 
-/** What a link may name on a page: the ids of its blocks (`block`) and the addresses of its headings (`anchor`), the header's and the footer's with them. */
+/** What a link may name on a page, with the header and the footer `draws` gives it (`asDrawn`; none on a surface, where both are empty): the ids of its blocks (`block`) and the addresses of its headings (`anchor`), the header's and the footer's with them. */
 export function idsOn(
-  doc: Pick<SiteDocument, 'pages' | 'header' | 'footer'>,
+  doc: Pick<SiteDocument, 'pages' | 'header' | 'footer' | 'languages'>,
   slug: string,
+  draws: typeof asDrawn | undefined,
 ): Map<string, 'block' | 'anchor'> {
   const ids = new Map<string, 'block' | 'anchor'>()
   const page = doc.pages.find(p => hasAddress(p) && p.slug === slug)
-  for (const root of [page?.root, doc.header, doc.footer])
+  const { header, footer } = draws?.(doc, page) ?? doc
+  for (const root of [page?.root, header, footer])
     if (root)
       written(root as Node, w => {
         ids.set(w.id, 'block')
@@ -88,6 +91,7 @@ export function sectionsAsked(
     doc.header,
     doc.footer,
     doc.components,
+    doc.languages,
   ])
   read(rows)
   return asked

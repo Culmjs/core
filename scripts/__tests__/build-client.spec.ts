@@ -94,3 +94,11 @@ test('client.js carries the Lucide shapes, so it and the THIRD_PARTY_NOTICES of 
       )
   }
 })
+
+test('the checks only a site needs stay out of the client', () => {
+  // one sentence of the site's checks: they come together, about 60 KB of them
+  const client = renderClient()
+  assert.ok(!client.includes('is no block of the header'))
+  // and what a language changes in the header, which a surface does not have
+  assert.doesNotMatch(client, /structuredClone\(\w+\.overrides\?\./)
+})

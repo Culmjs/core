@@ -200,8 +200,29 @@ One folder can hold pages in several languages:
 - `lang` on a page is a code of the list. The page is written in that language, its direction and its labels; a page with none is in the first language. `culm build` and `culm check` name a language no page is in.
 - Write a design once, for left to right. On a page in an `rtl` language Culm turns `padding`, `margin`, `radius`, the sides of a `border` and more around. [The overview](overview.md#shapes-and-placement) lists what is turned and what is not.
 - `translationOf` is the `id` of the page it is a translation of. The two then name each other in their heads (`hreflang`, with full addresses when `site.json` has a `url`), and a menu with `which: "languages"` lists them by the `name` of each language.
-- Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, so words written in them are not translated.
+- Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, but for what a language's `overrides` change.
 - `lang` on a text or a button, or on a run of a text (`{ "text": "سلام", "lang": "fa" }`, or `<span lang="fa">` in written JSX and HTML), says that these words are in another language, so a screen reader reads them in it.
+
+The header and the footer are written once, in the site's first language. `overrides` in a language says what differs on its pages, by the `id` of a block there, or `<use>.<part>` for a part of a piece:
+
+```json fragment
+{
+  "languages": [
+    { "code": "fa", "name": "فارسی", "dir": "rtl" },
+    {
+      "code": "en",
+      "name": "English",
+      "overrides": {
+        "nav-home": { "props": { "label": "Home", "link": { "page": "/en" } } },
+        "tagline": { "text": "Rooms around a courtyard" },
+        "cta": { "set": { "words": "Book a room" } }
+      }
+    }
+  ]
+}
+```
+
+A change is `props`, `style`, `hide`, `text` (short for one plain run) or, on a use of a piece, `set`; everything not named stays as written. A language takes up to 100. The header and the footer are checked once more in each language that changes them, on the pages of that language, so a language cannot hide a required block, and a problem is told at its line under `overrides`. An agent reads the list with `describe {languages: true}` and sends it back with `setSite` (`--full`); on the default profile the `site` op of `write` takes `languages: [{code, overrides}]` and changes nothing else of a language. With `setSite`, a list that leaves out the `name`, `dir`, `labels` or `overrides` a language has is refused, and its own empty value removes one: `""` for `name` and `dir`, `{}` for `labels` and `overrides`. An empty value of the other type is refused, and the reply names what was removed. A page without `lang` is in the first language of the list, so the reply says when another one becomes the first, and how many pages change with it. A language left out of the list is removed, and the reply says what went with it; it also names each label and each block's change that is missing inside the `labels` or `overrides` given, on both profiles.
 
 `"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
 
@@ -274,6 +295,23 @@ A page's `root`, and every child, is one of three things.
 - **A node** ([nodes.md](nodes.md) lists the kinds and their values) is the document's node with `id`, `slot` and `name` optional. A missing `slot` is the default for the parent's kind; a missing `name` is the kind's label.
 - **A short form** is `{ "block": id, "look"?: id, "id"?: id, ...settings }`. Every other key is a setting of that block. The loader expands it with the registered block, so a short form can use only what the block declares. An unknown setting is a problem at the key.
 - **A use** is `{ "use": path, "id"?: id, "name"?: text, ...values }`. The path is relative to the file. Beside the piece's own settings, a use may also carry node-level fields (`slot`, `placement`, `hide`, `showIf`, `showIfAny`, `locked`, `overrides`, `bind`, `children`) when not declared as piece settings. `name` is the name of the node; a piece that declares a setting called `name` keeps that key for the setting, and a differing node name on such a use is a problem.
+
+  `overrides` changes single parts of the piece in this one place, by the part's id. A change is `props`, `style`, `hide`, `on` or `tool`. `on` takes the place of the part's whole list of triggers and `tool` of its tool, so `"on": []` and `"tool": null` remove them. An id in `on` names a part of the piece first, and then a block of the page:
+
+  ```json fragment
+  {
+    "use": "../pieces/card.json",
+    "id": "pro",
+    "overrides": {
+      "more": {
+        "on": [{ "on": "click", "do": { "scrollTo": "prices" } }],
+        "tool": { "name": "show_prices", "description": "Shows the prices." }
+      }
+    }
+  }
+  ```
+
+  A tool is given this way, and not on the use itself, and a use in a repeated block cannot give one, since its name would repeat. A look of the piece changes `props`, `style` and `hide` only.
 
 A use whose path is `package/component`, with no dot (`{ "use": "shop/price-table", … }`), names a component of an approved package instead of a file. It is a problem until a person has approved the package ([app/packages.md](app/packages.md)).
 
@@ -360,18 +398,38 @@ Setting motion on a `block` shorthand or one of its children via MCP expands tha
 
 Each entry of `settings` names one thing a use may change. `part` is the id of a node of the piece, and `field` says what of that node is set. A setting that points at a node needs both.
 
-| `type`   | `field`                               | A use gives                                                                   |
-| -------- | ------------------------------------- | ----------------------------------------------------------------------------- |
-| `text`   | `text`, `label`, `alt`, `fallback`    | Text                                                                          |
-| `link`   | `link`                                | A link, such as `{ "page": "/menu" }`                                         |
-| `image`  | `asset`                               | The name of a file in `assets/`                                               |
-| `color`  | `color`, `background`                 | A colour                                                                      |
-| `number` | `fontSize`, `gap`, `padding`, `limit` | A number. `limit` is the most rows of a list                                  |
-| `toggle` | `hidden`                              | `true` shows the node, `false` hides it                                       |
-| `choice` | none, and no `part`                   | One of `options`. Each entry of `variants` says what a choice changes         |
-| `slot`   | none; `part` is a container           | Nothing: the `children` of the use go into that container. One for each piece |
+| `type`   | `field`                                       | A use gives                                                           |
+| -------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| `text`   | `text`, `label`, `alt`, `fallback`, `summary` | Text. `summary` is the line of a `details`                            |
+| `text`   | `icon`, `opens` of a button                   | The name of an icon, or the id of the popover or dialog it opens      |
+| `link`   | `link`                                        | A link, such as `{ "page": "/menu" }`                                 |
+| `image`  | `asset`                                       | The name of a file in `assets/`                                       |
+| `color`  | `color`, `background`                         | A colour                                                              |
+| `number` | `fontSize`, `gap`, `padding`, `limit`         | A number. `limit` is the most rows of a list                          |
+| `toggle` | `hidden`                                      | `true` shows the node, `false` hides it                               |
+| `choice` | none, and no `part`                           | One of `options`. Each entry of `variants` says what a choice changes |
+| `slot`   | none; `part` is a container                   | Nothing: the `children` of the use go into that container             |
+
+A button of a piece may have a `command` and leave out `opens` when a setting with `"field": "opens"` points at it. Each use then gives the id, a part of the piece or a block of the page, unless the setting has a `default`. A row of data can fill `summary`; it cannot fill `icon` or `opens`.
+
+With `setting` in place of `field`, a value goes to a piece used inside this one: `part` is the id of that use, and `setting` the key of one of its settings, of the same `type`. The setting it reaches may hand it on in turn.
+
+```json fragment
+{
+  "key": "author",
+  "label": "Author",
+  "type": "text",
+  "part": "by",
+  "setting": "name",
+  "default": "Staff"
+}
+```
+
+The inner use keeps what it says itself until the outer setting has a value or a `default`. A `choice` lists some or all of the inner `options`, and always hands one down: the one given, else its `default`, else its first. A value of a row is handed down as a written one is.
 
 With `run`, a whole number from 0, a `text` or `link` setting sets one run of a text and leaves the others. A `patch` of a variant names nodes by id, and gives each `style`, `props` or `hide`.
+
+A piece may have several `slot` settings, each with a container of its own. A child of the use names the one it goes in with `"slot": { "into": "actions" }`, beside what that container takes (`grow`, `cols`); without `into` it goes in the first of them.
 
 A piece is a reusable subtree. The loader makes one component per piece file and one instance per use. A change addressed to the piece's tree edits the piece file, so every use changes; a change through `setInstance` edits the one use. Two pieces with the same id are refused, with the file and line of both. A circular use, a use of a missing piece and a use whose path leaves the project are each a problem at the use. The order of components is not meaningful.
 
@@ -522,7 +580,9 @@ pages/home.json:14:9 UNKNOWN_KIND Its kind "marquee" is not one this site knows.
 
 A measure finding is located at its first node. A finding on a part of a short form is located at the short form's line, because the settings of a short form do not name the part they change.
 
-A syntax error in a JSON file is one problem for that file, and no document loads until it is fixed. A symbolic link that leaves the project is refused at the link, with file and line. In `site.json`, a `name` that is not text or a `look` that is not an object is a problem at the key. A top-level key that Culm does not know, such as a misspelled one, is ignored in `site.json` and `culm.json`, with no message.
+One run tells every problem of the site, by file and line, and each once. What is wrong only because of another problem is left out: a list whose `source` is misspelled is one problem, and the texts that read its rows are none. Two things can still wait for a second run: a problem that only the right value of a refused one brings, and, in a site with many problems at once, one that another hides.
+
+A syntax error in a page, a piece or a data file is one problem for that file; the other files are still checked, and a link to that page or a use of that piece is not told as well. A syntax error in `culm.json` or `site.json`, or a plug-in that does not load, is told first, since the rest is checked against them. No document loads until every file is right. A symbolic link that leaves the project is refused at the link, with file and line. In `site.json`, a `name` that is not text or a `look` that is not an object is a problem at the key. A top-level key that Culm does not know, such as a misspelled one, is ignored in `site.json` and `culm.json`, with no message.
 
 ## Commands
 

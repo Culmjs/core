@@ -176,6 +176,11 @@ function compose(doc: SiteDocument, registry: Registry, pageId: string) {
       walk(copy, n => void Object.assign(n, { [FROM]: id }))
       return copy
     },
+    // it repeats as often as the component the use is in, and not as the part's
+    toolOf: (part: Node, use: Node) =>
+      void Object.assign(part, {
+        [FROM]: (use as Node & { [FROM]?: string })[FROM],
+      }),
   }
   const budget: Budget = { n: 0, over: false }
   for (const root of [doc.header, page.root, doc.footer]) {

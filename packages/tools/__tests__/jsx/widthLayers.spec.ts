@@ -267,7 +267,7 @@ test('two when entries of one state and value: an unchanged write leaves them, o
   }
 })
 
-test('an unchanged write leaves atWidth and has as they are, two entries of one width or kind included, and a changed order is refused', () => {
+test('an unchanged write leaves atWidth and has as they are, two entries of one width or kind included, and a changed order is written', () => {
   const registry = createRegistry()
   const lists = {
     atWidth: [
@@ -323,6 +323,10 @@ test('an unchanged write leaves atWidth and has as they are, two entries of one 
       json: box({ ...lists, [k]: lists[k].toReversed() }),
     } as never)
     assert.ok(b.ok)
-    assert.match(b.errors[0]!.message, new RegExp(`^${k} cannot be changed`))
+    assert.deepEqual(b.errors, [])
+    assert.deepEqual(
+      b.ops.filter(o => o.op === 'setStyle').map(o => [o.id, o.layer, o.list]),
+      [['c', k, lists[k].toReversed()]],
+    )
   }
 })

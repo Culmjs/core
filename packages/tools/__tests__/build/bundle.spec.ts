@@ -649,6 +649,20 @@ test('usedPackages counts a package whose island an instance override names, and
   const viaVariant = withUses(1)
   viaVariant.components[0]!.variants = [{ when: {}, patch: named }] as never
   assert.deepEqual(used(viaVariant), new Set(['shop']))
+  // and one that only another language names, in the header
+  const inEnglish = withUses(1)
+  inEnglish.header = {
+    id: 'header',
+    kind: 'row',
+    name: 'Header',
+    slot: {},
+    children: [{ id: 'live', kind: 'island', name: 'Live', slot: {} }],
+  }
+  inEnglish.languages = [
+    { code: 'fa' },
+    { code: 'en', overrides: { live: { props: { island: 'stock' } } } },
+  ]
+  assert.deepEqual(used(inEnglish), new Set(['shop']))
   assert.deepEqual(used(withUses(1)), new Set())
 })
 

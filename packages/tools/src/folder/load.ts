@@ -15,6 +15,7 @@ import {
   targetOf,
   validateSite,
   walk,
+  languageTarget,
 } from '@culmjs/core'
 import type {
   Component,
@@ -38,7 +39,7 @@ import {
   packagesOf,
   type PackageState,
 } from '../packages/view.ts'
-import { ownerOf } from '@culmjs/core/internal/projection'
+import { allProblems, ownerOf } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 import { islandFile, islandModule } from './islands.ts'
@@ -50,6 +51,13 @@ import {
   readShaderFiles,
   type ShaderFiles,
 } from './shaders.ts'
+import {
+  longForm,
+  longOverrides,
+  writtenAt,
+  type Long,
+  type Refused,
+} from './short.ts'
 import type { Origin, SourceMap } from './sourceMap.ts'
 
 export type { Origin, SourceMap } from './sourceMap.ts'
@@ -62,6 +70,10 @@ export type LoadOptions = {
   alreadyReported?: boolean
   /** The schema version the pieces of this load were written for; older than core's, they are brought up in memory first. Packages carry theirs in the manifest. */
   pieceSchema?: number
+  /** The registry is not whole (a plug-in failed), so what the site says of it cannot be told: the first problems only, as one run finds them. */
+  registryFailed?: boolean
+  /** The data files `loadPlugins` refused, by the name of their source: what names one is not told again. */
+  lostSources?: readonly string[]
 }
 
 export type Loaded = {
@@ -73,8 +85,18 @@ export type Loaded = {
   files: { path: string; sha256: string; text: string }[]
   notices: Located[]
   problems: Located[]
+  /** With problems: the site without what they refuse, to compile for what only a compile finds. Never to be written or served. */
+  rest?: { doc: SiteDocument; follows: (p: Problem) => boolean }
 }
-
+/** By file, then line; what has no line comes first. */
+export const inFileOrder = <T extends Located>(problems: T[]): T[] =>
+  [...problems].sort(
+    (a, b) =>
+      Number(a.line !== undefined) - Number(b.line !== undefined) ||
+      (a.file ?? '').localeCompare(b.file ?? '', 'en') ||
+      (a.line ?? 0) - (b.line ?? 0) ||
+      (a.column ?? 0) - (b.column ?? 0),
+  )
 /** The notices of a load that belong beside the findings of a check: an `accept` of a package left out, and a `require()` of an island. */
 export const checkNotices = (l: Loaded): Located[] =>
   l.notices.filter(n => n.path === 'accept' || n.file?.startsWith('islands/'))
@@ -147,7 +169,7 @@ export const defaultSlot = (parent: string | undefined): Slot =>
 
 /** Said by the loader and the writer alike. */
 export const USE_TOOL =
-  'A component use cannot carry a tool; declare it on a part inside the component.'
+  'A piece use cannot carry a tool itself. Write it in "overrides", under the id of the part that runs it.'
 
 export const INSTANCE_FIELDS = new Set([
   'slot',
@@ -326,14 +348,30 @@ async function build(
     problems,
   })
 
-  // A JSON syntax error in any file means no document. Each file has one owner of its problems: loadPlugins reports
-  // the files readByPlugins names; this reports every other file (and the rows of data/).
+  // What could not be read, for the checks to leave out what is wrong only because of it.
+  const lostBlocks = new Set<string>()
+  const badUses = new Set<string>()
+  const lost = new Set<string>(opts.lostSources)
+  /** The ids in a text that was not read: a link or a trigger to one is no second problem. */
+  const lose = (text: string) => {
+    for (const m of text.matchAll(/"(?:id|slug)"\s*:\s*"([^"]+)"/g))
+      lost.add(m[1]!)
+  }
+
+  // A JSON syntax error in a page, a piece or a data file is that file's problem, and the rest is read without it; in any other file
+  // it means no document. Each file has one owner of its problems: loadPlugins reports the files readByPlugins names; this reports
+  // every other file (and the rows of data/).
+  const unread = new Set<string>()
   let broken = false
   for (const [file] of files) {
     if (file.endsWith('.frag') || islandModule(file)) continue
     const e = parse(file).errors[0]
     if (!e) continue
-    broken = true
+    if (/^(pages|pieces|data)\/.+\.json$/.test(file) && !opts.registryFailed) {
+      unread.add(file)
+      lose(files.get(file)!)
+      lost.add(posix.basename(file, '.json'))
+    } else broken = true
     if (!opts.alreadyReported || !readByPlugins(file))
       problems.push({
         code: 'INVALID_DOCUMENT',
@@ -349,7 +387,7 @@ async function build(
   const data: Data = { rows: {} }
   for (const file of files.keys()) {
     const m = /^data\/([^/]+)\.json$/.exec(file)
-    if (!m) continue
+    if (!m || unread.has(file) || lost.has(m[1]!)) continue
     const v = parse(file).value
     if (!isObj(v) || !isObj(v.fields)) continue // loadPlugins reports a data file without fields
     const source: DataSource = {
@@ -369,6 +407,7 @@ async function build(
       bad(p.message, file, parse(file).at(path) ? path : ['rows'], p.code)
     }
     if (!found.length) data.rows[source.name] = rows as Row[]
+    else lost.add(source.name)
   }
 
   // symbolic links the reader refused: reported where something refers to them, or at the link
@@ -407,6 +446,8 @@ async function build(
       { nodeId: id },
     )
 
+  /** The fonts site.json lists, set once it is read. */
+  let siteFonts: ReadonlySet<string> = new Set()
   const pieces = new Map<string, Component>()
   const attemptedPieces = new Set<string>()
   const stack: string[] = []
@@ -419,6 +460,7 @@ async function build(
     if (existing) return existing
     if (attemptedPieces.has(rel)) return undefined
     attemptedPieces.add(rel)
+    if (unread.has(rel)) return undefined
     const owner = pkgOf(rel)
     const parsedPiece = parse(rel)
     if (owner && parsedPiece.errors[0]) {
@@ -482,7 +524,6 @@ async function build(
     stack.push(rel)
     const root = nodeOf(rel, ['root'], v.root, undefined, { component: id })
     stack.pop()
-    if (!root) return undefined
     comp.root = root
     // a package does not decide what this site's check lets pass
     if (owner)
@@ -556,6 +597,17 @@ async function build(
       return undefined
     }
     return blocked.has(name) ? undefined : `packages/${name}/${c.file}`
+  }
+
+  /** What a short form is refused for, at its place in the file. */
+  const refuseShort = (
+    refused: Refused[],
+    file: string,
+    path: JsonPath,
+    nodeId: string,
+  ) => {
+    for (const r of refused)
+      bad(r.message, file, [...path, ...r.path], 'INVALID_NODE', { nodeId })
   }
 
   function useOf(
@@ -637,6 +689,7 @@ async function build(
     let useSlot: Slot | undefined
     let useChildren: Node[] | undefined
     const nodeExtra: Record<string, unknown> = {}
+    let short: Long['short'] = []
     for (const [k, v] of Object.entries(raw)) {
       if (k === 'use' || k === 'id') continue
       if (k === 'name' && !comp.props.some(p => p.key === 'name')) {
@@ -650,12 +703,15 @@ async function build(
           else bad('"slot" must be an object.', file, [...path, k])
         } else if (k === 'children') {
           if (Array.isArray(v))
-            useChildren = v.flatMap(
-              (c, i) =>
-                nodeOf(file, [...path, 'children', i], c, 'instance', tree) ??
-                [],
+            useChildren = v.map((c, i) =>
+              nodeOf(file, [...path, 'children', i], c, 'instance', tree),
             )
           else bad('"children" must be a list.', file, [...path, k])
+        } else if (k === 'overrides') {
+          const long = longOverrides(v)
+          nodeExtra[k] = long.overrides
+          short = long.short
+          refuseShort(long.refused, file, path, nodeId)
         } else {
           nodeExtra[k] = v
         }
@@ -663,6 +719,7 @@ async function build(
       }
       if (k === 'tool' && !comp.props.some(p => p.key === k)) {
         bad(USE_TOOL, file, [...path, k], 'INVALID_NODE', { nodeId })
+        badUses.add(nodeId)
         continue
       }
       if (!comp.props.some(p => p.key === k)) {
@@ -676,11 +733,18 @@ async function build(
             allowed: comp.props.map(p => p.key),
           },
         )
+        badUses.add(nodeId)
         continue
       }
       set[k] = v as PropValue
     }
-    record(tree, nodeId, { file, path, form: 'use', written: id !== undefined })
+    record(tree, nodeId, {
+      file,
+      path,
+      form: 'use',
+      written: id !== undefined,
+      ...(short.length && { short }),
+    })
     if (id === undefined) noted(nodeId, file, path)
     return {
       id: nodeId,
@@ -748,7 +812,35 @@ async function build(
     return root
   }
 
+  /** A block that could not be read is an empty box with its id, so what is around it is still checked. */
   function nodeOf(
+    file: string,
+    path: JsonPath,
+    raw: unknown,
+    parent: string | undefined,
+    tree: TreeRef,
+  ): Node {
+    const node = readNode(file, path, raw, parent, tree)
+    if (node) return node
+    lose(JSON.stringify(raw) ?? '')
+    const own = isObj(raw) && typeof raw.id === 'string' ? raw.id : ''
+    const id = own || derivedId(file, path)
+    lostBlocks.add(id)
+    record(tree, id, { file, path, form: 'node', written: own !== '' })
+    return {
+      id,
+      kind:
+        parent === 'table'
+          ? 'table-row'
+          : parent === 'table-row'
+            ? 'table-cell'
+            : 'column',
+      name: 'Not read',
+      slot: defaultSlot(parent),
+    }
+  }
+
+  function readNode(
     file: string,
     path: JsonPath,
     raw: unknown,
@@ -767,28 +859,26 @@ async function build(
     }
     const id = written(file, path, raw)
     const nodeId = id ?? derivedId(file, path)
+    const spec = kindSpec(raw.kind, registry.kinds())
+    const long = longForm(raw, raw.kind, spec, siteFonts)
+    refuseShort(long.refused, file, path, nodeId)
     const { name, slot, children } = raw
     if (name !== undefined && typeof name !== 'string')
       bad('"name" must be text.', file, [...path, 'name'])
     if (slot !== undefined && !isObj(slot))
       bad('"slot" must be an object.', file, [...path, 'slot'])
-    const rest = { ...raw }
+    const rest = { ...long.node }
     for (const k of ['id', 'kind', 'name', 'slot', 'children']) delete rest[k]
     const node: Node = {
       id: nodeId,
       kind: raw.kind,
-      name:
-        typeof name === 'string'
-          ? name
-          : (kindSpec(raw.kind, registry.kinds())?.label ?? raw.kind),
+      name: typeof name === 'string' ? name : (spec?.label ?? raw.kind),
       slot: (isObj(slot) ? slot : defaultSlot(parent)) as Slot,
       ...(rest as object),
     }
     if (Array.isArray(children))
-      node.children = children.flatMap(
-        (c, i) =>
-          nodeOf(file, [...path, 'children', i], c, raw.kind as string, tree) ??
-          [],
+      node.children = children.map((c, i) =>
+        nodeOf(file, [...path, 'children', i], c, raw.kind as string, tree),
       )
     else if (children !== undefined)
       bad('"children" must be a list.', file, [...path, 'children'])
@@ -798,6 +888,7 @@ async function build(
       path,
       form: isPiece ? 'in-piece' : 'node',
       written: id !== undefined,
+      ...(long.short.length && { short: long.short }),
     })
     if (id === undefined) noted(nodeId, file, path)
     return node
@@ -814,6 +905,11 @@ async function build(
     bad('site.json must be an object.', 'site.json', [])
     return finish(undefined, data)
   }
+  siteFonts = new Set(
+    (Array.isArray(site.fonts) ? site.fonts : []).filter(
+      f => typeof f === 'string',
+    ),
+  )
   // A folder states its schema in site.json, and one that states none is at the current schema. No step brings a folder forward yet,
   // so only the current number loads; a newer one is refused here, before its pages are read as if they were of this schema.
   const stated = site.schemaVersion
@@ -913,21 +1009,26 @@ async function build(
       continue
     }
     listed.add(file)
-    if (refer(file, 'site.json', at)) continue
-    if (!files.has(file) || file.endsWith('.frag')) {
-      bad(`The page file ${file} is missing.`, 'site.json', at)
+    if (refer(file, 'site.json', at)) {
+      lost.add(posix.basename(file, '.json'))
       continue
     }
+    if (!files.has(file) || file.endsWith('.frag')) {
+      bad(`The page file ${file} is missing.`, 'site.json', at)
+      lost.add(posix.basename(file, '.json'))
+      continue
+    }
+    if (unread.has(file)) continue
     const v = parse(file).value
     if (!isObj(v)) {
       bad('A page file must be an object.', file, [])
+      lost.add(posix.basename(file, '.json'))
       continue
     }
     const id = typeof v.id === 'string' ? v.id : ''
     const tree: TreeRef = { page: id }
     pageFiles.set(id, file)
     const root = nodeOf(file, ['root'], v.root, undefined, tree)
-    if (!root) continue
     const fields = { ...v }
     delete fields.$schema
     delete fields.root
@@ -956,10 +1057,7 @@ async function build(
         name: label,
         slot: {},
       }
-    return (
-      nodeOf('site.json', [key], site[key], undefined, key) ??
-      ({ id: key, kind: 'column', name: label, slot: {} } as Node)
-    )
+    return nodeOf('site.json', [key], site[key], undefined, key)
   }
   const header = chrome('header', 'Header')
   const footer = chrome('footer', 'Footer')
@@ -992,17 +1090,29 @@ async function build(
   for (const [tree, root] of docTrees)
     walk(root, n => {
       const here = origins.get(`${treeKey(tree)}|${n.id}`)
-      if (!here || (here.form !== 'node' && here.form !== 'in-piece')) return
+      if (!here) return
+      const use = here.form === 'use'
+      if (!use && here.form !== 'node' && here.form !== 'in-piece') return
       const refs: [string, JsonPath][] = []
-      if (typeof n.props?.opens === 'string')
-        refs.push([n.props.opens, ['props', 'opens']])
-      if (typeof n.props?.labelledBy === 'string')
-        refs.push([n.props.labelledBy, ['props', 'labelledBy']])
-      for (const [i, t] of (Array.isArray(n.on) ? n.on : []).entries()) {
-        const d = (t?.do ?? {}) as Record<string, unknown>
-        const k = TARGET_KEYS.find(x => targetOf({ [x]: d[x] }))
-        if (k) refs.push([d[k] as string, ['on', i, 'do', k]])
+      const take = (o: Pick<Node, 'props' | 'on'>, at: JsonPath) => {
+        for (const k of ['opens', 'labelledBy'])
+          if (typeof o.props?.[k] === 'string')
+            refs.push([o.props[k] as string, [...at, 'props', k]])
+        for (const [i, t] of (Array.isArray(o.on) ? o.on : []).entries()) {
+          const d = (t?.do ?? {}) as Record<string, unknown>
+          const k = TARGET_KEYS.find(x => targetOf({ [x]: d[x] }))
+          if (k) refs.push([d[k] as string, [...at, 'on', i, 'do', k]])
+        }
       }
+      if (use) {
+        // a value may name a block as well: what the setting it is for sets is not asked, since a derived id is no word of a text
+        for (const [k, v] of Object.entries(n.set ?? {}))
+          if (typeof v === 'string') refs.push([v, [k]])
+        for (const [k, o] of Object.entries(
+          isObj(n.overrides) ? n.overrides : {},
+        ))
+          if (isObj(o)) take(o, ['overrides', k])
+      } else take(n, [])
       if (n.motion && 'steps' in n.motion)
         for (const [i, s] of n.motion.steps.entries())
           if (
@@ -1015,7 +1125,7 @@ async function build(
         // only the list tools are held to the header and footer too: a folder may already name those otherwise
         const there =
           origins.get(`${treeKey(tree)}|${target}`) ??
-          (rel[0] === 'on' && TOOL_KEYS.has(rel[3] as string)
+          (rel.at(-4) === 'on' && TOOL_KEYS.has(rel.at(-1) as string)
             ? (origins.get(`${treeKey('header')}|${target}`) ??
               origins.get(`${treeKey('footer')}|${target}`))
             : undefined)
@@ -1023,14 +1133,44 @@ async function build(
           bad(
             `${n.id} refers to ${target}, which has no written id; write an "id" on it.`,
             here.file,
-            [...here.path, ...rel],
+            [...here.path, ...writtenAt(here.short, rel)],
             'INVALID_NODE',
             { nodeId: n.id },
           )
       }
     })
 
-  if (problems.length) return finish(undefined, data)
+  for (const [i, l] of (Array.isArray(site.languages)
+    ? site.languages
+    : []
+  ).entries())
+    for (const key of Object.keys(
+      isObj(l) && isObj(l.overrides) ? l.overrides : {},
+    )) {
+      const id = languageTarget({ header, footer }, key)
+      const there =
+        id === undefined
+          ? undefined
+          : (origins.get(`${treeKey('header')}|${id}`) ??
+            origins.get(`${treeKey('footer')}|${id}`))
+      if (there && there.form !== 'in-short' && !there.written)
+        bad(
+          `languages.${i}.overrides refers to ${id}, which has no written id; write an "id" on it.`,
+          'site.json',
+          ['languages', i, 'overrides', key],
+        )
+    }
+
+  // a part of site.json that is no list or object at all leaves nothing to check the pages against
+  const unusable =
+    site.pages !== undefined && !Array.isArray(site.pages)
+      ? true
+      : [site.look, site.styles].some(v => v !== undefined && !isObj(v)) ||
+        [site.fonts, site.languages].some(
+          v => v !== undefined && !Array.isArray(v),
+        )
+  if (problems.length && (opts.registryFailed || unusable))
+    return finish(undefined, data)
 
   // ---- the document
   const look = (isObj(site.look) ? site.look : PLAIN) as Look
@@ -1099,15 +1239,34 @@ async function build(
   ])
   // the refusals of one id come in the order of its uses
   const repeated = new Map<string, number>()
-  for (const p of validateSite(doc, registry)) {
+  const read = !problems.length && !opts.lostSources?.length
+  const first = validateSite(doc, registry)
+  const all =
+    opts.registryFailed || (read && !first.length)
+      ? undefined
+      : allProblems(
+          doc,
+          registry,
+          { blocks: lostBlocks, uses: badUses, names: lost },
+          first,
+        )
+  const told = new Set(problems.map(p => `${p.file}|${p.line}|${p.message}`))
+  for (const p of all?.problems ?? first) {
     const root = ownerOf(p)
     const owner = root && treeOf.get(root)
     const key = `${owner && treeKey(owner)}|${p.nodeId}`
     const nth = repeated.get(key) ?? 0
     if (p.path === 'id') repeated.set(key, nth + 1)
-    problems.push(map.locateProblem(p, owner, nth))
+    const at = map.locateProblem(p, owner, nth)
+    if (!told.has(`${at.file}|${at.line}|${at.message}`)) problems.push(at)
   }
-  return finish(doc, data)
+  if (!all) return finish(doc, data)
+  return {
+    // a document with a block that was not read is not what the files say
+    ...finish(read ? doc : undefined, data),
+    problems: inFileOrder(problems),
+    ...(all.sound && { rest: { doc: all.sound, follows: all.follows } }),
+  }
 }
 
 export const loadFiles = (

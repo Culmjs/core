@@ -234,4 +234,4 @@ A mark is one figure, in the units of the `view`: `rect` (`[x, y, w, h, radius?]
 }
 ```
 
-In an MCP `write`, `chart`, `diagram`, `contours`, `stamp`, `wave`, `curve` and `arc` may stand on the node itself: `{ "kind": "shape", "chart": { "chart": "bar", "series": [...] } }`. A file wants the long form of this page.
+In an MCP `write`, `chart`, `diagram`, `contours`, `stamp`, `wave`, `curve` and `arc` may stand on the node itself: `{ "kind": "shape", "chart": { "chart": "bar", "series": [...] } }`. A file takes `chart` this way too, and wants the long form of this page for the others.

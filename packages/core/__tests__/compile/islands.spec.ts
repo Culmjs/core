@@ -341,6 +341,22 @@ test('identity_follows_the_module: an island a component use sets to another isl
   assert.ok(html.ok && /data-i="other"/.test(html.html))
   const id = (m: string) => buildIdentity(doc, { rows: {} }, reg(m))
   assert.notEqual(await id(base), await id(base.replace('1', '2')))
+  // and one that only a second language's header names
+  const two = siteWith([text('t', 'x')])
+  two.header.children = [island('hi')]
+  two.pages[0]!.lang = 'en'
+  two.languages = [
+    { code: 'fa' },
+    { code: 'en', overrides: { hi: { props: { island: 'other' } } } },
+  ]
+  const en = compilePage(two, 'home', { registry: r, links })
+  assert.ok(en.ok && /data-i="other"/.test(en.html))
+  const ids = await Promise.all(
+    [base, base.replace('1', '2')].map(m =>
+      buildIdentity(two, { rows: {} }, reg(m)),
+    ),
+  )
+  assert.notEqual(ids[0], ids[1])
 })
 
 test('identity_follows_the_module: an island no node, override or variant names does not move the identity of a site that has an island and a component use', async () => {

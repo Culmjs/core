@@ -1,3 +1,4 @@
+import { BESIDE, takesPx } from '../folder/short.ts'
 import {
   BAND_REFUSED,
   CHECK_IDS,
@@ -141,6 +142,22 @@ const link: Schema = {
     'Exactly one of { page: "/about" }, { url: "https://…" }, { email: "name@example.org" } or { file: "<file id>" }.',
   anyOf: ['page', 'url', 'email', 'file'].map(k => declaration({ [k]: str })),
 }
+// a file also takes the short spellings of `folder/short.ts`
+const google: Schema = {
+  type: 'string',
+  pattern: '^google:.*\\S',
+  description: 'A Google family the site holds in its fonts.',
+}
+const shortLink: Schema = { anyOf: [ref('link'), str] }
+const declSchema = (k: string): Schema =>
+  !Object.hasOwn(DECL_SCHEMAS, k)
+    ? {}
+    : takesPx(k)
+      ? { anyOf: [ref(`style.${k}`), num] }
+      : k === 'font'
+        ? { anyOf: [ref('style.font'), google] }
+        : ref(`style.${k}`)
+
 const RUN_STYLES = [
   'weight',
   'italic',
@@ -168,16 +185,13 @@ const run: Schema = {
       type: 'object',
       properties: {
         text: str,
-        link: ref('link'),
+        link: shortLink,
         bind: ref('ref'),
         bindHref: ref('ref'),
         style: {
           type: 'object',
           properties: Object.fromEntries(
-            RUN_STYLES.map(k => [
-              k,
-              Object.hasOwn(DECL_SCHEMAS, k) ? ref(`style.${k}`) : {},
-            ]),
+            RUN_STYLES.map(k => [k, declSchema(k)]),
           ),
           additionalProperties: false,
         },
@@ -201,7 +215,7 @@ const freeBox: Schema = {
 const slot: Schema = {
   type: 'object',
   description:
-    'Its place in the parent: { grow, basis, align } in a row or column, { cols, rows } in a grid, { x, y, w, h, z, tablet, phone } in a free layout, { x, y, w, h } in a group of shapes.',
+    'Its place in the parent: { grow, basis, align } in a row or column, { cols, rows } in a grid, { x, y, w, h, z, tablet, phone } in a free layout, { x, y, w, h } in a group of shapes. A child of a piece use may add into, the key of the slot setting it goes in.',
   properties: {
     grow: { type: 'number', minimum: 0, maximum: 12 },
     basis: ref('style.width'),
@@ -212,6 +226,7 @@ const slot: Schema = {
     z: num,
     tablet: freeBox,
     phone: freeBox,
+    into: str,
   },
   additionalProperties: false,
 }
@@ -381,6 +396,9 @@ const pieceSetting: Schema = {
         'label',
         'alt',
         'fallback',
+        'summary',
+        'icon',
+        'opens',
         'link',
         'asset',
         'color',
@@ -391,6 +409,10 @@ const pieceSetting: Schema = {
         'limit',
         'hidden',
       ],
+    },
+    setting: {
+      ...str,
+      description: 'In place of field: a setting of the piece that part uses.',
     },
     run: { type: 'integer', minimum: 0 },
     options: { type: 'array', items: str },
@@ -801,9 +823,11 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                       f.type,
                     )
                   ? str
-                  : f.type === 'link' || f.type === 'geometry'
-                    ? ref(f.type)
-                    : {}
+                  : f.type === 'link'
+                    ? shortLink
+                    : f.type === 'geometry'
+                      ? ref(f.type)
+                      : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -812,11 +836,7 @@ const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
     spec.styles.map(k => [
       k,
       // a mark's size resizes the control: the layers that paint only take its colour
-      paintOnly && k === 'mark'
-        ? ref('style.mark.color')
-        : Object.hasOwn(DECL_SCHEMAS, k)
-          ? ref(`style.${k}`)
-          : {},
+      paintOnly && k === 'mark' ? ref('style.mark.color') : declSchema(k),
     ]),
   ),
 })
@@ -846,6 +866,94 @@ function kindDef(kind: string, spec: KindSpec): Schema {
       ...(spec.role === 'container' ? ['focusWithin'] : []),
     ]),
   ]
+  const props = Object.fromEntries(
+    Object.entries(spec.props).map(([k, f]) => [
+      k,
+      k === 'runs' && f.type === 'list'
+        ? { type: 'array', items: ref('run') }
+        : propSchema(f),
+    ]),
+  )
+  const styles: Schema = {
+    ...Object.fromEntries(
+      layers.map(l => [
+        l,
+        l === 'darkHover' ||
+        l === 'darkFocus' ||
+        l === 'focusWithin' ||
+        l === 'disabled' ||
+        l === 'md' ||
+        l === 'sm'
+          ? ref(`decl.${kind}.${l}`)
+          : decl,
+      ]),
+    ),
+    when: {
+      type: 'array',
+      items: {
+        type: 'object',
+        // an entry's own layers take what the layers of their names take
+        properties: {
+          decl,
+          hover: decl,
+          dark: decl,
+          darkHover: ref(`decl.${kind}.darkHover`),
+        },
+      },
+    },
+    // width layers that follow the nearest block above with `queryWidth`, and layers that follow the siblings and children of the block
+    atWidth: {
+      type: 'array',
+      maxItems: 4,
+      items: {
+        type: 'object',
+        properties: {
+          min: { type: 'integer', minimum: 120, maximum: 2000 },
+          decl: ref(`decl.${kind}.atWidth`),
+        },
+      },
+    },
+    has: {
+      type: 'array',
+      maxItems: 8,
+      items: {
+        type: 'object',
+        properties: {
+          child: str,
+          before: str,
+          after: str,
+          decl,
+        },
+      },
+    },
+  }
+  const plain = Object.fromEntries(spec.styles.map(k => [k, declSchema(k)]))
+  /** The two of one name side by side: a layer and a switch, a layer and the focal point. */
+  const either = (a: Schema, b: Schema): Schema =>
+    Object.fromEntries(
+      [...new Set([...Object.keys(a), ...Object.keys(b)])].map(k => [
+        k,
+        Object.hasOwn(a, k) && Object.hasOwn(b, k)
+          ? { anyOf: [a[k], b[k]] }
+          : (a[k] ?? b[k]),
+      ]),
+    )
+  const short = Object.fromEntries(
+    Object.entries(
+      either(
+        {
+          ...props,
+          ...(Object.hasOwn(props, 'runs') && { text: str }),
+          ...(kind === 'shape' && { chart: { type: 'object' } }),
+        },
+        Object.fromEntries(
+          BESIDE.flatMap(k =>
+            Object.hasOwn(styles, k) ? [[k, styles[k]]] : [],
+          ),
+        ),
+      ),
+    ).filter(([k]) => !Object.hasOwn(NODE_KEYS, k)),
+  )
   return {
     description:
       kind === 'row'
@@ -854,73 +962,9 @@ function kindDef(kind: string, spec: KindSpec): Schema {
     type: 'object',
     properties: {
       kind: { const: kind },
-      props: {
-        type: 'object',
-        properties: Object.fromEntries(
-          Object.entries(spec.props).map(([k, f]) => [
-            k,
-            k === 'runs' && f.type === 'list'
-              ? { type: 'array', items: ref('run') }
-              : propSchema(f),
-          ]),
-        ),
-      },
-      style: {
-        type: 'object',
-        properties: {
-          ...Object.fromEntries(
-            layers.map(l => [
-              l,
-              l === 'darkHover' ||
-              l === 'darkFocus' ||
-              l === 'focusWithin' ||
-              l === 'disabled' ||
-              l === 'md' ||
-              l === 'sm'
-                ? ref(`decl.${kind}.${l}`)
-                : decl,
-            ]),
-          ),
-          when: {
-            type: 'array',
-            items: {
-              type: 'object',
-              // an entry's own layers take what the layers of their names take
-              properties: {
-                decl,
-                hover: decl,
-                dark: decl,
-                darkHover: ref(`decl.${kind}.darkHover`),
-              },
-            },
-          },
-          // width layers that follow the nearest block above with `queryWidth`, and layers that follow the siblings and children of the block
-          atWidth: {
-            type: 'array',
-            maxItems: 4,
-            items: {
-              type: 'object',
-              properties: {
-                min: { type: 'integer', minimum: 120, maximum: 2000 },
-                decl: ref(`decl.${kind}.atWidth`),
-              },
-            },
-          },
-          has: {
-            type: 'array',
-            maxItems: 8,
-            items: {
-              type: 'object',
-              properties: {
-                child: str,
-                before: str,
-                after: str,
-                decl,
-              },
-            },
-          },
-        },
-      },
+      props: { type: 'object', properties: props },
+      style: { type: 'object', properties: either(styles, plain) },
+      ...short,
     },
   }
 }
@@ -1011,6 +1055,23 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               code: str,
               name: { type: 'string', minLength: 1, maxLength: 40 },
               dir: { const: 'rtl' },
+              overrides: {
+                description:
+                  'What this language changes in the header and the footer, by the id of a block there, or "<use>.<part>".',
+                type: 'object',
+                maxProperties: 100,
+                additionalProperties: {
+                  type: 'object',
+                  properties: {
+                    text: str,
+                    props: { type: 'object' },
+                    style: { type: 'object' },
+                    hide: NODE_KEYS.hide,
+                    set: { type: 'object' },
+                  },
+                  additionalProperties: false,
+                },
+              },
               labels: {
                 type: 'object',
                 properties: {

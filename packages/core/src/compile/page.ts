@@ -1,4 +1,10 @@
-import { translations } from '../document/languages.ts'
+import {
+  asDrawn,
+  chromeRoots,
+  inLanguage,
+  langOf,
+  translations,
+} from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { idsOn, sectionsAsked } from '../document/sections.ts'
@@ -712,12 +718,14 @@ export function siteElement(
   formTo?: Set<string>,
   /** The parts of each page that links from other pages name (`sectionsAsked`). */
   asked?: ReadonlyMap<string, ReadonlySet<string>>,
+  /** The header and the footer of a page in its language: a surface has neither, and passes nothing. */
+  draws?: typeof asDrawn,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
   const known = new Map<string, ReturnType<typeof idsOn>>()
   const idsAt = (slug: string) => {
-    const ids = known.get(slug) ?? idsOn(doc, slug)
+    const ids = known.get(slug) ?? idsOn(doc, slug, draws)
     known.set(slug, ids)
     return ids
   }
@@ -849,6 +857,8 @@ export function build(
     lang: options.lang ?? page.lang,
     alternates: options.alternates ?? alternatesOf(doc, page, options),
   }
+  // the header and footer of the language it is in, for everything below
+  doc = inLanguage(doc, options.lang ?? langOf(doc, page))
   const p = prepare(
     doc,
     [page.root, doc.header, doc.footer],
@@ -898,6 +908,7 @@ export function build(
     barred,
     formTo,
     parts,
+    asDrawn,
   )
   nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address
@@ -969,8 +980,7 @@ export function build(
       (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
     let swaps = false
     for (const t of [
-      doc.header,
-      doc.footer,
+      ...chromeRoots(doc),
       ...doc.pages.map(x => x.root),
       ...doc.components.map(x => x.root),
     ])
