@@ -17,14 +17,12 @@ type Field = {
 type Fields = Map<string, Field>
 
 /** A disabled field, and one in a form the browser does not check, asks for nothing. */
-const mustOf = (w: Node, form: Node | undefined): Must =>
-  !asksTick(w) ||
-  w.props?.disabled === true ||
-  form?.props?.validate === 'server'
-    ? 0
-    : w.style?.when?.some(x => x.props?.disabled === true)
-      ? 1
-      : 2
+const mustOf = (w: Node, form: Node | undefined): Must => {
+  if (!asksTick(w) || form?.props?.validate === 'server') return 0
+  const off = w.props?.disabled === true
+  if (w.style?.when?.some(x => x.props?.disabled === !off)) return 1
+  return off ? 0 : 2
+}
 
 /** The fields of a site as its pages draw them. Each tree is read once: a page's own, and the header and footer once for each language. */
 function fieldsOf(doc: SiteDocument, registry: Registry) {

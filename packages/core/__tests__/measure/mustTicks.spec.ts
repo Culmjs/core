@@ -136,6 +136,24 @@ test('a box that a state can disable from now on is told in its own words', () =
   )
   assert.deepEqual(said(off, [props('ok', { required: false })]), lost('ok'))
   assert.deepEqual(lostTicks(off, root({}), reg), [])
+  // grey until a state enables it: it has to be ticked then
+  const on = [{ ...when[0]!, props: { disabled: false } }]
+  const grey = root({ style: { when: on } as never })
+  grey.pages[0]!.root.children![0]!.children![0]!.props!.disabled = true
+  assert.deepEqual(validateSite(grey, reg), [])
+  assert.deepEqual(said(grey, [props('ok', { required: false })]), lost('ok'))
+  const shut = structuredClone(grey)
+  delete shut.pages[0]!.root.children![0]!.children![0]!.style
+  assert.deepEqual(
+    lostTicks(grey, shut, reg).map(x => x.message),
+    lost('ok'),
+  )
+  assert.deepEqual(
+    lostTicks(root({}), grey, reg).map(x => x.message),
+    [
+      '"ok": It was a box a visitor had to tick, and now a state can disable it.',
+    ],
+  )
 })
 
 test('a box in a piece is told where it is drawn: by its own setting, an override, a look, a piece in a piece, or another look', () => {
