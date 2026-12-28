@@ -16,6 +16,7 @@ import { buildSite } from '../../src/build/bundle.ts'
 import { main } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { edit } from '../cuj/kit.ts'
+import { attachedGpuFolder } from '../fixtures/shader.ts'
 import { copyFixture, goodPlugin, siteWithPlugins } from '../fixtures.ts'
 
 const KEPT = 'node_modules/.cache/culm/pages'
@@ -109,6 +110,20 @@ for (const [what, reused, change] of EDITS)
     // what this build did not use is gone
     assert.equal((await readdir(join(dir, KEPT))).length, 3)
   })
+
+test('build: a page with a shader is kept with its files, and a change of the shader compiles it again', async () => {
+  const dir = await folder()
+  await attachedGpuFolder(dir)
+  await build(dir)
+  assert.deepEqual((await build(dir)).reused, { pages: 3, of: 3 })
+  const before = await output(dir)
+  assert.deepEqual(before, await fresh(dir))
+  const file = join(dir, 'effects/mist.frag')
+  await writeFile(file, `${await readFile(file, 'utf8')}\n// changed\n`)
+  await build(dir)
+  assert.notDeepEqual(await output(dir), before)
+  assert.deepEqual(await output(dir), await fresh(dir))
+})
 
 test('build: a kept page that is cut, changed or gone is compiled again', async () => {
   const dir = await folder()
