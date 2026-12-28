@@ -35,9 +35,21 @@ export function islandElement(b: Build): HtmlNode {
   const def =
     typeof p.island === 'string' ? ctx.islands?.get(p.island) : undefined
   const a: Attrs = { ...attrs }
-  const where = def ? runsIn(def, p) : 'refused'
+  const where = def && !def.drawn ? runsIn(def, p) : 'refused'
   const reserve = (h: number) =>
     `${attrs.style ? attrs.style + ';' : ''}min-height:${h}px`
+  // the mount puts the element the product draws in at the slot; until then, and without it, the slot shows the fallback
+  if (ctx.surface)
+    return el(
+      'div',
+      {
+        ...a,
+        ...(def && { style: reserve(def.size.h) }),
+        'data-i': p.island as string,
+        'data-i-c': JSON.stringify(p.settings ?? {}),
+      },
+      [el('slot', { name: `i-${attrs['data-id'] as string}` }, b.kids())],
+    )
   // Fails closed: only an island that runs in the page is given to the page's script, and only one that runs framed gets a frame. Validation says why for the rest.
   if (def && where === 'page') {
     a.style = reserve(def.size.h)
@@ -137,6 +149,11 @@ const importMap = (used: IslandUse[]) =>
     ),
   })
 
+/** The islands with a file each: those that share one count once. */
+const withFiles = (used: IslandUse[]) => [
+  ...new Map(used.map(u => [u.file.path, u])).values(),
+]
+
 export const islandScripts = (
   used: IslandUse[],
   frames: FrameUse[] = [],
@@ -151,7 +168,7 @@ export const islandScripts = (
         }))(new TextEncoder().encode(importMap(used))),
       ]
     : []),
-  ...used.map((u): PageScript => ({
+  ...withFiles(used).map((u): PageScript => ({
     name: `islands/${u.def.name}`,
     src: `/${u.file.path}`,
     integrity: u.file.integrity,
@@ -178,7 +195,7 @@ export const islandTags = (used: IslandUse[]): HtmlNode[] => [
       ]
     : []),
   ...[
-    ...used.map(u => ({
+    ...withFiles(used).map(u => ({
       type: 'module' as const,
       src: `/${u.file.path}`,
       integrity: u.file.integrity,
@@ -198,7 +215,7 @@ export const islandTags = (used: IslandUse[]): HtmlNode[] => [
 /** The files these add to the site. */
 export const islandAssets = (used: IslandUse[]) => [
   { path: ISLANDS_PATH, content: ISLANDS_SCRIPT },
-  ...used.map(u => ({ path: u.file.path, content: u.def.module })),
+  ...withFiles(used).map(u => ({ path: u.file.path, content: u.def.module })),
 ]
 
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const

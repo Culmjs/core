@@ -23,7 +23,14 @@ import type { Registry } from '../registry/index.ts'
 import { nextIds } from './ids.ts'
 import { rootOf, trees, withRoot } from './trees.ts'
 import { refuse } from './types.ts'
-import type { NodeRef, OpFn, OpResult, SetActionOp, TreeRef } from './types.ts'
+import type {
+  NodeRef,
+  OpFn,
+  OpResult,
+  ResetOp,
+  SetActionOp,
+  TreeRef,
+} from './types.ts'
 
 type Refusal = Extract<OpResult, { ok: false }>
 type Target = { tree: TreeRef; root: Node; node: Node }
@@ -770,3 +777,17 @@ export const setAction = (
   _registry: Registry,
   op: SetActionOp,
 ): OpResult => edit(doc, op, setFields({ action: isObj }))
+
+/** Its shape only: what is drawn, so which rows there are, is known after the batch. */
+export const reset = (
+  doc: SiteDocument,
+  _registry: Registry,
+  op: ResetOp,
+): OpResult => {
+  const root = treeRoot(doc, op)
+  if (isRefusal(root)) return root
+  for (const k of ['id', 'row'] as const)
+    if (typeof op[k] !== 'string' && (k === 'id' || op[k] !== undefined))
+      return bad(`The ${k} must be a string.`, { path: k })
+  return { ok: true, doc, created: [], changed: [] }
+}

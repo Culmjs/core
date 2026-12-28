@@ -15,11 +15,12 @@ import {
   renderGpuRefusals,
   renderGpuWorker,
   renderMount,
+  renderPage,
   renderFrame,
 } from '../gen-scripts.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
-import { byteLength } from '../../packages/core/src/compile/budgets.ts'
+import { BUDGETS, byteLength } from '../../packages/core/src/compile/budgets.ts'
 import { PROBE_SCRIPT } from '../../packages/core/src/measure/probeMin.ts'
 import {
   RIPPLE_WASM_BASE64,
@@ -618,4 +619,16 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
     /innerHTML|outerHTML|insertAdjacentHTML|DOMParser|createContextualFragment|document\.write|setHTMLUnsafe/,
   )
   assert.doesNotMatch(js, /ui\/open-link|clientInfo/)
+})
+
+test('the module of a surface in a page is generated, self-contained and under its ceiling', t => {
+  const text = readFileSync(
+    new URL('../../packages/surface/src/page.js', import.meta.url),
+    'utf8',
+  )
+  assert.equal(text, renderPage(), 'run `npm run gen:scripts`')
+  t.diagnostic(`page.js: ${byteLength(text)} bytes`)
+  assert.ok(byteLength(text) <= BUDGETS.surface)
+  assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
+  assert.match(text, /export\s*\{[^}]*\bas default\s*\}/)
 })

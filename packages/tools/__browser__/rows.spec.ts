@@ -229,16 +229,17 @@ test('a live row is dressed when its first answer comes at once, and its button 
 })
 
 test('a live row takes its tooltip from its data, and has none where the field is empty', async t => {
-  // the mark is written by hand: the setting that writes it is not in the format yet
   const { p } = await open(
     t,
-    [trains([said('t', 'to'), choose], {}, LIVE), book],
+    [
+      trains(
+        [said('t', 'to'), choose],
+        { bind: { tip: item('secretNote') } },
+        LIVE,
+      ),
+      book,
+    ],
     {
-      edit: h =>
-        h.replace(
-          /(<template><li[^>]*?) data-r=""/,
-          '$1 data-r="" data-r-tip="secretNote"',
-        ),
       answers: {
         '/trains': [
           { code: 'A', to: 'Wien', secretNote: 'x'.repeat(130) },
@@ -261,6 +262,7 @@ test('a live row takes its tooltip from its data, and has none where the field i
       [null, null],
     ],
   )
+  assert.deepEqual(p.errors, [])
 })
 
 test('a menu in each row opens at its own button with scripts off', async t => {

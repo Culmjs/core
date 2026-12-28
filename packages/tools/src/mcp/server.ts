@@ -1182,6 +1182,8 @@ export function createMcpServer(o: McpOptions): Server {
       const ceilings = () => ({
         page: {
           ...BUDGETS,
+          // Culm's own module, which no write changes: JSON leaves it out
+          surface: undefined,
           depth: registry.limits.depth,
           appScripts: registry.limits.appScripts,
           // what culm.json says about the CSS ceiling, so an agent plans for it; false: none
@@ -2175,6 +2177,7 @@ export function createMcpServer(o: McpOptions): Server {
             ...(x.allowed ? { allowed: x.allowed } : {}),
             ...(x.accepted ? { accepted: x.accepted } : {}),
             ...(x.notCompared ? { notCompared: x.notCompared } : {}),
+            ...(x.surface ? { surface: x.surface } : {}),
             ...(left.length ? { warning: warningText(left) } : {}),
           },
           rows: [

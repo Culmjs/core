@@ -1725,10 +1725,15 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
       },
       required: ['fields'],
     },
-    // islands/<name>.json: what folder/islands.ts reads (the loader judges the rest); it holds no name or module, which are the file's
+    // islands/<name>.json: what folder/islands.ts reads (the loader judges the rest); its name is the file's, and so is its module unless it names the one of @culmjs/surface
     island: {
       type: 'object',
       properties: {
+        module: {
+          description:
+            'A surface in the page, in place of a module in islands/<name>.js; it takes one source and no budget.',
+          const: '@culmjs/surface/page',
+        },
         budget: { type: 'integer', minimum: 1 },
         size: {
           type: 'object',
@@ -1748,7 +1753,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         guide: str,
         acts: { type: 'array', items: { type: 'object' } },
       },
-      required: ['budget', 'size', 'load'],
+      required: ['size', 'load'],
+      anyOf: [{ required: ['budget'] }, { required: ['module'] }],
     },
     fieldType,
     link,

@@ -10,6 +10,7 @@ import {
   type SiteDocument,
   type SiteStyles,
   type SurfaceProfile,
+  LOOK_FAMILIES,
 } from '../document/index.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { textBad } from '../document/tools.ts'
@@ -17,12 +18,7 @@ import { LANG_RE } from '../document/languages.ts'
 import { isObj, SLUG_RE } from '../document/rules.ts'
 import { onlyScheme } from '../document/scheme.ts'
 import { type Registry } from '../registry/index.ts'
-import {
-  FONTS,
-  LOOK_FAMILIES,
-  checkLook,
-  checkSiteStyles,
-} from '../style/index.ts'
+import { FONTS, checkLook, checkSiteStyles } from '../style/index.ts'
 import { missingRefs } from '../style/decl.ts'
 import { lookStylesOk } from '../style/look.ts'
 import { isFontRef } from '../style/fonts.ts'

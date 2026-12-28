@@ -3004,7 +3004,8 @@ function checkAfterEffects(
     ([, d]) => isObj(d) && d.spotlight !== undefined,
   )
   const effects = [
-    typeof pr.tip === 'string' && pr.tip !== '' && 'props.tip',
+    (typeof pr.tip === 'string' && pr.tip !== '' && 'props.tip') ||
+      (isObj(w.bind) && w.bind.tip !== undefined && 'bind.tip'),
     spot && `${spot[0]}.spotlight`,
     isObj(pr.pattern) &&
       (pr.pattern as Obj).cursor !== undefined &&

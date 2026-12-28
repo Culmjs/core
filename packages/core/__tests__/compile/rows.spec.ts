@@ -4,13 +4,16 @@ import type { Node, TriggerDo } from '../../src/index.ts'
 import { LIVE_SCRIPT, ROWS_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { node } from '../kit.ts'
 import {
+  details,
   item,
   LIVE,
   LIVE_SITE,
   page,
   problems,
   said,
+  sheet,
   trains,
+  TRAINS,
 } from '../rowsKit.ts'
 
 const ROW: Partial<Node> = {
@@ -97,4 +100,91 @@ test('in a live row a state is still refused, with the way to act on the row, an
   assert.deepEqual(act([{ on: 'hover', do: to }]), [
     'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.',
   ])
+})
+
+test('a tip from a field of a live row is a mark the rows script fills, and is a reason to load it', () => {
+  const tipped = (more: Partial<Node> = {}): Node => ({
+    ...node('tipped', 'button'),
+    props: { label: 'Paid', tip: 'Was here' },
+    bind: { tip: item('to') },
+    ...more,
+  })
+  const r = page(live([tipped()], {}), LIVE_SITE)
+  const tpl = /<template>(.*)<\/template>/s.exec(r.html)![1]!
+  assert.match(tpl, /data-r-tip="to"/)
+  assert.doesNotMatch(tpl, / data-tip=|aria-description=/)
+  assert.match(r.css + r.html, /\[data-tip\]/)
+  const files = [...r.html.matchAll(/src="\/(_culm\/[^"]+)"/g)].map(m => m[1])
+  assert.deepEqual(files, ['_culm/rows.js', '_culm/live.js'])
+  const plain = page(live([tipped({ bind: undefined })], {}), LIVE_SITE)
+  assert.doesNotMatch(plain.html, /rows\.js|data-r-tip/)
+})
+
+test('a tip from a field is written with each row, cut at 120 characters, and an empty field writes none', () => {
+  const tipped = (id: string, field: string): Node => ({
+    ...node(id, 'button'),
+    props: { label: 'Paid', tip: 'Never' },
+    bind: { tip: item(field) },
+  })
+  const rows = ['Ada', 'x'.repeat(200), ''].map((to, i) => ({
+    code: `C${i}`,
+    to,
+    seats: i,
+  }))
+  const r = page([trains([tipped('a', 'to'), tipped('b', 'seats')])], {}, rows)
+  const buttons = [...r.html.matchAll(/<button[^>]*>/g)].map(m => m[0])
+  const read = (k: string) =>
+    buttons.map(b => new RegExp(` ${k}="([^"]*)"`).exec(b)?.[1])
+  assert.deepEqual(read('data-tip'), [
+    'Ada',
+    '0',
+    'x'.repeat(120),
+    '1',
+    undefined,
+    '2',
+  ])
+  assert.deepEqual(read('aria-description'), read('data-tip'))
+  assert.doesNotMatch(r.html, /rows\.js/)
+})
+
+test('a chart in a row is named by a field, and in a live row that is refused', () => {
+  const chart: Node = {
+    ...node('chart', 'shape'),
+    props: {
+      geometry: { type: 'chart', chart: 'bar', series: [{ values: [1, 2] }] },
+    },
+    bind: { label: item('to') },
+  }
+  const r = page([trains([chart])])
+  assert.deepEqual(
+    [...r.html.matchAll(/role="img" aria-label="([^"]*)"/g)].map(m => m[1]),
+    TRAINS.map(t => t.to),
+  )
+  assert.match(
+    problems(live([chart]), LIVE_SITE)[0]!,
+    /binds "label" to a field/,
+  )
+})
+
+test('a bound tip counts as the one tip, spotlight or pattern of a block', () => {
+  const both: Node = {
+    ...node('b', 'box'),
+    bind: { tip: item('to') },
+    style: { base: { spotlight: { color: 'brand' } } } as never,
+  }
+  assert.match(problems([trains([both])]).join(), /it can have only one/)
+})
+
+test('a tip in a sheet is filled from the row of its button', () => {
+  const r = page([
+    trains([details()]),
+    sheet([
+      said('t', 'to', {
+        props: { level: 'h2', runs: [{ text: '', bind: item('to') }] },
+      }),
+      { ...node('b', 'box'), bind: { tip: item('status') } },
+    ]),
+  ])
+  assert.match(r.html, /data-r-tip="status"/)
+  assert.match(r.html, /&quot;status&quot;:&quot;Delayed&quot;/)
 })

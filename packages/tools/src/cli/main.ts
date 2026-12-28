@@ -46,6 +46,7 @@ import {
   shippedText,
   searchText,
   swapText,
+  surfaceText,
   toolNotices,
   toolsCount,
   toolsText,
@@ -799,6 +800,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       out(swapText(r.swap))
       out(searchText(r.search))
       out(shippedText(r.tools))
+      out(surfaceText(r.surface))
       return 0
     }
 
@@ -874,6 +876,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       ))
         out(`${n}\n`)
       out(swapText(site.swap))
+      out(surfaceText(site.surface))
       const files = await buildFiles(project, loaded.doc!, loaded.data)
       const report = await interruptible(() =>
         (io.measure ?? runMeasure)({

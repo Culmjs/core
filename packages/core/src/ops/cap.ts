@@ -1,4 +1,4 @@
-import { canonicalJson } from '../document/hash.ts'
+import { canonicalJson, shortHash } from '../document/hash.ts'
 import type { Problem } from '../document/index.ts'
 import { refuse } from './types.ts'
 
@@ -20,18 +20,11 @@ export const json = (v: unknown): string =>
   )
 
 /**
- * A short, deterministic tag of what a read asked for: FNV-1a (32 bits) over the canonical JSON of `parts`, in base 36. No `crypto`, so a read
- * stays synchronous. It binds a cursor to its read and its options; it is a guard against mix-ups (a cursor of `search` handed to
+ * A short, deterministic tag of what a read asked for: `shortHash` over the canonical JSON of `parts`. It binds a cursor to its read and its options; it is a guard against mix-ups (a cursor of `search` handed to
  * `pageOutline`, or to the same read with another depth), not a proof: two different inputs can share a tag.
  */
 export function tagOf(...parts: unknown[]): string {
-  const text = canonicalJson(parts)
-  let h = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i)
-    h = Math.imul(h, 0x01000193)
-  }
-  return (h >>> 0).toString(36)
+  return shortHash(canonicalJson(parts))
 }
 
 /** The message of the refusal for a cursor that another read, or the same read with other options, made. */

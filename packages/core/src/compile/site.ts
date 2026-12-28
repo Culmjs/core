@@ -14,7 +14,7 @@ import { writeMarkdown } from './markdown.ts'
 import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
 import { SCHEME_SCRIPT } from '../scripts/scriptsMin.ts'
-import { byteLength, type PageStats } from './budgets.ts'
+import { BUDGETS, byteLength, type PageStats } from './budgets.ts'
 import { beaconOf } from './beacon.ts'
 import { vendorsOf } from './vendors.ts'
 import { withPolicy } from './gpuPolicy.ts'
@@ -66,6 +66,8 @@ export type CompiledSite = {
   toolPages: { id: string; tableBytes: number }[]
   /** On a site with `navigation: "swap"`: how many pages are built, and those that load in full, with why. Not written to the manifest. */
   swap?: { pages: number; full: { title: string; why: string[] }[] }
+  /** The page module of `@culmjs/surface`: its bytes, its ceiling and the pages that load it; absent when none does. Not written to the manifest. */
+  surface?: { bytes: number; limit: number; pages: string[] }
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
   cache?: { path: string; value: string }[]
   /** The index of the search in each language that has a search list: its file, its bytes and its sections. */
@@ -191,6 +193,7 @@ export function compileSite(
   const wasmModules = new Map<string, WasmModule>()
   const assets = new Map<string, string>()
   const toolPages: CompiledSite['toolPages'] = []
+  let surface: CompiledSite['surface']
   const cache: NonNullable<CompiledSite['cache']> = []
   const full: NonNullable<CompiledSite['swap']>['full'] = []
   function price(name: string, bytes: number, page: string) {
@@ -320,6 +323,13 @@ export function compileSite(
       })
     if (r.stats.toolTableBytes !== undefined)
       toolPages.push({ id: page.id, tableBytes: r.stats.toolTableBytes })
+    if (r.stats.scriptBytes.surface)
+      // one module for the whole site, so each page has the same bytes
+      (surface ??= {
+        bytes: r.stats.scriptBytes.surface,
+        limit: BUDGETS.surface,
+        pages: [],
+      }).pages.push(page.id)
     if (r.stats.gpuData)
       (manifest.gpuData ??= []).push({ page: page.id, ...r.stats.gpuData })
     manifest.styles.push({
@@ -429,6 +439,7 @@ export function compileSite(
     ...(doc.navigation === 'swap' && {
       swap: { pages: manifest.pages.length, full },
     }),
+    ...(surface && { surface }),
     ...(cache.length && { cache }),
     ...(search.length && { search }),
     ...(more?.reuse && { reused }),

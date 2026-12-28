@@ -236,9 +236,9 @@ export type ApplyResult =
       notes: Note[]
     }
   | { ok: false; problems: Problem[] }
-/** `doc` is the document the operation works on (for a `restore`, the revision it restores). `head` is the document it replaces, given for a `restore`. A surface batch also passes `setAction`. */
+/** `doc` is the document the operation works on (for a `restore`, the revision it restores). `head` is the document it replaces, given for a `restore`. A surface batch also passes `setAction` and `reset`. */
 export type Allow = (
-  op: Op | SetActionOp | { op: 'restore'; to: number },
+  op: Op | SetActionOp | ResetOp | { op: 'restore'; to: number },
   doc: SiteDocument,
   head?: SiteDocument,
 ) => Problem | undefined
@@ -313,6 +313,15 @@ export type SetActionOp = {
   id: string
   action: SurfaceAction | null
 }
+/** Puts back what a person changed on a block of a surface; it changes no document. Not in `Op`, as `setAction`. */
+export type ResetOp = {
+  op: 'reset'
+  tree: TreeRef
+  /** A block, or a part of a piece as events name it (`c1.note`). */
+  id: string
+  /** One row, by the key an event reports. */
+  row?: string
+}
 /** The operations meant for a runtime surface. */
 export type SurfaceOp =
   | Extract<
@@ -327,9 +336,13 @@ export type SurfaceOp =
           | 'remove'
           | 'insertBlock'
           | 'setBlockSetting'
+          | 'replace'
+          | 'setStates'
+          | 'bindData'
       }
     >
   | SetActionOp
+  | ResetOp
 export type SurfaceRequest = Omit<ChangeRequest, 'ops'> & { ops: SurfaceOp[] }
 
 export const refuse = (

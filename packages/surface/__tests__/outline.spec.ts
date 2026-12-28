@@ -1370,3 +1370,91 @@ test('close({ cut: true }) leaves out the line an answer stopped in, in both spe
   whole.write('Hello\n')
   assert.deepEqual(codes(whole.close({ cut: true })), [[1, true]])
 })
+
+test('a block line takes its settings, and each line equals its JSON form', () => {
+  const insert = (more: object) =>
+    JSON.stringify({
+      op: 'insertBlock',
+      block: 'note',
+      parent: 'homeroot',
+      ...more,
+    })
+  const lines = [
+    '&note.b1 default heading="Cash" ^homeroot:0',
+    '&note.b2 heading="A long one" default',
+    '&note.b3 ^homeroot:1 default heading=Bank',
+  ]
+  const r = both(
+    [
+      insert({
+        index: 0,
+        look: 'default',
+        settings: { heading: 'Cash' },
+        id: 'b1',
+      }),
+      insert({
+        index: 1,
+        look: 'default',
+        settings: { heading: 'A long one' },
+        id: 'b2',
+      }),
+      insert({
+        index: 1,
+        look: 'default',
+        settings: { heading: 'Bank' },
+        id: 'b3',
+      }),
+    ],
+    lines.join('\n') + '\n',
+  )
+  assert.deepEqual(r.outline.counts, [3, 0])
+  assert.deepEqual(r.outline.doc, r.core.doc)
+  assert.match(JSON.stringify(r.outline.doc), /"Cash".*"Bank".*"A long one"/)
+
+  assert.deepEqual(messages(run('&note.b1 default "Cash"\n')), [
+    'This is not an outline line: a block takes no text: write its words as a setting, for example heading="...".',
+  ])
+  assert.deepEqual(messages(run('&note.b1 default ^homeroot ^homeroot:1\n')), [
+    'This is not an outline line: a line has one place.',
+  ])
+  // a later bare word is a setting that is on; one the block does not have gets the sentence of insertBlock
+  const core = make()
+  const own = core.stream().write(
+    insert({
+      index: 0,
+      look: 'default',
+      settings: { wide: true },
+      id: 'b1',
+    }) + '\n',
+  ).lines[0]!
+  assert.ok(!own.ok)
+  assert.deepEqual(
+    messages(run('&note.b1 default wide\n')),
+    own.problems.map(p => p.message),
+  )
+})
+
+test('after the bar a style that is on or off may be a bare word, and any other word is still text without quotes', () => {
+  const add = (id: string, kind: string, style: object, index: number) =>
+    JSON.stringify({
+      op: 'add',
+      parent: 'homeroot',
+      index,
+      node: { id, kind, style: { base: style } },
+    })
+  const r = both(
+    [
+      add('r', 'row', { wrap: true, gap: 8 }, 0),
+      add('q', 'row', { gap: 8, wrap: true, padding: 4 }, 1),
+      add('t', 'text', { italic: true }, 2),
+    ],
+    'row.r | wrap gap=8\nrow.q | gap=8 wrap padding=4\ntext.t | italic\n',
+  )
+  assert.deepEqual(r.outline.counts, [3, 0], JSON.stringify(r.outline.did))
+  assert.deepEqual(r.outline.doc, r.core.doc)
+  for (const src of ['text.t | bold Hi\n', 'text.t | wrap up Hi\n']) {
+    const m = messages(run(src))
+    assert.equal(m.length, 1)
+    assert.ok(m[0]!.endsWith(QUOTES), m[0])
+  }
+})

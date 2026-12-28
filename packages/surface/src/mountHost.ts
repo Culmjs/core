@@ -1,7 +1,49 @@
 import { hostStates } from '@culmjs/core/scripts'
 import type { MountOptions, SurfaceView } from './mount.js'
-import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
+import { nodeOf } from './nodeOf.ts'
+import type { SurfaceActionInfo } from '@culmjs/core'
+import type {
+  Content,
+  CssEdit,
+  Patch,
+  PatchElement,
+  SurfaceEvent,
+} from './types.ts'
 
+/** An event before its id and the state it was made on are put to it. */
+type Told = SurfaceEvent extends infer E
+  ? E extends unknown
+    ? Omit<E, 'id' | 'surface' | 'v' | 'revision'>
+    : never
+  : never
+/** A row and the ones it was put between. */
+type Move = { row: string; after?: string; before?: string }
+type State = Pick<SurfaceEvent, 'surface' | 'v' | 'revision'>
+export { nodeOf }
+const redo = (order: string[], { row, after, before }: Move): string[] => {
+  const rest = order.filter(k => k !== row)
+  const i =
+    after !== undefined && rest.includes(after)
+      ? rest.indexOf(after) + 1
+      : before !== undefined
+        ? rest.indexOf(before)
+        : -1
+  return i < 0 || !order.includes(row) ? order : rest.toSpliced(i, 0, row)
+}
+/** The content with its rows in this order, each in a place a row has now. */
+const arrange = (content: Content[], order: string[]): Content[] => {
+  const by = new Map<string, Content>()
+  const each = (c: Content[], f: (x: Content, row: string) => Content) =>
+    c.map((x): Content => {
+      if (typeof x === 'string') return x
+      if ('tag' in x) return { ...x, content: each(x.content, f) }
+      const { row } = nodeOf(x.id)
+      return row === undefined ? x : f(x, row)
+    })
+  each(content, (x, row) => (by.set(row, x), x))
+  let i = 0
+  return each(content, () => by.get(order[i++]!)!)
+}
 const own = Object.hasOwn
 const attr = (x: Element, n: string) => x.getAttribute(n)
 const isEl = (x: unknown): x is Element => x instanceof Element
@@ -24,6 +66,10 @@ const valueOf = (x: Element, start?: boolean): string | boolean => {
   const o = [...(x as unknown as HTMLSelectElement).options]
   return (o.find(p => p.defaultSelected) ?? o[0])?.value ?? ''
 }
+/** A field that has an action: its label, or the fieldset of a radio group. */
+const FIELD = 'label[data-a],fieldset[data-a]'
+/** How long a text rests before it is told: the pause live data has. */
+const REST = 300
 /** Words that wait to be read out, and how long they then stay. */
 const QUIET = 500
 const SPOKEN = 5000
@@ -51,10 +97,15 @@ const setValue = (x: Element, v: string | boolean) => {
 /** Whether a list or a group still has a choice of this value. */
 const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
-const HOST_STYLE = [
-  ['display', 'block'],
-  ['contain', 'layout paint'],
-] as const
+const HOST_STYLE = [['contain', 'layout paint']] as const
+/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. */
+const HOST_CSS =
+  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}'
+/** With `fill`: the root is as high as the host, and its top block as the root. */
+const FILL_CSS =
+  ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
+
+const isFn = (v: unknown) => typeof v === 'function'
 
 /** Runs `f`; a throw is rethrown on a microtask, so the product sees it and the mount goes on. */
 const run = (f: () => void) => {
@@ -72,6 +123,9 @@ export function mountSurface(
   options: MountOptions,
 ): SurfaceView {
   const doc = document
+  const { appear } = options
+  if (appear && !/^(fade|rise)$/.test(appear as string) && !isFn(appear))
+    throw new Error('appear is "fade", "rise" or a function.')
   // an element cloned from a <template> belongs to the template's own document, whose style sheets are not this page's
   if (el.ownerDocument !== doc) {
     const top = el.getRootNode({ composed: true })
@@ -104,14 +158,17 @@ export function mountSurface(
         ? [...a, fontSheet]
         : a.filter(s => s !== fontSheet)
   }
-  root.adoptedStyleSheets = [css]
+  const hostCss = new CSSStyleSheet()
+  hostCss.replaceSync(HOST_CSS + (options.fill ? FILL_CSS : ''))
+  root.adoptedStyleSheets = [css, hostCss]
   const abort = new AbortController()
   let live = true
   let states: AbortController | undefined
   let linking = false // a click on a link is being dispatched: the link reports, not a goTo trigger inside it
-  let shown: { surface: string; v: number } | undefined
+  let shown: { surface: string; v: number; revision?: number } | undefined
   let held = new Map<string, PatchElement>()
   let parents = new Map<string, string>()
+  let acts: SurfaceActionInfo[] = []
   let cssText = ''
   let fontText = ''
   const els = new Map<string, Element>()
@@ -208,8 +265,10 @@ export function mountSurface(
       const now = trail.map(([x, id]) =>
         x.isConnected ? x : id === null ? undefined : els.get(id),
       )
-      // a control drawn again is looked for in its own form only: another row's or form's may have the same key
-      const form = now[trail.findIndex(([x]) => x.localName === 'form')]
+      // a control drawn again is looked for in its own form only, or its own field: another row's or form's may have the same key
+      const form =
+        now[trail.findIndex(([x]) => x.localName === 'form')] ??
+        now.find(x => x?.matches(FIELD))
       const again =
         key &&
         [...(form?.querySelectorAll('[data-key]') ?? [])].find(
@@ -249,6 +308,14 @@ export function mountSurface(
         ) {
           setValue(c, typed[0])
           if (taken.has(old)) taken.add(c)
+          // what waited to be told of the old one is told of this one
+          if (told.has(old)) told.set(c, told.get(old)!)
+          const f = to.closest(FIELD)
+          const was = old.closest(FIELD)!
+          if (f && due.has(was)) {
+            wait(f, due.get(was)!.at)
+            drop(was)
+          }
         }
         return
       }
@@ -271,9 +338,7 @@ export function mountSurface(
   const runtime = (x: Element, n: string, was: Record<string, string>) => {
     const v = attr(x, n)
     return (
-      (STATE_ATTR.test(n)
-        ? !/^data-s-(on|pattern|open)$/.test(n)
-        : /^(aria-(expanded|pressed|selected)|tabindex)$/.test(n)) &&
+      (isState(n) || /^(aria-(expanded|pressed|selected)|tabindex)$/.test(n)) &&
       own(was, n) &&
       v !== null &&
       v !== was[n]
@@ -370,7 +435,45 @@ export function mountSurface(
     }
   }
 
-  const draw = (next: Map<string, PatchElement>) => {
+  // by block, the moves of a person that no patch has drawn yet: `held` has the rows in the server's order
+  const moved = new Map<string, Move[]>()
+  const rowsOf = (content: Content[]) =>
+    refs(content, false).flatMap(([id]) => nodeOf(id).row ?? [])
+  /**
+   * What to draw of a block a patch wrote: the server answers one move after the other, so the moves after the one it has got to are done
+   * again, and a row in the hand stays there. An order that no move of the person leads to is the server's word.
+   */
+  const settle = (id: string, now: Content[], all: boolean): Content[] => {
+    const h = drag?.list === id ? drag : undefined
+    let left = moved.get(id) ?? []
+    moved.delete(id)
+    if (!left.length && !h) return now
+    const there = rowsOf(now)
+    // rows of more than one block each have no order of their own to keep
+    if (new Set(there).size < there.length) return now
+    let order = rowsOf(held.get(id)?.content ?? [])
+    const done = () =>
+      JSON.stringify(order.filter(k => there.includes(k))) ===
+      JSON.stringify(there.filter(k => order.includes(k)))
+    while (left.length && !done()) {
+      order = redo(order, left[0]!)
+      left = left.slice(1)
+    }
+    if (all || !done()) left = []
+    if (left.length) moved.set(id, left)
+    order = left.reduce(redo, there)
+    if (h) {
+      const at = near(h)
+      h.from = order.indexOf(at.row)
+      if (dragged) order = redo(order, at)
+    }
+    return arrange(now, order)
+  }
+  const putBack = (id: string, now: ReadonlyMap<string, PatchElement>) => {
+    const e = now.get(id)
+    if (moved.delete(id) && e) fill(els.get(id)!, false, e.content)
+  }
+  const draw = (next: Map<string, PatchElement>, all: boolean) => {
     const was = controls(root).map(x => [x, valueOf(x), givenOf(x)] as const)
     for (const [id, x] of els)
       if (!next.has(id)) {
@@ -408,8 +511,10 @@ export function mountSurface(
         fresh.has(id) ||
         JSON.stringify(held.get(id)?.content) !== JSON.stringify(e.content) ||
         refs(e.content, false).some(([c]) => fresh.has(c))
-      )
-        fill(els.get(id)!, svgOf.get(id)!, e.content)
+      ) {
+        fill(els.get(id)!, svgOf.get(id)!, settle(id, e.content, all))
+      } else if (all && moved.has(id))
+        fill(els.get(id)!, false, settle(id, e.content, all))
     parents = parent
     const top = els.get('')!
     const whole = status ? [top, status] : [top]
@@ -420,7 +525,10 @@ export function mountSurface(
       setRoot(...whole)
     paint()
     for (const [x, v, start] of was) {
-      if (taken.has(x) && givenOf(x) !== start) setValue(x, valueOf(x, true))
+      if (taken.has(x) && givenOf(x) !== start) {
+        setValue(x, valueOf(x, true))
+        told.delete(x)
+      }
       // the choices were written again: the person's pick stays while it is still one of them
       else if (
         v !== start &&
@@ -429,6 +537,147 @@ export function mountSurface(
         offers(x, v)
       )
         setValue(x, v)
+    }
+  }
+
+  /** What a control holds, as an event says it. */
+  const typed = (c: Element, start?: boolean) => {
+    const v = valueOf(c, start)
+    return typeof v === 'string' ? (typedValue(attr(c, 'type'), v) ?? null) : v
+  }
+  // fields with an action: what was last told of each control, and the ones whose change waits for a rest
+  const told = new WeakMap<Element, ReturnType<typeof typed>>()
+  const due = new Map<
+    Element,
+    { rest: ReturnType<typeof setTimeout>; at: State }
+  >()
+  const drop = (f: Element) => {
+    clearTimeout(due.get(f)?.rest)
+    due.delete(f)
+  }
+  const wait = (f: Element, at = state()) => {
+    drop(f)
+    due.set(f, { rest: setTimeout(() => tell(f), REST), at })
+  }
+  const tell = (f: Element) => {
+    // the state the person was looking at, whatever came while it rested
+    const at = due.get(f)?.at
+    drop(f)
+    const c = controls(f)[0]
+    if (!c) return
+    const value = typed(c)
+    if (value === (told.has(c) ? told.get(c) : typed(c, true))) return
+    told.set(c, value)
+    taken.add(c)
+    const key = f.querySelector('[data-key]')?.getAttribute('data-key')
+    report(
+      {
+        kind: 'change',
+        ...node(f),
+        action: attr(f, 'data-a')!,
+        ...(key && { key }),
+        value,
+      },
+      at,
+    )
+  }
+  // the states of each block and details with an action, as they last were: a difference that no patch made is the person's
+  const seen = new WeakMap<Element, Record<string, string>>()
+  const look = (say: boolean) => {
+    for (const x of root.querySelectorAll('[data-a]')) {
+      if (x.matches('form,button,label,fieldset')) continue
+      const now = Object.fromEntries(
+        [...x.attributes].flatMap(({ name, value }) =>
+          isState(name) ? [[name.slice(7), value]] : [],
+        ),
+      )
+      if (x.localName === 'details')
+        now.open = (x as HTMLDetailsElement).open ? 'on' : 'off'
+      const was = seen.get(x)
+      seen.set(x, now)
+      if (say && was)
+        for (const [state, value] of Object.entries(now))
+          if (own(was, state) && was[state] !== value)
+            report({
+              kind: 'state',
+              ...node(x),
+              action: attr(x, 'data-a')!,
+              state,
+              value,
+            })
+    }
+  }
+
+  // by a click, a key or a pause of the states script, and the open mark of a details
+  const watch = new MutationObserver(() => look(true))
+  watch.observe(root, { subtree: true, attributes: true })
+  const off = (x: Element) =>
+    x.matches(':disabled') || !!x.closest('[aria-disabled=true]')
+
+  /** An element of the page's own DOM that the product draws in, shown at the slot of an island. */
+  type Island = {
+    name: string
+    text: string
+    at: Element
+    hear: ((settings: Record<string, unknown>) => void)[]
+    end(): void
+  }
+  const islands = new Map<string, Island>()
+  const boxes = new WeakSet<EventTarget>()
+  const drawIslands = () => {
+    for (const [id, i] of islands)
+      if (attr(els.get(id) ?? root.host, 'data-i') !== i.name) {
+        islands.delete(id)
+        i.end()
+      }
+    for (const [id, { attrs }] of held) {
+      const name = attrs['data-i']
+      const make =
+        name !== undefined && own(options.islands ?? {}, name)
+          ? options.islands![name]
+          : undefined
+      if (!make) continue
+      const text = attrs['data-i-c'] ?? '{}'
+      const was = islands.get(id)
+      if (was?.text === text && was.at === els.get(id)) continue
+      if (was?.hear.length && was.at === els.get(id)) {
+        was.text = text
+        for (const f of was.hear) run(() => f(JSON.parse(text)))
+        continue
+      }
+      was?.end()
+      const at = els.get(id) as HTMLElement
+      const box = doc.createElement('div')
+      box.slot = `i-${id}`
+      boxes.add(box)
+      let stop: unknown
+      const i: Island = {
+        name: name!,
+        text,
+        at,
+        hear: [],
+        end() {
+          run(() => typeof stop === 'function' && stop())
+          box.remove()
+          at.style.removeProperty('display')
+        },
+      }
+      islands.set(id, i)
+      // the box is as high as the island keeps
+      at.style.setProperty('display', 'grid')
+      el.append(box)
+      try {
+        stop = make(box, JSON.parse(text), {
+          on: (event, f) => void (event === 'settings' && i.hear.push(f)),
+        })
+      } catch (e) {
+        // the fallback shows again
+        i.end()
+        i.hear = []
+        run(() => {
+          throw e
+        })
+      }
     }
   }
 
@@ -444,7 +693,13 @@ export function mountSurface(
       checkPatch(p)
       const v = verdict(p, shown)
       if (v !== 'apply') return v === 'ignore'
+      p.nodes = { ...p.nodes, ...p.newer }
       const next = mergeEntries(p, held)
+      // before the fonts are set: an edit out of place changes nothing
+      const c =
+        typeof p.css === 'object'
+          ? editCss(cssText, p.css)
+          : (p.css ?? (p.from === 0 ? '' : cssText))
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
       if (f !== fontText) {
         try {
@@ -466,35 +721,62 @@ export function mountSurface(
           setFontSheet(!!fontText)
         }
       }
-      const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
+      // what the person changed is told before this patch, so on the state it was changed in
+      look(true)
+      // a row in the hand is of the surface before, though this one may have one with its key
+      if (shown?.surface !== p.surface) {
+        letGo()
+        pick()
+      }
       const refocus = keepFocus()
-      draw(next)
-      if (shown?.surface === p.surface) announce(next)
+      draw(next, p.from === 0)
+      const later = shown?.surface === p.surface
+      if (later) announce(next)
+      // the outermost of what this patch adds: an element made again has an id that was held
+      const added =
+        later && appear
+          ? [...next.keys()].filter(
+              id => !held.has(id) && held.has(parents.get(id)!),
+            )
+          : []
       held = next
+      acts = p.actions ?? (p.from === 0 ? [] : acts)
       refocus()
-      shown = { surface: p.surface, v: p.v }
+      // of another surface each reset is new, as what was typed in the one before is in its fields; on an empty view nothing was
+      const before = !shown ? p.v : shown.surface === p.surface ? shown.v : 0
+      shown = { surface: p.surface, v: p.v, revision: p.revision }
       states?.abort()
       const ac = (states = new AbortController())
       const hooked: Element[] = []
+      const hook = (e: Element | null) => {
+        if (!e || own(e, 'closest')) return e
+        hooked.push(e)
+        // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
+        e.closest = (c: string) =>
+          /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
+            ? hook(Element.prototype.closest.call(e, c))
+            : null
+        e.addEventListener = (
+          t: string,
+          f: (e: Event) => void,
+          o?: AddEventListenerOptions,
+        ) =>
+          Element.prototype.addEventListener.call(e, t, x => ours(x) && f(x), o)
+        return e
+      }
+      // ids are found only inside the shadow root; a goTo is reported, never followed
+      const page: Parameters<typeof hostStates>[0] = {
+        querySelectorAll: q => {
+          const l = root.querySelectorAll(q)
+          l.forEach(hook)
+          return l
+        },
+        getElementById: id => root.getElementById(id),
+      }
       run(() =>
-        // ids are found only inside the shadow root; a goTo is reported, never followed
         hostStates(
-          {
-            querySelectorAll: q => {
-              const l = root.querySelectorAll(q)
-              hooked.push(...l)
-              // the script asks `closest` for `[data-s-<arg>]` and a tab's `[role=tablist]`, no selector for a goTo's address: only those are let through
-              l.forEach(e => {
-                e.closest = (c: string) =>
-                  /^\[(data-s-[a-z0-9-]+|role=tablist)\]$/.test(c)
-                    ? Element.prototype.closest.call(e, c)
-                    : null
-              })
-              return l
-            },
-            getElementById: id => root.getElementById(id),
-          },
+          page,
           {
             matchMedia: q => matchMedia(q),
             getComputedStyle: e => getComputedStyle(e),
@@ -510,8 +792,49 @@ export function mountSurface(
           ac.signal,
         ),
       )
-      // the script asks `closest` only while it sets up; no override stays on an element the page can see
-      for (const e of hooked) delete (e as { closest?: unknown }).closest
+      // the script asks for these only while it sets up; no override stays on an element the page can see
+      for (const e of hooked as Partial<Element>[]) {
+        delete e.closest
+        delete e.addEventListener
+      }
+      for (const [id, at] of Object.entries(p.reset ?? {})) {
+        const x = els.get(id)
+        if (!x || at <= before) continue
+        const { attrs } = held.get(id)!
+        if (x.matches('form,label,fieldset'))
+          for (const c of controls(x)) {
+            setValue(c, valueOf(c, true))
+            taken.delete(c)
+            told.delete(c)
+            const f = c.closest(FIELD)
+            if (f) drop(f)
+          }
+        for (const k of Object.keys(attrs))
+          if (isState(k)) page._P?.(x, k, attrs[k]!)
+        if (x.localName === 'details')
+          (x as HTMLDetailsElement).open = own(attrs, 'open')
+        const h = grab(x)
+        if (h) putBack(h.list, held)
+      }
+      drawIslands()
+      look(false)
+      const come = added.map(id => els.get(id)!)
+      if (isFn(appear)) {
+        if (come[0]) run(() => appear(come))
+      } else if (!matchMedia('(prefers-reduced-motion:reduce)').matches)
+        for (const x of come)
+          x.animate(
+            [
+              {
+                offset: 0,
+                opacity: 0,
+                ...(appear === 'rise' && { translate: '0 16px' }),
+              },
+            ],
+            { duration: 400, easing: 'ease-out' },
+          )
+      // the last words of a field that this patch took away
+      for (const f of [...due.keys()]) if (!root.contains(f)) tell(f)
       return true
     },
     setScheme(to) {
@@ -520,8 +843,22 @@ export function mountSurface(
       scheme = to
       paint()
     },
+    actions: () =>
+      [...root.querySelectorAll('[data-a]')].flatMap(x => {
+        const at = node(x)
+        const act = acts.find(a => a.node === at.node)
+        const c = x.matches(FIELD) ? controls(x)[0] : x
+        return act && x.checkVisibility() && c && !off(c)
+          ? [{ ...structuredClone(act), ...at }]
+          : []
+      }),
     destroy() {
       if (!live) return
+      ;[...due.keys()].forEach(tell)
+      // `onAction` may have destroyed it
+      if (!live) return
+      watch.disconnect()
+      islands.forEach(i => i.end())
       live = false
       clearTimeout(timer)
       views.delete(el)
@@ -534,13 +871,32 @@ export function mountSurface(
     },
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
-  const report = (e: SurfaceEvent) => run(() => options.onAction(e))
+  // not `randomUUID`, which a page without https has not
+  const seed = crypto.getRandomValues(new Uint32Array(3)).join('-')
+  let count = 0
+  const state = (): State => {
+    // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
+    const { surface, v, revision } = shown ?? { v: 0 }
+    return {
+      ...(surface && { surface }),
+      v,
+      ...(revision !== undefined && { revision }),
+    }
+  }
+  const report = (e: Told, at = state()) => {
+    // in the order they were made: what waits is told first
+    if (e.kind !== 'change') [...due.keys()].forEach(tell)
+    run(() => options.onAction({ ...e, ...at, id: `${seed}-${++count}` }))
+  }
+  /** Not an event of what the page draws in an island, which passes through the root on its way: that is the page's own. By the path, as a listener may have removed the target. */
+  const ours = (e: Event) =>
+    isEl(e.target) && !e.composedPath().some(x => boxes.has(x))
   const on = (
     type: string,
     fn: (e: Event, t: Element) => void,
     capture = false,
   ) =>
-    root.addEventListener(type, e => isEl(e.target) && fn(e, e.target), {
+    root.addEventListener(type, e => ours(e) && fn(e, e.target as Element), {
       signal: abort.signal,
       capture,
     })
@@ -583,10 +939,25 @@ export function mountSurface(
       input: Object.fromEntries(input), // own keys only, so `__proto__` is a key; the last duplicate wins
     })
   })
-  on('input', (_, t) => {
+  /** A change of a field with an action: a choice is told at once, a text once it rests, and nothing of a word an input method is still composing. */
+  const changed = (e: Event, t: Element) => {
+    const f = t.closest(FIELD)
+    if (!f) return
+    if ((e as InputEvent).isComposing) drop(f)
+    else if (t.matches('select,[type=checkbox],[type=radio]')) tell(f)
+    else wait(f)
+  }
+  on('input', (e, t) => {
     taken.delete(t)
     const group = t.closest('fieldset')
     if (group) taken.delete(group)
+    changed(e, t)
+  })
+  on('compositionend', changed)
+  // the person left the field, or pressed Enter in it
+  on('change', (_, t) => {
+    const f = t.closest(FIELD)
+    if (f && due.has(f)) tell(f)
   })
   // capture phase: the states script runs at the target, before the bubble listener below
   on(
@@ -601,12 +972,157 @@ export function mountSurface(
   on('click', (e, t) => {
     link(e, t)
     const b = t.closest('button[data-a]')
-    if (b)
+    if (b && !b.matches('[data-move]')) {
+      const value = attr(b, 'value')
       report({
         kind: 'press',
         ...node(b),
         action: attr(b, 'data-a')!,
+        ...(value !== null && { value }),
       })
+    }
+  })
+
+  /** A row held by its handle: its block, and where it was. */
+  type Held = { b: HTMLElement; row: Element; list: string; from: number }
+  const rowOf = (x: Element) => node(x).row
+  const rowsBy = (h: Held) =>
+    [...(h.row.parentElement?.children ?? [])].filter(
+      x => rowOf(x) !== undefined,
+    )
+  function grab(t: Element): Held | undefined {
+    const b = t.closest<HTMLElement>('button[data-move]')
+    let row: Element | undefined
+    for (let x: Element | null = b; x; x = x.parentElement)
+      if (rowOf(x) !== undefined) row = x
+    // a table's rows are in a part of it that has no id
+    const list = row?.parentElement?.closest('[data-id]')
+    if (!b || !row || !list) return
+    const h = { b, row, list: attr(list, 'data-id')!, from: 0 }
+    h.from = rowsBy(h).indexOf(row)
+    return h
+  }
+  /** The rows between move past it, so it keeps the focus and the pointer. */
+  const shift = (h: Held, to: number) => {
+    const all = rowsBy(h)
+    const i = all.indexOf(h.row)
+    if (to < 0 || to >= all.length || to === i) return
+    if (to > i) h.row.before(...all.slice(i + 1, to + 1))
+    else h.row.after(...all.slice(to, i))
+    if (status) {
+      // its name and its place, with no word to translate
+      const text = `${attr(h.b, 'aria-label') ?? h.b.textContent} ${to + 1}/${all.length}`
+      status.textContent = text
+      setTimeout(() => {
+        if (status.textContent === text) status.textContent = ''
+      }, SPOKEN)
+    }
+  }
+  /** A row and its neighbours, as they are now. */
+  const near = (h: Held): Move => {
+    const all = rowsBy(h)
+    const i = all.indexOf(h.row)
+    const [after, before] = [all[i - 1], all[i + 1]].map(x => x && rowOf(x))
+    return {
+      row: rowOf(h.row)!,
+      ...(after !== undefined && { after }),
+      ...(before !== undefined && { before }),
+    }
+  }
+  const place = (h: Held) => {
+    if (rowsBy(h).indexOf(h.row) === h.from) return
+    const at = near(h)
+    moved.set(h.list, [...(moved.get(h.list) ?? []), at])
+    report({
+      kind: 'move',
+      node: node(h.b).node,
+      action: attr(h.b, 'data-a')!,
+      ...at,
+    })
+  }
+  let drag: Held | undefined
+  let picked: Held | undefined
+  let dragged = false
+  const pick = (h?: Held) => {
+    picked?.b.setAttribute('aria-pressed', 'false')
+    picked = h
+    h?.b.setAttribute('aria-pressed', 'true')
+  }
+  const letGo = () => {
+    if (drag?.row.isConnected) shift(drag, drag.from)
+    drag = undefined
+  }
+  on('pointerdown', (e, t) => {
+    const { button, pointerId } = e as PointerEvent
+    dragged = false
+    drag = button ? undefined : grab(t)
+    drag?.b.setPointerCapture(pointerId)
+  })
+  // a browser that gives a pressed button no focus (Safari) would send Escape past the surface
+  on('mousedown', (e, t) => {
+    const h = grab(t)
+    if (!h) return
+    e.preventDefault()
+    h.b.focus({ preventScroll: true })
+  })
+  on('pointermove', e => {
+    if (!drag?.row.isConnected) return
+    const { clientX: x, clientY: y } = e as PointerEvent
+    const all = rowsBy(drag)
+    const over = root.elementFromPoint(x, y)
+    const to = all.findIndex(r => r.contains(over))
+    const i = all.indexOf(drag.row)
+    if (to < 0 || to === i) return
+    const a = drag.row.getBoundingClientRect()
+    const b = all[to]!.getBoundingClientRect()
+    // once the pointer would be on the row in its new place, so that rows of unlike sizes do not change places back and forth
+    const side = b.top < a.bottom && a.top < b.bottom
+    if (
+      side
+        ? b.left > a.left
+          ? x < b.right - a.width
+          : x > b.left + a.width
+        : b.top > a.top
+          ? y < b.bottom - a.height
+          : y > b.top + a.height
+    )
+      return
+    dragged = true
+    shift(drag, to)
+    drag.row.scrollIntoView({ block: 'nearest' })
+  })
+  on('pointerup', () => {
+    if (drag?.row.isConnected) place(drag)
+    drag = undefined
+    // the click that ends a drag is no press; not every browser sends one
+    setTimeout(() => (dragged = false))
+  })
+  on('pointercancel', letGo)
+  on('keydown', (e, t) => {
+    const { key, altKey, ctrlKey, metaKey, shiftKey } = e as KeyboardEvent
+    if (key === 'Escape') {
+      letGo()
+      pick()
+    }
+    const h = grab(t)
+    if (!h || !/^Arrow/.test(key) || altKey || ctrlKey || metaKey || shiftKey)
+      return
+    e.preventDefault()
+    const rtl = getComputedStyle(h.row.parentElement!).direction === 'rtl'
+    const back = key === 'ArrowUp' || key === (rtl ? 'ArrowRight' : 'ArrowLeft')
+    shift(h, h.from + (back ? -1 : 1))
+    place(h)
+  })
+  // without a drag: one press picks the row up, the next one says where it goes
+  on('click', (_, t) => {
+    const h = grab(t)
+    if (!h || dragged) return
+    if (picked?.b.isConnected && picked.list === h.list && picked.b !== h.b) {
+      const now = grab(picked.b)!
+      shift(now, h.from)
+      place(now)
+      pick()
+    } else pick(picked?.b === h.b ? undefined : h)
   })
   on('auxclick', (e, t) => link(e, t, (e as MouseEvent).button === 1))
   views.set(el, view)
@@ -622,16 +1138,19 @@ const words = (s: string): ReadonlySet<string> => new Set(s.split(' '))
 
 /** The tags the compiler writes for a surface, lower case. */
 export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'a article aside blockquote br button caption circle code defs details div ellipse fieldset figcaption figure filter form g h1 h2 h3 h4 h5 h6 hr img input label legend li line main marker mask nav ol optgroup option p path polygon polyline pre rect section select span stop summary svg table tbody td text textarea th thead tr ul video ' +
+  'a article aside blockquote br button caption circle code defs details div ellipse fieldset figcaption figure filter form g h1 h2 h3 h4 h5 h6 hr img input label legend li line main marker mask nav ol optgroup option p path polygon polyline pre rect section select slot span stop summary svg table tbody td text textarea th thead tr ul video ' +
     SVG_TAGS.toLowerCase(),
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-row data-tip dir disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-i data-i-c data-id data-key data-move data-off data-row data-tip dir disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
 export const STATE_ATTR = /^data-s-[a-z0-9-]+$/
+/** The states themselves, not what the compiler writes under the same prefix. */
+const isState = (n: string) =>
+  STATE_ATTR.test(n) && !/^data-s-(on|pattern|open)$/.test(n)
 /** What the compiler writes in lower case, and what the SVG parser names it. */
 export const SVG_CASE: Readonly<Record<string, string>> =
   /* @__PURE__ */ Object.fromEntries(
@@ -689,10 +1208,11 @@ function checkElement(e: unknown): void {
   for (const [name, v] of Object.entries(e.attrs)) {
     if (typeof v !== 'string') bad(`is malformed: ${name} is not text`)
     if (!ATTRS.has(name) && !STATE_ATTR.test(name)) no('an attribute', name)
-    // the compiler writes `name` only on `details` and a radio, every `id` with a dash (`w-...`); neither may clobber a DOM property
+    // the compiler writes `name` only on `details`, a radio and the slot of an island, every `id` with a dash (`w-...`); neither may clobber a DOM property
     if (
       name === 'name' &&
       e.tag !== 'details' &&
+      !(e.tag === 'slot' && /^i-/.test(v as string)) &&
       !(e.tag === 'input' && e.attrs.type === 'radio')
     )
       no('an attribute', name)
@@ -750,8 +1270,38 @@ export function checkPatch(p: unknown): asserts p is Patch {
     !int(p.v) ||
     (p.from as number) < 0 ||
     (p.from as number) > (p.v as number) ||
-    [p.css, p.fonts].some(v => v !== undefined && typeof v !== 'string') ||
-    !plain(p.nodes)
+    (p.revision !== undefined &&
+      (!int(p.revision) || (p.revision as number) < 0)) ||
+    (p.fonts !== undefined && typeof p.fonts !== 'string') ||
+    // edits are of a text that is shown, so a full state has none
+    !(
+      p.css === undefined ||
+      typeof p.css === 'string' ||
+      (p.from !== 0 &&
+        Array.isArray(p.css) &&
+        p.css.every(
+          e =>
+            Array.isArray(e) &&
+            e.length === 3 &&
+            int(e[0]) &&
+            int(e[1]) &&
+            typeof e[2] === 'string',
+        ))
+    ) ||
+    (p.actions !== undefined &&
+      !(
+        Array.isArray(p.actions) &&
+        p.actions.every(
+          a =>
+            plain(a) &&
+            [a.node, a.name, a.description].every(v => typeof v === 'string') &&
+            (a.input === undefined || plain(a.input)),
+        )
+      )) ||
+    !plain(p.nodes) ||
+    (p.newer !== undefined && !plain(p.newer)) ||
+    (p.reset !== undefined &&
+      !(plain(p.reset) && Object.values(p.reset).every(int)))
   )
     bad('is malformed')
   const f = (p as Patch).fonts
@@ -761,10 +1311,24 @@ export function checkPatch(p: unknown): asserts p is Patch {
   )
     badFont()
   try {
-    for (const e of Object.values((p as Patch).nodes)) checkElement(e)
+    const { nodes, newer } = p as Patch
+    for (const e of Object.values({ ...nodes, ...newer })) checkElement(e)
   } catch (e) {
     throw deep(e)
   }
+}
+
+/** The CSS text that a patch's edits make of the one shown. */
+export function editCss(shown: string, edits: CssEdit[]): string {
+  let out = ''
+  let end = 0
+  for (const [at, remove, text] of edits) {
+    if (at < end || remove < 0 || at + remove > shown.length)
+      bad('has a style edit out of place')
+    out += shown.slice(end, at) + text
+    end = at + remove
+  }
+  return out + shown.slice(end)
 }
 
 /** The entries after `patch`, in tree order from '': a full state (`from` 0) replaces `held`; a partial one is laid over it. Ids are read with `Object.hasOwn`. Throws on a missing '' or a missing, repeated or circular reference. Ids nothing reaches are left out. */
@@ -813,26 +1377,6 @@ export function verdict(
   if (patch.from === 0) return !same || patch.v >= shown!.v ? 'apply' : 'ignore'
   if (!same || patch.from > shown!.v) return 'missed'
   return patch.from < shown!.v ? 'ignore' : 'apply'
-}
-
-/** `node` is the `data-id` before the first `~`; `row` the UTF-8 text of the `k<hex>` segment, if any. */
-export function nodeOf(dataId: string): { node: string; row?: string } {
-  const [node, ...rest] = dataId.split('~') as [string, ...string[]]
-  for (const s of rest) {
-    const hex = /^k((?:[0-9a-f]{2})*)$/.exec(s)?.[1]
-    if (hex !== undefined)
-      try {
-        return {
-          node,
-          row: new TextDecoder('utf-8', { fatal: true }).decode(
-            Uint8Array.from(hex.match(/../g) ?? [], h => parseInt(h, 16)),
-          ),
-        }
-      } catch {
-        return { node } // not UTF-8: no row
-      }
-  }
-  return { node }
 }
 
 /** `type` is the input's `type` attribute, `null` for a textarea. A number input or a range gives a number, an empty one undefined (left out); everything else the text. */

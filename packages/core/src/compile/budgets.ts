@@ -1,5 +1,9 @@
 import type { Problem } from '../document/index.ts'
-import { ISLAND_MODULE_MAX, TOOL_SCRIPT_MAX } from '../registry/island.ts'
+import {
+  ISLAND_MODULE_MAX,
+  SURFACE_MODULE_MAX,
+  TOOL_SCRIPT_MAX,
+} from '../registry/island.ts'
 import { HOST_LIMITS } from '../registry/limits.ts'
 import type { Registry } from '../registry/registry.ts'
 
@@ -8,6 +12,8 @@ export const BUDGETS = {
   appScripts: HOST_LIMITS.appScripts.from,
   /** One island module, unless it declares less. */
   islandModule: ISLAND_MODULE_MAX,
+  /** The page module of `@culmjs/surface`, on a page with a surface. It is not part of `appScripts`. */
+  surface: SURFACE_MODULE_MAX,
   /** The one tool script of a site; checked when its plug-in registers, so `checkBudgets` has no row for it. */
   toolScript: TOOL_SCRIPT_MAX,
   /** Inline shader source per page. WASM sizes are enforced at registration. */
@@ -24,6 +30,7 @@ const raised = (key: keyof typeof HOST_LIMITS) =>
 const WAY: Record<string, string> = {
   css: 'raise it with limits.css in culm.json (the limits option of a compile)',
   appScripts: `it counts the scripts and island modules the page loads; ${raised('appScripts')}`,
+  surface: 'use the @culmjs/surface of the same version as Culm',
   gpuShaderData: 'use fewer or shorter shaders on the page',
   elements: 'put fewer blocks or repeated rows on the page',
   depth: `nest fewer blocks, or ${raised('depth')}`,
@@ -64,6 +71,8 @@ export type PageStats = {
     frame?: number
     /** The bytes of the island modules the page loads, together. */
     modules?: number
+    /** The page module of `@culmjs/surface`, once, however many surfaces the page has. It has its own ceiling and is not part of `appScripts`. */
+    surface?: number
     /** The site's tool script, on a page that carries a tool table. Reported, and not part of `appScripts`. */
     tool?: number
     /** The scripts a host adds, together. Reported, and not part of `appScripts`: the host sets its own ceiling. */
@@ -104,6 +113,7 @@ export function checkBudgets(
     search = 0,
     frame = 0,
     modules = 0,
+    surface = 0,
   } = stats.scriptBytes
   const measured: [keyof typeof BUDGETS, number][] = [
     ['css', stats.styleBytes - (stats.styleExempt ?? 0)],
@@ -111,6 +121,7 @@ export function checkBudgets(
       'appScripts',
       live + nav + islands + pointer + tools + search + frame + modules,
     ],
+    ['surface', surface],
     ['gpuShaderData', stats.gpuData?.shaderBytes ?? 0],
     ['elements', stats.elements],
     ['depth', stats.depth],

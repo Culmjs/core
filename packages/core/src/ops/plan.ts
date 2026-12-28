@@ -119,7 +119,7 @@ const TABLE: { [K in Op['op']]: OpFn<K> } = {
   setTool: nodes.setTool,
   setActs: nodes.setActs,
 }
-/** The only operations `plan` accepts with a surface profile. `setAction` is held here, so the site's table and names stay as they are. */
+/** The only operations `plan` accepts with a surface profile. `setAction` and `reset` are held here, so the site's table and names stay as they are. */
 const SURFACE_TABLE = {
   add: nodes.add,
   setProps: nodes.setProps,
@@ -130,6 +130,10 @@ const SURFACE_TABLE = {
   setAction: nodes.setAction,
   insertBlock: blocks.insertBlock,
   setBlockSetting: blocks.setBlockSetting,
+  replace: nodes.replace,
+  setStates: nodes.setStates,
+  bindData: nodes.bindData,
+  reset: nodes.reset,
 } satisfies Record<SurfaceOp['op'], unknown>
 /** The operation names in the order of the spec's table. */
 export const OP_NAMES: readonly Op['op'][] = [
@@ -452,6 +456,12 @@ export function projectOps(
   return r.ok ? { ok: true, doc: r.doc, notes: r.notes } : r
 }
 
+/** What a batch made and changed, as the diff reports it, so the two cannot disagree. */
+const changesOf = (doc: SiteDocument, work: SiteDocument) => {
+  const d = diffAll(doc, work)
+  return { ...affected(d), pages: d.pages }
+}
+
 /** Validate the actual final projection, then diff it. Touches no store. With `surface`, the batch is for a runtime surface; the site's own checks still run. */
 export function plan(
   doc: SiteDocument,
@@ -465,6 +475,7 @@ export function plan(
     SITE,
     site.droppedValue,
     siteNotes,
+    changesOf,
     doc,
     registry,
     request,
@@ -473,16 +484,17 @@ export function plan(
   )
 }
 
-/** `plan` for a runtime surface, without the site's operations and checks, so the surface client leaves them out. */
+/** `plan` for a runtime surface, without the site's operations and checks and the diff, so the surface client leaves them out: a surface compares what it draws. */
 export function planSurface(
   doc: SiteDocument,
   registry: Registry,
   request: SurfaceRequest,
   allow: Allow | undefined,
   profile: SurfaceProfile,
-): PlanResult {
+): { ok: true; doc: SiteDocument } | Extract<PlanResult, { ok: false }> {
   return planWith(
     SURFACE_TABLE,
+    undefined,
     undefined,
     undefined,
     undefined,
@@ -499,6 +511,7 @@ function planWith(
   checks: SiteChecks | undefined,
   droppedValue: typeof site.droppedValue | undefined,
   notesOf: typeof siteNotes | undefined,
+  changes: typeof changesOf | undefined,
   doc: SiteDocument,
   registry: Registry,
   request: ChangeRequest | SurfaceRequest,
@@ -572,13 +585,10 @@ function planWith(
       }
     }
 
-    // What the batch made and changed is what the diff reports, so the two cannot disagree.
-    const d = diffAll(doc, work)
     return {
       ok: true,
       doc: work,
-      ...affected(d),
-      pages: d.pages,
+      ...(changes?.(doc, work) ?? { created: [], changed: [], pages: [] }),
       notes: [...notes, ...(notesOf?.(doc, work) ?? [])],
     }
   } catch (e) {

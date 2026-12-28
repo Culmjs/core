@@ -74,7 +74,12 @@ export function openStream(apply: Surface['apply']): SurfaceStream {
     if (!r.ok) return refuse(r.problems)
     applied++
     step.patches.push(r.patch)
-    step.lines.push({ line, ok: true, op: op as SurfaceOp })
+    step.lines.push({
+      line,
+      ok: true,
+      op: op as SurfaceOp,
+      ...(r.notices && { notices: r.notices }),
+    })
   }
 
   // a function, so the checks before a `take` do not narrow what it may set

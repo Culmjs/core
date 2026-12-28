@@ -53,8 +53,8 @@ export type Page = {
   tab(): Promise<void>
   /** Send one trusted key transition (an activation key, Escape, an arrow key, Home or End), allowing observation while held. */
   key(key: keyof typeof KEY_CODES, down: boolean): Promise<void>
-  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too. */
-  pointer(x: number, y: number, click?: boolean): Promise<void>
+  /** Move a trusted mouse pointer to a point of the window, so `:hover` follows it; with `click`, press and release the left button there too, or only one of the two for a drag. */
+  pointer(x: number, y: number, click?: boolean | 'down' | 'up'): Promise<void>
   /** Turn the wheel over a place, by CSS px: down is positive. */
   wheel(x: number, y: number, by: number): Promise<void>
   /** Actual browser accessibility names, in tree order. */
@@ -660,6 +660,8 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
   hub.owners.set(targetId, owner)
   hub.last = owner
   const errors: string[] = []
+  // the left button is down (`pointer`)
+  let held = false
   let scheme: 'light' | 'dark' | undefined,
     reduce = true,
     forced = false
@@ -784,11 +786,19 @@ async function newPage(cdp: Cdp, hub: Hub, initScript?: string): Promise<Page> {
       })
     },
     async pointer(x, y, click) {
-      await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+      await s('Input.dispatchMouseEvent', {
+        type: 'mouseMoved',
+        x,
+        y,
+        ...(held && { button: 'left', buttons: 1 }),
+      })
       if (!click) return
       const at = { x, y, button: 'left', clickCount: 1 }
-      await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
-      await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
+      held = click === 'down'
+      if (click !== 'up')
+        await s('Input.dispatchMouseEvent', { type: 'mousePressed', ...at })
+      if (click !== 'down')
+        await s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at })
     },
     wheel: (x, y, by) =>
       s('Input.dispatchMouseEvent', {

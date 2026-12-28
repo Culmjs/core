@@ -21,6 +21,7 @@ import {
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
 import { createSurface } from '../src/index.ts'
+import { editCss } from '../src/mountHost.ts'
 import { changed, entries } from '../src/patch.ts'
 import type {
   Content,
@@ -84,6 +85,46 @@ export function registry(): Registry {
   return r
 }
 
+/** A map the page draws, and `P` with it. */
+export const TRIP: Plugin = {
+  name: 'trip',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  islands: [
+    {
+      name: 'map',
+      drawn: 'host',
+      size: { h: 320 },
+      settings: [
+        { key: 'places', label: 'Place ids, with commas', type: 'text' },
+        { key: 'zoom', label: 'Zoom', type: 'number', min: 1, max: 18 },
+        { key: 'more', label: 'More', type: 'link' },
+        { key: 'pin', label: 'Pin', type: 'asset' },
+        { key: 'line', label: 'Line', type: 'color' },
+      ],
+    },
+  ],
+}
+export const trip = (more: Partial<SurfaceOptions> = {}) => {
+  const r = registry()
+  r.use(TRIP)
+  return make({ registry: r, profile: { ...P, islands: ['map'] }, ...more })
+}
+export const mapNode = (settings: object = { places: 'louvre', zoom: 13 }) => ({
+  id: 'm',
+  kind: 'island',
+  props: { island: 'map', settings },
+  children: [
+    {
+      id: 'mf',
+      kind: 'text',
+      props: { runs: [{ text: 'They are 15 minutes apart on foot.' }] },
+    },
+  ],
+})
+
 export const text = (id: string, words: string, more: object = {}) =>
   ({
     op: 'add',
@@ -137,23 +178,48 @@ export function make(more: Partial<SurfaceOptions> = {}): Surface {
 /** The full state a mount holds after `patch`: `css`/`fonts` replaced when present, entries replaced, ids no entry reaches from '' dropped; `v` from the patch. */
 export function merge(state: Patch, patch: Patch): Patch {
   const all = { ...state.nodes, ...patch.nodes }
+  const full = {
+    ...state.nodes,
+    ...state.newer,
+    ...patch.nodes,
+    ...patch.newer,
+  }
   const nodes: Patch['nodes'] = {}
   const walk = (c: Content | PatchElement) => {
     if (typeof c === 'string') return
     if ('tag' in c) c.content.forEach(walk)
     else keep(c.id)
   }
+  const newer: Patch['nodes'] = {}
   const keep = (id: string) => {
     nodes[id] = all[id]!
+    if (full[id] !== all[id]) newer[id] = full[id]!
     walk(all[id]!)
   }
   keep('')
+  const rest = { ...state }
+  delete rest.newer
+  const actions = patch.actions ?? state.actions
+  delete rest.actions
+  delete rest.reset
+  const reset = Object.fromEntries(
+    Object.entries({ ...state.reset, ...patch.reset }).filter(([id]) =>
+      Object.hasOwn(nodes, id),
+    ),
+  )
   return {
-    ...state,
+    ...rest,
     v: patch.v,
-    css: patch.css ?? state.css,
+    revision: patch.revision,
+    css:
+      typeof patch.css === 'object'
+        ? editCss(state.css as string, patch.css)
+        : (patch.css ?? state.css),
     fonts: patch.fonts ?? state.fonts,
     nodes,
+    ...(Object.keys(newer).length && { newer }),
+    ...(actions?.length && { actions }),
+    ...(Object.keys(reset).length && { reset }),
   }
 }
 
@@ -163,6 +229,7 @@ const WEB = 'https://example.com/'
 const EVERY_PROFILE: SurfaceProfile = {
   ...P,
   kinds: [...PROFILE.kinds, 'icon'],
+  islands: ['map'],
   elements: 100000,
   depth: 100,
 }
@@ -412,13 +479,23 @@ function byHand(): Node[] {
                 btn(
                   'tact',
                   {},
-                  { action: { name: 'done', description: 'Done' } },
+                  {
+                    action: {
+                      name: 'done',
+                      description: 'Done',
+                      moves: 'row',
+                    },
+                  },
                 ),
               ],
             }),
           ],
         }),
       ],
+    }),
+    n('map', 'island', {
+      props: mapNode().props,
+      children: [word('mfall', [{ text: 'Map' }])],
     }),
     shape('s1', { type: 'rect', radius: [1, 2, 3, 4] }),
     shape('s2', { type: 'ellipse' }),
@@ -526,6 +603,7 @@ export function everything(): {
   options: SurfaceCompileOptions
 } {
   const reg = registry()
+  reg.use(TRIP)
   const doc = surfaceDoc(...generated(reg), ...byHand(), ...blocks(reg))
   return {
     doc,
@@ -544,14 +622,16 @@ export function everything(): {
 export function fullState(
   c: Extract<CompiledSurface, { ok: true }>,
   surface = 'all',
-): Patch {
+): Patch & { css: string } {
   return {
     surface,
     from: 0,
     v: 1,
+    revision: 0,
     css: c.css,
     fonts: c.fonts,
     nodes: changed(new Map(), entries(c.tree)),
+    ...(c.actions.length && { actions: c.actions }),
   }
 }
 
@@ -577,6 +657,27 @@ export const HOSTILE_PATCHES: {
   patch: unknown
   reason: RegExp
 }[] = [
+  {
+    name: "a slot of the page's own",
+    patch: holding({ a: el('slot', { name: 'title' }) }),
+    reason: /an attribute that is not allowed: name/,
+  },
+  ...[null, [], { a: 'x' }, { a: 1.5 }].map(reset => ({
+    name: `reset ${JSON.stringify(reset)}`,
+    patch: holding({ a: el('p') }, { reset }),
+    reason: /malformed/,
+  })),
+  ...[
+    {},
+    [null],
+    [{ node: 'a', name: 'b' }],
+    [{ node: 1, name: 'b', description: 'c' }],
+    [{ node: 'a', name: 'b', description: 'c', input: 'x' }],
+  ].map(actions => ({
+    name: `actions ${JSON.stringify(actions)}`,
+    patch: holding({ a: el('p') }, { actions }),
+    reason: /malformed/,
+  })),
   ...[
     'script',
     'iframe',

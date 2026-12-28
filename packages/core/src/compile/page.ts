@@ -140,7 +140,7 @@ import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
-import { SEARCH_CSS, TOOLS_CSS } from './stylesRules.ts'
+import { SEARCH_CSS, TOOLS_CSS, type classNames } from './stylesRules.ts'
 import { valueChoices } from '../document/choices.ts'
 import { lowerRows, rowMarks, writeCounts } from './rows.ts'
 import { motionCss } from './motion.ts'
@@ -629,6 +629,7 @@ export function prepare(
   surface?: {
     sources: ReadonlyMap<string, DataSource>
     layout?: SurfaceProfile['layout']
+    named?: ReturnType<typeof classNames>
   },
   /** The row the page, the first of the roots, is made from. */
   row?: Row,
@@ -688,6 +689,7 @@ export function prepare(
     parts,
     ...(follow && { follow }),
     prefix,
+    named: surface?.named,
     style: {
       fileUrl: r.links.file,
       fontFamily: ref => fontFamily(ref, r.fonts),
@@ -1422,10 +1424,11 @@ export function build(
     (toolFile ? byteLength(toolFile.content) : 0) +
     (scheme ? byteLength(SCHEME_SCRIPT) : 0)
   const moduleBytes =
-    islands.reduce((n, u) => n + u.file.bytes, 0) +
+    islands.reduce((n, u) => n + (u.def.surface ? 0 : u.file.bytes), 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
   const roomForNav =
     !(toolFile || search) || siteCount + islands.length + 12 < BUDGETS.elements
+  const surfaceBytes = islands.find(u => u.def.surface)?.file.bytes
   const swaps =
     canSwap &&
     roomForNav &&
@@ -1777,10 +1780,9 @@ export function build(
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
-        modules:
-          islands.reduce((n, u) => n + u.file.bytes, 0) +
-          frames.reduce((n, f) => n + f.script.module, 0),
+        modules: moduleBytes,
       }),
+      ...(surfaceBytes && { surface: surfaceBytes }),
       ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
       ...(tools && agent && { tool: agent.bytes }),
       ...(hostScripts.length && {

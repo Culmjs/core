@@ -43,6 +43,7 @@ import { STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
   SAFE_ID,
   TAGS,
+  str,
   labelOf,
   domId,
   rowsId,
@@ -61,7 +62,7 @@ import { islandElement } from './islands.ts'
 import { shapeElement } from './elementsShape.ts'
 import { closesAlso, textElement } from './elementsText.ts'
 import { type HtmlNode } from './html.ts'
-import { href, knownMedia, linkProps } from './links.ts'
+import { addressWords, href, knownMedia, linkProps } from './links.ts'
 
 export { stateAttrs, type ElementCtx } from './elementsBase.ts'
 
@@ -391,6 +392,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   })
   if (w.kind === 'image' && w.bind?.alt?.from === 'item')
     props.push(['alt', w.bind.alt.field])
+  if (w.bind?.tip?.from === 'item') out['data-r-tip'] = w.bind.tip.field
   if (props.length)
     out['data-r-prop'] = JSON.stringify(Object.fromEntries(props))
   return out
@@ -499,8 +501,12 @@ function draw(
   const spec = kindSpec(w.kind, ctx.kinds)
   if (!spec) return null
   const p: Props = w.props ?? {}
+  // in a live row or a sheet the rows script writes it
   const tip =
-    typeof p.tip === 'string' && p.tip && Object.hasOwn(spec.props, 'tip')
+    w.bind?.tip === undefined &&
+    typeof p.tip === 'string' &&
+    p.tip &&
+    Object.hasOwn(spec.props, 'tip')
       ? p.tip.slice(0, 120)
       : undefined
   const followed = [
@@ -523,7 +529,7 @@ function draw(
         ? domId(w.id)
         : undefined,
     ...(w.kind === 'button' &&
-      p.pressed !== undefined && {
+      (p.pressed !== undefined || w.action?.moves) && {
         'aria-pressed': String(p.pressed === true),
       }),
     ...dataAttrs(w, ctx),
@@ -904,6 +910,14 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       }
     : {}
   const rows = b.kids()
+  // with the drawing of its icon missing, a linked block shows words, or there is nothing to press
+  if (to !== undefined && rows.every(isBare)) {
+    const icon = iconIn(w)
+    const words =
+      icon &&
+      (str(icon.props?.label) || str(icon.props?.tip) || addressWords(to))
+    if (words) rows.push(linkProps(to, ctx.mail, words).text!)
+  }
   return el(
     tag,
     {
@@ -936,6 +950,21 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     },
     [fill, ...rows],
   )
+}
+
+/** It holds boxes only: no words, picture or drawing. */
+const isBare = (e: HtmlNode | string): boolean =>
+  typeof e !== 'string' &&
+  e.tag === 'div' &&
+  !e.raw &&
+  (e.children ?? []).every(isBare)
+
+const iconIn = (root: Node): Node | undefined => {
+  let icon: Node | undefined
+  walk(root, w => {
+    if (w.kind === 'icon') icon ??= w
+  })
+  return icon
 }
 
 /** The element tree of a node: one element per node, with the attributes the styles and page scripts select on. Null for a node that draws nothing. */

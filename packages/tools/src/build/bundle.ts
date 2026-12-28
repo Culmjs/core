@@ -97,7 +97,7 @@ export async function buildFiles(
   const site = compileSite(doc, siteOptions(project, hashes, data))
   return [
     ...hashed(site.files, hashes, project.held.fonts),
-    ...(await islandHashes(project.dir)),
+    ...(await islandHashes(project.dir, project.registry)),
     ...packageInputs(doc, project.loaded, project.registry),
   ]
 }
@@ -880,6 +880,7 @@ export async function buildSite(
       search?: CompiledSite['search']
       /** How many of the site's pages were taken from the last build, when any was. */
       reused?: { pages: number; of: number }
+      surface?: CompiledSite['surface']
     }
   | { ok: false; problems: Located[] }
 > {
@@ -925,7 +926,7 @@ export async function buildSite(
       registry,
       [
         ...hashed(site.files, hashes, project.held.fonts),
-        ...(await islandHashes(dir)),
+        ...(await islandHashes(dir, registry)),
         ...packageInputs(doc, loaded, registry),
       ],
       undefined,
@@ -1081,6 +1082,7 @@ export async function buildSite(
     ...(site.reused && {
       reused: { pages: site.reused, of: site.manifest.pages.length },
     }),
+    ...(site.surface && { surface: site.surface }),
     files: [
       ...written.map(f => f.path),
       ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

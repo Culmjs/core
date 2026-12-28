@@ -84,6 +84,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Surfaces draw a select, checkbox, radio, switch and range field, and take `min`, `max` and `step`. A number field with no `step` takes decimals.
 - Buttons side by side that set one state to each of its values say which is chosen (`aria-pressed`), on sites and surfaces.
 - **A button takes `pressed`**, for one that is on or off, on sites and surfaces. It writes `aria-pressed`, follows the state its click sets or toggles or the site value it sets, and can be bound to a row when no click of its own decides it. On a toggle it takes the place of `aria-expanded`, and Escape leaves the state alone unless another toggle of the same state has no `pressed`. The `current` layer is its look while on.
+- **An event of a surface says which state it was made on**: `v`, the drawn state, and `revision`, the document's. `apply(ops, { baseRevision: event.revision })` then refuses an answer to a document that has changed since. Every patch holds `revision`, and `surface.id`, `surface.v` and `surface.revision` read the present ones. Each event has an `id` too, so a server can do an event once that is sent again after a lost answer; `answerPage` does. A product that refuses unknown keys in an event has to let these and `surface` by.
+- **A surface takes `replace`, `setStates` and `bindData`**, as a site does. `apply([{ op: 'replace', id: 'homeroot', node }])` makes it look like one tree and sends only what differs.
+- **A field, a details and a block with a state on a surface may have an `action`.** A field then tells each change (`change`), alone or in a form, so a list of boxes to tick needs no form; a details and a state tell what the person opened or chose (`state`). A button's action takes a `value` that its press carries. A box that must be ticked is never ticked in advance on a surface.
+- **`surface.actions()`, `patch.actions` and `view.actions()`** list what a surface can report, with a JSON Schema of what each event carries.
+- **Rows a person moves on a surface.** A button in a keyed row with `moves: "row"` in its action moves the row by a drag, the arrow keys or two presses, in a list, a grid and a table, and reports its new neighbours (`move`).
+- **A surface in a page of a site**: an island with `"module": "@culmjs/surface/page"` and one live source, and `answerPage({ open, onEvent })` from `@culmjs/surface` on the server. Its script counts as `scriptBytes.surface`, with a ceiling of 30,000 of its own, and not in `appScripts`. See `docs/app/surface-in-a-page.md`.
+- **A surface may hold what the page draws itself**, such as a map: an island registered with `drawn: "host"` and named in `profile.islands`, drawn by `mountSurface(el, { islands })` in the page's own DOM, with its children as the fallback.
+- **`createSurface({ onChange })`** hears every change that was accepted, in one place to send patches and to save.
+- **`reset` on a surface** puts a field, a form, a state or a details back to what the document says, in one row or in all. No other patch takes away what a person typed or chose.
+- **`mountSurface(el, { fill: true })`** makes a surface at least as high as its element.
+- `@culmjs/surface` exports `createRegistry`, `emptySite`, `API_VERSION` and `SCHEMA_VERSION`, as `@culmjs/surface/client` does, so shared code takes them from either.
 - `surface.setScheme` and `view.setScheme` switch a live surface between light, dark and automatic.
 - `culm add font <family> [--weights 400,700] [--italic]` fetches a Google font and its licence into `fonts/`, and `culm add icon <set:name> …` fetches Iconify icons into `assets/icons/`.
 - A smaller copy beside a picture (`photo-800w.jpg` beside `photo.jpg`) is offered to small screens.
@@ -106,10 +117,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A use of a piece can give a part its own `on` and `tool`, in `overrides`.** `on` takes the place of the part's triggers, and an id in it names a part of the piece first and then a block of the page; `tool` takes the place of its tool, so two uses on one page can each offer their own. `[]` and `null` remove them. Each is judged on the page as built, and a problem is told at the word in `overrides`.
 - **A piece can have more than one slot**: a child of a use says which with `"slot": { "into": "actions" }`. "A component can have only one slot." is no longer said.
 - **`culm build` and `culm check` say how many pages change in place** on a site with `navigation: "swap"`, and name each page that loads in full with the reason. It takes the place of the line `loads in full:`, which knew only page tools.
+- **A surface may hold 1,500 elements, and says how many it holds.** `profile.elements` is 1 to 1,500 (it was 160), and the answer of every change, and `state()`, have `elements` and `depth`.
+- **A surface says which font or icon it could not draw.** `createSurface`, the answer of a change and the entry of a stream line may have `notices`: a font that is not in `fonts`, whose entry cannot be read (with the field that is wrong) or that has no `fontBase`, and an icon with no drawing. They refuse nothing, and each is told once. A font whose entry cannot be read keeps the system font of its `kind`: a serif stays a serif.
+- **What a surface adds can come in.** `mountSurface(el, { appear: 'fade' })`, or `'rise'`, moves the sections and rows a later patch adds, and `mcpAppsResource({ origin, appear })` does it in the MCP Apps view; a function gets the new elements. The first drawing does not move, and nothing does for a visitor who asks for less motion.
+- **The outline spelling writes a block with its settings, and a style that is on in one word.** `&note.b1 default heading="Cash"` inserts the block with that setting, and `row.r | wrap gap=8` is `wrap: true`.
+- `describeSurface` takes a `topic`: a text of its own, of at most 6,000 characters, on actions, charts, forms, layout, lists, states or styles, or on every setting of one kind. The result lists them in `topics`. With `document` the text names the colours and text styles of the site. The main text has a chart line and a field's `value`, and a new setting of a built-in kind no longer makes it longer. `DESCRIBE_VERSION` and `OUTLINE_VERSION` are 3.
+- `bind.tip` takes the tooltip and the description of a block from a field of its row, on a site, on a surface and in a live list, and `bind.label` names a chart from one.
+- `culm build` and `culm check` print the size of the surface script and its ceiling for a site with a surface in a page, and the `measure` tool returns it as `surface`.
+- A page says on `document` when a surface in it is drawn, replaced or gone: the event `culm:surface`, with `{ el, view }`. A script that makes tools of a surface drops those it made for that `el` each time ([docs](docs/app/surface-in-a-page.md#in-the-page)).
 
 ### Changed
 
 - **Pictures in a block that scrolls, a dialog or a popover wait until a visitor comes near them**, where their room is known. They loaded with the page. A page with such a picture gets a script of 1.4 kB, which fetches them one block ahead, and the ones a button opens as the pointer or the focus reaches it. A product page of 13 picture files that opened with 1.47 MB on a phone opens with 0.53 MB.
+- **A rule of the page for the element of a surface takes effect.** `mountSurface` wrote `display: block !important` on it, so `hidden`, `display: none` and `display: flex` did nothing. A page that has such a rule and saw no effect changes; so does one with `div:empty { display: none }`, as the element has no child of its own.
 - **One run tells every problem of a site.** `culm check`, `culm build`, `culm dev` and a refused `plan` or write over MCP stopped at the first stage that found one, so a site with faults of three kinds took three runs. They now come together, by file and line, without what is wrong only because of another. A syntax error in a page, a piece or a data file no longer hides the problems of the other files.
 - **A block written as another kind keeps its id when blocks in it are kept.** A page write that turned a column into a row stored the row under a new id, and every link, trigger and button that named the old one broke. So did a column written as an image or a text while a block that was in it moved elsewhere on the page.
 - **On a surface, removing a marked block is refused with rule `surface.required`**, was `required`, and says what to keep. The old sentence named an operation a surface does not have.
@@ -153,7 +173,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A required checkbox or switch is the visitor's to set: a tool on its form needs `confirm: "visitor"`, and the tool's schema names the box.
 - A tool's input schema names each required field that only the visitor can set.
 - A second call while a form is still sending is `busy`.
-- **Breaking:** a page left open during a deploy keeps the old mount, and stops updating when a patch holds something that mount does not know: `step` on a number field, `aria-pressed` on a choice button, or a new control. This also happens to a document that did not change. Deploy the mount before the server, and reload the page, or mount again with the new file, when `patch` throws.
+- **Breaking:** a page left open during a deploy keeps the old mount, and stops updating when a patch holds a control that mount cannot report. It keeps the last drawing it took and `patch` throws. **These controls need the new `mount.js`:** a checkbox, switch, radio, select or range field; a field, a `details` or a block with a state that has an `action`; a button whose `action` has a `value` or `moves`. Deploy the mount before the server, and reload the page, or mount again with the new file, when `patch` throws.
 - A surface no longer writes a `<main>`.
 - A block whose tree lacks an id, kind, name or slot is refused when it registers, with the path.
 - The default CSS limit of a page is 40,000 bytes (was 16,000), and the refusal names `limits.css` in `culm.json`.
@@ -166,6 +186,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check` prints one line for a finding seen in many cells, and what it did not look at.
 - An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
 - `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
+- **A surface sends the base rules of what it draws only.** An empty one sent those of a whole page, `body`, a sticky header and a form's thank-you among them: 1,111 characters of CSS now, from 2,640.
+- **A change of style on a surface sends what changed of the CSS, not all of it.** `patch.css` is a list of edits, `[at, remove, text]`, in a partial patch where that is shorter, and the whole text in a full state; a class is named by what it says, so a card put first no longer sends every other card. Ten recorded patches of cards went from 10,437 characters to 2,628. A page still on the mount of 0.0.1-beta.10 refuses such a patch and keeps what it shows; `surface.snapshot()` draws it there, with what the person typed (see Compatibility). A product that joins patches itself applies the edits, as `docs/app/surfaces.md` shows.
+- `Look['family']` is a list of names in place of any text, so an editor offers them and a wrong name is a type error. A family in a plain `string` needs a check or a cast (`as LookFamily`). `@culmjs/surface/client` exports `LOOK_FAMILIES`.
+- **`@culmjs/surface/client` no longer holds the drawings of Culm's icons.** Pass those you use as `icons`, from the new entry `@culmjs/surface/client-icons` (see Compatibility); a missing one is a notice. The module is 171,167 bytes with Brotli, where it was 163,968 in 0.0.1-beta.10, and the file of all the drawings is 11,448 more. So an app that loads both loads about 18,600 more than before, for what a surface can do now: new fields and their actions, rows that move, blocks in rows, styles by state. Nearly half of what was added is the checks of all that, the same as in Node. Without what left it (the shader parser, the picture sizes, the diff of two sites) it would be about 11,000 more. A plug-in's shader is judged in Node only. A surface no longer makes a diff of its document at each change. `@culmjs/core` exports `ICONS`.
 
 ### Fixed
 
@@ -185,6 +209,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A refusal of `plan` or `apply` with more than 20 problems says how many it leaves out**, in `more`, as `write` does.
 - **A block that becomes another kind keeps the text of the blocks in it in its file**, with their short forms and the comments around them. The whole block was written new.
 - **A child that stays when `replace` changes the block around it is no longer said to be gone**, with the findings it accepts. An agent that obeyed wrote it twice.
+- **A surface in a page that had to start again says so.** After a restart of the server a form that was sent was emptied with no word, as if it had arrived. A status line now says that nothing was sent, when the visitor had typed or pressed something; the island's setting `restarted` gives its words.
+- **A row held by a drag or a press is let go of when another surface is drawn in the place of its own.** It moved on the list of the next one, when that had a row with the same key.
+- **A 401 takes the surface off the page**, with what was typed in it, as a changed sign-in key does. It stayed on the screen of a person who had signed out in another tab.
+- **A text that could not be sent is sent when the surface leaves the page.** It waited for the next event, which never came.
+- **An `onEvent` that ends after its minute no longer takes the patches of the request after it** (`answerPage`): the page showed the older text until its next request.
+- **What was done on one surface is never done on the next one in its place.** Each event has the `id` of its surface as `event.surface`. After a change of person that the page cannot see, or a restart of the server, events that waited and a text at rest were given to `onEvent` with the new surface. The page now drops them, and `answerPage` too; after a restart it also clears what was typed, as it cannot know whose it was.
+- **What your page draws in an island of a surface keeps its own links, forms, keys and drags.** The surface cancelled them, and reported a link, or a form with `data-a`, as its own. An island in a form of the surface is drawn too: only its fallback showed.
+- **A second move of a row is not undone by the answer to the first**, nor is a row thrown back that is being dragged.
+- **What a person typed last is told** when a patch removes its field or the view is destroyed, and with the `v` and `revision` it was typed in.
+- **In Safari, Escape cancels the drag of a row**, as in other browsers.
+- **A surface stays in its box in Safari too**, when the page makes the host `inline` or `contents`: a block placed outside it could lie over the page's own buttons.
+- **No address reaches your page through the settings of an island it draws.** In such a setting an `asset` takes only the plain id of a file, a `link` what every link of a surface takes, and a `color` only a colour as a style takes it (`#rrggbb`, `#rrggbbaa` or a name such as `brand`); else it is refused with `surface.src`. A `text` setting can hold anything: treat it as text, never as HTML or an address.
+- **A page that is open while the server is updated goes on.** The mount of 0.0.1-beta.10 threw on a number field, a choice button and a table header of a newer server. `nodes` of a patch now holds what that mount can draw, and the new `newer` the full entries where they differ. Code that reads a patch itself takes `patch.newer?.[id] ?? patch.nodes[id]`. A control that mount cannot report still needs a reload, and `nodes` holds an entry it always refuses for one: it drew a plain checkbox, and reported it as `"on"` when nobody had ticked it.
 - **A write fetches the icons of a use of a piece it writes**, named in its `set`, its `overrides` or the piece itself. The write was accepted, and the build then refused the icon it did not have.
 - **A copy of a block opens its own dialog, also through a use of a piece.** An id that a use inside the block names in `set`, in a setting that ends at what a button `opens` or as a `#id` link, or in `overrides` now follows the copy; a text that equals an id stays a text. An id outside the copied part stays as it is.
 - **A compact `insert` with a `parent` keeps the `slot` it was given.** The move that follows it put the usual one in its place, without a word.
@@ -274,6 +311,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A shader comes back after the back button, keeps its drawing while its region is scrolled away, and rests after slow frames instead of ending for good. Its quality rises on a 60 Hz display.
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
+- An icon with a link and no drawing, such as one of a set the site does not hold, took its link away. The link stays and shows its label, its tip or its address. A linked block that holds only such an icon shows the same words. An icon button with an empty label does the same with its tip or the icon's name.
+
+### Compatibility
+
+- **An app in client mode passes its icons.** `@culmjs/surface/client` knows the names of Culm's icons and no longer holds their drawings. Without them an icon's place is empty, and a link or a button shows its words. Server mode needs nothing.
+
+```ts
+// before
+const made = createSurface({ registry, profile, look })
+
+// after: those your surfaces use, or `icons: ICONS` for all
+import { ICONS } from '@culmjs/surface/client-icons'
+const made = createSurface({
+  registry,
+  profile,
+  look,
+  icons: { mail: ICONS.mail, copy: ICONS.copy },
+})
+```
+
+- **A surface in a page has a new sentence of its own, `restarted`, beside `failed`.** Both are English unless the site gives them, so a site in another language adds `restarted` to the settings of its island: in the `settings` list of the plug-in, and in each block. It says "This part of the page had to start again. Nothing was sent. Please type it again."
+- **A script that makes tools of a surface in a page drops all it made for that `el` each time it hears `culm:surface`**, before it makes new ones. After a restart, or a change of person the page cannot see, the view is the same object with the next surface in it, so an old tool would act on that one.
+- **A page left open over the update needs a reload, or `surface.snapshot()`.** The mount of 0.0.1-beta.10 throws on a change of style of a surface, and on a control it cannot report, and keeps what it shows. Catch what `view.patch` throws and draw the whole state, and answer an event that has no `v` with it: the [README of `@culmjs/surface`](packages/surface/README.md#when-a-patch-is-missed-or-refused) has both in a few lines. `answerPage` does its half itself. **When the person changes, reload such a page, or destroy the view and mount again:** that mount does not know `reset`, so what the first person typed stays in its field and is sent with the next person's form. A surface that holds a new control needs the reload.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

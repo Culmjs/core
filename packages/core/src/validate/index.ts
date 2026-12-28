@@ -6,6 +6,7 @@ export type {
   JsonSchema,
   Origin,
   Reason,
+  SurfaceActionInfo,
   ToolEntry,
   ToolPlan,
 } from './origins.ts'

@@ -134,7 +134,7 @@ const SHEET_CODE =
 const SHEET_OUTER =
   "A live list's row reads the row of the sheet around it, which is not known when the list is written. Return the field with the list's own rows."
 const sheetBind = (k: string) =>
-  `This block binds "${k}" to a field of the row, but a sheet fills only the words of a paragraph, a button's label, the link of a button, an image, a row, a column or a box, and an image's source and alt, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
+  `This block binds "${k}" to a field of the row, but a sheet fills only the words of a paragraph, a button's label, the link of a button, an image, a row, a column or a box, an image's source and alt, and a tip, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const ROW_OPENING =
   'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
 /** Whether a block of a row would play its opening again with each load. */
@@ -305,7 +305,7 @@ const rowTrigger = (verb: string) =>
 const ROW_PRESSED =
   'A live list copies its row after the page scripts have run, so a button in a row cannot follow the site value it sets. Remove pressed, or move the button outside the list.'
 const rowBind = (k: string) =>
-  `This block binds "${k}" to a field of the row, but a live list fills only a button's label, the link of a button, an image, a row, a column or a box, an image's source and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
+  `This block binds "${k}" to a field of the row, but a live list fills only a button's label, the link of a button, an image, a row, a column or a box, an image's source, a tip and the words of a paragraph, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const valueBind = (k: string) =>
   `This block reads a site value into "${k}", but the page sets it once when it loads and never updates it. Bind the words of a paragraph instead, which the page keeps current, or remove the binding.`
 

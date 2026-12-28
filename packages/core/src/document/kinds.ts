@@ -342,13 +342,14 @@ const container = (
 /** The settings of a button that a field of the row decides, each true or false. */
 export const ROW_PROPS = ['pressed', 'current', 'disabled'] as const
 /** The props a live list's row script fills from a field of the row, by kind (a text run is the other: its words and address). Validation refuses the rest; the compiler's `ROW_ATTR` marks these, and a test holds the two together. */
-export const ROW_FILLED: Readonly<Record<string, readonly string[]>> = {
+const rowFilled: Record<string, readonly string[]> = {
   image: ['src', 'link'],
   button: ['label', 'link', ...ROW_PROPS],
   row: ['link'],
   column: ['link'],
   box: ['link'],
 }
+export const ROW_FILLED: Readonly<typeof rowFilled> = rowFilled
 
 /** Every other module reads what a kind allows from this one table. */
 export const KINDS: Record<CoreKind, KindSpec> = {
@@ -1047,7 +1048,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       label: { type: 'text', maxLength: 120 },
     },
     styles: [...BOX, ...FX],
-    bindable: [],
+    // a chart has no tip: its label is what a screen reader hears
+    bindable: ['label'],
     label: 'Shape',
     icon: 'shapes',
   }),
@@ -1076,11 +1078,14 @@ for (const k of Object.keys(KINDS) as CoreKind[])
       'shape',
       'island',
     ].includes(k)
-  )
+  ) {
     KINDS[k].props = {
       ...KINDS[k].props,
       tip: { type: 'text', maxLength: 120 },
     }
+    KINDS[k].bindable = [...KINDS[k].bindable, 'tip']
+    rowFilled[k] = [...(rowFilled[k] ?? []), 'tip']
+  }
 
 /**
  * Freezes everything reachable from `v`. Shared objects (ANY, the option lists) are met more than once and

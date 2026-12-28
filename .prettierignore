@@ -15,6 +15,8 @@ __pycache__
 .git
 packages/tools/__browser__/fixtures/
 packages/surface/src/mount.js
+packages/surface/src/page.js
 packages/surface/src/frameSource.ts
 docs/evaluation/*.md
 packages/tools/__tests__/fixtures/amiri-css2.css
+packages/surface/__browser__/fixtures/mount-beta10.js

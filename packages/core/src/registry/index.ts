@@ -28,6 +28,7 @@ export type { GpuCapability, GpuEffectDef, GpuOptions } from './gpu.ts'
 export { ISLAND_NAME, islandProblems, TOOL_SCRIPT_MAX } from './island.ts'
 export type {
   IslandAct,
+  HostIslandDef,
   IslandDef,
   IslandProblem,
   RegisteredIsland,

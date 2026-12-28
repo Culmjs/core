@@ -1,7 +1,12 @@
 // Task 8.4 on surfaces: a refusal names the key, where it is and what to write, and never sends the writer to a second refusal.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { KINDS, LOOK_FAMILIES, validateSite } from '@culmjs/core'
+import {
+  KINDS,
+  LOOK_FAMILIES,
+  validateSite,
+  type LookFamily,
+} from '@culmjs/core'
 import type { Problem, SurfaceProfile } from '@culmjs/core'
 import { LOOK } from '../../core/__tests__/kit.ts'
 import { createSurface as clientSurface } from '../src/client.ts'
@@ -90,10 +95,8 @@ test('text may start with any currency sign', () => {
   assert.match(lines('text $name=Sum Hi\n').document, /"name":"Sum"/)
 })
 
-test('a bare style after | says to write =true, and any other word is told of the quotes', () => {
-  const p = said(lines('row.a | wrap\n').problems)
-  assert.match(p, /write wrap=true/)
-  assert.doesNotMatch(p, /quotes/)
+test('a bare on or off style after | is true, and any other word is told of the quotes', () => {
+  assert.ok(lines('row.a | wrap\n').ok)
   assert.ok(lines('row.a | wrap=true\n').ok)
   assert.match(said(lines('row.a | gap=4 total\n').problems), /quotes/)
 })
@@ -282,7 +285,7 @@ test('a name is told with its control and direction characters written out', () 
     assert.match(said(p), /a\\u\{7\}\\u\{202e\}b/)
     assert.doesNotMatch(said(p), /[\u0007\u202e]/)
   }
-  const look = fresh({}, { ...LOOK, family: odd })
+  const look = fresh({}, { ...LOOK, family: odd as LookFamily })
   assert.ok(!look.ok && !/[\u0007\u202e]/.test(said(look.problems)))
 })
 
@@ -693,7 +696,7 @@ test('the lists a refusal hands out are copies', () => {
     list.length = 0
   }
   const families = [...LOOK_FAMILIES]
-  const r = fresh({}, { ...LOOK, family: 'x' })
+  const r = fresh({}, { ...LOOK, family: 'x' as LookFamily })
   if (!r.ok) empty(r.problems[0])
   const doc = make().state().document
   const other = { ...doc, look: { ...doc.look, family: 'x' } }

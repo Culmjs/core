@@ -323,6 +323,22 @@ test('every row binding is marked in the template or refused by validation', () 
         ),
         bind: { [key]: { from: 'item', field: flag ? 'on' : 'title' } },
       } as Node
+      if (kind === 'shape') bound.props!.geometry = { type: 'rect' }
+      if (key === 'tip') {
+        // a cell, a menu and a field stand only in a table, a header and a form, and an embed needs a provider
+        if (['free', 'table-cell', 'menu', 'field', 'embed'].includes(kind))
+          continue
+        const cell = node('e', 'table-cell', [node('g', 'box')])
+        bound.children =
+          kind === 'table'
+            ? [node('d', 'table-row', [cell])]
+            : kind === 'list' || kind === 'details'
+              ? [node('d', 'box')]
+              : kind === 'form'
+                ? [{ ...node('d', 'button'), props: { label: 'x' } }]
+                : undefined
+        if (kind === 'icon') bound.props!.name = 'mail'
+      }
       const list: Node = {
         ...liveList(),
         repeat: { source: 'flags' },
@@ -339,10 +355,14 @@ test('every row binding is marked in the template or refused by validation', () 
       const tpl = /<template>(.*)<\/template>/s.exec(compile(doc).html)![1]!
       assert.match(
         tpl,
-        flag ? /data-r-prop=/ : /data-l-(text|href|src)="title"/,
+        flag
+          ? /data-r-prop=/
+          : key === 'tip'
+            ? /data-r-tip="title"/
+            : /data-l-(text|href|src)="title"/,
         `${kind}.${key}`,
       )
-      marked++
+      if (key !== 'tip') marked++
     }
   // an image's source and link, a button's label, link and three settings, and the link of a row, a column and a box
   assert.equal(marked, 10)

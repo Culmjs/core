@@ -22,9 +22,19 @@ export function createSurface(
   }
   return made
 }
+// what the client entry exports, so code that makes a document takes the same names from both; from the product's own `@culmjs/core`
+export {
+  API_VERSION,
+  createRegistry,
+  emptySite,
+  LOOK_FAMILIES,
+  SCHEMA_VERSION,
+} from '@culmjs/core'
+export { answerPage, type AnswerPageOptions } from './answerPage.ts'
 export type { Changed, Surface, SurfaceOptions } from './create.ts'
 export type {
   Content,
+  CssEdit,
   LineResult,
   Patch,
   PatchElement,
@@ -39,3 +49,4 @@ export {
   ORDER_RULES,
   describeSurface,
 } from './describe.ts'
+export type { DescribeOptions } from './describe.ts'

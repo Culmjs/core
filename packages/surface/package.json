@@ -37,10 +37,20 @@
       "types": "./dist/mount.d.ts",
       "default": "./dist/mount.js"
     },
+    "./page": {
+      "@culmjs/source": "./src/page.js",
+      "types": "./dist/page.d.ts",
+      "default": "./dist/page.js"
+    },
     "./client": {
       "@culmjs/source": "./src/client.ts",
       "types": "./dist/client.d.ts",
       "default": "./dist/client.js"
+    },
+    "./client-icons": {
+      "@culmjs/source": "./src/clientIcons.ts",
+      "types": "./dist/clientIcons.d.ts",
+      "default": "./dist/clientIcons.js"
     },
     "./mcp-apps": {
       "@culmjs/source": "./src/mcpApps.ts",
@@ -53,7 +63,7 @@
     "THIRD_PARTY_NOTICES"
   ],
   "scripts": {
-    "prepack": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"const f=require('node:fs');f.copyFileSync('src/mount.js','dist/mount.js');f.copyFileSync('src/mount.d.ts','dist/mount.d.ts')\" && node --import tsx ../../scripts/build-client.ts dist/client.js"
+    "prepack": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && node -e \"const f=require('node:fs');for(const x of ['mount','page'])for(const e of ['.js','.d.ts'])f.copyFileSync('src/'+x+e,'dist/'+x+e)\" && node --import tsx ../../scripts/build-client.ts dist/client.js dist/clientIcons.js"
   },
   "peerDependencies": {
     "@culmjs/core": "0.0.1-beta.10"

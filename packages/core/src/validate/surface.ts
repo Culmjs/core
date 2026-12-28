@@ -14,7 +14,7 @@ import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
 import { kindSpec } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
-import { ASSET_RE } from '../style/decl.ts'
+import { ASSET_RE, checkColor } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
 import { startBad } from './consent.ts'
@@ -128,15 +128,36 @@ const scrolls = (decl: unknown) => isObj(decl) && decl.appearAfter !== undefined
 const notAsset = (v: unknown) =>
   v !== undefined && !(typeof v === 'string' && ASSET_RE.test(v))
 const badFile = (link: unknown) => isObj(link) && notAsset(link.file)
+/** Whether a setting of an island the product draws could hand its code an address; one of type text is only words, which the docs tell it. */
+const settingAddress = (type: string | undefined, v: unknown) =>
+  type === 'asset'
+    ? notAsset(v)
+    : type === 'link'
+      ? !isObj(v) || badFile(v)
+      : type === 'color' && checkColor(v) === undefined
 
 const linked = (w: Obj) =>
   (isObj(w.props) && w.props.link !== undefined) ||
   (isObj(w.bind) && w.bind.link !== undefined)
-const actionOk = (a: unknown) =>
+const actionOk = (a: unknown): a is Obj =>
   isObj(a) &&
-  Object.keys(a).length === 2 &&
+  Object.keys(a).every(k =>
+    ['name', 'description', 'value', 'moves'].includes(k),
+  ) &&
   isToolName(a.name) &&
   !textBad(a.description)
+const rowKey =
+  'Rows that can be used need a top-level, ungrouped repeat over a source with a key.'
+/** Whether a person can use it so that it reports: a form, a button, a field, a details, or a block whose state a click changes. */
+const reports = (w: Obj) =>
+  ['form', 'button', 'field', 'details'].includes(w.kind as string) ||
+  present(w.state)
+/** A half of a pair of characters is no text: it changes on its way to the server. */
+const valueOk = (v: unknown) =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= 200 &&
+  !/[\ud800-\udfff]/u.test(v)
 const isField = (w: Obj) => w.kind === 'field'
 /** Presses the form: nothing else happens on it. The compiler writes `type="submit"` by this too. */
 export const submits = (w: Obj) =>
@@ -220,6 +241,7 @@ function kindsOf(registry: Registry, profile: SurfaceProfile): string[] {
       kindSpec(k, registry.kinds()),
   )
   if (profile.pieces?.length) kinds.push('instance')
+  if (profile.islands?.length) kinds.push('island')
   return [...new Set(kinds)].slice(0, 50)
 }
 
@@ -404,6 +426,15 @@ export function surfaceProblems(
     repeat.group === undefined &&
     !!registry.source(repeat.source)?.key
 
+  const hosted = profile.islands ?? []
+  for (const name of hosted)
+    if (registry.island(name)?.drawn !== 'host')
+      refuse(
+        'island',
+        `The profile lists the island "${name.slice(0, 40)}", which is not registered with drawn "host".`,
+        undefined,
+        { code: 'INVALID_DOCUMENT', path: 'profile.islands' },
+      )
   const kinds = kindsOf(registry, profile)
   const check = (w: Obj, around: Around) => {
     const id = idOf(w)
@@ -421,8 +452,25 @@ export function surfaceProblems(
       })
     const { kind } = w
     const OTHER = 'Use one of the allowed kinds.'
-    if (kind === 'island') no('island', 'an island', 'kind', OTHER, kinds)
-    else if (kind === 'embed')
+    if (kind === 'island' && (!hosted.length || around.piece))
+      no('island', 'an island', 'kind', OTHER, kinds)
+    else if (kind === 'island') {
+      if (!hosted.includes((w.props as Obj | undefined)?.island as string))
+        no(
+          'island',
+          'an island its profile does not list',
+          'props.island',
+          'Use one of the allowed islands.',
+          hosted.slice(0, 50),
+        )
+      else if (around.repeat)
+        no(
+          'island',
+          'an island in repeated rows',
+          'kind',
+          'Move it out of them.',
+        )
+    } else if (kind === 'embed')
       no(
         'embed',
         'an embed',
@@ -525,14 +573,49 @@ export function surfaceProblems(
       if (!actionOk(w.action))
         refuse(
           'action',
-          'An action is a name and a plain-text description, and nothing else.',
+          'An action is a name, a plain-text description and, on a button, a value or moves.',
           id,
           { code: 'INVALID_DOCUMENT', path: 'action' },
         )
-      else if (kind !== 'form' && kind !== 'button')
-        refuse('action', 'Only a form or a button can have an action.', id, {
-          path: 'action',
+      else if (!reports(w))
+        refuse(
+          'action',
+          'Only a form, a button, a field, a details or a block with a state can have an action.',
+          id,
+          { path: 'action' },
+        )
+      else if (
+        (w.action.value !== undefined || w.action.moves !== undefined) &&
+        kind !== 'button'
+      )
+        refuse(
+          'action',
+          "Only a button's action has a value. A field and a state report their own.",
+          id,
+          {
+            path: `action.${w.action.value !== undefined ? 'value' : 'moves'}`,
+          },
+        )
+      else if (w.action.moves !== undefined && w.action.moves !== 'row')
+        refuse('action', 'moves is "row", or leave it out.', id, {
+          path: 'action.moves',
         })
+      else if (w.action.moves && w.action.value !== undefined)
+        refuse(
+          'action',
+          'A button that moves its row reports the row, so it has no value. Remove value.',
+          id,
+          { path: 'action.value' },
+        )
+      else if (w.action.moves && !around.repeat && !around.piece)
+        refuse('rowKey', rowKey, id, { path: 'action.moves' })
+      else if (w.action.value !== undefined && !valueOk(w.action.value))
+        refuse(
+          'action',
+          "An action's value is a text of 1 to 200 characters.",
+          id,
+          { path: 'action.value' },
+        )
     }
     if (around.actionForm && isField(w) && !nameOk(p.key))
       refuse('fieldKey', 'A field of a form with an action needs a key.', id, {
@@ -579,12 +662,7 @@ export function surfaceProblems(
         holds(template, depth, interactive) &&
         (around.repeat || !keyed(w.repeat))
       )
-        refuse(
-          'rowKey',
-          'Rows that can be used need a top-level, ungrouped repeat over a source with a key.',
-          id,
-          { path: 'repeat' },
-        )
+        refuse('rowKey', rowKey, id, { path: 'repeat' })
     }
     // the compiler writes a submit button only in a form with an action, so anywhere else the setting does nothing
     if (
@@ -606,6 +684,18 @@ export function surfaceProblems(
         if (i >= 0) return `${at}.${i}.${key}`
       }
     }
+    if (kind === 'field' && p.required === true)
+      for (const [path, set] of [
+        ['props.checked', p.checked === true],
+        ['bind.checked', isObj(w.bind) && present(w.bind.checked)],
+      ] as const)
+        if (set)
+          refuse(
+            'action',
+            'Only the person ticks a box that must be ticked: remove checked, or required.',
+            id,
+            { path },
+          )
     if (kind === 'field' && p.input === 'password')
       no(
         'password',
@@ -698,6 +788,25 @@ export function surfaceProblems(
     const FILE =
       'Name a file the product supplies by its plain id (an image takes it as assetId), or leave it out.'
     if (file) no('src', 'an image or file address', file, FILE)
+    if (kind === 'island' && isObj(p.settings)) {
+      const types = new Map(
+        registry
+          .island(p.island as string)
+          ?.settings?.map(s => [s.key, s.type] as const),
+      )
+      for (const [key, v] of Object.entries(p.settings))
+        if (settingAddress(types.get(key), v))
+          no(
+            'src',
+            types.get(key) === 'color'
+              ? 'a colour Culm does not know'
+              : 'an image or file address',
+            `props.settings.${key}`,
+            types.get(key) === 'color'
+              ? 'Write #rrggbb, #rrggbbaa or a colour name of the look such as brand, or leave it out.'
+              : FILE,
+          )
+    }
     const LAYER = ['layer', 'opens', 'command']
     if (kind === 'button') LAYER.push('openOn')
     // what is left behind without the layer is refused next, so it is named with it

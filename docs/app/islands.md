@@ -8,11 +8,14 @@ There are three kinds, by where the code can run:
 2. **In-page island.** Your own module, running in the page. It is fully trusted, the same as the rest of the site's code.
 3. **Framed island.** A module in a sandboxed frame with scripts allowed and nothing else. It is the default for an island that comes from a package.
 
+A runtime surface has one more, which no page of a site can hold: an island the product that mounts the surface draws itself (`drawn: "host"`), see [surfaces.md](surfaces.md#what-the-page-draws-itself).
+
 ## Making an island
 
 An island is two files in the project's `islands/` folder, `islands/<name>.js` and `islands/<name>.json`. The name is 1 to 32 lower-case letters, digits and dashes, starting with a letter. The `.js` is read as text, never run by Culm and never judged for syntax. One thing in it is refused: an import by a bare name (`import x from 'lit'`, `node:fs`), which a browser cannot find, unless the module catches its failure (`try { await import('lit') } catch {}`), so bundle the module into the one file (`esbuild --bundle --format=esm`). A `require('lit')` that the module runs first thing is refused too; one that may never run (behind `typeof require`, as in a UMD library, or in a function) is let by, and `check` and `build` print a warning. When the folder is loaded, in `build`, `dev`, `check` and the MCP server alike, Culm minifies it with esbuild (comments go, a licence comment stays, `export default` stays). The minified text is the module: its budget, the page's `appScripts` count, its hash, its integrity and the file served are all of it, and the build identity is of the file as written. A module that does not parse is kept as it is. The descriptor holds:
 
 - `budget`: the most bytes the module may be once minified, at most 20,000.
+- `module`: in place of the `.js` and of `budget`, only `"@culmjs/surface/page"`: a runtime surface in the page, see [surface-in-a-page.md](surface-in-a-page.md).
 - `size`: `{ h, w?, maxH? }`. `h` is the height in pixels reserved before it mounts, so the page does not jump.
 - `load`: `now`, `idle`, `visible` or `interact`.
 - `acts`: optional. Things the module can be asked to do, each `{ name, description, class, input? }`: see [Acts](#acts).

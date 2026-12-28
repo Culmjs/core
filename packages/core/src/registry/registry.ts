@@ -28,6 +28,7 @@ import { contours, rippleField } from './gpuBuiltins.ts'
 import {
   integrityOf,
   TOOL_SCRIPT_MAX,
+  type HostIslandDef,
   type IslandDef,
   type RegisteredIsland,
 } from './island.ts'
@@ -43,7 +44,7 @@ export type Plugin = Declaration & {
   sources?: DataSource[]
   rules?: Rule[]
   effects?: RegisteredEffect[]
-  islands?: IslandDef[]
+  islands?: (IslandDef | HostIslandDef)[]
   kinds?: Record<string, KindSpec>
   settingFns?: Record<string, SettingFn>
   /** Colours and shadows a page may use like its own; each id starts with the namespace and a hyphen. A site style with the same id wins. */
@@ -678,7 +679,8 @@ export function createRegistry({
             trust: held.has(name) ? ('framed' as const) : d.trust,
             plugin: name,
             ...(held.get(name)?.trusted && { trusted: true as const }),
-          }),
+            // a host-drawn one lacks what a page needs, and no page takes it
+          } as RegisteredIsland),
         ]),
       )
       const k = stage('kind', kinds, Object.entries(p.kinds ?? {}), KINDS)

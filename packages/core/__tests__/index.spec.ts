@@ -33,6 +33,7 @@ const PUBLIC_NAMES = [
   'GPU_LOADER_SCRIPT',
   'GPU_REFUSAL_SCRIPT',
   'HOST_LIMITS',
+  'ICONS',
   'ICON_LICENCES',
   'ICON_NAME_RE',
   'INPUT_TABLE',
@@ -203,7 +204,7 @@ test('the entry compiles a site made only from what it exports', () => {
   const look = {
     id: 'plain',
     name: 'Plain',
-    family: 'Minimal',
+    family: 'Minimal' as const,
     brand: '#2255aa',
     ink: '#111111',
     bg: '#ffffff',

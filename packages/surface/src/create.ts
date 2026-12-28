@@ -10,6 +10,7 @@ import type {
   SiteDocument,
   SiteFonts,
   SiteIcons,
+  SurfaceActionInfo,
   SurfaceOp,
   SurfaceProfile,
 } from '@culmjs/core'
@@ -18,9 +19,15 @@ import {
   MAX_OPS,
   planSurface,
 } from '@culmjs/core/internal/projection'
-import { changed, entries } from './patch.ts'
+import { changed, cssEdits, entries, forMounts, isState } from './patch.ts'
+import { nodeOf } from './nodeOf.ts'
 import { openStream } from './stream.ts'
-import type { Patch, StreamOptions, SurfaceStream } from './types.ts'
+import type {
+  Patch,
+  PatchElement,
+  StreamOptions,
+  SurfaceStream,
+} from './types.ts'
 
 export type SurfaceOptions = {
   registry: Registry
@@ -32,6 +39,8 @@ export type SurfaceOptions = {
   fontBase?: string
   /** The components the profile's `pieces` name, by id. A stored document never holds them: pass them again on restore. */
   pieces?: Component[]
+  /** Called with the answer of every change that was accepted, after it is kept: not for a refusal, nor for a retry with the same key. */
+  onChange?: (change: Extract<Changed, { ok: true }>) => void
   /** For tests only. */
   id?: string
 } & (
@@ -46,12 +55,23 @@ type HomeOp = SurfaceOp extends infer O
     : O
   : never
 
+/** What is drawn, counted as the profile's ceilings count it: an icon is its svg and each of its paths. */
+type Size = { elements: number; depth: number }
+
+/** What is drawn as a system font or not at all, for want of a font or an icon in the options. Each is told once in the life of a surface, and refuses nothing. */
+type Notices = { notices?: Problem[] }
+
 export type Changed =
-  | { ok: true; revision: number; patch: Patch }
+  | ({ ok: true; revision: number; patch: Patch } & Size & Notices)
   | { ok: false; problems: Problem[] }
 
 export type Surface = {
   readonly page: { tree: { page: 'home' }; root: 'homeroot' }
+  readonly id: string
+  /** The document's revision. */
+  readonly revision: number
+  /** The drawn state: it also goes up when only the rows, the layout or the scheme changed. */
+  readonly v: number
   apply(
     ops: HomeOp[],
     options?: { baseRevision?: number; key?: string },
@@ -61,12 +81,17 @@ export type Surface = {
   setLayout(layout: SurfaceProfile['layout']): Changed
   /** Light, dark, or the system's, from now on. The document's own look is left as it is. */
   setScheme(scheme: Look['dark']): Changed
+  /** A full state: its `css` is the whole text. */
   snapshot(): Patch
-  state(): { document: SiteDocument; revision: number }
+  /** What its forms, buttons, fields and states report, in tree order: one entry for a node, whatever it repeats. */
+  actions(): SurfaceActionInfo[]
+  state(): { document: SiteDocument; revision: number } & Size
   /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only: it throws for `outline`. */
   stream(options?: StreamOptions): SurfaceStream
 }
 
+/** The most elements a profile may allow, measured in __browser__/time.spec.ts. */
+const MAX_ELEMENTS = 1500
 const MAX_DATA_CHARS = 1_000_000
 
 /** The most a refusal holds: what is refused may be sent back to a model, and the input that was refused is not trusted to be small. */
@@ -163,12 +188,12 @@ function profileProblems(p: unknown, registry: Registry): Problem[] {
     Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max
   return Array.isArray(kinds) &&
     kinds.includes('column') &&
-    upTo(elements, 160) &&
+    upTo(elements, MAX_ELEMENTS) &&
     upTo(depth, top)
     ? kindProblems(kinds, registry)
     : [
         invalid(
-          `A surface profile lists the kind column and has whole numbers elements (1 to 160) and depth (1 to ${top}).`,
+          `A surface profile lists the kind column and has whole numbers elements (1 to ${MAX_ELEMENTS}) and depth (1 to ${top}).`,
           'profile',
         ),
       ]
@@ -253,6 +278,21 @@ function readData(
   }
 }
 
+/** Whether an element holds something a person can change: a field, a form, a details, a state or the place of its row. */
+const changes = (e: PatchElement) =>
+  /^(label|fieldset|form|details)$/.test(e.tag) ||
+  Object.keys(e.attrs).some(n => n === 'data-move' || isState(n))
+
+const listeners = new WeakMap<Surface, (patch: Patch) => void>()
+/** The patches of a surface as they are made, beside the product's own `onChange`; one listener at a time. */
+export const listen = (surface: Surface, f: (patch: Patch) => void) => {
+  listeners.set(surface, f)
+  // one that stops late leaves the listener after it
+  return () => {
+    if (listeners.get(surface) === f) listeners.delete(surface)
+  }
+}
+
 const randomId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), b =>
     b.toString(16).padStart(2, '0'),
@@ -260,9 +300,13 @@ const randomId = () =>
 
 export function createSurface(
   options: SurfaceOptions,
-): { ok: true; surface: Surface } | { ok: false; problems: Problem[] } {
+):
+  | ({ ok: true; surface: Surface } & Notices)
+  | { ok: false; problems: Problem[] } {
   try {
-    const { registry, links, fontBase, look, id } = options
+    const { registry, links, fontBase, look, id, onChange } = options
+    if (onChange !== undefined && typeof onChange !== 'function')
+      return refused([invalid('onChange must be a function.', 'onChange')])
     const icons =
       options.icons === undefined ? undefined : structuredClone(options.icons)
     let fonts: SiteFonts | undefined
@@ -390,13 +434,75 @@ export function createSurface(
         nodes: entries(compiled.tree),
         css: compiled.css,
         fonts: compiled.fonts,
+        actions: compiled.actions,
+        size: { elements: compiled.elements, depth: compiled.depth },
+        notices: compiled.notices,
       }
     }
 
     const drawn = draw(document, read.data)
     if (!drawn.ok) return drawn
     const surfaceId = id ?? randomId()
-    const held = { document, revision, rows: read.data, drawn, v: 1 }
+    const held = {
+      document,
+      revision,
+      rows: read.data,
+      drawn,
+      v: 1,
+      resets: {} as Record<string, number>,
+      /** One more for each change that was kept: a retry keeps none. */
+      told: 0,
+    }
+    const heard = new Set<string>()
+    /** The notices of a state that is kept, less those told before. */
+    const notices = (of: typeof drawn): Notices => {
+      const fresh = of.notices.filter(n => {
+        const key = `${n.path} ${n.message}`
+        return !heard.has(key) && heard.add(key)
+      })
+      return fresh.length ? { notices: refused(fresh).problems } : {}
+    }
+    /** What the `reset`s of a batch put back in the state it drew, or why one cannot. */
+    const toReset = (
+      ops: SurfaceOp[],
+      doc: SiteDocument,
+      next: typeof drawn,
+    ) => {
+      const ids: string[] = []
+      for (const [i, op] of ops.entries()) {
+        if (op.op !== 'reset') continue
+        const { id, row } = op
+        const drawnAs = [...next.nodes.keys()].filter(
+          k => nodeOf(k).node === id,
+        )
+        const at = drawnAs.filter(
+          k => row === undefined || nodeOf(k).row === row,
+        )
+        let known = drawnAs.length > 0
+        // a block that is hidden now, or repeats over no rows, holds nothing to put back
+        if (!known) walk(doc.pages[0]!.root, w => void (known ||= w.id === id))
+        const no = (path: string, message: string) =>
+          rejected('INVALID_OPERATION', path, message, {
+            nodeId: id,
+            op: i,
+          })
+        if (!known) return no('id', `No node "${id.slice(0, 200)}".`)
+        if (row !== undefined && !at.length)
+          return no(
+            'row',
+            `"${id.slice(0, 200)}" has no row "${row.slice(0, 200)}".`,
+          )
+        if (
+          at.some(k => !changes(JSON.parse(next.nodes.get(k)!) as PatchElement))
+        )
+          return no(
+            'id',
+            `reset needs a field, a form, a details, a block with a state or a button that moves its row: "${id.slice(0, 200)}" holds nothing a person can change.`,
+          )
+        ids.push(...at)
+      }
+      return { ok: true as const, ids }
+    }
     /** The latest accepted caller's key; the result as text, so each replay is a fresh copy. */
     let latest: { key: string; request: string; result: string } | undefined
 
@@ -411,28 +517,53 @@ export function createSurface(
           },
         ])
       busy = true
+      const last = held.told
+      let made: Changed
       try {
-        return change()
+        made = change()
       } catch (e) {
         return thrown(e)
       } finally {
         busy = false
       }
+      // after `busy`: it may make a change of its own
+      if (made.ok && held.told !== last) {
+        listeners.get(surface)?.(structuredClone(made.patch))
+        try {
+          onChange?.(made)
+        } catch (e) {
+          queueMicrotask(() => {
+            throw e
+          })
+        }
+      }
+      return made
     }
 
     /** What takes the drawn state to `next`. */
-    const patchTo = (next: typeof drawn): Patch => {
+    const patchTo = (
+      next: typeof drawn,
+      revision = held.revision,
+      ids: string[] = [],
+    ): Patch => {
       const nodes = changed(held.drawn.nodes, next.nodes)
       const css = next.css !== held.drawn.css
       const fonts = next.fonts !== held.drawn.fonts
-      const moved = css || fonts || Object.keys(nodes).length
+      const actions =
+        JSON.stringify(next.actions) !== JSON.stringify(held.drawn.actions)
+      const moved =
+        css || fonts || actions || ids.length || Object.keys(nodes).length
+      const v = moved ? held.v + 1 : held.v
       return {
         surface: surfaceId,
         from: held.v,
-        v: moved ? held.v + 1 : held.v,
-        ...(css && { css: next.css }),
+        v,
+        revision,
+        ...(css && { css: cssEdits(held.drawn.css, next.css) }),
         ...(fonts && { fonts: next.fonts }),
-        nodes,
+        ...(actions && { actions: structuredClone(next.actions) }),
+        ...(ids.length && { reset: Object.fromEntries(ids.map(k => [k, v])) }),
+        ...forMounts(nodes),
       }
     }
 
@@ -541,11 +672,16 @@ export function createSurface(
         const next = draw(doc, held.rows)
         if (!next.ok) return next
 
-        const patch = patchTo(next)
+        const revision = held.revision + 1
+        const reset = toReset(parsed, doc, next)
+        if (!reset.ok) return reset
+        const patch = patchTo(next, revision, reset.ids)
         const result: Changed = {
           ok: true,
-          revision: held.revision + 1,
+          revision,
           patch,
+          ...next.size,
+          ...notices(next),
         }
         const record =
           key === undefined
@@ -553,10 +689,12 @@ export function createSurface(
             : { key, request, result: JSON.stringify(result) }
         // every check passed: keep it
         Object.assign(held, {
+          told: held.told + 1,
           document: doc,
           revision: result.revision,
           drawn: next,
           v: patch.v,
+          resets: { ...held.resets, ...patch.reset },
         })
         latest = record
         return result
@@ -570,10 +708,21 @@ export function createSurface(
         const next = draw(held.document, read.data)
         if (!next.ok) return next
         const patch = patchTo(next)
-        Object.assign(held, { rows: read.data, drawn: next, v: patch.v })
+        Object.assign(held, {
+          told: held.told + 1,
+          rows: read.data,
+          drawn: next,
+          v: patch.v,
+        })
         // the stored result's patch is of the rows before: a replay of it would draw them again
         latest = undefined
-        return { ok: true, revision: held.revision, patch }
+        return {
+          ok: true,
+          revision: held.revision,
+          patch,
+          ...next.size,
+          ...notices(next),
+        }
       })
     const setLayout: Surface['setLayout'] = layout =>
       alone('setLayout', () => {
@@ -588,10 +737,20 @@ export function createSurface(
         if (!drawnNext.ok) return drawnNext
         const patch = patchTo(drawnNext)
         profile = next
-        Object.assign(held, { drawn: drawnNext, v: patch.v })
+        Object.assign(held, {
+          told: held.told + 1,
+          drawn: drawnNext,
+          v: patch.v,
+        })
         // the stored result's patch is of the layout before
         latest = undefined
-        return { ok: true, revision: held.revision, patch }
+        return {
+          ok: true,
+          revision: held.revision,
+          patch,
+          ...drawnNext.size,
+          ...notices(drawnNext),
+        }
       })
     const setScheme: Surface['setScheme'] = to =>
       alone('setScheme', () => {
@@ -605,45 +764,68 @@ export function createSurface(
         if (!next.ok) return next
         const patch = patchTo(next)
         scheme = to
-        Object.assign(held, { drawn: next, v: patch.v })
+        Object.assign(held, { told: held.told + 1, drawn: next, v: patch.v })
         // the stored result's patch is of the scheme before
         latest = undefined
-        return { ok: true, revision: held.revision, patch }
+        return {
+          ok: true,
+          revision: held.revision,
+          patch,
+          ...next.size,
+          ...notices(next),
+        }
       })
-    return {
-      ok: true,
-      surface: {
-        page: { tree: { page: 'home' }, root: 'homeroot' },
-        apply,
-        setData,
-        setLayout,
-        setScheme,
-        snapshot: () => ({
+    const surface: Surface = {
+      page: { tree: { page: 'home' }, root: 'homeroot' },
+      id: surfaceId,
+      get revision() {
+        return held.revision
+      },
+      get v() {
+        return held.v
+      },
+      apply,
+      setData,
+      setLayout,
+      setScheme,
+      snapshot: () => {
+        const reset = Object.entries(held.resets).filter(([k]) =>
+          held.drawn.nodes.has(k),
+        )
+        return {
           surface: surfaceId,
           from: 0,
           v: held.v,
+          revision: held.revision,
           css: held.drawn.css,
           fonts: held.drawn.fonts,
-          nodes: changed(new Map(), held.drawn.nodes),
-        }),
-        state: () => ({
-          document: structuredClone(held.document),
-          revision: held.revision,
-        }),
-        stream: (options = {}) => {
-          // the Node entry swaps this stream for one that reads outlines; client.js leaves the decoder out
-          if (options.spelling === undefined || options.spelling === 'core')
-            return openStream(apply)
-          if (options.spelling === 'outline')
-            throw new TypeError(
-              'The outline spelling is not available in the client entry; use @culmjs/surface.',
-            )
+          ...(held.drawn.actions.length && {
+            actions: structuredClone(held.drawn.actions),
+          }),
+          ...(reset.length && { reset: Object.fromEntries(reset) }),
+          ...forMounts(changed(new Map(), held.drawn.nodes)),
+        }
+      },
+      actions: () => structuredClone(held.drawn.actions),
+      state: () => ({
+        document: structuredClone(held.document),
+        revision: held.revision,
+        ...held.drawn.size,
+      }),
+      stream: (options = {}) => {
+        // the Node entry swaps this stream for one that reads outlines; client.js leaves the decoder out
+        if (options.spelling === undefined || options.spelling === 'core')
+          return openStream(apply)
+        if (options.spelling === 'outline')
           throw new TypeError(
-            `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(options.spelling)}.`,
+            'The outline spelling is not available in the client entry; use @culmjs/surface.',
           )
-        },
+        throw new TypeError(
+          `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(options.spelling)}.`,
+        )
       },
     }
+    return { ok: true, surface, ...notices(drawn) }
   } catch (e) {
     return thrown(e)
   }

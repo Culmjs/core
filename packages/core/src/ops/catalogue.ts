@@ -430,6 +430,10 @@ function blockView(b: BlockDef, site: Head | undefined): Entryview {
 }
 
 /** An island, listed with the blocks as `island:<name>`: what it takes and the room it keeps, never its module. */
+/** The islands a page of the site may hold: one the host of a surface draws is none of them. */
+const pageIslands = (registry: Registry) =>
+  registry.islands().filter(i => i.drawn !== 'host')
+
 function islandView(i: RegisteredIsland): Entryview {
   const size = {
     ...withNum('w', i.size?.w),
@@ -1270,7 +1274,7 @@ export function catalogue(
       unknown = 'UNKNOWN_BLOCK'
       views = [
         ...registry.blocks().map(b => blockView(b, site)),
-        ...registry.islands().map(islandView),
+        ...pageIslands(registry).map(islandView),
       ]
     } else if (query.what === 'sources') {
       unknown = 'UNKNOWN_SOURCE'
@@ -1401,7 +1405,7 @@ export function catalogue(
                   (!TOOL_OPS.has(v.name) || usesTools(site)))) &&
               (query.what !== 'kinds' ||
                 v.name !== 'island' ||
-                registry.islands().length > 0),
+                pageIslands(registry).length > 0),
           )
           .map(v => v.list()),
         revision,

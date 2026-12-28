@@ -154,7 +154,7 @@ test('a linked block takes the focus layer and the outline decl, and writes them
     )
     assert.match(
       r.css,
-      /:where\(\.s-site\.s-scheme-dark\) \.c\d+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
+      /:where\(\.s-site\.s-scheme-dark\) \.c\w+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
       kind,
     )
   }
@@ -886,8 +886,8 @@ test("a look's or an override's change with a focus style is drawn whole on a li
         assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
         for (const rule of [
           /background-color:#ff00aa/,
-          /\.c\d+:where\(:focus-visible\)\{opacity:0\.5\}/,
-          /s-scheme-dark\) \.c\d+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
+          /\.c\w+:where\(:focus-visible\)\{opacity:0\.5\}/,
+          /s-scheme-dark\) \.c\w+:where\(:focus-visible\)\{outline-color:var\(--s-accent/,
         ])
           assert.match(r.css, rule, `${what}, ${kind}, ${where}`)
       }

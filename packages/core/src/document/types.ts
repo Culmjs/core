@@ -1,11 +1,9 @@
 import type { CheckId } from './checkIds.ts'
 import type { CodePart } from './codeLanguages.ts'
+import type { LookFamily } from './lookFamilies.ts'
 import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
-
-/** One of `LOOK_FAMILIES`, which `@culmjs/core` exports; any other name is refused. */
-export type LookFamily = string
 
 export type Look = {
   id: string
@@ -1004,7 +1002,14 @@ export type Tool = {
 export type Agents = { tools: true }
 
 /** What sending a runtime surface's form asks the host to do. A site refuses it. */
-export type SurfaceAction = { name: string; description: string }
+export type SurfaceAction = {
+  name: string
+  description: string
+  /** What a press of the button carries: 1 to 200 characters. A field and a state report their own value. */
+  value?: string
+  /** On a button in a repeated row: it moves its row, by a drag, the arrow keys or two presses. */
+  moves?: 'row'
+}
 /** What a host lets a runtime surface hold and how it is laid out: given to validation, never stored in the document. */
 export type SurfaceProfile = {
   kinds: string[]
@@ -1014,6 +1019,8 @@ export type SurfaceProfile = {
   depth: number
   /** Ids of the components (package pieces) the surface may hold and draw as instances. Absent: none. */
   pieces?: string[]
+  /** Names of the islands the surface may hold, each registered with `drawn: "host"` and drawn by the page that mounts it. Absent: none. */
+  islands?: string[]
 }
 
 export type Node = {

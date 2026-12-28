@@ -1,6 +1,7 @@
 import { builtPage, pageSource, rowPages } from '@culmjs/core/data'
 import { extname } from 'node:path'
 import {
+  BUDGETS,
   buildIdentity,
   compilePage,
   compileSite,
@@ -288,6 +289,8 @@ async function measurePage(
   measured: Report['measured']
   incomplete: Report['incomplete']
   blocked: string[]
+  /** The bytes of the page module of `@culmjs/surface`, on a page that loads it. */
+  surface?: number | undefined
 }> {
   const { doc, registry } = i
   // a page made from each row is measured at the address of its first
@@ -498,6 +501,7 @@ async function measurePage(
       measured,
       incomplete: pluginIncomplete,
       blocked,
+      surface: compiled.stats.scriptBytes.surface,
     }
   } catch (e) {
     return {
@@ -638,6 +642,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       ? deploymentPolicy(compileSite(doc, compileOptions))
       : NO_SCRIPTS
     const per: Parameters<typeof buildReport>[3] = []
+    const onSurface = new Map<string, number>()
     for (const page of pages) {
       const one = {
         page,
@@ -661,6 +666,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
             widths,
             themes,
           )
+          if (r.surface) onSurface.set(page, r.surface)
           one.findings.push(...r.findings)
           one.measured.push(...r.measured)
           one.incomplete.push(...r.incomplete)
@@ -677,7 +683,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
       one.findings = one.findings.filter(f => classes.includes(f.class))
       per.push(one)
     }
-    return buildReport(
+    const report = buildReport(
       input.revision,
       build,
       { ...profile, browser: browser?.version ?? '' },
@@ -686,6 +692,13 @@ async function measureAll(input: MeasureInput): Promise<Report> {
         .measures()
         .map(m => ({ name: m.plugin, version: m.version })),
     )
+    if (onSurface.size)
+      report.surface = {
+        bytes: Math.max(...onSurface.values()),
+        limit: BUDGETS.surface,
+        pages: [...onSurface.keys()],
+      }
+    return report
   } finally {
     if (own) await browser!.close()
   }

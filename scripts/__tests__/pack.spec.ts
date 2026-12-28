@@ -212,17 +212,22 @@ test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and 
     for (const f of [
       'package/dist/mount.js',
       'package/dist/mount.d.ts',
+      'package/dist/page.js',
+      'package/dist/page.d.ts',
       'package/dist/client.js',
       'package/dist/client.d.ts',
+      'package/dist/clientIcons.js',
+      'package/dist/clientIcons.d.ts',
       'package/dist/mcpApps.js',
       'package/dist/mcpApps.d.ts',
       'package/dist/frameSource.js',
     ])
       assert.ok(surfaceFiles.includes(f), `surface missing ${f}`)
-    assert.ok(
-      !surfaceFiles.includes('package/dist/mountHost.js'),
-      'surface ships mountHost.js',
-    )
+    for (const f of ['mountHost', 'pageHost'])
+      assert.ok(
+        !surfaceFiles.includes(`package/dist/${f}.js`),
+        `surface ships ${f}.js`,
+      )
     const webmcpFiles = run('tar', ['-tzf', join(packDir, webmcp)], tmp)
       .split('\n')
       .filter(Boolean)
@@ -289,6 +294,23 @@ test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and 
       ),
       /\bimport\s*[\s{("'*]/,
       'client.js is not bundled',
+    )
+    run(
+      'node',
+      [
+        '--input-type=module',
+        '-e',
+        "const m = await import('@culmjs/surface/client-icons'); if (!m.ICONS.mail) process.exit(1)",
+      ],
+      app,
+    )
+    assert.doesNotMatch(
+      readFileSync(
+        join(app, 'node_modules/@culmjs/surface/dist/clientIcons.js'),
+        'utf8',
+      ),
+      /\bfrom\s*["']/,
+      'clientIcons.js is not bundled',
     )
     run(
       'node',

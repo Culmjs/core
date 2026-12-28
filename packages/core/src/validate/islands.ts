@@ -2,7 +2,11 @@ import type { Code, Node, PropField, Problem } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
 import { actName } from '../document/tools.ts'
-import { islandProblems, type Setting } from '../registry/index.ts'
+import {
+  islandProblems,
+  type RegisteredIsland,
+  type Setting,
+} from '../registry/index.ts'
 import { isKept, runsIn, withMountAsValue } from '../registry/island.ts'
 import {
   idOf,
@@ -66,6 +70,7 @@ export function islandBad(
       path: at,
       allowed: c.reg
         .islands()
+        .filter(i => i.drawn !== 'host')
         .slice(0, 50)
         .map(i => i.name),
     })
@@ -81,6 +86,19 @@ export function islandBad(
       ...(p.limit === undefined ? {} : { limit: p.limit }),
     })
   if (declared.length) return false
+  if (def.drawn === 'host') {
+    if (c.site)
+      say(
+        `The island "${shown}" is drawn by the host of a surface; a page has none.`,
+        at,
+      )
+    else if (pr.run !== undefined)
+      say('The host draws it, so it has no run: remove run.', 'props.run')
+    else settingsBad(def, pr, say, check)
+    return !c.site
+  }
+  if (def.surface && pr.run === 'framed')
+    say('A surface runs in the page: remove run.', 'props.run')
   const where = runsIn(def, pr)
   if (where === 'refused') {
     if (def.trust === 'framed')
@@ -110,18 +128,7 @@ export function islandBad(
         at,
       )
   }
-  if (isObj(pr.settings)) {
-    const declaredKeys = new Map((def.settings ?? []).map(s => [s.key, s]))
-    for (const [k, v] of Object.entries(pr.settings)) {
-      const s = declaredKeys.get(k)
-      const path = `props.settings.${k.slice(0, 40)}`
-      if (!s) say(`Island "${shown}" has no setting "${k.slice(0, 40)}".`, path)
-      else {
-        const b = check(fieldOf(s), v, k)
-        if (b) say(`Its setting "${k}" ${b.message}`, path, b.code)
-      }
-    }
-  }
+  settingsBad(def, pr, say, check)
   if (Array.isArray(w.acts)) {
     if (where !== 'page') say('Only an in-page island can offer acts.', 'acts')
     else
@@ -140,6 +147,27 @@ export function islandBad(
         'UNKNOWN_SOURCE',
       )
   return true
+}
+
+function settingsBad(
+  def: RegisteredIsland,
+  pr: Record<string, unknown>,
+  say: Say,
+  check: Check,
+) {
+  const shown = def.name
+  if (isObj(pr.settings)) {
+    const declaredKeys = new Map((def.settings ?? []).map(s => [s.key, s]))
+    for (const [k, v] of Object.entries(pr.settings)) {
+      const s = declaredKeys.get(k)
+      const path = `props.settings.${k.slice(0, 40)}`
+      if (!s) say(`Island "${shown}" has no setting "${k.slice(0, 40)}".`, path)
+      else {
+        const b = check(fieldOf(s), v, k)
+        if (b) say(`Its setting "${k}" ${b.message}`, path, b.code)
+      }
+    }
+  }
 }
 
 /** The checks of an authored island node: `islandBad`, then where it sits and, for a persistent island, what has to hold for the page to keep it as it is. */
