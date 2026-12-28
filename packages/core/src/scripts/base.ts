@@ -330,26 +330,43 @@ go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
  * Added only for a page with the live script on a site that keeps a value for `visits`: such a value follows the other open tabs.
  * It reads what the storage holds now, not what the event says, so a tab never writes back a text that another tab has replaced:
  * `set` then finds the same text there, which makes no new event. A text of another type is not ours and changes nothing.
- * Two tabs whose replies store different texts would make each other ask for ever. So what a visitor does in any tab is stamped in the storage (`culm-t`), and
- * a text this tab was given before under the same stamp is set without a request: a live node with no `_a` is not asked again (liveHost's `set`).
+ * Another person may stand behind any new text, so a live block that sends the value first loses its rows and lets go of the request on its way, and then asks again.
+ * A block that waits for its own submit does not ask, and loses its rows when the value is back at `initial`, as at a sign-out.
+ * Tabs whose replies store different texts would make each other ask for ever. So what a visitor does in any tab is stamped in the storage (`culm-t`), and under one stamp
+ * a tab asks for a text once in a minute. When it comes back sooner, a block shows its error, with no rows, and asks once a visitor acts in this tab. `initial` always asks.
+ * It asks through `scan`, with a load trigger of its own: `run` is the live script's.
  */
 export const TABS_SOURCE = `;(function(){
-var w=window,d=document,Z,G;
+var w=window,d=document,Z,Y,G,H=[],put=(i,k,v)=>Element.prototype.setAttribute.call(i,k,v),
+ask=i=>{
+var b=d.createElement("p"),u=d.createElement("p"),o=i.id;
+b.append(u);
+put(i,"id","culm-t");put(u,"data-l-on","x:load:culm-t");
+w.__culm.scan(b);u.dispatchEvent(new Event("x"));
+o?put(i,"id",o):i.removeAttribute("id")
+};
 if(d._Q)return;
 d._Q=1;
-["click","input","submit"].map(n=>addEventListener(n,e=>{try{if(e.isTrusted)w.localStorage.setItem("culm-t",Date.now())}catch(e){}},true));
+["click","input","submit","visibilitychange"].map(n=>addEventListener(n,e=>{if(e.isTrusted){try{w.localStorage.setItem("culm-t",Date.now())}catch(e){}H.splice(0).map(ask)}},true));
 addEventListener("storage",e=>{try{
-var s=w.localStorage,z=s.getItem("culm-t"),v=JSON.parse(d.getElementById("culm-live").textContent).v;
-if(z!=Z||!G){Z=z;G={}}
-if(e.storageArea==s)for(let n in v)try{
-var k="culm-v-"+n,a=v[n],x=a[1],t=s.getItem(k);
+var s=w.localStorage,z=s.getItem("culm-t"),j=JSON.parse(d.getElementById("culm-live").textContent),y=performance.now();
+if(!G||z!=Z||y-Y>6e4){Z=z;Y=y;G={}}
+if(e.storageArea==s)for(let n in j.v)try{
+var k="culm-v-"+n,a=j.v[n],x=a[1],t=s.getItem(k),no=0;
 if(a[2]!="visits"||a[3]||e.key!=null&&e.key!=k)continue;
 if(t!=null){t=JSON.parse(t);if(typeof t!=typeof x||t===1/0||t===-1/0)continue;x=t}
-var g=k+x,q=G[g]?[...d.querySelectorAll("[data-s-live]")].map(i=>[i,i._a]):[];
-G[g]=1;
-q.map(i=>i[0]._a=0);
+if(w.__culm.get(n)===x)continue;
+if(x!==a[1]){no=G[k+x];G[k+x]=1}
+var l=[...d.querySelectorAll("[data-l]")].filter(i=>i._a&&i._s.includes(n)).filter(i=>{
+var c=i._c,p=/^[st]/.test(c.load)&&(j.s[c.source]||[])[2]=="POST",q=p||c.load=="submit";
+if(q&&(x!==a[1]||!i._d))return;
+if(!p){i._a.abort();i._a=new AbortController}
+put(i,"data-s-live",no?i._d?"error":"ready":"loading");
+i._d=i._d&&i._d.map(r=>r.remove())&&[];
+return !q
+});
 w.__culm.set(n,x);
-q.map(i=>i[0]._a=i[1])
+if(no)l.map(i=>{clearTimeout(i._t);H.includes(i)||H.push(i)})
 }catch(e){}
 }catch(e){}})
 })()`

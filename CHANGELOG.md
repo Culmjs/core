@@ -77,7 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
-- **Open tabs share a `keep: "visits"` value**, on sites that exist too: a change or a clear in one tab shows in the others, and a live block that sends the value asks again in every open tab, but only once for a text that keeps coming back while no visitor does anything. A field being typed in keeps its text; a secret is never shared.
+- **Open tabs share a `keep: "visits"` value**, on sites that exist too: a change or a clear in one tab shows in the others, and a live block that sends the value asks again in every open tab. In the other tabs its rows go first, since another person may be behind the change. A return to `initial` always asks; another text that a tab had less than a minute ago, while no visitor does anything, shows the `error` state until the visitor acts. A field being typed in keeps its text; a secret is never shared.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
 - **A CSS value read only in part is refused.** `border: "1px solid var(--brand)"` became the line colour, `flex: "1 1 300px"` lost its basis, `row-reverse` became `row`, and a fifth shadow was dropped, each with a note or none. `thin`, `medium`, `thick`, `oblique` and `line-through` are now carried over, and `border: "none"` or `shadow: "none"` in a layer or a patch takes the border or shadow away.
 - **`style` and a style written as an attribute add up.** `<Column gap={24} style={{ padding: 8 }}>` lost the gap. A key given twice is refused.

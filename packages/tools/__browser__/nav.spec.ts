@@ -9,6 +9,7 @@ import {
   compileSite,
   createRegistry,
   policyHeader,
+  type Data,
   type Node,
   type SiteDocument,
 } from '@culmjs/core'
@@ -140,8 +141,9 @@ async function open(
   reg = registry,
   /** What a host that rewrites the pages it serves does to one. */
   rewrite: (path: string, body: string) => string = (_p, b) => b,
+  data?: Data,
 ): Promise<Rig & { built: ReturnType<typeof compileSite> }> {
-  const built = compileSite(doc, { registry: reg, links })
+  const built = compileSite(doc, { registry: reg, links, data })
   assert.deepEqual(built.problems, [])
   const files = new Map(built.files.map(f => [f.path, f.content]))
   const header = policyHeader(built)
@@ -178,7 +180,14 @@ async function open(
       }),
   )
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const b = await openBrowser()
+  // full Chromium holds back the timers of a tab that is not in front, for up to a minute
+  const b = await openBrowser({
+    addArgs: [
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+    ],
+  })
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const tab = async (path: string) => {
@@ -1292,6 +1301,17 @@ test('tabs: a live block that sends a shared value asks again in every open tab,
   await each(['?n=', '?n=ada', '?n='])
 })
 
+/** A visitor's own press, on a place that holds nothing. */
+const act = async (x: Page) => {
+  assert.equal(
+    await x.evaluate(
+      `!!document.elementFromPoint(1270, 890)?.closest('a, button')`,
+    ),
+    false,
+  )
+  await x.pointer(1270, 890, true)
+}
+
 test('tabs: two tabs whose replies store different texts in one value settle, and ask again once a visitor acts', async t => {
   const { doc, reg } = asking()
   const list = doc.pages[0]!.root.children!.at(-1)!
@@ -1338,6 +1358,139 @@ test('tabs: two tabs whose replies store different texts in one value settle, an
   await set('new')
   await set('go')
   assert.deepEqual((await asks())[1], ['new', 'new', 'go'])
+})
+
+/** Rows of the person `q` names, as the tab's own backend gives them; with `window.mute` it never answers. */
+const people = (x: Page) =>
+  x.evaluate(
+    `void (window.asks = [], window.fetch = (u, o) => { const n = new URL(u, location).searchParams.get('n'); asks.push(n); return window.mute ? new Promise(r => (window.answer = () => r(new Response(JSON.stringify({ rows: [{ title: n }] }))))) : Promise.resolve(new Response(JSON.stringify({ rows: n ? [{ title: n }, { title: n }] : [] }))) })`,
+  )
+const drawn = (x: Page) =>
+  x.evaluate<[number, string]>(
+    `(e => [[...e.children].filter(c => c.localName !== 'template').length, e.getAttribute('data-s-live')])(document.querySelector('[data-l]'))`,
+  )
+
+test('tabs: a sign-out always takes the rows off every tab, whoever signed in and wherever', async t => {
+  const { doc, reg } = asking()
+  const { p, tab } = await open(t, doc, '/', reg)
+  const other = await tab('/')
+  // a page of the same site that Culm did not build
+  const login = await tab('/')
+  await login.goto(
+    (await p.evaluate<string>(`location.origin`)) + '/_culm/live.js',
+    5000,
+  )
+  for (const x of [p, other]) await people(x)
+  const says = async (who: string, want: [number, string]) => {
+    for (const x of [p, other]) {
+      await until(x, `__culm.get('q') === '${who}'`)
+      // a tab in the background is slow
+      for (let i = 0; i < 40 && `${await drawn(x)}` !== `${want}`; i++)
+        await sleep(100)
+      await sleep(400)
+      assert.deepEqual(await drawn(x), want, who)
+    }
+  }
+  const store = (who: string) =>
+    login.evaluate(
+      who
+        ? `localStorage.setItem('culm-v-q', '"${who}"')`
+        : `localStorage.removeItem('culm-v-q')`,
+    )
+  await p.evaluate(`__culm.set('q', 'Ada')`)
+  await says('Ada', [2, 'ready'])
+  await act(p)
+  await p.evaluate(`__culm.set('q', '')`)
+  await says('', [0, 'empty'])
+  // from here on nobody touches a Culm page; more often than a value may come back
+  for (const who of ['Ada', 'Grace', 'Ada', 'Grace', 'Ada']) {
+    await store(who)
+    await until(other, `__culm.get('q') === '${who}'`)
+    await sleep(1200)
+    await store('')
+    await says('', [0, 'empty'])
+  }
+  // a list that waits for a press does not ask, and loses its rows at a sign-out alone
+  await act(other)
+  await store('Ada')
+  await says('Ada', [2, 'ready'])
+  await other.evaluate(
+    `void (document.querySelector('[data-l]')._c.load = 'submit', asks.length = 0)`,
+  )
+  await store('Bo')
+  await until(other, `__culm.get('q') === 'Bo'`)
+  assert.deepEqual(await drawn(other), [2, 'ready'])
+  await store('')
+  await until(other, `__culm.get('q') === ''`)
+  await sleep(500)
+  assert.deepEqual(await drawn(other), [0, 'loading'])
+  assert.equal(await other.evaluate(`asks.length`), 0)
+  await other.evaluate(
+    `void (document.querySelector('[data-l]')._c.load = 'view')`,
+  )
+  // the rows go at once, also when the answer never comes, and an answer on its way to the old question draws nothing
+  await act(other)
+  await store('Ada')
+  await says('Ada', [2, 'ready'])
+  await other.evaluate(`void (window.mute = 1)`)
+  await store('Grace')
+  await until(other, `__culm.get('q') === 'Grace'`)
+  assert.deepEqual(await drawn(other), [0, 'loading'])
+  await until(other, `window.answer`)
+  await store('')
+  await until(other, `__culm.get('q') === ''`)
+  await other.evaluate(`answer()`)
+  await sleep(50)
+  assert.deepEqual(await drawn(other), [0, 'loading'])
+})
+
+test('tabs: a value that comes back too often leaves no rows of before, and a visitor brings them', async t => {
+  const { doc, reg } = asking()
+  const { p, tab } = await open(t, doc, '/', reg)
+  const other = await tab('/')
+  for (const x of [p, other]) await people(x)
+  for (const who of ['Ada', 'Bo', 'Ada']) {
+    await p.evaluate(`__culm.set('q', '${who}')`)
+    await sleep(1500)
+  }
+  assert.deepEqual(await drawn(other), [0, 'error'])
+  assert.equal(await other.evaluate(`__culm.get('q')`), 'Ada')
+  await act(other)
+  await sleep(300)
+  assert.deepEqual(await drawn(other), [2, 'ready'])
+  assert.equal(
+    await other.evaluate(`document.querySelectorAll('[id="culm-t"]').length`),
+    0,
+  )
+})
+
+test('tabs: eight tabs that each get another answer come to rest', async t => {
+  const { doc, reg } = asking()
+  const list = doc.pages[0]!.root.children!.at(-1)!
+  list.live = { ...list.live!, then: [{ store: 'q', field: 'q' }] }
+  const { p, tab } = await open(t, doc, '/', reg)
+  const all = [p]
+  while (all.length < 8) all.push(await tab('/'))
+  for (const [i, x] of all.entries())
+    await x.evaluate(
+      `void (window.asks = 0, window.fetch = async () => (asks++, await new Promise(r => setTimeout(r, 30)), new Response(JSON.stringify({ rows: [], q: 'in ${i}' }))))`,
+    )
+  const count = async () =>
+    (await Promise.all(all.map(x => x.evaluate<number>(`asks`)))).reduce(
+      (a, b) => a + b,
+    )
+  for (const x of all) await act(x)
+  await p.evaluate(`__culm.set('q', 'go')`)
+  let n = 0
+  let still = 0
+  let s = 0
+  for (; s < 40 && still < 5; s++) {
+    await sleep(1000)
+    still = n === (n = await count()) ? still + 1 : 0
+  }
+  t.diagnostic(`${n} requests, the last within ${s - 5} s`)
+  assert.equal(still, 5, 'it comes to rest')
+  assert.ok(n < 100, `${n} requests`)
 })
 
 /** A form with a text and a password, on a site whose links load in full. */
