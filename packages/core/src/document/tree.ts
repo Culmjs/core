@@ -204,7 +204,7 @@ export const targetOf = (d: unknown): string | undefined => {
   return k ? (o[k] as string) : undefined
 }
 
-/** Points internal references (`props.opens`, `props.labelledBy`, `#id` links, trigger actions, and motion targets) at new ids. */
+/** Points internal references (`props.opens`, `props.labelledBy`, `#id` links, trigger actions, and motion targets) at new ids, and those a use gives its parts in `set` and `overrides`. */
 export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
   const swapHash = (v: unknown) => {
     if (isObj(v) && typeof v.url === 'string' && v.url.startsWith('#')) {
@@ -234,6 +234,16 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
     if (d && typeof d.load === 'string' && ids.has(d.load))
       d.load = ids.get(d.load)
   }
+  if (isObj(w.set)) {
+    // shortcut: only a setting called `opens` is known to name a block, as any other may be words; ask the component when a look calls it something else
+    const { opens } = w.set
+    if (typeof opens === 'string' && ids.has(opens))
+      w.set.opens = ids.get(opens)!
+    Object.values(w.set).forEach(swapHash)
+  }
+  if (isObj(w.overrides))
+    for (const o of Object.values(w.overrides))
+      if (isObj(o)) retarget(o as unknown as Node, ids)
   const m = w.motion
   if (
     m &&

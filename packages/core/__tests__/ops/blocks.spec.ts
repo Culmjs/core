@@ -671,3 +671,94 @@ test('setBlockSetting with an unknown key or a bad value is INVALID_OPERATION', 
     path: 'heading',
   })
 })
+
+test('a second copy of a block opens its own dialog, also where a use names it in set or overrides', () => {
+  const opener = {
+    id: 'opener',
+    name: 'Opener',
+    root: {
+      ...node('go', 'button'),
+      props: { label: 'Open', command: 'show-modal' },
+    },
+    props: [
+      {
+        key: 'opens',
+        label: 'Opens',
+        type: 'text',
+        part: 'go',
+        field: 'opens',
+      },
+      {
+        key: 'words',
+        label: 'Words',
+        type: 'text',
+        part: 'go',
+        field: 'label',
+      },
+      { key: 'to', label: 'To', type: 'link', part: 'more', field: 'link' },
+    ],
+    variants: [],
+  } as unknown as SiteDocument['components'][number]
+  const use = (id: string, more: object): Node => ({
+    ...node(id, 'instance'),
+    component: 'opener',
+    ...more,
+  })
+  const uses = (id: string) => ({ props: { opens: id } })
+  const r = createRegistry()
+  r.use({
+    name: 'ask',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build' as const],
+    trust: 'declarative' as const,
+    blocks: [
+      {
+        id: 'ask',
+        version: 1,
+        name: 'Ask',
+        category: 'utility',
+        settings: [],
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: node('root', 'column', [
+              // the words of a setting are words, also when they are an id
+              use('a', { set: { opens: 'dlg', words: 'dlg' } }),
+              use('b', { overrides: { go: uses('dlg') } }),
+              use('c', {
+                overrides: {
+                  go: { on: [{ on: 'click', do: { open: 'dlg' } }] },
+                },
+              }),
+              use('d', { set: { to: { url: '#dlg' } } }),
+              use('e', {
+                set: { opens: 'shared' },
+                overrides: { go: uses('shared') },
+              }),
+              {
+                ...node('dlg', 'column', [text('t', 'Hi')]),
+                props: { layer: 'dialog' },
+              },
+            ]),
+          },
+        ],
+      },
+    ],
+  })
+  let doc = siteWith([], { components: [opener] })
+  for (const id of ['one', 'two'])
+    doc = ok(ins(doc, { block: 'ask', id }, r)).doc
+  for (const id of ['one', 'two']) {
+    const [a, b, c, d, e] = subtree(doc, id).children!
+    assert.deepEqual(a.set, { opens: `${id}.dlg`, words: 'dlg' })
+    assert.deepEqual(b.overrides, { go: uses(`${id}.dlg`) })
+    assert.deepEqual(c.overrides!.go.on![0].do, { open: `${id}.dlg` })
+    assert.deepEqual(d.set, { to: { url: `#${id}.dlg` } })
+    assert.deepEqual(
+      [e.set, e.overrides],
+      [{ opens: 'shared' }, { go: uses('shared') }],
+    )
+  }
+})
