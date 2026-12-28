@@ -304,7 +304,8 @@ test('a printed page shows what a motion holds back as the motion leaves it, and
       assert.deepEqual(await look(at('Second')), {
         opacity: '0.8',
         translate: 'none',
-        scale: '1.5',
+        // no larger than it is, or it would lie over what is beside it
+        scale: '1',
         rotate: '5deg',
         filter: 'blur(0px)',
       })

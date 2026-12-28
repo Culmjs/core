@@ -26,6 +26,7 @@ import { heldAside, neg } from './stylesRules.ts'
 import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
+import { floating } from '../layout/placement.ts'
 import {
   APPEAR_SUPPORT,
   appearFrames,
@@ -639,34 +640,16 @@ function aside(steps: Step[], w: Node): Step[] {
   return steps.map(s => ({ ...s, from: flip(s.from), to: flip(s.to) }))
 }
 
-/** What a motion moves of a target: the block itself, the units its text is split into, or the line it draws. */
-type Held = { node: Node; part: 'block' | 'units' | 'path'; end: Frame }
-/**
- * What the motions of a composed tree that play by themselves or by scrolling move, each with where they leave it. Until they have played, the block may be
- * dim, moved or hidden; a printed page has no motion, so it shows the end (`endCss`). `stepsOf` gives the lowered steps of a node's motions.
- */
-export function startsUnseen(tree: Node, stepsOf: (w: Node) => Step[]): Held[] {
-  const out = new Map<string, Held>()
-  walk(tree, w => {
-    for (const { target: t, to } of stepsOf(w)) {
-      const inner = typeof t === 'object' ? (t.part ?? 'self') : t
-      const part =
-        inner === 'path'
-          ? 'path'
-          : inner === 'self' || inner === 'children'
-            ? 'block'
-            : 'units'
-      const on = typeof t === 'object' ? find(w, t.id) : w
-      for (const node of inner === 'children' ? (on?.children ?? []) : [on]) {
-        if (!node) continue
-        const key = `${node.id} ${part}`
-        const held = out.get(key) ?? { node, part, end: {} }
-        Object.assign(held.end, to)
-        out.set(key, held)
-      }
-    }
-  })
-  return [...out.values()]
+/** What a motion moves of a target: the block itself, the units its text is split into, or the line it draws; and the frame a printed page shows of it. */
+type Held = {
+  node: Node
+  part: 'block' | 'units' | 'path'
+  end: Frame
+}
+/** A block's motions as they are read for a printed page. */
+type Read = {
+  steps: Step[]
+  loops?: boolean
 }
 
 /** The value of a frame's key where nothing is moved. Every key is here: one that rests elsewhere than at 0 would print a block unseen. */
@@ -681,6 +664,87 @@ const REST: Record<keyof Frame, number> = {
   draw: 1,
   blur: 0,
 }
+const unseen = (f: Frame) =>
+  [f.opacity, f.scale, f.scaleX, f.draw].some(x => x === 0)
+const away = (f: Frame) => !!(f.xPx || f.yPx || f.xPercent)
+/** Whether a block lies over what is beside it, and not after it. */
+const lies = (w: Node) =>
+  floating(w) ||
+  [w.style?.base, w.style?.tablet].some(
+    d => d?.position === 'absolute' || d?.position === 'fixed',
+  )
+
+/**
+ * What the motions of a composed tree that play by themselves or by scrolling move, each with the frame a printed page shows of it (`endCss`). That is where
+ * the motion leaves it, but in its own place and no larger than it is, or it would lie over what is beside it or be cut. A target that the motion takes away
+ * prints as it starts, unless another one comes in its place; so does a loop, which has no end. `read` gives the lowered steps of a node's motions.
+ */
+export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
+  type Seen = Held & { owner: Node; start: Frame; loops?: boolean }
+  const out = new Map<string, Seen>()
+  const above = new Map<Node, Node | null>()
+  walk(tree, (w, parent) => {
+    above.set(w, parent)
+    const { steps, loops } = read(w)
+    for (const { target: t, from, to } of steps) {
+      const inner = typeof t === 'object' ? (t.part ?? 'self') : t
+      const part =
+        inner === 'path'
+          ? 'path'
+          : inner === 'self' || inner === 'children'
+            ? 'block'
+            : 'units'
+      const on = typeof t === 'object' ? find(w, t.id) : w
+      for (const node of inner === 'children' ? (on?.children ?? []) : [on]) {
+        if (!node) continue
+        const key = `${node.id} ${part}`
+        const held = out.get(key) ?? {
+          node,
+          part,
+          end: {},
+          start: {},
+          owner: w,
+        }
+        held.start = { ...from, ...held.start }
+        Object.assign(held.end, to)
+        held.loops ||= loops
+        out.set(key, held)
+      }
+    }
+  })
+  const chain = (w: Node) => {
+    const list: Node[] = []
+    for (let a: Node | null | undefined = w; a; a = above.get(a)) list.push(a)
+    return list
+  }
+  const comes = (g: Seen) =>
+    (unseen(g.start) || away(g.start)) && !unseen(g.end) && !away(g.end)
+  /** Whether `g` comes where `h` was: the two are in one block, and one of them lies over the other. */
+  const replaces = (g: Seen, h: Seen) => {
+    if (!comes(g)) return false
+    const [a, b] = [chain(g.node), chain(h.node)]
+    const both = a.find(x => b.includes(x))
+    if (!both || both === g.node || both === h.node) return false
+    const lie = [a, b].map(x => x.slice(0, x.indexOf(both)).some(lies))
+    return g.owner === h.owner ? lie[0]! || lie[1]! : lie[0]! && lie[1]!
+  }
+  const all = [...out.values()]
+  return all.map(h => {
+    const start = { ...h.end, ...h.start }
+    const goes = unseen(h.end) || (away(h.end) && !away(h.start))
+    if (!h.loops && goes && all.some(g => replaces(g, h))) return h
+    const seen = (h.loops ? [start, h.end] : [h.end, start]).find(
+      f => !unseen(f),
+    )
+    const end = { ...(seen ?? h.end) }
+    for (const k of Object.keys(end) as (keyof Frame)[])
+      if (!seen || k === 'xPx' || k === 'yPx' || k === 'xPercent')
+        end[k] = REST[k]
+      else if (k === 'scale' || k === 'scaleX') end[k] = Math.min(end[k]!, 1)
+    return { ...h, end }
+  })
+}
+
 /** The frame as print writes it: a running animation wins over all but `!important`. */
 const endCss = (f: Frame) =>
   frame(f, { scale: f.scale }, false, false)
@@ -789,8 +853,11 @@ export function motionCss(
           return m &&
             !('gpu' in m) &&
             ['load', 'enter-view', 'scroll'].includes(m.trigger as string)
-            ? lowered(w, m).steps
-            : []
+            ? {
+                steps: lowered(w, m).steps,
+                loops: !!m.repeat,
+              }
+            : { steps: [] }
         }),
         rendered,
         ends,

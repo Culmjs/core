@@ -2,7 +2,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { compilePage, validateSite } from '../../src/index.ts'
-import type { Motion, Node, SiteDocument, Style } from '../../src/index.ts'
+import type {
+  Frame,
+  Motion,
+  Node,
+  SiteDocument,
+  Step,
+  Style,
+} from '../../src/index.ts'
+import { startsUnseen } from '../../src/compile/motion.ts'
 import { darkOnScreen } from '../../src/compile/shareRules.ts'
 import { PRINT_CSS } from '../../src/style/baseCss.ts'
 import { byteLength } from '../../src/compile/budgets.ts'
@@ -204,4 +212,33 @@ test('the sheet does not count against the css limit', () => {
   const doc = siteWith([text('t', 'x')], { print: true })
   const r = page(doc)
   assert.ok((r.stats.styleExempt ?? 0) >= byteLength(PRINT_CSS))
+})
+
+test('a target that goes prints as it starts, unless another one comes in its place', () => {
+  const go = (id: string, from: Frame, to: Frame): Step => ({
+    target: { id },
+    from,
+    to,
+    durationMs: 300,
+  })
+  const ends = (style: Style, steps: Step[]) => {
+    const kids = ['a', 'b'].map(id => ({ ...text(id, id), style }))
+    const root = node('set', 'box', kids)
+    return startsUnseen(root, w => ({ steps: w === root ? steps : [] })).map(
+      h => h.end,
+    )
+  }
+  const over: Style = { base: { position: 'absolute' } }
+  const fades = [
+    go('a', { opacity: 1 }, { opacity: 0 }),
+    go('b', { opacity: 0 }, { opacity: 1 }),
+  ]
+  assert.deepEqual(ends(over, fades), [{ opacity: 0 }, { opacity: 1 }])
+  assert.deepEqual(ends({}, fades), [{ opacity: 1 }, { opacity: 1 }])
+  const slides = [
+    go('a', { xPercent: 0 }, { xPercent: -100 }),
+    go('b', { xPercent: 100 }, { xPercent: 0 }),
+  ]
+  assert.deepEqual(ends(over, slides), [{ xPercent: -100 }, { xPercent: 0 }])
+  assert.deepEqual(ends({}, slides), [{ xPercent: 0 }, { xPercent: 0 }])
 })
