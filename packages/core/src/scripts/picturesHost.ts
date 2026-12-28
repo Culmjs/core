@@ -10,10 +10,10 @@
  * Its listeners are on the document, so they serve the rows of a live list and the pages the nav script swaps in, which run the text again.
  */
 export function hostPictures(
-  d: Document & { _N?: () => void },
+  d: Document & { _n?: () => void },
   w: Pick<Window, 'innerHeight' | 'getComputedStyle'>,
 ): void {
-  if (d._N) return d._N()
+  if (d._n) return d._n()
   const LAZY = 'img[loading=lazy]',
     NEAR = '[data-near]',
     each = (
@@ -21,7 +21,7 @@ export function hostPictures(
       s: string,
       f: (e: HTMLImageElement) => unknown,
     ): void => e.querySelectorAll<HTMLImageElement>(s).forEach(f),
-    near = (d._N = () => {
+    near = (d._n = () => {
       const h = w.innerHeight / 2
       each(d, NEAR, b => {
         const r = b.getBoundingClientRect()

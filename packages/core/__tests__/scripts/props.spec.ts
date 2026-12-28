@@ -17,7 +17,7 @@ const hosts = [
  * Names shared across scripts on purpose:
  * - `_r`: `document` marker `navHost` clears so a swapped-in page re-runs `statesHost`
  * - `_P`: state write hook `statesHost` exposes, and `liveHost` and the form script in `base` call
- * - `_a`, `_c`, `_d`, `_s`, `_t`: the latest request, the setting, the rows, the sent values and the waiting timer of a live node, which the tabs script in `base` reads and lets go when another tab changed a value
+ * - `_a`, `_c`, `_d`, `_t`: the latest request, the setting, the rows and the waiting timer of a live node, which the tabs script in `base` reads and lets go when another tab changed a value
  * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost`, `islandsHost`, `rowsHost` and the share and tabs scripts in `base`
  * - `_N` on a row: the rows script's filters leave it out; `_V` on the document: the list tools' draw, which that script calls for a list they
  *   work on (`_b`), with the tag it is filtered by (`_D`)
@@ -33,7 +33,6 @@ const shared: Record<string, string[]> = {
   _a: ['liveHost.ts', 'base.ts', 'rowsHost.ts'],
   _c: ['liveHost.ts', 'base.ts', 'rowsHost.ts'],
   _d: ['liveHost.ts', 'base.ts', 'rowsHost.ts'],
-  _s: ['liveHost.ts', 'base.ts'],
   _t: ['liveHost.ts', 'base.ts'],
   __culm: [
     'liveHost.ts',

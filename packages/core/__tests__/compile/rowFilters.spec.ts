@@ -368,3 +368,18 @@ test('a tag filter, a more or a turn on a list inside a row, from outside that r
     )
   }
 })
+
+test('a screen reader hears a new count once: as a status, or as a text that is announced', () => {
+  const tag = (more: object) =>
+    /<p [^>]*>3 of 3|<p [^>]*>/.exec(
+      page([
+        { ...count, props: { ...count.props, ...more } },
+        press('late', { filter: 'trains', field: 'status', is: 'Delayed' }),
+        list(),
+      ]).html,
+    )![0]
+  assert.match(tag({}), /role="status"/)
+  assert.doesNotMatch(tag({}), /data-say/)
+  assert.match(tag({ announce: true }), / data-say/)
+  assert.doesNotMatch(tag({ announce: true }), /role=/)
+})

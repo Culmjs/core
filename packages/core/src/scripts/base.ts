@@ -357,7 +357,7 @@ if(a[2]!="visits"||a[3]||e.key!=null&&e.key!=k)continue;
 if(t!=null){t=JSON.parse(t);if(typeof t!=typeof x||t===1/0||t===-1/0)continue;x=t}
 if(w.__culm.get(n)===x)continue;
 if(x!==a[1]){no=G[k+x];G[k+x]=1}
-var l=[...d.querySelectorAll("[data-l]")].filter(i=>i._a&&i._s.includes(n)).filter(i=>{
+var l=[...d.querySelectorAll("[data-l]")].filter(i=>i._a&&Object.values(i._c.send||{}).some(x=>x.value==n)).filter(i=>{
 var c=i._c,p=/^[st]/.test(c.load)&&(j.s[c.source]||[])[2]=="POST",q=p||c.load=="submit";
 if(q&&(x!==a[1]||!i._d))return;
 if(!p){i._a.abort();i._a=new AbortController}

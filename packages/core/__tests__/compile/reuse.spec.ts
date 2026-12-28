@@ -22,6 +22,14 @@ import {
   text,
 } from '../kit.ts'
 import { guarded } from '../reuseGuard.ts'
+import {
+  details,
+  said,
+  sheet,
+  trains,
+  TRAINS,
+  trainsRegistry,
+} from '../rowsKit.ts'
 import { FIXTURES } from './fixtures.ts'
 
 type Site = {
@@ -430,6 +438,65 @@ const MORE: [string, () => Pick<Site, 'doc' | 'options'>][] = [
     },
   ],
   [
+    'a form whose question follows a choice, and rows that are counted, filtered and open a sheet',
+    () => {
+      const press = (id: string, d: object): Node => ({
+        ...node(id, 'button'),
+        props: { label: id },
+        on: [{ on: 'click', do: d as never }],
+      })
+      const doc = siteWith([
+        bound('count', { from: 'list', list: 'trains', field: 'shown' }),
+        press('late', { filter: 'trains', field: 'status', is: 'Delayed' }),
+        press('cheap', { sort: 'trains', field: 'price' }),
+        trains([said('t', 'code'), details()]),
+        sheet([said('s', 'status')], {
+          props: { layer: 'dialog', closedBy: 'any', labelledBy: 's' },
+        }),
+      ])
+      doc.pages.push({
+        ...doc.pages[0]!,
+        id: 'ask',
+        slug: '/ask',
+        root: node('rask', 'column', [
+          {
+            ...node('fm', 'form', [
+              {
+                ...node('seat', 'field'),
+                props: { label: 'Seat?', post: 'seat', input: 'checkbox' },
+              },
+              {
+                ...node('where', 'field'),
+                props: { label: 'Where', post: 'where' },
+                style: {
+                  base: { hidden: true },
+                  when: [{ state: 'more', is: 'on', decl: { hidden: false } }],
+                },
+              },
+            ]),
+            required: false,
+            props: { formId: 'F' },
+            state: [
+              {
+                name: 'more',
+                values: 'on-off',
+                initial: 'off',
+                follows: 'seat',
+              },
+            ],
+          } as Node,
+        ]),
+      })
+      return {
+        doc,
+        options: {
+          registry: trainsRegistry(),
+          data: { rows: { trains: TRAINS as never } },
+        },
+      }
+    },
+  ],
+  [
     'a form and an island',
     () => {
       const { registry, doc } = examplesFixture()
@@ -497,7 +564,7 @@ test('no page reads what its key leaves out', () => {
       reuse,
     })
     assert.deepEqual(reuse.reads, [], what)
-    assert.equal(reused, 0)
+    assert.equal(reused, 0, `${what}: ${JSON.stringify(out.problems)}`)
     assert.ok(reuse.pages > 1, what)
     // and what is taken away changes nothing
     assert.deepEqual(out, compileSite(s.doc, s.options, s.more), what)

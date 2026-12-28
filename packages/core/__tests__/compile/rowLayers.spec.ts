@@ -151,3 +151,74 @@ test('setStyle writes and removes a layer on a field of the row, by its number',
   assert.deepEqual(row(on).style?.when, [NONE])
   assert.equal(row(set(on, { opacity: null })).style, undefined)
 })
+
+test('a layer on a field of the row changes the style only', () => {
+  assert.deepEqual(
+    problems([
+      trains([
+        {
+          ...node('b', 'button'),
+          props: { label: 'Choose' },
+          style: {
+            when: [
+              { state: 'item.full', is: true, props: { disabled: true } },
+            ] as never,
+          },
+        },
+      ]),
+    ]),
+    [
+      'A when entry on a field of the row changes the style only: bind disabled to the field, or show one of two blocks with hidden.',
+    ],
+  )
+})
+
+test('a question that follows a choice is also hidden by its row, in every row by itself', () => {
+  const { html } = page([
+    trains([
+      {
+        ...node('fm', 'form', [
+          {
+            ...node('ask', 'field'),
+            props: {
+              label: 'Seat?',
+              post: 'ask',
+              input: 'radio',
+              options: ['yes', 'no'].map(value => ({ value, label: value })),
+            },
+          },
+          {
+            ...node('where', 'field'),
+            props: { label: 'Where', post: 'where' },
+            style: {
+              base: { hidden: true },
+              when: [
+                { state: 'seat', is: 'yes', decl: { hidden: false } },
+                { state: 'item.full', is: true, decl: { hidden: true } },
+              ],
+            },
+          },
+        ]),
+        required: false,
+        props: { formId: 'F' },
+        state: [
+          {
+            name: 'seat',
+            values: ['none', 'yes', 'no'],
+            initial: 'none',
+            follows: 'ask',
+          },
+        ],
+      } as Node,
+    ]),
+  ])
+  const tables = [...html.matchAll(/ data-w="([^"]*)"/g)].map(m =>
+    JSON.parse(m[1]!.replaceAll('&quot;', '"')),
+  )
+  const own = [
+    ['', '', { o: 1 }],
+    ['s-seat', 'yes', { o: 0 }],
+  ]
+  // the train that is full says "always", after the choice
+  assert.deepEqual(tables, [[...own, ['', '', { o: 1 }]], own, own])
+})
