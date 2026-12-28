@@ -153,6 +153,7 @@ test('a filter counts by what its steps cost: soft shadows on some shapes pass, 
     bad(
       `<svg viewBox="0 0 800 600"><filter id="f">${steps}</filter><g ${more}>${'<rect filter="url(#f)"/>'.repeat(shapes)}</g></svg>`,
     )
+  const HEAVY = `${OVER} (put one filter on a group of the shapes, not one on each)`
   const shadow =
     '<feGaussianBlur stdDeviation="4"/><feOffset dy="2"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>'
   // a card has four or five of them
@@ -161,20 +162,20 @@ test('a filter counts by what its steps cost: soft shadows on some shapes pass, 
     `<feDropShadow stdDeviation="${deviation}"/>`
   assert.equal(on(drop('4'), 18), undefined)
   // however small it is written, a transform can enlarge it
-  assert.equal(on(drop('4'), 20), OVER)
+  assert.equal(on(drop('4'), 20), HEAVY)
   assert.equal(on(drop('4'), 18, 'transform="scale (50)"'), undefined)
   // the larger of two numbers, and one nobody can read
-  assert.equal(on(drop('4 101'), 6), OVER)
-  assert.equal(on(drop('4px'), 6), OVER)
+  assert.equal(on(drop('4 101'), 6), HEAVY)
+  assert.equal(on(drop('4px'), 6), HEAVY)
   assert.equal(on('<feTurbulence numOctaves="3"/>', 15), undefined)
-  assert.equal(on('<feTurbulence numOctaves="99"/>', 1), OVER)
-  assert.equal(on('<feTurbulence numOctaves="x"/>', 1), OVER)
+  assert.equal(on('<feTurbulence numOctaves="99"/>', 1), HEAVY)
+  assert.equal(on('<feTurbulence numOctaves="x"/>', 1), HEAVY)
   assert.equal(on('<feMorphology radius="1"/>', 1), undefined)
-  assert.equal(on('<feMorphology radius="1"/>', 2), OVER)
-  assert.equal(on('<feGaussianBlur stdDeviation="50"/>', 200), OVER)
-  assert.equal(on('<feGaussianBlur stdDeviation="2000"/>', 50), OVER)
+  assert.equal(on('<feMorphology radius="1"/>', 2), HEAVY)
+  assert.equal(on('<feGaussianBlur stdDeviation="50"/>', 200), HEAVY)
+  assert.equal(on('<feGaussianBlur stdDeviation="2000"/>', 50), HEAVY)
   const kernel = `<feConvolveMatrix order="15" kernelMatrix="${'1 '.repeat(225)}"/>`
-  assert.equal(on(kernel, 3), OVER)
+  assert.equal(on(kernel, 3), HEAVY)
   // one filter on a group of many shapes goes over the group once
   assert.equal(
     bad(
@@ -184,6 +185,18 @@ test('a filter counts by what its steps cost: soft shadows on some shapes pass, 
     ),
     undefined,
   )
+  // however the size of the drawing is written, and whatever else is scaled in it
+  const sized = (box: string, steps: string, shapes: number, more = '') =>
+    bad(
+      `<svg viewBox="${box}"><filter id="f">${steps}</filter>${more}${'<rect filter="url(#f)"/>'.repeat(shapes)}</svg>`,
+    )
+  const wide = '<feGaussianBlur stdDeviation="9e-4"/>'
+  assert.equal(sized('0 0 900e-5 900e-5', wide, 60), HEAVY)
+  for (const more of [
+    '<symbol id="s" viewBox="0 0 9 9"><path/></symbol>',
+    '<g transform="scale(2)"><path/></g>',
+  ])
+    assert.equal(sized('0 0 800 600', drop('4'), 8, more), undefined)
 })
 
 test('a long path, many words and a mask count for what they take, and a count that has no end is over', () => {

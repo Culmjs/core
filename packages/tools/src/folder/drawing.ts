@@ -192,7 +192,7 @@ function tooMuch(root: Shape): string | undefined {
         n += named(id) + (attr === 'mask' ? 50 : 0)
     inside.delete(s)
     if (!(n <= MAX_DRAWN))
-      bad ??= `references and filters that draw as much as ${MAX_DRAWN.toLocaleString('en')} elements`
+      bad ??= `references and filters that draw as much as ${MAX_DRAWN.toLocaleString('en')} elements${[...byId.values()].some(x => x.tag === 'filter') ? ' (put one filter on a group of the shapes, not one on each)' : ''}`
     const cost = { n: upTo(n), points: Math.min(points, 1e9) }
     known.set(s, cost)
     return cost
