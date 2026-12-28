@@ -30,7 +30,7 @@ const layer = (kids: Node[], props: object = {}): Node => ({
 const tagOf = (html: string) =>
   /<button[^>]*popovertarget="w-lay"[^>]*>/.exec(html)![0]
 const NONE =
-  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or remove openOn.'
+  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or give it a link beside its opens, or remove openOn.'
 const said = (props: object, lay: object = {}) =>
   validateSite(siteWith([btn('b', props), layer([text('t', 'x')], lay)]), reg)
     .filter(p => p.nodeId === 'b')
@@ -156,6 +156,55 @@ test("a component's button with openOn is judged at its use: an override that ta
   assert.deepEqual(
     use(HOVER, { command: 'hide-popover' }).map(x => x[1]),
     [NONE],
+  )
+})
+
+test('a link or a submit with opens and openOn and no command names its layer in data-hover, and keeps its own click', () => {
+  const HOVERS = { opens: 'lay', openOn: 'hover' }
+  const link = { link: { url: 'https://x.org' } }
+  const words = [text('t', 'A card')]
+  const r = compiled([
+    btn('b', { ...HOVERS, ...link }),
+    {
+      ...layer(words),
+      style: { base: { anchor: { side: 'bottom' } } },
+    } as Node,
+  ])
+  const a = /<a [^>]*>/.exec(r.html)![0]
+  assert.match(a, / href="https:\/\/x\.org"/)
+  assert.match(a, / data-hover="w-lay"/)
+  assert.match(a, / aria-describedby="w-lay"/)
+  assert.match(a, /anchor-name:--s-a-lay/)
+  assert.doesNotMatch(a, /popovertarget|commandfor/)
+  assert.ok(r.scripts[0]!.code!.endsWith(HOVER_SCRIPT))
+  assert.deepEqual(said({ ...HOVERS, ...link }), [])
+  // with nothing to click it is not a link: it still needs a command
+  assert.deepEqual(
+    said(HOVERS).map(x => x[0]),
+    ['props.openOn', 'props.command'],
+  )
+  assert.deepEqual(said({ opens: 'lay', ...link }), [
+    ['props.command', 'Its command and its target go together.'],
+  ])
+  assert.deepEqual(
+    said({ ...HOVERS, ...link }, { layer: 'dialog', label: 'x' }).map(
+      x => x[0],
+    ),
+    ['props.opens'],
+  )
+  assert.deepEqual(
+    said({ ...HOVERS, ...link, opens: 'gone' }).map(x => x[0]),
+    ['props.opens'],
+  )
+  const form = compiled([
+    {
+      ...node('f', 'form', [btn('b', { ...HOVERS, type: 'submit' })]),
+    } as Node,
+    layer(words),
+  ])
+  assert.match(
+    form.html,
+    /<button(?=[^>]* type="submit")(?=[^>]* data-hover="w-lay")[^>]*>/,
   )
 })
 

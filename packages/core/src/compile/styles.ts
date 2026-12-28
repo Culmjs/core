@@ -23,6 +23,7 @@ import {
   isLinked,
   isOff,
   openedBy,
+  opensOnHover,
   specFor,
 } from '../document/kinds.ts'
 import {
@@ -393,6 +394,8 @@ export function prepareStyles(
   walk(t, w => {
     marksLinks ||= w.props?.current === 'auto'
   })
+  /** The layers a link or a submit opens on hover: it names its layer by `data-hover` and not by `commandfor`. */
+  const hoverLinks = new Set<string>()
   let linkStyle = ctx.styles?.links !== undefined
   const siteStyles = resolveStyles(
     stylesOf({
@@ -556,6 +559,7 @@ export function prepareStyles(
     }
     // the layer a button opens; its `expanded` layer has nothing to follow without one
     const opens = openedBy(w).find(id => SAFE_ID.test(id))
+    if (opens && opensOnHover(w)) hoverLinks.add(opens)
     if (opens === undefined) delete st.expanded
     if (w.kind === 'free') {
       r.base.push(cols(n(props.cols, 24)))
@@ -2662,7 +2666,7 @@ export function prepareStyles(
               [...(opens ?? [])]
                 .map(
                   id =>
-                    `:where(:root:has(#${domId(id).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}${opens!.size > 1 ? `:where([commandfor="${domId(id)}"])` : ''}`,
+                    `:where(:root:has(#${domId(id).replace(/[.~]/g, '\\$&')}${OPEN})) .${c}${opens!.size > 1 ? `:where([commandfor="${domId(id)}"]${hoverLinks.has(id) ? `,[data-hover="${domId(id)}"]` : ''})` : ''}`,
                 )
                 .join(',')
           : (c, k, p) => stateSel(v, c, k, p),

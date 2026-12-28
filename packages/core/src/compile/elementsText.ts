@@ -1,6 +1,6 @@
 import { ANCHOR_RE, isHeading } from '../document/sections.ts'
 import { kindSpec, type Link, type Node, type Run } from '../document/index.ts'
-import { COMMANDS } from '../document/kinds.ts'
+import { COMMANDS, opensOnHover } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
@@ -440,17 +440,20 @@ const readsOut = (w: Node): boolean =>
  * pictures only (a tooltip), `aria-describedby`, so a screen reader says them with the button. A layer with a link or a control is not flattened
  * into a description: the button says whether it is open, as any popover's does.
  */
-const onHover = ({ p, ctx, attrs }: Build, cmd: Attrs): Attrs => {
+const onHover = ({ w, p, ctx, attrs }: Build, cmd?: Attrs): Attrs => {
   if (
     ctx.mode !== 'live' ||
     ctx.surface ||
     p.openOn !== 'hover' ||
-    !['toggle', 'show'].includes(String(cmd.popovertargetaction))
+    (cmd
+      ? !['toggle', 'show'].includes(String(cmd.popovertargetaction))
+      : !opensOnHover(w))
   )
     return {}
   const layer = ctx.targets?.get(p.opens as string)
   return {
-    'data-hover': true,
+    // with a command the button names its layer itself
+    'data-hover': cmd ? true : domId(p.opens as string),
     'aria-describedby':
       layer && readsOut(layer) && !attrs['aria-description']
         ? domId(layer.id)
@@ -540,6 +543,7 @@ function button(b: Build): HtmlNode {
       'button',
       {
         ...outerAttrs,
+        ...(submit ? onHover(b) : {}),
         type: submit ? 'submit' : 'button',
         disabled,
         // read by the form script; a surface runs none
@@ -572,6 +576,7 @@ function button(b: Build): HtmlNode {
         class: ['s-lb', attrs.class].filter(Boolean).join(' '),
       }),
       ...mail.props,
+      ...onHover(b),
       download: p.download ? '' : undefined,
       'aria-current':
         here && to === ctx.links.page(here.slug) ? 'page' : current,

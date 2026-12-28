@@ -51,7 +51,7 @@ const nameOf = (id: string) =>
   `--s-a-${id.replace(/\./g, '_').replace(/~/g, '-')}`
 
 /**
- * Writes an anchored layer's name on its own elements: on every button that opens it by `toggle-popover` or `show-popover` (validation leaves one),
+ * Writes an anchored layer's name on its own elements: on every button that opens it by `toggle-popover` or `show-popover`, or on hover alone (validation leaves one),
  * and on the layer as `--s-a`, which its rule reads. In no rule, so layers of one look share a class and its rules, however many rows have one.
  */
 export function nameAnchors(
@@ -62,9 +62,12 @@ export function nameAnchors(
     if (typeof e === 'string') return
     const a = e.attrs
     const own = a?.popover !== undefined && anchored.get(String(a.id))
-    const opens =
-      ['toggle-popover', 'show-popover'].includes(String(a?.command)) &&
-      anchored.get(String(a!.commandfor))
+    const opens = anchored.get(
+      ['toggle-popover', 'show-popover'].includes(String(a?.command))
+        ? String(a!.commandfor)
+        : // a link or a submit that opens it on hover names it here
+          String(a?.['data-hover']),
+    )
     for (const css of [
       own && `--s-a:${nameOf(own)}`,
       opens && `anchor-name:${nameOf(opens)}`,

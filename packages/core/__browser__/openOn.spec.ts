@@ -560,3 +560,56 @@ test('openOn: Escape from inside a manual layer closes the layer before a state 
     assert.deepEqual(await states(), ['off', '', 'off'])
   })
 })
+
+test('a link shows its card on hover and on keyboard focus; its click goes to its page, Tab reaches the card and Escape closes it', async () => {
+  const kids = [
+    btn('go', {
+      opens: 'c1',
+      openOn: 'hover',
+      link: { url: '#there' },
+    }),
+    layer('c1', [text('t1', 'Card one'), btn('in1')]),
+    text('there', 'There', {
+      props: { level: 'h2', anchor: 'there', runs: [{ text: 'There' }] },
+    } as never),
+  ]
+  await open(kids, async p => {
+    await onto(p, 'go')
+    await sleep(500)
+    assert.equal(await shown(p), 'c1')
+    // it stands against its link
+    const [card, link] = await p.evaluate<[number, number]>(
+      `[document.querySelector(':popover-open').getBoundingClientRect().left, ${el('go')}.getBoundingClientRect().left]`,
+    )
+    assert.ok(Math.abs(card - link) < 1, `${card} ${link}`)
+    await click(p, 'go')
+    assert.equal(await p.evaluate('location.hash'), '#w-there')
+    await away(p)
+    await sleep(700)
+    assert.equal(await shown(p), '')
+    await p.evaluate(`document.activeElement.blur()`)
+    await p.tab()
+    await sleep(100)
+    assert.equal(await shown(p), 'c1')
+    await p.tab()
+    assert.equal(
+      await p.evaluate('document.activeElement.textContent.trim()'),
+      'in1',
+    )
+    await press(p, 'Escape')
+    assert.equal(await shown(p), '')
+    assert.equal(
+      await p.evaluate('document.activeElement.textContent.trim()'),
+      'go',
+    )
+  })
+  // with scripts off the link is a link
+  await open(
+    kids,
+    async p => {
+      await click(p, 'go')
+      assert.equal(await shown(p), '')
+    },
+    false,
+  )
+})

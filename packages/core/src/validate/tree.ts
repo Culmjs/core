@@ -19,7 +19,13 @@ import { hasSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
-import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
+import {
+  ID_RE,
+  SHAPE_LIMITS,
+  isLinked,
+  isOff,
+  opensOnHover,
+} from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
@@ -790,8 +796,9 @@ function checkComposedTrees(
       if (
         w.kind === 'button' &&
         typeof pr.opens === 'string' &&
-        typeof pr.command === 'string'
+        (typeof pr.command === 'string' || opensOnHover(w))
       ) {
+        const hover = opensOnHover(w)
         const target = targets.get(pr.opens)
         const layer = isObj(target?.props) ? target.props.layer : undefined
         if (!target)
@@ -805,8 +812,10 @@ function checkComposedTrees(
             : !(layer === 'popover-auto' || layer === 'popover-manual')
         )
           say(
-            'It points at a node that cannot take that command.',
-            'props.command',
+            hover
+              ? HOVER_TARGET
+              : 'It points at a node that cannot take that command.',
+            hover ? 'props.opens' : 'props.command',
           )
       }
       const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
@@ -2736,7 +2745,7 @@ const linkDropped = (w: Node) => {
   )
 }
 
-/** An `openOn` with nothing to open: it goes beside a command that shows a popover. A bad value has the sentence of a select. */
+/** An `openOn` with nothing to open: it goes beside a command that shows a popover, or beside `opens` on a link or a submit. A bad value has the sentence of a select. */
 const openOnDropped = (w: Node) => {
   const pr = isObj(w.props) ? w.props : {}
   return (
@@ -2745,11 +2754,15 @@ const openOnDropped = (w: Node) => {
     !(
       typeof pr.opens === 'string' &&
       (pr.command === 'toggle-popover' || pr.command === 'show-popover')
-    )
+    ) &&
+    !opensOnHover(w)
   )
 }
 const OPEN_ON =
-  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or remove openOn.'
+  'Its openOn opens a popover, and this button has none to open: give it opens and the command toggle-popover or show-popover, or give it a link beside its opens, or remove openOn.'
+
+const HOVER_TARGET =
+  'A link or a submit button opens a popover on hover, and this node is none: give it the layer popover-auto or popover-manual.'
 
 const BEAT_FOLLOW =
   'A follow with a scale cannot go with a beat pulse: the pulse animates the same scale.'
@@ -2817,9 +2830,13 @@ export function checkSettings(
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
     if (openOnDropped(w)) say(OPEN_ON, 'props.openOn')
-    if ((pr.command === undefined) !== (pr.opens === undefined))
+    const hover = opensOnHover(w)
+    if (!hover && (pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
-    else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
+    else if (
+      typeof pr.opens === 'string' &&
+      (hover || typeof pr.command === 'string')
+    ) {
       // a close button follows its link too: the states script shuts the dialog, the browser follows the link
       if (linkDropped(w)) say(LINK_COMMAND, 'props.link')
       const target = t.targets.get(pr.opens)
@@ -2835,8 +2852,10 @@ export function checkSettings(
           : !(layer === 'popover-auto' || layer === 'popover-manual')
       )
         say(
-          'It points at a node that cannot take that command.',
-          'props.command',
+          hover
+            ? HOVER_TARGET
+            : 'It points at a node that cannot take that command.',
+          hover ? 'props.opens' : 'props.command',
         )
     }
   }

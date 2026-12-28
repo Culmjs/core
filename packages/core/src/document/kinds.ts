@@ -278,10 +278,26 @@ export const COMMANDS = [
   'show-modal',
   'close',
 ]
-/** The layers a click on `b` opens: the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
-export const openedBy = (b: Pick<Node, 'kind' | 'props' | 'on'>): string[] => {
+/** A link or a submit button that opens a layer by hover and focus alone: `opens` and `openOn` with no command, so its click stays the link's or the form's. */
+export const opensOnHover = (
+  b: Pick<Node, 'kind' | 'props' | 'bind'>,
+): boolean => {
+  const p: Record<string, unknown> = isObj(b.props) ? b.props : {}
+  return (
+    b.kind === 'button' &&
+    p.openOn === 'hover' &&
+    typeof p.opens === 'string' &&
+    p.command === undefined &&
+    (p.link !== undefined || b.bind?.link !== undefined || p.type === 'submit')
+  )
+}
+/** The layers `b` opens: the one a link or a submit shows on hover, the one its own command names, or, with no command, each one a click trigger opens (`commandOf`, `nativeCommand`). */
+export const openedBy = (
+  b: Pick<Node, 'kind' | 'props' | 'on' | 'bind'>,
+): string[] => {
   if (b.kind !== 'button') return []
   const p: Record<string, unknown> = isObj(b.props) ? b.props : {}
+  if (opensOnHover(b)) return [p.opens as string]
   const ids: unknown[] =
     p.command !== undefined && p.opens !== undefined
       ? ['toggle-popover', 'show-popover', 'show-modal'].includes(
@@ -699,7 +715,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       command: sel(COMMANDS),
       openOn: {
         ...sel(['hover']),
-        hint: 'with a command that opens a popover: also opens it when the mouse rests on the button or the keyboard focus comes to it',
+        hint: 'with a command that opens a popover, or with opens alone on a link or a submit button: opens it when the mouse rests on the button or the keyboard focus comes to it',
       },
       tabs: sel(['tab']),
       icon: { type: 'text', maxLength: 80 },
