@@ -41,7 +41,7 @@ test('the row of a live list carries what the rows script judges for each answer
   assert.deepEqual(at('data-r'), [''])
   assert.deepEqual(at('data-r-when'), ['[0,["status","Delayed"],["seats",0]]'])
   assert.deepEqual(at('data-r-prop'), ['{"disabled":"full"}'])
-  assert.deepEqual(at('data-r-set'), ['[["train","code"]]'])
+  assert.deepEqual(at('data-r-set'), ['[["train","code","text"]]'])
   assert.ok(!/ data-row=| disabled/.test(tpl))
   const files = [...r.html.matchAll(/src="\/(_culm\/[^"]+)"/g)].map(m => m[1])
   assert.deepEqual(files, ['_culm/rows.js', '_culm/live.js'])

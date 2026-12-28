@@ -906,3 +906,126 @@ test('a live row with half a character in its field is drawn, filled into a shee
   )
   assert.deepEqual(p.errors, [])
 })
+
+test('a live row whose field holds nothing of the type of the value switches its button off and sends nothing', async t => {
+  const click = (
+    id: string,
+    value: string,
+    field: string,
+    more = {},
+  ): Node => ({
+    ...node(id, 'button'),
+    props: { label: id },
+    on: [
+      { on: 'click', do: { value, to: item(field) } },
+      { on: 'click', do: { load: 'one' } },
+    ],
+    ...more,
+  })
+  const rows = [
+    { code: 'N1', seats: 41, full: false },
+    { code: 42, seats: 'forty two', full: 'yes' },
+    {},
+    { code: null, seats: null, full: null },
+    { code: { a: 1 }, seats: { a: 1 }, full: [true] },
+    { code: '', seats: '', full: '' },
+    { code: 'N7', seats: '7', full: 'false' },
+    5,
+    null,
+    { code: 'N9', seats: 9, full: true },
+  ]
+  const { p, calls } = await open(
+    t,
+    [
+      trains(
+        [
+          click('a', 'train', 'code'),
+          click('b', 'seats', 'seats', { bind: { disabled: item('full') } }),
+          click('c', 'full', 'full'),
+          {
+            ...click('d', 'train', 'code'),
+            props: { label: 'd', disabled: true },
+          },
+          details(),
+        ],
+        {},
+        LIVE,
+      ),
+      sheet([
+        {
+          ...node('h', 'text'),
+          props: { level: 'h2', runs: [{ text: 'One' }] },
+        },
+        click('e', 'seats', 'seats'),
+      ]),
+      {
+        ...node('one', 'column', [node('sp', 'divider')]),
+        live: {
+          source: 'book',
+          load: 'trigger',
+          send: {
+            code: { value: 'train' },
+            seats: { value: 'seats' },
+            full: { value: 'full' },
+          },
+        },
+      },
+    ],
+    {
+      site: {
+        values: [
+          { name: 'train', type: 'text', initial: '', keep: 'view' },
+          { name: 'seats', type: 'number', initial: 0, keep: 'view' },
+          { name: 'full', type: 'boolean', initial: false, keep: 'view' },
+        ],
+      },
+      answers: { '/trains': rows },
+    },
+  )
+  await until(
+    p,
+    `document.querySelectorAll('main li').length == ${rows.length}`,
+  )
+  const off = (n: number) =>
+    all(p, `main li button:nth-of-type(${n})`, 'e.disabled')
+  assert.deepEqual(await off(1), [
+    ...[false, false, true, true, true],
+    ...[false, false, true, true, false],
+  ])
+  assert.deepEqual(await off(2), [
+    ...[false, true, true, true, true],
+    ...[true, false, true, true, true],
+  ])
+  assert.deepEqual(await off(3), [
+    ...[false, true, true, true, true],
+    ...[true, false, true, true, false],
+  ])
+  assert.ok((await off(4)).every(Boolean))
+  const press = async (js: string) => {
+    calls.length = 0
+    await p.evaluate(
+      `new Promise(ok => { ${js}.click(); setTimeout(ok, 150) })`,
+    )
+    return calls.map(c => c.body)
+  }
+  const button = (row: number, n: number) =>
+    `document.querySelectorAll('main li')[${row}].querySelectorAll('button')[${n}]`
+  assert.deepEqual(await press(button(0, 1)), [
+    { code: '', seats: 41, full: false },
+  ])
+  for (const row of [1, 2, 3, 4, 5, 7, 8])
+    assert.deepEqual(await press(button(row, 1)), [], String(row))
+  assert.deepEqual(await press(button(6, 1)), [
+    { code: '', seats: 7, full: false },
+  ])
+  // the button of a sheet follows the row the sheet shows, back and forth
+  const inSheet = async (row: number) => {
+    await p.evaluate(`document.querySelector('dialog').close()`)
+    await press(button(row, 4))
+    return press(`document.querySelector('dialog button')`)
+  }
+  assert.deepEqual(await inSheet(0), [{ code: '', seats: 41, full: false }])
+  assert.deepEqual(await inSheet(1), [])
+  assert.deepEqual(await inSheet(6), [{ code: '', seats: 7, full: false }])
+  assert.deepEqual(p.errors, [])
+})

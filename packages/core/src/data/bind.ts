@@ -14,8 +14,8 @@ import { itemStateOk } from '../document/app.ts'
 import {
   UNSAFE_FIELDS,
   isObj,
+  rowValue,
   VALUE_WORD_MAX,
-  wellFormed,
 } from '../document/rules.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
 import { tagLost, tagWords } from '../document/listTools.ts'
@@ -64,6 +64,9 @@ function suffix(w: Node, token: string) {
 const fieldIs = (v: unknown, is: unknown) =>
   Array.isArray(v) ? v.includes(is) : v === is
 
+/** `type` is the type the field had no value of; without it the field is too long. */
+type Unset = { id: string; field: string; rows: number; type?: string }
+
 type Pass = {
   data: Data
   values: Record<string, unknown>
@@ -80,8 +83,10 @@ type Pass = {
   seen: Budget
   /** Bound tags that lost a word, by node id. */
   lost: Map<string, Set<string>>
-  /** Fields too long for the site value a click sets from them, with in how many rows, by node id. */
-  long: Map<string, { field: string; rows: number }>
+  /** The type of each site value, by name. */
+  types: ReadonlyMap<string, string>
+  /** Fields a click cannot set its site value from, with in how many rows and why, by node id and reason. */
+  unset: Map<string, Unset>
 }
 
 /** Whether a reference reads the row a live list's script fills. */
@@ -117,6 +122,7 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   delete out.showIf
   delete out.showIfAny
   if (w.props) out.props = structuredClone(w.props)
+  let off = false
   // Internal targets are renamed per copy, so each copy owns its programs.
   if (w.on) {
     out.on = structuredClone(w.on)
@@ -126,16 +132,21 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if (isObj(d) && 'value' in d && isObj(d.to)) {
         const r = d.to as Ref
         if (fromLiveRow(c, r)) continue
-        const v = scalar(readRef(held(c, r), scope))
-        d.to = typeof v === 'string' ? wellFormed(v) : v
-        if (String(v).length <= VALUE_WORD_MAX) continue
+        const type = c.types.get(String(d.value)) ?? 'text'
+        const v = rowValue(type, readRef(held(c, r), scope))
+        d.to = v
+        if (v !== undefined && String(v).length <= VALUE_WORD_MAX) continue
         const id = w.id.split('~')[0]!
-        c.long.set(id, {
+        const key = `${id} ${v === undefined}`
+        c.unset.set(key, {
+          id,
           field: r.field,
-          rows: (c.long.get(id)?.rows ?? 0) + 1,
+          rows: (c.unset.get(key)?.rows ?? 0) + 1,
+          ...(v === undefined && { type }),
         })
         // a cut word could be another row's; and with only the value left out, a load of the same click would send the row chosen before
         out.on = out.on.filter(x => x.on !== t.on)
+        off = t.on === 'click' && w.kind === 'button'
         break
       }
     }
@@ -168,6 +179,8 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       if ((k === 'label' || k === 'summary') && out.props?.sample === true)
         out.props.sample = false
     }
+  // after the bound settings: one that is false does not switch it on again
+  if (off) (out.props ??= {}).disabled = true
   // which `when` layers on a field of the row hold; in a template the page's script says it for each row
   const when = Array.isArray(w.style?.when) ? w.style.when : []
   if (!c.row && when.some(x => itemStateOk(x?.state)))
@@ -309,10 +322,10 @@ export function expand(
   depth: number
   over: boolean
   lostTags: { id: string; words: string[] }[]
-  longWords: { id: string; field: string; rows: number }[]
+  unset: Unset[]
 } {
   const lost = new Map<string, Set<string>>()
-  const long: Pass['long'] = new Map()
+  const unset: Pass['unset'] = new Map()
   const seen: Budget = { n: 0, over: false }
   const unroll: Budget = { n: 0, over: false }
   const unrolled = unrollInstances(
@@ -340,7 +353,8 @@ export function expand(
       sources: ctx.sources,
       seen,
       lost,
-      long,
+      types: new Map((ctx.values ?? []).map(v => [v.name, v.type])),
+      unset,
     },
     1,
   )!
@@ -357,6 +371,6 @@ export function expand(
     depth,
     over: seen.over,
     lostTags: [...lost].map(([id, words]) => ({ id, words: [...words] })),
-    longWords: [...long].map(([id, x]) => ({ id, ...x })),
+    unset: [...unset.values()],
   }
 }

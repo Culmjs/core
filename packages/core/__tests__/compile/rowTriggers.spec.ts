@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Node, TriggerDo } from '../../src/index.ts'
+import type { Node, SiteDocument, TriggerDo } from '../../src/index.ts'
+import { rowValue } from '../../src/document/rules.ts'
 import { node } from '../kit.ts'
 import { item, LIVE_SITE, page, problems, trains, TRAINS } from '../rowsKit.ts'
 
@@ -71,7 +72,7 @@ test('a row whose word holds half a character builds, with that half replaced', 
   assert.equal(r.notices, undefined)
 })
 
-test('a word of 200 characters is set whole, and one that is longer leaves the click without its actions, never cut', () => {
+test('a word of 200 characters is set whole, and one that is longer switches the button off, never cut', () => {
   const both: Node = {
     ...press(item('to')),
     on: [
@@ -92,7 +93,8 @@ test('a word of 200 characters is set whole, and one that is longer leaves the c
   )
   // with the value left out, the load of the same click would send the row chosen before
   const long = built('x' + full)
-  assert.match(arms(long.html)[0]!, /^hover:load:\S+$/)
+  assert.deepEqual(arms(long.html), [])
+  assert.match(long.html, /<button[^>]* disabled/)
   assert.deepEqual(
     long.notices!.map(p => [p.code, p.nodeId, p.path, p.message]),
     [
@@ -100,7 +102,7 @@ test('a word of 200 characters is set whole, and one that is longer leaves the c
         'RESOURCE_LIMIT_EXCEEDED',
         'b',
         'on',
-        'In 1 row the field "to" has more than 200 characters, the most a click sets a site value to, so the actions of that click are left out there. Bind a shorter field, such as an id.',
+        'In 1 row the field "to" has more than 200 characters, the most a click sets a site value to, so the actions of that click are left out there and a button is switched off. Bind a shorter field, such as an id.',
       ],
     ],
   )
@@ -113,4 +115,88 @@ test('an address with half a character does not stop the build', () => {
     on: [{ on: 'click', do: { goTo: { url: 'https://a.example/\ud800' } } }],
   }
   assert.match(page([go]).html, /goTo:https%3A%2F%2Fa\.example%2F%EF%BF%BD/)
+})
+
+const values = [
+  { name: 'train', type: 'text', initial: '', keep: 'view' },
+  { name: 'seats', type: 'number', initial: 0, keep: 'view' },
+  { name: 'full', type: 'boolean', initial: false, keep: 'view' },
+] satisfies SiteDocument['values']
+
+test('a row whose field holds nothing of the type of the value has its button switched off, and nothing of the click is written', () => {
+  const click = (value: string, field: string): Node => ({
+    ...press(item(field), value),
+    bind: { disabled: item('full') },
+    on: [
+      ...press(item(field), value).on!,
+      { on: 'click', do: { load: 'one' } },
+    ],
+  })
+  const one: Node = {
+    ...node('one', 'column', [node('sp', 'divider')]),
+    live: { source: 'trains', load: 'trigger' },
+  }
+  const built = (value: string, field: string, rows: unknown[]) => {
+    const r = page(
+      [trains([click(value, field)]), one],
+      { ...site, values },
+      rows.map((x, i) => ({
+        code: `N${i}`,
+        ...(field === 'full' ? {} : { full: false }),
+        ...(x === undefined ? {} : { [field]: x }),
+      })),
+    )
+    return {
+      r,
+      rows: [...r.html.matchAll(/<button[^>]*>/g)].map(([b]) => [
+        / disabled/.test(b),
+        /data-l-on="click:value:\w+:to:(\S*) click:load:/.exec(b)?.[1],
+      ]),
+    }
+  }
+  const no = [true, undefined]
+  const seats = built('seats', 'seats', [41, undefined, null, -0.5])
+  assert.deepEqual(seats.rows, [[false, '41'], no, no, [false, '-0.5']])
+  assert.deepEqual(
+    seats.r.notices!.map(p => [p.code, p.nodeId, p.path, p.message]),
+    [
+      [
+        'INVALID_NODE',
+        'b',
+        'on',
+        'In 2 rows the field "seats" holds no number, which the click sets a site value to, so the actions of that click are left out there and a button is switched off. Give each row that field, or bind another.',
+      ],
+    ],
+  )
+  assert.deepEqual(built('full', 'full', [true, false, undefined]).rows, [
+    // this one by the bound setting, which leaves the click as it is
+    [true, 'true'],
+    [false, 'false'],
+    no,
+  ])
+  // an empty text is a text
+  assert.deepEqual(built('train', 'to', ['Wien', '', undefined, null]).rows, [
+    [false, 'Wien'],
+    [false, ''],
+    no,
+    no,
+  ])
+})
+
+test('what a field gives a site value, by the type of the value', () => {
+  const no = undefined
+  for (const [type, given, want] of [
+    [
+      'number',
+      [41, ' 7 ', '-0.5', 'x', '', ' ', null, true, [1]],
+      [41, 7, -0.5, no, no, no, no, no, no],
+    ],
+    ['boolean', [true, 'false', 'yes', 0, null], [true, false, no, no, no]],
+    ['text', ['a', '', 42, false, null, {}], ['a', '', '42', 'false', no, no]],
+  ] as const)
+    assert.deepEqual(
+      given.map(v => rowValue(type, v)),
+      want,
+      type,
+    )
 })

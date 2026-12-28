@@ -7,7 +7,8 @@ type J = any
  * a row drawn before this one starts would never be dressed. It is not one of the scripts `appScripts` counts.
  * - `data-r` on a row: its data, or empty on a live row, which the live script keeps in memory (`_R`).
  * - `data-r-when`, `data-r-prop`, `data-r-tip`: the layers, the button settings and the tooltip a part takes from the row.
- * - `data-r-set`: the site values a click sets from the row.
+ * - `data-r-set`: `[site value, field, type]` for each site value a click sets from the row. Where a field holds nothing of its type the button is
+ *   switched off: a click without that value would load what the row pressed before chose.
  * - `data-r-open`: the browser's own command that opens a sheet, a layer with an empty `data-r`. The button gets it here, so with no script an
  *   empty sheet never opens; the press fills the sheet from the button's row first.
  * - `data-r-do`: `[verb, list, settings]` for each filter by the data of the rows and each sort. `draw` marks the rows left out (`_N`) and moves
@@ -25,6 +26,13 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     // a field of a row: its own, never one of the prototype's
     own = (o: J, k: string): J => (o && Object.hasOwn(o, k) ? o[k] : undefined),
     txt = (v: J) => (v == null || typeof v == 'object' ? '' : '' + v),
+    // `rowValue` of the build (document/rules.ts), for a row that is only known here
+    can = (v: J, type: string) =>
+      type == 'number'
+        ? txt(v).trim() && isFinite(+txt(v))
+        : type == 'boolean'
+          ? /^(true|false)$/.test(txt(v))
+          : v != null && typeof v != 'object',
     has = (v: J, x: J) => (Array.isArray(v) ? v.includes(x) : v === x),
     // a value a visitor picked is a text
     like = (v: J, x: string) => [v].flat().some(y => txt(y) == x),
@@ -66,6 +74,9 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       put(e, 'data-tip', !!t, t)
       put(e, 'aria-description', !!t, t)
     })
+    const lame = (e: Element) =>
+      (js(e, 'data-r-set') || []).some((s: J) => !can(own(o, s[1]), s[2]))
+    at(r, 'data-r-set', e => put(e, 'disabled', lame(e)))
     at(r, 'data-r-prop', (e, s) => {
       const p = JSON.parse(s)
       for (const k in p) {
@@ -74,7 +85,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         if (k == 'pressed') put(e, 'aria-pressed', true, '' + v)
         else if (k == 'current') put(e, 'aria-current', v, 'page')
         else if (k == 'alt') put(e, k, true, txt(x))
-        else put(e, k, v)
+        else put(e, k, v || (k == 'disabled' && lame(e)))
       }
     })
   }
@@ -286,7 +297,6 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       if (!b) return
       const s = js(b, 'data-r-open')
       for (const [n, f] of js(b, 'data-r-set') || [])
-        // a row with no such field empties the value: what it held is another row's
         (w as J).__culm?.set(n, txt(own(row(b), f)))
       if (s) fill(d.getElementById(s.commandfor), row(b))
     },
@@ -296,7 +306,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     ms.forEach(m =>
       m.addedNodes.forEach((x: J) => {
         // a live row, as the live script put it in
-        if (x._R && ga(x, 'data-r') == '') dress(x, x._R)
+        if ('_R' in x && ga(x, 'data-r') == '') dress(x, x._R)
         if (x.nodeType == 1) wire(x)
       }),
     ),

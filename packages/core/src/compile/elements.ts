@@ -230,7 +230,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   const entries: string[] = []
   const own: string[] = []
   // the values a click sets from a live row, which the rows script reads
-  const fromRow: [string, string][] = []
+  const fromRow: string[][] = []
   const id = (v: unknown) =>
     typeof v === 'string' && SAFE_ID.test(v) ? domId(v) : undefined
   for (const t of Array.isArray(w.on) ? w.on : []) {
@@ -251,8 +251,13 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       continue
     // the arms the states script does not know go to `data-l-on`, which only the live script reads
     if ('value' in d || 'clear' in d || 'load' in d) {
-      if (isObj(d.to) && nameOk(d.value))
-        fromRow.push([d.value, String(d.to.field)])
+      // the rows script switches a button that has such a value on and off, so one that is always off has none
+      if (isObj(d.to) && nameOk(d.value) && (!isOff(w) || w.bind?.disabled))
+        fromRow.push([
+          d.value,
+          String(d.to.field),
+          ctx.doc.values?.find(v => v.name === d.value)?.type ?? 'text',
+        ])
       const arm = valueArm(d)
       // a value follows a field as the visitor types or drags; a load waits until they are done
       const event = t.on === 'change' && !('load' in d) ? 'input' : t.on

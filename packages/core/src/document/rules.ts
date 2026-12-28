@@ -63,6 +63,16 @@ export const wellFormed = (s: string) => s.replace(/\p{Cs}/gu, '\ufffd')
 /** The most characters a click sets a text value to. */
 export const VALUE_WORD_MAX = 200
 
+/** What a click sets a site value of `type` to from a field of a row; undefined where the field holds nothing of that type. The rows script reads a live row by the same rule. */
+export const rowValue = (type: string, v: unknown) => {
+  if (v == null || typeof v === 'object') return undefined
+  const s = String(v)
+  if (type === 'number') return s.trim() && isFinite(+s) ? +s : undefined
+  if (type === 'boolean')
+    return s === 'true' || (s === 'false' ? false : undefined)
+  return wellFormed(s)
+}
+
 /** Safe address schemes only; a leading `//`, a backslash or a control character can escape to another host. Used before an address is saved and before it is written. */
 export const urlOk = (v: string) =>
   !hasControl(v) &&

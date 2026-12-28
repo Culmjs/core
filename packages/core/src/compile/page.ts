@@ -653,7 +653,7 @@ export function prepare(
     depth: Math.max(...done.map(d => d.depth)),
     over: done.some(d => d.over),
     lostTags: done.flatMap(d => d.lostTags),
-    longWords: done.flatMap(d => d.longWords),
+    unset: done.flatMap(d => d.unset),
   }
 }
 
@@ -1590,13 +1590,19 @@ export function build(
       ],
     }),
     stats,
-    ...((live?.short.length || (rows && swaps) || p.longWords.length) && {
+    ...((live?.short.length || (rows && swaps) || p.unset.length) && {
       notices: [
-        ...p.longWords.map(({ id, field, rows }) => ({
-          code: 'RESOURCE_LIMIT_EXCEEDED' as const,
+        ...p.unset.map(({ id, field, rows, type }) => ({
+          code: type
+            ? ('INVALID_NODE' as const)
+            : ('RESOURCE_LIMIT_EXCEEDED' as const),
           nodeId: id,
           path: 'on',
-          message: `In ${rows} ${rows === 1 ? 'row' : 'rows'} the field "${field}" has more than ${VALUE_WORD_MAX} characters, the most a click sets a site value to, so the actions of that click are left out there. Bind a shorter field, such as an id.`,
+          message: `In ${rows} ${rows === 1 ? 'row' : 'rows'} the field "${field}" ${
+            type
+              ? `holds no ${type}, which the click sets a site value to, so the actions of that click are left out there and a button is switched off. Give each row that field, or bind another.`
+              : `has more than ${VALUE_WORD_MAX} characters, the most a click sets a site value to, so the actions of that click are left out there and a button is switched off. Bind a shorter field, such as an id.`
+          }`,
         })),
         ...(rows && swaps
           ? [
