@@ -214,6 +214,7 @@ Then make the surface with the same calls as in server mode, and send each patch
 - To keep a surface between visits, save its document and the rows you gave it, and make it again from them:
 
 ```ts
+const { createSurface } = await import('/assets/culm-surface/client.js')
 const kept = JSON.parse(localStorage.getItem('panel') ?? 'null')
 let rows = kept?.rows ?? { rows: {} }
 const made = createSurface({

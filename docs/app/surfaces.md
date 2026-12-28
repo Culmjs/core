@@ -250,7 +250,7 @@ A `change` has the field's value: text, a number, `true` or `false`, or `null` f
 
 ### Rows a person moves
 
-```json
+```json fragment
 {
   "id": "grip",
   "kind": "button",
@@ -274,6 +274,8 @@ A `move` has the row and the keys of the rows it is between now. Put the rows in
 A map, a chart library or a player has code of its own, and a surface runs none. An island with `drawn: "host"` is a place for it: the product declares it, and the page that mounts the surface draws it.
 
 ```ts
+import { API_VERSION } from '@culmjs/core'
+
 registry.use({
   name: 'trip',
   version: 1,
@@ -292,10 +294,10 @@ registry.use({
     },
   ],
 })
-const profile = { kinds, blocks, layout, elements, depth, islands: ['map'] }
+const withMap = { ...profile, islands: ['map'] }
 ```
 
-```json
+```json fragment
 {
   "id": "m",
   "kind": "island",
@@ -311,13 +313,19 @@ const profile = { kinds, blocks, layout, elements, depth, islands: ['map'] }
 ```
 
 ```ts
+import { mountSurface } from '@culmjs/surface/mount'
+
 mountSurface(el, {
-  onAction,
+  onAction: send,
   islands: {
     map(box, settings, ctx) {
-      const map = drawMap(box, settings)
-      ctx.on('settings', next => map.update(next))
-      return () => map.remove()
+      // here your map library draws in `box`
+      const show = (now: Record<string, unknown>) => {
+        box.textContent = `Map of ${now.places}`
+      }
+      show(settings)
+      ctx.on('settings', show)
+      return () => console.log('the map is gone')
     },
   },
 })

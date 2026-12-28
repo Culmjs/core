@@ -8,7 +8,7 @@ Install the package beside the site: `npm install @culmjs/surface@beta`.
 
 `islands/practice.json`, with no `.js` beside it:
 
-```json
+```json file=islands/practice.json
 {
   "module": "@culmjs/surface/page",
   "sources": ["practice"],
@@ -27,7 +27,7 @@ Install the package beside the site: `npm install @culmjs/surface@beta`.
 
 `@culmjs/surface/page` is the only module an island can name. `sources` holds the one live source it asks, a `POST` entry of `liveSources` in `site.json`, so the address, the page policy, cookies and the sign-in key work as for all [live data](live-data.md):
 
-```json
+```jsonc add=site.json
 {
   "backends": [{ "name": "api", "url": "https://api.example.com" }],
   "liveSources": [
@@ -35,9 +35,9 @@ Install the package beside the site: `npm install @culmjs/surface@beta`.
       "name": "practice",
       "backend": "api",
       "path": "/practice",
-      "method": "POST"
-    }
-  ]
+      "method": "POST",
+    },
+  ],
 }
 ```
 
@@ -45,25 +45,36 @@ It takes `persistent` and `guide` as any [island](islands.md) does, and no `budg
 
 ## On the page
 
-```json
+```json file=pages/lesson.json
 {
-  "id": "practice",
-  "kind": "island",
-  "props": { "island": "practice", "settings": { "lesson": "fractions" } },
-  "children": [
-    {
-      "id": "practice-note",
-      "kind": "text",
-      "props": {
-        "level": "p",
-        "runs": [
+  "id": "lesson",
+  "title": "Fractions",
+  "slug": "/fractions",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "id": "practice",
+        "kind": "island",
+        "props": {
+          "island": "practice",
+          "settings": { "lesson": "fractions" }
+        },
+        "children": [
           {
-            "text": "Practice needs scripts. The lesson above is complete without it."
+            "kind": "text",
+            "props": {
+              "runs": [
+                {
+                  "text": "Practice needs scripts. The lesson is complete without it."
+                }
+              ]
+            }
           }
         ]
       }
-    }
-  ]
+    ]
+  }
 }
 ```
 
@@ -74,27 +85,49 @@ The children show with scripts off, until the first answer, and for good when th
 ```ts
 import { answerPage, createSurface } from '@culmjs/surface'
 
+const questions = new Map([
+  ['fractions', ['What is 1/2 + 1/4?', 'What is 3/4 of 8?']],
+])
+const words = (text: string) => ({ runs: [{ text }] })
+
 const answer = answerPage({
   open({ settings, layout }) {
-    const lesson = lessons.get(String(settings.lesson))
-    if (!lesson) throw new Error('No such lesson.')
+    const first = questions.get(String(settings.lesson))?.[0]
+    if (!first) throw new Error('No such lesson.')
     const made = createSurface({
       registry,
       profile: { ...profile, layout },
       look,
     })
     if (!made.ok) throw new Error(made.problems[0].message)
-    made.surface.apply(firstQuestion(lesson))
+    const action = { name: 'next', description: 'The next question' }
+    made.surface.apply([
+      {
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: { id: 'question', kind: 'text', props: words(first) },
+      },
+      {
+        op: 'add',
+        parent: 'homeroot',
+        index: 1,
+        node: { id: 'next', kind: 'button', props: { label: 'Next' }, action },
+      },
+    ])
     return made.surface
   },
-  async onEvent(surface, event) {
+  onEvent(surface, event) {
     if (event.kind === 'press' && event.action === 'next')
-      surface.apply(await nextQuestion(surface.id))
+      surface.apply([
+        { op: 'setProps', id: 'question', props: words('What is 3/4 of 8?') },
+      ])
   },
 })
-app.post('/practice', async (req, res) => {
-  res.json(await answer(req.body))
-})
+
+// what your server runs for POST /practice
+export const practice = async (request: Request) =>
+  Response.json(await answer(await request.json()))
 ```
 
 - `open` makes the surface of a visitor who has none yet. `onEvent` changes it with `apply`, `setData` or a stream; the page gets every patch that was made while it ran, in order.
