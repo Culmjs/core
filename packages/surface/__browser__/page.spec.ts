@@ -13,7 +13,7 @@ import { openProject } from '../../tools/src/folder/project.ts'
 import { openBrowser, type Page } from '../../tools/src/measure/browser.ts'
 import { MIME } from '../../tools/src/shared.ts'
 import { answerPage, type Patch } from '../src/index.ts'
-import { make, text } from '../__tests__/kit.ts'
+import { heldForm, make, text } from '../__tests__/kit.ts'
 
 const listen = async (t: TestContext, server: Server) => {
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
@@ -915,6 +915,31 @@ test('a form sent after a restart says that it was not sent, until something is'
   await p.evaluate(submit)
   await until(p, `${line} === ''`)
   assert.deepEqual(got, [['submit', { m: 'ten minutes' }]])
+})
+
+test('a form that a hidden box holds back says so in the page, and nothing is sent', async t => {
+  const { api, p, go } = await start(t)
+  const got: unknown[] = []
+  api.answer = answerPage({
+    open: () =>
+      make({
+        id: undefined,
+        look: undefined,
+        document: heldForm({ missing: 'Answer this:' }),
+      }),
+    onEvent: (_, e) => void got.push(e.kind),
+  })
+  await go()
+  const at = (id: string) => `${ROOT}?.querySelector('[data-id=${id}]')`
+  const alert = `${ROOT}.querySelector('[role=alert]')?.textContent ?? ''`
+  await until(p, `!!${at('b')}`)
+  await p.evaluate(`${at('b')}.click()`)
+  assert.equal(await p.evaluate(alert), 'Answer this: I agree')
+  await p.evaluate(`${at('show')}.click()`)
+  await until(p, `(${alert}) === ''`)
+  await rest()
+  assert.deepEqual(got, [])
+  assert.deepEqual(p.errors, [])
 })
 
 test('after a restart the page asks for nothing again when nothing was typed or pressed', async t => {

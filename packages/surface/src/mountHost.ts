@@ -100,7 +100,6 @@ const setValue = (x: Element, v: string | boolean) => {
 /** Whether a list or a group still has a choice of this value. */
 const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
-const HOST_STYLE = [['contain', 'layout paint']] as const
 /** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. */
 const HOST_CSS =
   ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}'
@@ -108,6 +107,7 @@ const HOST_CSS =
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
 
+const hasBox = (x: Element) => x.getClientRects()[0]
 const isFn = (v: unknown) => typeof v === 'function'
 
 /** Runs `f`; a throw is rethrown on a microtask, so the product sees it and the mount goes on. */
@@ -135,7 +135,7 @@ export function mountSurface(
     if (top.nodeType !== 9) doc.adoptNode(top)
     if (el.ownerDocument !== doc)
       throw new Error(
-        'mountSurface: the element belongs to another document. Mount one of this page, or a copy from document.importNode(template.content, true).',
+        'mountSurface: the element belongs to another document. Copy it with document.importNode.',
       )
   }
   const style = el.style
@@ -143,15 +143,12 @@ export function mountSurface(
   const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' })
   const setRoot = (...n: Node[]) => root.replaceChildren(...n)
   setRoot()
-  const saved = HOST_STYLE.map(([n, v]) => {
-    const was = [
-      n,
-      style.getPropertyValue(n),
-      style.getPropertyPriority(n),
-    ] as const
-    style.setProperty(n, v, 'important')
-    return was
-  })
+  const contain = [
+    'contain',
+    style.getPropertyValue('contain'),
+    style.getPropertyPriority('contain'),
+  ] as const
+  style.setProperty('contain', 'layout paint', 'important')
   const css = new CSSStyleSheet()
   const fontSheet = new CSSStyleSheet()
   const setFontSheet = (add: boolean) => {
@@ -191,7 +188,7 @@ export function mountSurface(
   const status =
     options.announce === false ? undefined : doc.createElement('div')
   if (status) {
-    status.setAttribute('role', 'status')
+    status.role = 'status'
     status.style.cssText =
       'position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)'
   }
@@ -604,9 +601,17 @@ export function mountSurface(
     }
   }
 
+  // says at the end of a form that a box nobody sees holds it back, and that box
+  const note = doc.createElement('div')
+  note.role = 'alert'
+  let unseen = note as Partial<HTMLInputElement> & Element
   // by a click, a key or a pause of the states script, and the open mark of a details
-  const watch = new MutationObserver(() => look(true))
-  watch.observe(root, { subtree: true, attributes: true })
+  const watch = new MutationObserver(() => {
+    look(true)
+    // the box shows, need not be ticked or is gone: the form may be sent
+    if (hasBox(unseen) || !unseen.required || !unseen.form) note.remove()
+  })
+  watch.observe(root, { subtree: true, attributes: true, childList: true })
   const off = (x: Element) =>
     x.matches(':disabled') || !!x.closest('[aria-disabled=true]')
 
@@ -724,6 +729,7 @@ export function mountSurface(
       if (shown?.surface !== p.surface) {
         letGo()
         pick()
+        note.remove()
       }
       const refocus = keepFocus()
       draw(next, p.from === 0)
@@ -858,7 +864,7 @@ export function mountSurface(
       live = false
       clearTimeout(timer)
       views.delete(el)
-      for (const [n, v, pr] of saved) style.setProperty(n, v, pr) // an empty value removes it
+      style.setProperty(...contain) // an empty value removes it
       setFontSheet(false)
       root.adoptedStyleSheets = []
       abort.abort()
@@ -916,14 +922,26 @@ export function mountSurface(
     // a question nobody sees is not asked, but a box that gives consent holds the form back while it is hidden, ticked or not
     const wrong = [...(form as HTMLFormElement).elements].find(c =>
       // what a closed `details` folds away has a box still, what is hidden has none
-      c.getClientRects()[0]
+      hasBox(c)
         ? !(c as HTMLInputElement).checkValidity()
         : c.matches('[type=checkbox]:required'),
     ) as HTMLInputElement | undefined
-    if (wrong) return void wrong.reportValidity()
+    note.remove()
+    if (wrong) {
+      if (hasBox(wrong)) return void wrong.reportValidity()
+      // the browser says nothing at a control that is hidden
+      unseen = wrong
+      // a box that is ticked or disabled has no message: a copy that is neither gives it
+      const copy = wrong.cloneNode() as HTMLInputElement
+      copy.checked = copy.disabled = false
+      const label = wrong.labels![0]!
+      // the label alone, without the hint and the error beside it
+      note.textContent = `${attr(form, 'data-missing') ?? copy.validationMessage} ${attr(wrong, 'aria-label') ?? (label.querySelector('.s-words>[id]') ?? label).textContent}`
+      return form.append(note)
+    }
     const input: [string, string | number | boolean][] = []
     for (const i of form.querySelectorAll('[data-key]:enabled'))
-      if (i.getClientRects()[0]) {
+      if (hasBox(i)) {
         const type = attr(i, 'type')
         const { value, checked } = i as HTMLInputElement
         // a group with no choice made is left out, as an empty number is
@@ -1154,7 +1172,7 @@ export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-i data-i-c data-id data-key data-move data-off data-row data-tip dir disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-i data-i-c data-id data-key data-missing data-move data-off data-row data-tip dir disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */

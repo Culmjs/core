@@ -33,6 +33,9 @@ const patch = (more: Partial<Patch>): Patch => ({
 
 test('the lists are exactly what the compiler writes', () => {
   const { doc, options } = everything()
+  doc.languages = [
+    { code: 'en', name: 'English', labels: { missing: 'Answer this:' } },
+  ]
   const c = compileSurface(doc, options)
   assert.ok(c.ok, JSON.stringify(!c.ok && c.problems))
   const tags = new Set<string>()

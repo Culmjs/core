@@ -943,3 +943,37 @@ export function readStream(name: string): string[] {
     .split('\n')
     .filter(l => l.trim())
 }
+
+/** A form held back by a required box that its state hides at first; `show` turns the state. */
+export const heldForm = (labels?: object, box?: object): SiteDocument => ({
+  ...surfaceDoc(
+    n('fm', 'form', {
+      state: [{ name: 'more', values: 'on-off', initial: 'on' }],
+      action: { name: 'save', description: 'Save it' },
+      children: [
+        n('q', 'field', { props: { label: 'Name', key: 'q' } }),
+        n('agree', 'field', {
+          props: {
+            name: 'message',
+            label: 'I agree',
+            key: 'agree',
+            input: 'checkbox',
+            required: true,
+            ...box,
+          },
+          style: {
+            when: [{ state: 'more', is: 'on', decl: { hidden: true } }],
+          },
+        }),
+        n('show', 'button', {
+          props: { label: 'Show' },
+          on: [{ on: 'click', do: { toggle: 'more' } }],
+        }),
+        n('b', 'button', { props: { label: 'Send' } }),
+      ],
+    }),
+  ),
+  ...(labels && {
+    languages: [{ code: 'ar', name: 'Arabic', dir: 'rtl', labels } as never],
+  }),
+})

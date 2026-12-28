@@ -17,7 +17,12 @@ import { fileURLToPath } from 'node:url'
 import { buildSync } from 'esbuild'
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/ext-apps/app-bridge'
 import type { SurfaceOp } from '@culmjs/core'
-import { HOSTILE_PATCHES, make, readStream } from '../__tests__/kit.ts'
+import {
+  heldForm,
+  HOSTILE_PATCHES,
+  make,
+  readStream,
+} from '../__tests__/kit.ts'
 import {
   MCP_APPS_ACTION_TOOL,
   mcpAppsActionTool,
@@ -93,6 +98,8 @@ addEventListener('message', e => {
     } else if (m.test === 'click') {
       root().querySelector(m.selector).click()
       parent.postMessage({ test: m.test }, '*')
+    } else if (m.test === 'alert') {
+      parent.postMessage({ test: m.test, text: root().querySelector('[role=alert]')?.textContent ?? '' }, '*')
     } else if (m.test === 'fill') {
       root().querySelector(m.selector).value = m.value
       parent.postMessage({ test: m.test }, '*')
@@ -532,6 +539,27 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
   assert.ok(
     !out.some(m => m.method === 'tools/call' && m.params!.name === 'contact'),
   )
+})
+
+test('a form that a hidden box holds back says so in the frame, and nothing is sent', async () => {
+  await open(FORMS)
+  const s = make({
+    look: undefined,
+    document: heldForm({ missing: 'Answer this:' }),
+  })
+  await page.evaluate(
+    `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(s.snapshot())} })`,
+  )
+  await drawn('b')
+  const click = (id: string) =>
+    ask({ test: 'click', selector: `[data-id="${id}"]` })
+  const alert = async () =>
+    (await ask<{ text: string }>({ test: 'alert' })).text
+  await click('b')
+  assert.equal(await alert(), 'Answer this: I agree')
+  assert.deepEqual(await page.evaluate('calls'), [])
+  await click('show')
+  assert.equal(await alert(), '')
 })
 
 test('the known limit, in Chrome only: under the l.475 flags alone (no allow-forms), a submit does not reach the host', async t => {
