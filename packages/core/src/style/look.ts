@@ -8,6 +8,7 @@ import {
   type Colors,
 } from './colors.ts'
 import type {
+  Decl,
   FontRef,
   Look,
   SiteShadowValue,
@@ -151,8 +152,13 @@ function siteVars(
   const drops = safeShadows.filter(x => dropIds.has(x.id))
   for (const x of drops)
     light.push(`--s-shd-${x.id}:${dropShadowText(x.value)}`)
+  const links = PROPS.links.check(s.links) as Decl['links'] | undefined
+  const linkVars = links ? PROPS.links.css(links) : ''
+  if (linkVars) light.push(linkVars)
   const colorIds = ids(
-    body + [...shadows, ...drops].map(x => shadowText(x.value)).join(''),
+    body +
+      linkVars +
+      [...shadows, ...drops].map(x => shadowText(x.value)).join(''),
     /var\(--s-c-([a-z0-9-]+)[,)]/g,
   )
   if (Array.isArray(s.colors))

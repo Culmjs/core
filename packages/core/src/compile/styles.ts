@@ -387,6 +387,7 @@ export function prepareStyles(
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
   const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
+  let linkStyle = ctx.styles?.links !== undefined
   const siteStyles = resolveStyles(
     stylesOf({
       styles: checkSiteStyles(stylesOf(ctx), pluginColors).styles,
@@ -528,6 +529,7 @@ export function prepareStyles(
     // a kind the core does not know (a plug-in's) has no defaults here: it writes no rules
     if (!spec) return
     const r = noRules()
+    linkStyle ||= declsOf(w.style).some(d => d?.links)
     const props = w.props ?? {}
     const checked =
       checkStyle(
@@ -2930,6 +2932,7 @@ export function prepareStyles(
     sheet: emit,
     anchors,
     classOf,
+    linkStyle,
     appearByClass: new Map(
       [...appearing].flatMap(([vh, ids]) =>
         clsOf(ids).map(cls => [cls, vh] as const),

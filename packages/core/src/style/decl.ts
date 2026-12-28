@@ -1834,6 +1834,47 @@ export const PROPS = {
     },
     css: (v: { x: number; y: number }) => `object-position:${v.x}% ${v.y}%`,
   },
+  // Only custom properties are written here, which the texts inside inherit; the base rule of `s-a` reads them.
+  links: {
+    forms: `{"color"?:"inherit"|${COLOR_FORMS},"underline"?:true|false,"hover"?:{"color"?,"underline"?}}, at least one`,
+    example: { color: 'ink', hover: { color: 'brand' } },
+    check: (v: unknown) => {
+      const part = (x: unknown, keys: string[]) => {
+        if (!isObj(x) || !Object.keys(x).length || !only(x, keys))
+          return undefined
+        const c = x.color === 'inherit' ? 'inherit' : color(x.color)
+        if (
+          (x.color !== undefined && c === undefined) ||
+          (x.underline !== undefined && bool(x.underline) === undefined)
+        )
+          return undefined
+        return {
+          ...(c === undefined ? {} : { color: c }),
+          ...(x.underline === undefined ? {} : { underline: x.underline }),
+        }
+      }
+      const rest = part(v, ['color', 'underline', 'hover'])
+      if (!rest || !isObj(v) || v.hover === undefined) return rest
+      const hover = part(v.hover, ['color', 'underline'])
+      return hover && { ...rest, hover }
+    },
+    css: ({ hover, ...rest }: NonNullable<Decl['links']>) => {
+      const c = (x: C | 'inherit') =>
+        // `--x:inherit` would inherit the variable, not the colour
+        x === 'inherit' ? 'currentColor' : colorCss(x)
+      const line = (x: boolean) => (x ? 'underline' : 'none')
+      // a colour or a line at rest is the hover's too, so a block never keeps the hover made for the page round it
+      const over = { ...rest, ...hover }
+      return [
+        rest.color !== undefined && `--s-lc:${c(rest.color)}`,
+        over.color !== undefined && `--s-lh:${c(over.color)}`,
+        rest.underline !== undefined && `--s-lu:${line(rest.underline)}`,
+        over.underline !== undefined && `--s-lv:${line(over.underline)}`,
+      ]
+        .filter(Boolean)
+        .join(';')
+    },
+  },
   // Only custom properties are written here; compile.ts turns them into the links' rules (a menu has no per-link style of its own).
   linkHover: {
     forms:

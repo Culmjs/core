@@ -395,6 +395,11 @@ export const DECL_SCHEMAS = {
   animate: oneOf(['pulse', 'spin', 'shimmer']),
   fit: word('fit'),
   focus: obj({ x: num(0, 100), y: num(0, 100) }),
+  links: some({
+    color: any({ const: 'inherit' }, color),
+    underline: bool,
+    hover: some({ color: any({ const: 'inherit' }, color), underline: bool }),
+  }),
   linkHover: some({
     bg: color,
     color,

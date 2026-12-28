@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import type { Node } from '../src/index.ts'
-import { node, text } from '../__tests__/kit.ts'
+import { defaultSiteStyles } from '../src/style/index.ts'
+import { node, siteWith, text } from '../__tests__/kit.ts'
 import {
   openBrowser,
   type Browser,
   type Page,
 } from '../../tools/src/measure/browser.ts'
-import { box, css, openDoc } from './openDoc.ts'
+import { box, css, hover, openDoc } from './openDoc.ts'
 
 let browser: Browser
 before(async () => {
@@ -273,3 +274,60 @@ test('a side header stands from the width after the layer it folds on', async ()
       },
     )
 })
+
+const linked = (id: string, words: string): Node => ({
+  ...text(id, words),
+  props: {
+    level: 'p',
+    runs: [
+      { text: 'Read ' },
+      { text: words, link: { url: 'https://example.org' } },
+    ],
+  },
+})
+test('links: a colour and a line for the site, another in a dark column, at rest and on hover', () =>
+  openDoc(
+    browser,
+    [
+      linked('t1', 'plain'),
+      styled(
+        node('c', 'column', [
+          linked('t2', 'dark'),
+          styled(linked('t3', 'title'), {
+            links: { underline: false, hover: { underline: true } },
+          }),
+        ]),
+        { bg: '#000000', color: '#ffffff', links: { color: 'inherit' } },
+      ),
+    ],
+    {
+      site: {
+        header: node('hd', 'column', [linked('ht', 'head')]),
+        styles: {
+          ...defaultSiteStyles(siteWith([]).look),
+          links: { color: '#112233', hover: { color: '#445566' } },
+        },
+      },
+    },
+    async p => {
+      const a = (words: string) =>
+        `[...document.querySelectorAll('a')].find(e => e.textContent === '${words}')`
+      const look = async (words: string) =>
+        Object.values(await css(p, a(words), ['color', 'textDecorationLine']))
+      const white = 'rgb(255, 255, 255)'
+      assert.deepEqual(await look('plain'), ['rgb(17, 34, 51)', 'underline'])
+      assert.deepEqual(await look('head'), ['rgb(17, 34, 51)', 'none'])
+      assert.deepEqual(await look('dark'), [white, 'underline'])
+      assert.deepEqual(await look('title'), [white, 'none'])
+      for (const [words, want] of [
+        ['plain', ['rgb(68, 85, 102)', 'underline']],
+        ['head', ['rgb(68, 85, 102)', 'none']],
+        // the site's hover colour was made for the light page
+        ['dark', [white, 'underline']],
+        ['title', [white, 'underline']],
+      ] as const) {
+        await hover(p, a(words))
+        assert.deepEqual(await look(words), want, words)
+      }
+    },
+  ))

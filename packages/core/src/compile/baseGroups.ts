@@ -15,6 +15,7 @@ const CLASS_GROUPS: Record<string, BaseGroup> = {
   's-skip': 'skip',
   's-code': 'code',
   's-lb': 'label',
+  's-a': 'link',
   's-pic': 'picture',
   's-pic-w': 'picture',
 }

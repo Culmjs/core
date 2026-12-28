@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`textColumns` takes a gap and a line between the columns**: `{ "count": 3, "gap": 32, "rule": { "width": 1, "color": "line" } }`. A block inside takes `spanColumns` to go across them, or `keepWhole` to stay in one.
 - **`hyphens: "auto"`** divides long words at the end of a line, on a text or on a block for every text in it. No browser does it for Persian or Arabic.
 - **`"centreMaxWidth": "all"` in `site.json`** centres every block that has a `maxWidth`: a text, a picture, a table and a details as well as the containers that `true` centres.
+- **A `links` style** sets the colour and the underline of the links in the texts inside a block, at rest and on hover, and `styles.links` in `site.json` does for the whole site. A page without one is written as before.
 - **The page `culm init` writes has no padding of its own.** The padding is on its first block, so a band of colour written in that block's place reaches both edges of the window. A folder made before keeps its page as it is.
 - **`foldOn` of a menu and a details takes `sm`, `md` and `tablet`** beside `phone`: a fold and the style layer of that name change at the same pixel.
 - **`side` takes the layer it folds on**: `{ "width": 240, "foldOn": "tablet" }`. A side header folded at 900 px, which no layer matched.

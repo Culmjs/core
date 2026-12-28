@@ -79,3 +79,22 @@ test('checkSiteStyles rejects sparse arrays in colors, text, and shadows', () =>
   assert.equal(r.problems.length, 1)
   assert.equal(r.styles, undefined)
 })
+
+test('styles.links: a colour, a line and a hover pass; a site whose links look like words is refused', () => {
+  const look = { headingFont: 'sys:sans' } as Look
+  const said = (links: unknown) =>
+    checkSiteStyles({ ...defaultSiteStyles(look), links }).problems.join()
+  const good = { color: { style: 'x' }, hover: { underline: false } }
+  assert.deepEqual(
+    checkSiteStyles({ ...defaultSiteStyles(look), links: good }, new Set(['x']))
+      .styles?.links,
+    good,
+  )
+  assert.match(said(good), /^styles\.links has a value that is not allowed/)
+  assert.match(said({}), /^styles\.links has a value/)
+  assert.match(said({ hover: { bg: 'ink' } }), /^styles\.links has a value/)
+  assert.match(
+    said({ color: 'inherit', underline: false }),
+    /^With no colour and no line of their own/,
+  )
+})

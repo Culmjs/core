@@ -207,6 +207,13 @@ export function silentLosses(
               `${path}.textColumns`,
               `textColumns does nothing on a ${w.kind}, which lays out its children itself. Put the text in a box and set textColumns there.`,
             )
+      if (['menu', 'button', 'field'].includes(w.kind))
+        for (const [path, d] of declPaths(w.style))
+          if (d.links)
+            say(
+              `${path}.links`,
+              `links does nothing on a ${w.kind}: it is for the links in the words of a text.${w.kind === 'menu' ? ' A menu takes "linkHover", and "links": "inherit" in its props.' : ''}`,
+            )
       const spans = declPaths(w.style).find(([, d]) => d.spanColumns)
       if (spans) {
         // columns reach the blocks inside plain boxes; a row, a column, a list or a grid lays out its own

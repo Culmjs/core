@@ -97,14 +97,20 @@ export function checkSiteStyles(
     !isObj(v) ||
     Object.keys(v).some(
       k =>
-        !['colors', 'text', 'space', 'shadows', 'motion', 'textRange'].includes(
-          k,
-        ),
+        ![
+          'colors',
+          'text',
+          'space',
+          'shadows',
+          'links',
+          'motion',
+          'textRange',
+        ].includes(k),
     )
   )
     return {
       problems: [
-        'styles must hold colors, text, space and shadows, and may hold motion',
+        'styles must hold colors, text, space and shadows, and may hold links and motion',
       ],
     }
   if (v.motion !== undefined && v.motion !== 'off')
@@ -236,6 +242,18 @@ export function checkSiteStyles(
       },
     ]
   })
+  const links = v.links === undefined ? undefined : PROPS.links.check(v.links)
+  if (
+    v.links !== undefined &&
+    (!links || missingRefs({ links } as Decl, known).length)
+  )
+    problems.push(
+      `styles.links has a value that is not allowed; it takes ${hint('links')}, with a colour the site has`,
+    )
+  else if (links?.color === 'inherit' && links.underline === false)
+    problems.push(
+      'With no colour and no line of their own, links in a paragraph look like words. Keep the underline for the site, and take it off on the titles that link.',
+    )
   const sp = v.space
   const space =
     isObj(sp) &&
@@ -260,6 +278,7 @@ export function checkSiteStyles(
           text,
           space,
           shadows,
+          ...(links ? { links: links as SiteStyles['links'] } : {}),
           ...(v.motion === 'off' ? { motion: 'off' as const } : {}),
           ...(range ? { textRange: range } : {}),
         },

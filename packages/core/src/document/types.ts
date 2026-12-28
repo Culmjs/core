@@ -196,6 +196,8 @@ export type SiteStyles = {
     name: string
     value: SiteShadowValue
   }[]
+  /** How the links in the words of every text look; a block's own `links` wins for what is inside it. */
+  links?: Decl['links']
   /** Site styles › Motion: absent is Smooth; "off" leaves the default motion out. A block's own motion stays either way. */
   motion?: 'off'
   /** The allowed text size in px: every text size in the document lies inside it. Absent: no size rule. */
@@ -469,6 +471,12 @@ export type Decl = Partial<{
   // Look-token hooks label type (dates, venues, menu entries) and a card or button frame from the look.
   label: true
   surface: 'card' | 'button'
+  // How the links in the words of the texts inside look, at rest and under a pointer or the keyboard. `inherit` is the colour of the words round the link. A run's own style wins; a button, a linked block and a menu keep their own.
+  links: {
+    color?: Color | 'inherit'
+    underline?: boolean
+    hover?: { color?: Color | 'inherit'; underline?: boolean }
+  }
   // Menu only. How the links of a menu answer a pointer or the keyboard: a background, a text colour, corners, an underline, a lift in px (up is negative), and how long the change takes. `pill` gives every link room and fully round corners, so the background has a shape to fill.
   linkHover: {
     bg?: Color

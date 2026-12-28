@@ -718,6 +718,7 @@ export function siteElement(
   }
   const ctx: ElementCtx = {
     classOf: p.classOf,
+    linkStyle: p.linkStyle,
     rendered,
     doc,
     links: {
@@ -1213,7 +1214,7 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code`, `label` or `picture`: only what the page itself writes carries their classes)
+  // (not `skip`, `code`, `label`, `picture` or `link`: only what the page itself writes carries their classes)
   const base = (every: boolean) =>
     baseCss(
       new Set([
@@ -1223,7 +1224,8 @@ export function build(
                 g !== 'skip' &&
                 g !== 'code' &&
                 g !== 'label' &&
-                g !== 'picture',
+                g !== 'picture' &&
+                g !== 'link',
             )
           : []),
         ...baseGroups(site),

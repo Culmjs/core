@@ -87,7 +87,36 @@ A link is one of these, in a run, a button, an icon, an image or a block:
 | `{ "url": "https://example.org" }` | Another site. `"#hours"` is the heading of this page with `"anchor": "hours"` |
 | `{ "email": "hello@example.org" }` | A mail address                                                                |
 
-A linked run takes the brand colour and, outside a header or a `nav`, an underline. Give the run a `color` and `"underline": false` where that does not fit, such as on a dark section. There is no setting for all the links of a site.
+A linked run takes the brand colour and, outside a header or a `nav`, an underline. The `links` style changes that for every link in the texts inside a block, and `styles.links` in `site.json` for the whole site:
+
+```json node
+{
+  "id": "band",
+  "kind": "column",
+  "style": {
+    "base": {
+      "bg": "ink",
+      "color": "bg",
+      "links": { "color": "inherit", "hover": { "underline": false } }
+    }
+  },
+  "children": [
+    {
+      "id": "bandtext",
+      "kind": "text",
+      "props": {
+        "level": "p",
+        "runs": [
+          { "text": "Read " },
+          { "text": "the notes", "link": { "url": "https://example.org" } }
+        ]
+      }
+    }
+  ]
+}
+```
+
+`links` takes `color`, `underline` and `hover`, which takes the first two again; `"inherit"` is the colour of the words round the link. A block that sets `color` or `underline` sets it for the hover too, unless its own `hover` says otherwise, so a dark section never keeps a hover colour made for a light one. A run's own style wins. Buttons, linked blocks and menus keep their own settings. A site whose links have neither a colour nor a line of their own is refused: give `"underline": false` to the titles that link instead.
 
 **A mail address is not in the page as you wrote it.** The link has no address until the visitor presses it, moves the focus to it or types on it, and a link whose words are the address reads `hello [at] example.org` until then. This keeps the address from programs that collect them. With scripts off the link does nothing. No setting turns it off, so use words such as "Write to us" where the look matters. Only an address with a subject, `{ "url": "mailto:hello@example.org?subject=Order" }`, stands in the page as written.
 

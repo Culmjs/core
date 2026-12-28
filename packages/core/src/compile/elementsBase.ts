@@ -21,6 +21,8 @@ import type { RegisteredIsland } from '../registry/index.ts'
 
 export type ElementCtx = {
   classOf: ReadonlyMap<string, string>
+  /** The site or a block has a `links` style: each link of a text takes the class its base rule names. */
+  linkStyle?: boolean
   doc: Pick<SiteDocument, 'pages' | 'languages'> &
     Partial<Pick<SiteDocument, 'look' | 'values' | 'header'>>
   links: Links

@@ -100,6 +100,7 @@ export const STYLE_GROUPS: Record<
     'balance',
     'indent',
     'hyphens',
+    'links',
   ],
   // Lettering effects, for a text and a button only (not for the containers that hold TYPE_MORE).
   TEXT_FX: ['textStroke', 'textFill', 'fitWidth'],

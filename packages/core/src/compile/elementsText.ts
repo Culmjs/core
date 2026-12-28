@@ -131,15 +131,18 @@ function runs(b: Build): (HtmlNode | string)[] {
     const marked =
       lang !== undefined || Object.values(mark).some(v => v !== undefined)
     // In the editor a run that came from a field is drawn as a chip; the live page has no mark.
+    const to = r.link ? href(r.link, ctx.doc, ctx.links) : undefined
     const cls =
       [
+        ctx.linkStyle &&
+          (to !== undefined || mark['data-l-href'] !== undefined) &&
+          's-a',
         r.code === true && 's-code',
         ctx.classOf.get(`${w.id}:run${i}`),
         ctx.mode === 'edit' && r.fromData && 's-field',
       ]
         .filter(Boolean)
         .join(' ') || undefined
-    const to = r.link ? href(r.link, ctx.doc, ctx.links) : undefined
     if (to !== undefined) {
       const a = linkProps(to, ctx.mail, words ?? undefined)
       return el(

@@ -609,6 +609,7 @@ const styles: Schema = {
       type: 'object',
       additionalProperties: { type: 'number', minimum: 0, maximum: 200 },
     },
+    links: ref('style.links'),
     motion: { const: 'off' },
     textRange: {
       type: 'object',

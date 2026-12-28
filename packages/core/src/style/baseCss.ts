@@ -21,6 +21,7 @@ export const BASE_GROUPS = [
   'table',
   'quote',
   'picture',
+  'link',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -70,6 +71,11 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   // Header and menu links are plain (the browser underline is for running text); only the open page is marked.
   [':where(.s-site) :where(header a,nav a){text-decoration:none}'],
+  // The links of running text on a page that has a `links` style. A header and a `nav` keep theirs plain, as above, unless a block in them says.
+  [
+    ':where(.s-site) :where(header,nav){--s-lu:none;--s-lv:none}:where(.s-a){color:var(--s-lc,var(--s-brand));text-decoration-line:var(--s-lu,underline)}:where(.s-a:hover,.s-a:focus-visible){color:var(--s-lh,var(--s-lc,var(--s-brand)));text-decoration-line:var(--s-lv,var(--s-lu,underline))}',
+    'link',
+  ],
   [
     ':where(.s-site) :where([aria-current=page]){text-decoration:underline;text-underline-offset:4px}',
   ],
