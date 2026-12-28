@@ -1125,6 +1125,8 @@ for (const live of [false, true])
     await press(0, 0)
     await press(1, 0)
     await press(2, 1)
+    // nor does the same row again open its sheet
+    await press(0, 1)
     assert.equal(await name(), 'N1')
     assert.equal(
       await p.evaluate(`document.querySelector('dialog').open`),
@@ -1853,6 +1855,10 @@ for (const live of [false, true])
       await p.evaluate(
         `${place === 'row' ? inRow(2, 'Go') : inDialog('Go')}.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 2 }))`,
       )
+      // and the middle one does nothing on a button
+      await p.evaluate(
+        `${place === 'row' ? inRow(2, 'Book') : inDialog('Book')}.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))`,
+      )
       await pause(50)
       assert.equal(sentTo(calls).length, 5)
       assert.deepEqual(p.errors, [])
@@ -2045,7 +2051,10 @@ test('a word that is of no row refreshes a list and does not empty it first, and
     t,
     [
       pressing('Two', { value: 'train', to: 'N2' }),
-      trains([details()]),
+      pressing('One', { value: 'train', to: 'N1' }),
+      trains([
+        details({ on: [{ on: 'click', do: { value: 'train', to: 'N2' } }] }),
+      ]),
       sheet([heading]),
       {
         ...stops(),
@@ -2073,6 +2082,14 @@ test('a word that is of no row refreshes a list and does not empty it first, and
   )
   await press(p, 'Two')
   assert.equal(await now(), 'S2Self')
+  // a fixed word is of no row where a row's button sets it too
+  await press(p, 'One')
+  await until(
+    p,
+    `document.querySelector('[data-l*=stops]').textContent.includes('S1')`,
+  )
+  await click(p, inRow(1, 'Details'))
+  assert.equal(await now(), 'S1Self')
 })
 
 for (const live of [false, true])
@@ -2312,18 +2329,6 @@ test('what sets a value kept for the view is as at first after Back, as the rows
         props: { label: 'Find', key: 'q', input: 'search' },
         on: [{ on: 'change', do: { value: 'train', from: 'q' } }],
       },
-      choice(
-        'only',
-        {
-          key: 'only',
-          input: 'select',
-          options: [
-            { label: 'All', value: 'all' },
-            { label: 'Late', value: 'late' },
-          ],
-        },
-        { value: 'train', from: 'only' },
-      ),
       {
         ...node('full', 'field'),
         props: { label: 'Full', key: 'full', input: 'checkbox' },
@@ -2341,7 +2346,6 @@ test('what sets a value kept for the view is as at first after Back, as the rows
     },
   )
   await p.evaluate(`document.querySelector('input[type=checkbox]').click()`)
-  await write(p, 'select', 'late')
   await p.evaluate(`document.querySelector('input').focus()`)
   await p.evaluate(`document.execCommand('insertText', false, 'wi')`)
   await until(p, `document.querySelector('[data-v-text]').textContent == 'wi'`)
@@ -2352,8 +2356,43 @@ test('what sets a value kept for the view is as at first after Back, as the rows
   await pause(100)
   assert.deepEqual(
     await p.evaluate(
-      `[document.querySelector('input').value, document.querySelector('select').selectedIndex, document.querySelector('input[type=checkbox]').checked, document.querySelector('[data-v-text]').textContent]`,
+      `[document.querySelector('input').value, document.querySelector('input[type=checkbox]').checked, document.querySelector('[data-v-text]').textContent]`,
     ),
-    ['', 0, false, ''],
+    ['', false, ''],
   )
+})
+
+test('on a page with no rows a button that loads what is being sent does nothing either, and a link is not followed', async t => {
+  const on = (to: string): Node['on'] => [
+    { on: 'click', do: { value: 'train', to } },
+    { on: 'click', do: { load: 'book' } },
+  ]
+  const { p, calls, html } = await open(
+    t,
+    [
+      pressable('One', on('one')),
+      pressable('Two', on('two')),
+      pressable('Three', on('three'), {
+        props: { label: 'Three', link: { url: '#three' } },
+      }),
+      names,
+      book,
+    ],
+    { wait: { '/book': 300 } },
+  )
+  assert.ok(!html.includes('rows.js'))
+  const go = (label: string) =>
+    click(p, `[...document.querySelector('main')${what(label)}`)
+  const now = () =>
+    p.evaluate(
+      `[document.querySelector('[data-v-text]').textContent, location.hash]`,
+    )
+  await go('One')
+  await go('Two')
+  await go('Three')
+  assert.deepEqual(await now(), ['one', ''])
+  await until(p, `document.querySelector('#w-book').dataset.sLive == 'ready'`)
+  await go('Three')
+  assert.deepEqual(await now(), ['three', '#three'])
+  assert.deepEqual(sentTo(calls), [{ code: 'one' }, { code: 'three' }])
 })

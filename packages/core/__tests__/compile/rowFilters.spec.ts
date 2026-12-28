@@ -354,6 +354,9 @@ test('a tag filter, a more or a turn on a list inside a row, from outside that r
       JSON.stringify(act),
     )
     assert.equal(page([trains([b, stops])], {}, rows).notices, undefined)
+    // a list that no row shows is not there at all
+    const hidden = { ...stops, showIf: item('full') }
+    assert.equal(page([b, trains([hidden])], {}, rows).notices, undefined)
     // once, however many rows the button is in
     const other: Node = {
       ...node('other', 'list', [node('orow', 'column', [b])]),
