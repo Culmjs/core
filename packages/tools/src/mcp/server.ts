@@ -48,12 +48,8 @@ import {
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
 import { rowPages } from '@culmjs/core/data'
-import {
-  hasField,
-  lostTicks,
-  silentLosses,
-  type Finding,
-} from '@culmjs/core/measure'
+import { hasField, lostTicks } from '@culmjs/core/internal/mustTicks'
+import { silentLosses, type Finding } from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
 import { measureReply, said } from './measureReply.ts'

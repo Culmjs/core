@@ -14,5 +14,4 @@ export type {
   Report,
   FindingStatus,
 } from './types.ts'
-export { hasField, lostTicks } from './mustTicks.ts'
 export { silentLosses } from './silent.ts'

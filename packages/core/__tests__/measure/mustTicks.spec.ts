@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Node, SiteDocument } from '../../src/document/index.ts'
-import { lostTicks } from '../../src/measure/index.ts'
+import { lostTicks } from '../../src/measure/mustTicks.ts'
 import { plan } from '../../src/ops/plan.ts'
 import type { ChangeRequest } from '../../src/ops/types.ts'
 import { createRegistry } from '../../src/registry/index.ts'
