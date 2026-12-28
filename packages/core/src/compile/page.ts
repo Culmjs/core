@@ -86,6 +86,12 @@ import {
   POINTER_SCRIPT,
   SCHEME_INTEGRITY,
   SCHEME_SCRIPT,
+  PAGE_INTEGRITY,
+  PAGE_PATH,
+  PAGE_SCRIPT,
+  LIST_INTEGRITY,
+  LIST_PATH,
+  LIST_SCRIPT,
   TOOLS_INTEGRITY,
   TOOLS_PATH,
   TOOLS_SCRIPT,
@@ -1052,33 +1058,45 @@ export function build(
   // The page-view beacon: a file every live page of a site with analytics loads, so a swap never meets a page that needs one this page lacks.
   const counted = beaconOf(options.analytics)
   const beacon = mode === 'live' && !p.ids && counted.connect.length > 0
-  // A list, clipboard, scheme or progress action: the tools script reads its `data-s-on` entry. Decided from what was written, as the states script is.
-  const hasToolEntry = anyElement(site, e => {
-    const on = e.attrs?.['data-s-on']
-    return typeof on === 'string' && on.split(' ').some(toolEntry)
-  })
-  const listTools = mode === 'live' && !p.ids && hasToolEntry
-  // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
-  const scheme =
-    listTools &&
+  // The actions of the page tools (scheme, copy, progress) and of the list tools (filter, more, turn). Decided from what was written, as the states script is.
+  const acts = new Set<string>()
+  if (mode === 'live' && !p.ids)
     anyElement(site, e => {
       const on = e.attrs?.['data-s-on']
-      return (
-        typeof on === 'string' &&
-        on.split(' ').some(s => s.split(':')[1] === 'scheme')
-      )
+      if (typeof on === 'string')
+        for (const s of on.split(' '))
+          if (toolEntry(s)) acts.add(s.split(':')[1]!)
+      return false
     })
-  // Only a page that can be swapped to loads the nav script: a page loaded in full never swaps, so it needs none.
-  const swaps =
-    nav &&
-    !(
-      motion?.timeline ||
-      gpu ||
-      tools ||
-      pointer ||
-      listTools ||
-      hostScripts.length
-    )
+  const listActs = ['filter', 'more', 'turn'].filter(a => acts.has(a)).length
+  // the one file that holds what the page uses
+  const toolFile = !acts.size
+    ? undefined
+    : !listActs
+      ? {
+          name: 'page' as const,
+          path: PAGE_PATH,
+          content: PAGE_SCRIPT,
+          integrity: PAGE_INTEGRITY,
+        }
+      : listActs === acts.size
+        ? {
+            name: 'list-tools' as const,
+            path: LIST_PATH,
+            content: LIST_SCRIPT,
+            integrity: LIST_INTEGRITY,
+          }
+        : {
+            name: 'tools' as const,
+            path: TOOLS_PATH,
+            content: TOOLS_SCRIPT,
+            integrity: TOOLS_INTEGRITY,
+          }
+  // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
+  const scheme = acts.has('scheme')
+  // What a swap can take over, before its size is known (`swaps`).
+  const canSwap =
+    nav && !(motion?.timeline || gpu || tools || pointer || hostScripts.length)
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
@@ -1148,11 +1166,11 @@ export function build(
             (gpu ? countElements(gpu.element) : 0) +
             Number(!!gpu?.worker) +
             Number(inline.length > 0) +
-            Number(swaps) +
+            Number(canSwap) +
             Number(pointer) +
             Number(beacon) +
             Number(vendors) +
-            Number(listTools) +
+            Number(!!toolFile) +
             Number(scheme) +
             // the tool table and the tool script tag
             (tools ? 2 : 0) +
@@ -1168,6 +1186,25 @@ export function build(
           },
         )
       : undefined
+  // Only a page that can be swapped to loads the nav script: a page loaded in full never swaps, so it needs none. A page
+  // whose scripts would pass the ceiling with it is loaded in full. So is a page with a tool and no room for one more element:
+  // 12 is more than the script tags a page gets beside one for each island.
+  const toolBytes =
+    (toolFile ? byteLength(toolFile.content) : 0) +
+    (scheme ? byteLength(SCHEME_SCRIPT) : 0)
+  const moduleBytes =
+    islands.reduce((n, u) => n + u.file.bytes, 0) +
+    frames.reduce((n, f) => n + f.script.module, 0)
+  const swaps =
+    canSwap &&
+    (!toolFile || siteCount + islands.length + 12 < BUDGETS.elements) &&
+    toolBytes +
+      moduleBytes +
+      byteLength(NAV_SCRIPT) +
+      (live?.used ? byteLength(LIVE_SCRIPT) : 0) +
+      (hasIslands ? byteLength(ISLANDS_SCRIPT) : 0) +
+      frames.length * byteLength(FRAME_SCRIPT) <=
+      options.registry.limits.appScripts
   if (live?.used)
     scripts.push({
       name: 'live',
@@ -1198,11 +1235,11 @@ export function build(
       src: `/${VENDORS_PATH}`,
       integrity: VENDORS_INTEGRITY,
     })
-  if (listTools)
+  if (toolFile)
     scripts.push({
-      name: 'tools',
-      src: `/${TOOLS_PATH}`,
-      integrity: TOOLS_INTEGRITY,
+      name: toolFile.name,
+      src: `/${toolFile.path}`,
+      integrity: toolFile.integrity,
     })
   if (tools && agent)
     scripts.push({
@@ -1240,7 +1277,7 @@ export function build(
       ? 'html{scroll-padding-top:6em}'
       : '') +
     p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
-    (listTools ? TOOLS_CSS : '') +
+    (toolFile ? TOOLS_CSS : '') +
     (motion?.css ?? '') +
     (gpu?.css ?? '')
   const body: HtmlNode[] = [site]
@@ -1309,10 +1346,14 @@ export function build(
       },
       raw: { kind: 'script', content: '' },
     })
-  if (listTools)
+  if (toolFile)
     body.push({
       tag: 'script',
-      attrs: { defer: true, src: `/${TOOLS_PATH}`, integrity: TOOLS_INTEGRITY },
+      attrs: {
+        defer: true,
+        src: `/${toolFile.path}`,
+        integrity: toolFile.integrity,
+      },
       raw: { kind: 'script', content: '' },
     })
   if (tools && agent)
@@ -1330,7 +1371,7 @@ export function build(
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
       // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
-      // and one with a tracked container or a list tool, which their scripts wire only as the page loads
+      // and one with a tracked container, which its script wires only as the page loads
       'data-n': nav ? (swaps ? '1' : '0') : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(
@@ -1452,10 +1493,7 @@ export function build(
       ...(beacon && { beacon: byteLength(BEACON_SCRIPT) }),
       ...(vendors && { vendors: byteLength(VENDORS_SCRIPT) }),
       // the scheme restore is the tools' own, so it is priced with them
-      ...(listTools && {
-        tools:
-          byteLength(TOOLS_SCRIPT) + (scheme ? byteLength(SCHEME_SCRIPT) : 0),
-      }),
+      ...(toolBytes && { tools: toolBytes }),
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
@@ -1500,7 +1538,7 @@ export function build(
       pointer ||
       beacon ||
       vendors ||
-      listTools ||
+      toolFile ||
       tools ||
       hasIslands) && {
       assets: [
@@ -1510,7 +1548,9 @@ export function build(
         ...(pointer ? [{ path: POINTER_PATH, content: POINTER_SCRIPT }] : []),
         ...(beacon ? [{ path: BEACON_PATH, content: BEACON_SCRIPT }] : []),
         ...(vendors ? [{ path: VENDORS_PATH, content: VENDORS_SCRIPT }] : []),
-        ...(listTools ? [{ path: TOOLS_PATH, content: TOOLS_SCRIPT }] : []),
+        ...(toolFile
+          ? [{ path: toolFile.path, content: toolFile.content }]
+          : []),
         ...(tools && agent ? [{ path: agent.path, content: agent.code }] : []),
         ...(hasIslands ? islandAssets(islands) : []),
       ],

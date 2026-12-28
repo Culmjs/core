@@ -39,6 +39,8 @@ import {
   LIVE_SCRIPT,
   LIVE_INTEGRITY,
   NAV_SCRIPT,
+  PAGE_SCRIPT,
+  LIST_SCRIPT,
   NAV_INTEGRITY,
   ISLANDS_SCRIPT,
   ISLANDS_INTEGRITY,
@@ -414,6 +416,8 @@ test('the premises of the nav script hold: no other shipped script has the email
     BEACON_SCRIPT,
     VENDORS_SCRIPT,
     TOOLS_SCRIPT,
+    PAGE_SCRIPT,
+    LIST_SCRIPT,
     POINTER_SCRIPT,
   }))
     assert.ok(!text.includes(mark), name)

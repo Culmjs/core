@@ -20,6 +20,11 @@ const btn = (id: string, d: object): Node => ({
   props: { label: id },
   on: [{ on: 'click', do: d }] as Node['on'],
 })
+// a tracked container: the pointer script wires it only as the page loads
+const tracked = (id: string): Node => ({
+  ...node(id, 'box', [text(`${id}t`, 'x')]),
+  props: { track: true },
+})
 const swap = (nodes: Node[]) => siteWith(nodes, { navigation: 'swap' })
 const page = (doc: SiteDocument) => {
   const r = compilePage(doc, 'home', { registry, mode: 'live' })
@@ -35,11 +40,12 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 // page's HTML is still e9809966ba783d6575adc1bcd7696070405dddb8a55b3ce39312e29b1d978607, the parent commit's
 // beta.9 audit hardening: navHost hardened (validates swap targets before mutating, uses location.replace after pushState/popstate, catches v.finished, targets Culm style, reloads on tracker data-* changes; 2,423 to 2,497 bytes), so its integrity changed; markup and CSS outside the nav integrity hash are unchanged; was a71eb6f66b827cf0960e6fb1f850b67d45672c28a53c4aae57978390344f81f2
 // beta.10 Task 2.7: nav.js finds Culm's own style in both pages (2,497 to 2,489 bytes), so its integrity changed and nothing else; was 78cb48f94ec957fa2a047abc1382b954b46c371711daf1518f951032022d4556
+// beta.11: nav.js may add the page tools' files and runs every inline script of a page (2,489 to 2,478 bytes); with the old integrity put back the page is still 1f30c493ca212ae78ecd17b9b0016252ebdbf38476888748790a71b3ff8d86d2
 const PLAIN_SWAP_SHA =
-  '1f30c493ca212ae78ecd17b9b0016252ebdbf38476888748790a71b3ff8d86d2'
+  '616788016da433c057eca1c55d72bbe7fe271404d0ed059782ddca8264371b32'
 
-test('a page that loads in full (a scheme button) loads no nav.js', () => {
-  const r = page(swap([btn('b', { scheme: 'toggle' })]))
+test('a page that loads in full (a tracked container) loads no nav.js', () => {
+  const r = page(swap([tracked('b')]))
   assert.match(r.html, /<html[^>]* data-n="0"/)
   assert.ok(!r.html.includes('nav.js'))
   assert.ok(!r.assets?.some(a => a.path === '_culm/nav.js'))
@@ -51,12 +57,12 @@ test('a plain page of a swap site still loads nav.js, and its HTML is the parent
   const r = page(swap([text('a', 'Hello')]))
   assert.match(r.html, /<html[^>]* data-n="1"/)
   assert.ok(r.html.includes(NAV))
-  assert.equal(r.stats.scriptBytes.nav, 2489)
+  assert.equal(r.stats.scriptBytes.nav, 2478)
   assert.equal(sha(r.html), PLAIN_SWAP_SHA)
 })
 
 test('one page can swap: nav.js, its hash and connect-src stay, on that page only', () => {
-  const doc = twoPages([text('a', 'Hello')], [btn('c', { copy: 'address' })], {
+  const doc = twoPages([text('a', 'Hello')], [tracked('c')], {
     navigation: 'swap',
   })
   const s = compileSite(doc, { registry })
@@ -71,8 +77,8 @@ test('one page can swap: nav.js, its hash and connect-src stay, on that page onl
 
 test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
   const doc = twoPages(
-    [btn('b', { scheme: 'toggle' })],
-    [btn('c', { copy: 'address' })],
+    [tracked('b'), btn('s', { scheme: 'toggle' })],
+    [tracked('c')],
     { navigation: 'swap' },
   )
   const s = compileSite(doc, { registry })
@@ -83,18 +89,18 @@ test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
   for (const f of s.files) assert.ok(!f.content.includes('nav.js'), f.path)
   // the nav hash is the one thing a swap site adds to script-src
   const swapping = compileSite(
-    twoPages([text('a', 'Hi')], [btn('c', { copy: 'address' })], {
+    twoPages([text('a', 'Hi')], [tracked('c')], {
       navigation: 'swap',
     }),
     { registry },
   )
   const hashes = (s: CompiledSite) =>
     new Set(file(s, '_headers').match(/'sha256-[^']+'/g))
-  // the scheme page's restore script adds its own hash where the swap site adds nav's, so the two sets are as large
   assert.ok(hashes(swapping).has(`'${NAV_INTEGRITY}'`))
   assert.ok(!hashes(s).has(`'${NAV_INTEGRITY}'`))
   assert.ok(hashes(s).has(`'${SCHEME_INTEGRITY}'`))
-  assert.equal(hashes(swapping).size, hashes(s).size)
+  // and a scheme button adds two: the restore script and page.js
+  assert.equal(hashes(swapping).size + 1, hashes(s).size)
 })
 
 test('a sticky header sets scroll-padding-top', () => {

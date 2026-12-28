@@ -9,10 +9,17 @@ import {
   compileSite,
   createRegistry,
   policyHeader,
+  type Data,
   type Node,
   type SiteDocument,
 } from '@culmjs/core'
-import { node, pressTool, siteWith, text } from '../../core/__tests__/kit.ts'
+import {
+  itemsRegistry,
+  node,
+  pressTool,
+  siteWith,
+  text,
+} from '../../core/__tests__/kit.ts'
 import { edit, siteFolder } from '../__tests__/cuj/kit.ts'
 import { buildSite } from '../src/build/bundle.ts'
 import { startDev } from '../src/dev/server.ts'
@@ -132,8 +139,13 @@ async function open(
   reg = registry,
   /** What a host that rewrites the pages it serves does to one. */
   rewrite: (path: string, body: string) => string = (_p, b) => b,
+  data?: Data,
 ): Promise<Rig & { built: ReturnType<typeof compileSite> }> {
-  const built = compileSite(doc, { registry: reg, links })
+  const built = compileSite(doc, {
+    registry: reg,
+    links,
+    ...(data && { data }),
+  })
   assert.deepEqual(built.problems, [])
   const files = new Map(built.files.map(f => [f.path, f.content]))
   const header = policyHeader(built)
@@ -467,12 +479,260 @@ test('hover_after_swap: a page swapped in with a button that opens its layer on 
     const [x, y] = await p.evaluate<[number, number]>(
       `(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('main [data-hover]').getBoundingClientRect())`,
     )
+    // while a swap still animates, the pointer is on the picture of the page; Chrome 159's headless shell sends no event when that ends, so the pointer moves after it
+    await until(
+      p,
+      `!document.getAnimations().some(a=>(a.effect.pseudoElement||'').startsWith('::view-transition'))`,
+      'the transition to end',
+    )
     await p.pointer(1270, 890)
     await p.pointer(x, y)
     await until(p, shown)
     await p.pointer(1270, 890)
     await until(p, `!document.querySelector(':popover-open')`)
   }
+  assert.ok(await same(p))
+  assert.deepEqual(p.errors, [])
+})
+
+const act = (id: string, d: object, props: Node['props'] = {}): Node => ({
+  ...node(id, 'button'),
+  props: { label: id, ...props },
+  on: [{ on: 'click', do: d }] as Node['on'],
+})
+const bar = (id: string): Node => ({
+  ...node(id, 'box'),
+  style: { base: { height: { n: 4, unit: 'px' } } },
+  on: [{ on: 'scroll', do: { progress: 'page' } }] as Node['on'],
+})
+const listOf = (id: string, more: Partial<Node> = {}): Node => ({
+  ...node(id, 'list', [
+    {
+      ...node(`${id}it`, 'column', [
+        text(`${id}tt`, '', {
+          props: {
+            level: 'p',
+            runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+          },
+        }),
+      ]),
+      bind: { tag: { from: 'item', field: 'themes' } },
+    },
+  ]),
+  repeat: { source: 'items' },
+  props: {},
+  ...more,
+})
+const TOOL_ROWS = {
+  rows: {
+    items: [
+      { title: 'One', themes: ['a'] },
+      { title: 'Two', themes: ['b'] },
+      { title: 'Three', themes: ['a'] },
+    ],
+  },
+} as unknown as Data
+/** A page for each tools file: `/` has page.js, `/list` list-tools.js, `/both` tools.js, and `/plain` none. */
+function toolSite(): SiteDocument {
+  const doc = siteWith(
+    [
+      text('home', 'Home page'),
+      act('dark1', { scheme: 'dark' }),
+      act('flip1', { scheme: 'toggle' }),
+      act('copy1', { copy: 'home' }, { done: 'Copied' }),
+      bar('bar1'),
+      spacer('s1'),
+    ],
+    { title: 'Home', navigation: 'swap' },
+  )
+  doc.header.children = [
+    go('lhome', 'Home', '/'),
+    go('llist', 'List', '/list'),
+    go('lboth', 'Both', '/both'),
+    go('lplain', 'Plain', '/plain'),
+  ]
+  const lists = (n: number): Node[] => [
+    listOf(`rows${n}`, { props: { chunk: 1 } }),
+    act(`more${n}`, { more: `rows${n}` }),
+    act(`fa${n}`, { filter: `rows${n}` }, { tag: 'a' }),
+    act(`fall${n}`, { filter: `rows${n}` }),
+    listOf(`turned${n}`, { props: { chunk: 1 } }),
+    act(`turn${n}`, { turn: `turned${n}`, by: 1 }),
+  ]
+  doc.pages.push(
+    page('list', '/list', 'List', [
+      text('listtext', 'List page'),
+      ...lists(2),
+      spacer('s2'),
+    ]),
+    page('both', '/both', 'Both', [
+      text('both', 'Both page'),
+      act('dark3', { scheme: 'dark' }),
+      act('flip3', { scheme: 'toggle' }),
+      act('copy3', { copy: 'both' }, { done: 'Copied' }),
+      bar('bar3'),
+      ...lists(3),
+      spacer('s3'),
+    ]),
+    page('plain', '/plain', 'Plain', [
+      text('plaintext', 'Plain page'),
+      spacer('s4'),
+    ]),
+  )
+  return doc
+}
+const id = (i: string) => `document.getElementById('w-${i}')`
+/** The button whose words are `label`: a button has no id of its own unless something names it. */
+const button = (label: string) =>
+  `[...document.querySelectorAll('main button')].find(b=>b.textContent===${JSON.stringify(label)})`
+const schemeNow = `/s-scheme-(\\w+)/.exec(document.querySelector('.s-site').className)[1]`
+const rowsShown = (list: string) =>
+  `[...${id(list)}.children].filter(r=>!r.hidden).map(r=>r.textContent).join()`
+/** The page half on the open page `n`: a press flips the scheme once and copies once, and the bar follows the scroll. */
+async function pageTools(p: Page, n: number, words: string) {
+  await until(p, `${button(`dark${n}`)}.hasAttribute('aria-pressed')`, 'wired')
+  const was = await p.evaluate<string>(schemeNow)
+  await p.evaluate(`${button(`flip${n}`)}.click()`)
+  const is = await p.evaluate<string>(schemeNow)
+  assert.equal(is, was === 'dark' ? 'light' : 'dark', 'one press flips once')
+  assert.equal(
+    await p.evaluate(`document.documentElement.style.colorScheme`),
+    is,
+  )
+  assert.equal(
+    await p.evaluate(`${button(`dark${n}`)}.getAttribute('aria-pressed')`),
+    String(is === 'dark'),
+  )
+  await p.evaluate(`window.__copies=[];${button(`copy${n}`)}.click()`)
+  await until(p, button('Copied'))
+  assert.deepEqual(await p.evaluate(`window.__copies`), [words])
+  const width = `parseFloat(document.querySelector('[data-s-on="scroll:progress:page"]').style.width)`
+  assert.equal(await p.evaluate(width), 0)
+  await p.evaluate(`scrollTo(0,300)`)
+  await until(p, `${width}>0`, 'progress')
+  await p.evaluate(`scrollTo(0,0)`)
+}
+/** The list half on the open page `n`: more, filter and turn each act once for one press. */
+async function listTools(p: Page, n: number) {
+  await until(p, `${button(`fall${n}`)}.getAttribute('aria-pressed')`, 'wired')
+  await until(p, `${rowsShown(`rows${n}`)}==='One'`)
+  await p.evaluate(`${button(`more${n}`)}.click()`)
+  assert.equal(await p.evaluate(rowsShown(`rows${n}`)), 'One,Two')
+  await p.evaluate(`${button(`fa${n}`)}.click()`)
+  assert.equal(await p.evaluate(rowsShown(`rows${n}`)), 'One')
+  assert.equal(await p.evaluate(`location.hash`), '#tag=a')
+  assert.equal(await p.evaluate(rowsShown(`turned${n}`)), 'One')
+  await p.evaluate(`${button(`turn${n}`)}.click()`)
+  assert.equal(await p.evaluate(rowsShown(`turned${n}`)), 'Two')
+}
+const COPIES = `window.__copies=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:t=>(window.__copies.push(t),Promise.resolve())}})`
+
+test('tools_after_swap: scheme, copy, progress, filter, more and turn work with each tools file, loaded with the page or added by a swap, and nothing is wired twice', async t => {
+  const pages = [
+    ['/', 'Home page', 'page.js'],
+    ['/list/', 'List page', 'list-tools.js'],
+    ['/both/', 'Both page', 'tools.js'],
+  ] as const
+  const works = async (p: Page, i: number) => {
+    if (i !== 1) await pageTools(p, i + 1, pages[i]![1])
+    if (i !== 0) await listTools(p, i + 1)
+  }
+  // each page opened first, then the two others by a swap, in both orders
+  for (const order of [
+    [0, 1, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [0, 2, 1],
+  ]) {
+    const first = pages[order[0]!]!
+    const { p, built, hits } = await open(
+      t,
+      toolSite(),
+      first[0],
+      itemsRegistry(),
+      undefined,
+      TOOL_ROWS,
+    )
+    for (const [path, , file] of pages) {
+      const html = built.files.find(
+        f => f.path === `${path.slice(1)}index.html`,
+      )!.content
+      assert.match(html, /<html[^>]* data-n="1"/)
+      assert.deepEqual(
+        [...html.matchAll(/src="\/_culm\/([\w-]+\.js)"/g)]
+          .map(m => m[1])
+          .sort(),
+        ['nav.js', file].sort(),
+      )
+    }
+    await p.evaluate(COPIES)
+    await mark(p)
+    // every listener on the window or the document that is added from here on
+    await p.evaluate(
+      `window.__added=[];for(const o of [window,document]){const a=o.addEventListener;o.addEventListener=function(...x){window.__added.push(x[0]);return a.apply(o,x)}}`,
+    )
+    await works(p, order[0]!)
+    for (const i of order.slice(1)) {
+      await visit(p, pages[i]![0], pages[i]![1])
+      await works(p, i)
+    }
+    const added = await p.evaluate(`window.__added.join()`)
+    // round again, through a page with none
+    await visit(p, '/plain/', 'Plain page')
+    assert.equal(
+      await p.evaluate(`document.documentElement.style.colorScheme`),
+      '',
+      'a page with no scheme button stands as it was built',
+    )
+    for (const i of order) {
+      await visit(p, pages[i]![0], pages[i]![1])
+      await works(p, i)
+    }
+    assert.equal(
+      await p.evaluate(`window.__added.join()`),
+      added,
+      'a swap adds no listener to the window or the document',
+    )
+    assert.ok(await same(p), 'one document throughout')
+    for (const [, , file] of pages)
+      assert.equal(hits.filter(h => h === `/_culm/${file}`).length, 1, file)
+    assert.deepEqual(p.errors, [])
+    await p.close()
+  }
+})
+
+test('tools_way_back: the scheme stays from page to page, and going back finds the filter in the address and the place', async t => {
+  const { p } = await open(
+    t,
+    toolSite(),
+    '/both/',
+    itemsRegistry(),
+    undefined,
+    TOOL_ROWS,
+  )
+  await mark(p)
+  await until(p, `${button('dark3')}.hasAttribute('aria-pressed')`)
+  await p.evaluate(`${button('dark3')}.click()`)
+  await p.evaluate(`${button('fa3')}.click();${button('more3')}.click()`)
+  assert.equal(await p.evaluate(rowsShown('rows3')), 'One,Three')
+  await p.evaluate(`scrollTo(0,250)`)
+  await visit(p, '/', 'Home page')
+  assert.equal(await p.evaluate(schemeNow), 'dark')
+  assert.equal(
+    await p.evaluate(`${button('dark1')}.getAttribute('aria-pressed')`),
+    'true',
+  )
+  await p.evaluate(`history.back()`)
+  await until(
+    p,
+    `document.querySelector('main').textContent.includes('Both page')&&${rowsShown('rows3')}==='One'`,
+    'the filter is back; the rows more had shown are not kept',
+  )
+  assert.equal(await p.evaluate(`location.hash`), '#tag=a')
+  assert.equal(await p.evaluate(`scrollY`), 250)
+  assert.equal(await p.evaluate(schemeNow), 'dark')
+  await p.evaluate(`location.hash='#tag='`)
+  await until(p, `${button('fall3')}.getAttribute('aria-pressed')==='true'`)
   assert.ok(await same(p))
   assert.deepEqual(p.errors, [])
 })

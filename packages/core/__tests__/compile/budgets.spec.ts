@@ -250,7 +250,7 @@ test('measure-mode budgets equal live-mode budgets', () => {
   } as Node
   const framed = packageRegistry(counter())
   const inPage = registryWith(counter())
-  // one module past what the app scripts leave, on a page that swaps (nav)
+  // one module past what the app scripts leave: the page does not load nav as well, and is over without it
   const big = packageRegistry(
     counter({
       module: `export default function mount(el){el.textContent="${'x'.repeat(12_000)}"}`,
@@ -298,8 +298,8 @@ test('measure-mode budgets equal live-mode budgets', () => {
       differ.push(
         `${name}: measured ${JSON.stringify(measured)}, live ${JSON.stringify(live)}`,
       )
-    if (name === 'app scripts over budget' && !(live.app.nav && live.over))
-      differ.push(`${name}: live is not over, or does not swap`)
+    if (name === 'app scripts over budget' && (live.app.nav || !live.over))
+      differ.push(`${name}: live is not over, or loads nav`)
   }
   assert.deepEqual(differ, [])
 })

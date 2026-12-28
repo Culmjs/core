@@ -84,6 +84,8 @@ function bundle(
   contents: string,
   define?: Record<string, string>,
   loader: 'js' | 'ts' = 'js',
+  // for a file that is imported for what it does: the package says it has no side effects
+  ignoreAnnotations = false,
 ) {
   return buildSync({
     stdin: {
@@ -92,6 +94,7 @@ function bundle(
       resolveDir: fileURLToPath(dir),
     },
     define,
+    ignoreAnnotations,
     bundle: true,
     format: 'iife',
     target: 'es2017',
@@ -192,7 +195,21 @@ export function render(checked = RELEASE_CHECKED): string {
   const BEACON_SCRIPT = shipHost('beaconHost', 'hostBeacon')
   // a file of its own on every page of a site that names a vendor script (GA4, Tag Manager, Meta Pixel, Fathom, Cloudflare): its own reported row (`vendors`), outside `appScripts`
   const VENDORS_SCRIPT = shipHost('vendorsHost', 'hostVendors')
-  const TOOLS_SCRIPT = shipHost('toolsHost', 'hostTools')
+  const PAGE_SCRIPT = shareScriptKeys(
+    bundle("import './pageHost.ts'", undefined, 'ts', true),
+  )
+  const LIST_SCRIPT = shareScriptKeys(
+    bundle("import './toolsHost.ts'", undefined, 'ts', true),
+  )
+  // both in one: a page loads one of the three files
+  const TOOLS_SCRIPT = shareScriptKeys(
+    bundle(
+      "import './pageHost.ts';import './toolsHost.ts'",
+      undefined,
+      'ts',
+      true,
+    ),
+  )
   // an inline script of its own, right after the site, so the choice is on the page before it paints: its hash goes in the page policy
   const SCHEME_SCRIPT = shipHost('schemeHost', 'hostScheme', 'document')
   // not a file and not one of the inline hashes: it ends the one inline script of each frame document, whose hash goes in the site policy
@@ -234,6 +251,12 @@ export function render(checked = RELEASE_CHECKED): string {
     VENDORS_PATH: '_culm/vendors.js',
     VENDORS_SCRIPT,
     VENDORS_INTEGRITY: hash(VENDORS_SCRIPT),
+    PAGE_PATH: '_culm/page.js',
+    PAGE_SCRIPT,
+    PAGE_INTEGRITY: hash(PAGE_SCRIPT),
+    LIST_PATH: '_culm/list-tools.js',
+    LIST_SCRIPT,
+    LIST_INTEGRITY: hash(LIST_SCRIPT),
     TOOLS_PATH: '_culm/tools.js',
     TOOLS_SCRIPT,
     TOOLS_INTEGRITY: hash(TOOLS_SCRIPT),
