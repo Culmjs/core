@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { mountSurface as Declared } from '../src/mount.js'
 import { compileSurface, fieldType } from '@culmjs/core'
-import type { HtmlNode } from '@culmjs/core'
+import type { HtmlNode, Look, LookFamily } from '@culmjs/core'
 import { urlOk as coreUrlOk } from '../../core/src/document/rules.ts'
 import { mountSurface, typedValue, urlOk } from '../src/mountHost.ts'
 import { everything } from './kit.ts'
@@ -85,4 +85,11 @@ test('the typed value follows the drawn input, as fieldType says', () => {
   assert.equal(typedValue('number', '1.5'), 1.5)
   assert.equal(typedValue('text', ''), '')
   assert.equal(typedValue(null, 'a'), 'a')
+})
+
+test('the family of a look is one of the known names, checked as it is typed', () => {
+  const family = (f: LookFamily): Look['family'] => f
+  assert.equal(family('Notebook'), 'Notebook')
+  // @ts-expect-error a name in lower case is not a family
+  family('notebook')
 })

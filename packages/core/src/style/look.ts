@@ -22,6 +22,7 @@ import {
   shadowText,
   STYLE_ID_RE,
 } from './decl.ts'
+import { LOOK_FAMILIES } from '../document/lookFamilies.ts'
 import { choices, isObj } from '../document/rules.ts'
 
 const MIN = 4.5
@@ -436,61 +437,6 @@ export function lookCss(
     css += `.s-site.s-scheme-dark{${dark.join(';')}}@media (prefers-color-scheme: dark){.s-site.s-scheme-auto{${dark.join(';')}}}`
   return escapeCss(css)
 }
-
-/** The 51 look families: the four built-in ones, then the library's. */
-export const LOOK_FAMILIES: readonly string[] = [
-  'Minimal',
-  'Editorial',
-  'Bold',
-  'Laboratory',
-  'Swiss',
-  'Classic',
-  'Brutalist',
-  'Terminal',
-  'Soft',
-  'Playful',
-  'Dopamine',
-  'Cinematic',
-  'Big type',
-  'Organic',
-  'Retro',
-  'Bauhaus',
-  'Memphis',
-  'Art Deco',
-  'Broadsheet',
-  'Couture',
-  'Luxury',
-  'Letterpress',
-  'Typewriter',
-  'Comic',
-  'Scrapbook',
-  'Museum',
-  'Japanese minimal',
-  'Blueprint',
-  'Notebook',
-  'Preprint',
-  'Reference',
-  'Instrument',
-  'Cosmos',
-  'Ocean',
-  'Botanical',
-  'Solarpunk',
-  'Dark academia',
-  'Light academia',
-  'Nordic',
-  'Pixel',
-  'Desktop',
-  'Plain web',
-  'Synthwave',
-  'Cyberpunk',
-  'Aero',
-  'Aurora',
-  'Pastel',
-  'Startup',
-  'Athletic',
-  'Industrial',
-  'Friendly',
-]
 
 export const SITE_HEX = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i
 export const HEX = /^#[0-9a-f]{6}$/i

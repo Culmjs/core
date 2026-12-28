@@ -111,7 +111,6 @@ export type {
   Layout,
   Link,
   Look,
-  LookFamily,
   Node,
   Override,
   UseOverride,
@@ -153,3 +152,4 @@ export type {
   AtWidth,
   Has,
 } from './types.ts'
+export { LOOK_FAMILIES, type LookFamily } from './lookFamilies.ts'

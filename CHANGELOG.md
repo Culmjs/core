@@ -149,6 +149,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
 - **A surface sends the base rules of what it draws only.** An empty one sent those of a whole page, `body`, a sticky header and a form's thank-you among them: 1,111 characters of CSS now, from 2,640.
 - **A change of style on a surface sends what changed of the CSS, not all of it.** `patch.css` is a list of edits, `[at, remove, text]`, in a partial patch where that is shorter, and the whole text in a full state; a class is named by what it says, so a card put first no longer sends every other card. Ten recorded patches of cards went from 10,437 characters to 2,628. A page still on the mount of 0.0.1-beta.10 refuses such a patch and keeps what it shows: send it `surface.snapshot()`, or reload it. A product that joins patches itself applies the edits, as `docs/app/surfaces.md` shows.
+- `Look['family']` is a list of names in place of any text, so an editor offers them and a wrong name is a type error. A family in a plain `string` needs a check or a cast (`as LookFamily`). `@culmjs/surface/client` exports `LOOK_FAMILIES`.
 
 ### Fixed
 

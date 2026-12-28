@@ -3,6 +3,7 @@ export {
   API_VERSION,
   createRegistry,
   emptySite,
+  LOOK_FAMILIES,
   SCHEMA_VERSION,
 } from '@culmjs/core'
 export { createSurface } from './create.ts'

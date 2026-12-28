@@ -1,6 +1,6 @@
 export { FONTS, checkSiteFont, fontSlug } from './fonts.ts'
 export type { FontEntry, SiteFont, SiteFonts } from './fonts.ts'
-export { LOOK_FAMILIES, checkLook } from './look.ts'
+export { checkLook } from './look.ts'
 export { checkSiteStyles, defaultSiteStyles } from './siteStyles.ts'
 export { DECL_SCHEMAS, declSchemas } from './declSchema.ts'
 export { coversScript, scriptsIn, textOf } from './scripts.ts'

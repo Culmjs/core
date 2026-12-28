@@ -35,6 +35,7 @@ test('client.js is self-contained and deterministic', t => {
       .sort(),
     [
       'API_VERSION',
+      'LOOK_FAMILIES',
       'SCHEMA_VERSION',
       'createRegistry',
       'createSurface',
