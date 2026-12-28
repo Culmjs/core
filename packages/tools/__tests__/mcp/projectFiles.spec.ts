@@ -495,3 +495,29 @@ test('a data write gives the rows of before and after it, and putting the old fi
   assert.deepEqual(await counts(less, old), [4, 0])
   assert.deepEqual(await counts(old, less), [0, 4])
 })
+
+test('a row of a data file cannot say whether a box is required', async () => {
+  const { write } = await open(await copyFixture('site-basic'))
+  const box = {
+    kind: 'field',
+    props: { label: 'I agree', name: 'ok', input: 'checkbox' },
+    bind: { required: { from: 'item', field: 'name' } },
+  }
+  const list = {
+    kind: 'list',
+    repeat: { source: 'menu' },
+    children: [{ kind: 'column', children: [box] }],
+  }
+  assert.match(
+    said(
+      await write({
+        op: 'insert',
+        node: {
+          kind: 'form',
+          children: [{ kind: 'column', children: [list] }],
+        },
+      }),
+    ),
+    /^Its binding for "required" is not allowed\./,
+  )
+})
