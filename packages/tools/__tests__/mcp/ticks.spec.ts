@@ -43,26 +43,20 @@ async function folder(jsonOps: boolean) {
     { local: true },
   )
   const reads = { get: 0, snapshot: 0 }
-  // the getters of the options (`data`) stay getters
-  const counted = Object.create(options, {
-    jsonOps: { value: jsonOps },
+  const { store, snapshot } = options
+  // as `culm mcp` does: a spread would keep the rows of this moment as `data`
+  Object.assign(options, {
+    jsonOps,
     store: {
-      value: {
-        ...options.store,
-        get: (site: string, n: number) => (
-          reads.get++,
-          options.store.get(site, n)
-        ),
-      },
+      ...store,
+      get: (site: string, n: number) => (reads.get++, store.get(site, n)),
     },
-    snapshot: {
-      value: (h: Parameters<typeof options.snapshot>[0]) => (
-        reads.snapshot++,
-        options.snapshot(h)
-      ),
-    },
-  }) as Parameters<typeof createMcpServer>[0]
-  const call = await connectClient(createMcpServer(counted))
+    snapshot: (h: Parameters<typeof snapshot>[0]) => (
+      reads.snapshot++,
+      snapshot(h)
+    ),
+  })
+  const call = await connectClient(createMcpServer(options))
   let revision = (await call(jsonOps ? 'find' : 'describe')).json
     .revision as number
   return {
@@ -198,4 +192,36 @@ test('a data file changed by hand between two writes is seen, and a write reads 
   await send('write', { page: 'two', json: { kind: 'column', children: [] } })
   // the snapshot is of the measurement in the reply of a full write
   assert.deepEqual(reads, { get: 1, snapshot: 1 })
+})
+
+test('a box that is moved to another form is told in both profiles', async () => {
+  const one = (id: string, ...children: Obj[]) =>
+    block(id, 'form', { children })
+  const name = (id: string) =>
+    box(id, { label: 'Name', input: 'text', post: id })
+  const want =
+    '"I agree" (id "ok") on page "about": a visitor had to tick this box to send the form "fm", which is sent without it now.'
+  for (const jsonOps of [false, true]) {
+    const { send } = await folder(jsonOps)
+    const forms = [
+      one('fm', box('ok'), name('n')),
+      one('f3', name('n3')),
+    ].reverse()
+    const bare = (n: Obj): Obj => {
+      const { slot: _, ...rest } = n
+      void _
+      if (rest.children) rest.children = (rest.children as Obj[]).map(bare)
+      return rest
+    }
+    const go = { op: 'move', id: 'ok', parent: 'f3', index: 0 }
+    if (jsonOps) {
+      const ops = forms.map(n => ({ op: 'insert', node: bare(n) }))
+      await send('write', { page: 'about', ops })
+      assert.equal(await send('write', { page: 'about', ops: [go] }), want)
+    } else {
+      await send('apply', { key: 'a', ops: forms.map(n => add(n)) })
+      const ops = [{ ...go, tree: ABOUT }]
+      assert.equal(await send('apply', { key: 'b', ops }), want)
+    }
+  }
 })

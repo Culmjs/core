@@ -262,11 +262,12 @@ After every write and every `restore`, `warning` starts with the boxes a visitor
 
 - A box that is optional now, disabled, another kind of field, or in a form with `validate: "server"` is named by its label, its id and its page, or as in the header or the footer: `"I agree" (id "ok") on page "home": a visitor had to tick this box, and need not now.` A label is a text of the site: it is cut at 40 characters, and a double quote in it is written as a single one.
 - A box with a new id is known by its label and name. One that is not found, because it, its row or its page is gone or the page is off, is counted: `Page "home" had 2 boxes a visitor must tick and has 1 now. Not found: "I agree" (id "ok").` That can be a false alarm.
+- A box that is in another form now is told while the form it was in can still be sent: `"I agree" (id "ok") on page "home": a visitor had to tick this box to send the form "fm", which is sent without it now.` A form with a new id is known by its other fields. When a form is split into new ones that keep equally many of them, nothing is said.
 - With more than three such sentences, the number of all the boxes and their pages come first.
 
 It does not cover these:
 
-- A box that a person released (`"required": false` on the field or its form) can be removed or hidden without a word, unless the same write adds a field to the page, or, when the page goes, to another page.
+- A box that a person released (`"required": false` on the field or its form) can be removed or hidden without a word (moved to another form, it is told), unless the same write adds a field to the page, or, when the page goes, to another page.
 - Other words on a box that must still be ticked ("I agree" becomes "Send me news") get no word.
 - Hand edits, which are all changes made outside MCP, to the site's files and to `data/*.json`, are not compared.
 - `plan` does not say it: a clean `plan` is no sign that a write takes no box away.

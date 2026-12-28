@@ -479,6 +479,240 @@ test('one new box is the partner of one old box, not of two', () => {
   assert.deepEqual(says(two, after), [none('about', 'b')])
 })
 
+/** What is said of a box that went out of a form that is still there. */
+const sent = (where: string, fm = 'fm', id = 'ok') =>
+  `${named([id])} ${where}: a visitor had to tick this box to send the form "${fm}", which is sent without it now.`
+const AT = 'on page "home"'
+const typed = (id: string, label = 'Name') => box(id, { label, input: 'text' })
+const move = (id: string, parent: string, more: Obj = {}) =>
+  op('move', { id, parent, index: 0, ...more })
+
+test('a box that goes to another form is told while its own form is still there', () => {
+  for (const free of [{}, { required: false }]) {
+    const fm = form('fm', [box('ok', {}, free), typed('n')])
+    const f3 = form('f3', [typed('n3')])
+    const doc = page(fm, f3)
+    assert.deepEqual(said(doc, [move('ok', 'f3')]), [sent(AT)])
+    // it loses its tick on the way: that is said, once
+    assert.deepEqual(
+      said(doc, [move('ok', 'f3'), props('ok', { required: false })]),
+      lost('ok'),
+    )
+    // under a new id
+    const again = change(doc, d => {
+      const [a, b] = d.pages[0]!.root.children!
+      a!.children!.shift()
+      b!.children!.push(box('new'))
+    })
+    assert.deepEqual(says(doc, again), [sent(AT, 'fm', 'new')])
+    // the form goes along with its box, or away
+    assert.deepEqual(
+      says(
+        doc,
+        change(doc, d => {
+          const [a, b] = d.pages[0]!.root.children!
+          d.pages[0]!.root.children = [b!]
+          b!.children!.push(a!.children!.shift()!)
+        }),
+      ),
+      [],
+    )
+    // inside its form
+    assert.deepEqual(said(doc, [move('ok', 'fm', { index: 1 })]), [])
+    // to the form of another page
+    const two = twoPages([fm], [f3])
+    const away = change(two, d => {
+      const [a, b] = d.pages.map(p => p.root.children![0]!)
+      b!.children!.push(a!.children!.shift()!)
+    })
+    assert.deepEqual(says(two, away), [sent(AT)])
+    assert.deepEqual(
+      says(
+        two,
+        change(away, d => void d.pages[0]!.root.children!.pop()),
+      ),
+      [],
+    )
+    // the form is on the other page now, and its box is not in it
+    const swapped = change(away, d => {
+      d.pages[1]!.root.children!.push(d.pages[0]!.root.children!.pop()!)
+    })
+    assert.deepEqual(says(two, swapped), [sent(AT)])
+  }
+})
+
+test('a form that held nothing but its box is still a form without it', () => {
+  const two = twoPages([form('fm', [box('ok')])], [form('f3', [typed('n3')])])
+  const after = change(two, d => {
+    const [a, b] = d.pages.map(p => p.root.children![0]!)
+    b!.children!.push(a!.children!.shift()!)
+  })
+  assert.deepEqual(says(two, after), [sent(AT)])
+})
+
+test('a form that is split, joined or given a new id with its box is no loss', () => {
+  const fm = form('fm', [box('ok'), typed('n'), typed('m', 'Mail')])
+  const doc = page(fm)
+  const forms = (...list: Node[]) =>
+    change(doc, d => void (d.pages[0]!.root.children = list))
+  for (const [name, ...list] of [
+    [
+      'split, the old id stays with the box',
+      form('fm', [box('ok'), typed('n')]),
+      form('f2', [typed('m', 'Mail')]),
+    ],
+    [
+      'split in two new forms',
+      form('f1', [typed('m', 'Mail')]),
+      form('f2', [box('ok'), typed('n')]),
+    ],
+    ['a new id', form('f1', fm.children!)],
+    ['every id new', form('f1', [box('a'), typed('b'), typed('c', 'Mail')])],
+  ] as [string, ...Node[]][])
+    assert.deepEqual(says(doc, forms(...list)), [], name)
+  // two forms are one, with both boxes
+  const two = forms(fm, form('f2', [box('b'), typed('n2')]))
+  const one = forms(form('fm', [...fm.children!, box('b'), typed('n2')]))
+  assert.deepEqual(says(two, one), [])
+  assert.deepEqual(
+    said(doc, [op('makeComponent', { id: 'fm', component: 'c', name: 'C' })]),
+    [],
+  )
+  // the form has a new id, and its box is in another one
+  const other = form('f3', [typed('n3')])
+  assert.deepEqual(
+    says(
+      forms(fm, other),
+      forms(
+        form('f1', [typed('n'), typed('m', 'Mail')]),
+        form('f3', [box('ok'), typed('n3')]),
+      ),
+    ),
+    [sent(AT, 'f1')],
+  )
+  // two forms that ask the same: the first is still the first
+  const same = forms(form('a', [box('ok'), typed('n')]), other)
+  const fresh = (...box1: Node[][]) =>
+    forms(
+      form('x', [...box1[0]!, typed('p')]),
+      form('y', [...box1[1]!, typed('q')]),
+    )
+  assert.deepEqual(says(same, fresh([box('k')], [])), [])
+  assert.deepEqual(says(same, fresh([], [box('k')])), [sent(AT, 'x', 'k')])
+})
+
+test('two forms with a box of the same words each keep their own', () => {
+  const doc = page(
+    form('fm', [box('ok'), typed('n')]),
+    form('f3', [box('b'), typed('n3')]),
+  )
+  const without = change(
+    doc,
+    d => void d.pages[0]!.root.children![0]!.children!.shift(),
+  )
+  assert.deepEqual(says(doc, without), [
+    `Page "home" had 2 boxes a visitor must tick and has 1 now. Not found: ${named(['ok'])}.`,
+  ])
+  assert.deepEqual(said(doc, [move('ok', 'f3')]), [sent(AT)])
+  // each has one still
+  assert.deepEqual(said(doc, [move('ok', 'f3'), move('b', 'fm')]), [])
+  const add = op('add', { parent: 'fm', index: 0, node: box('new') })
+  assert.deepEqual(said(doc, [move('ok', 'f3'), add]), [])
+  // one of two in a form is not the other
+  const both = page(
+    form('fm', [box('ok'), box('c'), typed('n')]),
+    form('f3', [typed('n3')]),
+  )
+  assert.deepEqual(said(both, [move('ok', 'f3')]), [sent(AT)])
+  // new ids, the second without its box
+  const again = change(doc, d => {
+    d.pages[0]!.root.children = [
+      form('x', [typed('p')]),
+      form('y', [box('k'), typed('q')]),
+    ]
+  })
+  assert.deepEqual(says(doc, again), [
+    `Page "home" had 2 boxes a visitor must tick and has 1 now. Not found: ${named(['ok'])}.`,
+  ])
+})
+
+test('a box that leaves a form of the header, the footer, a piece or a row is told once', () => {
+  const pair = () => [
+    form('fm', [box('ok'), typed('n')]),
+    form('f3', [typed('n3')]),
+  ]
+  const over = (root: Node) => {
+    const [a, b] = root.children!
+    b!.children!.push(a!.children!.shift()!)
+  }
+  for (const part of ['header', 'footer'] as const) {
+    const doc = change(chrome(), d => {
+      d.header.children = []
+      d[part].children = pair()
+    })
+    assert.deepEqual(
+      says(
+        doc,
+        change(doc, d => over(d[part])),
+      ),
+      [sent(`in the ${part}`)],
+    )
+    // into a page, and the form of the header stays
+    assert.deepEqual(
+      says(
+        doc,
+        change(doc, d => {
+          const ok = d[part].children![0]!.children!.shift()!
+          d.pages[0]!.root.children = [form('own', [ok])]
+        }),
+      ),
+      [sent(`in the ${part}`)],
+    )
+  }
+  const root: Node = {
+    ...{ id: 'cr', kind: 'column', name: 'cr', slot: {} },
+    children: pair(),
+  }
+  const used: SiteDocument = {
+    ...twoPages([use('u', 'ask')], [use('v', 'ask')]),
+    components: [piece('ask', root)],
+  }
+  assert.deepEqual(
+    says(
+      used,
+      change(used, d => over(d.components[0]!.root)),
+    ),
+    [
+      `${named(['u.ok', 'v.ok'])} on pages "home", "about": a visitor had to tick these 2 boxes to send the forms "u.fm", "v.fm", which are sent without them now.`,
+    ],
+  )
+  const rows = page({
+    ...{ id: 'ls', kind: 'list', name: 'ls', slot: {} },
+    repeat: { source: 'terms', max: 9 },
+    children: [root],
+  } as Node)
+  const at = (doc: SiteDocument) => ({
+    doc,
+    data: { rows: { terms: [{ t: 'a' }, { t: 'b' }] } },
+  })
+  const after = change(rows, d =>
+    over(d.pages[0]!.root.children![0]!.children![0]!),
+  )
+  const [one, ...rest] = compare(at(rows), at(after), reg)
+  assert.deepEqual(rest, [])
+  assert.match(one!.message, /to send the form "fm", which is sent without/)
+  // rows in another order: each form is one of the list
+  const some = change(rows, d => {
+    const ok = d.pages[0]!.root.children![0]!.children![0]!.children![0]!
+    Object.assign(ok.children![0]!, { showIf: { from: 'item', field: 'off' } })
+  })
+  const flags = (...list: boolean[]) => ({
+    doc: some,
+    data: { rows: { terms: list.map(off => ({ t: 'a', off })) } },
+  })
+  assert.deepEqual(compare(flags(true, false), flags(false, true), reg), [])
+})
+
 test('the label is a text of the site: cut, on one line, and never the end of its quotes', () => {
   const told = (label: unknown) => {
     const a = page(form('fm', [box('ok', { label })]))
