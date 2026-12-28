@@ -1,0 +1,376 @@
+// A small set of printed pages, drawn by Chrome and read from the picture: every text of a page is on it once, on nothing else, and can be read.
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import type { Look, Node, Step, Style } from '../src/index.ts'
+import { contrast } from '../src/style/colors.ts'
+import { LOOK, node } from '../__tests__/kit.ts'
+import { decodePng } from '../../tools/src/measure/png.ts'
+import {
+  openBrowser,
+  type Browser,
+  type Page,
+} from '../../tools/src/measure/browser.ts'
+import { box, openDoc } from './openDoc.ts'
+
+let browser: Browser
+before(async () => {
+  const o = await openBrowser()
+  assert.ok(o.ok, JSON.stringify(o))
+  browser = o.browser
+})
+after(() => browser?.close())
+
+const px = (n: number) => ({ n, unit: 'px' }) as const
+const NAVY = '#112233'
+const WHITE = '#ffffff'
+/** Large and heavy, so that the middle of a stroke is in the colour of the words. */
+const say = (
+  id: string,
+  words: string,
+  base: Style['base'] = {},
+  more: Partial<Style> = {},
+): Node => ({
+  ...node(id, 'text'),
+  props: { level: 'h2', runs: [{ text: words }] },
+  style: { base: { size: 28, weight: 700, ...base }, ...more },
+})
+const block = (
+  id: string,
+  kind: string,
+  style: Style,
+  children: Node[],
+  more: Partial<Node> = {},
+): Node => ({ ...node(id, kind as Node['kind'], children), style, ...more })
+const plan = [{ name: 'plan', values: ['one', 'two', 'three'], initial: 'one' }]
+const step = (
+  target: Step['target'],
+  from: Step['from'],
+  to: Step['to'],
+): Step => ({ target, from, to, durationMs: 300 })
+const scroll = (steps: Step[], more: object = {}) =>
+  ({ motion: { trigger: 'scroll', steps, ...more } }) as Partial<Node>
+const video: Node = {
+  ...node('vid', 'video'),
+  props: { assetId: 'film' },
+  placement: { mode: 'behind', x: 0, y: 0 },
+} as Node
+const scheme = (to: 'light' | 'dark'): Node =>
+  ({
+    ...node('turn', 'button'),
+    props: { label: 'Turn' },
+    on: [{ on: 'click', do: { scheme: to } }],
+  }) as Node
+const press = async (p: Page) => {
+  const b = await box(p, `document.querySelector('.s-site button')`)
+  await p.pointer(b.x + b.width / 2, b.y + b.height / 2, true)
+}
+
+type Seen = { words: string; x: number; y: number; w: number; h: number }
+/** Every text the page holds, and the name of each panel, with its place. */
+const places = `(() => {
+  const out = []
+  const w = document.createTreeWalker(document.querySelector('.s-site'), NodeFilter.SHOW_TEXT)
+  for (let n; (n = w.nextNode()); ) {
+    const words = n.data.trim()
+    if (!words || n.parentElement.closest('button,script,style')) continue
+    const r = document.createRange()
+    r.selectNodeContents(n)
+    const b = r.getBoundingClientRect()
+    if (b.width) out.push({ words, x: b.x + scrollX, y: b.y + scrollY, w: b.width, h: b.height })
+  }
+  for (const e of document.querySelectorAll('[data-tab]')) {
+    const b = e.getBoundingClientRect(), c = getComputedStyle(e), s = getComputedStyle(e, '::before')
+    if (s.content !== 'none' && b.width) out.push({ words: e.dataset.tab, x: b.x + scrollX + parseFloat(c.paddingLeft), y: b.y + scrollY + parseFloat(c.paddingTop), w: parseFloat(s.width), h: parseFloat(s.height) })
+  }
+  return out
+})()`
+
+/** Asks the sheet stood up and on its side for the words, each once, apart from the others and at 4.5 to 1 or more. */
+const prints = async (
+  nodes: Node[],
+  want: string[],
+  o: { look?: Partial<Look>; act?: (p: Page) => Promise<void> } = {},
+) => {
+  for (const width of [718, 1047])
+    await openDoc(
+      browser,
+      nodes,
+      { site: { print: true, look: { ...LOOK, dark: 'light', ...o.look } } },
+      async p => {
+        await o.act?.(p)
+        await p.setViewport(width, 1000)
+        await p.setPrint(true)
+        await p.evaluate(
+          `new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`,
+        )
+        const seen = await p.evaluate<Seen[]>(places)
+        const at = (s: Seen) => `${s.words} at ${width}`
+        assert.deepEqual(seen.map(s => s.words).sort(), [...want].sort())
+        const h = await p.evaluate<number>(
+          `document.documentElement.scrollHeight`,
+        )
+        const sheet = decodePng(await p.screenshot({ x: 0, y: 0, w: width, h }))
+        for (const [i, a] of seen.entries()) {
+          assert.ok(
+            a.x >= -1 && a.x + a.w <= width + 1 && a.y >= -1 && a.y + a.h <= h,
+            `${at(a)} is off the sheet`,
+          )
+          for (const b of seen.slice(i + 1))
+            assert.ok(
+              Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) < 2 ||
+                Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) < 2,
+              `${at(a)} lies over ${b.words}`,
+            )
+          const count = new Map<string, number>()
+          for (let y = Math.ceil(a.y); y < a.y + a.h - 1; y++)
+            for (let x = Math.ceil(a.x); x < a.x + a.w - 1; x++) {
+              const k = (y * sheet.width + x) * 4
+              const hex = `#${Buffer.from(sheet.rgba.subarray(k, k + 3)).toString('hex')}`
+              count.set(hex, (count.get(hex) ?? 0) + 1)
+            }
+          const [ground] = [...count].sort((x, y) => y[1] - x[1])[0]!
+          const best = Math.max(
+            ...[...count.keys()].map(c => contrast(c, ground)),
+          )
+          assert.ok(best >= 4.5, `${at(a)} reads at ${best.toFixed(1)} to 1`)
+        }
+      },
+    )
+}
+
+test('tabs whose panels fade, on a dark band', () => {
+  const fades = (id: string, is: string, inside: Node[]): Node =>
+    block(
+      id,
+      'column',
+      {
+        base: {
+          hidden: true,
+          opacity: 0,
+          transition: { what: 'opacity', ms: 300, ease: 'out', opening: true },
+        },
+        when: [{ state: 'plan', is, decl: { hidden: false, opacity: 1 } }],
+      },
+      inside,
+      { props: { tabs: 'panel' } },
+    )
+  const tab = (id: string, label: string, to: string): Node =>
+    ({
+      ...node(id, 'button'),
+      props: { label, tabs: 'tab' },
+      on: [{ on: 'click', do: { set: 'plan', to } }],
+    }) as Node
+  return prints(
+    [
+      block(
+        'band',
+        'column',
+        { base: { bg: '#3a2215', padding: 20 } },
+        [
+          block(
+            'bar',
+            'row',
+            {},
+            [tab('ta', 'Dawn', 'one'), tab('tb', 'Noon', 'two')],
+            { props: { tabs: 'list' } },
+          ),
+          fades('pa', 'one', [say('a', 'Shade in the yard', { color: WHITE })]),
+          fades('pb', 'two', [
+            // a block inside comes in with its panel
+            say(
+              'b',
+              'Down to the cellar',
+              { color: WHITE, opacity: 0 },
+              { when: [{ state: 'plan', is: 'two', decl: { opacity: 1 } }] },
+            ),
+          ]),
+        ],
+        { state: plan },
+      ),
+    ],
+    ['Dawn', 'Noon', 'Shade in the yard', 'Down to the cellar'],
+  )
+})
+
+test('a pinned scene, whose words come one after the other', () =>
+  prints(
+    [
+      say('b4', 'Before'),
+      block(
+        'pin',
+        'box',
+        {},
+        [
+          block(
+            'stage',
+            'column',
+            { base: { height: { n: 100, unit: 'vh' } } },
+            [say('one', 'First'), say('two', 'Second')],
+          ),
+        ],
+        scroll(
+          [
+            step({ id: 'one' }, { opacity: 0.2 }, { opacity: 1 }),
+            step(
+              { id: 'two' },
+              { opacity: 0, yPx: 40 },
+              { opacity: 1, yPx: 0 },
+            ),
+          ],
+          { pinPx: 1500 },
+        ),
+      ),
+      say('aft', 'After'),
+    ],
+    ['Before', 'First', 'Second', 'After'],
+  ))
+
+test('a pinned row that moves sideways', () => {
+  const names = [
+    'Slide one',
+    'Slide two',
+    'Slide three',
+    'Slide four',
+    'Slide five',
+  ]
+  return prints(
+    [
+      block(
+        'pin',
+        'box',
+        {},
+        [
+          block(
+            'stage',
+            'box',
+            { base: { height: px(400), overflow: 'clip' } },
+            [
+              block(
+                'strip',
+                'row',
+                { base: { width: px(2000) } },
+                names.map((words, i) =>
+                  block(
+                    `s${'abcde'[i]}`,
+                    'box',
+                    {
+                      base: { width: px(400), height: px(300), bg: '#eeeeee' },
+                    },
+                    [say(`t${'abcde'[i]}`, words)],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        scroll([step({ id: 'strip' }, { xPx: 0 }, { xPx: -1282 })], {
+          pinPx: 1282,
+        }),
+      ),
+      say('aft', 'After'),
+    ],
+    [...names, 'After'],
+  )
+})
+
+test('words whose motion takes them away, moves them on or never ends, and a set of which one is left', () =>
+  prints(
+    [
+      {
+        ...say('hero', 'The title'),
+        ...scroll([step('self', { opacity: 1 }, { opacity: 0 })]),
+      },
+      {
+        ...say('drift', 'Drifts up'),
+        ...scroll([step('self', { yPx: 0 }, { yPx: -26 })]),
+      },
+      {
+        ...say('both', 'Comes and goes'),
+        ...scroll([
+          step('self', { opacity: 0 }, { opacity: 1 }),
+          step('self', { opacity: 1 }, { opacity: 0 }),
+        ]),
+      },
+      {
+        ...say('loop', 'Never ends'),
+        motion: {
+          trigger: 'load',
+          repeat: 'loop',
+          steps: [step('self', { opacity: 1 }, { opacity: 0 })],
+        },
+      } as Node,
+      {
+        ...say('grow', 'Grows'),
+        ...scroll([step('self', { scale: 1 }, { scale: 2.1 })]),
+      },
+      say('end', 'The end'),
+    ],
+    [
+      'The title',
+      'Drifts up',
+      'Comes and goes',
+      'Never ends',
+      'Grows',
+      'The end',
+    ],
+  ))
+
+test('a card that is chosen, on a ground that is not printed', () =>
+  prints(
+    [
+      block(
+        'hero',
+        'column',
+        { base: { padding: 20, gap: 12 } },
+        [
+          video,
+          ...['one', 'two'].map(is =>
+            block(
+              `card${is}`,
+              'box',
+              {
+                base: { padding: 16 },
+                when: [{ state: 'plan', is, decl: { bg: NAVY } }],
+              },
+              [say(`c${is}`, `Plan ${is}`, { color: WHITE })],
+            ),
+          ),
+        ],
+        { state: plan },
+      ),
+    ],
+    ['Plan one', 'Plan two'],
+  ))
+
+test('words over a video, with a colour of their own on a narrow window', () =>
+  prints(
+    [
+      block('hero', 'column', { base: { padding: 20 } }, [
+        video,
+        say('w', 'Over a film', { color: WHITE }),
+        say(
+          't',
+          'Dark when narrow',
+          { color: WHITE },
+          { tablet: { color: 'ink' } },
+        ),
+      ]),
+    ],
+    ['Over a film', 'Dark when narrow'],
+  ))
+
+test('a page that is dark, and one whose button the visitor pressed', async () => {
+  const nodes = (to: 'light' | 'dark') => [
+    scheme(to),
+    say('p', 'Plain'),
+    block('hero', 'column', { base: { padding: 20 } }, [
+      video,
+      say('w', 'Over a film', { color: WHITE }),
+    ]),
+  ]
+  const words = ['Plain', 'Over a film']
+  await prints(nodes('light'), words, { look: { dark: 'dark' } })
+  await prints(nodes('light'), words, { look: { dark: 'dark' }, act: press })
+  await prints(nodes('dark'), words, { look: { dark: 'light' }, act: press })
+  await prints(nodes('dark'), words, { look: { dark: 'auto' }, act: press })
+})
