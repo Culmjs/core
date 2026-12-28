@@ -13,12 +13,12 @@ import type {
 /** An event before its id and the state it was made on are put to it. */
 type Told = SurfaceEvent extends infer E
   ? E extends unknown
-    ? Omit<E, 'id' | 'v' | 'revision'>
+    ? Omit<E, 'id' | 'surface' | 'v' | 'revision'>
     : never
   : never
 /** A row and the ones it was put between. */
 type Move = { row: string; after?: string; before?: string }
-type State = Pick<SurfaceEvent, 'v' | 'revision'>
+type State = Pick<SurfaceEvent, 'surface' | 'v' | 'revision'>
 export { nodeOf }
 const redo = (order: string[], { row, after, before }: Move): string[] => {
   const rest = order.filter(k => k !== row)
@@ -724,6 +724,11 @@ export function mountSurface(
       if (c !== cssText) css.replaceSync((cssText = c))
       // what the person changed is told before this patch, so on the state it was changed in
       look(true)
+      // a row in the hand is of the surface before, though this one may have one with its key
+      if (shown?.surface !== p.surface) {
+        letGo()
+        pick()
+      }
       const refocus = keepFocus()
       draw(next, p.from === 0)
       const later = shown?.surface === p.surface
@@ -871,8 +876,12 @@ export function mountSurface(
   let count = 0
   const state = (): State => {
     // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
-    const { v, revision } = shown ?? { v: 0 }
-    return { v, ...(revision !== undefined && { revision }) }
+    const { surface, v, revision } = shown ?? { v: 0 }
+    return {
+      ...(surface && { surface }),
+      v,
+      ...(revision !== undefined && { revision }),
+    }
   }
   const report = (e: Told, at = state()) => {
     // in the order they were made: what waits is told first

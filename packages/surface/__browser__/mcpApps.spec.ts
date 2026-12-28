@@ -368,9 +368,10 @@ test('a press and a link leave as the one action tool, never as their own name o
   assert.ok(more.ok, JSON.stringify(more))
   await page.evaluate(`next = ${JSON.stringify(more.patch)}`)
   await ask({ test: 'click', selector: '[data-id="go"]' })
+  // drawn before the link is pressed, so what the link says it was made on is the same each time
+  await drawn('saved')
   await ask({ test: 'click', selector: 'a[href]' })
   await until(`calls.length === 2`, 'two tools/call expected')
-  await drawn('saved')
   const calls =
     await page.evaluate<
       { name: string; arguments: { event: Record<string, unknown> } }[]
@@ -385,8 +386,9 @@ test('a press and a link leave as the one action tool, never as their own name o
     kind: 'goTo',
     href: 'https://example.com/',
     id: calls[1]!.arguments.event.id,
-    v: calls[1]!.arguments.event.v,
-    revision: 1,
+    surface: more.patch.surface,
+    v: more.patch.v,
+    revision: more.patch.revision,
   })
   const out = await seen()
   assert.ok(!out.some(m => m.method === 'ui/open-link'))
@@ -503,10 +505,12 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
   await open(FORMS)
   await fillAndSend()
   await until(`calls.length === 1`, 'one tools/call expected')
-  const calls =
-    await page.evaluate<
-      { name: string; arguments: { event: { id: string } } }[]
-    >('calls')
+  const calls = await page.evaluate<
+    {
+      name: string
+      arguments: { event: { id: string; surface: string } }
+    }[]
+  >('calls')
   assert.equal(calls[0]!.name, MCP_APPS_ACTION_TOOL)
   assert.deepEqual(calls[0]!.arguments.event, {
     id: calls[0]!.arguments.event.id,
@@ -519,6 +523,7 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
       message: 'Hello there',
       count: 3,
     },
+    surface: calls[0]!.arguments.event.surface,
     v: 5,
     revision: 4,
   })

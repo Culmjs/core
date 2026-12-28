@@ -61,6 +61,7 @@ test('an event says the drawn state and the revision it was made on', async () =
   assert.deepEqual(got, [
     {
       host: 'host',
+      surface: s.id,
       kind: 'press',
       node: 'go',
       action: 'go',
@@ -69,6 +70,7 @@ test('an event says the drawn state and the revision it was made on', async () =
     },
     {
       host: 'host',
+      surface: s.id,
       kind: 'press',
       node: 'go',
       action: 'go',
@@ -77,6 +79,7 @@ test('an event says the drawn state and the revision it was made on', async () =
     },
     {
       host: 'host',
+      surface: s.id,
       kind: 'goTo',
       href: 'https://example.com/',
       v: 3,
@@ -99,7 +102,14 @@ test('an event made on the patches of an older server has a v and no revision', 
   await p.send(older as Patch)
   await click('[data-id=go]')
   assert.deepEqual(await p.events(true), [
-    { host: 'host', kind: 'press', node: 'go', action: 'go', v: 2 },
+    {
+      host: 'host',
+      surface: s.id,
+      kind: 'press',
+      node: 'go',
+      action: 'go',
+      v: 2,
+    },
   ])
 })
 
@@ -869,6 +879,38 @@ test('a quick second move stays when the answer to the first comes, and so does 
   await press('Escape')
   await p.page.pointer(x3, y1, 'up')
   assert.deepEqual(await order(), ['a', 'c', 'e', '<b>'])
+})
+
+test('a row in the hand, or picked up, is let go of when another surface takes the place of its own', async () => {
+  const { s } = movable()
+  const other = (surface: string) => ({ ...s.snapshot(), surface })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const was = await order()
+  const [x, y] = await spot(0)
+  const [, to] = await spot(2)
+  await p.page.pointer(x, y, 'down')
+  for (let i = 1; i <= 8; i++)
+    await p.page.pointer(x, y + ((to - y + 4) * i) / 8)
+  assert.notDeepEqual(await order(), was)
+  await p.send(other('bob'))
+  assert.deepEqual(await order(), was)
+  await p.page.pointer(x, to + 4, 'up')
+  assert.deepEqual(await told(), [])
+
+  const grips = `[...window.root.querySelectorAll('button[data-move]')]`
+  await p.page.evaluate(`${grips}[0].click()`)
+  await p.send(other('carol'))
+  assert.equal(
+    await p.page.evaluate(
+      `${grips}.filter(b => b.getAttribute('aria-pressed') === 'true').length`,
+    ),
+    0,
+  )
+  await p.page.evaluate(`${grips}[2].click()`)
+  assert.deepEqual(await order(), was)
+  assert.deepEqual(await told(), [])
 })
 
 test('each event has an id of its own, also over two mounts', async () => {

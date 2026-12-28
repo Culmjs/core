@@ -40,6 +40,7 @@ const isEvent = (v: unknown): v is SurfaceEvent =>
   ['row', 'key', 'after', 'before'].every(
     k => v[k] === undefined || isText(v[k]),
   ) &&
+  (v.surface === undefined || isText(v.surface)) &&
   // a mount before 0.0.1-beta.11 sends none
   (v.v === undefined || Number.isInteger(v.v)) &&
   (v.id === undefined || (isText(v.id) && (v.id as string).length <= 64)) &&
@@ -48,6 +49,15 @@ const isEvent = (v: unknown): v is SurfaceEvent =>
   (v.kind !== 'change' || v.value === null || isValue(v.value)) &&
   (v.kind !== 'submit' ||
     (isPlain(v.input) && Object.values(v.input).every(isValue)))
+
+/** All of a surface for a page that may still hold what was typed on another one: every field is put back. */
+const cleared = (surface: Surface): Patch => {
+  const full = surface.snapshot()
+  return {
+    ...full,
+    reset: Object.fromEntries(Object.keys(full.nodes).map(n => [n, full.v])),
+  }
+}
 
 /**
  * The server of a surface in a Culm page: give it each request's JSON body and send back what it resolves to, as JSON. The surfaces are held
@@ -105,13 +115,8 @@ export function answerPage({
         done: new Set(),
       })
       if (held.size > keep) held.delete(held.keys().next().value!)
-      const full = surface.snapshot()
-      // the page still has what the other person typed
-      if (known)
-        full.reset = Object.fromEntries(
-          Object.keys(full.nodes).map(n => [n, full.v]),
-        )
-      return [full]
+      // a surface nobody knows any more may have been another person's too
+      return [id === undefined ? surface.snapshot() : cleared(surface)]
     }
     held.delete(id!)
     held.set(id!, known)
@@ -120,13 +125,14 @@ export function answerPage({
       const patches: Patch[] = []
       // the mount of an event with no `v` refuses style edits, so it gets the whole state
       const current = body.v === surface.v && !(event && event.v === undefined)
+      const other = event?.surface !== undefined && event.surface !== id
       const stop = listen(surface, p => patches.push(p))
       try {
         if (layout !== known.layout) {
           surface.setLayout(layout)
           known.layout = layout
         }
-        if (event && !(event.id && done.has(event.id))) {
+        if (event && !other && !(event.id && done.has(event.id))) {
           if (event.id) done.add(event.id)
           if (done.size > 100) done.delete(done.values().next().value!)
           try {
@@ -140,6 +146,7 @@ export function answerPage({
       } finally {
         stop()
       }
+      if (other) return [cleared(surface)]
       // the page drew another state than the one these start from
       return current ? patches : [surface.snapshot()]
     }

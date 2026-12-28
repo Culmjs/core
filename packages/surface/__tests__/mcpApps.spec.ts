@@ -98,7 +98,7 @@ test('the action tool takes each event of this mount and of an older one, and no
   const takes = new Ajv2020({ strict: false }).compile(
     mcpAppsActionTool().inputSchema,
   )
-  const at = { v: 4, revision: 2 }
+  const at = { surface: 's', v: 4, revision: 2 }
   for (const event of [
     { kind: 'submit', node: 'f', action: 'send', input: { a: 1, b: true } },
     { kind: 'press', node: 'b', row: 'k', action: 'go' },

@@ -72,6 +72,7 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
         new Promise((_, no) => (timer = setTimeout(no, WAIT))),
       ]).finally(() => clearTimeout(timer))) as Patch[]
       if (over) return
+      const was = at.surface
       for (const p of patches) {
         let took
         try {
@@ -84,22 +85,38 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
         at = { surface: p.surface, v: p.v }
       }
       if (!at.surface) throw Error('Nothing is drawn.')
-      line.textContent = ''
+      const again =
+        (settings.restarted as string) ||
+        'This part of the page had to start again. Nothing was sent. Please type it again.'
+      if (was && was !== at.surface) line.textContent = again
+      // an answer to a new width is none to what the visitor did
+      else if (event || line.textContent !== again) line.textContent = ''
     }
     /** One request at a time, so each says what the answer before it drew. */
     const send = async (event?: SurfaceEvent) => {
       if (event && lost && deed(event) === deed(lost)) event.id = lost.id
       waiting.push(event)
+      await run()
+    }
+    const run = async () => {
       if (busy) return
       busy = true
       while (waiting.length) {
         const e = waiting[0]
+        // made on a surface that another has taken the place of
+        if (e && e.surface !== at.surface) {
+          waiting.shift()
+          continue
+        }
         tried.add(e?.id)
         try {
           await ask(e)
           lost = undefined
           waiting.shift()
-        } catch {
+        } catch (why) {
+          // whoever this was is signed out for the server
+          if (!over && (why as { s?: number } | undefined)?.s === 401)
+            return end()
           // the next answer is a full state
           at.v = 0
           line.textContent =
@@ -107,7 +124,9 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
             'This part of the page could not reach the server. Try again.'
           lost = waiting.find(x => x && !stands(x) && tried.has(x.id)) ?? lost
           waiting = waiting.filter(stands)
-          break
+          if (!over) break
+          // no answer will be drawn: each is tried once, and then it is lost
+          waiting = waiting.filter(x => x !== e)
         }
       }
       busy = false
@@ -129,6 +148,7 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
       // what was typed last is told now, and what waits is still sent
       view.destroy()
       over = true
+      void run()
       tell()
     }
     // the children stay until there is something to show in their place, and for good if there never is
@@ -149,14 +169,15 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
         el.style.minHeight = '0'
       },
     )
+    const end = () => {
+      ended = true
+      waiting = []
+      leave()
+      el.replaceChildren(...fallback)
+    }
     return {
       leave,
-      end() {
-        ended = true
-        waiting = []
-        leave()
-        el.replaceChildren(...fallback)
-      },
+      end,
       follow: (scheme: 'auto') => view.setScheme(scheme),
       resize() {
         // a hidden island has no width

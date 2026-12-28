@@ -20,6 +20,11 @@ Install the package beside the site: `npm install @culmjs/surface@beta`.
       "key": "failed",
       "label": "Words when the server does not answer",
       "type": "text"
+    },
+    {
+      "key": "restarted",
+      "label": "Words when nothing was sent and must be typed again",
+      "type": "text"
     }
   ]
 }
@@ -133,11 +138,13 @@ export const practice = async (request: Request) =>
 - `open` makes the surface of a visitor who has none yet. `onEvent` changes it with `apply`, `setData` or a stream; the page gets every patch that was made while it ran, in order.
 - **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: a second surface with the same id is refused.
 - It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other, for at most a minute: an `onEvent` that never ends does not hold up the ones after it for good.
-- After a restart, or when a surface was dropped, the page gets a new one from `open`, and the event it sent is dropped with the old one. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- After a restart, or when a surface was dropped, the page gets a new one from `open`, the event it sent is dropped with the old one, and what was typed is cleared, since the old one may have been another person's. A status line then says that nothing was sent, with the text of the setting `restarted`, or an English sentence without it. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- Each event names the surface it was made on (`event.surface`). One made on another than it finds is dropped, and the page gets the whole state, with every field put back.
 - Each event is given to `onEvent` once. The page sends one again when the answer was lost, with the same `event.id`, and gets the state as it is. One whose `onEvent` threw runs again, so change your own store last, or by that id.
+- To refuse a `move`, send a [`reset`](surfaces.md#rows-a-person-moves) of its handle: with no change the row stays where the person put it.
 - An `onEvent` that throws rejects: answer with an error status. The page then says so, and its next request gets the whole state as it is.
 
-The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node.
+The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node. Such a server drops an event whose `event.surface` is not the surface it has.
 
 ## Who a surface belongs to
 
@@ -153,24 +160,27 @@ export const practice = async (request: Request) =>
 
 `open` gets it as `person`. A request about a surface of another person gets a new one from `open`, its event is dropped, and what the first person typed is cleared. **Without it, whoever has the id of a surface can use it**, which is right only where nobody signs in.
 
-With a sign-in key the page ends the surface itself when the key changes ([below](#in-the-page)). **With a cookie alone it cannot see that somebody signed out**, so what the first person saw stays on the screen until the next request. Then:
+With a sign-in key the page ends the surface itself when the key changes ([below](#in-the-page)). **With a cookie alone it cannot see that somebody signed out**, so what the first person saw stays on the screen until the next request, and until `open` has answered it. Then:
 
 - Load the page again after a sign-in and a sign-out, as a form that posts to your server and is sent back does. Do not sign out with a request of a script and leave the page as it is, above all with `persistent`.
 - Send the page with `Cache-Control: no-store`, so Back asks for it again and does not show it as it was left.
 
+Signing out in another tab changes nothing in this one, with a key or a cookie: the surface stays on the screen. Refuse the old key or session on your server with a 401, and the surface goes at the next request.
+
 ## In the page
 
-- One request at a time. Events wait, each with the state it was made on. What waits when the island leaves the page is still sent.
+- One request at a time. Events wait, each with the surface and the state it was made on, and are dropped when an answer puts another surface in its place. What waits when the island leaves the page is still sent, also a text whose sending failed before: each once, and one that fails then is lost.
 - The surface follows the light and dark of the page and its scheme button.
 - `layout` is `phone` under 600 pixels of the island's width, `tablet` under 900, and `desktop` above. A new one is asked for when that changes.
 - A link of the surface is followed as a click on a link of the page.
-- When the server refuses, or does not answer in 30 seconds, a status line under the surface says the text of the setting `failed`, or an English sentence without it. An answer that comes later is not drawn. The presses, submits and moves that waited are dropped, and the visitor does them again; what they wrote or chose is still in its field, and is sent before the next one. The same press made again has the `id` of the first, so `answerPage` does not do it twice when only the answer was lost.
+- When the server refuses, or does not answer in 30 seconds, a status line under the surface says the text of the setting `failed`, or an English sentence without it. An answer that comes later is not drawn. The presses, submits and moves that waited are dropped, and the visitor does them again; what they wrote or chose is still in its field, and is sent before the next one. The same press made again has the `id` of the first, so `answerPage` does not do it twice when only the answer was lost. This holds for the first answer too, and with none in time the children stay: answer from `open` at once, and fill the surface in answer to an event if that takes long.
+- **A 401 ends the surface**, as a sign-in key that goes does: what was typed and what waits are gone and the children of the island show, until the key changes or the page is loaded again. So answer 401 when the session is over, and another status, such as 403, when only this press is not allowed.
 - **A surface belongs to the person it was made for.** When the sign-in key for the server changes or goes, the surface is taken away with all that was typed in it, what waits is dropped, and the children of the island show again. Then the page asks for a new surface with the key of now, or with none, and `open` decides. A page the browser shows again on Back, with a key that is no longer the one of the tab, loads again. With `persistent` the surface stays over a change of page, with the settings of the first, but not over a change of key. With a cookie the page cannot see who is signed in: see [below](#who-a-surface-belongs-to).
 - When an answer holds something the page's module does not know, since the server is newer than the page, the page loads again, once in a tab. A page kept open over an update so gets the new module; what was typed in it is lost.
 
 ## Size
 
-The module is 29,172 bytes (11,788 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+The module is 29,577 bytes (11,927 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
 
 ## Not possible
 

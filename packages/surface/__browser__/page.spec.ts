@@ -131,6 +131,7 @@ async function start(
         settings: [
           { key: 'lesson', label: 'Lesson', type: 'text' },
           { key: 'failed', label: 'Words when it fails', type: 'text' },
+          { key: 'restarted', label: 'When it starts again', type: 'text' },
         ],
       }),
     )
@@ -152,7 +153,7 @@ async function start(
         '"children": [',
         `"children": [${names
           .map(
-            name => `{ "id": "${name}${page === 'home' ? 'h' : ''}", "kind": "island", "name": "Practice", "props": { "island": "${name}", "settings": { "lesson": "fractions", "failed": "Not now" } },
+            name => `{ "id": "${name}${page === 'home' ? 'h' : ''}", "kind": "island", "name": "Practice", "props": { "island": "${name}", "settings": { "lesson": "fractions", "failed": "Not now", "restarted": "Not sent, write it again" } },
         "children": [{ "id": "${name}${page === 'home' ? 'hf' : 'f'}", "kind": "text", "name": "Fallback", "props": { "level": "p", "runs": [{ "text": "Practice needs scripts." }] } }] },`,
           )
           .join('')}`,
@@ -638,4 +639,215 @@ test('a script of tools hears of the view of a surface in the page when it is dr
     null,
     ['next'],
   ])
+})
+
+/** A server whose surface has a text to write and a button; `got` is what `onEvent` was given. */
+const writing = (got: unknown[]) =>
+  answerPage({
+    open() {
+      const s = make({ id: undefined })
+      const act = (name: string) => ({ name, description: name })
+      const r = s.apply([
+        text('q', 'Lesson fractions'),
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 1,
+          node: {
+            id: 'f',
+            kind: 'field',
+            props: { label: 'f', input: 'text' },
+            action: act('write'),
+          } as never,
+        },
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 2,
+          node: button('b', 'Next', { action: act('next') }) as never,
+        },
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 3,
+          node: {
+            id: 'fm',
+            kind: 'form',
+            action: act('order'),
+            children: [
+              {
+                id: 'm',
+                kind: 'field',
+                props: { label: 'm', input: 'text', key: 'm' },
+              },
+              button('send', 'Send', {}),
+            ],
+          } as never,
+        },
+      ])
+      assert.ok(r.ok, JSON.stringify(r))
+      return s
+    },
+    onEvent: (_, e) =>
+      void got.push(
+        'value' in e
+          ? [e.kind, e.value]
+          : 'input' in e
+            ? [e.kind, e.input]
+            : [e.kind],
+      ),
+  })
+const INPUT = `${ROOT}.querySelector('[data-id=f] input')`
+const write = (words: string) =>
+  `{ ${INPUT}.focus(); document.execCommand('insertText', false, ${JSON.stringify(words)}) }`
+/** The text has rested, and what it told is sent. */
+const told = () => rest(500)
+
+test('what was done on one surface never reaches the next one: another person on the server, or a restart', async t => {
+  const { api, p, go } = await start(t)
+  for (const change of ['person', 'restart'])
+    for (const before of ['rested', 'resting']) {
+      const got: unknown[] = []
+      let who = 'alice'
+      let answer = writing(got)
+      api.answer = body => answer(body, who)
+      await go()
+      await until(p, words('Lesson fractions'))
+      const was = api.bodies.at(-1)!
+      assert.equal(was.surface, undefined)
+      const free = holding(api)
+      await p.evaluate(click)
+      await p.evaluate(write('dear diary'))
+      if (before === 'rested') await told()
+      if (change === 'person') who = 'bob'
+      else answer = writing(got)
+      free()
+      await until(p, `${INPUT}.value === ''`)
+      await told()
+      assert.deepEqual(got, [], `${change}, ${before}`)
+      // the page sends none either, for a server that would not refuse it
+      for (const b of api.bodies)
+        if (b.event)
+          assert.equal((b.event as { surface: string }).surface, b.surface)
+      // the new surface takes what is done on it
+      await p.evaluate(write('mine'))
+      await p.evaluate(click)
+      await told()
+      assert.deepEqual(
+        got,
+        [['change', 'mine'], ['press']],
+        `${change}, ${before}`,
+      )
+    }
+  assert.deepEqual(p.errors, [])
+})
+
+test('a text whose sending failed, and one behind a request that fails, are sent when the island leaves the page', async t => {
+  const { api, p, go } = await start(t)
+  const leave = `document.querySelector('[data-i=practice]').remove()`
+  const got: unknown[] = []
+  api.answer = writing(got)
+  await go()
+  await until(p, words('Lesson fractions'))
+  api.status = 500
+  await p.evaluate(write('kept words'))
+  await until(p, `${line} === 'Not now'`)
+  assert.deepEqual(got, [])
+  api.status = 200
+  await p.evaluate(leave)
+  await told()
+  assert.deepEqual(got, [['change', 'kept words']])
+
+  got.length = 0
+  await go()
+  await until(p, words('Lesson fractions'))
+  const failing = api.bodies.length + 1
+  Object.defineProperty(api, 'status', {
+    get: () => (api.bodies.length === failing ? 500 : 200),
+  })
+  const free = holding(api)
+  await p.evaluate(click)
+  await p.evaluate(write('last words'))
+  await p.evaluate(leave)
+  await rest(50)
+  free()
+  await told()
+  assert.deepEqual(got, [['change', 'last words']])
+  // each is tried once: a server that is gone is not asked for ever
+  assert.equal(api.bodies.length, failing + 1)
+})
+
+test('a text typed just before the sign-in key changes goes to nobody', async t => {
+  const { api, p, go } = await start(t, 1, { key: true })
+  const got: unknown[] = []
+  api.answer = writing(got)
+  await go()
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  await rest()
+  const sent = api.bodies.length
+  await p.evaluate(`{ ${write('dear diary')}; ${sign('bob')} }`)
+  await asked(api, sent + 1)
+  await told()
+  assert.deepEqual(
+    api.bodies.slice(sent).map(b => b.event),
+    [undefined],
+  )
+  assert.deepEqual(got, [])
+  assert.equal(api.keys.at(-1), 'Bearer bob')
+})
+
+test('a server that answers 401 ends the surface, and the next key makes a new one', async t => {
+  const { api, p, go } = await start(t, 1, { key: true })
+  const got: unknown[] = []
+  api.answer = writing(got)
+  await go()
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  await rest()
+  api.status = 401
+  const free = holding(api)
+  await p.evaluate(click)
+  await p.evaluate(write('dear diary'))
+  await told()
+  const sent = api.bodies.length
+  free()
+  await until(p, `!${ROOT}`)
+  assert.equal(await shows(p), FALLBACK)
+  await told()
+  assert.equal(api.bodies.length, sent, 'what waited is not sent')
+  api.status = 200
+  await p.evaluate(sign('bob'))
+  await until(p, words('Lesson fractions'))
+  assert.equal(await p.evaluate(`${INPUT}.value`), '')
+  assert.deepEqual(got, [])
+})
+
+test('a form sent after a restart says that it was not sent, until something is', async t => {
+  const { api, p, go } = await start(t)
+  const got: unknown[] = []
+  const M = `${ROOT}.querySelector('[data-id=m] input')`
+  const fill = `{ ${M}.focus(); document.execCommand('insertText', false, 'ten minutes') }`
+  const submit = `${ROOT}.querySelector('[data-id=send]').click()`
+  api.answer = writing(got)
+  await go()
+  await until(p, words('Lesson fractions'))
+  assert.equal(await p.evaluate(line), '')
+  await p.evaluate(fill)
+  api.answer = writing(got)
+  const free = holding(api)
+  await p.evaluate(submit)
+  // asked for behind it, and no answer to what the visitor sent
+  await p.setViewport(400, 900)
+  await rest()
+  free()
+  await asked(api, 3)
+  await rest()
+  assert.equal(await p.evaluate(line), 'Not sent, write it again')
+  assert.equal(await p.evaluate(`${M}.value`), '')
+  assert.deepEqual(got, [])
+  await p.evaluate(fill)
+  await p.evaluate(submit)
+  await until(p, `${line} === ''`)
+  assert.deepEqual(got, [['submit', { m: 'ten minutes' }]])
 })
