@@ -324,7 +324,7 @@ test('an agreement does not become optional without a word, and a block inside t
   await json('write', form(agree))
   assert.equal(
     await json('write', form({ ...other, id: 'cta' })),
-    `"cta" is written without these settings it had, so they are gone: input, name, required. Write them again if they should stay. ${TICK}`,
+    `"cta" is written without these settings it had, so they are gone: input, name, required. Write them again if they should stay.\n"cta": ${TICK}`,
   )
   // a box that is made optional in so many words is told in words too, and one that stays is not
   const said = await connect()
@@ -610,12 +610,17 @@ test('a box that had to be ticked and no longer must is told on every way of wri
   )
   // and in the piece itself
   const own = { op: 'setProps', tree: { component: 'ask' }, id: 'yes' }
+  const piece2 = await connect(
+    false,
+    [use, { ...use, id: 'v' }],
+    [{ ...piece, root: { ...form(field()), slot: {} } }],
+  )
   assert.equal(
-    await send('apply', {
+    await piece2('apply', {
       key: 'own',
       ops: [{ ...own, props: { required: false } }],
     }),
-    `"yes": ${TICK}`,
+    `"u.yes", "v.yes": ${TICK.replace('It', 'Each')}`,
   )
 })
 

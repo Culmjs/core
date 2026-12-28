@@ -141,32 +141,6 @@ const partsOf = (n: Obj): Obj =>
   isObj(n.layers)
     ? { ...(n.extras as Obj), props: n.props, style: n.layers }
     : n
-/** A box a visitor cannot send the form without: "I agree". */
-const mustTick = (n: Node) =>
-  n.kind === 'field' &&
-  n.props?.input === 'checkbox' &&
-  n.props.required === true
-/** The operations, beside `replace`, that can make such a box optional: on the field, on a block with fields in it, or on a use of a piece. */
-const UNTICKS = ['setProps', 'setInstance', 'setBlockSetting', 'updateBlock']
-export const comparable = (op: Obj): boolean =>
-  ['replace', 'move', ...UNTICKS].includes(op.op as string)
-/** Every field in a block by id, those of the pieces it uses among them, and whether it is such a box. */
-// shortcut: a use is read with its own overrides, not with its looks or a piece inside the piece; read it unrolled if a look ever sets `required`
-const boxes = (doc: SiteDocument, block: Node): Map<string, boolean> => {
-  const out = new Map<string, boolean>()
-  walk(block, n => {
-    if (n.kind === 'field') out.set(n.id, mustTick(n))
-    if (n.kind !== 'instance') return
-    const piece = doc.components.find(c => c.id === n.component)
-    if (piece)
-      walk(piece.root, p => {
-        if (p.kind !== 'field') return
-        const props = { ...p.props, ...n.overrides?.[p.id]?.props }
-        out.set(`${n.id}.${p.id}`, mustTick({ ...p, props }))
-      })
-  })
-  return out
-}
 /** The usual slot: losing one of these changes nothing. */
 const USUAL: Obj = { grow: 0, align: 'stretch', cols: 1, rows: 1, z: 0 }
 /** What a block had of its slot that its new parent does not take. */
@@ -184,14 +158,13 @@ const NAMED = 5
 const named = (blocks: string[]) =>
   `${blocks.slice(0, NAMED).join(', ')}${blocks.length > NAMED ? ` and ${blocks.length - NAMED} more blocks` : ''}`
 const AGAIN = 'Write them again if they should stay.'
-const UNTICKED = 'It was a box a visitor had to tick, and the new one is not.'
 
 /**
  * What a write took from the blocks it kept, by comparing them before and after: the one place for it. (What a language of the site loses
  * is a note of `setSite`.) One warning for each block these operations replaced, naming the settings it had that the new block does not
  * give, and one for the blocks inside that were written again with less; the findings they no longer accept; and what a new parent does
- * not take of a slot. A field a page write leaves without its `required`, `input` or `name` is named too, and a box that no longer must
- * be ticked is told in words.
+ * not take of a slot. A field a page write leaves without its `required`, `input` or `name` is named too. (A box that no longer must be
+ * ticked is told by `lostTicks`, whatever wrote it.)
  */
 export function writeLosses(
   entries: Pick<Entry, 'op' | 'want'>[],
@@ -227,38 +200,28 @@ export function writeLosses(
         )
       continue
     }
-    if (op.op !== 'replace' && !UNTICKS.includes(op.op as string)) continue
+    if (op.op !== 'replace' && !(op.op === 'setProps' && want)) continue
     const was = at(before, op)
     const now = at(after, op)
     if (!was || !now) continue
-    if (op.op !== 'replace' && !(op.op === 'setProps' && want)) {
-      const still = boxes(after, now)
-      for (const [id, must] of boxes(before, was))
-        if (must && still.get(id) === false && !out.has(id))
-          out.set(id, `"${id}": ${UNTICKED}`)
-      continue
-    }
     const written = want
       ? [partsOf(want as unknown as Obj), op.node]
       : [op.node]
     const gone = lostSettings(was, now, written.filter(isObj), registry)
-    const tick = mustTick(was) && !mustTick(now) ? ` ${UNTICKED}` : ''
     if (op.op === 'setProps') {
       const asks = gone.filter(k => ['required', 'input', 'name'].includes(k))
       if (was.kind === 'field' && asks.length)
         out.set(
           was.id,
-          `"${was.id}" is written without these settings it had, so they are gone: ${asks.join(', ')}. ${AGAIN}${tick}`,
+          `"${was.id}" is written without these settings it had, so they are gone: ${asks.join(', ')}. ${AGAIN}`,
         )
-      else if (tick) out.set(was.id, `"${was.id}":${tick}`)
       continue
     }
     if (gone.length)
       out.set(
         was.id,
-        `"${was.id}" was replaced (${was.kind} to ${now.kind}), and the new block does not give these settings of the old one, so they are gone: ${gone.join(', ')}. ${AGAIN}${tick}`,
+        `"${was.id}" was replaced (${was.kind} to ${now.kind}), and the new block does not give these settings of the old one, so they are gone: ${gone.join(', ')}. ${AGAIN}`,
       )
-    else if (tick) out.set(was.id, `"${was.id}":${tick}`)
     // the block of a page that took the place of one of another kind is told by the write itself
     if (isObj(op.node) && op.node.accept !== null) {
       // without new children the old ones stay, or have an operation of their own
@@ -297,8 +260,6 @@ export function writeLosses(
         if (old && here && !replaced.has(old.id)) {
           const lost = lostSettings(old, here, [partsOf(c)], registry)
           if (lost.length) less.push(`"${old.id}" (${lost.join(', ')})`)
-          if (mustTick(old) && !mustTick(here))
-            out.set(old.id, `"${old.id}": ${UNTICKED}`)
         }
         inner(c)
       }

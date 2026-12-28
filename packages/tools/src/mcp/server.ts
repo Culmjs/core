@@ -48,14 +48,19 @@ import {
 } from '@culmjs/core/ops'
 import type { Browser } from '../measure/browser.ts'
 import { rowPages } from '@culmjs/core/data'
-import { silentLosses, type Finding } from '@culmjs/core/measure'
+import {
+  hasField,
+  lostTicks,
+  silentLosses,
+  type Finding,
+} from '@culmjs/core/measure'
 import { locateFinding } from '../folder/locateFinding.ts'
 import { measureSince, runMeasure } from '../measure/run.ts'
 import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
 import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
-import { comparable, lostLists, writeLosses } from './replaced.ts'
+import { lostLists, writeLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
@@ -952,18 +957,24 @@ export function createMcpServer(o: McpOptions): Server {
     const doc = await store.get(site, r.revision)
     const over = await overLimits(doc, r.revision, ops)
     const sent = Array.isArray(ops) ? (ops as Obj[]) : []
-    const before = sent.some(comparable)
-      ? await store.get(site, from as number)
-      : undefined
+    // a site with no field has no box to compare, so the revision before is not read for one
+    const before =
+      sent.some(op => op.op === 'replace' || op.op === 'move') ||
+      (doc && hasField(doc))
+        ? await store.get(site, from as number)
+        : undefined
     const warns = [
       ...over,
       ...(before && doc
-        ? writeLosses(
-            sent.map(op => ({ op })),
-            before,
-            doc,
-            registry,
-          )
+        ? [
+            ...writeLosses(
+              sent.map(op => ({ op })),
+              before,
+              doc,
+              registry,
+            ),
+            ...lostTicks(before, doc, registry),
+          ]
         : []),
     ]
     const out = reply(
@@ -1678,7 +1689,10 @@ export function createMcpServer(o: McpOptions): Server {
         return [
           ...over,
           ...(committed
-            ? writeLosses(b.plan.entries, doc, committed, registry)
+            ? [
+                ...writeLosses(b.plan.entries, doc, committed, registry),
+                ...lostTicks(doc, committed, registry),
+              ]
             : []),
           ...b.warnings,
           ...(committed ? lost(committed) : [])
