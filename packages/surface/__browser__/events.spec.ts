@@ -886,3 +886,20 @@ test('each event has an id of its own, also over two mounts', async () => {
   assert.equal(new Set(ids).size, 4)
   for (const id of ids) assert.match(id, /^[a-z0-9-]{8,64}$/)
 })
+
+test('the first state of another surface with a reset leaves nothing that was typed in the one before', async () => {
+  await p.load()
+  await p.mount()
+  const one = make({ id: 'one' })
+  const two = make({ id: 'two' })
+  for (const s of [one, two]) ok(s.apply([add(field('q'))]))
+  await p.send(one.snapshot())
+  await type('q', 'mine')
+  await wait(350)
+  const value = () =>
+    p.page.evaluate(`window.root.querySelector('[data-id=q] input').value`)
+  assert.equal(await value(), 'mine')
+  const full = two.snapshot()
+  await p.send({ ...full, reset: { q: full.v } })
+  assert.equal(await value(), '')
+})

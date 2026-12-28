@@ -216,3 +216,58 @@ test('an event whose onEvent threw is not done: sent again, it runs again', asyn
   await answer(body)
   assert.equal(n, 2)
 })
+
+test('a surface answers only the person it was made for: another gets a new one, with nothing of the first', async () => {
+  const people: unknown[] = []
+  const seen: unknown[] = []
+  const answer = answerPage({
+    open({ person }) {
+      people.push(person)
+      return make({ id: undefined })
+    },
+    onEvent: (s, e) => void seen.push([s.id, e.kind]),
+  })
+  const [a] = await answer(first, 'alice')
+  const at = { ...first, surface: a!.surface, v: a!.v }
+  assert.deepEqual(await answer({ ...at, event: press(a!.v) }, 'alice'), [])
+  assert.equal(seen.length, 1)
+  for (const other of ['bob', undefined, '']) {
+    const [b, ...none] = await answer({ ...at, event: press(a!.v) }, other)
+    assert.deepEqual(none, [])
+    assert.notEqual(b!.surface, a!.surface)
+    // what the first typed goes from the fields of the page
+    assert.deepEqual(Object.keys(b!.reset!), Object.keys(b!.nodes))
+  }
+  assert.equal(seen.length, 1)
+  assert.deepEqual(people, ['alice', 'bob', undefined, ''])
+  assert.deepEqual(await answer(at, 'alice'), [])
+})
+
+test('an onEvent that never ends does not hold the surface for good', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const surface = make()
+  const seen: unknown[] = []
+  const answer = answerPage({
+    open: () => surface,
+    onEvent(_, e) {
+      seen.push(e.id)
+      return e.id === 'stuck' ? new Promise<void>(() => {}) : undefined
+    },
+  })
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface, v: 0 }
+  void answer({ ...at, event: press(1, { id: 'stuck' }) })
+  let got: unknown
+  // the same again, as the page sends it when the visitor presses again, and another
+  void answer({ ...at, event: press(1, { id: 'stuck' }) })
+  void answer({ ...at, event: press(1, { id: 'next' }) }).then(r => (got = r))
+  const turn = () => new Promise(r => setImmediate(r))
+  await turn()
+  t.mock.timers.tick(59_000)
+  await turn()
+  assert.deepEqual(seen, ['stuck'])
+  t.mock.timers.tick(1000)
+  await turn()
+  assert.deepEqual(seen, ['stuck', 'next'])
+  assert.deepEqual(got, [surface.snapshot()])
+})

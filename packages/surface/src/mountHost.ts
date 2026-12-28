@@ -715,8 +715,8 @@ export function mountSurface(
       held = next
       acts = p.actions ?? (p.from === 0 ? [] : acts)
       refocus()
-      // nothing was drawn of another surface, so nothing of it was changed
-      const before = shown?.surface === p.surface ? shown.v : p.v
+      // of another surface each reset is new, as what was typed in the one before is in its fields; on an empty view nothing was
+      const before = !shown ? p.v : shown.surface === p.surface ? shown.v : 0
       shown = { surface: p.surface, v: p.v, revision: p.revision }
       states?.abort()
       const ac = (states = new AbortController())

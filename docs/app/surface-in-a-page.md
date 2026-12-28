@@ -131,12 +131,32 @@ export const practice = async (request: Request) =>
 ```
 
 - `open` makes the surface of a visitor who has none yet. `onEvent` changes it with `apply`, `setData` or a stream; the page gets every patch that was made while it ran, in order.
-- **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: whoever has the id of a surface can use it, and a second surface with the same id is refused.
-- It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other.
+- **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: a second surface with the same id is refused.
+- It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other, for at most a minute: an `onEvent` that never ends does not hold up the ones after it for good.
 - After a restart, or when a surface was dropped, the page gets a new one from `open`, and the event it sent is dropped with the old one. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- Each event is given to `onEvent` once. The page sends one again when the answer was lost, with the same `event.id`, and gets the state as it is. One whose `onEvent` threw runs again, so change your own store last, or by that id.
 - An `onEvent` that throws rejects: answer with an error status. The page then says so, and its next request gets the whole state as it is.
 
 The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node.
+
+## Who a surface belongs to
+
+A surface belongs to the person it was made for. Tell `answerPage` who is signed in, from your session or the key of the request and never from its body:
+
+```ts
+declare const answer: ReturnType<typeof import('@culmjs/surface').answerPage>
+declare function personOf(request: Request): Promise<string | undefined>
+
+export const practice = async (request: Request) =>
+  Response.json(await answer(await request.json(), await personOf(request)))
+```
+
+`open` gets it as `person`. A request about a surface of another person gets a new one from `open`, its event is dropped, and what the first person typed is cleared. **Without it, whoever has the id of a surface can use it**, which is right only where nobody signs in.
+
+With a sign-in key the page ends the surface itself when the key changes ([below](#in-the-page)). **With a cookie alone it cannot see that somebody signed out**, so what the first person saw stays on the screen until the next request. Then:
+
+- Load the page again after a sign-in and a sign-out, as a form that posts to your server and is sent back does. Do not sign out with a request of a script and leave the page as it is, above all with `persistent`.
+- Send the page with `Cache-Control: no-store`, so Back asks for it again and does not show it as it was left.
 
 ## In the page
 

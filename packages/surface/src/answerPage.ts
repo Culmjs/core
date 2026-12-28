@@ -8,6 +8,8 @@ export type AnswerPageOptions = {
   open(request: {
     settings: Record<string, unknown>
     layout: Layout
+    /** Who is signed in, as you gave it with the request. */
+    person?: string
   }): Surface | Promise<Surface>
   /** Does what the visitor asked for, by changing the surface, once for each event: one the page sends again after a lost answer (`event.id`) is not given to it again. The event has the shape of its kind and is otherwise the visitor's word: check it. */
   onEvent(surface: Surface, event: SurfaceEvent): void | Promise<void>
@@ -15,6 +17,8 @@ export type AnswerPageOptions = {
   keep?: number
 }
 
+/** An `onEvent` that takes longer than this no longer holds up the next request. */
+const STUCK = 60_000
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v: unknown) => typeof v === 'string'
@@ -46,26 +50,28 @@ const isEvent = (v: unknown): v is SurfaceEvent =>
 
 /**
  * The server of a surface in a Culm page: give it each request's JSON body and send back what it resolves to, as JSON. The surfaces are held
- * in this process. Decide who may open one before you call it: whoever has a surface's id can use that surface.
+ * in this process. Decide who may open one before you call it, and say who is signed in: a surface answers only the `person` it was made for.
+ * Without one, whoever has a surface's id can use that surface.
  */
 export function answerPage({
   open,
   onEvent,
   keep = 500,
-}: AnswerPageOptions): (body: unknown) => Promise<Patch[]> {
+}: AnswerPageOptions): (body: unknown, person?: string) => Promise<Patch[]> {
   if (!Number.isInteger(keep) || keep < 1)
     throw new TypeError('keep is a whole number, 1 or more.')
   type Held = {
     surface: Surface
     layout: Layout
+    person: string | undefined
     queue: Promise<unknown>
-    /** The ids of the last events that were done. */
+    /** The ids of the last events that were done, or are being done. */
     done: Set<string>
   }
   // the last used is last
   const held = new Map<string, Held>()
 
-  return async body => {
+  return async (body, person) => {
     if (
       !isPlain(body) ||
       !isPlain(body.settings) ||
@@ -79,9 +85,13 @@ export function answerPage({
     const event = body.event as SurfaceEvent | undefined
     const id = body.surface as string | undefined
     const known = id === undefined ? undefined : held.get(id)
-    if (!known) {
+    if (!known || known.person !== person) {
       // an event of a surface that is gone was about something else
-      const surface = await open({ settings: body.settings, layout })
+      const surface = await open({
+        settings: body.settings,
+        layout,
+        person,
+      })
       if (held.has(surface.id))
         throw new Error(
           "Two surfaces have one id, so one visitor would see the other's. Leave id out of createSurface.",
@@ -89,15 +99,22 @@ export function answerPage({
       held.set(surface.id, {
         surface,
         layout,
+        person,
         queue: Promise.resolve(),
         done: new Set(),
       })
       if (held.size > keep) held.delete(held.keys().next().value!)
-      return [surface.snapshot()]
+      const full = surface.snapshot()
+      // the page still has what the other person typed
+      if (known)
+        full.reset = Object.fromEntries(
+          Object.keys(full.nodes).map(n => [n, full.v]),
+        )
+      return [full]
     }
     held.delete(id!)
     held.set(id!, known)
-    const work = known.queue.then(async () => {
+    const work = async () => {
       const { surface, done } = known
       const patches: Patch[] = []
       const current = body.v === surface.v
@@ -108,17 +125,33 @@ export function answerPage({
           known.layout = layout
         }
         if (event && !(event.id && done.has(event.id))) {
-          await onEvent(surface, event)
           if (event.id) done.add(event.id)
           if (done.size > 100) done.delete(done.values().next().value!)
+          try {
+            await onEvent(surface, event)
+          } catch (e) {
+            // it is not done: sent again, it runs again
+            if (event.id) done.delete(event.id)
+            throw e
+          }
         }
       } finally {
         stop()
       }
       // the page drew another state than the one these start from
       return current ? patches : [surface.snapshot()]
+    }
+    return new Promise<Patch[]>((yes, no) => {
+      known.queue = known.queue.then(async () => {
+        let timer: ReturnType<typeof setTimeout>
+        const answer = work()
+        answer.then(yes, no)
+        await Promise.race([
+          answer.catch(() => {}),
+          new Promise(r => (timer = setTimeout(r, STUCK))),
+        ])
+        clearTimeout(timer!)
+      })
     })
-    known.queue = work.catch(() => {})
-    return work
   }
 }
