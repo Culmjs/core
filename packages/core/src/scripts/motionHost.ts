@@ -386,6 +386,19 @@ export function hostMotion(
         // where a pinned block's top was when the page was last drawn, and how wide the window
         seen = 1,
         wide = 0
+      // Find in page, an address or the focus scrolls the block around a wide moving row, and the scene moves the row too: only the scene does. A list of cards is left as the visitor put it.
+      let home: () => void
+      if (scenes)
+        home = () =>
+          animations.forEach(a => {
+            const t = (a.effect as KeyframeEffect).target
+            if (owner.contains(t))
+              for (let n = t!; n !== owner;) {
+                n = n.parentElement!
+                if (n.scrollLeft && t!.scrollWidth > n.clientWidth)
+                  n.scrollLeft = 0
+              }
+          })
       function syncView(ev?: IntersectionObserverEntry[] | Event) {
         if (scope.aborted) return
         if (ev)
@@ -446,6 +459,7 @@ export function hostMotion(
             if (!area(r) || (pin && hidden(child!))) stop()
             else if (!pointer || x != null) {
               play()
+              if (scenes && pin) home()
               seek(
                 duration *
                   unit(
@@ -539,28 +553,14 @@ export function hostMotion(
             },
             true,
           )
-        if (scenes && pin)
-          on(owner, 'focusin', e =>
+        if (scenes && pin) {
+          // the page goes to the part of the scene that shows this block
+          const show = (q: string) =>
             w.requestAnimationFrame(() => {
-              const el = e.target as HTMLElement
+              const el = owner.querySelector(q)
               play()
-              if (
-                !animations.length ||
-                !owner.contains(el) ||
-                !el.matches(':focus-visible')
-              )
-                return
-              // the browser scrolled the block around the moving row to show the focus: the scene does that
-              for (let n: Element = el; n !== owner;) {
-                n = n.parentElement!
-                if (
-                  animations.some(a => {
-                    const t = (a.effect as KeyframeEffect).target
-                    return t && t !== n && n.contains(t)
-                  })
-                )
-                  n.scrollLeft = 0
-              }
+              if (!animations.length || !el) return
+              home()
               const now = unit(-rect(owner).top / pin),
                 // how much of it is past the window's sides, then how far its middle is from the window's
                 miss = (t: number) => {
@@ -589,8 +589,15 @@ export function hostMotion(
                   top: rect(owner).top + at * pin,
                   behavior: 'instant',
                 })
-            }),
-          )
+            })
+          on(owner, 'focusin', () => show(':focus-visible'))
+          on(w, 'hashchange', () => show(':target'))
+          // a page that is loaded again, or gone back to, is where the visitor left it
+          const nav = w.performance.getEntriesByType(
+            'navigation',
+          )[0] as PerformanceNavigationTiming
+          if (nav && nav.type === 'navigate') show(':target')
+        }
         if (scrub) {
           if (pointer)
             on(

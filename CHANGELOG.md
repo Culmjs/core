@@ -212,6 +212,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
 - The keyboard focus takes a pinned scene to what it is on. Before, the focus could go to a link in a room outside the window, or to one still at opacity 0, and a row in `overflow: scroll-x` moved twice.
+- An address (`#id`) of something in a pinned scene takes the page to the part of the scene that shows it. It showed an earlier part, or with `"overflow": "scroll-x"` an empty window once the visitor scrolled on.
 
 ## [0.0.1-beta.10] - 2026-12-20
 
