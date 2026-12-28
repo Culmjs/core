@@ -258,10 +258,12 @@ const languageLines = (doc: Pick<SiteDocument, 'languages'>) =>
       }),
     }
   })
-/** `pages`, `widths` and `classes` of a measure (or of a write's `measure`) are lists of the right kind. */
+/** `pages`, `widths` and `classes` of a measure (or of a write's `measure`) are lists of the right kind, and `states` is a boolean. */
 const badLists = (a: Obj, path?: string): Problem | undefined => {
   const lists = (k: string, ok: (v: unknown) => boolean) =>
     a[k] === undefined || (Array.isArray(a[k]) && (a[k] as unknown[]).every(ok))
+  if (a.states !== undefined && typeof a.states !== 'boolean')
+    return bad('states must be true or false.', path ?? 'states')
   return lists('pages', v => typeof v === 'string') &&
     lists('widths', v => typeof v === 'number') &&
     lists('classes', v => v === 1 || v === 2 || v === 3)
@@ -439,11 +441,12 @@ const TOOLS = [
   ],
   [
     'measure',
-    'Render the pages and report layout findings. pages, widths (1280, 834, 390), classes (1, 2, 3), since (a revision to compare with), cursor.',
+    'Render the pages and report layout findings. pages, widths (1280, 834, 390), classes (1, 2, 3), states (false: only as a page opens), since (a revision to compare with), cursor.',
     schema({
       pages: { type: 'array', items: str },
       widths: { type: 'array', items: num },
       classes: { type: 'array', items: num },
+      states: bool,
       since: num,
       cursor: str,
     }),
@@ -794,7 +797,7 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/replace/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, labelFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section;${blocks ? ' insert takes {use,look?,id?,set?} for a registered block;' : ''} update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, md, sm, hover, dark, focusWithin, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it. site takes name, or languages:[{code,overrides}]: all that a language of the site changes in the header or footer (describe {languages:true} gives it).${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/replace/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, labelFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section;${blocks ? ' insert takes {use,look?,id?,set?} for a registered block;' : ''} update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, md, sm, hover, dark, focusWithin, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it. site takes name, or languages:[{code,overrides}]: all that a language of the site changes in the header or footer (describe {languages:true} gives it).${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes,states}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
@@ -1811,6 +1814,7 @@ export function createMcpServer(o: McpOptions): Server {
         const mr = await tools.measure({
           ...(pages.length ? { pages } : {}),
           classes: [1, 2],
+          states: false,
         })
         const m = JSON.parse(mr.content[0]!.text) as Obj
         // a finding a plug-in allows or a node accepts is not an issue to repair: the receipt counts it apart
@@ -1887,6 +1891,7 @@ export function createMcpServer(o: McpOptions): Server {
       const mr = await tools.measure({
         ...(pages.length ? { pages } : {}),
         classes: [1, 2],
+        states: false,
       })
       const m = JSON.parse(mr.content[0]!.text) as Obj
       const paths = docAtRevision
@@ -1900,7 +1905,8 @@ export function createMcpServer(o: McpOptions): Server {
         : {
             ...sum,
             measured: m.measured,
-            skipped: m.skipped,
+            // a write answers quickly: only `measure` looks at the other states
+            skipped: [...(m.skipped as string[]), 'states'],
             complete:
               (m.incomplete as unknown[]).length === 0 &&
               (m.blocked as unknown[]).length === 0,
@@ -2078,7 +2084,13 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([bad('since must be a revision number.', 'since')])
       const h = await headOf()
       if ('content' in h) return h
-      const tag = JSON.stringify([a.pages, a.widths, a.classes, a.since])
+      const tag = JSON.stringify([
+        a.pages,
+        a.widths,
+        a.classes,
+        a.states !== false,
+        a.since,
+      ])
       const key = `${h.revision}|${tag}`
       if (a.cursor !== undefined && last?.key !== key)
         return fail([
@@ -2104,6 +2116,7 @@ export function createMcpServer(o: McpOptions): Server {
           ...(a.pages ? { pages: a.pages as string[] } : {}),
           ...(a.widths ? { widths: a.widths as number[] } : {}),
           ...(a.classes ? { classes: a.classes as (1 | 2 | 3)[] } : {}),
+          states: a.states !== false,
           ...(o.browser ? { browser: o.browser } : {}),
           ...(o.executable ? { executable: o.executable } : {}),
           // the fonts just read, so the identity is of the fonts measured even when a fetch writes meanwhile
@@ -2172,6 +2185,7 @@ export function createMcpServer(o: McpOptions): Server {
             // the build this measure was of: what `build` names when it builds the same folder
             ...(r.build ? { build: r.build } : {}),
             measured: x.measured,
+            ...(x.states ? { states: x.states } : {}),
             skipped: x.skipped,
             ...(x.unchecked !== undefined ? { unchecked: x.unchecked } : {}),
             ...(x.allowed ? { allowed: x.allowed } : {}),
@@ -2485,6 +2499,7 @@ export function createMcpServer(o: McpOptions): Server {
             pages,
             ...(ask.widths ? { widths: ask.widths } : {}),
             ...(ask.classes ? { classes: ask.classes } : {}),
+            states: ask.states === true,
             since: base,
           })
           const j = JSON.parse(mr.content[0]!.text) as Obj
@@ -2498,6 +2513,8 @@ export function createMcpServer(o: McpOptions): Server {
               j.fixed = j.fixed.filter((f: { page: string }) =>
                 before!.pages.some(p => p.id === f.page),
               )
+            if (ask.states !== true)
+              j.skipped = [...((j.skipped as string[]) ?? []), 'states']
             if (left.length) {
               j.skipped = [
                 ...((j.skipped as string[]) ?? []),
@@ -2756,8 +2773,13 @@ export function createMcpServer(o: McpOptions): Server {
       (m !== undefined &&
         typeof m !== 'boolean' &&
         (!isObj(m) ||
-        Object.keys(m).some(k => !['pages', 'widths', 'classes'].includes(k))
-          ? bad('measure must be true or {pages, widths, classes}.', 'measure')
+        Object.keys(m).some(
+          k => !['pages', 'widths', 'classes', 'states'].includes(k),
+        )
+          ? bad(
+              'measure must be true or {pages, widths, classes, states}.',
+              'measure',
+            )
           : badLists(m, 'measure'))) ||
       (r !== undefined && typeof r !== 'boolean'
         ? bad('read must be true or false.', 'read')

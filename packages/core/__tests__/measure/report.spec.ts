@@ -430,3 +430,32 @@ test("one plug-in's failure marks only its own findings unchecked when both repo
     ['bb.thing', 'fixed'],
   ])
 })
+
+test('a finding of another state is fixed only when that state was measured again', () => {
+  const open = { ...finding(['a']), state: 'open:cmd' }
+  const looked: Cell = { ...cell(), state: 'open:cmd' }
+  assert.equal(status(report([open]), report([])), 'unchecked')
+  assert.equal(
+    status(report([open]), report([], [cell(), { ...cell(), state: 'x:y' }])),
+    'unchecked',
+  )
+  assert.equal(
+    status(report([open]), report([], [cell(), looked])),
+    'fixed',
+    'the state was looked at and the finding is gone',
+  )
+  // the key does not say the state, so a finding that moved to the opening state is the same one
+  assert.equal(status(report([open]), report([finding(['a'])])), 'present')
+  assert.equal(
+    status(report([open]), report([]), doc([node('b', 'box')])),
+    'unobservable',
+  )
+})
+
+test('a finding of the opening state is not fixed by a look at another one', () => {
+  const f = finding(['a'])
+  assert.equal(
+    status(report([f]), report([], [{ ...cell(), state: 'open:cmd' }])),
+    'unchecked',
+  )
+})

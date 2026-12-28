@@ -91,8 +91,11 @@ Commands:
   build [--fresh]              write the compiled site to the output folder; a page
                                whose sources did not change since the last build is
                                taken from it, and --fresh compiles every page
-  check [--chrome path] [--classes 1,2,3]
-                               validate, then measure every page in Chrome
+  check [--chrome path] [--classes 1,2,3] [--no-states]
+                               validate, then measure every page in Chrome: as it opens,
+                               then with each dialog open, each state and value set and
+                               each live list filled with its sample rows (--no-states:
+                               only as it opens)
                                (in a folder with culm-package.json: validate that
                                package of data; a code plug-in is checked by a
                                site that lists it)
@@ -332,6 +335,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         sections: { type: 'boolean' },
         from: { type: 'string' },
         classes: { type: 'string' },
+        'no-states': { type: 'boolean' },
         out: { type: 'string' },
         id: { type: 'string' },
         size: { type: 'string' },
@@ -418,6 +422,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return usage(`culm ${command} has no --from.`)
   if (values.classes !== undefined && !want.classes)
     return usage(`culm ${command} has no --classes.`)
+  if (values['no-states'] && command !== 'check')
+    return usage('--no-states is for culm check.')
   if (values.plugin !== undefined && !want.plugin)
     return usage(`culm ${command} has no --plugin.`)
   if (values.fresh && command !== 'build')
@@ -886,6 +892,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           revision: 0,
           executable: values.chrome,
           ...(classes ? { classes } : {}),
+          states: !values['no-states'],
           files,
           fonts: project.held.fonts,
           icons: project.held.icons,
@@ -909,12 +916,13 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         err(`${l}\n`)
       for (const i of report.incomplete)
         err(`${readable(i.page)}: ${formatLocated(i.problem)}\n`)
+      const states = report.measured.filter(c => c.state).length
       out(
-        `Measured ${report.measured.length} cells: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
+        `Measured ${report.measured.length - states} cells${states ? ` and ${states} other states of them` : ''}: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
       )
       if (report.skipped?.length)
         out(
-          `Not looked at, since a page is measured as it first opens: ${report.skipped.slice(0, 20).join(', ')}${report.skipped.length > 20 ? ` and ${report.skipped.length - 20} more` : ''}.\n`,
+          `Not looked at${values['no-states'] ? ', since a page is measured as it first opens' : ''}: ${report.skipped.slice(0, 20).join(', ')}${report.skipped.length > 20 ? ` and ${report.skipped.length - 20} more` : ''}.\n`,
         )
       return report.incomplete.length
         ? 2

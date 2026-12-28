@@ -4352,3 +4352,46 @@ test('a finding names a block nobody named by its words, else by its id, and a p
   ] as never
   assert.match(wide(use, 'u1', { components }), /"Doc link" \(id "u1"\)/)
 })
+
+test('a finding of another state names it, once, where it says the layout or at its end, and keeps the key of the opening state', () => {
+  const root = page(w('column', 's', [w('button', 'l1')]))
+  const layouts = [
+    layout('phone', 390, [
+      nr('root', b(0, 0, 390, 800)),
+      nr('s', b(0, 0, 390, 800)),
+      nr('l1', b(10, 10, 30, 30), { tap: { w: 30, h: 30 } }),
+    ]),
+  ]
+  const input = {
+    revision: 7,
+    page: 'home',
+    dir: 'ltr' as const,
+    layouts,
+    contrast: [
+      {
+        id: 'l1',
+        scheme: 'light' as const,
+        width: 390,
+        ratio: 2,
+        large: false,
+        sampled: false,
+      },
+    ],
+    doc: docOf(root),
+    registry: sampleRegistry(),
+    loaded: { fonts: true, assets: true },
+  }
+  const state = { token: 'open:cmd', words: 'with "cmd" open' }
+  const at = one(runChecks({ ...input, state }), 'tap-target')
+  assert.equal(at.state, 'open:cmd')
+  assert.match(
+    at.message,
+    / is 30 x 30 px on phone with "cmd" open; a tap target needs 44 x 44\.$/,
+  )
+  const contrast = one(runChecks({ ...input, state }), 'contrast')
+  assert.match(contrast.message, /needs 4\.5:1 \(with "cmd" open\)\.$/)
+  const opening = one(runChecks(input), 'tap-target')
+  assert.equal(opening.state, 'default')
+  assert.equal(opening.key, at.key)
+  assert.doesNotMatch(opening.message, /open/)
+})

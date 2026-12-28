@@ -88,6 +88,8 @@ export type Cell = {
   width: number
   theme: 'light' | 'dark'
   dir: 'ltr' | 'rtl'
+  /** the state the page was put in, as in `skipped` (`open:<id>`, `state:<name>=<value>`); absent for the page as it opens */
+  state?: string
 }
 
 export type Finding = Cell & {
@@ -95,7 +97,8 @@ export type Finding = Cell & {
   class: 1 | 2 | 3
   revision: number
   nodes: string[]
-  state: 'default'
+  /** `default` for the page as it opens, else the first state that shows it: `open:<id>`, `state:<name>=<value>`, `value:<name>=<value>` or `live:<value>` */
+  state: string
   fonts: boolean
   assets: boolean
   observed: number | string
@@ -131,7 +134,7 @@ export type Report = {
   })[]
   /** requests the bundle could not answer */
   blocked: string[]
-  /** what the profile does not cover, e.g. 'state:tab=second' */
+  /** what was not looked at, e.g. 'state:tab=second' */
   skipped: string[]
   /** the measure plug-ins the run used, by name and version, whether or not a probe ran; absent when there are none */
   plugins?: { name: string; version: number }[]

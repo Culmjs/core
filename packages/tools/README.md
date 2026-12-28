@@ -42,7 +42,7 @@ culm init <folder> [--from folder]
 culm dev [--port n]                 serve the site on 127.0.0.1 (default port 4321), recompile on save
 culm build [--fresh]                write the compiled site to the output folder; --fresh compiles
                                     every page, also those that did not change
-culm check [--chrome path] [--classes 1,2,3]
+culm check [--chrome path] [--classes 1,2,3] [--no-states]
                                     validate, then measure every page in Chrome
                                     (in a package folder, one with culm-package.json: validate the package)
                                     --plugin <folder> on dev, build and check runs the plug-in you are writing

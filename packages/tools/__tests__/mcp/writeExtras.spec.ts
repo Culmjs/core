@@ -54,6 +54,7 @@ const fakeBrowser = (
             .filter(id => html.includes(`id="${id}"`))
             .map(id => ({ id, by: 10 })),
         }
+      if (expr.startsWith('__culmStates.set')) return { inside: [] }
       return expr.includes('fonts.ready') ? true : []
     },
   }
@@ -522,6 +523,62 @@ test('a header edit, a theme change and a menu change measure every page; a font
     measure: true,
   })
   assert.equal(font.json.measure.measured, 6)
+})
+
+test('a write looks at a page as it opens and says so; states: true looks at its dialogs too, and a wrong type is refused', async () => {
+  const { call } = await connect()
+  const dialog = {
+    id: 'box',
+    kind: 'column',
+    props: { layer: 'dialog' },
+    children: [
+      { id: 'boxh', kind: 'text', props: { level: 'h2' }, text: 'A box' },
+    ],
+  }
+  const button = {
+    id: 'go',
+    kind: 'button',
+    props: { label: 'Open', opens: 'box', command: 'show-modal' },
+  }
+  const one = await call('write', {
+    baseRevision: 0,
+    page: 'home',
+    ops: insert(button, dialog),
+    measure: true,
+  })
+  assert.equal(one.error, false, one.text)
+  assert.ok(one.json.measure.skipped.includes('states'), one.text)
+  assert.equal(one.json.measure.states, undefined)
+  const two = await call('write', {
+    baseRevision: one.json.revision,
+    page: 'home',
+    ops: insert(text('more')),
+    measure: { states: true },
+  })
+  assert.equal(two.json.measure.states, 6, two.text)
+  assert.ok(!two.json.measure.skipped.includes('states'), two.text)
+  assert.equal((await call('measure')).json.states, 6)
+  assert.equal(
+    (await call('measure', { states: false })).json.states,
+    undefined,
+  )
+  for (const [tool, args, said] of [
+    ['measure', { states: 'no' }, 'states must be true or false.'],
+    [
+      'write',
+      { baseRevision: 2, ops: [], measure: { states: 1 } },
+      'states must be true or false.',
+    ],
+    [
+      'write',
+      { baseRevision: 2, ops: [], measure: { width: [390] } },
+      'measure must be true or {pages, widths, classes, states}.',
+    ],
+  ] as const) {
+    const r = await call(tool, args)
+    assert.equal(r.error, true)
+    assert.equal(r.json.problems[0].message, said)
+  }
 })
 
 test('with more than 8 pages to measure, 8 are measured and the rest are listed as skipped, with partial', async () => {

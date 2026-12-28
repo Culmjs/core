@@ -39,6 +39,8 @@ export function buildReport(
   }
 }
 
+/** The state a cell or a finding was measured in. */
+const stateOf = (c: { state?: string }) => c.state ?? 'default'
 const same = (a: Partial<Cell>, b: Cell) =>
   (['page', 'width', 'theme', 'dir'] as const).every(
     k => a[k] === undefined || a[k] === b[k],
@@ -77,7 +79,8 @@ const layoutOf = (width: number): Layout =>
 
 /**
  * Each earlier finding gets the first status that applies: unchecked (its cell is absent or incomplete in `after`),
- * unobservable (every node of it is gone or hidden at its width), present (same key in `after`), fixed.
+ * unobservable (every node of it is gone or hidden at its width), present (same key in `after`), fixed. A finding of another state
+ * than the opening one is unchecked rather than fixed when that state was not measured again; its key does not say the state.
  * A plug-in finding (its check has a `.`) is unchecked rather than fixed when the two reports ran different measure plug-ins.
  * An incomplete entry that names a plug-in covers only that plug-in's findings (`<namespace>.`, the namespace the entry itself carries, else the one `registry` holds for it, else the name).
  */
@@ -101,8 +104,11 @@ export function compareReports(
     JSON.stringify(before.plugins ?? []) !== JSON.stringify(after.plugins ?? [])
   const shown = new Map<string, Set<string>>()
   const status = (f: Finding): FindingStatus => {
+    const again = after.measured.filter(m => same(f, m))
+    const state = stateOf(f)
+    const opening = state === 'default'
     if (
-      !after.measured.some(m => same(f, m)) ||
+      !again.some(m => !opening || stateOf(m) === state) ||
       after.incomplete.some(i => covers(i, f))
     )
       return 'unchecked'
@@ -116,6 +122,7 @@ export function compareReports(
     if (f.nodes.length > 0 && !f.nodes.some(id => shown.get(k)!.has(id)))
       return 'unobservable'
     if (keys.has(f.key)) return 'present'
+    if (!again.some(m => stateOf(m) === state)) return 'unchecked'
     return otherPlugins && f.check.includes('.') ? 'unchecked' : 'fixed'
   }
   const old = new Set(before.findings.map(f => f.key))

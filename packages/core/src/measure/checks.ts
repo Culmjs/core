@@ -350,6 +350,8 @@ type Input = {
   theme?: 'light' | 'dark'
   /** the page's compile problems: each becomes one class 1 finding, check 'invalid' */
   problems?: Problem[]
+  /** the state the page was put in, and how a message says it (`with "menu" open`); absent for the page as it opens. No plug-in is asked about it: its probe saw the page as it opens. */
+  state?: { token: string; words: string }
   /** each plug-in's probe output for this page, per measured width, by plug-in name */
   pluginProbe?: Record<
     string,
@@ -412,6 +414,13 @@ export function runChecks(input: Input): Finding[] {
   for (const t of trees) walk(t, w => widgets.set(w.id, w))
   const sections = kids.get(root.id) ?? []
 
+  const { state } = input
+  /** A message that does not say the state where it says the layout says it at its end. */
+  const inState = (message: string) =>
+    !state || message.includes(state.words)
+      ? message
+      : `${message.replace(/\.$/, '')} (${state.words}).`
+
   const push: Push = (
     check,
     cls,
@@ -434,14 +443,14 @@ export function runChecks(input: Input): Finding[] {
       ...((ADVICE_CHECKS as readonly string[]).includes(check)
         ? { advice: true as const }
         : {}),
-      state: 'default',
+      state: state?.token ?? 'default',
       fonts: loaded.fonts,
       assets: loaded.assets,
       observed,
       expected,
       ...(cause ? { cause } : {}),
       ...(fix ? { fix } : {}),
-      message,
+      message: inState(message),
       key: findingKey({ check, page, nodes, ...cell, dir, observed }),
     })
 
@@ -792,7 +801,7 @@ export function runChecks(input: Input): Finding[] {
   // the heading pairs the visual pass reported on desktop
   const byPosition = new Set<string>()
   for (const L of layouts) {
-    const on = `on ${L.layout}`
+    const on = `on ${L.layout}${state ? ` ${state.words}` : ''}`
     const cell = { width: WIDTH_OF[L.layout], theme }
     const add = (
       check: CheckId,
@@ -1840,7 +1849,7 @@ const shortText = (v: unknown, max: number): v is string =>
  */
 function pluginChecks(input: Input, trees: Node[], out: Finding[], push: Push) {
   const { registry, doc, page, dir } = input
-  const measures = registry.measures()
+  const measures = input.state ? [] : registry.measures()
   if (!measures.length) return
   const ids = new Set<string>()
   for (const t of trees) walk(t, n => ids.add(n.id))
