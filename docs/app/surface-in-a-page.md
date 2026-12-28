@@ -1,0 +1,124 @@
+# A surface in a page of a site
+
+A page is written ahead of its visitors, and a [surface](surfaces.md) is drawn for one of them by a server. This puts a surface in a page: practice questions in a lesson, a planner beside an article. It takes three things: an island that names the module, the island on a page, and an address on your server.
+
+Install the package beside the site: `npm install @culmjs/surface@beta`.
+
+## The island
+
+`islands/practice.json`, with no `.js` beside it:
+
+```json
+{
+  "module": "@culmjs/surface/page",
+  "sources": ["practice"],
+  "size": { "h": 370 },
+  "load": "visible",
+  "settings": [
+    { "key": "lesson", "label": "Lesson", "type": "text" },
+    {
+      "key": "failed",
+      "label": "Words when the server does not answer",
+      "type": "text"
+    }
+  ]
+}
+```
+
+`@culmjs/surface/page` is the only module an island can name. `sources` holds the one live source it asks, a `POST` entry of `liveSources` in `site.json`, so the address, the page policy, cookies and the sign-in key work as for all [live data](live-data.md):
+
+```json
+{
+  "backends": [{ "name": "api", "url": "https://api.example.com" }],
+  "liveSources": [
+    {
+      "name": "practice",
+      "backend": "api",
+      "path": "/practice",
+      "method": "POST"
+    }
+  ]
+}
+```
+
+It takes `persistent` and `guide` as any [island](islands.md) does, and no `budget`, `keep`, `fetch` or `acts`. An agent cannot write it: `islands/` is out of its reach.
+
+## On the page
+
+```json
+{
+  "id": "practice",
+  "kind": "island",
+  "props": { "island": "practice", "settings": { "lesson": "fractions" } },
+  "children": [
+    {
+      "id": "practice-note",
+      "kind": "text",
+      "props": {
+        "level": "p",
+        "runs": [
+          {
+            "text": "Practice needs scripts. The lesson above is complete without it."
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+The children show with scripts off, until the first answer, and for good when there is none. Write in them what a visitor without the surface should know.
+
+## The server
+
+```ts
+import { answerPage, createSurface } from '@culmjs/surface'
+
+const answer = answerPage({
+  open({ settings, layout }) {
+    const lesson = lessons.get(String(settings.lesson))
+    if (!lesson) throw new Error('No such lesson.')
+    const made = createSurface({
+      registry,
+      profile: { ...profile, layout },
+      look,
+    })
+    if (!made.ok) throw new Error(made.problems[0].message)
+    made.surface.apply(firstQuestion(lesson))
+    return made.surface
+  },
+  async onEvent(surface, event) {
+    if (event.kind === 'press' && event.action === 'next')
+      surface.apply(await nextQuestion(surface.id))
+  },
+})
+app.post('/practice', async (req, res) => {
+  res.json(await answer(req.body))
+})
+```
+
+- `open` makes the surface of a visitor who has none yet. `onEvent` changes it with `apply`, `setData` or a stream; the page gets every patch that was made while it ran, in order.
+- **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: whoever has the id of a surface can use it, and a second surface with the same id is refused.
+- It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other.
+- After a restart, or when a surface was dropped, the page gets a new one from `open`, and the event it sent is dropped with the old one. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- An `onEvent` that throws rejects: answer with an error status. The page then says so, and its next request gets the whole state as it is.
+
+The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node.
+
+## In the page
+
+- One request at a time. Events wait, each with the state it was made on.
+- The surface follows the light and dark of the page and its scheme button.
+- `layout` is `phone` under 600 pixels of the island's width, `tablet` under 900, and `desktop` above. A new one is asked for when that changes.
+- A link of the surface is followed as a click on a link of the page.
+- When the server does not answer, a status line under the surface says the text of the setting `failed`, or an English sentence without it.
+- When an answer holds something the page's module does not know, since the server is newer than the page, the page loads again, once in a tab. A page kept open over an update so gets the new module; what was typed in it is lost.
+
+## Size
+
+The module is 25,299 bytes (10,258 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+
+## Not possible
+
+- An answer is drawn when it is whole, not while the server still writes it.
+- The actions of the surface are not offered as page tools to a visiting agent.

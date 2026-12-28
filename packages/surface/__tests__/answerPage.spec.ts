@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { answerPage, type Surface, type SurfaceEvent } from '../src/index.ts'
+import { make, text } from './kit.ts'
+
+const press = (v: number, more: object = {}) => ({
+  kind: 'press',
+  node: 'b',
+  action: 'next',
+  v,
+  revision: 0,
+  ...more,
+})
+const words = (surface: Surface, id: string, t: string) => {
+  const r = surface.apply([text(id, t)])
+  assert.ok(r.ok, JSON.stringify(r))
+}
+const page = (o: { keep?: number; id?: string } = {}) => {
+  const made: Surface[] = []
+  const seen: SurfaceEvent[] = []
+  const answer = answerPage({
+    keep: o.keep,
+    open: ({ layout }) => {
+      const s = make({ id: o.id })
+      s.setLayout(layout)
+      made.push(s)
+      return s
+    },
+    onEvent: async (s, e) => {
+      seen.push(e)
+      await new Promise(r => setTimeout(r, 5))
+      const n = seen.length
+      words(s, `a${n}`, 'one')
+      words(s, `b${n}`, 'two')
+    },
+  })
+  return { answer, made, seen }
+}
+const first = { settings: {}, layout: 'desktop' }
+
+test('a page gets a full state, then the patches of each event in order, and nothing for a request with no change', async () => {
+  const { answer, made } = page()
+  const [state, ...none] = await answer(first)
+  assert.deepEqual(none, [])
+  assert.deepEqual(state, made[0]!.snapshot())
+  const at = { ...first, surface: state!.surface, v: state!.v }
+  assert.deepEqual(await answer(at), [])
+  const patches = await answer({ ...at, event: press(state!.v) })
+  assert.deepEqual(
+    patches.map(p => [p.from, p.v]),
+    [
+      [state!.v, state!.v + 1],
+      [state!.v + 1, state!.v + 2],
+    ],
+  )
+  // a change made between two requests, or an answer that was lost: one full state
+  words(made[0]!, 'elsewhere', 'x')
+  assert.deepEqual(await answer({ ...at, v: patches[1]!.v }), [
+    made[0]!.snapshot(),
+  ])
+  const [full, ...more] = await answer({ ...at, v: 0, event: press(1) })
+  assert.deepEqual(more, [])
+  assert.deepEqual(full, made[0]!.snapshot())
+})
+
+test('events of one surface wait for each other, and a new width is a new layout', async () => {
+  const { answer, seen } = page()
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface }
+  const [a, b] = await Promise.all([
+    answer({ ...at, v: s!.v, event: press(s!.v) }),
+    answer({ ...at, v: s!.v + 2, event: press(s!.v) }),
+  ])
+  assert.deepEqual(
+    [...a, ...b].map(p => p.from),
+    [0, 1, 2, 3].map(n => s!.v + n),
+  )
+  assert.equal(seen.length, 2)
+  const phone = await answer({ ...at, layout: 'phone', v: s!.v + 4 })
+  assert.equal(phone.length, 1)
+  assert.equal(phone[0]!.from, s!.v + 4)
+})
+
+test('a surface that is gone is opened again and the event about it is dropped; the last used stay', async () => {
+  const { answer, made, seen } = page({ keep: 2 })
+  const [a] = await answer(first)
+  await answer(first)
+  // `a` is used, so the second goes
+  await answer({ ...first, surface: a!.surface, v: a!.v })
+  await answer(first)
+  assert.deepEqual(await answer({ ...first, surface: a!.surface, v: a!.v }), [])
+  const [again] = await answer({
+    ...first,
+    surface: made[1]!.id,
+    v: 1,
+    event: press(1),
+  })
+  assert.equal(made.length, 4)
+  assert.equal(again!.surface, made[3]!.id)
+  assert.deepEqual(seen, [])
+})
+
+test('two visitors never share a surface: a fixed id is refused at the second', async () => {
+  const { answer } = page({ id: 'practice' })
+  await answer(first)
+  await assert.rejects(answer(first), /Two surfaces have one id/)
+})
+
+test("an onEvent that throws is the product's to see, and the next request is answered", async () => {
+  const surface = make()
+  const answer = answerPage({
+    open: () => surface,
+    onEvent: (s, e) => {
+      words(s, `w${e.v}`, 'half')
+      if (e.v === 1) throw new Error('no')
+    },
+  })
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface, v: s!.v }
+  await assert.rejects(answer({ ...at, event: press(1) }), /^Error: no$/)
+  assert.deepEqual(await answer({ ...at, v: 0 }), [surface.snapshot()])
+})
+
+test('a body of another shape is refused before the product sees it', async () => {
+  const { answer, made, seen } = page()
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface, v: s!.v }
+  for (const body of [
+    undefined,
+    null,
+    'x',
+    [],
+    {},
+    { settings: [], layout: 'phone' },
+    { settings: {}, layout: 'wide' },
+    { settings: {}, layout: '__proto__' },
+    { ...at, surface: 5 },
+    { ...at, v: '1' },
+    { ...at, event: 'press' },
+    { ...at, event: {} },
+    { ...at, event: { ...press(1), kind: '__proto__' } },
+    {
+      ...at,
+      event: { ...press(1), kind: 'goTo', href: 'javascript:alert(1)' },
+    },
+    { ...at, event: { ...press(1), node: { id: 'b' } } },
+    { ...at, event: { ...press(1), v: undefined } },
+    { ...at, event: { ...press(1), row: 5 } },
+    { ...at, event: { ...press(1), value: {} } },
+    { ...at, event: { ...press(1), kind: 'change', value: [] } },
+    { ...at, event: { ...press(1), kind: 'submit', input: { a: {} } } },
+    { ...at, event: { ...press(1), kind: 'move' } },
+  ])
+    await assert.rejects(
+      answer(body),
+      {
+        name: 'TypeError',
+        message: 'The request is not one of a surface page.',
+      },
+      JSON.stringify(body),
+    )
+  assert.equal(made.length, 1)
+  assert.deepEqual(seen, [])
+  // what the visitor typed is only text, whatever it says
+  const input = JSON.parse(
+    '{"__proto__":"<b>","a":"javascript:alert(1)"}',
+  ) as object
+  await answer({ ...at, event: { ...press(1), kind: 'submit', input } })
+  assert.equal(seen.length, 1)
+  assert.throws(
+    () => answerPage({ keep: 0 } as never),
+    /keep is a whole number/,
+  )
+})

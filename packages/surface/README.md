@@ -193,6 +193,10 @@ Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core
 
 List an island in `profile.islands`, register it with `drawn: 'host'`, and give `mountSurface` the function that draws it: `mountSurface(el, { onAction, islands: { map(box, settings, ctx) { ... } } })`. The model can only place an island you listed and choose settings of the types you declared. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#what-the-page-draws-itself).
 
+## In a page of a Culm site
+
+`"module": "@culmjs/surface/page"` in `islands/<name>.json` puts a surface in a page of a site, and `answerPage({ open, onEvent })` answers it on your server. See [surface-in-a-page.md](https://github.com/Culmjs/core/blob/main/docs/app/surface-in-a-page.md).
+
 ## Client mode
 
 Load the module when it is first needed (the path is wherever your product serves `client.js`):

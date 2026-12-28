@@ -26,7 +26,7 @@ import type {
 } from '@culmjs/core'
 import { ID_RE, PLAIN, SOURCES, isObj } from '../shared.ts'
 import { IMAGE_PROVIDERS, type ImageConfig } from '../image/providers.ts'
-import { loadIslands } from './islands.ts'
+import { loadIslands, surfacePage } from './islands.ts'
 import { LOCK_FILE } from '../packages/lock.ts'
 import { nameOk } from '../packages/manifest.ts'
 import { short } from '../packages/facts.ts'
@@ -1028,7 +1028,9 @@ export async function loadPlugins(
     })
   }
   // The islands of the folder are the person's own files: they run in the page, so they are a plug-in of their own, in-page.
-  const islands = loadIslands(files, read, problems, notices)
+  const islands = loadIslands(files, read, problems, notices, () =>
+    surfacePage(dir),
+  )
   if (islands.length)
     try {
       registry.use({

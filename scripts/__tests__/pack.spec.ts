@@ -212,6 +212,8 @@ test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and 
     for (const f of [
       'package/dist/mount.js',
       'package/dist/mount.d.ts',
+      'package/dist/page.js',
+      'package/dist/page.d.ts',
       'package/dist/client.js',
       'package/dist/client.d.ts',
       'package/dist/mcpApps.js',
@@ -219,10 +221,11 @@ test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and 
       'package/dist/frameSource.js',
     ])
       assert.ok(surfaceFiles.includes(f), `surface missing ${f}`)
-    assert.ok(
-      !surfaceFiles.includes('package/dist/mountHost.js'),
-      'surface ships mountHost.js',
-    )
+    for (const f of ['mountHost', 'pageHost'])
+      assert.ok(
+        !surfaceFiles.includes(`package/dist/${f}.js`),
+        `surface ships ${f}.js`,
+      )
     const webmcpFiles = run('tar', ['-tzf', join(packDir, webmcp)], tmp)
       .split('\n')
       .filter(Boolean)

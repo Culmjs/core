@@ -303,3 +303,18 @@ test('measure-mode budgets equal live-mode budgets', () => {
   }
   assert.deepEqual(differ, [])
 })
+
+test('the page module of a surface has a ceiling of its own and is not part of appScripts', () => {
+  const stats = (surface: number): PageStats => ({
+    bytes: 0,
+    styleBytes: 0,
+    scriptBytes: { base: 0, states: 0, modules: BUDGETS.appScripts, surface },
+    elements: 1,
+    depth: 1,
+  })
+  assert.deepEqual(checkBudgets(stats(BUDGETS.surface)), [])
+  const [p, ...none] = checkBudgets(stats(BUDGETS.surface + 1))
+  assert.deepEqual(none, [])
+  assert.equal(p!.path, 'surface')
+  assert.equal(p!.limit, 30_000)
+})

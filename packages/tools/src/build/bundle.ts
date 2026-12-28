@@ -94,7 +94,7 @@ export async function buildFiles(
   const site = compileSite(doc, siteOptions(project, hashes, data))
   return [
     ...hashed(site.files, hashes, project.held.fonts),
-    ...(await islandHashes(project.dir)),
+    ...(await islandHashes(project.dir, project.registry)),
     ...packageInputs(doc, project.loaded, project.registry),
   ]
 }
@@ -702,7 +702,7 @@ export async function buildSite(
       registry,
       [
         ...hashed(site.files, hashes, project.held.fonts),
-        ...(await islandHashes(dir)),
+        ...(await islandHashes(dir, registry)),
         ...packageInputs(doc, loaded, registry),
       ],
       undefined,

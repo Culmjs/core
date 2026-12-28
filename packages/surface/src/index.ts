@@ -29,6 +29,7 @@ export {
   emptySite,
   SCHEMA_VERSION,
 } from '@culmjs/core'
+export { answerPage, type AnswerPageOptions } from './answerPage.ts'
 export type { Changed, Surface, SurfaceOptions } from './create.ts'
 export type {
   Content,

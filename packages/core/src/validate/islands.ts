@@ -94,6 +94,8 @@ export function islandBad(
     else settingsBad(def, pr, say, check)
     return !c.site
   }
+  if (def.surface && pr.run === 'framed')
+    say('A surface runs in the page: remove run.', 'props.run')
   const where = runsIn(def, pr)
   if (where === 'refused') {
     if (def.trust === 'framed')

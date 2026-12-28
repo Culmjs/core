@@ -1211,8 +1211,9 @@ export function build(
     (toolFile ? byteLength(toolFile.content) : 0) +
     (scheme ? byteLength(SCHEME_SCRIPT) : 0)
   const moduleBytes =
-    islands.reduce((n, u) => n + u.file.bytes, 0) +
+    islands.reduce((n, u) => n + (u.def.surface ? 0 : u.file.bytes), 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
+  const surfaceBytes = islands.find(u => u.def.surface)?.file.bytes
   const swaps =
     canSwap &&
     (!toolFile || siteCount + islands.length + 12 < BUDGETS.elements) &&
@@ -1529,10 +1530,9 @@ export function build(
       ...(hasIslands && {
         islands: byteLength(ISLANDS_SCRIPT),
         // each frame counts the text of its module and its own copy of the runtime (`frame`)
-        modules:
-          islands.reduce((n, u) => n + u.file.bytes, 0) +
-          frames.reduce((n, f) => n + f.script.module, 0),
+        modules: moduleBytes,
       }),
+      ...(surfaceBytes && { surface: surfaceBytes }),
       ...(frames.length && { frame: frames.length * byteLength(FRAME_SCRIPT) }),
       ...(tools && agent && { tool: agent.bytes }),
       ...(hostScripts.length && {

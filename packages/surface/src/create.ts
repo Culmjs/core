@@ -274,6 +274,13 @@ const changes = (e: PatchElement) =>
   /^(label|fieldset|form|details)$/.test(e.tag) ||
   Object.keys(e.attrs).some(n => n === 'data-move' || isState(n))
 
+const listeners = new WeakMap<Surface, (patch: Patch) => void>()
+/** The patches of a surface as they are made, beside the product's own `onChange`; one listener at a time. */
+export const listen = (surface: Surface, f: (patch: Patch) => void) => {
+  listeners.set(surface, f)
+  return () => void listeners.delete(surface)
+}
+
 const randomId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), b =>
     b.toString(16).padStart(2, '0'),
@@ -495,7 +502,8 @@ export function createSurface(
         busy = false
       }
       // after `busy`: it may make a change of its own
-      if (made.ok && held.told !== last)
+      if (made.ok && held.told !== last) {
+        listeners.get(surface)?.(structuredClone(made.patch))
         try {
           onChange?.(made)
         } catch (e) {
@@ -503,6 +511,7 @@ export function createSurface(
             throw e
           })
         }
+      }
       return made
     }
 
@@ -717,58 +726,56 @@ export function createSurface(
         latest = undefined
         return { ok: true, revision: held.revision, patch }
       })
-    return {
-      ok: true,
-      surface: {
-        page: { tree: { page: 'home' }, root: 'homeroot' },
-        id: surfaceId,
-        get revision() {
-          return held.revision
-        },
-        get v() {
-          return held.v
-        },
-        apply,
-        setData,
-        setLayout,
-        setScheme,
-        snapshot: () => {
-          const reset = Object.entries(held.resets).filter(([k]) =>
-            held.drawn.nodes.has(k),
-          )
-          return {
-            surface: surfaceId,
-            from: 0,
-            v: held.v,
-            revision: held.revision,
-            css: held.drawn.css,
-            fonts: held.drawn.fonts,
-            ...(held.drawn.actions.length && {
-              actions: structuredClone(held.drawn.actions),
-            }),
-            ...(reset.length && { reset: Object.fromEntries(reset) }),
-            ...forMounts(changed(new Map(), held.drawn.nodes)),
-          }
-        },
-        actions: () => structuredClone(held.drawn.actions),
-        state: () => ({
-          document: structuredClone(held.document),
+    const surface: Surface = {
+      page: { tree: { page: 'home' }, root: 'homeroot' },
+      id: surfaceId,
+      get revision() {
+        return held.revision
+      },
+      get v() {
+        return held.v
+      },
+      apply,
+      setData,
+      setLayout,
+      setScheme,
+      snapshot: () => {
+        const reset = Object.entries(held.resets).filter(([k]) =>
+          held.drawn.nodes.has(k),
+        )
+        return {
+          surface: surfaceId,
+          from: 0,
+          v: held.v,
           revision: held.revision,
-        }),
-        stream: (options = {}) => {
-          // the Node entry swaps this stream for one that reads outlines; client.js leaves the decoder out
-          if (options.spelling === undefined || options.spelling === 'core')
-            return openStream(apply)
-          if (options.spelling === 'outline')
-            throw new TypeError(
-              'The outline spelling is not available in the client entry; use @culmjs/surface.',
-            )
+          css: held.drawn.css,
+          fonts: held.drawn.fonts,
+          ...(held.drawn.actions.length && {
+            actions: structuredClone(held.drawn.actions),
+          }),
+          ...(reset.length && { reset: Object.fromEntries(reset) }),
+          ...forMounts(changed(new Map(), held.drawn.nodes)),
+        }
+      },
+      actions: () => structuredClone(held.drawn.actions),
+      state: () => ({
+        document: structuredClone(held.document),
+        revision: held.revision,
+      }),
+      stream: (options = {}) => {
+        // the Node entry swaps this stream for one that reads outlines; client.js leaves the decoder out
+        if (options.spelling === undefined || options.spelling === 'core')
+          return openStream(apply)
+        if (options.spelling === 'outline')
           throw new TypeError(
-            `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(options.spelling)}.`,
+            'The outline spelling is not available in the client entry; use @culmjs/surface.',
           )
-        },
+        throw new TypeError(
+          `A stream's spelling is 'core' or 'outline', not ${JSON.stringify(options.spelling)}.`,
+        )
       },
     }
+    return { ok: true, surface }
   } catch (e) {
     return thrown(e)
   }
