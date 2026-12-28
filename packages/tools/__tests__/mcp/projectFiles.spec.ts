@@ -210,6 +210,49 @@ test('a list of the next write reads a data file this session wrote', async () =
   )
 })
 
+test('a drawing of a person goes back as it was, whatever it holds', async () => {
+  const dir = await copyFixture('site-basic')
+  const { write } = await open(dir)
+  const path = 'assets/hen.svg'
+  const theirs = '<svg><style>path{fill:red}</style><path d="M0 0h9"/></svg>'
+  assert.match(said(await write({ op: 'file', path, text: theirs })), /<style>/)
+  mkdirSync(join(dir, 'assets'), { recursive: true })
+  writeFileSync(join(dir, path), theirs)
+  const over = await write({
+    op: 'file',
+    path,
+    text: DRAWN,
+    replaces: sha(theirs),
+  })
+  const back = await write({
+    op: 'file',
+    path,
+    text: over.json.replaced.text,
+    replaces: sha(DRAWN),
+  })
+  assert.equal(back.error, false, JSON.stringify(back.json))
+  assert.equal(readFileSync(join(dir, path), 'utf8'), theirs)
+})
+
+test('a folder whose .culm/ holds only a kept copy takes its first write, and the copy stays', async () => {
+  const dir = await copyFixture('site-basic')
+  const { write } = await open(dir)
+  const path = 'data/menu.json'
+  const old = readFileSync(join(dir, path), 'utf8')
+  const w = await write({
+    op: 'file',
+    path,
+    text: `${old}\n`,
+    replaces: sha(old),
+  })
+  const first = await write({ op: 'site', name: 'First' })
+  assert.equal(first.error, false, JSON.stringify(first.json))
+  const again = await open(dir)
+  const next = await again.write({ op: 'site', name: 'Second' })
+  assert.equal(next.error, false, JSON.stringify(next.json))
+  assert.equal(readFileSync(join(dir, w.json.replaced.kept), 'utf8'), old)
+})
+
 test('no other path is written, and nothing through a link', async () => {
   const dir = await copyFixture('site-basic')
   const out = await copyFixture('site-basic')
@@ -300,6 +343,8 @@ test('after a file is written the session goes on, and a save it has not read st
   )
   assert.equal(file.error, false, JSON.stringify(file.json))
   assert.equal(file.json.revision, read)
+  const drawn = await write({ op: 'file', path: 'assets/n.svg', text: DRAWN })
+  assert.equal(drawn.error, false, JSON.stringify(drawn.json))
   const next = await write({ op: 'site', name: 'Next' })
   assert.equal(next.error, false, JSON.stringify(next.json))
 
@@ -404,4 +449,25 @@ test('a folder server lists the three ops in every profile, and a server with no
     const grew = on.size!.schema - off.size!.schema
     assert.equal(grew, GREW, name)
   }
+})
+
+test('theme.text works beside jsx, and by itself, in --full', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call } = await open(dir, PROFILES.full)
+  const theme = (size: number) => ({
+    text: [{ id: 'deck', name: 'Deck', decl: { size } }],
+  })
+  const send = async (args: object) => {
+    const baseRevision = (await call('describe')).json.revision
+    const r = await call('write', { baseRevision, ...args })
+    assert.equal(r.error, false, JSON.stringify(r.json))
+    const { styles } = (await openProject(dir)).loaded.doc!
+    return styles!.text.find(t => t.id === 'deck')!.decl.size
+  }
+  const jsx = '<Text id="extra">Words</Text>'
+  assert.equal(
+    await send({ page: 'about', append: true, jsx, theme: theme(22) }),
+    22,
+  )
+  assert.equal(await send({ theme: theme(24) }), 24)
 })

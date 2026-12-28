@@ -52,7 +52,13 @@ export async function writeFolderFile(
       'file writes data/<name>.json and assets/<name>.svg. Put other files in the folder by hand.',
     )
   let { text } = op
-  if (text !== null && !data) {
+  // a copy kept here was a file of the site before an agent wrote over it, so it goes back as it was
+  const back =
+    text !== null &&
+    (await readFile(join(dir, `${KEPT}/${path}.${sha(text)}`), 'utf8').catch(
+      () => undefined,
+    )) === text
+  if (text !== null && !data && !back) {
     const d = drawing(text)
     if ('bad' in d)
       return no(`${path} holds ${d.bad}. An SVG written here may only draw.`)

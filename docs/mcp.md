@@ -192,7 +192,9 @@ A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json
 - An SVG is written again from what may only draw: shapes, words, gradients, patterns, masks and filters. Comments go. A script, a handler (`onclick`), `<style>`, `style="…"`, `<image>`, `<foreignObject>`, an animation, a document type or an address outside the file refuses it: `assets/hero.svg holds <script>. An SVG written here may only draw.`
 - Nothing is written through a symbolic link.
 
-The reply is `{ revision, file: { path, sha256, bytes }, replaced? }`. The revision stays as it was: the history does not cover `data/` and `assets/` ([folder-sites.md](folder-sites.md)), so `restore` does not bring an old file back. A copy of what was replaced or deleted is kept instead: `replaced` gives its `sha256`, its place (`kept`, a file under `.culm/replaced/`) and, up to 4,000 characters, its `text`. To put it back, send that text, or copy the kept file over the new one.
+The reply is `{ revision, file: { path, sha256, bytes }, replaced? }`. The revision stays as it was: the history does not cover `data/` and `assets/` ([folder-sites.md](folder-sites.md)), so `restore` does not bring an old file back. A copy of what was replaced or deleted is kept instead: `replaced` gives its `sha256`, its place (`kept`, a file under `.culm/replaced/`) and, up to 4,000 characters, its `text`. To put it back, send that text with `file` (a kept drawing goes back as it was, even one with a `<style>`), or copy the kept file over the new one. `.culm/` is not in git, and deleting it deletes the copies.
+
+Deleting a drawing a page uses is not refused: the pages are read as before, `culm build` refuses them, and `measure` has an `invalid` finding for each place. With `measure`, look at `findings` after a `file` write: `new` and `fixed` compare revisions, and this one has none of its own.
 
 #### In `--sections`
 
