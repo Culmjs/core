@@ -278,6 +278,55 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
+  // a tool of a row's button, sent to its list: finds the row whose `field` is what the call names, presses, and answers once the block it loads has settled
+  const pick = (t: Element, { name, rows: field, input, reply }: J) => {
+    const no = (reason: string, k?: string) =>
+        reply({ ok: false, reason, field: k }),
+      does = (x: Element, r: RegExp) =>
+        decodeURIComponent(r.exec(ga(x, 'data-l-on') || '')?.[1] || ''),
+      x = [...t.querySelectorAll<HTMLButtonElement>('[data-r-tool]')].find(
+        x => {
+          // a row drawn with the page has its own word in the button; the data of a live one is in memory
+          const v =
+            does(x, /click:value:[^:]+:to:(\S*)/) ||
+            txt(own(row(x), js(x, 'data-r-set')?.[0][1]))
+          return (
+            ga(x, 'data-r-tool') == name &&
+            v &&
+            v == '' + own(input, field) &&
+            // a row that is filtered out is not there
+            !x.closest('[hidden]')
+          )
+        },
+      )
+    if (!x) return no('invalid', field)
+    if (x.disabled || !x.checkVisibility({ visibilityProperty: true }))
+      return no('not-ready')
+    const id = does(x, /click:load:(\S+)/),
+      to: J = id && d.getElementById(id),
+      state = () => ga(to, 'data-s-live')
+    if (!to) {
+      x.click()
+      return reply({})
+    }
+    // `_s`: a call waits for this block (packages/webmcp)
+    if (to._s || state() == 'sending') return no('busy')
+    const watch = new MutationObserver(() => {
+      to._s = 0
+      watch.disconnect()
+      // `loading` again is a later request, which ended this one
+      if (state() == 'loading') no('timeout')
+      else reply({ state: state() })
+    })
+    watch.observe(to, { attributeFilter: ['data-s-live'] })
+    to._s = 1
+    x.click()
+    if (!watch.takeRecords().length) {
+      to._s = 0
+      watch.disconnect()
+      no('not-started')
+    }
+  }
   // a tool on a list's button (packages/webmcp), sent as an island's act is: pressed as a visitor presses it, and answered with how many rows show
   d.addEventListener(
     'culm-act',
@@ -286,6 +335,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         { name, rows, reply } = (e as CustomEvent).detail
       if (!rows) return
       e.preventDefault()
+      if (rows != 1) return pick(b, (e as CustomEvent).detail)
       const t = d.getElementById(
         js(b, 'data-r-do')?.[0][1] ||
           /click:\w+:([^: ]+)/.exec(ga(b, 'data-s-on')!)![1],

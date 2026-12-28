@@ -40,6 +40,8 @@ const plansOf = (doc: SiteDocument, registry = reg) =>
           'values',
           'goes',
           'asks',
+          'verb',
+          'rows',
         ),
       ),
       toolsOf(doc, registry, p.id),
@@ -825,7 +827,7 @@ test('a tool in a repeat, in a component used twice, or hidden on every layout i
       [
         'INVALID_NODE',
         'b',
-        'It is inside a repeating node, so its name would repeat.',
+        'It is inside a repeating node, so its name would repeat: move it out, or let the button set a site value from its row.',
       ],
     ],
   )
@@ -980,7 +982,7 @@ test('a firing node that repeats or is never shown refuses the tool', () => {
   // it still has an origin, so `toolsOf` lists it as it does any misplaced declaration
   const own = (why: string) => ({ ...refused(why), offered: ['refresh'] })
   const itRepeats = own(
-    'It is inside a repeating node, so its name would repeat.',
+    'It is inside a repeating node, so its name would repeat: move it out, or let the button set a site value from its row.',
   )
   const itHides = own('It is hidden on every layout, so it offers nothing.')
   assert.deepEqual(
@@ -1774,4 +1776,114 @@ test("a tool that only reads asks questions of its own, each checked as a field 
     ),
     [['tool.fields.0', '"day" is already filled from a field of the form.']],
   )
+})
+
+test('a tool on a button of a row takes the field the button sets a site value from', () => {
+  const pick = {
+    on: 'click' as const,
+    do: { value: 'chosen', to: { from: 'item' as const, field: 'title' } },
+  }
+  const rows = (
+    on: Node['on'],
+    more: Partial<Node> = {},
+    list: Partial<Node> = {},
+  ): Node => ({
+    ...node('rows', 'list', [
+      node('row', 'column', [
+        button('go', {
+          tool: { name: 'choose', description: 'Choose one.' },
+          on,
+          ...more,
+        }),
+      ]),
+    ]),
+    repeat: { source: 'projects' },
+    ...list,
+  })
+  const out = (method: 'GET' | 'POST', more: Partial<Node> = {}): Node => ({
+    ...node('out', 'column', [text('said', 'x')]),
+    live: {
+      source: method === 'GET' ? 'read' : 'save',
+      load: 'trigger',
+      send: { t: { value: 'chosen' } },
+    },
+    ...more,
+  })
+  const at = (kids: Node[]) =>
+    site(kids, {
+      liveSources: [
+        { name: 'read', backend: 'api', path: '/r' },
+        { name: 'save', backend: 'api', path: '/s', method: 'POST' },
+      ],
+      values: [{ name: 'chosen', type: 'text', initial: '', keep: 'view' }],
+    })
+  const said = (kids: Node[]) =>
+    validateSite(at(kids), known).map(p => [p.path, p.message])
+
+  const input = {
+    type: 'object',
+    properties: {
+      title: { type: 'string', description: 'Which row: its title' },
+    },
+    required: ['title'],
+  }
+  const plan = {
+    name: 'choose',
+    description: 'Choose one.',
+    class: 'page',
+    node: 'go',
+    input,
+    kind: 'act',
+    live: false,
+    params: [],
+    rows: { list: 'rows', field: 'title' },
+  }
+  assert.deepEqual(said([rows([pick])]), [])
+  assert.deepEqual(plansOf(at([rows([pick])]), known), [plan])
+  assert.deepEqual(said([rows([pick, loads]), out('GET')]), [])
+  assert.deepEqual(plansOf(at([rows([pick, loads]), out('GET')]), known), [
+    plan,
+  ])
+  // what it loads writes, or leaves something behind
+  for (const block of [
+    out('POST'),
+    out('GET', {
+      live: { source: 'read', load: 'trigger', then: [{ clear: 'chosen' }] },
+    }),
+  ])
+    assert.deepEqual(plansOf(at([rows([pick, loads]), block]), known), [
+      { ...plan, class: 'send' },
+    ])
+
+  const twice = [
+    'tool',
+    'It does more than the one thing the tool runs: a second trigger on the event, a link or a command of its own (on a live form, any submit trigger).',
+  ]
+  assert.deepEqual(said([x, rows([pick, scroll])]), [twice])
+  assert.deepEqual(
+    said([rows([pick], { props: { label: 'Go', disabled: true } })]),
+    [['tool', 'It is a disabled button, so a tool has nothing to press.']],
+  )
+  assert.deepEqual(
+    said([
+      rows([pick, loads]),
+      form('around', [
+        field('ok', {
+          input: 'checkbox',
+          label: 'I agree',
+          required: true,
+          key: 'ok',
+        }),
+        out('GET'),
+      ]),
+    ]).map(p => p[1]!.replace(/^(.{50}).*/, '$1')),
+    ['A form it sends has a required checkbox or switch,'],
+  )
+  // any other tool in a row
+  assert.deepEqual(said([x, rows([scroll])]), [
+    [
+      'tool',
+      'It is inside a repeating node, so its name would repeat: move it out, or let the button set a site value from its row.',
+    ],
+  ])
 })

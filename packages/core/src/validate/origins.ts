@@ -47,6 +47,15 @@ export type Origin =
   | { kind: 'clickTrigger'; node: Node }
   /** A link, or a click that does `goTo`, to a page of the site. */
   | { kind: 'link'; node: Node }
+  /** A button in the rows of `list` that sets a site value from its row's `field`, and may then load a block. */
+  | {
+      kind: 'rowButton'
+      node: Node
+      list: Node
+      field: string
+      type: 'string' | 'number' | 'boolean'
+      class: 'page' | 'send'
+    }
   | { kind: 'islandActs'; node: Node; acts: OfferedAct[] }
 
 /** An act as a page offers it, under the name and description it has there; `act` is the island's own name for it. */
@@ -110,7 +119,7 @@ export type JsonSchema = {
     {
       type: 'string' | 'number' | 'boolean'
       description: string
-      enum?: string[]
+      enum?: (string | number)[]
       minimum?: number
       maximum?: number
       format?: 'date' | 'email'
@@ -155,6 +164,8 @@ export type ToolPlan = ToolEntry & {
   asks?: Record<string, Record<string, unknown>>
   /** It goes to another page or part, whose address the call answers. */
   goes?: true
+  /** The list whose rows hold the button it presses, and the field that says which row. */
+  rows?: { list: string; field: string }
   /** The site values it answers with: those `then` stores, and those `else` does. */
   values?: [string[], string[]]
 }
@@ -174,7 +185,8 @@ const hidden = (s: Spot) => {
   const around = chain(s)
   return !LAYOUTS.some(l => around.every(a => shownAtLayout(a.node, l)))
 }
-const repeated = (s: Spot) => chain(s.up).some(a => a.node.repeat !== undefined)
+const lists = (s: Spot) => chain(s.up).filter(a => a.node.repeat !== undefined)
+const repeated = (s: Spot) => lists(s).length > 0
 const triggers = (n: Node) => (Array.isArray(n.on) ? n.on.filter(isObj) : [])
 const declares = (n: Node) => n.tool !== undefined || n.acts !== undefined
 
@@ -432,6 +444,12 @@ function originOf(
     node.kind === 'button' &&
     node.props?.opens !== undefined &&
     node.props.command !== undefined
+  const picks = clicks.filter(
+    t =>
+      isObj(t.do) && 'to' in t.do && isObj(t.do.to) && t.do.to.from === 'item',
+  )
+  if (node.kind === 'button' && picks.length && lists(spot).length === 1)
+    return rowButton(doc, spots, spot, clicks, picks[0]!)
   const isForm = node.kind === 'form'
   const kinds = [
     isForm && node.live?.load === 'submit' && 'liveForm',
@@ -524,19 +542,13 @@ function originOf(
     if (load.on === 'submit' && submitOff(fires[0]!, spots))
       return { reason: 'submitOff' }
     if (load.on === 'submit') asks = [...asks, ...fieldsBy(fires[0]!, spots)]
-    const source = doc.liveSources?.find(s => s.name === node.live!.source)
-    const quiet = ![
-      ...(node.live!.then ?? []),
-      ...(node.live!.else ?? []),
-    ].some(r => 'store' in r || 'clear' in r || 'goTo' in r)
     origin = {
       kind,
       node,
       fire,
       fields: read,
       left: [],
-      class:
-        source && (source.method ?? 'GET') === 'GET' && quiet ? 'read' : 'send',
+      class: onlyReads(node, doc) ? 'read' : 'send',
     }
   } else
     origin = {
@@ -573,6 +585,59 @@ function originOf(
   return radio ? { reason: 'unfillable', field: radio } : judged
 }
 
+/** Whether a live node asks with `GET`, and its replies keep, clear and open nothing. */
+const onlyReads = ({ live }: Node, doc: SiteDocument) => {
+  const source = doc.liveSources?.find(s => s.name === live!.source)
+  return (
+    !!source &&
+    (source.method ?? 'GET') === 'GET' &&
+    ![...(live!.then ?? []), ...(live!.else ?? [])].some(
+      r => 'store' in r || 'clear' in r || 'goTo' in r,
+    )
+  )
+}
+
+/** A row's button whose click `pick` sets a site value from the row: with nothing beside it but the load of one block. */
+function rowButton(
+  doc: SiteDocument,
+  spots: Spot[],
+  spot: Spot,
+  clicks: ReturnType<typeof triggers>,
+  pick: ReturnType<typeof triggers>[number],
+): Judged {
+  const { node } = spot
+  const { value, to } = pick.do as { value: string; to: { field: string } }
+  const more = clicks.filter(t => t !== pick)
+  if (
+    more.length > 1 ||
+    more.some(t => !isObj(t.do) || !('load' in t.do)) ||
+    alsoActs(node, pick.do)
+  )
+    return { reason: 'secondTrigger' }
+  if (isOff(node)) return { reason: 'off' }
+  const id = (more[0]?.do as { load: string } | undefined)?.load
+  const block = spots.find(s => s.node.id === id)
+  if (block) {
+    const refused = refusedBy(block, spots)
+    if (refused) return refused
+    const tick = fieldsBy(block, spots).find(
+      s => s.node.props?.disabled !== true && consents(s.node),
+    )
+    if (tick) return { reason: 'consent', field: tick.node }
+  }
+  const type = doc.values?.find(v => v.name === value)?.type
+  return {
+    origin: {
+      kind: 'rowButton',
+      node,
+      list: lists(spot)[0]!.node,
+      field: to.field,
+      type: type === 'number' || type === 'boolean' ? type : 'string',
+      class: block?.node.live && !onlyReads(block.node, doc) ? 'send' : 'page',
+    },
+  }
+}
+
 /** Whether a link leads to a page of the site, or to a part of one. */
 const onSite = (link: unknown, doc: SiteDocument) => {
   if (!isObj(link)) return false
@@ -606,7 +671,12 @@ function offered(d: unknown, node: Node, spots: Spot[]): boolean {
 
 /** A form tool's parameters: the name each is called by, its field, and the key the tool table finds that field by. */
 function paramsOf(o: Origin): { name: string; field: Node; key: string }[] {
-  if (o.kind === 'clickTrigger' || o.kind === 'link' || o.kind === 'islandActs')
+  if (
+    o.kind === 'clickTrigger' ||
+    o.kind === 'link' ||
+    o.kind === 'rowButton' ||
+    o.kind === 'islandActs'
+  )
     return []
   if (o.kind === 'staticForm')
     return o.fields.map(field => {
@@ -841,7 +911,7 @@ function entries(f: Found): ToolEntry[] {
       class:
         o.kind === 'clickTrigger' || o.kind === 'link'
           ? 'page'
-          : o.kind === 'triggerLoaded'
+          : o.kind === 'triggerLoaded' || o.kind === 'rowButton'
             ? o.class
             : 'send',
       node: node.id,
@@ -849,6 +919,16 @@ function entries(f: Found): ToolEntry[] {
         [
           ...paramsOf(o).map(p => param(p, waits)),
           ...questionsOf(o).map(asked),
+          ...(o.kind === 'rowButton'
+            ? [
+                {
+                  name: o.field,
+                  type: o.type,
+                  description: `Which row: its ${o.field}`,
+                  required: true,
+                },
+              ]
+            : []),
         ],
         'left' in o ? o.left : [],
         waits && !!returns,
@@ -863,6 +943,7 @@ function entries(f: Found): ToolEntry[] {
 const KINDS = {
   clickTrigger: 'click',
   link: 'click',
+  rowButton: 'act',
   liveForm: 'form',
   staticForm: 'form',
   triggerLoaded: 'trigger',
@@ -914,6 +995,9 @@ function plans(f: Found): ToolPlan[] {
     ...(verb && { verb }),
     ...(live && Array.isArray(returns) && { values }),
     ...(o.kind === 'link' && { goes: true as const }),
+    ...(o.kind === 'rowButton' && {
+      rows: { list: o.list.id, field: o.field },
+    }),
     ...(questionsOf(o).length && {
       asks: Object.fromEntries(
         questionsOf(o).map(

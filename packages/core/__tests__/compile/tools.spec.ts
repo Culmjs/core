@@ -749,6 +749,7 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
     'tools',
     'fires',
     'changes',
+    'picks',
   ])
   const field = (id: string, props: Record<string, unknown>): Node => ({
     id,
@@ -939,4 +940,53 @@ test('the scheme a tool sets is read from the root, with no rows script', () => 
   const html = file(site(toolSite([button])), 'index.html')
   assert.match(html, /"k":"c","s":"data-scheme"/)
   assert.ok(!html.includes('rows.js'))
+})
+
+test('a tool of a row button stands on the list once, and names up to 50 rows that are drawn with the page', () => {
+  const p = plan('choose', {
+    kind: 'act',
+    node: 'go',
+    rows: { list: 'rows', field: 'code' },
+    input: {
+      type: 'object',
+      properties: { code: { type: 'string', description: 'Which row' } },
+      required: ['code'],
+    },
+  })
+  assert.deepEqual([...toolMarks([p]).tools], [['rows', 'choose']])
+  assert.deepEqual([...toolMarks([p]).picks], [['go', 'choose']])
+  const row = (n: string): HtmlNode => ({
+    tag: 'button',
+    attrs: {
+      'data-l-on': `click:value:train:to:${encodeURIComponent(n)} click:load:w-book`,
+      'data-r-tool': 'choose',
+    },
+  })
+  const list = (rows: HtmlNode[], names = 'choose') =>
+    tree({ tag: 'ul', attrs: { 'data-t': names }, children: rows })
+  const many = Array.from({ length: 51 }, (_, i) => row(`N${i}`))
+  const read1 = (rows: HtmlNode[]) =>
+    read(lowerTools(list(rows), [p])) as unknown as [
+      { a: object; i: { properties: { code: { enum?: string[] } } } },
+    ]
+  const [e] = read1([row('N 1'), row('é'), row('é')])
+  assert.deepEqual(e.a, { name: 'choose', rows: 'code' })
+  assert.deepEqual(e.i.properties.code.enum, ['N 1', 'é'])
+  assert.equal(read1(many.slice(1))[0].i.properties.code.enum?.length, 50)
+  assert.equal(read1(many)[0].i.properties.code.enum, undefined)
+  // a live list has its rows later
+  assert.equal(
+    read1([
+      {
+        tag: 'button',
+        attrs: { 'data-r-tool': 'choose', 'data-r-set': '[["train","code"]]' },
+      },
+    ])[0].i.properties.code.enum,
+    undefined,
+  )
+  assert.equal(lowerTools(list([row('a')]), [p])!.rows, true)
+  // a tool the table leaves out leaves no mark on the rows either
+  const root = list([row('a')], 'other')
+  lowerTools(root, [plan('other')])
+  assert.ok(!writeHtml(root).includes('data-r-tool'))
 })

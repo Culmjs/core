@@ -1645,3 +1645,209 @@ test('an island offers the acts of the moment: listed, called, refused by their 
   }
   assert.ok((await names(p)).includes('highlight'))
 })
+
+test('a tool on the button of a row finds the row by its field, presses it and answers once what it loads has settled', async t => {
+  const rows = (id: string, name: string, source: object, load?: string) => ({
+    id,
+    kind: 'list',
+    ...source,
+    children: [
+      {
+        id: `${id}row`,
+        kind: 'column',
+        children: [
+          {
+            id: `${id}go`,
+            kind: 'button',
+            props: { label: 'Choose' },
+            bind: { disabled: { from: 'item', field: 'full' } },
+            tool: { name, description: 'Chooses one by its title.' },
+            on: [
+              {
+                on: 'click',
+                do: { value: 'chosen', to: { from: 'item', field: 'title' } },
+              },
+              ...(load ? [{ on: 'click', do: { load } }] : []),
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const site = await serveSite(t, {
+    delay: { '/save': 150 },
+    prepare: async dir => {
+      await writeFile(
+        join(dir, 'data/pg.json'),
+        JSON.stringify({
+          fields: { title: 'text', full: 'boolean' },
+          rows: [
+            { title: 'One "a"', full: false },
+            { title: 'Two', full: true },
+            { title: 'Three', full: false },
+          ],
+        }),
+      )
+      await edit(dir, 'site.json', ['values', 9], {
+        name: 'chosen',
+        type: 'text',
+        initial: '',
+        keep: 'view',
+      })
+      for (const node of [
+        rows('still', 'choose', { repeat: { source: 'pg' } }, 'book'),
+        rows('plain', 'mark', { repeat: { source: 'pg' } }),
+        {
+          id: 'only',
+          kind: 'button',
+          props: { label: 'Only three' },
+          on: [
+            {
+              on: 'click',
+              do: { filter: 'still', field: 'title', is: 'Three' },
+            },
+          ],
+        },
+        {
+          id: 'book',
+          kind: 'column',
+          live: {
+            source: 'save',
+            load: 'trigger',
+            send: { code: { value: 'chosen' } },
+          },
+          children: [
+            {
+              id: 'booked',
+              kind: 'text',
+              props: { level: 'p', runs: [{ text: 'Booked' }] },
+            },
+          ],
+        },
+      ])
+        await edit(dir, 'pages/items.json', ['root', 'children', 99], node)
+    },
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const invalid = { ok: false, reason: 'invalid', field: 'title' }
+  const sent = () =>
+    site.backend.calls.filter(c => c.path === '/save').map(c => c.body)
+
+  assert.equal((await names(p)).filter(n => n === 'choose').length, 1)
+  assert.deepEqual(
+    await p.evaluate(
+      `document.modelContext.getTools().then(all => [all.find(t => t.name === 'choose').inputSchema].map(s => typeof s === 'string' ? JSON.parse(s) : s)[0].properties.title.enum)`,
+    ),
+    ['One "a"', 'Two', 'Three'],
+  )
+  assert.deepEqual(await call(p, 'choose', { title: 'One "a"' }), {
+    state: 'ready',
+  })
+  assert.deepEqual(sent(), [{ code: 'One "a"' }])
+  // one at a time: a second call while the first is on its way
+  assert.deepEqual(
+    await p.evaluate(
+      `Promise.all([${calling('choose', { title: 'Three' })}, ${calling('choose', { title: 'One "a"' })}]).then(all => all.map(x => JSON.parse(x)))`,
+    ),
+    [{ state: 'ready' }, { ok: false, reason: 'busy' }],
+  )
+  assert.deepEqual(sent().slice(1), [{ code: 'Three' }])
+  assert.deepEqual(await call(p, 'choose', { title: 'Two' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  // no such row, no row said, one that a filter has put away
+  for (const input of [{ title: 'Nine' }, {}, { title: 3 }])
+    assert.deepEqual(await call(p, 'choose', input), invalid)
+  await p.evaluate(`document.querySelector('[data-r-do]').click()`)
+  assert.deepEqual(await call(p, 'choose', { title: 'One "a"' }), invalid)
+  assert.equal(sent().length, 2)
+  // with nothing to load there is nothing to tell
+  assert.deepEqual(await call(p, 'mark', { title: 'Three' }), {})
+  assert.equal(
+    await p.evaluate(`document.documentElement.getAttribute('data-v-chosen')`),
+    'Three',
+  )
+})
+
+test('a tool on the button of a live row presses the row the answer brought, and says one is switched off', async t => {
+  const site = await serveSite(t, {
+    prepare: async dir => {
+      await edit(dir, 'site.json', ['values', 9], {
+        name: 'chosen',
+        type: 'text',
+        initial: '',
+        keep: 'view',
+      })
+      await edit(dir, 'pages/items.json', ['root', 'children', 99], {
+        id: 'book',
+        kind: 'column',
+        live: {
+          source: 'save',
+          load: 'trigger',
+          send: { code: { value: 'chosen' } },
+        },
+        children: [
+          {
+            id: 'booked',
+            kind: 'text',
+            props: { level: 'p', runs: [{ text: 'Booked' }] },
+          },
+        ],
+      })
+      await edit(dir, 'pages/items.json', ['root', 'children', 99], {
+        id: 'orders',
+        kind: 'list',
+        repeat: { source: 'feed', max: 10 },
+        live: { source: 'items', load: 'view', rows: 'rows' },
+        children: [
+          {
+            id: 'order',
+            kind: 'column',
+            children: [
+              {
+                id: 'take',
+                kind: 'button',
+                props: { label: 'Take' },
+                tool: { name: 'take', description: 'Takes one by its title.' },
+                on: [
+                  {
+                    on: 'click',
+                    do: {
+                      value: 'chosen',
+                      to: { from: 'item', field: 'title' },
+                    },
+                  },
+                  { on: 'click', do: { load: 'book' } },
+                ],
+              },
+            ],
+          },
+        ],
+      })
+    },
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  await signIn(p, site.origin)
+  await go(p, site.origin + '/items/')
+  await within(
+    async () => (await names(p)).includes('take'),
+    'the tool of a live row is not listed',
+  )
+  assert.deepEqual(await call(p, 'take', { title: 'item /0/1' }), {
+    state: 'ready',
+  })
+  assert.deepEqual(site.backend.calls.at(-1)!.body, { code: 'item /0/1' })
+  assert.deepEqual(await call(p, 'take', { title: 'item /0/9' }), {
+    ok: false,
+    reason: 'invalid',
+    field: 'title',
+  })
+  await p.evaluate(
+    `document.querySelectorAll('[data-r-tool=take]')[0].disabled = true`,
+  )
+  assert.deepEqual(await call(p, 'take', { title: 'item /0/0' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+})

@@ -11,15 +11,18 @@ export function toolMarks(plans: ToolPlan[]) {
   const tools = new Map<string, string>()
   const fires = new Map<string, string>()
   const changes = new Map<string, string>()
+  const picks = new Map<string, string>()
   const add = (to: Map<string, string>, id: string, name: string) => {
     const had = to.get(id)
     to.set(id, had === undefined ? name : `${had} ${name}`)
   }
   for (const p of plans) {
-    add(p.changes ? changes : tools, p.node, p.name)
+    // a row's button is there once for each row: its list carries the name
+    add(p.changes ? changes : tools, p.rows?.list ?? p.node, p.name)
+    if (p.rows) picks.set(p.node, p.name)
     if (p.fire !== undefined) add(fires, p.fire, p.name)
   }
-  return { tools, fires, changes }
+  return { tools, fires, changes, picks }
 }
 
 /** The names written in one mark attribute anywhere in a drawn tree. */
@@ -52,10 +55,48 @@ function addresses(
   return into
 }
 
+/** The most rows of a list drawn with the page that a tool names one by one. */
+const NAMED_ROWS = 50
+
+/** What each row's button sets, by its tool; `undefined` for a list the page fills later. */
+function picked(
+  e: HtmlNode | string,
+  into = new Map<string, Set<string> | undefined>(),
+) {
+  if (typeof e === 'string') return into
+  const { 'data-r-tool': name, 'data-r-set': later } = e.attrs ?? {}
+  if (typeof name === 'string') {
+    const to = /(?:^| )click:value:[^:]+:to:(\S*)/.exec(
+      String(e.attrs!['data-l-on'] ?? ''),
+    )?.[1]
+    if (!into.has(name)) into.set(name, new Set())
+    if (later !== undefined) into.set(name, undefined)
+    else if (to) into.get(name)?.add(decodeURIComponent(to))
+  }
+  for (const c of e.children ?? []) picked(c, into)
+  return into
+}
+
+/** The input of a row's tool, with the rows it can name where they are few and all there. */
+function withRows(p: ToolPlan, values: Set<string> | undefined): ToolPlan {
+  const field = p.rows?.field
+  const was = field === undefined ? undefined : p.input.properties[field]
+  if (!was || was.type === 'boolean' || !values?.size) return p
+  if (values.size > NAMED_ROWS) return p
+  const all = [...values].map(v => (was.type === 'number' ? Number(v) : v))
+  return {
+    ...p,
+    input: {
+      ...p.input,
+      properties: { ...p.input.properties, [field!]: { ...was, enum: all } },
+    },
+  }
+}
+
 /** Keeps in each mark only the names in `listed`; a mark left empty is removed. */
 function prune(e: HtmlNode | string, listed: Set<string>) {
   if (typeof e === 'string') return
-  for (const attr of ['data-t', 'data-tf', 'data-tm']) {
+  for (const attr of ['data-t', 'data-tf', 'data-tm', 'data-r-tool']) {
     const names = e.attrs?.[attr]
     if (typeof names !== 'string') continue
     const kept = names.split(' ').filter(n => listed.has(n))
@@ -70,7 +111,9 @@ const hints = (p: ToolPlan) => ({
   ...(p.class === 'read' && { readOnlyHint: true }),
   ...(p.class === 'send' && { consequentialHint: true }),
   // its answer can hold words that came from a server
-  ...((p.kind === 'act' || p.returns) && { untrustedContentHint: true }),
+  ...(((p.kind === 'act' && !p.rows) || p.returns) && {
+    untrustedContentHint: true,
+  }),
 })
 
 const entry = (p: ToolPlan, trap: string, to?: string) => {
@@ -84,7 +127,8 @@ const entry = (p: ToolPlan, trap: string, to?: string) => {
 }
 
 /** Whether the rows script answers it (scripts/rowsHost.ts), as an island answers an act. */
-const byRows = (p: ToolPlan) => p.verb !== undefined && p.verb !== 'scheme'
+const byRows = (p: ToolPlan) =>
+  !!p.rows || (p.verb !== undefined && p.verb !== 'scheme')
 
 const entryOf = (p: ToolPlan, trap: string) => ({
   n: p.name,
@@ -94,7 +138,11 @@ const entryOf = (p: ToolPlan, trap: string) => ({
   k: p.changes ? 'm' : byRows(p) ? 'a' : KIND[p.kind],
   // the name the island hears
   ...(p.act === undefined ? {} : { a: { name: p.act } }),
-  ...(byRows(p) && { a: { name: p.verb, rows: 1 } }),
+  ...(byRows(p) && {
+    a: p.rows
+      ? { name: p.name, rows: p.rows.field }
+      : { name: p.verb, rows: 1 },
+  }),
   ...(p.confirm === 'visitor' ? { w: 1 } : {}),
   // the call stays open for what the visitor's press brings back
   ...(p.confirm === 'visitor' && p.returns ? { o: 1 } : {}),
@@ -141,7 +189,10 @@ export function lowerTools(
   )
   prune(root, new Set(kept.map(p => p.name)))
   if (!kept.length) return
-  const table = kept.map(p => entry(p, trap, to.get(p.name)))
+  const values = picked(root)
+  const table = kept.map(p =>
+    entry(withRows(p, values.get(p.name)), trap, to.get(p.name)),
+  )
   const content = JSON.stringify(table)
   return {
     /** A tool needs the second script. */

@@ -116,8 +116,11 @@ function placedBad(
   f: Found & { origin?: unknown },
 ): [string, string?] | null {
   const path = f.node.tool === undefined ? 'acts' : 'tool'
-  if (f.inRepeat)
-    return ['It is inside a repeating node, so its name would repeat.']
+  // the tool of a row's button stands on its list, once
+  if (f.inRepeat && (f.origin as Origin | undefined)?.kind !== 'rowButton')
+    return [
+      `It is inside a repeating node, so its name would repeat${path === 'tool' ? ': move it out, or let the button set a site value from its row' : ''}.`,
+    ]
   if (f.uses > 1)
     return [
       'Its component is used more than once on the page, so its name would repeat.',

@@ -518,6 +518,10 @@ function draw(
     'data-t': ctx.tools?.get(w.id),
     'data-tf': ctx.fires?.get(w.id),
     'data-tm': ctx.changes?.get(w.id),
+    // a copy in a row has the id of the button and `~n`
+    'data-r-tool': ctx.picks?.size
+      ? ctx.picks.get(w.id.replace(/~\d+/g, ''))
+      : undefined,
     // a tooltip (CSS only) and the words a screen reader reads as the node's description
     'data-tip': tip,
     'aria-description': tip,

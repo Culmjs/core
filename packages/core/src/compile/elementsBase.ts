@@ -54,6 +54,8 @@ export type ElementCtx = {
   fires?: ReadonlyMap<string, string>
   /** Node id to the name written as its element's `data-tm`: an act that stands for those the island offers now. */
   changes?: ReadonlyMap<string, string>
+  /** Node id of a row's button to the name written as `data-r-tool` on each of its copies. */
+  picks?: ReadonlyMap<string, string>
   /** The kinds plug-ins add. */
   kinds?: ReadonlyMap<string, KindSpec>
   /** The islands the registry holds, by name. */
