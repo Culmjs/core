@@ -70,7 +70,7 @@ function site(): SiteDocument {
 }
 
 const SEEN = `(()=>{const v=document.querySelector('video'),shown=[...document.querySelectorAll('main button')].filter(b=>b.getClientRects().length).map(b=>b.textContent);return [v.paused?'still':'plays',...shown]})()`
-async function open(t: TestContext, reduce = false) {
+async function open(t: TestContext, reduce = false, saveData = false) {
   const built = compileSite(site(), {
     registry,
     links: {
@@ -95,7 +95,13 @@ async function open(t: TestContext, reduce = false) {
       .end(body)
   })
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
-  const b = await openBrowser()
+  const b = await openBrowser(
+    saveData
+      ? {
+          initScript: `Object.defineProperty(navigator,'connection',{value:Object.assign(new EventTarget(),{saveData:true})})`,
+        }
+      : {},
+  )
   assert.ok(b.ok, JSON.stringify(b))
   t.after(async () => {
     await b.browser.close()
@@ -190,5 +196,37 @@ test('the film of a page that was swapped in plays too', async t => {
   assert.equal(await p.evaluate(`window.same`), 1)
   await press(p, 'stop2')
   await until(p, ['still', 'start2'])
+  assert.deepEqual(p.errors, [])
+})
+
+test('a film plays with no sound when it plays by itself, also after the visitor turned the sound on', async t => {
+  const p = await open(t)
+  await until(p, PLAYS)
+  // a browser lets only a gesture turn the sound on
+  await p.evaluate(`document.querySelector('video').muted=false`, {
+    userGesture: true,
+  })
+  await p.evaluate(`scrollTo(0,1200)`)
+  await until(p, STILL)
+  await p.evaluate(`scrollTo(0,0)`)
+  await until(p, PLAYS)
+  assert.equal(await p.evaluate(`document.querySelector('video').muted`), true)
+})
+
+test('a film stops when the visitor turns motion down while it plays, and starts again when they turn it up', async t => {
+  const p = await open(t)
+  await until(p, PLAYS)
+  await p.setReducedMotion(true)
+  await until(p, STILL)
+  await p.setReducedMotion(false)
+  await until(p, PLAYS)
+})
+
+test('under Save-Data a film waits for the visitor', async t => {
+  const p = await open(t, false, true)
+  await settle()
+  await until(p, STILL)
+  await press(p, 'start')
+  await until(p, PLAYS)
   assert.deepEqual(p.errors, [])
 })
