@@ -218,3 +218,26 @@ test('spanColumns is said to do nothing only where no block around it has column
     'w',
   ])
 })
+
+test('a current layer is said to do nothing only on a text that nothing marks', () => {
+  const look = { style: { base: {}, current: { color: 'brand' } } }
+  const linked = {
+    level: 'p',
+    runs: [{ text: 'Studio', link: { url: 'https://example.org' } }],
+  }
+  const lost = (outer: Node) =>
+    silentLosses(site(outer)).map(p => `${p.nodeId} ${p.path}: ${p.message}`)
+  const [said, ...more] = lost(n('t', 'text', linked, look))
+  assert.match(said!, /^t style\.current: .*"current": "auto".*true/)
+  assert.deepEqual(more, [])
+  for (const current of ['auto', true, false])
+    assert.deepEqual(lost(n('t', 'text', { ...linked, current }, look)), [])
+  const list = (props: object) =>
+    n('l', 'column', props, {
+      children: [n('t', 'text', linked, look)],
+    })
+  assert.deepEqual(lost(list({ current: 'auto' })), [])
+  assert.equal(lost(list({})).length, 1)
+  // a button is marked by its state or its tabs as well
+  assert.deepEqual(lost(n('b', 'button', { label: 'Go' }, look)), [])
+})

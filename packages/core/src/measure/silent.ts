@@ -214,6 +214,16 @@ export function silentLosses(
               `${path}.links`,
               `links does nothing on a ${w.kind}: it is for the links in the words of a text.${w.kind === 'menu' ? ' A menu takes "linkHover", and "links": "inherit" in its props.' : ''}`,
             )
+      if (w.kind === 'text' && w.style?.current && p.current === undefined) {
+        // a list or a column with `current: "auto"` marks the links inside it; what stands round a component is known only where it is used
+        let up = above.get(w)
+        while (up && up.props?.current === undefined) up = above.get(up)
+        if (up === null)
+          say(
+            'style.current',
+            'The current layer does nothing here: nothing marks this text. Set "current": "auto" in its props, or in those of a block around it, to mark the link to the open page or to the part being read, or true to mark it by hand.',
+          )
+      }
       const cap = declPaths(w.style).find(
         ([, d]) => d.dropCap && d.dropCap !== 'none',
       )
