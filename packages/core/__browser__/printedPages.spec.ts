@@ -471,3 +471,28 @@ test('covers that a motion opens: what they cover is on the sheet', () => {
     ],
   )
 })
+
+test('two captions in one place by a margin, of which the last is left', () =>
+  prints(
+    [
+      block(
+        'pin',
+        'box',
+        {},
+        [
+          block('stage', 'column', {}, [
+            say('one', 'First caption'),
+            say('two', 'Second caption', { margin: [-45, 0, 0, 0] }),
+          ]),
+        ],
+        scroll(
+          [
+            step({ id: 'one' }, { opacity: 1 }, { opacity: 0 }),
+            step({ id: 'two' }, { opacity: 0 }, { opacity: 1 }),
+          ],
+          { pinPx: 900 },
+        ),
+      ),
+    ],
+    ['Second caption'],
+  ))

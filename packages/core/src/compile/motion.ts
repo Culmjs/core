@@ -815,6 +815,12 @@ export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
     const [a, b] = [chain(g.node), chain(h.node)]
     const both = a.find(x => b.includes(x))
     if (!both || both === g.node || both === h.node) return false
+    const kids = both.children ?? []
+    const [i, j] = [a, b]
+      .map(x => kids.indexOf(x[x.indexOf(both) - 1]!))
+      .sort((x, y) => x - y) as [number, number]
+    if (g.owner === h.owner && kids.slice(i + 1, j + 1).every(drawnUp))
+      return true
     const lie = [a, b].map(x => x.slice(0, x.indexOf(both)).some(lies))
     return g.owner === h.owner ? lie[0]! || lie[1]! : lie[0]! && lie[1]!
   }
