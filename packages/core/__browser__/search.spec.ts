@@ -239,6 +239,11 @@ test('a key opens the dialog, the index is fetched once, every word has to match
       (await hits(p)).map(h => h[0]),
       ['راهنما'],
     )
+    await type(p, 'كتاب فارسي ميخواهم')
+    assert.deepEqual(
+      (await hits(p)).map(h => h[0]),
+      ['راهنما'],
+    )
     await type(p, 'nowhere')
     assert.deepEqual(await hits(p), [])
     assert.equal(await js(p, said), 'No results')
