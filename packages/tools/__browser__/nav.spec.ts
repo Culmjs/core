@@ -1317,6 +1317,11 @@ test('tabs: two tabs whose replies store different texts in one value settle, an
   await set('new')
   await set('go')
   assert.deepEqual((await asks())[1], ['new'])
+  // what a script presses is no visitor
+  await p.evaluate(`document.body.click()`)
+  await set('new')
+  await set('go')
+  assert.deepEqual((await asks())[1], ['new'])
   await p.pointer(5, 5, true)
   await set('new')
   await set('go')

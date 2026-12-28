@@ -327,6 +327,36 @@ test('a question that is asked after another starts with nothing chosen, whateve
   ])
 })
 
+test('a question that a state of the header hides starts with nothing chosen too', () => {
+  const at = (values: string[], header: object) => {
+    const doc = siteWith([
+      form(
+        { name: 'b', values, initial: values[0], follows: 'b' },
+        field(
+          'b',
+          { input: 'radio', options, value: 'yes' },
+          shownAt('m', 'on'),
+        ),
+      ),
+    ])
+    const ask = {
+      ...node('hform', 'form', [field('hf', { input: 'checkbox' })]),
+      props: { formId: 'H' },
+    } as Node
+    doc.header.children = [ask, ...(doc.header.children ?? [])]
+    doc.header.state = [
+      { name: 'm', values: 'on-off', initial: 'off', ...header },
+    ] as never
+    return validateSite(doc, registry).map(p => p.message)
+  }
+  assert.deepEqual(at(['none', 'yes', 'no'], { follows: 'hf' }), [])
+  assert.deepEqual(at(['yes', 'no'], { follows: 'hf' }), [
+    'The state "b" starts as "yes", but its field is asked only after another answer, so it starts with nothing chosen: give the state one more value for that, and start there.',
+  ])
+  // a state of the header that follows nothing asks no question
+  assert.deepEqual(at(['yes', 'no'], {}), [])
+})
+
 test('a circle in a component is refused where the component is used', () => {
   const root = form(
     { name: 'ready', values: 'on-off', initial: 'off', follows: 'one' },

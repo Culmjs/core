@@ -484,6 +484,48 @@ test('a block that nobody was asked is not filled in; a hidden field in a block 
       assert.deepEqual(await p.evaluate(send), { ...base, a: 'no' })
     },
   )
+  // a button hides a block in which every field is hidden already: nothing but the block itself changes
+  const step = {
+    base: { hidden: true },
+    when: [
+      { state: 'sa', is: 'yes', decl: { hidden: false } },
+      { state: 'step', is: 'b', decl: { hidden: true } },
+    ],
+  }
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          ask('a'),
+          ask('b'),
+          {
+            ...node('two', 'column', [field('may', {}, when('sb', 'yes'))]),
+            style: step,
+          },
+          field('w', {}, when('done', 'on')),
+          button('nx', { label: 'Next' }, set('step', 'b')),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [
+          after1('a'),
+          after1('b'),
+          onOff('done', 'two'),
+          { name: 'step', values: ['a', 'b'], initial: 'a' },
+        ],
+      } as Node,
+    ],
+    {},
+    async p => {
+      await p.evaluate(choose('a', 'yes'))
+      assert.equal(await p.evaluate(shows('w')), true)
+      await p.evaluate(
+        `(document.querySelector('main button').click(), new Promise(r => setTimeout(r, 50)))`,
+      )
+      assert.equal(await p.evaluate(shows('w')), false)
+    },
+  )
 })
 
 test('a page whose states wait for each other still answers', async () => {
@@ -568,6 +610,16 @@ test('with scripts off a question nobody was asked sends no choice made in advan
     assert.deepEqual(await p.evaluate(send), { ...base, ...empty })
     await p.evaluate(choose('a', 'no'))
     assert.deepEqual(await p.evaluate(send), { ...base, a: 'no', ...empty })
+  })
+})
+
+test('a text that is there before its question shows is not replaced by the one made in advance', async () => {
+  await openDoc(browser, [preset()], {}, async p => {
+    await p.evaluate(watch)
+    // no event, as when the browser gives a text back
+    await p.evaluate(`void (${q('t')}.value = 'typed before')`)
+    await p.evaluate(choose('a', 'yes'))
+    assert.equal(await p.evaluate(`${q('t')}.value`), 'typed before')
   })
 })
 
@@ -1015,6 +1067,7 @@ test('after Back an unticked box stays unticked and a cleared text empty; what w
           bound('same', 'news', { input: 'checkbox' }),
           bound('cleared', 'city'),
           bound('first', 'city'),
+          bound('again', 'city'),
           bound('left', 'city'),
           button('go', { label: 'Send', type: 'submit' }),
         ]),
@@ -1032,7 +1085,7 @@ test('after Back an unticked box stays unticked and a cleared text empty; what w
       },
     },
     async p => {
-      const read = `(f => [...['kept', 'gone', 'mine', 'r1', 'r2', 'cleared', 'first', 'left'].map(n => f[n].value), ...['t1', 't2', 'offers', 'same'].map(n => f[n].checked)])(document.querySelector('main form').elements)`
+      const read = `(f => [...['kept', 'gone', 'mine', 'r1', 'r2', 'cleared', 'first', 'again', 'left'].map(n => f[n].value), ...['t1', 't2', 'offers', 'same'].map(n => f[n].checked)])(document.querySelector('main form').elements)`
       await p.evaluate(
         `(__culm.set('city', 'rome'), __culm.set('news', true), new Promise(r => setTimeout(r, 20)))`,
       )
@@ -1043,23 +1096,38 @@ test('after Back an unticked box stays unticked and a cleared text empty; what w
       await p.evaluate(choose('r1', 'yes'))
       await p.evaluate(type('cleared', ''))
       await p.evaluate(type('first', 'oslo'))
+      // the same words as the value, but typed
+      await p.evaluate(type('again', 'rome'))
       const mine = [
-        ...['pretext', '', 'my own', 'yes', 'no', '', 'oslo', 'rome'],
+        ...['pretext', '', 'my own', 'yes', 'no', '', 'oslo', 'rome', 'rome'],
         ...[false, true, false, true],
       ]
       assert.deepEqual(await p.evaluate(read), mine)
+      // at once, not only as the page leaves: a browser may end a page without a word
+      assert.match(
+        JSON.stringify(await p.evaluate(`history.state`)),
+        /\["t1",0\].*\["cleared",0\]/,
+      )
       // twice: what came back once is known the second time too
       for (const n of [1, 2]) {
         // another script may take the entry's state for its own
-        if (n === 2) await p.evaluate(`history.replaceState(null, '')`)
+        if (n === 2) await p.evaluate(`history.replaceState({ y: 7 }, '')`)
         await goBack(p, loaded)
         await new Promise(r => setTimeout(r, 100))
         assert.deepEqual(await p.evaluate(read), mine, `Back ${n}`)
       }
       // the history entry says which fields, and nothing that was typed
       const kept = JSON.stringify(await p.evaluate(`history.state`))
-      assert.match(kept, /\["mine",0\]/)
+      assert.match(kept, /^\{"y":7,.*\["mine",0\]/)
       assert.doesNotMatch(kept, /my own|left|same|kept/)
+      // a value that changed while the page was away goes to the field left alone
+      await p.evaluate(
+        `addEventListener('pagehide', () => sessionStorage.setItem('culm-v-city', '"bonn"'))`,
+      )
+      await goBack(p, loaded)
+      await new Promise(r => setTimeout(r, 100))
+      const left = mine.indexOf('rome', mine.indexOf('rome') + 1)
+      assert.deepEqual(await p.evaluate(read), mine.with(left, 'bonn'))
       // a reset gives every field to its value and its choice again
       await p.evaluate(
         `(document.querySelector('main form').reset(), new Promise(r => setTimeout(r, 50)))`,
@@ -1072,14 +1140,15 @@ test('after Back an unticked box stays unticked and a cleared text empty; what w
           'pretext',
           'no',
           'no',
-          'rome',
-          'rome',
-          'rome',
+          'bonn',
+          'bonn',
+          'bonn',
+          'bonn',
         ],
         ...[true, true, true, true],
       ]
       assert.deepEqual(await p.evaluate(read), fresh)
-      await p.evaluate(type('first', 'bonn'))
+      await p.evaluate(type('first', 'rome'))
       await p.evaluate(
         `(document.querySelector('main form').reset(), new Promise(r => setTimeout(r, 50)))`,
       )
@@ -1095,6 +1164,7 @@ test('after Back a Send before the page has loaded carries no hidden answer', as
     ...l,
     field('word', {}, when('sb', 'yes')),
     field('box', { input: 'checkbox', checked: true }, when('sb', 'yes')),
+    field('closed', { disabled: true }, when('sa', 'no')),
   ])
   await openDoc(browser, [form], { slow: 1500 }, async p => {
     await p.evaluate(choose('a', 'yes'))
@@ -1107,6 +1177,7 @@ test('after Back a Send before the page has loaded carries no hidden answer', as
     assert.equal(await p.evaluate(`document.readyState`), 'interactive')
     assert.equal(await p.evaluate(shows('b')), false)
     assert.equal(await p.evaluate(shows('c')), false)
+    assert.equal(await p.evaluate(`${q('closed')}.disabled`), true)
     await p.evaluate(watch)
     assert.deepEqual(await p.evaluate(send), { ...base, a: 'no' })
     // what is hidden is not lost: it is there when its question shows again
@@ -1674,6 +1745,22 @@ test('a Persian date in a question that an answer hides is asked, held and sent 
       await p.evaluate(pick('no'))
       assert.deepEqual(await p.evaluate(are), Array(3).fill([true, false]))
       assert.deepEqual(await sent(), ['no', undefined])
+      // a script that empties the date while nobody is asked leaves the lists so; emptied when it shows, it holds the form again
+      const empty = `(e => { e.value = ''; e.dispatchEvent(new Event('change', { bubbles: true })) })(${q('day')})`
+      await p.evaluate(empty)
+      assert.deepEqual(await p.evaluate(are), Array(3).fill([true, false]))
+      await p.evaluate(pick('yes'))
+      await p.evaluate(
+        `[1, 1, 1405, ''].forEach((v, i) => { const s = ${lists}[i % 3]; s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })) })`,
+      )
+      await p.evaluate(empty)
+      assert.deepEqual(await p.evaluate(are), Array(3).fill([false, true]))
+      // a day alone, taken back
+      await p.evaluate(
+        `[1, ''].forEach(v => { const s = ${lists}[0]; s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })) })`,
+      )
+      assert.deepEqual(await p.evaluate(are), Array(3).fill([false, true]))
+      assert.equal(await sent(), undefined)
     },
   )
 })
