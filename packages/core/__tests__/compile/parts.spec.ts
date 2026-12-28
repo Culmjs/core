@@ -28,6 +28,11 @@ const popover = (props: object = {}): Node =>
     ...node('pop', 'box', [text('in', 'x')]),
     props: { layer: 'popover-auto', ...props },
   }) as Node
+const dialog = {
+  ...node('dlg', 'box', [text('dt', 'x')]),
+  props: { layer: 'dialog', labelledBy: 'dt' },
+} as Node
+const needed = field('f', { required: true })
 const value = (keep: string, more: object = {}) =>
   ({
     values: [{ name: 'q', type: 'text', initial: '', keep, ...more }],
@@ -89,6 +94,12 @@ const NEEDS: Record<string, [Node[], Partial<SiteDocument>?][]> = {
         } as Node,
       ],
     ],
+    // a layer in the form, and its language's own words for a field that is empty or wrong
+    ...[popover(), dialog].map((n): [Node[]] => [[form([needed, n])]]),
+    ...['missing', 'wrong'].map((k): [Node[], Partial<SiteDocument>] => [
+      [form([needed])],
+      { languages: [{ code: 'en', labels: { [k]: 'Oh' } }] },
+    ]),
   ],
   LAYER: [
     [
@@ -97,6 +108,17 @@ const NEEDS: Record<string, [Node[], Partial<SiteDocument>?][]> = {
           ...node('h', 'column', [button({}, { ...click, style: hiddenBy })]),
           state: [onOff()],
         } as Node,
+      ],
+    ],
+    // a menu folded into a details, and a dialog opened from a popover
+    [[{ ...node('n', 'menu'), props: { as: 'dropdown' } } as Node]],
+    [
+      [
+        {
+          ...popover(),
+          children: [button({ opens: 'dlg', command: 'show-modal' })],
+        } as Node,
+        dialog,
       ],
     ],
   ],
