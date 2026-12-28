@@ -1196,6 +1196,85 @@ test('after Back a Send before the page has loaded carries no hidden answer', as
   })
 })
 
+test('after Back a live form too has what the visitor did, and sends no hidden answer before the page has loaded', async () => {
+  const keyed = (id: string, props: object, more: object = {}) =>
+    ({
+      ...node(id, 'field'),
+      props: { label: id, key: id, ...props },
+      ...more,
+    }) as Node
+  const names = ['a', 'word', 'box', 'gone', 'city', 'left']
+  const follows = { bind: { value: { from: 'value', field: 'town' } } }
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          keyed('a', { input: 'radio', options: yesNo }),
+          keyed('word', { value: 'pretext' }, { style: when('sa', 'yes') }),
+          keyed(
+            'box',
+            { input: 'checkbox', checked: true },
+            { style: when('sa', 'yes') },
+          ),
+          keyed('gone', { value: 'pretext' }, { style: when('sa', 'no') }),
+          keyed('city', {}, follows),
+          keyed('left', {}, follows),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: {},
+        required: false,
+        state: [after1('a')],
+        live: {
+          source: 'save',
+          load: 'submit',
+          send: Object.fromEntries(names.map(n => [n, { field: n }])),
+        },
+      } as Node,
+    ],
+    {
+      slow: 1500,
+      site: {
+        backends: [{ name: 'api', url: 'https://api.example' }],
+        liveSources: [
+          { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+        ],
+        values: [{ name: 'town', type: 'text', initial: 'oslo', keep: 'tab' }],
+      },
+    },
+    async p => {
+      const k = (n: string) => `document.querySelector('[data-key=${n}]')`
+      const put = (n: string, v: string) =>
+        p.evaluate(
+          `(e => { e.value = '${v}'; e.dispatchEvent(new Event('input', { bubbles: true })) })(${k(n)})`,
+        )
+      const sent = async () => {
+        await p.evaluate(
+          `(window.bodies = [], window.fetch = async (u, o) => (bodies.push(JSON.parse(o.body)), new Response('{}')), document.querySelector('[type=submit]').click(), new Promise(r => setTimeout(r, 50)))`,
+        )
+        return p.evaluate<object[]>(`bodies`)
+      }
+      await p.evaluate(`__culm.set('town', 'rome')`)
+      await p.evaluate(pick('yes'))
+      await put('word', 'mine')
+      await p.evaluate(`${k('box')}.click()`)
+      await p.evaluate(pick('no'))
+      await put('gone', '')
+      await put('city', '')
+      await goBack(p, `window.__culm && document.querySelector(':checked')`)
+      assert.equal(await p.evaluate(`document.readyState`), 'interactive')
+      const now = { a: 'no', gone: '', city: '', left: 'rome' }
+      assert.deepEqual(await sent(), [now])
+      for (let n = 0; n < 100 && !(await p.evaluate(loaded)); n++)
+        await new Promise(r => setTimeout(r, 50))
+      await p.evaluate(pick('yes'))
+      assert.deepEqual(await sent(), [
+        { a: 'yes', word: 'mine', box: false, city: '', left: 'rome' },
+      ])
+    },
+  )
+})
+
 test('a bound select shows nothing for a value it does not have', async () => {
   await openDoc(
     browser,

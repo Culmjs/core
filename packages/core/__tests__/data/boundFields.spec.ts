@@ -103,7 +103,7 @@ test('a field that may not start from data says why', () => {
   )
 })
 
-test('a use, a look or a property cannot make a box that data ticks required, nor a filled field a password', () => {
+test('a use or a look cannot make a box that data ticks required, nor a filled field a password', () => {
   const said = (root: Node, more: object, use: object = {}) =>
     validateSite(
       {

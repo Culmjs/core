@@ -167,7 +167,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
- * The history entry keeps which fields the visitor changed (`f`: name and place among its namesakes), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
+ * The history entry keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
  * or not ticked, and the script writes to none of them. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
  * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
@@ -176,9 +176,11 @@ export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
 var d=document,E=Element.prototype,C="input,select,textarea",on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true),
 all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),up=(e,s)=>E.closest.call(e,s),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
 first=t=>E.querySelector.call(up(t,"fieldset")||up(t,"label")||t,C)||t,
+mark=i=>i.name||A(i,"data-key"),
+like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>!i._cs&&mark(i)==k),
 save=()=>{
 var f=[];
-all(C,i=>{if(i._fu)f.push([i.name,[...d.getElementsByName(i.name)].indexOf(i)])});
+all(C,i=>{if(i._fu)f.push([mark(i),like(mark(i)).indexOf(i)])});
 try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
 },
 val=t=>{
@@ -262,7 +264,7 @@ var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward
 on("click",hard);
 on("submit",hard);
 addEventListener("pagehide",save);
-if(back)try{history.state.f.forEach(x=>(d.getElementsByName(x[0])[x[1]]||{})._fu=1)}catch(e){}
+if(back)try{history.state.f.forEach(x=>(like(x[0])[x[1]]||{})._fu=1)}catch(e){}
 M.observe(d.documentElement,{attributes:true,subtree:true,childList:true});
 try{run()}catch(e){}
 addEventListener("pageshow",()=>{
