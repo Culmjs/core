@@ -54,7 +54,7 @@ const video: Node = {
   props: { assetId: 'film' },
   placement: { mode: 'behind', x: 0, y: 0 },
 } as Node
-const scheme = (to: 'light' | 'dark'): Node =>
+const scheme = (to: 'light' | 'dark' | 'auto'): Node =>
   ({
     ...node('turn', 'button'),
     props: { label: 'Turn' },
@@ -89,13 +89,20 @@ const places = `(() => {
 const prints = async (
   nodes: Node[],
   want: string[],
-  o: { look?: Partial<Look>; act?: (p: Page) => Promise<void> } = {},
+  o: {
+    look?: Partial<Look>
+    scheme?: 'light' | 'dark'
+    act?: (p: Page) => Promise<void>
+  } = {},
 ) => {
   for (const width of [718, 1047])
     await openDoc(
       browser,
       nodes,
-      { site: { print: true, look: { ...LOOK, dark: 'light', ...o.look } } },
+      {
+        site: { print: true, look: { ...LOOK, dark: 'light', ...o.look } },
+        ...(o.scheme && { scheme: o.scheme }),
+      },
       async p => {
         await o.act?.(p)
         await p.setViewport(width, 1000)
@@ -360,7 +367,7 @@ test('words over a video, with a colour of their own on a narrow window', () =>
   ))
 
 test('a page that is dark, and one whose button the visitor pressed', async () => {
-  const nodes = (to: 'light' | 'dark') => [
+  const nodes = (to: 'light' | 'dark' | 'auto') => [
     scheme(to),
     say('p', 'Plain'),
     block('hero', 'column', { base: { padding: 20 } }, [
@@ -371,6 +378,12 @@ test('a page that is dark, and one whose button the visitor pressed', async () =
   const words = ['Plain', 'Over a film']
   await prints(nodes('light'), words, { look: { dark: 'dark' } })
   await prints(nodes('light'), words, { look: { dark: 'dark' }, act: press })
+  for (const scheme of ['light', 'dark'] as const)
+    await prints(nodes('auto'), words, {
+      look: { dark: 'dark' },
+      scheme,
+      act: press,
+    })
   await prints(nodes('dark'), words, { look: { dark: 'light' }, act: press })
   await prints(nodes('dark'), words, { look: { dark: 'auto' }, act: press })
 })
