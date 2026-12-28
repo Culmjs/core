@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- A page of [what Culm does, and what it does not](docs/not-supported.md): lazy loading, srcset, carousels, server rendering, payments and other words people look for, each with yes or no and where it is or what to use instead. The longest paragraphs of [Nodes](docs/overview.md#nodes) are lists now, with the same text.
 - `culm build` and `culm check` say when a site is still called "My site", the name `culm init` gives it, and an agent reads it as `nameHint` in `describe`.
 - **`culm check` takes `--pages` and `--widths`**, to look at a part of a site: `culm check --pages home,book --widths 390`. `--classes 1` now opens no browser and needs none, and `--classes 3` takes no pictures; so does the MCP `measure` ([folder-sites.md](docs/folder-sites.md#a-part-of-the-check)).
 - **`culm render` and the MCP `render` say which layout they drew**, `phone`, `tablet` or `desktop`: a 600 px wide picture is the phone layout.
