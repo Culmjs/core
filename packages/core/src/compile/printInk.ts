@@ -281,7 +281,7 @@ export function printInk(
           '',
           `color:${c}!important` +
             (has('textFill')
-              ? ';background-image:none!important;-webkit-text-fill-color:currentcolor!important'
+              ? ';background-image:none!important;background-clip:border-box!important;-webkit-text-fill-color:currentcolor!important'
               : '') +
             (has('textStroke')
               ? ';-webkit-text-stroke-color:currentcolor!important'

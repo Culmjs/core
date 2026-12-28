@@ -33,7 +33,14 @@ import {
 } from './motionTracks.ts'
 import { colorCss } from '../style/decl.ts'
 import { directPath } from './elementsShape.ts'
-import { heldAside, isRow, neg, pick, withTextStyle } from './stylesRules.ts'
+import {
+  hasOwnBox,
+  heldAside,
+  isRow,
+  neg,
+  pick,
+  withTextStyle,
+} from './stylesRules.ts'
 import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
@@ -1122,11 +1129,14 @@ export const printedColours = (
   for (const { node, part, end } of endsOf(tree, registry, o)) {
     const d = pick(end as Decl, ['color', 'bg'])
     if (part !== 'block' || !Object.keys(d).length) continue
+    const st = withTextStyle(node, o.texts ?? [])
+    // a ground that a motion alone gives such letters is drawn inside them only, and is none
+    if (d.bg && st.base?.textFill && !hasOwnBox(st)) d.bg = '#00000000'
     // a motion that repeats is an entry beside the one that ends
     out.set(node.id, {
       ...out.get(node.id),
       ...d,
-      ...pick(node.style?.print, Object.keys(d) as (keyof Decl)[]),
+      ...pick(st.print, Object.keys(d) as (keyof Decl)[]),
     })
   }
   return out

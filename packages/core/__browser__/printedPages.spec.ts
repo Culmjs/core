@@ -863,3 +863,37 @@ test('a motion that ends and one that repeats, each with a colour of one block',
       'Ground repeats 1',
     ],
   ))
+
+test('letters that are a gradient, with a ground from a motion, from print or none', () => {
+  const dark = { textFill: { angle: 0, from: NAVY, to: '#224466' } } as const
+  const pale = { textFill: { angle: 0, from: PALE, to: WHITE } } as const
+  const film = (id: string, n: Node) =>
+    block(id, 'box', { base: { position: 'relative', padding: 20 } }, [
+      { ...video, id: `${id}v` },
+      n,
+    ])
+  const turns = [step('self', { bg: WHITE }, { bg: NAVY })]
+  return prints(
+    [
+      say('f1', 'No ground', dark),
+      film('g2', say('f2', 'Pale on a film', pale)),
+      say('f3', 'Dark in print', dark, { print: { bg: NAVY } }),
+      say('f4', 'Pale in print', pale, { print: { bg: NAVY } }),
+      moving(say('f5', 'Turns dark', dark), turns),
+      // the ground of this motion shows inside the letters only
+      film('g6', moving(say('f6', 'Pale on a turn', pale), turns)),
+      moving(say('f7', 'Of its own', { ...dark, bg: WHITE }), turns),
+      moving(say('f8', 'Pale of its own', { ...pale, bg: WHITE }), turns),
+    ],
+    [
+      'No ground',
+      'Pale on a film',
+      'Dark in print',
+      'Pale in print',
+      'Turns dark',
+      'Pale on a turn',
+      'Of its own',
+      'Pale of its own',
+    ],
+  )
+})

@@ -145,6 +145,7 @@ import {
   FLIP,
   noRules,
   OWN,
+  hasOwnBox,
   pick,
   place,
   rowRules,
@@ -1009,13 +1010,7 @@ export function prepareStyles(
     const ownList = (d: Decl) => !!(d.transition || d.follow?.lag)
     const ownTransition =
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
-    const hasBox =
-      !!st.base?.textFill &&
-      declsOf(st).some(d =>
-        (['bg', 'gradient', 'bgImage', 'bgClip'] as const).some(
-          k => d[k] !== undefined,
-        ),
-      )
+    const hasBox = !!st.base?.textFill && hasOwnBox(st)
     const bare = inks.some(x => x.bare.has(w.id))
     if (bare) r.base.push('--s-pf:0px')
     /** A look whose fill a printed page leaves out is outlined there instead: how wide the line is. */

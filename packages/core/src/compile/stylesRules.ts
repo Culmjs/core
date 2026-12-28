@@ -292,6 +292,13 @@ export function withTextStyle(
   }
 }
 
+/** Whether a `textFill` block has a fill of its own on any layer, or clips it: then the fill is drawn in its box, and not inside the letters only. */
+export const hasOwnBox = (st: Style): boolean =>
+  declsOf(st).some(d =>
+    (['bg', 'gradient', 'bgImage', 'bgClip'] as const).some(
+      k => d[k] !== undefined,
+    ),
+  )
 export const pick = (
   d: Decl | undefined,
   keys: readonly (keyof Decl)[],
