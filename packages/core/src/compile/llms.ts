@@ -1,4 +1,4 @@
-import { escapeMarkdown } from './markdown.ts'
+import { escapeInline } from './markdown.ts'
 
 /** The Markdown twin of an html file: `index.html` is `index.html.md`, `about/index.html` is `about/index.html.md`. Culm's own rule. */
 export const twinPath = (htmlPath: string): string => `${htmlPath}.md`
@@ -13,7 +13,7 @@ export function llmsIndex(
   link: (path: string) => string = twinPath,
 ): string {
   const pages = site.pages
-    .map(p => `- [${escapeMarkdown(p.title)}](${target(link(p.path))})\n`)
+    .map(p => `- [${escapeInline(p.title)}](${target(link(p.path))})\n`)
     .join('')
-  return `# ${escapeMarkdown(site.name)}\n\n## Pages\n\n${pages}`
+  return `# ${escapeInline(site.name)}\n\n## Pages\n\n${pages}`
 }
