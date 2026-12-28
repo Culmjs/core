@@ -2063,7 +2063,7 @@ export function createMcpServer(o: McpOptions): Server {
       const [from, now] = [await doc(a.from), await doc(to)]
       if (!from || !now)
         return fail([
-          {
+          (await store.damaged?.(site, (from ? to : a.from) as number)) ?? {
             code: 'UNSUPPORTED_CAPABILITY',
             message: `The store does not hold revision ${from ? to : a.from} of "${site}".`,
             path: from ? 'to' : 'from',

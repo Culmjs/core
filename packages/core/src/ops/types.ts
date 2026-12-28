@@ -255,7 +255,7 @@ export type SiteStore = {
   >
   /** The document at a revision, or `undefined`, and never a throw, for any revision the store does not hold (negative, above the head, or dropped). */
   get(site: string, revision: number): Promise<SiteDocument | undefined>
-  /** Asked by `restore` when `get` gave nothing: the problem when the store holds the revision and what it kept of it is damaged, else `undefined`. */
+  /** Asked by `restore` and the `diff` tool when `get` gave nothing: the problem when the store holds the revision and what it kept of it is damaged, else `undefined`. */
   damaged?(site: string, revision: number): Promise<Problem | undefined>
   /** The limits revision `revision` was judged with: `{}` when it set none, `undefined` when they cannot be rebuilt (or the store does not hold the revision). A store without it keeps no limits per revision. */
   limitsAt?(site: string, revision: number): Promise<Limits | undefined>
