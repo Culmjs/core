@@ -899,6 +899,47 @@ test("swapping two siblings leaves each one's text byte for byte the same", asyn
   assert.deepEqual(r.again.doc, r.planned.doc)
 })
 
+test('a block of another kind keeps the text of the blocks in it, and the comments', async () => {
+  const kid = '{ "id": "d", "kind": "text", "text": "In" } // short, on purpose'
+  const block = `{
+        // why this block is here
+        "id": "c",
+        "kind": "column", // stacked
+        "children": [
+          // the first of them
+          ${kid.replace(' //', ', //')}
+          { "kind": "text", "text": "No id" },
+          { "use": "../pieces/visit-card.json", "id": "visit9" }
+        ]
+      },
+      `
+  const at = '{\n        "id": "intro"'
+  const prep = async (dir: string) => {
+    const f = join(dir, 'pages/home.json')
+    const t = await readFile(f, 'utf8')
+    assert.ok(t.includes(at))
+    await writeFile(f, t.replace(at, block + at))
+  }
+  // a grid gives its blocks another slot, and a new name is not asked for
+  for (const kind of ['row', 'grid', 'box']) {
+    const node = { kind, props: kind === 'grid' ? { cols: 2 } : {} } as never
+    const r = await run([{ op: 'replace', tree: home, id: 'c', node }], prep)
+    const now = r.edits.write['pages/home.json']!
+    assert.deepEqual(r.again.problems, [], kind)
+    assert.deepEqual(r.again.doc, r.planned.doc, kind)
+    for (const x of [
+      '// why this block is here',
+      `"kind": "${kind}", // stacked`,
+      '// the first of them',
+      '// short, on purpose',
+      '"text": "In"',
+      '"text": "No id"',
+    ])
+      assert.ok(now.includes(x), `${kind}: ${x}\n${now}`)
+    if (kind === 'row') assert.ok(now.includes(kid.replace(' //', ', //')))
+  }
+})
+
 test('an add at an index above 0 leaves the sibling before it unchanged', async () => {
   const was = base.get('pages/home.json')!
   const intro = was.slice(

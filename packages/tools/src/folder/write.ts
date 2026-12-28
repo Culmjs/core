@@ -504,7 +504,25 @@ export function fileEdits(
       return bad(file, path, `${file} has no node at ${path.join('.')}.`)
     if (b.id !== a.id)
       return bad(file, path, `${b.id} cannot be renamed to ${a.id} in a file.`)
-    if (b.kind !== a.kind) return put(file, path, rawNew(a, parent, file))
+    if (b.kind !== a.kind) {
+      if ('use' in raw || 'block' in raw || a.kind === 'instance' || a.origin)
+        return put(file, path, rawNew(a, parent, file))
+      // read as the new kind, a name or a slot that is not written means another: what the file says now is compared with what it must say
+      const kids = Array.isArray(raw.children) ? raw.children : []
+      b = {
+        ...b,
+        ...(raw.name === undefined && {
+          name: kindSpec(a.kind, registry.kinds())?.label ?? a.kind,
+        }),
+        ...(b.children && {
+          children: b.children.map((c, i) =>
+            isObj(kids[i]) && kids[i].slot === undefined
+              ? { ...c, slot: defaultSlot(a.kind) }
+              : c,
+          ),
+        }),
+      }
+    }
     if ('use' in raw) return syncUse(file, path, b, a, parent, raw)
     if ('block' in raw) return syncShort(file, path, b, a, parent, raw)
     syncPlain(file, path, b, a, raw)
