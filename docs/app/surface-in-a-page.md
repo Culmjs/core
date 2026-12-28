@@ -155,3 +155,4 @@ The module is 25,299 bytes (10,258 with Brotli). It counts as `scriptBytes.surfa
 
 - An answer is drawn when it is whole, not while the server still writes it.
 - The actions of the surface are not offered as page tools to a visiting agent.
+- An island with `drawn: "host"` in such a surface shows its children: the page has no code of yours to draw it.
