@@ -98,8 +98,10 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     dress(s, o)
   }
 
-  /** What works on the rows of a list: `f` its filters, `q` its sorts, `p` the choice of each field's buttons, `s` the order, `z` the order drawn, `o` the rows as built. */
-  const lists = new WeakMap<Element, J>()
+  /** What works on the rows of a list: `f` its filters, `q` its sorts, `p` the choice of each field's buttons, `s` the order, `z` the order drawn, `b` the order they were built in, `o` the rows as built. */
+  const lists = new WeakMap<Element, J>(),
+    // a row that a sort moves is seen again as added
+    wired = new WeakSet<Element>()
 
   const draw = (t: J) => {
     const l = lists.get(t),
@@ -190,6 +192,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
     const now = new Set<J>()
     each(r, '[data-r-do]', e => {
+      if (wired.has(e)) return
+      wired.add(e)
       for (const [verb, id, s] of js(e, 'data-r-do')) {
         const t = d.getElementById(id),
           b = e.matches('button')
@@ -199,7 +203,15 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           const by = ga(t, 'data-r-by')?.split(' ')
           lists.set(
             t,
-            (l = { f: [], q: [], p: {}, s: by, z: by, o: [...t.children] }),
+            (l = {
+              f: [],
+              q: [],
+              p: {},
+              s: by,
+              z: by,
+              b: by,
+              o: [...t.children],
+            }),
           )
         }
         now.add(t)
@@ -213,7 +225,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
                     (l.s?.[0] == s.field && l.s[1] != 'desc' ? 'desc' : 'asc'),
                 ]
               : e.querySelector('select').value.split(' ')
-            l.s = f ? [f, way] : undefined
+            l.s = f ? [f, way] : l.b
           } else if (b) l.p[s.field] = s.is
           draw(t)
         }

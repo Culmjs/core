@@ -774,3 +774,48 @@ test('the keyboard sorts from the header, and Tab follows the new order', async 
     'N1',
   ])
 })
+
+test('a sort button inside a row that moved still sorts once, and the empty choice goes back to the order as built', async t => {
+  const { p } = await open(t, [
+    choice(
+      'by',
+      {
+        input: 'select',
+        placeholder: 'As built',
+        options: [{ label: 'Seats', value: 'seats' }],
+      },
+      { sort: 'trains' },
+    ),
+    {
+      ...node('trains', 'table', [
+        node('hr', 'table-row', [
+          node('th', 'table-cell', [
+            pressing('Dear', { sort: 'trains', field: 'price' }),
+          ]),
+        ]),
+        node('tr', 'table-row', [
+          node('td', 'table-cell', [
+            said('t', 'code'),
+            pressing('Turn', { sort: 'trains', field: 'price' }),
+          ]),
+        ]),
+      ]),
+      props: { header: true },
+      repeat: { source: 'trains', sort: { field: 'price', dir: 'desc' } },
+    },
+    counting,
+  ])
+  const order = () =>
+    p.evaluate(`document.querySelector('th').getAttribute('aria-sort')`)
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+  await write(p, 'select', 'seats')
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  assert.equal(await order(), null)
+  await write(p, 'select', '')
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+  assert.equal(await order(), 'descending')
+  await press(p, 'Turn')
+  assert.equal(await seen(p), 'N2,N3,N1 3 of 3')
+  await press(p, 'Turn')
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
+})
