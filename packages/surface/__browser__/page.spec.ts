@@ -664,3 +664,38 @@ test('what was done on one surface never reaches the next one: another person on
     }
   assert.deepEqual(p.errors, [])
 })
+
+test('a text whose sending failed, and one behind a request that fails, are sent when the island leaves the page', async t => {
+  const { api, p, go } = await start(t)
+  const leave = `document.querySelector('[data-i=practice]').remove()`
+  const got: unknown[] = []
+  api.answer = writing(got)
+  await go()
+  await until(p, words('Lesson fractions'))
+  api.status = 500
+  await p.evaluate(write('kept words'))
+  await until(p, `${line} === 'Not now'`)
+  assert.deepEqual(got, [])
+  api.status = 200
+  await p.evaluate(leave)
+  await told()
+  assert.deepEqual(got, [['change', 'kept words']])
+
+  got.length = 0
+  await go()
+  await until(p, words('Lesson fractions'))
+  const failing = api.bodies.length + 1
+  Object.defineProperty(api, 'status', {
+    get: () => (api.bodies.length === failing ? 500 : 200),
+  })
+  const free = holding(api)
+  await p.evaluate(click)
+  await p.evaluate(write('last words'))
+  await p.evaluate(leave)
+  await rest(50)
+  free()
+  await told()
+  assert.deepEqual(got, [['change', 'last words']])
+  // each is tried once: a server that is gone is not asked for ever
+  assert.equal(api.bodies.length, failing + 1)
+})

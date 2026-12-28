@@ -83,6 +83,9 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
     const send = async (event?: SurfaceEvent) => {
       if (event && lost && deed(event) === deed(lost)) event.id = lost.id
       waiting.push(event)
+      await run()
+    }
+    const run = async () => {
       if (busy) return
       busy = true
       while (waiting.length) {
@@ -105,7 +108,9 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
             'This part of the page could not reach the server. Try again.'
           lost = waiting.find(x => x && !stands(x) && tried.has(x.id)) ?? lost
           waiting = waiting.filter(stands)
-          break
+          if (!over) break
+          // no answer will be drawn: each is tried once, and then it is lost
+          waiting = waiting.filter(x => x !== e)
         }
       }
       busy = false
@@ -127,6 +132,7 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
       // what was typed last is told now, and what waits is still sent
       view.destroy()
       over = true
+      void run()
     }
     // the children stay until there is something to show in their place, and for good if there never is
     ask().then(

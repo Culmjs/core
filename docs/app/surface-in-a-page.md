@@ -161,7 +161,7 @@ With a sign-in key the page ends the surface itself when the key changes ([below
 
 ## In the page
 
-- One request at a time. Events wait, each with the surface and the state it was made on, and are dropped when an answer puts another surface in its place. What waits when the island leaves the page is still sent.
+- One request at a time. Events wait, each with the surface and the state it was made on, and are dropped when an answer puts another surface in its place. What waits when the island leaves the page is still sent, also a text whose sending failed before: each once, and one that fails then is lost.
 - The surface follows the light and dark of the page and its scheme button.
 - `layout` is `phone` under 600 pixels of the island's width, `tablet` under 900, and `desktop` above. A new one is asked for when that changes.
 - A link of the surface is followed as a click on a link of the page.
