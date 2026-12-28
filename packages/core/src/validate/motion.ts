@@ -30,6 +30,7 @@ import {
   walk,
 } from '../document/tree.ts'
 import { declsOf } from '../document/layers.ts'
+import { checkColor, colorStyles, hint } from '../style/decl.ts'
 import { visualChild } from '../layout/display.ts'
 import {
   add,
@@ -201,10 +202,8 @@ function checkOne(
       for (const step of steps)
         step.target = presetTarget(e.w, step.target, e.ns)
       checkTargets(e.w, steps, say)
-      checkTogether(e.w, steps, say)
-      checkBlur(e.w, steps, say)
-      checkFollowMotion(e.w, steps, say)
-      checkLoopMotion(e.w, steps, say)
+      checkColours(c, steps, say)
+      checkPlayed(e.w, steps, say)
       return { ...(m as StepMotion), steps }
     }
     return
@@ -215,10 +214,8 @@ function checkOne(
   checkSteps(m.steps, say)
   if (c.out.length === before) {
     checkTargets(e.w, m.steps as Step[], say)
-    checkTogether(e.w, m.steps as Step[], say)
-    checkBlur(e.w, m.steps as Step[], say)
-    checkFollowMotion(e.w, m.steps as Step[], say)
-    checkLoopMotion(e.w, m.steps as Step[], say)
+    checkColours(c, m.steps as Step[], say)
+    checkPlayed(e.w, m.steps as Step[], say)
   }
   return m as StepMotion
 }
@@ -261,7 +258,7 @@ function checkBeside(owner: Node, motions: Motion[], say: Say) {
 }
 /** Frame fields that write one property together. */
 const WHOLE = (k: string) =>
-  /^[xy]P/.test(k) ? 'position' : k.replace(/^scale.*/, 'scale')
+  /^[xy]P/.test(k) ? 'position' : k.replace(/^(scale|clip).*/, '$1')
 
 /** A filter of the node's own: its `filter` style, a flip's blur, or a shape's shadow, blur or grain. */
 function ownFilter(n: Node | undefined): boolean {
@@ -298,6 +295,78 @@ function checkBlur(owner: Node, steps: Step[], say: Say) {
         `motion.steps.${i}.from.blur`,
       )
   })
+}
+
+/** Each colour of a step is one that `style` takes, of the site's own. */
+function checkColours(c: Ctx, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    for (const side of ['from', 'to'] as const)
+      for (const k of ['color', 'bg'] as const) {
+        const v: unknown = s[side][k]
+        if (v === undefined) continue
+        const colour = checkColor(v)
+        const gone =
+          colour === undefined
+            ? undefined
+            : colorStyles(colour).find(
+                id => !c.styles.colors.some(x => x.id === id),
+              )
+        const at = `motion.steps.${i}.${side}.${k}`
+        if (colour === undefined)
+          say(`${k} has a value that is not allowed; it takes ${hint(k)}.`, at)
+        else if (gone !== undefined)
+          say(`${k} uses a colour style "${gone}" the site does not have.`, at)
+      }
+  })
+}
+
+/** A wipe writes `clip-path`, so it would undo a shape that the target's style cuts with it; and a colour that a gradient or a picture covers changes unseen. */
+function checkCovered(owner: Node, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    const keys = Object.keys(s.from)
+    const wipes = keys.some(k => k.startsWith('clip'))
+    if (!wipes && !keys.includes('bg') && !keys.includes('color')) return
+    const t = s.target
+    if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
+    for (const n of stepTargets(owner, s)) {
+      const ds = declsOf(n?.style)
+      const name = n === owner ? 'the block itself' : `"${n?.id}"`
+      const cut = ds.some(d => d.clip === 'circle' || d.clip === 'blob')
+        ? 'clip'
+        : ds.some(d => d.cut)
+          ? 'cut'
+          : undefined
+      if (wipes && cut)
+        say(
+          `This wipe would replace the shape that ${cut} gives ${name}. Put the wipe on a block around it.`,
+          `motion.steps.${i}`,
+        )
+      const over = ds.some(d => d.gradient)
+        ? 'gradient'
+        : ds.some(d => d.bgImage)
+          ? 'picture'
+          : undefined
+      if (keys.includes('bg') && over)
+        say(
+          `The ${over} of ${name} covers the colour, so nobody would see bg change.`,
+          `motion.steps.${i}`,
+        )
+      if (keys.includes('color') && ds.some(d => d.textFill))
+        say(
+          `The textFill of ${name} covers the colour, so nobody would see color change.`,
+          `motion.steps.${i}`,
+        )
+    }
+  })
+}
+
+/** What a step may not do to its target, on the stored tree and again on the composed one. */
+function checkPlayed(owner: Node, steps: Step[], say: Say) {
+  checkTogether(owner, steps, say)
+  checkBlur(owner, steps, say)
+  checkCovered(owner, steps, say)
+  checkFollowMotion(owner, steps, say)
+  checkLoopMotion(owner, steps, say)
 }
 
 /** The nodes a step moves. Split units are spans of their own. */
@@ -338,7 +407,7 @@ function checkTogether(owner: Node, steps: Step[], say: Say) {
     const mine = moved(owner, s).map(
       ([n, unit, k]): [Node | undefined, string] => [
         n,
-        `${unit} ${k.replace(/^(x|scale).*/, '$1')}`,
+        `${unit} ${k.replace(/^(x|y|scale|clip).*/, '$1')}`,
       ],
     )
     if (mine.some(([n, k]) => taken.some(([m, j]) => m === n && j === k)))
@@ -357,9 +426,11 @@ const FRAME_PROPS: Partial<
   xPx: 'translate',
   yPx: 'translate',
   xPercent: 'translate',
+  yPercent: 'translate',
   rotateDeg: 'rotate',
   scale: 'scale',
   scaleX: 'scale',
+  scaleY: 'scale',
 }
 
 /** A motion's fill keeps its last frame after it ends, so a step that animates a translate, rotate or scale a `follow` of its target
@@ -587,11 +658,7 @@ export function checkComposedMotions(
             say,
             () => (painted ??= paintedStrokes(tree)),
           )
-          const once = unique(say)
-          checkTogether(w, m.steps, once)
-          checkBlur(w, m.steps, once)
-          checkFollowMotion(w, m.steps, once)
-          checkLoopMotion(w, m.steps, once)
+          checkPlayed(w, m.steps, unique(say))
         }
       }
     })

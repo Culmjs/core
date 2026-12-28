@@ -23,12 +23,30 @@ const bounds = {
   xPx: [-2000, 2000],
   yPx: [-2000, 2000],
   xPercent: [-200, 200],
+  yPercent: [-200, 200],
   scale: [0, 8],
   scaleX: [0, 8],
+  scaleY: [0, 8],
   rotateDeg: [-360, 360],
   draw: [0, 1],
   blur: [0, 100],
-} satisfies Record<keyof Frame, [number, number]>
+  clipTop: [0, 100],
+  clipRight: [0, 100],
+  clipBottom: [0, 100],
+  clipLeft: [0, 100],
+} satisfies Record<Exclude<keyof Frame, 'color' | 'bg'>, [number, number]>
+const frameKeys = [...Object.keys(bounds), 'color', 'bg']
+const eases = [
+  'linear',
+  'ease-out',
+  'expo-out',
+  'smooth',
+  'out',
+  'in-out',
+  'spring',
+  'sine',
+  'ease',
+]
 export const split = ['lines', 'words', 'letters'] as const
 
 export function checkKeys(
@@ -48,25 +66,41 @@ export function checkKeys(
 function checkFrame(v: unknown, path: string, say: Say) {
   if (!isObj(v) || !Object.keys(v).length)
     return say(
-      `A frame needs at least one motion property: ${choices(Object.keys(bounds))}.`,
+      `A frame needs at least one motion property: ${choices(frameKeys)}.`,
       path,
     )
   for (const [k, n] of Object.entries(v)) {
     const at = `${path}.${k.slice(0, 40)}`
-    if (!Object.hasOwn(bounds, k))
+    if (k === 'color' || k === 'bg') {
+      // which colours there are, the site's styles say (validate/motion.ts)
+      if (typeof n !== 'string' && !isObj(n))
+        say(`This value must be a colour, as style.${k} takes it.`, at)
+    } else if (!Object.hasOwn(bounds, k))
       say(
-        `This is not a motion property. A frame takes ${choices(Object.keys(bounds))}.`,
+        `This is not a motion property. A frame takes ${choices(frameKeys)}.`,
         at,
       )
     else {
-      const [lo, hi] = bounds[k as keyof Frame]
+      const [lo, hi] = bounds[k as keyof typeof bounds]
       if (!isNum(n, lo, hi))
         say(`This value must be a finite number from ${lo} to ${hi}.`, at)
     }
   }
-  if (('xPx' in v && 'xPercent' in v) || ('scale' in v && 'scaleX' in v))
-    say('Use one horizontal translation and one scale per frame.', path)
+  if (
+    ('xPx' in v && 'xPercent' in v) ||
+    ('yPx' in v && 'yPercent' in v) ||
+    ('scale' in v && ('scaleX' in v || 'scaleY' in v))
+  )
+    say(
+      'Use one of xPx and xPercent, one of yPx and yPercent, and scale without scaleX and scaleY.',
+      path,
+    )
 }
+
+const isCurve = (v: unknown) =>
+  Array.isArray(v) &&
+  v.length === 4 &&
+  v.every((n, i) => (i % 2 ? isNum(n, -2, 3) : isNum(n, 0, 1)))
 
 function isTarget(v: unknown): v is MotionTarget {
   if (!isObj(v)) return oneOf(v, ['self', 'children', 'path', ...split])
@@ -115,11 +149,11 @@ export function checkSteps(steps: unknown, say: Say) {
         )
     if (s.with !== undefined && (s.with !== 'previous' || !i))
       say('with takes "previous", on any step but the first.', `${path}.with`)
-    if (
-      s.ease !== undefined &&
-      !oneOf(s.ease, ['linear', 'ease-out', 'expo-out'])
-    )
-      say('Use linear, ease-out or expo-out.', `${path}.ease`)
+    if (s.ease !== undefined && !oneOf(s.ease, eases) && !isCurve(s.ease))
+      say(
+        `Use ${choices(eases)}, or a curve of four numbers [x1, y1, x2, y2]: x from 0 to 1, y from -2 to 3.`,
+        `${path}.ease`,
+      )
     if (
       s.mask !== undefined &&
       (typeof s.mask !== 'boolean' || !oneOf(s.target, split))
@@ -134,6 +168,16 @@ export function checkSteps(steps: unknown, say: Say) {
       !(typeof s.target === 'object' && s.target.part === 'path')
     )
       say('Drawing a stroke needs an explicit path target.', `${path}.target`)
+    else if (
+      isObj(from) &&
+      ('color' in from || 'bg' in from) &&
+      (s.target === 'path' ||
+        (typeof s.target === 'object' && s.target.part === 'path'))
+    )
+      say(
+        'A line has no text colour and no fill to change: color and bg are for a block.',
+        `${path}.target`,
+      )
   }
 }
 

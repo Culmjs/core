@@ -1,4 +1,5 @@
 import type { Frame, Step } from '../document/index.ts'
+import { colorCss, EASES } from '../style/decl.ts'
 import { cssEase } from '../scripts/motionEase.ts'
 import type { PackedTrack, Scene } from '../scripts/motionHost.ts'
 import type { TextPlan } from '../scripts/motionText.ts'
@@ -8,19 +9,78 @@ export type BoundStep = { step: Step; targets: number[]; part?: Part }
 type Segment = { start: number; end: number; from: Keyframe; to: Keyframe }
 type Channel = { segments: Segment[]; add: boolean; both: boolean }
 
+const CLIPS = ['clipTop', 'clipRight', 'clipBottom', 'clipLeft'] as const
+/** Nothing cut off, as a frame can be mixed with; at rest an open clip is `none`, which lets a shadow and a focus ring out. */
+const OPEN = 'inset(0%)'
+
+/** The CSS timing function of a step. */
+export const easing = (e: Step['ease']): string =>
+  Array.isArray(e)
+    ? `cubic-bezier(${e.join(',')})`
+    : e && Object.hasOwn(EASES, e)
+      ? EASES[e as keyof typeof EASES]
+      : cssEase(e as Parameters<typeof cssEase>[0])
+
+/** What a frame leaves for the sides and axes that the next one does not name. */
+export function keep(last: Frame, f: Frame) {
+  if (f.scale !== undefined) last.scaleX = last.scaleY = f.scale
+  for (const k of ['scaleX', 'scaleY', ...CLIPS] as const)
+    if (f[k] !== undefined) last[k] = f[k]
+}
+
+export const scaleOf = (f: Frame, last: Frame): string | undefined =>
+  f.scale !== undefined
+    ? String(f.scale)
+    : f.scaleX !== undefined || f.scaleY !== undefined
+      ? `${f.scaleX ?? last.scaleX ?? 1} ${f.scaleY ?? last.scaleY ?? 1}`
+      : undefined
+
+export function clipOf(f: Frame, last: Frame): string | undefined {
+  if (CLIPS.every(k => f[k] === undefined)) return
+  const sides = CLIPS.map(k => f[k] ?? last[k] ?? 0)
+  return sides.some(Boolean)
+    ? `inset(${sides.map(n => `${n}%`).join(' ')})`
+    : 'none'
+}
+
+/** A pair of clips with the open frame beside the end that is `none`: a clip and `none` do not mix. Each with its place, 0 to 1. */
+export const clipFrames = (from: string, to: string): [string, number][] => [
+  [from, 0],
+  ...(from === 'none' && to !== 'none'
+    ? [[OPEN, 0.0001] as [string, number]]
+    : []),
+  ...(to === 'none' && from !== 'none'
+    ? [[OPEN, 0.9999] as [string, number]]
+    : []),
+  [to, 1],
+]
+
+/** The colours a motion animates to, as the look's variables are found by them. */
+export const motionColours = (steps: Step[]): string =>
+  steps
+    .flatMap(s => [s.from, s.to])
+    .flatMap(f => [f.color, f.bg])
+    .map(c => (c === undefined ? '' : colorCss(c)))
+    .join('')
+
 /** Independent translate axes add to the underlying CSS/WAAPI translate. Each
  * axis has a single piecewise curve per program (no double-add on later steps).
  * Individual properties leave the author's responsive `transform` intact. */
-function channels(f: Frame, lastScale: number) {
+function channels(f: Frame, last: Frame) {
   const out: Record<string, Keyframe> = {}
   if (f.opacity !== undefined) out.opacity = { opacity: f.opacity }
   if (f.draw !== undefined) out.draw = { strokeDashoffset: String(1 - f.draw) }
   if (f.xPx !== undefined) out.x = { translate: `${f.xPx}px` }
   if (f.xPercent !== undefined) out.x = { translate: `${f.xPercent}%` }
   if (f.yPx !== undefined) out.y = { translate: `0px ${f.yPx}px` }
+  if (f.yPercent !== undefined) out.y = { translate: `0px ${f.yPercent}%` }
   if (f.rotateDeg !== undefined) out.rotate = { rotate: `${f.rotateDeg}deg` }
-  if (f.scale !== undefined) out.scale = { scale: String(f.scale) }
-  if (f.scaleX !== undefined) out.scale = { scale: `${f.scaleX} ${lastScale}` }
+  const scale = scaleOf(f, last),
+    clip = clipOf(f, last)
+  if (scale) out.scale = { scale }
+  if (clip) out.clip = { clipPath: clip }
+  if (f.color !== undefined) out.color = { color: colorCss(f.color) }
+  if (f.bg !== undefined) out.bg = { backgroundColor: colorCss(f.bg) }
   if (f.blur !== undefined) out.blur = { filter: `blur(${f.blur}px)` }
   return out
 }
@@ -34,7 +94,7 @@ export function prepareTracks(
   if (bound.some(b => b.part && b.part !== 'path')) {
     // Fixed elements and each kind of split member have distinct scale
     // histories, even when the packed target token is 0 for all of them.
-    const histories = new Map<Part | undefined, Map<number, number>>()
+    const histories = new Map<Part | undefined, Map<number, Frame>>()
     const text: TextPlan = {}
     for (const { part, step } of bound)
       if (part && part !== 'path')
@@ -55,7 +115,7 @@ export function prepareTracks(
         // A fixed block already includes all of its child offsets. For text,
         // stamp the prepared local track once per measured group at i * stagger.
         const step = { ...s, delayMs: 0, staggerMs: unit ? 0 : s.staggerMs }
-        const scales = histories.get(unit) ?? new Map<number, number>()
+        const scales = histories.get(unit) ?? new Map<number, Frame>()
         histories.set(unit, scales)
         // a step beside another keeps the other's mask on
         const next = new Set(s.with && clipped)
@@ -94,7 +154,7 @@ function fixedTracks(
   bound: BoundStep[],
   reveals: ReadonlySet<number> | undefined,
   both: (key: string) => boolean,
-  scales = new Map<number, number>(),
+  scales = new Map<number, Frame>(),
   endpoints?: Map<string, string>,
   unit?: Part,
   seen?: Set<string>,
@@ -105,14 +165,15 @@ function fixedTracks(
   for (const { step: s, targets: ids } of bound) {
     start = (s.with ? start : duration) + (s.delayMs ?? 0)
     const stagger = s.staggerMs ?? 0
-    const easing = s.ease && s.ease !== 'linear' ? cssEase(s.ease) : undefined
+    const ease = s.ease && s.ease !== 'linear' ? easing(s.ease) : undefined
     for (const [i, id] of ids.entries()) {
       const by = targets.get(id) ?? new Map<string, Channel>()
       targets.set(id, by)
-      const last = scales.get(id) ?? 1
+      const last = scales.get(id) ?? {}
+      scales.set(id, last)
       const from = channels(s.from, last),
         to = channels(s.to, last)
-      if (s.to.scale !== undefined) scales.set(id, s.to.scale)
+      keep(last, s.to)
       for (const k of Object.keys(from)) {
         const key = `${unit}:${id}:${k}`
         // Each dynamically placed block persists. Encode its additive delta
@@ -133,7 +194,7 @@ function fixedTracks(
         }
         seen?.add(key)
         by.set(k, c)
-        if (easing) from[k].easing = easing
+        if (ease) from[k].easing = ease
         const t = start + i * stagger
         c.segments.push({
           start: t,
@@ -157,13 +218,28 @@ function fixedTracks(
       const frames: Keyframe[] = []
       const push = (f: Keyframe, time: number) =>
         frames.push(
-          seg.length === 1 ? f : { ...f, offset: (time - delay) / span },
+          channel === 'clip'
+            ? { ...f, offset: +((time - delay) / span).toFixed(6) }
+            : seg.length === 1
+              ? f
+              : { ...f, offset: (time - delay) / span },
         )
       for (const [j, s] of seg.entries()) {
         // Hold a previous endpoint through a gap; equal offsets then permit a jump.
         if (j && seg[j - 1].end < s.start) push(seg[j - 1].to, s.start)
-        push(s.from, s.start)
-        push(s.to, s.end)
+        if (channel === 'clip')
+          for (const [clipPath, at] of clipFrames(
+            s.from.clipPath as string,
+            s.to.clipPath as string,
+          ))
+            push(
+              { ...(at < 1 ? s.from : s.to), clipPath },
+              s.start + (s.end - s.start) * at,
+            )
+        else {
+          push(s.from, s.start)
+          push(s.to, s.end)
+        }
       }
       const options: PackedTrack[2] = {
         duration: span,

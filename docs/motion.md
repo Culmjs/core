@@ -56,7 +56,7 @@ A motion has 1 to 64 steps. A step has:
 | `delayMs`    | 0 to 10,000, counted from the end of the step before it, or from its start when the step has `with`                |
 | `with`       | `"previous"`: starts together with the step before it. Not on the first step                                       |
 | `staggerMs`  | 0 to 1,000: how much later each next child, line, word or letter starts                                            |
-| `ease`       | `linear`, `ease-out` or `expo-out`. `linear` when left out                                                         |
+| `ease`       | How the speed changes, see [Eases](#eases). `linear` when left out                                                 |
 | `mask`       | `true`: each line, word or letter moves inside a box of its own that hides what is outside it. For split text only |
 
 Times are whole numbers. Steps run one after the other, unless a step has `with`. The next step without it waits until all of them have ended. Steps that run together may not move the same property of the same target.
@@ -89,20 +89,55 @@ A node can move only itself and what is inside it. To move something from outsid
 
 ### Frames
 
-| Property     | Range           | Moves                                               |
-| ------------ | --------------- | --------------------------------------------------- |
-| `opacity`    | 0 to 1          |                                                     |
-| `xPx`, `yPx` | -2,000 to 2,000 | Pixels                                              |
-| `xPercent`   | -200 to 200     | Percent of the target's own width                   |
-| `scale`      | 0 to 8          | Both ways                                           |
-| `scaleX`     | 0 to 8          | Width only                                          |
-| `rotateDeg`  | -360 to 360     | Degrees                                             |
-| `blur`       | 0 to 100        | Pixels                                              |
-| `draw`       | 0 to 1          | How much of a line is drawn. The target is a `path` |
+| Property                                         | Range                   | Moves                                               |
+| ------------------------------------------------ | ----------------------- | --------------------------------------------------- |
+| `opacity`                                        | 0 to 1                  |                                                     |
+| `xPx`, `yPx`                                     | -2,000 to 2,000         | Pixels                                              |
+| `xPercent`                                       | -200 to 200             | Percent of the target's own width                   |
+| `yPercent`                                       | -200 to 200             | Percent of the target's own height                  |
+| `scale`                                          | 0 to 8                  | Both ways                                           |
+| `scaleX`, `scaleY`                               | 0 to 8                  | Width only, height only                             |
+| `rotateDeg`                                      | -360 to 360             | Degrees                                             |
+| `blur`                                           | 0 to 100                | Pixels                                              |
+| `draw`                                           | 0 to 1                  | How much of a line is drawn. The target is a `path` |
+| `clipTop`, `clipRight`, `clipBottom`, `clipLeft` | 0 to 100                | How much of that side is hidden, in percent         |
+| `color`, `bg`                                    | A colour, as in `style` | The text colour, the fill                           |
 
-A frame may not hold `xPx` with `xPercent`, or `scale` with `scaleX`. On a right-to-left page `xPx` and `xPercent` are turned around; `"physical": true` beside `trigger` keeps them as written.
+A frame may not hold `xPx` with `xPercent`, `yPx` with `yPercent`, or `scale` with `scaleX` or `scaleY`. On a right-to-left page `xPx` and `xPercent` are turned around, and `clipLeft` and `clipRight` change places; `"physical": true` beside `trigger` keeps them as written.
 
-`blur` is refused on a target that has a `filter` of its own.
+`blur` is refused on a target that has a `filter` of its own, a clip on one that has a `clip` circle or blob or a `cut`, and `bg` on one with a gradient or a picture, which would cover it. Put the motion on a block around it.
+
+This block is wiped in from its left edge. When the wipe has ended open, the clip is gone, so a shadow or a focus ring shows again.
+
+```json node
+{
+  "id": "reveal",
+  "kind": "box",
+  "style": { "base": { "bg": "brand", "height": { "n": 240, "unit": "px" } } },
+  "motion": {
+    "trigger": "enter-view",
+    "steps": [
+      {
+        "target": "self",
+        "from": { "clipRight": 100 },
+        "to": { "clipRight": 0 },
+        "durationMs": 900,
+        "ease": [0.76, 0, 0.24, 1]
+      }
+    ]
+  }
+}
+```
+
+### Eases
+
+`ease` is one of these words:
+
+- `linear`: the same speed all the way
+- `ease-out`, `expo-out`: fast, then slower; `expo-out` more so
+- `smooth`, `out`, `in-out`, `spring`, `sine`, `ease`: the same curves as in `style.transition`. `spring` goes a little past its end and comes back
+
+Or it is a curve of your own as four numbers, `[x1, y1, x2, y2]`, like `cubic-bezier` in CSS. The `x` are 0 to 1, the `y` -2 to 3.
 
 ## Several motions on one block
 
@@ -170,7 +205,7 @@ A frame may not hold `xPx` with `xPercent`, or `scale` with `scaleX`. On a right
 }
 ```
 
-Two motions of a list may not move the same thing of the same target, whatever their triggers: each holds its first or last frame at rest, so one would hide the other. `xPx`, `xPercent` and `yPx` count as one thing, and so do the scales. To rise on enter and lift on hover, put one of the two on a block around the other. One list holds at most one motion with `pinPx`, one with `gpu` and one that splits text.
+Two motions of a list may not move the same thing of the same target, whatever their triggers: each holds its first or last frame at rest, so one would hide the other. What sets the position (`xPx`, `xPercent`, `yPx`, `yPercent`) counts as one thing, and so do the scales, and so do the clips. To rise on enter and lift on hover, put one of the two on a block around the other. One list holds at most one motion with `pinPx`, one with `gpu` and one that splits text.
 
 An operation or an update replaces the whole value: send the list again with every motion that stays. In a live list a motion that CSS plays works in each row; one that needs the script shows its finished state.
 

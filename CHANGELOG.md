@@ -63,6 +63,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A shader may call `fract`, `floor`, `mod`, `pow`, `sqrt`, `step` and `atan`, and write `+=`, `-=`, `*=` and `/=`.** A call of a function that does not exist now lists the ones that do.
 - **`motion` takes a list of 1 to 4 motions, each with its own trigger**, so a card can enter and also lift under the pointer, and a shader block can have letters that rise. Two of them may not move the same thing of one target. `Node.motion` is `Motion | Motion[]` for code that reads a document; `motionsOf(node)` gives the list.
 - **`target: { "id": "lamps", "part": "children" }`** moves the blocks inside an inner block, one after the other with `staggerMs`.
+- **A motion frame takes `yPercent`, `scaleY`, `clipTop`, `clipRight`, `clipBottom`, `clipLeft`, `color` and `bg`.** A wipe, a line that grows up and a change of colour needed a script. A wipe that ends open leaves no clip, so a shadow or a focus ring shows again.
+- **`ease` in a motion takes the words of `style.transition`** (`smooth`, `out`, `in-out`, `spring`, `sine`, `ease`) **and a curve of four numbers**, `[0.76, 0, 0.24, 1]`.
 
 ### Changed
 

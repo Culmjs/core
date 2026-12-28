@@ -8,7 +8,6 @@ import type {
   StepMotion,
 } from '../document/index.ts'
 import { find, orderedChildren, stepMotions, walk } from '../document/tree.ts'
-import { cssEase } from '../scripts/motionEase.ts'
 import { LINKABLE, isOff } from '../document/kinds.ts'
 import { hoverOnScript, motionTier } from '../document/motionSteps.ts'
 import { scrollScene } from './scrollScene.ts'
@@ -20,7 +19,16 @@ import type { Registry } from '../registry/index.ts'
 import type { HtmlNode } from './html.ts'
 import type { Scene } from '../scripts/motionHost.ts'
 import { textRules } from '../scripts/motionText.ts'
-import { prepareTracks, type BoundStep } from './motionTracks.ts'
+import {
+  clipFrames,
+  clipOf,
+  easing,
+  keep,
+  prepareTracks,
+  scaleOf,
+  type BoundStep,
+} from './motionTracks.ts'
+import { colorCss } from '../style/decl.ts'
 import { directPath } from './elementsShape.ts'
 import { heldAside, neg } from './stylesRules.ts'
 import { prepareCompound, drawTracks } from './pathStrokes.ts'
@@ -75,31 +83,35 @@ function frame(f: Frame, last: Frame, axes: boolean, alpha: boolean): string {
     if (f.xPercent !== undefined) css.push(`--cm-x:${f.xPercent}%`)
     if (f.xPx !== undefined) css.push(`--cm-x:${f.xPx}px`)
     if (f.yPx !== undefined) css.push(`--cm-y:${f.yPx}px`)
+    if (f.yPercent !== undefined) css.push(`--cm-y:${f.yPercent}%`)
   } else if (
     f.xPercent !== undefined ||
     f.xPx !== undefined ||
-    f.yPx !== undefined
+    f.yPx !== undefined ||
+    f.yPercent !== undefined
   ) {
     if (f.xPx !== undefined) delete last.xPercent
     if (f.xPercent !== undefined) delete last.xPx
+    if (f.yPx !== undefined) delete last.yPercent
+    if (f.yPercent !== undefined) delete last.yPx
     Object.assign(last, f)
     css.push(
-      `translate:${last.xPercent !== undefined ? `${last.xPercent}%` : `${last.xPx ?? 0}px`} ${last.yPx ?? 0}px`,
+      `translate:${last.xPercent !== undefined ? `${last.xPercent}%` : `${last.xPx ?? 0}px`} ${last.yPercent !== undefined ? `${last.yPercent}%` : `${last.yPx ?? 0}px`}`,
     )
   }
   if (f.rotateDeg !== undefined) css.push(`rotate:${f.rotateDeg}deg`)
-  if (f.scale !== undefined) {
-    last.scale = f.scale
-    css.push(`scale:${f.scale}`)
-  }
-  if (f.scaleX !== undefined) css.push(`scale:${f.scaleX} ${last.scale ?? 1}`)
+  const scale = scaleOf(f, last)
+  if (scale) css.push(`scale:${scale}`)
   if (f.blur !== undefined) css.push(`filter:blur(${f.blur}px)`)
+  if (f.color !== undefined) css.push(`color:${colorCss(f.color)}`)
+  if (f.bg !== undefined) css.push(`background-color:${colorCss(f.bg)}`)
+  keep(last, f)
   return css.join(';')
 }
 
-/** A transform needs an atomic box on an inline target; opacity and a filter do not. */
+/** A transform or a clip needs an atomic box on an inline target; opacity, a filter and a colour do not. */
 const moves = (f: Frame) =>
-  Object.keys(f).some(k => k !== 'opacity' && k !== 'blur')
+  Object.keys(f).some(k => !['opacity', 'blur', 'color', 'bg'].includes(k))
 
 function classOn(e: HtmlNode, name: string) {
   const attrs = (e.attrs ??= {})
@@ -427,13 +439,23 @@ function sequence(
   let end = 0,
     frames = ''
   for (const [j, s] of steps.entries()) {
-    const body = `{0%{${frame(s.from, last, axes, alpha)}}100%{${frame(s.to, last, axes, alpha)}}}`,
+    const head = frame(s.from, last, axes, alpha),
+      open = clipOf(s.from, last),
+      tail = frame(s.to, last, axes, alpha),
+      shut = clipOf(s.to, last)
+    const stop = (at: number, css: string, clip?: string) =>
+      `${at}%{${css}${css && clip ? ';' : ''}${clip ? `clip-path:${clip}` : ''}}`
+    // a clip has a frame of its own beside an open end
+    const beside = open && shut ? clipFrames(open, shut).slice(1, -1) : []
+    const body = `{${stop(0, head, open)}${beside
+        .map(([clip, at]) => stop(+(at * 100).toFixed(2), '', clip))
+        .join('')}${stop(100, tail, shut)}}`,
       { key, first } = nameOf(j, body),
       start = end + (s.delayMs ?? 0)
     end = start + s.durationMs
     if (first) frames += `@keyframes ${key}${body}`
     animations.push(
-      `${key} ${scroll ? 'auto' : `${s.durationMs}ms`} ${cssEase(s.ease)} ${scroll ? 0 : start}ms ${j ? 'forwards' : 'both'}`,
+      `${key} ${scroll ? 'auto' : `${s.durationMs}ms`} ${easing(s.ease)} ${scroll ? 0 : start}ms ${j ? 'forwards' : 'both'}`,
     )
     const at = (ms: number) => `${from + ((to - from) * ms) / total}%`
     ranges.push(`${at(start)} ${at(end)}`)
@@ -473,12 +495,17 @@ function writeTracks(
         ({ from: f }) =>
           f.xPx !== undefined ||
           f.xPercent !== undefined ||
-          f.yPx !== undefined,
+          f.yPx !== undefined ||
+          f.yPercent !== undefined,
       ),
     )
     if (
       translating.length > 1 &&
-      translating.some(t => t.steps.some(s => s.from.yPx !== undefined)) &&
+      translating.some(t =>
+        t.steps.some(
+          s => s.from.yPx !== undefined || s.from.yPercent !== undefined,
+        ),
+      ) &&
       translating.some(t =>
         t.steps.some(
           s => s.from.xPx !== undefined || s.from.xPercent !== undefined,
@@ -618,7 +645,13 @@ function writeTracks(
       : '') +
     (axes.size
       ? property('x', 'length-percentage', '0px') +
-        property('y', 'length', '0px')
+        property(
+          'y',
+          [...axes].some(t => t.steps.some(s => s.from.yPercent !== undefined))
+            ? 'length-percentage'
+            : 'length',
+          '0px',
+        )
       : '')
   const opacity =
     (alpha.size || hostAlpha ? property('alpha', 'number', '1') : '') +
@@ -642,13 +675,23 @@ function aside(steps: Step[], w: Node): Step[] {
     ...f,
     ...(f.xPx !== undefined && { xPx: neg(f.xPx) }),
     ...(f.xPercent !== undefined && { xPercent: neg(f.xPercent) }),
+    ...((f.clipLeft ?? f.clipRight) !== undefined && {
+      clipLeft: f.clipRight,
+      clipRight: f.clipLeft,
+    }),
   })
   return steps.map(s => ({ ...s, from: flip(s.from), to: flip(s.to) }))
 }
 
 /** Whether a frame leaves nothing of its target to see. */
 const unseen = (f: Frame) =>
-  f.opacity === 0 || f.scale === 0 || f.scaleX === 0 || f.draw === 0
+  f.opacity === 0 ||
+  f.scale === 0 ||
+  f.scaleX === 0 ||
+  f.scaleY === 0 ||
+  f.draw === 0 ||
+  (f.clipLeft ?? 0) + (f.clipRight ?? 0) >= 100 ||
+  (f.clipTop ?? 0) + (f.clipBottom ?? 0) >= 100
 
 /** The blocks that a motion of a composed tree starts unseen and holds so until it plays: paper has no motion, so a print sheet shows them (`opacity`, `scale`, `translate`, `clip-path` and `stroke-dashoffset`, on the block and, for split text and a drawn line, on what is inside it).
  * A hover, press, pointer or state motion holds nothing before it plays, and one that ends unseen went away on purpose. */

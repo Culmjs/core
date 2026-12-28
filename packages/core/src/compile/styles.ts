@@ -15,6 +15,7 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { tabsOf } from '../document/tabs.ts'
+import { stepMotions } from '../document/tree.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
@@ -71,6 +72,7 @@ import { SAFE_ID, domId } from './elementsBase.ts'
 import { markColours } from './tickMark.ts'
 import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
+import { motionColours } from './motionTracks.ts'
 import { ANCHORED, anchorRules, type Fit } from './anchor.ts'
 import {
   OPEN,
@@ -2893,14 +2895,16 @@ export function prepareStyles(
       css +=
         '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}'
     const own = escapeCss(css)
-    // A shape writes its paint inline, so the site colours and shadows it points at are named here for the look's variables.
-    let shapeRefsOf = ''
+    // A shape writes its paint inline and a motion its colours in its keyframes, so the site colours and shadows they point at are named here for the look's variables.
+    let inlineRefs = ''
     walk(t, w => {
-      if (w.kind === 'shape' && w.props) shapeRefsOf += shapeRefs(w.props)
+      if (w.kind === 'shape' && w.props) inlineRefs += shapeRefs(w.props)
+      for (const m of stepMotions(w))
+        if ('steps' in m) inlineRefs += motionColours(m.steps)
     })
     return {
       css:
-        lookCss(ctx.look, siteStyles, css + shapeRefsOf, ctx.style.fontFamily) +
+        lookCss(ctx.look, siteStyles, css + inlineRefs, ctx.style.fontFamily) +
         own,
       rules: own,
     }
