@@ -197,6 +197,17 @@ test('a block written as another kind keeps its id, and so do the blocks in it',
   assert.match(leaf.warnings.map(w => w.message).join(), /"abc" is stored as "/)
 })
 
+test('a block moved to another parent keeps the slot the write gives it', () => {
+  const text =
+    '<Text id="in" level="p" slot={{ grow: 1, align: "center" }}>One</Text>'
+  const was = pageOf(`<Row id="a">${text}</Row><Row id="b" />`)
+  const now = pageOf(`<Row id="a" /><Row id="b">${text}</Row>`, was.doc)
+  assert.deepEqual(now.root.children[1].children[0].slot, {
+    grow: 1,
+    align: 'center',
+  })
+})
+
 test('a kind changes once the block is released, and never loses a width rule in silence', () => {
   const on = pageOf('<Form id="fm" keep><Field id="fd" name="email" /></Form>')
   const form = (keep: string) =>

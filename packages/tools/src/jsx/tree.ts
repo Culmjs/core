@@ -668,7 +668,7 @@ function update(
   w: Want,
   out: Entry[],
   errs: JsxError[],
-  /** Its parent changes kind, so the slot is written again whatever it was. */
+  /** It has a new parent or its parent changes kind, so the slot is written again whatever it was. */
   reslot = false,
 ) {
   const at = { tree, id: o.id }
@@ -959,8 +959,9 @@ export function reconcile(
     }
     return l
   }
-  // the blocks whose kind changes: what stays in them may have been given another slot
+  // the blocks whose kind changes, and those a move brings to another parent: their children, and they, are given another slot
   const reslotted = new Set<string>()
+  const moved = new Set<string>()
   const place = (parent: string, ws: Want[]) => {
     const list = listOf(parent)
     const stay = new Set(ws.flatMap(w => (claimed.has(w) ? [w.id!] : [])))
@@ -991,6 +992,7 @@ export function reconcile(
           src.splice(src.indexOf(m.id), 1)
           const to = after()
           list.splice(to, 0, m.id)
+          if (at.get(m.id) !== parent) moved.add(m.id)
           at.set(m.id, parent)
           entries.push({
             op: { op: 'move', tree, id: m.id, parent, index: to },
@@ -998,7 +1000,15 @@ export function reconcile(
           })
         }
         if (swapped.has(w)) swap(tree, m, w, entries, errs)
-        else update(tree, m, w, entries, errs, reslotted.has(parent))
+        else
+          update(
+            tree,
+            m,
+            w,
+            entries,
+            errs,
+            reslotted.has(parent) || moved.has(m.id),
+          )
         if (swapped.has(w)) reslotted.add(m.id)
         place(m.id, w.children)
       }
