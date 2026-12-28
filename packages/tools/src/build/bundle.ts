@@ -40,7 +40,7 @@ import {
 } from '../folder/files.ts'
 import { islandHashes } from '../folder/islands.ts'
 import { journalDamaged, withFolderLock } from '../folder/store.ts'
-import type { Loaded } from '../folder/load.ts'
+import { inFileOrder, type Loaded } from '../folder/load.ts'
 import type { Located } from '../folder/plugins.ts'
 import type { Project } from '../folder/project.ts'
 import { trackerOptions } from '../folder/trackers.ts'
@@ -600,6 +600,26 @@ export async function buildPreflight(
   return { problems, site, hashes, media: files }
 }
 
+/**
+ * The problems of a project that did not load, with what only a compile finds (a size, a file that is missing) in the rest of the site.
+ * The compiled pages are thrown away.
+ */
+export async function everyProblem(project: Project): Promise<Located[]> {
+  const { loaded } = project
+  const { rest, problems } = loaded
+  if (!rest || !problems.length) return problems
+  const more = await buildPreflight(
+    { ...project, loaded: { ...loaded, doc: rest.doc, problems: [] } },
+    { checking: true },
+  )
+  const key = (p: Located) => `${p.file}|${p.line}|${p.nodeId}|${p.message}`
+  const told = new Set(problems.map(key))
+  return inFileOrder([
+    ...problems,
+    ...more.problems.filter(p => !told.has(key(p)) && !rest.follows(p)),
+  ])
+}
+
 /** A language after the first that no page is in: its direction and its labels are used nowhere. */
 const unusedLanguages = (doc: SiteDocument): Problem[] =>
   (doc.languages ?? []).flatMap((l, i) =>
@@ -655,7 +675,7 @@ export async function buildSite(
     return {
       ok: false,
       problems: loaded.problems.length
-        ? loaded.problems
+        ? await everyProblem(project)
         : [bad('The project could not be loaded.')],
     }
 

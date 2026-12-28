@@ -32,6 +32,7 @@ import type {
   linkedHover,
 } from './motion.ts'
 import type { checkComposedRows, own, ownerOf } from './rows.ts'
+import type { allProblems } from './all.ts'
 import type { postNameProblems, toolProblems } from './tools.ts'
 
 export type Obj = Record<string, unknown>
@@ -89,6 +90,8 @@ export type SiteChecks = {
   ownerOf?: typeof ownerOf
   toolProblems?: typeof toolProblems
   postNameProblems?: typeof postNameProblems
+  /** Every problem of a site that has some, not only those of the first stage that finds one. */
+  allProblems?: typeof allProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
   checkAnchor?: typeof checkAnchor

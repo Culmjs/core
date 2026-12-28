@@ -431,7 +431,7 @@ test('a list tool action that names an unwritten id is refused as before', async
     )
   const l = await load({ 'pages/menu.json': at(`{ "turn": "${target}" }`) })
   assert.equal(l.doc, undefined)
-  assert.match(l.problems[0]!.message, /no written id/)
+  assert.ok(l.problems.some(p => /no written id/.test(p.message)))
 })
 
 test('a JSON syntax error in a file the loader owns is one problem and the load returns no document', async () => {
@@ -613,7 +613,7 @@ test('a link in pages/, blocks/ or data/ that leaves the project is refused at t
     const l = await loadFolder(dir, registry)
     assert.deepEqual(
       l.problems.map(p => [p.file, p.line, p.code]),
-      ['pages/zz.json', 'blocks/zz.json', 'data/zz.json'].map(f => [
+      ['blocks/zz.json', 'data/zz.json', 'pages/zz.json'].map(f => [
         f,
         1,
         'POLICY_VIOLATION',

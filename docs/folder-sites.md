@@ -580,7 +580,9 @@ pages/home.json:14:9 UNKNOWN_KIND Its kind "marquee" is not one this site knows.
 
 A measure finding is located at its first node. A finding on a part of a short form is located at the short form's line, because the settings of a short form do not name the part they change.
 
-A syntax error in a JSON file is one problem for that file, and no document loads until it is fixed. A symbolic link that leaves the project is refused at the link, with file and line. In `site.json`, a `name` that is not text or a `look` that is not an object is a problem at the key. A top-level key that Culm does not know, such as a misspelled one, is ignored in `site.json` and `culm.json`, with no message.
+One run tells every problem of the site, by file and line, and each once. What is wrong only because of another problem is left out: a list whose `source` is misspelled is one problem, and the texts that read its rows are none. Two things can still wait for a second run: a problem that only the right value of a refused one brings, and, in a site with many problems at once, one that another hides.
+
+A syntax error in a page, a piece or a data file is one problem for that file; the other files are still checked, and a link to that page or a use of that piece is not told as well. A syntax error in `culm.json` or `site.json`, or a plug-in that does not load, is told first, since the rest is checked against them. No document loads until every file is right. A symbolic link that leaves the project is refused at the link, with file and line. In `site.json`, a `name` that is not text or a `look` that is not an object is a problem at the key. A top-level key that Culm does not know, such as a misspelled one, is ignored in `site.json` and `culm.json`, with no message.
 
 ## Commands
 

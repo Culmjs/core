@@ -1,0 +1,447 @@
+/**
+ * Every problem of a site at once. A check that finds a problem ends its stage, so a site with three faults took three runs. This runs
+ * the same checks, takes each refused value out of a copy, and runs them again until the copy is clean. What is wrong only because of
+ * another problem is left out.
+ */
+import type { Problem } from '../document/index.ts'
+import { emptySite } from '../document/empty.ts'
+import { isObj } from '../document/rules.ts'
+import type { Node, SiteDocument } from '../document/types.ts'
+import type { Registry } from '../registry/index.ts'
+import { own, ownerOf } from './rows.ts'
+import { validateSite } from './validate.ts'
+
+type Obj = Record<string, unknown>
+type Key = string | number
+type Tree = { root: Node; was: Node; component?: Obj }
+type At = { tree: Tree; node: Node; up: Node[]; exact: boolean }
+
+/** What the loader already refused. */
+export type SetAside = {
+  /** Blocks it could not read: each is an empty block with the id. */
+  blocks?: ReadonlySet<string>
+  /** Uses of a piece with a setting it refused. */
+  uses?: ReadonlySet<string>
+  /** Names that are missing for a reason already told: a source, a piece. */
+  names?: ReadonlySet<string>
+}
+export type AllProblems = {
+  problems: Problem[]
+  /** The site without what was refused, when that is a sound site: it can be compiled for what only a compile finds. */
+  sound?: SiteDocument
+  /** Whether a problem of `sound` is only there because of one already told. */
+  follows: (p: Problem) => boolean
+}
+
+const ROUNDS = 8
+/** What the blocks inside, or the block itself, may lean on. */
+const HOLDS = ['repeat', 'state', 'live', 'component']
+const GONE = Symbol('gone')
+/** What a page must have, as the start of a value no page has. */
+const NEEDED: Record<Key, string> = { slug: '/zz', title: 'zz', id: 'zz' }
+
+/** The value at a dotted path, with the keys that lead to it. A key may hold a dot itself, as `<use>.<part>` does. */
+function resolve(base: unknown, path: string): Key[] | undefined {
+  const segs = path
+    .replace(/\[(\d+)\]/g, '.$1')
+    .split('.')
+    .filter(Boolean)
+  const keys: Key[] = []
+  let v = base
+  for (let i = 0; i < segs.length;) {
+    let n = 1
+    let next: Key | undefined
+    for (; i + n <= segs.length; n++) {
+      const k = segs.slice(i, i + n).join('.')
+      if (Array.isArray(v)) {
+        const at = /^\d+$/.test(k)
+          ? +k
+          : v.findIndex(x => isObj(x) && x.id === k)
+        if (at >= 0 && at < v.length) next = at
+      } else if (isObj(v) && Object.hasOwn(v, k)) next = k
+      if (next !== undefined) break
+    }
+    if (next === undefined) return undefined
+    keys.push(next)
+    v = (v as Obj)[next]
+    i += n
+  }
+  return keys
+}
+const valueAt = (base: unknown, keys: Key[]): unknown =>
+  keys.reduce((v, k) => (v as Obj | undefined)?.[k], base)
+
+const walkAll = (root: Node, fn: (n: Node, up: Node[]) => void) => {
+  const go = (n: Node, up: Node[]): void => {
+    fn(n, up)
+    if (Array.isArray(n.children))
+      for (const c of n.children) if (isObj(c)) go(c as Node, [n, ...up])
+  }
+  if (isObj(root)) go(root, [])
+}
+
+/** Where a problem is. One of the site's styles is at `styles`, and its words say which. */
+function pathOf(p: Problem): string {
+  if (p.path !== 'styles') return p.path ?? ''
+  const m = /^styles\.(\w+)(?: "([^"]+)"|\[(\d+)\])?(?:\.(\w+))?/.exec(
+    p.message,
+  )
+  if (!m) return 'styles'
+  const entry = m[2] ?? m[3]
+  return ['styles', m[1], entry, ...(m[4] ? ['decl', m[4]] : [])]
+    .filter(x => x !== undefined)
+    .join('.')
+}
+
+/** `first`: the problems a run already found. */
+export function allProblems(
+  doc: SiteDocument,
+  registry: Registry,
+  aside: SetAside = {},
+  first: Problem[] = validateSite(doc, registry),
+): AllProblems {
+  if (!first.length && !aside.blocks?.size && !aside.uses?.size)
+    return { problems: [], sound: doc, follows: () => false }
+  const copy = structuredClone(doc)
+  const list = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
+  const trees: Tree[] = [
+    { root: copy.header, was: doc.header },
+    { root: copy.footer, was: doc.footer },
+    ...list(copy.pages).map((p, i) => ({
+      root: p.root as Node,
+      was: list(doc.pages)[i]!.root as Node,
+    })),
+    ...list(copy.components).map((c, i) => ({
+      root: c.root as Node,
+      was: list(doc.components)[i]!.root as Node,
+      component: c,
+    })),
+  ]
+  const broken = new Set<Node>()
+  const halfRead = new Set<Node>()
+  for (const t of trees)
+    walkAll(t.root, n => {
+      if (aside.blocks?.has(n.id)) broken.add(n)
+      if (aside.uses?.has(n.id)) halfRead.add(n)
+    })
+  /** Names of what was taken out, each with the place it was defined at. */
+  const names = new Map<string, string>()
+  for (const n of aside.names ?? []) names.set(n, '')
+  for (const n of aside.blocks ?? []) names.set(n, '')
+  const taken = new Set<string>()
+  /** The blocks whose `repeat`, `state`, `live` or component was refused. */
+  const leaning = new Set<Node>()
+  /** Those a child was taken out of. */
+  const emptied = new Set<Node>()
+  /** Those that lost their `live`. */
+  const liveless = new Set<Node>()
+  /** The blocks of a kind there is not. */
+  const kindless = new Set<Node>()
+  /** Where each entry of a shortened list was. */
+  const places = new WeakMap<unknown[], number[]>()
+
+  const define = (v: Obj, place: string) => {
+    for (const k of ['id', 'name', 'key'])
+      if (typeof v[k] === 'string' && !names.has(v[k])) names.set(v[k], place)
+  }
+
+  const locate = (p: Problem): At | undefined => {
+    if (p.nodeId === undefined) return undefined
+    const owner = ownerOf(p)
+    const look = owner
+      ? [
+          ...trees.filter(t => t.root === owner),
+          ...trees.filter(t => t.root !== owner),
+        ]
+      : trees
+    const segs = p.nodeId.split('.')
+    for (let n = segs.length; n > 0; n--) {
+      const id = segs.slice(0, n).join('.')
+      for (const tree of look) {
+        let hit: At | undefined
+        walkAll(tree.root, (node, up) => {
+          if (!hit && node.id === id)
+            hit = { tree, node, up, exact: n === segs.length }
+        })
+        if (hit) return hit
+      }
+    }
+    return undefined
+  }
+  /** What a path is read from: the block, the component for its own lists, or the site. */
+  const baseOf = (p: Problem, at: At | undefined): unknown =>
+    !at
+      ? copy
+      : at.tree.component &&
+          at.node === at.tree.root &&
+          /^(props|variants)\.\d/.test(pathOf(p))
+        ? at.tree.component
+        : at.node
+  const placeOf = (p: Problem, at: At | undefined, path = said(p, at)) =>
+    `${at ? trees.indexOf(at.tree) : ''}|${at?.node.id ?? ''}|${path}`
+  /** The path as the site has it: a list the copy has shortened counts the entries it lost. */
+  const said = (p: Problem, at: At | undefined): string => {
+    const path = pathOf(p)
+    let v = baseOf(p, at)
+    return path
+      .split('.')
+      .map(k => {
+        const own = Array.isArray(v) && /^\d+$/.test(k) ? places.get(v) : null
+        v = isObj(v) || Array.isArray(v) ? (v as Obj)[k] : undefined
+        return own ? String(own[+k] ?? k) : k
+      })
+      .join('.')
+  }
+
+  const follows = (p: Problem): boolean => {
+    const at = locate(p)
+    const path = pathOf(p)
+    const place = placeOf(p, at)
+    if (at) {
+      if (broken.has(at.node)) return true
+      // nothing about a block can be told once all its settings were taken out
+      if (path !== 'props' && taken.has(placeOf(p, at, 'props'))) return true
+      if ([at.node, ...at.up].some(n => liveless.has(n))) {
+        // a live form reads its fields by id; a form that is not live posts them by name
+        if (at.node.kind === 'field' && /^props(\.name)?$/.test(path))
+          return true
+        if (p.message.includes('"live"')) return true
+      }
+      // a use lost a setting, so what that setting feeds is empty
+      if (halfRead.has(at.node) && /^(set|parts\b.*)?$/.test(path)) return true
+      const bare = /^(children|kind|slot|$)/.test(path)
+      if (
+        bare &&
+        (emptied.has(at.node) || at.node.children?.some(c => broken.has(c)))
+      )
+        return true
+      const parent = at.up[0]
+      if (bare && parent && (broken.has(parent) || kindless.has(parent)))
+        return true
+    }
+    // a tool with nothing to run, or a hover on units nothing splits, once what it needs was taken out of the block
+    if (at && /^tool$|\.unitHover$/.test(path)) {
+      const block = placeOf(p, at, '')
+      // what loads a tool's block may be a trigger anywhere on the page
+      if ([...taken].some(t => t.startsWith(block) || /\|on\b/.test(t)))
+        return true
+    }
+    if (at && path === 'props.tabs') {
+      let lost = false
+      walkAll(at.node, n => {
+        const block = placeOf(p, { ...at, node: n }, 'on')
+        lost ||= [...taken].some(t => t.startsWith(block))
+      })
+      if (lost) return true
+    }
+    for (const t of taken)
+      if (
+        t === place ||
+        place.startsWith(`${t}.`) ||
+        t.startsWith(path ? `${place}.` : place)
+      )
+        return true
+    const keys = path ? resolve(baseOf(p, at), path) : undefined
+    const value = keys && JSON.stringify(valueAt(baseOf(p, at), keys))
+    // what makes a form static can be what was refused
+    if (
+      path === 'props.post' &&
+      at &&
+      [at.node, ...at.up].some(n => leaning.has(n))
+    )
+      return true
+    // words that read a row, in a list that has none
+    if (at?.up.some(n => leaning.has(n)) && value?.includes('"from":"item"'))
+      return true
+    if (keys?.length === 2 && keys[0] === 'set' && names.has(String(keys[1])))
+      return true
+    // the rest of a message lists what there is
+    const opening = p.message.split(/[.:] /)[0]!
+    for (const [name, from] of names)
+      if (
+        from !== place &&
+        (opening.includes(`"${name}"`) ||
+          value?.includes(`"${name}"`) ||
+          value?.includes(`"site.${name}"`))
+      )
+        return true
+    return false
+  }
+
+  const blank = emptySite('Site', copy.look) as unknown as Obj
+  const setAside = ({ tree, node, up }: At): boolean => {
+    const parent = up[0]
+    if (broken.has(node)) {
+      if (node.children) delete node.children
+      else if (parent?.children) {
+        emptied.add(parent)
+        parent.children = parent.children.filter(c => c !== node)
+      } else return false
+      return true
+    }
+    broken.add(node)
+    names.set(node.id, '')
+    const { id, children } = node
+    for (const k of Object.keys(node)) delete (node as unknown as Obj)[k]
+    Object.assign(node, {
+      id,
+      kind:
+        parent?.kind === 'table'
+          ? 'table-row'
+          : parent?.kind === 'table-row'
+            ? 'table-cell'
+            : 'column',
+      name: 'Set aside',
+      slot: {},
+      ...(children && tree && { children }),
+    })
+    return true
+  }
+  let posts = 0
+  /** Takes what a problem refuses out of the copy. False when there is nothing left to take. */
+  const take = (
+    p: Problem,
+    holes: Set<unknown[]>,
+    now: Set<string>,
+  ): boolean => {
+    const at = locate(p)
+    // the tree and the page built from it may both have refused one value
+    const whole = placeOf(p, at)
+    if (now.has(whole)) return true
+    now.add(whole)
+    const base = baseOf(p, at)
+    const path = pathOf(p)
+    if (at && (path === 'kind' || path === '')) return setAside(at)
+    if (at && path === 'id') {
+      let n = 0
+      for (const t of trees)
+        if (!t.component === !at.tree.component)
+          walkAll(t.root, w => {
+            if (w.id === at.node.id && n++) w.id = `zz${taken.size}x${n}`
+          })
+      if (n > 1) return true
+      return setAside(at)
+    }
+    // two fields under one name: the settings are sound, so only the name gives way
+    if (
+      at?.node.kind === 'field' &&
+      /^props(\.name)?$/.test(path) &&
+      /\bposts? /.test(p.message) &&
+      isObj(at.node.props) &&
+      !String(at.node.props.post).startsWith('zz')
+    ) {
+      at.node.props.post = `zz${posts++}`
+      return true
+    }
+    const segs = path.split('.')
+    for (let n = segs.length; n > 0; n--) {
+      const part = segs.slice(0, n).join('.')
+      const keys = resolve(base, part)
+      if (!keys) continue
+      const key = keys.at(-1)!
+      const holder = valueAt(base, keys.slice(0, -1)) as Obj | unknown[]
+      const value = (holder as Obj)[key]
+      if (value === GONE) return true
+      const place = placeOf(p, at, said({ ...p, path: part }, at))
+      taken.add(place)
+      if (Array.isArray(holder)) {
+        if (isObj(value)) define(value, place)
+        if (typeof value === 'string' && part.startsWith('fonts.'))
+          names.set(value, place)
+        if (!places.has(holder)) places.set(holder, [...holder.keys()])
+        holder[key as number] = GONE
+        holes.add(holder)
+      } else if (!at && keys.length === 1 && blank[key] !== undefined) {
+        if (JSON.stringify(holder[key]) === JSON.stringify(blank[key]))
+          return false
+        holder[key] = structuredClone(blank[key])
+      } else if (!at && keys[0] === 'pages' && NEEDED[key] !== undefined) {
+        // a page without one would be taken out whole, with what is wrong in it
+        if (holder[key] === NEEDED[key] + taken.size) return false
+        holder[key] = NEEDED[key] + taken.size
+      } else delete holder[key]
+      if (at && HOLDS.includes(segs[0]!)) leaning.add(at.node)
+      if (at && segs[0] === 'live') {
+        liveless.add(at.node)
+        walkAll(at.node, n => {
+          if (n.kind === 'field' && isObj(n.props))
+            n.props.post ??= `zz${posts++}`
+        })
+      }
+      return true
+    }
+    return at ? setAside(at) : false
+  }
+
+  const problems: Problem[] = []
+  const told = new Set<string>()
+  /** Told by the round that runs: one run may say the same of two blocks with one id. */
+  let fresh: string[] = []
+  const tell = (p: Problem) => {
+    const at = locate(p)
+    const path = p.path && p.path !== 'styles' ? said(p, at) : p.path
+    const key = `${placeOf(p, at)}|${p.message}`
+    const plain = `${p.nodeId}|${path}|${p.message}`
+    if (told.has(key) || (!at?.exact && told.has(plain))) return
+    fresh.push(key, plain)
+    problems.push(path === p.path ? p : { ...p, path })
+    if (at) own(problems, problems.length - 1, at.tree.was)
+  }
+  let found = first
+  // the first run was on the site itself: its trees are the copy's
+  const roots = new Map(trees.map(t => [t.was, t.root]))
+  found = found.map(p => {
+    const root = ownerOf(p)
+    if (!root || !roots.has(root)) return p
+    const mine = [{ ...p }]
+    own(mine, 0, roots.get(root)!)
+    return mine[0]!
+  })
+  let clean = false
+  for (let round = 0; round < ROUNDS; round++) {
+    if (round) found = validateSite(copy, registry)
+    if (!found.length) {
+      clean = true
+      break
+    }
+    // what each says is judged before anything is taken out, but for the names of what will be
+    const mine = found.filter(p => !follows(p))
+    for (const p of found) {
+      const at = locate(p)
+      const keys = resolve(baseOf(p, at), pathOf(p))
+      const v = keys ? valueAt(baseOf(p, at), keys) : undefined
+      if (keys)
+        for (const d of Array.isArray(v) ? v : [v])
+          if (isObj(d) && (Array.isArray(v) || typeof keys.at(-1) === 'number'))
+            define(d, placeOf(p, at))
+      const field = pathOf(p).split('.')[0]!
+      if (at && field === 'kind') kindless.add(at.node)
+      if (at && HOLDS.includes(field)) {
+        leaning.add(at.node)
+        names.set(at.node.id, placeOf(p, at))
+      }
+    }
+    for (const p of mine) if (!follows(p)) tell(p)
+    for (const k of fresh) told.add(k)
+    fresh = []
+    const holes = new Set<unknown[]>()
+    const now = new Set<string>()
+    let moved = false
+    for (const p of found) moved = take(p, holes, now) || moved
+    for (const l of holes) {
+      const where = places.get(l)!
+      places.set(
+        l,
+        where.filter((_, i) => l[i] !== GONE),
+      )
+      l.splice(0, l.length, ...l.filter(x => x !== GONE))
+    }
+    if (!moved) break
+  }
+  // a fault that hides the rest is no reason to say less than one run says
+  if (!clean)
+    for (const p of first)
+      if (!problems.some(q => q.message === p.message && q.nodeId === p.nodeId))
+        problems.push(p)
+  return { problems, ...(clean && { sound: copy }), follows }
+}

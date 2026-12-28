@@ -70,6 +70,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **One run tells every problem of a site.** `culm check`, `culm build`, `culm dev` and a refused `plan` or write over MCP stopped at the first stage that found one, so a site with faults of three kinds took three runs. They now come together, by file and line, without what is wrong only because of another. A syntax error in a page, a piece or a data file no longer hides the problems of the other files.
 - **A block written as another kind keeps its id when blocks in it are kept.** A page write that turned a column into a row stored the row under a new id, and every link, trigger and button that named the old one broke.
 - **On a surface, removing a marked block is refused with rule `surface.required`**, was `required`, and says what to keep. The old sentence named an operation a surface does not have.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.

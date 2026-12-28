@@ -516,7 +516,11 @@ function planWith(
     // a surface cannot hold values, so no value can drop
     const dropped0 = droppedValue?.(doc, work)
     if (dropped0) return { ok: false, problems: [dropped0] }
-    const problems = checkedCore(work, registry, surface, checks).problems
+    const first = checkedCore(work, registry, surface, checks).problems
+    const problems =
+      first.length && !surface && checks?.allProblems
+        ? checks.allProblems(work, registry, {}, first).problems
+        : first
     if (problems.length)
       return {
         ok: false,
