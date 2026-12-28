@@ -45,7 +45,8 @@ export const ownPath = (to: string, site: unknown): string | undefined => {
   if (typeof site !== 'string' || !outside(to)) return undefined
   const { origin, pathname } = new URL(to)
   // a host may end in a dot
-  return origin.replace(/\.(?=:|$)/, '') === site
+  const host = (s: string) => s.replace(/\.(?=:|$)/, '')
+  return host(origin) === host(site)
     ? decoded(pathname)
         .replace(/\/{2,}/g, '/')
         .replace(/(?<=.)\/$/, '')
