@@ -390,3 +390,88 @@ test('one fault is told once, without what it leads to', async () => {
     )
   }
 })
+
+test('a part of the site that is refused whole is told alone, whatever uses it', async () => {
+  const colors = [
+    { id: 'reed', name: 'Reed', value: '#225533' },
+    { id: 'clay', name: 'Clay', value: '#aa5533' },
+  ]
+  const { loaded, registry } = await open({
+    ...leaning(),
+    'site.json': site({
+      backends: [{ name: 'api', url: 'https://api.example.org' }],
+      liveSources: [
+        { name: 'book', backend: 'api', path: '/book', method: 'POST' },
+      ],
+      pages: ['home.json', 'two.json'],
+      values: [{ name: 'busy', type: 'text', initial: 'no', keep: 'view' }],
+      styles: {
+        colors,
+        text: [{ id: 'big', name: 'Big', decl: { color: { style: 'reed' } } }],
+        space: { xs: 4, s: 8, m: 12, l: 20, xl: 32, '2xl': 48 },
+        shadows: [],
+      },
+    }),
+    'pages/two.json': page('two', '/two', [
+      text('styled', {
+        props: { textStyle: 'big', runs: [{ text: 'x' }] },
+        style: {
+          base: { color: { style: 'reed' } },
+          when: [
+            {
+              state: 'site.busy',
+              is: 'no',
+              decl: { color: { style: 'clay' } },
+            },
+          ],
+        },
+      }),
+    ]),
+  })
+  assert.deepEqual(loaded.problems.map(formatLocated), [])
+  const more = Array.from({ length: 31 }, (_, i) => ({
+    ...colors[0],
+    id: `c${i}`,
+  }))
+  type Site = Record<string, Obj>
+  const faults: [string, (d: Site) => unknown][] = [
+    ['styles', d => (d.styles!.colors = [...more, ...colors])],
+    ['styles', d => (d.styles!.colors = 5)],
+    ['styles', d => delete d.styles!.colors],
+    ['styles', d => (d.styles!.text = {})],
+    ['styles', d => (d.styles!.shadows = 'x')],
+    ['styles', d => (d.styles!.space = 1)],
+    ['styles', d => (d.styles!.wobble = 1)],
+    ['styles', d => (d.styles = 5 as never)],
+    ['look', d => (d.look = 5 as never)],
+    ['look', d => delete d.look!.headingFont],
+    ['values', d => (d.values = {})],
+    ['liveSources', d => (d.liveSources = {})],
+    ['backends', d => (d.backends = {})],
+    ['components', d => (d.components = {})],
+  ]
+  for (const [path, fault] of faults) {
+    const d = structuredClone(loaded.doc!)
+    fault(d as never)
+    const { problems, sound } = allProblems(d, registry)
+    assert.deepEqual(
+      problems.map(p => p.path?.split('.')[0]),
+      [path],
+      `${String(fault)}\n${problems.map(p => p.message).join('\n')}`,
+    )
+    assert.ok(sound, String(fault))
+  }
+  // a name that was never there is a fault of its own
+  const d = structuredClone(loaded.doc!)
+  ;(d.styles as unknown as Obj).colors = [...more, ...colors]
+  d.pages[1]!.root.children![0]!.style!.base = {
+    color: { style: 'moss' },
+  } as never
+  assert.deepEqual(
+    allProblems(d, registry).problems.map(p => [p.nodeId, p.path]),
+    [
+      [undefined, 'styles'],
+      ['styled', 'style.base'],
+    ],
+  )
+})

@@ -6,8 +6,9 @@
 import type { Problem } from '../document/index.ts'
 import { emptySite } from '../document/empty.ts'
 import { isObj } from '../document/rules.ts'
-import type { Node, SiteDocument } from '../document/types.ts'
+import type { Look, Node, SiteDocument } from '../document/types.ts'
 import type { Registry } from '../registry/index.ts'
+import { defaultSiteStyles } from '../style/index.ts'
 import { own, ownerOf } from './rows.ts'
 import { validateSite } from './validate.ts'
 
@@ -33,12 +34,82 @@ export type AllProblems = {
   follows: (p: Problem) => boolean
 }
 
-const ROUNDS = 8
+const ROUNDS = 12
 /** What the blocks inside, or the block itself, may lean on. */
 const HOLDS = ['repeat', 'state', 'live', 'component']
 const GONE = Symbol('gone')
 /** What a page must have, as the start of a value no page has. */
 const NEEDED: Record<Key, string> = { slug: '/zz', title: 'zz', id: 'zz' }
+/** The lists whose entries the rest of a site names, each with the word a problem about a name it lacks has. */
+const LISTS: Record<string, RegExp> = {
+  'styles.colors': /colour/,
+  'styles.text': /text style/,
+  'styles.shadows': /shadow/,
+  fonts: /font/,
+  values: /value|"site\./,
+  liveSources: /source/,
+  backends: /backend/,
+  languages: /language/,
+  components: /component/,
+  customEffects: /effect/,
+}
+/** How a problem says that a name is missing. */
+const MISSING =
+  /the site (does not have|has not declared|lists none)|is not one this site has|is not an? |one of the site's|missing from fonts|The site has no |is defined for this site|colour that is not allowed|^styles\..* has a value that is not allowed/
+/** How a problem says that a block is missing, or is not what is asked of it. */
+const NO_BLOCK =
+  /which is not on this page|which the component does not have|is not a part of the component|must name a descendant|that no field of this form has|cannot take that command|is not a popover or dialog|has no live setting in this tree/
+/** What the look and the styles have in place of what is refused. */
+const LOOK: Look = {
+  id: 'zz',
+  name: 'zz',
+  family: 'Minimal',
+  headingFont: 'sys:sans',
+  bodyFont: 'sys:sans',
+  brand: '#1f4b8f',
+  ink: '#111111',
+  bg: '#ffffff',
+  dark: 'light',
+  corners: 0,
+}
+const { space } = defaultSiteStyles(LOOK)
+const SOUND: Record<string, Obj> = {
+  look: { ...LOOK },
+  styles: { colors: [], text: [], space, shadows: [] },
+}
+/** What stands for a style whose own value cannot be read. */
+const STAND_IN: Record<string, Obj> = {
+  colors: { value: '#808080' },
+  text: { decl: {} },
+  shadows: { value: 'soft' },
+}
+/** The styles of a refused list that the site uses, so that what uses them is judged as written. */
+function usedStyles(site: unknown, list: string, was: unknown): Obj[] {
+  const used = new Set(
+    [
+      ...JSON.stringify(site).matchAll(
+        list === 'text'
+          ? /"textStyle":"([a-z0-9-]{1,32})"/g
+          : /"style":"([a-z0-9-]{1,32})"/g,
+      ),
+    ].map(m => m[1]!),
+  )
+  const found = Array.isArray(was)
+    ? was.filter(isObj).filter(x => used.has(String(x.id)))
+    : [...used].map(id => ({ id, name: id, ...STAND_IN[list] }))
+  return found.slice(0, 32)
+}
+/** The names a list defines; none when it cannot be read. */
+const namesOf = (v: unknown): string[] | undefined =>
+  Array.isArray(v)
+    ? v.flatMap((x: unknown) =>
+        typeof x === 'string'
+          ? x
+          : isObj(x)
+            ? [x.id ?? x.name ?? x.code].filter(k => typeof k === 'string')
+            : [],
+      )
+    : undefined
 
 /** The value at a dotted path, with the keys that lead to it. A key may hold a dot itself, as `<use>.<part>` does. */
 function resolve(base: unknown, path: string): Key[] | undefined {
@@ -161,6 +232,8 @@ function every(
   const hidden = new Set<Node>()
   /** The blocks of a kind there is not. */
   const kindless = new Set<Node>()
+  /** The lists refused whole, each with the names it had when it can be read. */
+  const lists = new Map<string, string[] | undefined>()
   /** Where each entry of a shortened list was. */
   const places = new WeakMap<unknown[], number[]>()
 
@@ -223,6 +296,8 @@ function every(
     const place = placeOf(p, at)
     if (at) {
       if (broken.has(at.node)) return true
+      // nothing can be told of a use when no piece can be read
+      if (at.node.kind === 'instance' && lists.has('components')) return true
       // nothing about a block can be told once all its settings were taken out
       if (path !== 'props' && taken.has(placeOf(p, at, 'props'))) return true
       if ([at.node, ...at.up].some(n => liveless.has(n))) {
@@ -255,11 +330,16 @@ function every(
               (t, i) =>
                 t.component?.id === at.node.component &&
                 [...taken].some(
-                  x => x.startsWith(`${i}|`) && x.endsWith('|props.input'),
+                  x => x.startsWith(`${i}|`) && /\|props(\.input)?$/.test(x),
                 ),
             )))
       )
         return true
+      // a heading may be larger than other words
+      if (/^style\..*size$/.test(path) && lost(at.node, 'props.level'))
+        return true
+      // the rest of a motion is for its effect
+      if (/^motion\./.test(path) && lost(at.node, 'motion.gpu')) return true
       // a button that opens nothing now, and a layer nothing opens now
       if (
         openless.has(at.node) &&
@@ -284,9 +364,12 @@ function every(
         return true
       // what shows a tool's block, or loads it, went with a block
       if (
-        path === 'tool' &&
+        /^(tool|acts)$/.test(path) &&
         /hidden on every|No trigger loads/.test(p.message) &&
-        (liveless.size || broken.size)
+        (liveless.size ||
+          broken.size ||
+          lists.size ||
+          [...taken].some(t => /\|style\.when\b/.test(t)))
       )
         return true
       // a use lost a setting, so what that setting feeds is empty
@@ -329,10 +412,13 @@ function every(
             keys.test(key!)
           )
         })
+      // a block it names was in a list of blocks that cannot be read, or lost all its settings
+      if (NO_BLOCK.test(p.message) && lost(/^(children|props)$/)) return true
+      if (/^motion\b/.test(path) && lost(/^children$/, at.node.id)) return true
       // a tab list and its panels lean on every tab
       if (
         (path === 'props.tabs' || p.message.startsWith('Each panel needs')) &&
-        lost(/^(on\b|props\.(tabs|opens|command)$)/)
+        lost(/^(on\b|children$|props\.(tabs|opens|command)$)/)
       )
         return true
       // a field that lost its name posts under the common one
@@ -353,6 +439,13 @@ function every(
       )
         return true
     }
+    // what the words ask for was in the block, and went with a value beside it
+    if (at)
+      for (const [said] of p.message.matchAll(/\b(props|style)(\.\w+)+/g))
+        if (
+          [...taken].some(t => `${placeOf(p, at, said)}.`.startsWith(`${t}.`))
+        )
+          return true
     for (const t of taken)
       if (
         t === place ||
@@ -362,6 +455,20 @@ function every(
         return true
     const keys = path ? resolve(baseOf(p, at), path) : undefined
     const value = keys && JSON.stringify(valueAt(baseOf(p, at), keys))
+    // a name of a list that was refused whole: it is there, or nobody can tell
+    if (MISSING.test(p.message))
+      for (const [list, had] of lists)
+        if (
+          LISTS[list]!.test(p.message) &&
+          (!had ||
+            had.some(
+              x =>
+                p.message.split(': ')[0]!.includes(`"${x}"`) ||
+                value?.includes(`"${x}"`) ||
+                value?.includes(`"site.${x}"`),
+            ))
+        )
+          return true
     // what makes a form static can be what was refused
     if (
       path === 'props.post' &&
@@ -388,7 +495,7 @@ function every(
     return false
   }
 
-  const blank = emptySite('Site', copy.look) as unknown as Obj
+  const blank = emptySite('Site', LOOK) as unknown as Obj
   const setAside = ({ tree, node, up }: At): boolean => {
     const parent = up[0]
     if (broken.has(node)) {
@@ -478,6 +585,24 @@ function every(
         if (!places.has(holder)) places.set(holder, [...holder.keys()])
         holder[key as number] = GONE
         holes.add(holder)
+      } else if (!at && SOUND[keys[0]!] && keys.length < 3) {
+        // each key that cannot stay gives way alone: a look and its colours are what the rest is judged by
+        const sound = SOUND[keys[0]!]!
+        const now = copy[keys[0] as 'look'] as unknown
+        const next = Object.fromEntries(
+          Object.entries(sound).map(([k, v]) => {
+            const own = isObj(now) ? now[k] : undefined
+            const fits =
+              typeof own === typeof v && Array.isArray(own) === Array.isArray(v)
+            if (fits && k !== keys[1]) return [k, own]
+            return [k, STAND_IN[k] ? usedStyles(copy, k, own) : v]
+          }),
+        )
+        const same = JSON.stringify(next) === JSON.stringify(now)
+        ;(copy as unknown as Obj)[keys[0]!] = structuredClone(
+          same ? sound : next,
+        )
+        if (same && JSON.stringify(sound) === JSON.stringify(now)) return false
       } else if (!at && keys.length === 1 && blank[key] !== undefined) {
         if (JSON.stringify(holder[key]) === JSON.stringify(blank[key]))
           return false
@@ -486,6 +611,10 @@ function every(
         // a page without one would be taken out whole, with what is wrong in it
         if (holder[key] === NEEDED[key] + taken.size) return false
         holder[key] = NEEDED[key] + taken.size
+      } else if (at && part === 'slot') {
+        // a block without a slot would be refused, and go with all that is in it
+        if (JSON.stringify(value) === '{}') return setAside(at)
+        holder[key] = {}
       } else delete holder[key]
       // the two go together
       if (at && /^props\.(opens|command)$/.test(part)) {
@@ -530,7 +659,10 @@ function every(
     own(mine, 0, roots.get(root)!)
     return mine[0]!
   })
+  const all = found
   let clean = false
+  /** What the first run found that another of its problems leads to. */
+  let led: Problem[] = []
   for (let round = 0; round < ROUNDS; round++) {
     if (round) found = validateSite(copy, registry)
     if (!found.length) {
@@ -547,7 +679,15 @@ function every(
         for (const d of Array.isArray(v) ? v : [v])
           if (isObj(d) && (Array.isArray(v) || typeof keys.at(-1) === 'number'))
             define(d, placeOf(p, at))
-      const field = pathOf(p).split('.')[0]!
+      const path = pathOf(p)
+      const field = path.split('.')[0]!
+      if (!at)
+        for (const list of Object.keys(LISTS))
+          if (list === path) lists.set(list, namesOf(v))
+          else if (path === 'styles' && list.startsWith('styles.')) {
+            const own = isObj(v) ? v[list.slice(7)] : undefined
+            if (!Array.isArray(own)) lists.set(list, undefined)
+          }
       if (at && field === 'kind') kindless.add(at.node)
       if (at && field === 'hide') hidden.add(at.node)
       if (at && field === 'state') stateless.add(at.node)
@@ -558,6 +698,7 @@ function every(
         names.set(at.node.id, placeOf(p, at))
       }
     }
+    if (!round) led = found.filter(follows)
     for (const p of mine) if (!follows(p)) tell(p)
     for (const k of fresh) told.add(k)
     fresh = []
@@ -578,8 +719,11 @@ function every(
   }
   // a fault that hides the rest is no reason to say less than one run says
   if (!clean)
-    for (const p of first)
-      if (!problems.some(q => q.message === p.message && q.nodeId === p.nodeId))
+    for (const [i, p] of first.entries())
+      if (
+        !led.includes(all[i]!) &&
+        !problems.some(q => q.message === p.message && q.nodeId === p.nodeId)
+      )
         problems.push(p)
   return { problems, ...(clean && { sound: copy }), follows }
 }
