@@ -13,7 +13,14 @@ import {
 import { BUDGETS, byteLength } from '../../src/compile/budgets.ts'
 import { toElements } from '../../src/compile/elements.ts'
 import { writeHtml } from '../../src/compile/index.ts'
-import { DEMO_PLUGIN, projectsList, siteWith, text, twoPages } from '../kit.ts'
+import {
+  DEMO_PLUGIN,
+  node,
+  projectsList,
+  siteWith,
+  text,
+  twoPages,
+} from '../kit.ts'
 import {
   counter,
   island,
@@ -156,6 +163,51 @@ test('the manifest lists each module with its bytes and pages, and the site carr
   assert.ok(site.policy.includes(integrity(def.module)))
   const header = site.files.find(f => f.path === '_headers')!.content
   assert.ok(header.includes(integrity(def.module)))
+})
+
+test('a page with live data, an island and any of the list tools fits appScripts', () => {
+  // the shape of halyard-ops' shipments page, which one tools script for every page put 7 bytes over the limit
+  const button = (id: string, act: object) =>
+    ({
+      ...node(id, 'button'),
+      props: { label: id },
+      on: [{ on: 'click', do: act }],
+    }) as Node
+  const module = 'export default function mount(el){el.textContent="0"}'
+  const def = counter({ module: module + `/*${'x'.repeat(86)}*/` })
+  assert.equal(byteLength(def.module), 143)
+  const rows = projectsList('rows')
+  const scheme = button('dark', { scheme: 'toggle' })
+  const filter = button('all', { filter: 'rows' })
+  for (const [name, tools] of [
+    ['page', [scheme]],
+    ['list-tools', [filter, rows]],
+    ['tools', [scheme, filter, rows]],
+  ] as const) {
+    const live = {
+      ...projectsList(),
+      live: { source: 'items', load: 'view', rows: 'rows' },
+    } as Node
+    const doc = siteWith([live, island('a'), ...tools], {
+      backends: [API],
+      liveSources: [ITEMS],
+    })
+    const registry = registryWith(def)
+    registry.use(DEMO_PLUGIN)
+    const r = compilePage(doc, 'home', {
+      registry,
+      links,
+      data: { rows: { projects: [] } },
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    // past the limit the page still compiles, with a problem
+    assert.deepEqual(r.problems, [], name)
+    for (const s of ['live', 'islands', name])
+      assert.ok(
+        r.scripts.some(x => x.name === s || x.src === `/_culm/${s}.js`),
+        `${s}: ${r.scripts.map(x => x.name).join()}`,
+      )
+  }
 })
 
 test('the page total counts the module bytes and is RESOURCE_LIMIT_EXCEEDED past appScripts', () => {
