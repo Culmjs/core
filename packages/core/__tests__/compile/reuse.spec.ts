@@ -10,6 +10,7 @@ import {
   type SiteDocument,
 } from '../../src/index.ts'
 import { pageKeys } from '../../src/compile/reuse.ts'
+import { compileOne } from '../../src/compile/site.ts'
 import { idsOn } from '../../src/document/sections.ts'
 import { examplesFixture } from '../islandKit.ts'
 import {
@@ -475,6 +476,11 @@ test('no page reads what its key leaves out', () => {
       what,
     )
   }
+})
+
+test('a page is compiled from six things, each in its key', () => {
+  // the guard cannot see a new one: put it in the key first (`pageKeys` in compile/reuse.ts), or an old page is published
+  assert.equal(compileOne.length, 6)
 })
 
 test('the guard notices a read of another page, of rows and of the registry that is not in the key', () => {
