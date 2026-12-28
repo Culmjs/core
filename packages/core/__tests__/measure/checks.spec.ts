@@ -4037,6 +4037,18 @@ test('chart-label: the charts of a page with no label are one line of advice, wh
     ),
     [],
   )
+  // in a group the chart's own label counts, and the group's does not say what the chart shows
+  const group = (label: string | undefined, c: Node) => ({
+    ...shapeNode('g', { label, geometry: { type: 'group' } } as never),
+    children: [c],
+  })
+  assert.deepEqual(
+    at(group(undefined, chart('a', { props: { label: 'Up' } }))),
+    [],
+  )
+  const [inside] = at(group('Group', chart('a')))
+  assert.deepEqual(inside!.nodes, ['a'])
+  assert.match(inside!.message, /does not say what it shows/)
 })
 
 test('chart-language: a chart that writes numbers in a language Culm does not know is one line of advice', () => {
@@ -4065,6 +4077,18 @@ test('chart-language: a chart that writes numbers in a language Culm does not kn
       f => f.nodes,
     ),
     [['a', 'b']],
+  )
+  const accept = { 'chart-language': 'English numbers are usual there.' }
+  assert.deepEqual(
+    at('wo', { ...chart('a', {}), accept }, chart('b', {})).map(f => [
+      f.nodes,
+      f.accepted,
+    ]),
+    [[['b'], undefined]],
+  )
+  assert.deepEqual(
+    at('wo', { ...chart('a', {}), accept }).map(f => f.accepted),
+    ['English numbers are usual there.'],
   )
   // none of these writes a number
   assert.deepEqual(

@@ -153,3 +153,36 @@ test('a surface and an svg file draw one view of a chart', () => {
   assert.match(file.svg!, /viewBox="0 0 760 280"/)
   assert.equal(file.svg!.match(/<svg/g)!.length, 1)
 })
+
+test('a chart in a group is named by its own label: a group is one image, so it says those of its charts after its own', () => {
+  const slot = { x: 0, y: 0, w: 50, h: 100 }
+  const group = (label: string | undefined, ...charts: Node[]): Node => ({
+    ...node('g', 'shape', charts),
+    props: {
+      ...(label && { label }),
+      geometry: { type: 'group', view: [100, 100] },
+    },
+  })
+  const svg = (n: Node) => {
+    const all = html(n).match(/<svg[^>]*>/g)!
+    // the parts of an image are not read, so none of them has a name that would be lost
+    for (const inner of all.slice(1)) assert.doesNotMatch(inner, /aria-|role=/)
+    return all[0]!
+  }
+  const bare = chart({}, { slot })
+  bare.props = { geometry: bare.props!.geometry }
+  assert.match(
+    svg(group(undefined, chart({}, { slot }))),
+    /role="img" aria-label="Loaves"/,
+  )
+  assert.doesNotMatch(svg(group(undefined, chart({}, { slot }))), /aria-hidden/)
+  assert.match(
+    svg(group('Rye', chart({}, { slot }))),
+    /aria-label="Rye, Loaves"/,
+  )
+  assert.match(svg(group('Rye', bare)), /aria-label="Rye"/)
+  assert.match(svg(group(undefined, bare)), /aria-hidden="true"/)
+  // a group in a group
+  const inner = { ...group(undefined, chart({}, { slot })), id: 'h', slot }
+  assert.match(svg(group(undefined, inner)), /aria-label="Loaves"/)
+})

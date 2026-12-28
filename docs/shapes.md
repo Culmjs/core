@@ -89,7 +89,7 @@ A value outside the ends is refused. So is a bar chart whose axis leaves out 0, 
 }
 ```
 
-Give a chart a `label` that says what it shows: it is what a screen reader reads. Without one the reader says nothing of the chart, and `culm check` advises one (`chart-label`). Where the text beside the chart already says it, keep it so with `"accept": { "chart-label": "<why>" }` on the chart. The values are fixed in the page. A chart cannot be bound to a data source, so put its numbers in when you write the page.
+Give a chart a `label` that says what it shows: it is what a screen reader reads. Without one the reader says nothing of the chart, and `culm check` advises one (`chart-label`). Where the text beside the chart already says it, keep it so with `"accept": { "chart-label": "<why>" }` on the chart. In a `group` the chart keeps its own label: the group is one image, and its name is its own label and then those of its charts. The values are fixed in the page. A chart cannot be bound to a data source, so put its numbers in when you write the page.
 
 ### A chart on a phone
 

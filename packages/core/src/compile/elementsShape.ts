@@ -762,6 +762,16 @@ function groupKids(
   return kids.map(child)
 }
 
+/** The labels of the charts in a group: the group is one image, so its parts are not read. */
+const chartLabels = (w: Node): string[] =>
+  (w.children ?? []).flatMap(c => {
+    const { geometry, label } = (c.props ?? {}) as {
+      geometry?: ShapeGeometry
+      label?: string
+    }
+    return geometry?.type === 'chart' && label ? [label] : chartLabels(c)
+  })
+
 export function shapeElement(b: Build): HtmlNode {
   const { w, p, attrs } = b
   const g = validGeometry(p)
@@ -772,7 +782,10 @@ export function shapeElement(b: Build): HtmlNode {
     g.type === 'line',
   )
   const geo = geometry(w, p, g, pt, undefined, 'own', b.ctx)
-  const label = typeof p.label === 'string' && p.label ? p.label : undefined
+  const label =
+    [p.label, ...(g.type === 'group' ? chartLabels(w) : [])]
+      .filter(l => typeof l === 'string' && l)
+      .join(', ') || undefined
   const allDefs = [...(pt.defItems ?? []), ...geo.defs]
   return el(
     'svg',

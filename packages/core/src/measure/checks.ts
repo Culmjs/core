@@ -615,7 +615,7 @@ export function runChecks(input: Input): Finding[] {
     'no label',
     'a label that says what the chart shows',
     (one, names) =>
-      `${names} ${one ? 'is a chart' : 'are charts'} with no label, so a screen reader says nothing of ${one ? 'it' : 'them'}. Where the text beside a chart already says it, write "accept": {"chart-label": "<why>"} on the chart.`,
+      `${names} ${one ? 'is a chart' : 'are charts'} with no label, so a screen reader does not say what ${one ? 'it shows' : 'they show'}. Where the text beside a chart already says it, write "accept": {"chart-label": "<why>"} on the chart.`,
   )
   // a spark writes no numbers
   const lang = langOf(doc, doc.pages.find(p => p.id === page) ?? {})
