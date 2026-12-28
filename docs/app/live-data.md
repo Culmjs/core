@@ -57,7 +57,7 @@ A live node holds the reserved state `live` with values `loading`, `sending` (a 
 - **`tab`**: in `sessionStorage`. It survives a reload and is gone when the tab closes.
 - **`visits`**: in `localStorage`. It survives visits.
 
-A value is `text`, `number` or `boolean`. The page keeps a value current only in the words of a paragraph (`bind` on a text run, or a text property of a component use) and in a `when` layer; a value bound to any other prop would stay at its `initial`, so that is refused (`UNSUPPORTED_CAPABILITY`). A read of the value on the page is mirrored on `<html data-v-<name>>`; a secret is mirrored only as `set` or `unset`. A `when` layer reads a site value as `{ state: "site.<name>", is }`.
+A value is `text`, `number` or `boolean`. The page keeps a value current only in the words of a paragraph (`bind` on a text run, or a text property of a component use), in a [field](../forms.md#a-field-that-starts-from-data) and in a `when` layer; a value bound to any other prop would stay at its `initial`, so that is refused (`UNSUPPORTED_CAPABILITY`). A read of the value on the page is mirrored on `<html data-v-<name>>`; a secret is mirrored only as `set` or `unset`. A `when` layer reads a site value as `{ state: "site.<name>", is }`.
 
 ## The key (a secret value)
 

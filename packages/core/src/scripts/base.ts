@@ -163,6 +163,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * Added only when the page needs it: a state that follows a field, or `disabled` and `current` in a `when` entry. Listeners on the document, put there once; it finds its elements anew at each change.
  * `data-sf` on a holder: `<state>:<data-f of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
  * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one; with an act's name in the fourth place, that act is offered (a word of `data-t`) while one such entry holds. A control in a block that is hidden so is switched off: it is not sent, checked or read.
+ * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
  */
 export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
@@ -177,6 +178,21 @@ else x=i.type=="checkbox"?i.checked:i.value&&i.validity.valid;
 return x?"on":"off"
 },
 run=()=>{
+all("[data-vf]",e=>{
+var v=A(d.documentElement,"data-v-"+A(e,"data-vf"));
+if(v==null||e._fu||e._fv===v)return;
+e._fv=v;
+all(C,i=>{
+if(i.type=="checkbox")i.checked=i.defaultChecked=v=="true";
+else if(i.type=="radio")i.checked=i.defaultChecked=i.value==v;
+else{
+if(i.options)[...i.options].forEach(x=>x.defaultSelected=x.value==v);
+else i.defaultValue=v;
+i.value=v;
+if(i.options&&!i.value)i.value=""
+}
+},e)
+});
 for(var z=0;z<4;z++){
 all("[data-sf]",h=>A(h,"data-sf").split(" ").forEach(s=>{
 var p=s.split(":"),k="data-s-"+p[0],l=p[2].split("."),t=E.querySelector.call(h,'[data-f="'+p[1]+'"]'),v=t&&val(t);
@@ -207,8 +223,12 @@ off.set(c,s)
 off.forEach((s,c)=>{c.disabled=!!(s[0]||s[1]);if(A(c,"data-req")!=null)c.required=!s[1]})
 }
 };
-["input","change"].map(n=>on(n,run));
-on("reset",()=>setTimeout(run));
+["input","change"].map(n=>on(n,e=>{
+var b=e.target.closest&&E.closest.call(e.target,"[data-vf]");
+if(b)b._fu=1;
+run()
+}));
+on("reset",()=>setTimeout(()=>{all("[data-vf]",e=>e._fu=0);run()}));
 addEventListener("pageshow",run);
 new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run()).observe(d.documentElement,{attributes:true,subtree:true,childList:true});
 try{run()}catch(e){}

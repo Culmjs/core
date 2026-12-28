@@ -875,6 +875,10 @@ export function build(
       walk(tree, w => {
         for (const x of w.style?.when ?? [])
           if (siteStateOk(x.state)) readValues.add(x.state.slice(5))
+        // what is left of a field's binding once the page is filled reads a site value
+        if (w.kind === 'field')
+          for (const r of [w.bind?.value, w.bind?.checked])
+            if (r?.from === 'value') readValues.add(r.field)
         if (w.kind === 'embed' && typeof w.props?.provider === 'string')
           embeds.add(w.props.provider)
         if (w.motion) {
@@ -1044,9 +1048,9 @@ export function build(
             anyElement(e, x => x.attrs?.command === 'show-modal')) ||
           e.attrs?.class === 's-dd',
       ) || swaps
-    // a state that follows a field, and what a `when` entry switches off or marks
+    // a state that follows a field, what a `when` entry switches off or marks, and a field that follows a site value
     const follows = anyElement(site, e =>
-      ['data-sf', 'data-w'].some(k => e.attrs?.[k] !== undefined),
+      ['data-sf', 'data-w', 'data-vf'].some(k => e.attrs?.[k] !== undefined),
     )
     scripts.push({
       name: 'base',

@@ -294,7 +294,8 @@ test('every row binding is marked in the template or refused by validation', () 
   let marked = 0
   for (const [kind, spec] of Object.entries(KINDS))
     for (const key of spec.bindable) {
-      if (!Object.hasOwn(spec.props, key)) continue
+      // a field stands in a form: `boundFields.spec.ts` holds its refusal
+      if (!Object.hasOwn(spec.props, key) || kind === 'field') continue
       const bound: Node = {
         ...node('b', kind as Node['kind']),
         props: Object.fromEntries(

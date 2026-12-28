@@ -404,3 +404,68 @@ test('an act is offered while the visitor is signed in, and other words of the m
     },
   )
 })
+
+test('a bound field follows its value until the visitor changes it, and again after a reset', async () => {
+  const bound = (id: string, props: object, bind: object) =>
+    ({ ...field(id, props), bind }) as Node
+  const value = (name: string) => ({ from: 'value', field: name })
+  const options = ['s', 'm'].map(v => ({ value: v, label: v }))
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          bound('mail', { input: 'email' }, { value: value('email') }),
+          bound('size', { input: 'radio', options }, { value: value('size') }),
+          bound('fit', { input: 'select', options }, { value: value('size') }),
+          bound('news', { input: 'checkbox' }, { checked: value('news') }),
+          field('note', {}, when('big', 'm')),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [
+          { name: 'big', values: ['s', 'm'], initial: 's', follows: 'size' },
+        ],
+      } as Node,
+    ],
+    {
+      site: {
+        values: [
+          { name: 'email', type: 'text', initial: '', keep: 'view' },
+          { name: 'size', type: 'text', initial: 's', keep: 'view' },
+          { name: 'news', type: 'boolean', initial: false, keep: 'view' },
+        ],
+      },
+    },
+    async p => {
+      const read = `(f => [f.mail.value, f.size.value, f.fit.value, f.news.checked])(document.querySelector('form').elements)`
+      const store = async (name: string, to: unknown) => {
+        await p.evaluate(`__culm.set('${name}', ${JSON.stringify(to)})`)
+        await p.evaluate(`new Promise(r => setTimeout(r, 10))`)
+      }
+      assert.deepEqual(await p.evaluate(read), ['', 's', 's', false])
+      await store('email', 'ada@a.example')
+      await store('size', 'm')
+      await store('news', true)
+      assert.deepEqual(await p.evaluate(read), [
+        'ada@a.example',
+        'm',
+        'm',
+        true,
+      ])
+      // what follows the field follows it too
+      assert.equal(await p.evaluate(shows('note')), true)
+      await p.evaluate(type('mail', 'mine@a.example'))
+      await store('email', 'late@a.example')
+      assert.equal(await p.evaluate(`${q('mail')}.value`), 'mine@a.example')
+      await p.evaluate(`document.querySelector('form').reset()`)
+      await p.evaluate(`new Promise(r => setTimeout(r, 10))`)
+      assert.deepEqual(await p.evaluate(read), [
+        'late@a.example',
+        'm',
+        'm',
+        true,
+      ])
+    },
+  )
+})

@@ -789,12 +789,15 @@ function entries(f: Found): ToolEntry[] {
             ...(date && { format: 'date' as const }),
             ...(mail && { format: 'email' as const }),
             ...(multiple && { multipleOf: multiple }),
-            ...(tick
-              ? { default: checked === true }
-              : value !== undefined &&
-                value !== '' && {
-                  default: num ? Number(value) : String(value),
-                }),
+            // one that follows a site value has no start value a tool could know
+            ...(!field.bind?.value &&
+              !field.bind?.checked &&
+              (tick
+                ? { default: checked === true }
+                : value !== undefined &&
+                  value !== '' && {
+                    default: num ? Number(value) : String(value),
+                  })),
             // the browser checks it only for what is typed
             ...(fieldRole({ ...field.props }) === 'subject' &&
               type === 'string' &&

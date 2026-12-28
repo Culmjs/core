@@ -335,7 +335,8 @@ export function checkComposedRows(
       const reportedValue = new Set<string>()
       for (const { w } of t.entries)
         for (const [k, ref] of Object.entries(isObj(w.bind) ? w.bind : {})) {
-          if (!fromValue(ref)) continue
+          // a field follows its value by a script of its own
+          if (!fromValue(ref) || w.kind === 'field') continue
           const comp =
             w.kind === 'instance'
               ? c.comps.get(w.component as string)
@@ -425,7 +426,14 @@ export function checkComposedRows(
                 ROW_FILLED[w.kind]!.includes(k)
               )
             )
-              say(w, rowBind(k), `bind.${k}`, `row-bind.${k}`)
+              say(
+                w,
+                w.kind === 'field'
+                  ? 'A live row cannot fill a field: store the record in values and bind the field to them.'
+                  : rowBind(k),
+                `bind.${k}`,
+                `row-bind.${k}`,
+              )
           if (
             w.props?.pressed !== undefined &&
             Array.isArray(w.on) &&

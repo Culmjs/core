@@ -189,6 +189,24 @@ In a page that runs from right to left, `"dir": "ltr"` on a field sets the direc
 
 There is no field for a file.
 
+## A field that starts from data
+
+`bind` fills a field: `value` on every field but a password, a checkbox and a switch, and `checked` on those last two.
+
+```json fragment
+{
+  "id": "femail",
+  "kind": "field",
+  "props": { "input": "email", "post": "email", "label": "Email" },
+  "bind": { "value": { "from": "value", "field": "email" } }
+}
+```
+
+- **`"from": "value"`** follows a [site value](app/live-data.md). The field shows the value until the visitor changes the field; then it is the visitor's, until the form is reset. To fill a form with a saved record, load the record, `store` its fields in values, and bind each field to its value.
+- **`"from": "item"` and `"from": "site"`** fill the field when the page is built, or when a surface is drawn: one checkbox for each row of a list, ticked where the row says so. A live list cannot fill the fields of its rows.
+
+`checked` needs a field that is true or false. A `value` that is none of the options chooses nothing. A field takes `value` or a binding of it, not both. A required checkbox takes no binding, since only the visitor may tick it, and a secret fills no field. With scripts off the field holds the value's `initial`.
+
 ## A question that depends on an answer
 
 A [state](states.md) with `follows` takes its value from a field inside its block. A question is then hidden until the answer that asks for it.

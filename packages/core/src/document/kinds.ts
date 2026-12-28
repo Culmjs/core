@@ -929,7 +929,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'resize',
     ],
     states: ['focus', 'checked', 'invalid', 'disabled'],
-    bindable: [],
+    bindable: ['value', 'checked'],
     label: 'Field',
     icon: 'text-cursor',
   }),

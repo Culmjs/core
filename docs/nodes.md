@@ -198,7 +198,7 @@ A `list` or a `table` with `repeat` draws one child for each row. Inside it, `bi
 - `from` is `item` (the row), `site` (a value the host passes in `data.values`) or `value` (a value of [live-data.md](app/live-data.md)). `outer: 1` reads the row of the list around this one.
 - `repeat` takes `source`, `filter`, `exclude`, `sort`, `skip`, `max` (at most 200) and `group`.
 - **A table repeats its last row.** Put `repeat` on the `table`. The rows before the last one are drawn once, so they are the head.
-- What takes a `bind`: `link` of a `box`, `row`, `column`, `icon`, `image` and `button`; `src`, `alt` and `fallback` of an `image`; `label` of a `button`; `summary` of a `details`; the settings of a piece, on a use; and `tag` of a block a filter button looks at. A chart takes none.
+- What takes a `bind`: `link` of a `box`, `row`, `column`, `icon`, `image` and `button`; `src`, `alt` and `fallback` of an `image`; `label` of a `button`; `summary` of a `details`; `value` and `checked` of a [`field`](forms.md#a-field-that-starts-from-data); the settings of a piece, on a use; and `tag` of a block a filter button looks at. A chart takes none.
 
 ## A place in the parent
 

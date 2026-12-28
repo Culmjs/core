@@ -446,6 +446,10 @@ function draw(
     'data-a': ctx.surface && !isOff(w) ? w.action?.name : undefined,
     // what the page's follow part reads: the node a state follows, the states that follow one, and what a `when` entry switches
     'data-f': ctx.follow?.followed.has(w.id) ? w.id : undefined,
+    'data-vf':
+      w.kind === 'field'
+        ? (w.bind?.value ?? w.bind?.checked)?.field
+        : undefined,
     'data-sf': ctx.holds ? undefined : ctx.follow?.holds.get(w.id),
     'data-w': followed.length ? JSON.stringify(followed) : undefined,
     'data-t': ctx.tools?.get(w.id),

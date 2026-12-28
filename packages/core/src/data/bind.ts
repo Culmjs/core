@@ -115,6 +115,16 @@ function node(w: Node, c: Pass, depth: number): Node | null {
         continue
       }
       const v = readRef(held(c, ref), scope)
+      if (w.kind === 'field' && (k === 'value' || k === 'checked')) {
+        const p = (out.props ??= {})
+        // the page's follow part keeps the control at the site value
+        if (ref?.from === 'value') (out.bind ??= {})[k] = ref
+        // only the visitor ticks a box that asks for consent
+        if (k === 'checked') p.checked = v === true && p.required !== true
+        else if (p.input !== 'range') p.value = textOf(v)
+        else if (Number.isFinite(v)) p.value = v as number
+        continue
+      }
       if (k === 'link') {
         const url = textOf(v)
         if (url || !out.props?.link) (out.props ??= {})[k] = { url } as never
