@@ -80,6 +80,7 @@ export type Tree = {
   page?: string
 }
 /** The checks only a site runs. Its entry points pass `SITE` (`siteChecks.ts`); a surface passes none, so the client bundle leaves them out. */
+import type { languageProblems } from './languages.ts'
 export type SiteChecks = {
   checkMotion?: typeof checkMotion
   checkComposedMotions?: typeof checkComposedMotions
@@ -98,6 +99,7 @@ export type SiteChecks = {
   linkedHover?: typeof linkedHover
   checkBarOff?: typeof checkBarOff
   checkHeadingAnchors?: typeof checkHeadingAnchors
+  languageProblems?: typeof languageProblems
 }
 export const MAX_TRIGGERS = 8
 export type Ctx = {

@@ -1,5 +1,6 @@
 export { emptySite } from './empty.ts'
 export { CHECK_IDS, NEVER_ACCEPTED } from './checkIds.ts'
+export { asDrawn, chromeRoots, languageTarget } from './languages.ts'
 export type { CheckId } from './checkIds.ts'
 export {
   EMBEDS,
@@ -114,6 +115,7 @@ export type {
   Node,
   Override,
   UseOverride,
+  LanguageChange,
   Page,
   Pattern,
   Placement,

@@ -203,6 +203,27 @@ One folder can hold pages in several languages:
 - Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, so words written in them are not translated.
 - `lang` on a text or a button, or on a run of a text (`{ "text": "سلام", "lang": "fa" }`, or `<span lang="fa">` in written JSX and HTML), says that these words are in another language, so a screen reader reads them in it.
 
+The header and the footer are written once, in the site's first language. `overrides` in a language says what differs on its pages, by the `id` of a block there, or `<use>.<part>` for a part of a piece:
+
+```json fragment
+{
+  "languages": [
+    { "code": "fa", "name": "فارسی", "dir": "rtl" },
+    {
+      "code": "en",
+      "name": "English",
+      "overrides": {
+        "nav-home": { "props": { "label": "Home", "link": { "page": "/en" } } },
+        "tagline": { "text": "Rooms around a courtyard" },
+        "cta": { "set": { "words": "Book a room" } }
+      }
+    }
+  ]
+}
+```
+
+A change is `props`, `style`, `hide`, `text` (short for one plain run) or, on a use of a piece, `set`; everything not named stays as written. A language takes up to 100. The header and the footer are checked once more in each language that changes them, so a language cannot hide a required block, and a problem is told at its line under `overrides`. An agent writes it with `setSite`.
+
 `"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
 
 `schemaVersion` is the schema version the files are written for. `culm init` writes the current one, 2, and a `site.json` without it is read as the current one. A higher number is refused with the advice to upgrade `@culmjs/tools`, so an older Culm never reads a newer folder as its own. Any other value is a problem at the key. No operation writes or changes it.

@@ -1,3 +1,4 @@
+import { changedLanguages, languageProblem } from '../document/languages.ts'
 import type { Links } from '../compile/links.ts'
 import { ICON_NAME_RE } from '../compile/siteIcon.ts'
 import { pageSource, rowPages, type Data } from '../data/index.ts'
@@ -63,12 +64,20 @@ const iconLost = (icon: unknown, icons?: object): string | undefined => {
  * what the site is compiled with; without it no form is judged. `icons` is the set icons the site holds; without it only a name no
  * set can have is judged.
  */
-export function silentLosses(
-  doc: SiteDocument,
+export function silentLosses(doc: SiteDocument, ...rest: Asked): Problem[] {
+  const out = losses(doc, ...rest)
+  const said = new Set(out.map(p => JSON.stringify(p)))
+  for (const l of changedLanguages(doc))
+    for (const p of losses(l.doc, ...rest))
+      if (!said.has(JSON.stringify(p))) out.push(languageProblem(l, p))
+  return out
+}
+type Asked = [
   data?: Pick<Data, 'rows'> & { values?: Data['values'] | null },
   links?: Pick<Links, 'form'>,
   icons?: object,
-): Problem[] {
+]
+function losses(doc: SiteDocument, ...[data, links, icons]: Asked): Problem[] {
   const out: Problem[] = []
   // the pages as they are built, those made from rows among them
   const built = rowPages(doc, data?.rows).doc.pages

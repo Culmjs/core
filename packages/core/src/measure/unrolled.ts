@@ -1,3 +1,4 @@
+import { asDrawn } from '../document/languages.ts'
 import type { Node, SiteDocument } from '../document/index.ts'
 import { resolveHas } from '../document/has.ts'
 import type { Registry } from '../registry/index.ts'
@@ -19,8 +20,9 @@ export function unrolledTrees(
   registry?: Registry,
 ): Node[] {
   const env = unrollEnv(doc, registry?.kinds() ?? new Map(), registry?.styles())
-  const page = doc.pages.find(p => p.id === pageId)?.root
-  const roots = [page, doc.header, doc.footer]
+  const page = doc.pages.find(p => p.id === pageId)
+  const { header, footer } = asDrawn(doc, page)
+  const roots = [page?.root, header, footer]
     .filter((r): r is Node => !!r)
     .map(r => unrollInstances(r, doc.components, env))
   // as the compile does: the roots are siblings of one tree, and a `has` entry is merged into the base layer

@@ -927,6 +927,32 @@ test('setProps name on an icon fetches; setProps name on a field does not', asyn
   assert.deepEqual(await svgs(b.dir), ['lucide/a2.svg'])
 })
 
+test("an icon and words that only one language's header has are fetched", async () => {
+  const { dir, doc: d0, o } = await site()
+  const doc = structuredClone(d0)
+  doc.header.children = [
+    { id: 'ic', kind: 'icon', name: 'ic', slot: {} },
+    { id: 'tx', kind: 'text', name: 'tx', slot: {}, props: { runs: [] } },
+  ]
+  const languages = [
+    { code: 'en' },
+    {
+      code: 'ru',
+      overrides: {
+        ic: { props: { name: 'lucide:camera' } },
+        tx: { text: 'Привет' },
+      },
+    },
+  ]
+  assert.ok((await fetchFor(dir, doc, [{ op: 'setSite', languages }], o)).ok)
+  assert.deepEqual(await svgs(dir), ['lucide/camera.svg'])
+  // the words are the site's by now, and the batch only names the font
+  doc.languages = languages
+  assert.ok((await fetchFor(dir, doc, set(slab()), o)).ok)
+  const held = await readdir(join(dir, 'fonts/roboto-slab'))
+  assert.ok(held.some(f => /cyrillic/.test(f)))
+})
+
 test('a connection dropped after the licence was read leaves nothing; the retry writes LICENSE and the svg', async () => {
   const { dir, doc, o } = await site()
   fake.fail('/iconify/lucide.json', 'drop')

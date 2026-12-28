@@ -19,6 +19,7 @@ import {
   compileSite,
   policyHeader,
   walk,
+  chromeRoots,
 } from '@culmjs/core'
 import type {
   Problem,
@@ -224,8 +225,7 @@ export function usedPackages(
       visit(c.root)
     })
   for (const p of doc.pages) visit(p.root)
-  visit(doc.header)
-  visit(doc.footer)
+  chromeRoots(doc).forEach(visit)
   return used
 }
 

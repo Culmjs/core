@@ -1,3 +1,4 @@
+import { chromeRoots } from '../document/languages.ts'
 import { madeFromRow } from '../document/each.ts'
 import { canonicalJson } from '../document/hash.ts'
 import type {
@@ -199,7 +200,10 @@ function linkRows(doc: SiteDocument) {
     if (isObj(l) && typeof l.page === 'string')
       rows.push({ id, slug: l.page, live: live.has(l.page) })
   }
-  for (const { root } of trees(doc))
+  for (const root of new Set([
+    ...trees(doc).map(t => t.root),
+    ...chromeRoots(doc),
+  ]))
     walk(root, n => {
       for (const slug of pageLinks(n))
         rows.push({ id: n.id, slug, live: live.has(slug) })

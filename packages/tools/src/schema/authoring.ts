@@ -1005,6 +1005,23 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               code: str,
               name: { type: 'string', minLength: 1, maxLength: 40 },
               dir: { const: 'rtl' },
+              overrides: {
+                description:
+                  'What this language changes in the header and the footer, by the id of a block there, or "<use>.<part>".',
+                type: 'object',
+                maxProperties: 100,
+                additionalProperties: {
+                  type: 'object',
+                  properties: {
+                    text: str,
+                    props: { type: 'object' },
+                    style: { type: 'object' },
+                    hide: NODE_KEYS.hide,
+                    set: { type: 'object' },
+                  },
+                  additionalProperties: false,
+                },
+              },
               labels: {
                 type: 'object',
                 properties: {

@@ -15,6 +15,7 @@ import {
   targetOf,
   validateSite,
   walk,
+  languageTarget,
 } from '@culmjs/core'
 import type {
   Component,
@@ -1041,6 +1042,27 @@ async function build(
           )
       }
     })
+
+  for (const [i, l] of (Array.isArray(site.languages)
+    ? site.languages
+    : []
+  ).entries())
+    for (const key of Object.keys(
+      isObj(l) && isObj(l.overrides) ? l.overrides : {},
+    )) {
+      const id = languageTarget({ header, footer }, key)
+      const there =
+        id === undefined
+          ? undefined
+          : (origins.get(`${treeKey('header')}|${id}`) ??
+            origins.get(`${treeKey('footer')}|${id}`))
+      if (there && there.form !== 'in-short' && !there.written)
+        bad(
+          `languages.${i}.overrides refers to ${id}, which has no written id; write an "id" on it.`,
+          'site.json',
+          ['languages', i, 'overrides', key],
+        )
+    }
 
   if (problems.length) return finish(undefined, data)
 

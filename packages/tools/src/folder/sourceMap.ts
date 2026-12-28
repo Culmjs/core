@@ -80,11 +80,19 @@ export function makeSourceMap(r: Recorded): SourceMap {
     r.origins.get(`${treeKey(tree)}|${id}`)
   // The nearest place that exists: a path the file lacks falls back to its parent.
   const spot = (file: string, path: JsonPath): Spot => {
-    for (let n = path.length; n >= 0; n--) {
-      const p = r.at(file, path.slice(0, n))
-      if (p) return { file, line: p.line, column: p.column }
+    let p = r.at(file, [])
+    for (let i = 0, n = 1, done: JsonPath = []; i + n <= path.length;) {
+      // a key may hold a dot itself, such as `<use>.<part>`
+      const step = n === 1 ? path[i]! : path.slice(i, i + n).join('.')
+      const next = r.at(file, [...done, step])
+      if (next) {
+        p = next
+        done = [...done, step]
+        i += n
+        n = 1
+      } else n++
     }
-    return { file, line: 1, column: 1 }
+    return { file, line: p?.line ?? 1, column: p?.column ?? 1 }
   }
   // A part of an instance (`visit1.line`) has no entry of its own: the outermost instance is where it comes from.
   const find = (tree: TreeRef, id: string) => {

@@ -153,6 +153,7 @@ export const LANGUAGE_KEYS = fieldsOf<Language>({
   name: true,
   dir: true,
   labels: true,
+  overrides: true,
 })
 export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   siteMenu: true,
@@ -484,6 +485,11 @@ export function checkDocument(
         else {
           codes.add(l.code)
           const { labels } = l
+          if (surface && l.overrides !== undefined)
+            bad(
+              'A surface has no header or footer for a language to change.',
+              `${at}.overrides`,
+            )
           if (
             labels !== undefined &&
             (!isObj(labels) ||
@@ -541,6 +547,12 @@ export function checkDocument(
     )
   }
   runRules(doc as unknown as SiteDocument, registry, out)
+  if (!out.length)
+    out.push(
+      ...(site?.languageProblems?.(doc as unknown as SiteDocument, d =>
+        validateSite(d, registry),
+      ) ?? []),
+    )
   if (projected)
     return {
       doc:

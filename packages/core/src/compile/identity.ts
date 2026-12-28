@@ -1,3 +1,4 @@
+import { chromeRoots } from '../document/languages.ts'
 import { canonicalJson, sha256 } from '../document/hash.ts'
 import type { Node, SiteDocument } from '../document/index.ts'
 import type { Data } from '../data/query.ts'
@@ -23,8 +24,7 @@ function collectUsedGpu(doc: SiteDocument): {
     if (Array.isArray(node.children)) for (const c of node.children) walk(c)
   }
   for (const p of doc.pages ?? []) walk(p?.root)
-  walk(doc.header)
-  walk(doc.footer)
+  chromeRoots(doc).forEach(walk)
   for (const c of Object.values(doc.components ?? {})) walk(c?.root)
   return { active, names }
 }
@@ -74,8 +74,7 @@ function islandIdentity(doc: SiteDocument, registry: Registry) {
     if (Array.isArray(node.children)) for (const c of node.children) walk(c)
   }
   for (const p of doc.pages ?? []) walk(p?.root)
-  walk(doc.header)
-  walk(doc.footer)
+  chromeRoots(doc).forEach(walk)
   for (const c of Object.values(doc.components ?? {})) {
     walk(c?.root)
     for (const v of c?.variants ?? [])

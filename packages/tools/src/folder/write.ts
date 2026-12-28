@@ -9,6 +9,7 @@ import {
   readSettings,
   targetOf,
   walk,
+  languageTarget,
 } from '@culmjs/core'
 import type {
   Node,
@@ -599,6 +600,16 @@ export function fileEdits(
   }
 
   // ---- pin unwritten ids that are newly referenced in after
+  const pinTarget = (target: string, tree?: TreeRef) => {
+    const o =
+      (tree && map.origin(tree, target)) ??
+      map.origin('header', target) ??
+      map.origin('footer', target)
+    if (!o || o.written || o.form === 'in-short') return
+    const raw = rawAt(o.file, o.path)
+    if (isObj(raw) && raw.id === undefined)
+      put(o.file, [...o.path, 'id'], target)
+  }
   const pinReferenced = (tree: TreeRef, root: Node) => {
     const inAfter = new Set<string>()
     // a node of a page may name one in the header or the footer as well; a component names only its own
@@ -631,21 +642,17 @@ export function fileEdits(
             typeof s.target.id === 'string'
           )
             targets.push(s.target.id)
-      for (const target of targets) {
-        if (!inAfter.has(target)) continue
-        const o =
-          map.origin(tree, target) ??
-          map.origin('header', target) ??
-          map.origin('footer', target)
-        if (!o || o.written || o.form === 'in-short') continue
-        const raw = rawAt(o.file, o.path)
-        if (isObj(raw) && raw.id === undefined)
-          put(o.file, [...o.path, 'id'], target)
-      }
+      for (const target of targets)
+        if (inAfter.has(target)) pinTarget(target, tree)
     })
   }
   pinReferenced('header', after.header)
   pinReferenced('footer', after.footer)
+  for (const l of after.languages ?? [])
+    for (const key of Object.keys(l.overrides ?? {})) {
+      const id = languageTarget(after, key)
+      if (id !== undefined) pinTarget(id)
+    }
   for (const p of after.pages) pinReferenced({ page: p.id }, p.root)
   for (const c of after.components) pinReferenced({ component: c.id }, c.root)
 

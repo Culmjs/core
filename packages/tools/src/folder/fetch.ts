@@ -26,6 +26,7 @@ import {
   type Registry,
   type SiteDocument,
   type SiteFont,
+  chromeRoots,
 } from '@culmjs/core'
 import { isObj, withPluginStyles } from '../shared.ts'
 import { resolveImagesFor } from '../image/generate.ts'
@@ -569,6 +570,15 @@ function iconNames(doc: SiteDocument, ops: unknown[]): Map<string, number> {
       })
     else if (op.op === 'setProps' && typeof op.id === 'string')
       for (const k of kinds.get(op.id) ?? []) take(k, op.props, i)
+    else if (op.op === 'setSite' && Array.isArray(op.languages))
+      for (const l of op.languages)
+        for (const [id, o] of Object.entries(
+          isObj(l) && isObj(l.overrides) ? l.overrides : {},
+        ))
+          for (const k of kinds.get(id) ??
+            kinds.get(id.split('.').at(-1)!) ??
+            [])
+            take(k, isObj(o) && o.props, i)
   })
   return out
 }
@@ -920,8 +930,7 @@ export async function fetchFor(
   const styles = o.registry ? withPluginStyles(base, o.registry.styles()) : base
   for (const r of [
     ...doc.pages.map(p => p.root),
-    doc.header,
-    doc.footer,
+    ...chromeRoots(doc),
     ...(doc.components ?? []).map(c => c.root),
   ]) {
     // the page as the compiler draws it: a bound value, a repeat's rows and an instance's parts included, and, as a published page does, a live list's template

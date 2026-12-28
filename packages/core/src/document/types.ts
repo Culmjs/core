@@ -1077,11 +1077,19 @@ export type Page = {
   root: Node
 }
 
+/** `text` is short for one plain run; `set` is for a use of a piece. */
+export type LanguageChange = Override & {
+  text?: string
+  set?: Record<string, PropValue>
+}
+
 export type Language = {
   code: string
   /** Its name in itself (`فارسی`), 1 to 40 characters, which a `languages` menu shows; the code when unset. */
   name?: string
   dir?: 'rtl'
+  /** What this language changes in the header and the footer, by the id of a block there, or `<use>.<part>` for a part of a piece. */
+  overrides?: Record<string, LanguageChange>
   /** The words a page in this language shows for its menus and links; a word left out stays English. */
   labels?: {
     siteMenu?: string

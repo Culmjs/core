@@ -1,3 +1,4 @@
+import { languageProblems } from './languages.ts'
 import { checkAnchor } from './anchors.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
 import { checkBarOff } from './disabled.ts'
@@ -32,4 +33,5 @@ export const SITE: SiteChecks = {
   linkedHover,
   checkBarOff,
   checkHeadingAnchors,
+  languageProblems,
 }

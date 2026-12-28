@@ -1,3 +1,4 @@
+import { asDrawn, chromeRoots } from './languages.ts'
 import type { Node, Page, SiteDocument } from './types.ts'
 import { handDown, handed } from './components.ts'
 import { isObj } from './rules.ts'
@@ -79,9 +80,10 @@ export type Live = {
  */
 export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
   if (doc.values?.some(v => v.secret !== undefined)) return true
-  const roots = page
-    ? [page.root, doc.header, doc.footer]
-    : [...doc.pages.map(p => p.root), doc.header, doc.footer]
+  const drawn = page && asDrawn(doc, page)
+  const roots = drawn
+    ? [page.root, drawn.header, drawn.footer]
+    : [...doc.pages.map(p => p.root), ...chromeRoots(doc)]
   const seen = new Set<string>()
   const setsPassword = (patches: unknown): boolean =>
     isObj(patches) &&

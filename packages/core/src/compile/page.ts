@@ -1,4 +1,9 @@
-import { translations } from '../document/languages.ts'
+import {
+  chromeRoots,
+  inLanguage,
+  langOf,
+  translations,
+} from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { idsOn, sectionsAsked } from '../document/sections.ts'
@@ -841,6 +846,8 @@ export function build(
     lang: options.lang ?? page.lang,
     alternates: options.alternates ?? alternatesOf(doc, page, options),
   }
+  // the header and footer of the language it is in, for everything below
+  doc = inLanguage(doc, options.lang ?? langOf(doc, page))
   const p = prepare(
     doc,
     [page.root, doc.header, doc.footer],
@@ -961,8 +968,7 @@ export function build(
       (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
     let swaps = false
     for (const t of [
-      doc.header,
-      doc.footer,
+      ...chromeRoots(doc),
       ...doc.pages.map(x => x.root),
       ...doc.components.map(x => x.root),
     ])
