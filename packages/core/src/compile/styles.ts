@@ -100,6 +100,7 @@ import {
   EDGE_FADE,
   GRAIN,
   KIND_AFTER,
+  MARKED_SEL,
   KIND_CSS,
   MARKERS,
   ON_CONTROL,
@@ -387,6 +388,11 @@ export function prepareStyles(
   // Stored values are checked again here, as at save: a site's styles that fail fall back to the defaults, and a block's style that fails writes nothing.
   const pluginStyles = ctx.plugin ?? { colors: [], shadows: [] }
   const pluginColors = new Set(pluginStyles.colors.map(c => c.id))
+  // on a page that marks its own links the current layer also follows a part being read
+  let marksLinks = false
+  walk(t, w => {
+    marksLinks ||= w.props?.current === 'auto'
+  })
   let linkStyle = ctx.styles?.links !== undefined
   const siteStyles = resolveStyles(
     stylesOf({
@@ -1988,14 +1994,18 @@ export function prepareStyles(
       extra,
       // a filter or scheme button the tools script marks aria-pressed, a button with `pressed`, a tab the states script marks aria-selected
       w.kind !== 'button'
-        ? undefined
+        ? marksLinks && w.kind === 'text'
+          ? MARKED_SEL
+          : undefined
         : schemes ||
             props.pressed !== undefined ||
             w.on?.some(t => 'filter' in t.do)
           ? PRESSED_SEL
           : tabsOf(w) === 'tab'
             ? SELECTED_SEL
-            : undefined,
+            : marksLinks
+              ? MARKED_SEL
+              : undefined,
       VARIANTS.some(v => sumCss[v]) ? sumCss : undefined,
       opens,
     )

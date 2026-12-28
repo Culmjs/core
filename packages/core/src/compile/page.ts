@@ -52,6 +52,7 @@ import {
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
+  READ_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
@@ -1030,7 +1031,10 @@ export function build(
         (keys ? KEYS_SCRIPT : '') +
         (hover ? HOVER_SCRIPT : '') +
         (forms ? FORM_SCRIPT : '') +
-        (layers ? LAYER_SCRIPT : ''),
+        (layers ? LAYER_SCRIPT : '') +
+        (anyElement(site, e => e.attrs?.['data-r'] !== undefined)
+          ? READ_SCRIPT
+          : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })
@@ -1216,7 +1220,7 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code`, `label`, `picture` or `link`: only what the page itself writes carries their classes)
+  // (not `skip`, `code`, `label`, `picture`, `link` or `read`: only what the page itself writes carries their classes)
   const base = (every: boolean) =>
     baseCss(
       new Set([
@@ -1227,7 +1231,8 @@ export function build(
                 g !== 'code' &&
                 g !== 'label' &&
                 g !== 'picture' &&
-                g !== 'link',
+                g !== 'link' &&
+                g !== 'read',
             )
           : []),
         ...baseGroups(site),

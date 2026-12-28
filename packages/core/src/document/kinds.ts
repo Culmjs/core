@@ -156,6 +156,8 @@ export type PropField = {
   hint?: string
   /** Left out of the one-line kind listings an agent reads first (their size is pinned); still validated, compiled and shown in the kind's own settings. */
   unlisted?: boolean
+  /** The words a switch takes beside on and off. */
+  or?: string[]
 }
 
 export type KindSpec = {
@@ -256,6 +258,14 @@ const AS = [
 const linkOn: PropField = {
   type: 'link',
   hint: 'a page, url, email or file; the block becomes one link, takes style.focus and style.outline, and may hold no button, field, link or other control',
+}
+
+/** On a container: the links inside, in words and in buttons, mark themselves (a block is no link, so `true` is refused in validate/states.ts). */
+const currentInside: PropField = {
+  type: 'switch',
+  or: ['auto'],
+  hint: '"auto": each link inside to the open page is marked, and as the page scrolls the link to the part being read; style.current of the text or button is its look',
+  unlisted: true,
 }
 
 export const LAYERS = ['popover-auto', 'popover-manual', 'dialog']
@@ -390,6 +400,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       link: linkOn,
       tabs: sel(['list', 'panel']),
       keys,
+      current: currentInside,
       labelledBy: { type: 'id' },
       alert,
       disabled,
@@ -429,6 +440,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tag,
       tabs: sel(['list', 'panel']),
       keys,
+      current: currentInside,
       labelledBy: { type: 'id' },
       alert,
       disabled,
@@ -462,6 +474,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       tag,
       tabs: sel(['list', 'panel']),
       keys,
+      current: currentInside,
       labelledBy: { type: 'id' },
       alert,
       disabled,
@@ -491,6 +504,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       phoneCols: { type: 'number', min: 1, max: 12 },
       // a thin line between the items (`--s-line`), where they touch
       divide: { type: 'switch' },
+      current: currentInside,
       track,
       tag,
       disabled,
@@ -549,6 +563,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       start: { type: 'number', min: 1, max: 9999, int: true },
       divide: { type: 'switch' },
       keys,
+      current: currentInside,
       // How many rows `more` shows at a time, or `turn` shows from one place; with `showFirst`, only the first `chunk` rows are drawn until a turn.
       chunk: { type: 'number', min: 1, max: 50, int: true, unlisted: true },
       showFirst: { type: 'switch', unlisted: true },
@@ -605,7 +620,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       level: sel(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'code']),
       runs: { type: 'list', max: 50, maxLength: 5000 },
       textStyle: { type: 'text', maxLength: 32 },
-      current: { type: 'switch' },
+      current: { type: 'switch', or: ['auto'] },
       disabled,
       // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
       dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
@@ -625,7 +640,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       ...TEXT_FX,
       'unitHover',
     ],
-    states: ['disabled'],
+    states: ['current', 'disabled'],
     bindable: ['text', 'link'],
     label: 'Text',
     icon: 'type',
@@ -690,8 +705,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       icon: { type: 'text', maxLength: 80 },
       iconOnly: { type: 'switch' },
       iconAfter: { type: 'switch' },
-      // marks the button as the open page (aria-current="page"), which its `current` layer dresses
-      current: { type: 'switch' },
+      // marks the button as the open page (aria-current="page"), which its `current` layer dresses; `auto` marks it only where its link is the open page or the part being read
+      current: { type: 'switch', or: ['auto'] },
       pressed: {
         type: 'switch',
         hint: 'a button that is on or off (aria-pressed), with the current layer as its look while on; it follows the state its click sets or toggles, or the site value it sets',

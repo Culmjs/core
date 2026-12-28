@@ -93,6 +93,25 @@ export function parseMath(src: string): HtmlNode[] | null {
 const langAttr = (v: unknown, ctx: Build['ctx']) =>
   !ctx.surface && typeof v === 'string' && LANG_RE.test(v) ? v : undefined
 
+/** The id of a part as an address writes it, `#top` apart. */
+const SAFE_PART = /^(?!top$)[\w.~-]+$/
+/** With `current: "auto"` on the block or one around it: a link to the open page says so, and one to a part of it is marked for the base script, which says which part is being read. */
+export function currentAttrs({ p, ctx }: Build, to: string): Attrs {
+  const page =
+    (p.current === 'auto' || ctx.marks) && !ctx.surface
+      ? ctx.doc.pages.find(pg => pg.id === ctx.current)
+      : undefined
+  if (!page) return {}
+  const bare = (x: string) => x.replace(/(.)\/$/, '$1')
+  const [path, id] = to.split('#')
+  const here =
+    !path ||
+    [ctx.links.page(page.slug), page.slug].some(x => bare(x) === bare(path))
+  if (!here) return {}
+  if (id === undefined) return { 'aria-current': 'page' }
+  return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-r': true } : {}
+}
+
 function runs(b: Build): (HtmlNode | string)[] {
   const { w, p, ctx } = b
   const list = Array.isArray(p.runs) ? (p.runs as Run[]) : []
@@ -152,6 +171,7 @@ function runs(b: Build): (HtmlNode | string)[] {
           lang,
           ...a.props,
           ...(r.external ? { rel: 'noopener nofollow ugc' } : {}),
+          ...currentAttrs(b, to),
           ...onLink,
         },
         [inLink(a.text)],
@@ -555,6 +575,7 @@ function button(b: Build): HtmlNode {
       download: p.download ? '' : undefined,
       'aria-current':
         here && to === ctx.links.page(here.slug) ? 'page' : current,
+      ...(to === undefined ? {} : currentAttrs(b, to)),
     },
     mail.text !== undefined && mail.text !== name
       ? [

@@ -27,6 +27,7 @@ export function baseGroups(tree: HtmlNode | HtmlNode[]): Set<BaseGroup> {
     if (typeof n === 'string' || n.raw) return
     const { tag, attrs } = n
     if (attrs?.['data-s-pattern'] !== undefined) used.add('pattern')
+    if (attrs?.['data-r'] !== undefined) used.add('read')
     if (tag === 'dialog' || attrs?.popover !== undefined) used.add('layer')
     if (tag === 'form') used.add('form')
     if (tag === 'th' || tag === 'caption') used.add('table')

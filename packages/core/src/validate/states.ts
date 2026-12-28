@@ -602,10 +602,14 @@ function listToolBad(
   }
 }
 
-/** A tab (`aria-selected`) and a filter or scheme button (`aria-pressed`) already say their own state, so `current` is refused on them. */
+/** A tab (`aria-selected`) and a filter or scheme button (`aria-pressed`) already say their own state, so `current` is refused on them; a block is no link, so it takes `auto` alone. */
 export function currentProblem(w: Node): string | undefined {
-  if (w.kind !== 'button' || !isObj(w.props) || w.props.current !== true)
-    return undefined
+  const current = isObj(w.props) ? w.props.current : undefined
+  if (current !== true && current !== 'auto') return undefined
+  if (w.kind !== 'button')
+    return current === true && w.kind !== 'text'
+      ? 'A block is not a link: write current "auto" to mark the links inside it.'
+      : undefined
   if (tabsOf(w) === 'tab')
     return 'A tab is marked by its panel being open, not as the current page: remove current.'
   return Array.isArray(w.on) &&

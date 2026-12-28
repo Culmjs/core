@@ -118,6 +118,41 @@ A linked run takes the brand colour and, outside a header or a `nav`, an underli
 
 `links` takes `color`, `underline` and `hover`, which takes the first two again; `"inherit"` is the colour of the words round the link. A block that sets `color` or `underline` sets it for the hover too, unless its own `hover` says otherwise, so a dark section never keeps a hover colour made for a light one. A run's own style wins. Buttons, linked blocks and menus keep their own settings. A site whose links have neither a colour nor a line of their own is refused: give `"underline": false` to the titles that link instead.
 
+**A link can say that it is the open one.** `"current": "auto"` on a text, a button, a row, a column, a box, a grid or a list marks the links in it: a link to the open page, and, as the page scrolls, the link to the part of the page being read.
+
+```json node
+{
+  "id": "contents",
+  "kind": "column",
+  "props": { "current": "auto" },
+  "children": [
+    {
+      "id": "contentlinks",
+      "kind": "text",
+      "style": {
+        "base": { "color": "muted" },
+        "current": { "color": "ink" }
+      },
+      "props": {
+        "level": "p",
+        "runs": [{ "text": "Install", "link": { "url": "#install" } }]
+      }
+    },
+    {
+      "id": "installhead",
+      "kind": "text",
+      "props": {
+        "level": "h2",
+        "anchor": "install",
+        "runs": [{ "text": "Install" }]
+      }
+    }
+  ]
+}
+```
+
+The mark is `aria-current`, which a screen reader says, and it underlines the link. The `current` layer of a text or a button is its look then; a text wears it while any link in it is marked, so give each link of a list of contents a text of its own. The open page is marked when the page is built, so it needs no script; the part being read needs the page's script. A link that a live list fills is not marked. `"current": true` marks a text or a button by hand.
+
 **A mail address is not in the page as you wrote it.** The link has no address until the visitor presses it, moves the focus to it or types on it, and a link whose words are the address is `hello [at] example.org` in the file; the words are put right as the page loads. This keeps the address from programs that collect them. With scripts off the link leads nowhere and its words stay as they are in the file. `"hideEmails": false` in `site.json` writes every address as it is, in the page and in its Markdown twin. Only an address with a subject, `{ "url": "mailto:hello@example.org?subject=Order" }`, stands in the page as written.
 
 A `list` numbers or marks its items with `marker`: `none`, `disc`, `circle`, `square`, `decimal` (1.), `decimal-leading-zero` (01), `lower-roman`, `upper-roman`, `lower-alpha`, `persian` (۱.) or `arabic-indic` (١.). The digits do not follow the page's language by themselves.

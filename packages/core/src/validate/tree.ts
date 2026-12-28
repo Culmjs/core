@@ -1659,7 +1659,13 @@ export function propBad(
         ? null
         : bad(`is not ${f.int ? 'a whole number' : 'a number'}${span(f)}.`)
     case 'switch':
-      return typeof v === 'boolean' ? null : bad('must be on or off.')
+      return typeof v === 'boolean' || f.or?.includes(v as string)
+        ? null
+        : bad(
+            f.or
+              ? `must be on, off or ${choices(f.or)}.`
+              : 'must be on or off.',
+          )
     case 'select':
       return typeof v === 'string' && f.options?.includes(v)
         ? null

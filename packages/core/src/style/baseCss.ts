@@ -22,6 +22,7 @@ export const BASE_GROUPS = [
   'quote',
   'picture',
   'link',
+  'read',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -78,6 +79,10 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   [
     ':where(.s-site) :where([aria-current=page]){text-decoration:underline;text-underline-offset:4px}',
+  ],
+  [
+    ':where(.s-site) :where([aria-current=location]){text-decoration:underline;text-underline-offset:4px}',
+    'read',
   ],
   [
     ':where(.s-pattern){position:absolute;inset:0;pointer-events:none}',

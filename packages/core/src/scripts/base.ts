@@ -5,7 +5,7 @@ export const BASE_SOURCE = `document.querySelectorAll("[data-s-pattern]").forEac
 export const OPEN_SOURCE = `;document.querySelectorAll("[popover][data-s-open]").forEach(function(e){if(e.showPopover)e.showPopover()})`
 
 /** Added only when the page has a hidden email address (a link with data-u and data-d): the words `name [at] site` become the address as the page loads, and the first touch joins it into the link. `navHost.ts` finds this text by its first letters. */
-export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map((t,i)=>{var join=a=>{var x=a.dataset,m=x.u+"@"+x.d;if(a.textContent.indexOf("[at]")>0)a.innerHTML=a.innerHTML.replace(x.u+" [at] "+x.d,()=>m);return m};document.addEventListener(t,e=>{var a=e.target.closest&&e.target.closest("[data-u]");if(a&&a.getAttribute("href")=="#")a.href="mailto:"+join(a)},1);i||document.querySelectorAll("[data-u]").forEach(join)})`
+export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map((t,i)=>{var join=a=>{var x=a.dataset,m=x.u+"@"+x.d,w=document.createTreeWalker(a,4),n;for(;n=w.nextNode();)if(n.data==x.u+" [at] "+x.d)n.data=m;return m};document.addEventListener(t,e=>{var a=e.target.closest&&e.target.closest("[data-u]");if(a&&a.getAttribute("href")=="#")a.href="mailto:"+join(a)},1);i||document.querySelectorAll("[data-u]").forEach(join)})`
 
 /**
  * Added only when the page has a container with `keys` (`data-keys`): delegated listeners on the document, put there once (a swap runs this text again, and one from a page with a hidden address hides `document.addEventListener`, so they are added through the prototype). The arrow keys, Home and End move focus between the buttons and links of the container that holds the focused one, and from the button that opened an open popover into the container inside it.
@@ -122,6 +122,26 @@ if(h){h._first=h._first||{};h._first[k]=h._first[k]||h.getAttribute(k)}
 })
 })
 })())`
+
+/**
+ * Added only when the page has a link to a part of itself that `current: "auto"` marks (`data-r`): as the page scrolls, `aria-current="location"` goes to the links of the part being read, the last one whose top has passed the header's room and an eighth of the window.
+ * At the foot of the page it is the last part, or the one the address names when that shows. The parts are read in the order they stand on the page.
+ * Listeners on the window, put there once (see `KEYS_SOURCE`); a page swapped in runs this text again, which only marks it.
+ */
+export const READ_SOURCE = `;document._R||(document._R=1,(()=>{
+var d=document,w,at=a=>d.getElementById(decodeURIComponent(a.hash.slice(1))),
+mark=()=>{
+w=0;
+var r=d.documentElement,links=[...d.querySelectorAll("[data-r]")],
+top=(parseFloat(getComputedStyle(r).scrollPaddingTop)||0)+innerHeight/8,
+end=r.scrollHeight-innerHeight-scrollY<2&&scrollY>0,
+all=links.map(at).filter((t,i,l)=>t&&t.getClientRects().length&&l.indexOf(t)==i).map(t=>[t,t.getBoundingClientRect().top]).sort((a,b)=>a[1]-b[1]),
+now=(end?all.find(x=>"#"+encodeURIComponent(x[0].id)==location.hash&&x[1]>=0)||all[all.length-1]:all.filter(x=>x[1]<=top).pop()||[])[0];
+links.forEach(a=>now&&at(a)==now?a.setAttribute("aria-current","location"):a.removeAttribute("aria-current"))
+},soon=()=>w=w||requestAnimationFrame(mark);
+["scroll","resize","hashchange","load"].map(n=>EventTarget.prototype.addEventListener.call(window,n,soon,{passive:true}));
+document._Rm=soon
+})()),document._Rm()`
 
 /**
  * Added only when the page needs it: a dialog opened from inside a popover, a menu folded into a details, or a button that its own click hides. It keeps the keyboard's place; listeners on the document, put there once.

@@ -33,6 +33,7 @@ import {
   HOVER_SCRIPT,
   KEYS_SCRIPT,
   OPEN_SCRIPT,
+  READ_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
@@ -251,6 +252,7 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     EMAIL_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
@@ -324,6 +326,7 @@ function listenersOnPage(script: string): {
     setAttribute() {},
     addEventListener: () => void onElements++,
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    dataset: {},
     style: { setProperty() {} },
     querySelectorAll: () => [],
     showPopover() {},
@@ -337,6 +340,7 @@ function listenersOnPage(script: string): {
   const document = {
     querySelectorAll: () => list,
     getElementById: () => el,
+    createTreeWalker: () => ({ nextNode() {} }),
     addEventListener: (t: string) => void onPage.push('document ' + t),
   }
   const window = {
@@ -405,6 +409,7 @@ test('the premises of the nav script hold: no other shipped script has the email
     OPEN_SCRIPT,
     KEYS_SCRIPT,
     HOVER_SCRIPT,
+    READ_SCRIPT,
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
@@ -484,6 +489,31 @@ test('the hover script puts its listeners on document, once, even when document.
       'focusin',
       'focusout',
     ])
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
+test('the reading script puts its listeners on window, once: a swap runs the page text again, which only marks the page', () => {
+  const on: string[] = []
+  const add = EventTarget.prototype.addEventListener
+  EventTarget.prototype.addEventListener = function (type) {
+    on.push(type)
+  }
+  try {
+    let frames = 0
+    const doc = {}
+    const run = () =>
+      new Function('document', 'window', 'requestAnimationFrame', READ_SCRIPT)(
+        doc,
+        {},
+        () => ++frames,
+      )
+    run()
+    run()
+    assert.deepEqual(on, ['scroll', 'resize', 'hashchange', 'load'])
+    // one frame is asked for at a time
+    assert.equal(frames, 1)
   } finally {
     EventTarget.prototype.addEventListener = add
   }

@@ -106,7 +106,7 @@ function pressedProblem(w: Node): string | undefined {
     return 'A tab is marked by its panel being open, not as pressed: remove pressed.'
   if (openedBy(w).length)
     return 'A button that opens a popover or a dialog says whether that is open, not whether it is pressed: remove pressed.'
-  if (w.props?.current === true)
+  if (w.props?.current)
     return 'A button is marked as the current page or as pressed, not both: remove pressed, or remove current.'
   return does('filter') || does('scheme')
     ? 'A filter or scheme button is already marked while it is the chosen one: remove pressed.'

@@ -51,6 +51,8 @@ const LONG_FORM =
   ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:inherit}'
 const PICTURE =
   ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}'
+const READ =
+  ':where(.s-site) :where([aria-current=location]){text-decoration:underline;text-underline-offset:4px}'
 const LINKS =
   ':where(.s-site) :where(header,nav){--s-lu:none;--s-lv:none}:where(.s-a){color:var(--s-lc,var(--s-brand));text-decoration-line:var(--s-lu,underline)}:where(.s-a:hover,.s-a:focus-visible){color:var(--s-lh,var(--s-lc,var(--s-brand)));text-decoration-line:var(--s-lv,var(--s-lu,underline))}'
 const CODE =
@@ -74,7 +76,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
   // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
-  // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, a picture's own size and the `links` style (beta.11) are groups of their own; beta.3 had none
+  // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, a picture's own size the `links` style and the part being read (beta.11) are groups of their own; beta.3 had none
   const everyRule = baseCss(all)
     .replace(SKIP, '')
     .replace(HELP, '')
@@ -83,6 +85,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
     .replace(LONG_FORM, '')
     .replace(PICTURE, '')
     .replace(LINKS, '')
+    .replace(READ, '')
   assert.equal(everyRule, BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)))
   assert.equal(
     everyRule.length,
@@ -100,6 +103,7 @@ test('a page writes only the base groups its markup uses', () => {
     'dialog:not([open])',
     's-placeholder',
     's-a)',
+    'aria-current=location',
   ])
     assert.ok(!plain.includes(gone), gone)
   const features = styleOf(pageOf(featuresDoc()))

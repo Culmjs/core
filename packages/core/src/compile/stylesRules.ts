@@ -225,6 +225,8 @@ export const PRESSED_SEL = ':where([aria-current="page"],[aria-pressed="true"])'
 /** The current layer of a tab: it also shows while the tab's panel is the open one (the states script sets `aria-selected`). */
 export const SELECTED_SEL =
   ':where([aria-current="page"],[aria-selected="true"])'
+/** The current layer on a page with `current: "auto"`: a link of the open page, of the part being read, or the text that holds it. */
+export const MARKED_SEL = ':where([aria-current],:has([aria-current]))'
 /** Added to a page that uses the list tools only: the ring a busy button shows, and the end cue of a `turn` button. */
 export const TOOLS_CSS =
   '[aria-busy=true][data-s-busy]::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:8px;vertical-align:-1px;border:2px solid var(--s-line);border-top-color:var(--s-brand);border-radius:50%;animation:s-spin .7s linear infinite}' +

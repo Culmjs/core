@@ -458,18 +458,19 @@ test('the words of a hidden address are right as the page loads, and the first t
   const attrs: Record<string, string> = { href: '#' }
   const a = {
     dataset: { u: 'ada', d: 'lab.example' },
-    innerHTML: 'ada [at] lab.example',
-    get textContent() {
-      return this.innerHTML
-    },
     getAttribute: (k: string) => attrs[k],
     set href(v: string) {
       attrs.href = v
     },
   }
+  const words = { data: 'ada [at] lab.example' }
   const target = { closest: (q: string) => (q === '[data-u]' ? a : null) }
   new Function('document', EMAIL_SCRIPT)({
     querySelectorAll: () => [a],
+    createTreeWalker: () => {
+      const texts = [words]
+      return { nextNode: () => texts.shift() }
+    },
     addEventListener: (t: string, f: (e: unknown) => void) => {
       handlers[t] = f
     },
@@ -480,7 +481,7 @@ test('the words of a hidden address are right as the page loads, and the first t
     'keydown',
     'pointerdown',
   ])
-  assert.equal(a.textContent, 'ada@lab.example')
+  assert.equal(words.data, 'ada@lab.example')
   assert.equal(attrs.href, '#')
   handlers.pointerdown({ target })
   assert.equal(attrs.href, 'mailto:ada@lab.example')

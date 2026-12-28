@@ -769,7 +769,9 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
   f.type === 'number'
     ? num
     : f.type === 'switch'
-      ? bool
+      ? f.or
+        ? { enum: [true, false, ...f.or] }
+        : bool
       : f.type === 'select' && f.options
         ? { enum: [...f.options] }
         : f.type === 'record'

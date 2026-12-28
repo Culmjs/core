@@ -592,6 +592,13 @@ export function surfaceProblems(
           { path },
         )
     }
+    if (p.current === 'auto')
+      refuse(
+        'current',
+        'A surface has no pages, so no link in it is the open one: remove current.',
+        id,
+        { path: 'props.current' },
+      )
     if (kind === 'text' && p.anchor !== undefined)
       refuse(
         'anchor',
