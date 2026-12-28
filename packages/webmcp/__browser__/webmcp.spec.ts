@@ -1362,6 +1362,71 @@ test('a value for a question that is switched off is refused by name, with every
   assert.equal(saves(site).length, 1)
 })
 
+test('an answer opens the question of another, whatever order they are given in and also a chain of them', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  // `late`: the page answers a change from a mutation observer, not from the change itself
+  for (const late of [false, true]) {
+    const p = await openPage(t, site.origin + '/account/')
+    // guests of 4 asks for the table, the hall for the room, that room's hall for the tick: each before the last in the tool's own order
+    await p.evaluate(`{
+      const f = document.querySelector('[data-t=book]')
+      const all = k => [...f.querySelectorAll('[data-key=' + k + ']')]
+      const ask = (k, yes) => all(k).forEach(c => { c.disabled = !yes; c.closest('label').style.display = yes ? '' : 'none' })
+      const run = () => {
+        const g = all('guests')[0].value === '4'
+        const t = g && all('table')[0].value === 'hall'
+        ask('table', g)
+        ask('room', t)
+        ask('ok', t && all('room').some(c => c.checked && c.value === 'hall'))
+      }
+      new MutationObserver(run).observe(f, { attributeFilter: ['data-s-asked'] })
+      let n = 0
+      for (const e of ['input', 'change'])
+        f.addEventListener(e, () => ${late} ? f.setAttribute('data-s-asked', ++n) : run())
+      run()
+    }`)
+    const from = saves(site).length
+    const all = { guests: 4, table: 'hall', room: 'hall', ok: true }
+    for (const given of [
+      all,
+      Object.fromEntries(Object.entries(all).reverse()),
+    ]) {
+      const said = JSON.stringify([late, given])
+      assert.equal(
+        ((await call(p, 'book', given)) as { state: string }).state,
+        'ready',
+        said,
+      )
+      const sent = saves(site).at(-1) as Record<string, unknown>
+      assert.deepEqual(
+        Object.keys(all).map(k => sent[k]),
+        Object.values(all),
+        said,
+      )
+      // closed again by the last answer, also the ones that were open when they were written
+      assert.deepEqual(
+        await call(p, 'book', { ...given, guests: 5 }),
+        failed('invalid', 'ok,room,table'),
+        said,
+      )
+      assert.equal(
+        await p.evaluate(
+          `document.querySelector('[data-t=book] [data-key=guests]').value`,
+        ),
+        '4',
+        'put back',
+      )
+      // the visitor's page starts again with every question closed
+      await p.evaluate(`{
+        const f = document.querySelector('[data-t=book]')
+        f.reset()
+        f.dispatchEvent(new Event('input'))
+      }`)
+    }
+    assert.equal(saves(site).length, from + 2)
+  }
+})
+
 test('a second call on a list that is reading is busy, and the first gets its rows', async t => {
   const site = await serveSite(t, { delay: { '/items?q=a': 700 } })
   const p = await openPage(t, site.origin + '/')
@@ -1676,7 +1741,18 @@ test('a tool on the button of a row finds the row by its field, presses it and a
         initial: '',
         keep: 'view',
       })
+      await writeFile(
+        join(dir, 'data/lg.json'),
+        JSON.stringify({
+          fields: { title: 'text', full: 'boolean' },
+          rows: ['x'.repeat(201), 'Short'].map(title => ({
+            title,
+            full: false,
+          })),
+        }),
+      )
       for (const node of [
+        rows('wordy', 'chooseLong', { repeat: { source: 'lg' } }, 'book'),
         rows('still', 'choose', { repeat: { source: 'pg' } }, 'book'),
         rows('plain', 'mark', { repeat: { source: 'pg' } }),
         {
@@ -1744,6 +1820,17 @@ test('a tool on the button of a row finds the row by its field, presses it and a
   await p.evaluate(`document.querySelector('[data-r-do]').click()`)
   assert.deepEqual(await call(p, 'choose', { title: 'One "a"' }), invalid)
   assert.equal(sent().length, 2)
+  // a word too long for a click: its button does nothing, so the call says why
+  assert.deepEqual(await call(p, 'chooseLong', { title: 'x'.repeat(201) }), {
+    ok: false,
+    reason: 'too-long',
+    field: 'title',
+  })
+  assert.deepEqual(await call(p, 'chooseLong', { title: 'y' }), invalid)
+  assert.equal(sent().length, 2)
+  assert.deepEqual(await call(p, 'chooseLong', { title: 'Short' }), {
+    state: 'ready',
+  })
   // with nothing to load there is nothing to tell
   assert.deepEqual(await call(p, 'mark', { title: 'Three' }), {})
   assert.equal(

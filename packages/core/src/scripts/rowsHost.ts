@@ -299,7 +299,17 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           )
         },
       )
-    if (!x) return no('invalid', field)
+    if (!x)
+      return no(
+        // a row whose word is over 200 characters (`VALUE_WORD_MAX`) is drawn with no action in its button
+        txt(own(input, field)).length > 200 &&
+          t.querySelector(
+            `[data-r-tool="${name}"]:not([data-l-on*="click:value"],[data-r-set])`,
+          )
+          ? 'too-long'
+          : 'invalid',
+        field,
+      )
     if (x.disabled || !x.checkVisibility({ visibilityProperty: true }))
       return no('not-ready')
     const id = does(x, /click:load:(\S+)/),

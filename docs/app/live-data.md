@@ -115,7 +115,7 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 | `page.js`: copy, progress, scheme                         | 1,505 |
 | `list-tools.js`: filter, more, turn                       | 2,521 |
 | `tools.js`: a page with some of both, in place of the two | 3,670 |
-| `rows.js`: rows and lists by their data                   | 5,578 |
+| `rows.js`: rows and lists by their data                   | 5,682 |
 | the scheme's restore, on a page with a scheme button      |   275 |
 | a frame's runtime                                         |   714 |
 
