@@ -221,6 +221,17 @@ export function makeSourceMap(r: Recorded): SourceMap {
           return { ...p, ...spot(origin.descriptor, segs.slice(2)) }
         }
       }
+      // a text style the file does not write breaks the range the file sets
+      if (
+        p.rule === 'textRange' &&
+        segs[1] === 'text' &&
+        !r.at('site.json', ['styles', 'text'])
+      )
+        return {
+          ...p,
+          path: 'styles.textRange',
+          ...spot('site.json', ['styles', 'textRange']),
+        }
       if (SITE_KEYS.includes(segs[0] ?? ''))
         return { ...p, ...spot('site.json', steps(p.path!)) }
       // the feed is asked for in culm.json
