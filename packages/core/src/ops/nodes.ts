@@ -1,7 +1,7 @@
-import { acceptedOn } from '../document/checkIds.ts'
 import { landed } from '../document/components.ts'
+import { canonicalJson } from '../document/hash.ts'
 import { STATES, WHEN_PARTS, whenDecls } from '../document/layers.ts'
-import { ID_RE, KINDS, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
+import { ID_RE, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
 import { requiredRefs } from '../document/required.ts'
 import { UNSAFE_FIELDS, choices, isObj } from '../document/rules.ts'
 import { touched } from '../document/samples.ts'
@@ -377,6 +377,15 @@ export const remove: OpFn<'remove'> = (doc, _registry, op, ctx) => {
 
 // ---- replace
 
+/** What a person saw when they accepted a finding on a block: its kind, words and style, and those of what is in it. */
+const seen = (n: Node): unknown[] => [
+  n.kind,
+  ...[n.props, n.style, n.bind, n.component, n.set, n.overrides].map(
+    v => v ?? {},
+  ),
+  (n.children ?? []).map(seen),
+]
+
 /** Another block in the place of `id`, under the same id. Its children, its slot and its name stay unless the new node gives them. */
 export const replace: OpFn<'replace'> = (doc, registry, op, ctx) => {
   const o = op as unknown as Fields
@@ -435,10 +444,13 @@ export const replace: OpFn<'replace'> = (doc, registry, op, ctx) => {
       w.required = old.required
     // `null` is how a write says that none stays
     if (w.accept === null) delete w.accept
-    else if (w.accept === undefined && old?.accept) {
-      const kept = acceptedOn(old.accept, w.kind, Object.hasOwn(KINDS, w.kind))
-      if (kept) w.accept = kept
-    }
+    // the reason was given for the block as it was; children that stay are in neither of the two here
+    else if (
+      w.accept === undefined &&
+      old?.accept &&
+      canonicalJson(seen(old)) === canonicalJson(seen(w))
+    )
+      w.accept = old.accept
   })
   if (kids.length) {
     // a row and a column place their children alike; under another kind a child keeps what that one takes

@@ -1166,7 +1166,7 @@ test('replace changes the kind of a block and keeps its id, place, slot, name, c
   const box = ok(swap('c', { kind: 'box' }, list.doc))
   assert.deepEqual(nodeOf(box.doc, 't1').slot, {})
 })
-test('replace keeps an accepted finding where the new block can have it, on the same block only', () => {
+test('replace keeps an accepted finding only on a block whose kind, words and style are as they were', () => {
   const why = 'On purpose.'
   const accept = { overlap: why, contrast: why, 'line-length': why }
   const doc = siteWith([
@@ -1181,11 +1181,31 @@ test('replace keeps an accepted finding where the new block can have it, on the 
   ])
   const accepts = (id: string, node: object, at = id) =>
     nodeOf(ok(swap(id, node, doc)).doc, at).accept
-  // a button has words too, a divider and a row have none
-  assert.deepEqual(accepts('a', { kind: 'button' }), accept)
-  assert.deepEqual(accepts('a', { kind: 'divider' }), { overlap: why })
-  assert.deepEqual(accepts('c', { kind: 'row' }), { overlap: why })
-  assert.equal(accepts('a', { kind: 'instance', component: 'x' }), undefined)
+  const first = {
+    kind: 'text',
+    props: { level: 'p', runs: [{ text: 'First' }] },
+  }
+  assert.deepEqual(accepts('a', first), accept)
+  // the slot and the name are not what the reason was given for
+  assert.deepEqual(accepts('a', { ...first, name: 'Lead' }), accept)
+  // other words, another style or another kind
+  const other: object[] = [
+    { ...first, props: { level: 'p', runs: [{ text: 'Second' }] } },
+    { ...first, style: { base: { color: '#8a8a8a' } } },
+    {
+      kind: 'button',
+      props: { label: 'Pay now' },
+      style: { base: { color: '#8a8a8a', bg: '#ffffff' } },
+    },
+    { kind: 'button' },
+    { kind: 'instance', component: 'x' },
+  ]
+  for (const n of other)
+    assert.equal(accepts('a', n), undefined, JSON.stringify(n))
+  // a container is what is in it too
+  assert.ok(accepts('c', { kind: 'column' }))
+  assert.equal(accepts('c', { kind: 'row' }), undefined)
+  assert.equal(accepts('c', { kind: 'column', children: [first] }), undefined)
   // what the new node gives stands
   const own = { overlap: 'Mine.' }
   assert.deepEqual(accepts('a', { kind: 'button', accept: own }), own)
@@ -1193,7 +1213,7 @@ test('replace keeps an accepted finding where the new block can have it, on the 
   // a block in it keeps its own, by its id, and gives it to no other
   const children = [
     { kind: 'text', id: 't2' },
-    { kind: 'text', id: 't1' },
+    { kind: 'text', id: 't1', props: { level: 'p', runs: [{ text: 'One' }] } },
     { kind: 'text' },
   ]
   const r = ok(swap('c', { kind: 'row', children }, doc))

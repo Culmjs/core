@@ -383,18 +383,31 @@ test('a child that stays in a replaced block is not said to be gone with what it
       ? send('write', { page: 'home', ops: [op] })
       : send('apply', { key: 'k', ops: [{ ...op, tree: { page: 'home' } }] })
   }
-  // a row has no words of its own, so nothing in it can be too faint
+  // a block of another kind is not the one the reason was given for
   const box = '"box" no longer accepts these findings of culm check: contrast.'
   const t = { kind: 'text', props: { runs: [{ text: 'In' }] } }
   for (const jsonOps of [true, false]) {
     const again = jsonOps ? t1 : { ...t, id: 't1' }
     assert.equal(await lost({ kind: 'row' }, jsonOps), box)
-    // written again under its id, it is the same block
+    // written again under its id as it was, it is the same block
     assert.equal(await lost({ kind: 'row', children: [again] }, jsonOps), box)
     const icon = { kind: 'divider', id: 't1' }
     const other = await lost({ kind: 'row', children: [icon] }, jsonOps)
     assert.match(other, /"t1" no longer accepts these .*: contrast\./)
     assert.doesNotMatch(other, /is gone/)
+    // with other words it is not
+    const said = await lost(
+      {
+        kind: 'row',
+        children: [
+          jsonOps
+            ? { ...t1, text: 'Out' }
+            : { ...t, id: 't1', props: { runs: [{ text: 'Out' }] } },
+        ],
+      },
+      jsonOps,
+    )
+    assert.equal(said, `${box} ${box.replace('"box"', '"t1"')}`)
     assert.equal(
       await lost({ kind: 'row', children: [] }, jsonOps),
       `${box} "t1" is gone, and with it the findings it accepted (contrast): leave "children" out to keep the blocks inside as they are.`,
@@ -675,4 +688,49 @@ test('a block setting or a new version of a block that makes such a box optional
   assert.equal(await said(1, { ...set, value: false }), TICK)
   assert.equal(await said(1, { ...set, value: true }), '')
   assert.equal(await said(2, { op: 'updateBlock' }), TICK)
+})
+
+test('a caption replaced by a button does not hand on what a person accepted for the caption', async () => {
+  const slot = { grow: 0, align: 'stretch' }
+  const caption = {
+    id: 't',
+    kind: 'text',
+    name: 't',
+    slot,
+    props: { runs: [{ text: 'Photo by Ada' }] },
+    accept: { contrast: 'The grey caption is wanted.' },
+  }
+  const style = { base: { color: '#8a8a8a', bg: '#ffffff' } }
+  const label = 'Pay now'
+  const link = 'https://example.com'
+  const op = { op: 'replace', id: 't' }
+  const compact = await connect(true, [caption])
+  const full = await connect(false, [caption])
+  const said = [
+    await compact('write', {
+      page: 'home',
+      ops: [
+        { ...op, node: { kind: 'button', label, link, style: style.base } },
+      ],
+    }),
+    await full('apply', {
+      key: 'k',
+      ops: [
+        {
+          ...op,
+          tree: { page: 'home' },
+          node: {
+            kind: 'button',
+            props: { label, link: { url: link } },
+            style,
+          },
+        },
+      ],
+    }),
+  ]
+  for (const s of said)
+    assert.match(
+      s,
+      /"t" no longer accepts these findings of culm check: contrast\./,
+    )
 })
