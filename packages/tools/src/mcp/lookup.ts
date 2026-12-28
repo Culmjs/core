@@ -287,7 +287,7 @@ const PARTS: Record<string, [takes: string, example: Obj]> = {
     },
   ],
   print: [
-    '{ "hidden": true or false } on paper',
+    '{ "hidden": true or false } when printed',
     { ...words, print: { hidden: true } },
   ],
   when: [

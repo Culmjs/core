@@ -29,7 +29,7 @@ const ATTRS = words(`id class role aria-label aria-labelledby aria-describedby
   scale xChannelSelector yChannelSelector baseFrequency numOctaves seed
   stitchTiles azimuth elevation pointsAtX pointsAtY pointsAtZ
   limitingConeAngle z xml:space`)
-const FUNCTIONS = words(`url rgb rgba hsl hsla oklch oklab lab lch translate
+const FUNCTIONS = words(`url rgb rgba hsl hsla oklch oklab lch translate
   translateX translateY scale scaleX scaleY rotate skewX skewY matrix calc`)
 const WORDY = words('title desc text tspan textPath')
 const SVG_NS = 'http://www.w3.org/2000/svg'
