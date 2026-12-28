@@ -1,5 +1,6 @@
 // The boxes a visitor has to tick ("I agree"), as the replies of a folder site tell them.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -10,6 +11,7 @@ import { openProject } from '../../src/folder/project.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 import { connectClient } from './serve.ts'
 
+const sha = (t: string) => createHash('sha256').update(t).digest('hex')
 type Obj = Record<string, unknown>
 const slot = { grow: 0, align: 'stretch' }
 const block = (id: string, kind: string, more: Obj): Obj => ({
@@ -148,6 +150,75 @@ test('a list drawn from a data file is compared with its rows', async () => {
     }),
     '"I agree" (id "ok") on page "about": a visitor had to tick these 4 boxes, and need not now.',
   )
+})
+
+test('a data file that takes a box away says so, and so does putting an old file back', async () => {
+  const { send } = await folder(true)
+  const rows = (...names: string[]) =>
+    JSON.stringify({
+      fields: { name: 'text', must: 'boolean' },
+      rows: names.map(name => ({ name, must: true })),
+    })
+  const file = (text: string, was?: string) =>
+    send('write', {
+      ops: [
+        {
+          ...{ op: 'file', path: 'data/consent.json', text },
+          ...(was === undefined ? {} : { replaces: sha(was) }),
+        },
+      ],
+    })
+  const one = rows('Terms')
+  const two = rows('Terms', 'Privacy')
+  await file(two)
+  const list = block('ls', 'list', {
+    repeat: { source: 'consent' },
+    children: [block('one', 'column', { children: [box('ok')] })],
+  })
+  const { slot: _s, ...node } = form(
+    block('in', 'column', { children: [list] }),
+  )
+  void _s
+  await send('write', { page: 'about', ops: [{ op: 'insert', node }] })
+  const fewer = await file(one, two)
+  assert.ok(fewer.startsWith(gone('about', '2 boxes', '1')), fewer)
+  assert.equal(await file(two, one), '')
+  // `one` was the file before: this puts it back.
+  assert.equal(await file(one, two), fewer)
+  await file(two, one)
+  const none = await file(rows(), two)
+  assert.ok(none.startsWith(gone('about', '2 boxes')), none)
+})
+
+test('a page made from a row that loses its box is told, though a row with a box is put in front of it', async () => {
+  const { send } = await folder(true)
+  const path = 'data/terms.json'
+  const rows = (...all: [string, boolean][]) =>
+    JSON.stringify({
+      fields: { at: 'text', asks: 'boolean' },
+      rows: all.map(([at, asks]) => ({ at, asks })),
+    })
+  const old = rows(['b', true])
+  await send('write', { ops: [{ op: 'file', path, text: old }] })
+  const more = { each: 'terms', slug: '/t/{at}', inMenu: false }
+  await send('write', {
+    ops: [{ op: 'addPage', page: 'term', title: 'Term {at}', ...more }],
+  })
+  const { slot: _s, ...node } = form(box('ok'))
+  void _s
+  const showIf = { from: 'item', field: 'asks' }
+  await send('write', {
+    page: 'term',
+    ops: [{ op: 'insert', node: { ...node, showIf } }],
+  })
+  const put = (text: string, was: string) =>
+    send('write', { ops: [{ op: 'file', path, text, replaces: sha(was) }] })
+  const lost = rows(['a', true], ['b', false])
+  assert.equal(await put(lost, old), gone('term'))
+  const both = rows(['a', true], ['b', true])
+  assert.equal(await put(both, lost), '')
+  // only another place: nothing is lost
+  assert.equal(await put(rows(['b', true], ['a', true]), both), '')
 })
 
 test('a data file changed by hand between two writes is seen, and a write reads nothing twice', async () => {

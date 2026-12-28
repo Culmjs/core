@@ -42,11 +42,13 @@ culm init <folder> [--from folder]
 culm dev [--port n]                 serve the site on 127.0.0.1 (default port 4321), recompile on save
 culm build [--fresh]                write the compiled site to the output folder; --fresh compiles
                                     every page, also those that did not change
-culm check [--chrome path] [--classes 1,2,3]
+culm check [--chrome path] [--classes 1,2,3] [--pages a,b] [--widths 1280,834,390] [--no-states]
                                     validate, then measure every page in Chrome
                                     (in a package folder, one with culm-package.json: validate the package)
                                     --plugin <folder> on dev, build and check runs the plug-in you are writing
                                     in that folder, with your rights; give it again for another
+                                    culm check --plugin . in the folder of a plug-in, with no site there, tries
+                                    each of its blocks on an empty page
 culm add <spec>                     copy a package, name@1.2.3 or git+https://host/repo.git#<commit>, into
                                     packages/ and wait for a person to approve it; nothing of it runs
 culm add font <family> [--weights 400,700] [--italic]
@@ -64,7 +66,8 @@ culm render [spec.json | page] --out <file> [--id node] [--size name|WxH] [--sca
                                     export a standalone node, page or shape as PNG, WebP or SVG; --id exports one
                                     node of the page and reports only the findings inside it; --size is
                                     square, og, poster, story, wide, icon or WIDTHxHEIGHT (16 to 4096 each,
-                                    default 1200x630); --dark uses the dark scheme
+                                    default 1200x630); a width of 600 or less draws the phone layout,
+                                    1024 or less the tablet layout; --dark uses the dark scheme
 culm schema                         write culm.schema.json in the project folder
 culm mcp [--port n] [--chrome path] [--full | --sections]
                                     serve 6 JSON tools by default (--full exposes all 12 tools;

@@ -491,7 +491,7 @@ async function place(
     // a folder the lock does not list is a person's: it is not replaced
     if (!old && (await lstat(join(root, name)).catch(() => undefined)))
       return refuseAll(
-        `${PACKAGES_DIR}/${name} exists and the lock does not list it; move or remove it first.`,
+        `${PACKAGES_DIR}/${name} exists and the lock does not list it; move or remove it first (of a link only the link, with no slash at the end).`,
       )
     const target = join(root, name)
     // a folder the lock lists is replaced only as it was added: a person's edits in it are not discarded
@@ -499,7 +499,7 @@ async function place(
       const read = await readPackageFiles(dir, name)
       if (!('files' in read))
         return refuseAll(
-          `${PACKAGES_DIR}/${name} cannot be read: ${read.why}; remove it first.`,
+          `${PACKAGES_DIR}/${name} cannot be read: ${read.why}; remove it first (of a link only the link, with no slash at the end).`,
         )
       if (fingerprint(read.files) !== old.fingerprint)
         return refuseAll(

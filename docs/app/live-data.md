@@ -43,7 +43,7 @@ These are fixed. Each one is a limit on what a site can say.
 - **A value change reloads once, after 300 ms.** A live node reloads when a value named in its `send` changes, 300 ms after the last change. A form does not: it waits for its own submit. Nor does a `POST` loaded by a trigger: it is sent only when the trigger fires.
 - **`every` is in seconds, at least 5.** Validation refuses less. A timer stops when its node leaves the document.
 - **`{ value, by }` never goes below 0.**
-- **No build-time rows.** A live source has no rows at build time (files only): the built page holds a template and the loading appearance. Measure never calls a backend; a live node is measured in its `loading` appearance and an island as its fallback.
+- **No build-time rows.** A live source has no rows at build time (files only): the built page holds a template and the loading appearance. Measure never calls a backend; a live node is measured in its `loading` appearance, then a live list filled with the rows of the file its `repeat.source` names ([other states](../folder-sites.md#the-other-states-of-a-page)); an island is measured as its fallback.
 
 A live node holds the reserved state `live` with values `loading`, `sending` (a `POST` from a form or a trigger is on its way), `ready`, `empty` and `error`. A `when` layer reads it like any state: on the live node and on what is inside it, and nowhere else. A block outside it needs a state of its own, on a block around both, which `then` and `else` set with `{ show, is }`. Three things about it that a site should know:
 

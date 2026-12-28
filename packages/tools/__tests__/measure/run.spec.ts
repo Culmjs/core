@@ -114,6 +114,35 @@ test('a document that is not a site is incomplete, never a throw', async () => {
   assert.equal(r.incomplete[0]!.problem.code, 'MEASUREMENT_INCOMPLETE')
 })
 
+test('class 1 alone needs no browser: the pages are compiled, a compile problem is found, and the report says nothing was measured', async () => {
+  const p = await openProject(await copyFixture('site-basic'))
+  const run = (over: object = {}) =>
+    runMeasure({
+      doc: p.loaded.doc!,
+      registry: p.registry,
+      data: p.loaded.data,
+      revision: 0,
+      executable: '/nonexistent/chrome',
+      classes: [1],
+      states: true,
+      ...over,
+    })
+  const r = await run()
+  assert.deepEqual(r.incomplete, [])
+  assert.deepEqual(r.findings, [])
+  assert.deepEqual(r.measured, [])
+  assert.deepEqual(r.compiled!.sort(), ['about', 'home', 'menu'])
+  assert.deepEqual(r.skipped, [
+    'class 1 only: nothing was measured in a browser',
+  ])
+  const over = await run({ limits: { css: 10 }, pages: ['home'] })
+  assert.deepEqual(
+    over.findings.map(f => [f.check, f.page]),
+    [['invalid', 'home']],
+  )
+  assert.equal((await run({ classes: [1, 2] })).incomplete.length, 3)
+})
+
 test('skippedStates lists the non-initial states of the page, header, footer and the components they draw, and no others', async () => {
   const p = await openProject(await copyFixture('site-basic'))
   const doc = structuredClone(p.loaded.doc!)

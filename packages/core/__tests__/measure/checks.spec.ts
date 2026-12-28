@@ -1585,6 +1585,49 @@ test('no-accent clears with a brand bg block, a 2 px brand border, a shape with 
   fires(base({ border: { width: 1, style: 'solid', color: 'brand' } }))
 })
 
+test('no-accent clears with a link in running text below the hero, unless it is drawn in a colour of its own', () => {
+  const linkIn = (
+    links?: object,
+    run?: object,
+    site: Partial<SiteDocument> = {},
+  ) =>
+    kinds(
+      designOf(
+        page(
+          sect('s1'),
+          sect('s2', links ? { links } : {}, [
+            text('p', 'Read the guide', {
+              props: {
+                level: 'p',
+                runs: [
+                  { text: 'Read ' },
+                  {
+                    text: 'the guide',
+                    link: { url: '#s1' },
+                    ...(run ? { style: run } : {}),
+                  },
+                ],
+              },
+            }),
+          ]),
+          sect('s3'),
+        ),
+        site,
+      ),
+    )
+  assert.deepEqual(linkIn(), [])
+  assert.deepEqual(linkIn({ color: '#666666' }), ['no-accent'])
+  assert.deepEqual(linkIn({ color: 'inherit' }), ['no-accent'])
+  assert.deepEqual(linkIn({ color: '#666666' }, { color: 'brand' }), [])
+  assert.deepEqual(linkIn(undefined, { color: '#666666' }), ['no-accent'])
+  assert.deepEqual(
+    linkIn(undefined, undefined, {
+      styles: { ...defaultSiteStyles(LOOK), links: { color: 'ink' } },
+    }),
+    ['no-accent'],
+  )
+})
+
 test('a site colour within 20 degrees of the brand hue counts as accent; 21 degrees does not; look.accent equal to ink stands down', () => {
   const brandHue = 217.5
   const tint = (deg: number) =>
@@ -1896,6 +1939,74 @@ test('stretched-button: 1120 px for a 12-character label at 1280 fires; at 390 n
   assert.deepEqual(
     only(run([at(1185, 1500)], root(btn())), 'stretched-button'),
     [],
+  )
+})
+
+test('a button whose words come from data is named by the words it shows, with its id; a crowded row names its blocks as every finding does', () => {
+  const small = { tap: { w: 57, h: 27 } }
+  const pick = w('button', 'pick', undefined, {
+    name: 'Button',
+    props: { label: '' },
+    bind: { label: { from: 'item', field: 'id' } },
+  } as Partial<Node>)
+  const shown = tx('pick', b(16, 0, 57, 27), small)
+  shown.text!.said = 'HLY-4801'
+  const tap = run([layout('phone', 390, [shown])], page(pick))
+  assert.match(
+    one(tap, 'tap-target').message,
+    /^Button "HLY-4801" \(id "pick"\) is 57 x 27 px/,
+  )
+  const row = w(
+    'row',
+    'r1',
+    [
+      w('button', 'go', undefined, {
+        name: 'Button',
+        props: { label: 'Plan a visit' },
+      }),
+      w('button', 'no', undefined, { props: { label: 'No' } }),
+    ],
+    { name: 'Visit actions' },
+  )
+  const crowded = run(
+    [
+      layout('phone', 390, [
+        nr('r1', b(0, 0, 390, 100)),
+        tx('go', b(0, 0, 90, 100), {}, 3),
+        tx('no', b(100, 0, 280, 48)),
+      ]),
+    ],
+    page(row),
+  )
+  assert.equal(
+    one(crowded, 'crowded-phone-row').message,
+    'At 390px Button "Plan a visit" is 90px wide and wraps to 3 lines beside another item in Row "Visit actions".',
+  )
+})
+
+test('stretched-button: a menu button of a side header that folded to a bar is meant to fill it; one of a header with no side is judged', () => {
+  const header = (side?: number) =>
+    w(
+      'column',
+      'head',
+      [w('button', 'b', undefined, { props: { label: 'Overview' } })],
+      side ? { style: { base: { side } } } : {},
+    )
+  const at = layout('tablet', 834, [
+    nr('head', b(0, 0, 834, 200)),
+    tx('b', b(16, 0, 802, 48), { tap: { w: 802, h: 48 } }),
+  ])
+  const found = (h: Node) =>
+    ids(
+      run([at], page(), { doc: docOf(page(), { header: h }) }),
+      'stretched-button',
+    )
+  assert.deepEqual(found(header(224)), [])
+  assert.deepEqual(found(header()), ['b'])
+  assert.deepEqual(
+    found(w('row', 'bar', [header(224)])),
+    [],
+    'side on a top block of the header',
   )
 })
 
@@ -4351,4 +4462,47 @@ test('a finding names a block nobody named by its words, else by its id, and a p
     },
   ] as never
   assert.match(wide(use, 'u1', { components }), /"Doc link" \(id "u1"\)/)
+})
+
+test('a finding of another state names it, once, where it says the layout or at its end, and keeps the key of the opening state', () => {
+  const root = page(w('column', 's', [w('button', 'l1')]))
+  const layouts = [
+    layout('phone', 390, [
+      nr('root', b(0, 0, 390, 800)),
+      nr('s', b(0, 0, 390, 800)),
+      nr('l1', b(10, 10, 30, 30), { tap: { w: 30, h: 30 } }),
+    ]),
+  ]
+  const input = {
+    revision: 7,
+    page: 'home',
+    dir: 'ltr' as const,
+    layouts,
+    contrast: [
+      {
+        id: 'l1',
+        scheme: 'light' as const,
+        width: 390,
+        ratio: 2,
+        large: false,
+        sampled: false,
+      },
+    ],
+    doc: docOf(root),
+    registry: sampleRegistry(),
+    loaded: { fonts: true, assets: true },
+  }
+  const state = { token: 'open:cmd', words: 'with "cmd" open' }
+  const at = one(runChecks({ ...input, state }), 'tap-target')
+  assert.equal(at.state, 'open:cmd')
+  assert.match(
+    at.message,
+    / is 30 x 30 px on phone with "cmd" open; a tap target needs 44 x 44\.$/,
+  )
+  const contrast = one(runChecks({ ...input, state }), 'contrast')
+  assert.match(contrast.message, /needs 4\.5:1 \(with "cmd" open\)\.$/)
+  const opening = one(runChecks(input), 'tap-target')
+  assert.equal(opening.state, 'default')
+  assert.equal(opening.key, at.key)
+  assert.doesNotMatch(opening.message, /open/)
 })

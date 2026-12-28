@@ -31,7 +31,7 @@ export const said = (f: Pick<Finding, 'message'>) => short(f.message, 1000)
 
 type Located = Finding & { file?: string; line?: number }
 const cell = (f: Finding) =>
-  `${f.width}${f.theme === 'dark' ? ' dark' : ''}${f.dir === 'rtl' ? ' rtl' : ''}`
+  `${f.width}${f.theme === 'dark' ? ' dark' : ''}${f.dir === 'rtl' ? ' rtl' : ''}${f.state === 'default' ? '' : ` ${f.state}`}`
 
 /** One row per page, check, set of nodes and exception (a cell an exception covers never hides one it does not); `at` lists the cells in the order they were found, the message is that of the worst cell. Findings that differ only in message stay separate rows. */
 export function compactFindings(findings: Finding[]): CompactFinding[] {
@@ -91,9 +91,11 @@ export function measureReply(
   comparison?: ReturnType<typeof compareReports>,
   notCompared?: 'limits',
 ): Record<string, unknown> {
+  const states = r.measured.filter(c => c.state).length
   const base = {
     revision: r.revision,
-    measured: r.measured.length,
+    measured: r.measured.length - states,
+    ...(states ? { states } : {}),
     incomplete: r.incomplete,
     blocked: [...new Set(r.blocked.map(b => `${ASKED}${short(b, 100)}`))],
     skipped: r.skipped,

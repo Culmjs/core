@@ -41,6 +41,37 @@ async function makeDir() {
   return d
 }
 
+test('a render says which layout it drew: phone to 600 px, tablet to 1024, as the page itself turns', async () => {
+  // red on a phone, green on a tablet, blue past it
+  const doc = siteWith([
+    {
+      ...node('box', 'box'),
+      style: {
+        base: { bg: '#0000ff', height: { n: 100, unit: 'px' } },
+        tablet: { bg: '#00ff00' },
+        phone: { bg: '#ff0000' },
+      },
+    },
+  ])
+  const dir = await makeDir()
+  for (const [width, layout, red, green] of [
+    [600, 'phone', 255, 0],
+    [601, 'tablet', 0, 255],
+    [1024, 'tablet', 0, 255],
+    [1025, 'desktop', 0, 0],
+  ] as const) {
+    const out = `at${width}.png`
+    const r = await renderImage(
+      { page: 'home', id: 'box', size: `${width}x400`, out },
+      { cwd: dir, doc, registry: createRegistry(), browser },
+    )
+    assert.ok(r.ok, r.ok ? '' : JSON.stringify(r.problems))
+    assert.equal(r.layout, layout, String(width))
+    const png = decodePng(await readFile(join(dir, out)))
+    assert.deepEqual([...png.rgba.slice(0, 2)], [red, green], String(width))
+  }
+})
+
 test('renderImage exports PNG (@1x, @2x), WebP, and transparent alpha PNG verified by decodePng', async () => {
   const dir = await makeDir()
 

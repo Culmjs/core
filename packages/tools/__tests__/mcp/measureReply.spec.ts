@@ -67,6 +67,15 @@ test('one finding at 1280, 834 and 390, light and dark, is one row with at ["128
   )
 })
 
+test('a finding of another state names it in at, and the cells of states are counted apart', () => {
+  const f = finding(390, 'dark', { state: 'open:cmd' })
+  assert.deepEqual(compactFindings([f])[0]!.at, ['390 dark open:cmd'])
+  const r = report([finding(1280)])
+  r.measured.push({ ...r.measured[0]!, state: 'open:cmd' })
+  assert.equal(measureReply(r).measured, 1)
+  assert.equal(measureReply(r).states, 1)
+})
+
 test('a row has only page, check, nodes, at, message, fix, file and line; the reply has no build, browser or profile', () => {
   const located = { ...finding(1280), file: 'a.json', line: 4 } as Finding
   const rows = compactFindings([located])

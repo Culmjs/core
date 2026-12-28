@@ -245,7 +245,8 @@ test('a restore takes no text from a stored file that is a link or was changed',
     )
     assert.doesNotMatch(JSON.stringify(r.json), /SECRET/)
     const d = await call('diff', { from: one })
-    for (const { json } of [r, d]) {
+    const m = await call('measure', { since: one })
+    for (const { json } of [r, d, m]) {
       const said = JSON.stringify(json)
       assert.match(said, new RegExp(`revision ${one} cannot be read, and the`))
       assert.doesNotMatch(said, /delete/, 'the other revisions are whole')
