@@ -169,7 +169,17 @@ const run: Schema = {
       properties: {
         text: str,
         link: ref('link'),
-        bind: ref('ref'),
+        bind: {
+          anyOf: [
+            ref('ref'),
+            // how many rows of a list show, or how many it has
+            declaration({
+              from: { const: 'list' },
+              list: str,
+              field: { enum: ['shown', 'total'] },
+            }),
+          ],
+        },
         bindHref: ref('ref'),
         style: {
           type: 'object',
@@ -422,7 +432,10 @@ const actions: Schema[] = [
     'progress',
     'more',
   ].map(verb => declaration({ [verb]: str })),
-  declaration({ value: str, to: scalar }),
+  declaration({
+    value: str,
+    to: { anyOf: [scalar, refTo({ const: 'item' })] },
+  }),
   declaration({ value: str, from: str }),
   declaration({ value: str, by: step }),
   declaration({ turn: str, by: step }),
@@ -896,6 +909,8 @@ function kindDef(kind: string, spec: KindSpec): Schema {
               type: 'object',
               // an entry's own layers take what the layers of their names take
               properties: {
+                state: str,
+                is: scalar,
                 decl,
                 hover: decl,
                 dark: decl,

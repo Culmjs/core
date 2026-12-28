@@ -256,6 +256,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       see()
     })
     each(r, '[data-r-n]', e => {
+      if (wired.has(e)) return
+      wired.add(e)
       const t = d.getElementById(ga(e, 'data-r-n')!.split(':')[0]) as J
       if (!t) return
       const count = () => {

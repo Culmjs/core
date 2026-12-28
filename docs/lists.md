@@ -254,6 +254,8 @@ Numbers sort as numbers and the rest by the page's language. A row without the f
 
 A table that is filtered, sorted, or shown a few rows at a time has one row above the one it repeats, its header, or none.
 
+A `turn` button on a table needs its `chunk`. When it goes round past the last row, the rows that show keep the order they have in the table; a list and a grid show them in the order they come.
+
 When the server sorts, as it does for a live list, the header cell says the order with `sorted`: `"asc"` or `"desc"`, or the site value that holds the order.
 
 ```json fragment

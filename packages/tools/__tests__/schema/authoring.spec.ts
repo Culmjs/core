@@ -1,3 +1,11 @@
+import {
+  registry as trainsReg,
+  trains,
+  said,
+  sheet,
+  details,
+  item,
+} from '../../../core/__tests__/rowsKit.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -2209,4 +2217,122 @@ test('the schema says that a row stacks on a phone, and how to keep it', () => {
   >
   assert.match(defs['kind.row']!.description, /600 px.*"phone"/)
   assert.equal(defs['kind.column']!.description, 'Stack')
+})
+
+test('the forms of a list and its rows have a shape, and the schema and the validator agree on each', () => {
+  const ok = check(trainsReg)
+  const list = () => trains([said('t', 'code')])
+  const press = (d: object, more: object = {}) => ({
+    id: 'b',
+    name: 'B',
+    slot: {},
+    kind: 'button',
+    props: { label: 'B' },
+    on: [{ on: 'click', do: d }],
+    ...more,
+  })
+  const find = (d: object) => ({
+    id: 'f',
+    name: 'F',
+    slot: {},
+    kind: 'field',
+    props: { label: 'F', input: 'search' },
+    on: [{ on: 'change', do: d }],
+  })
+  const count = (bind: object) => ({
+    id: 'n',
+    name: 'N',
+    slot: {},
+    kind: 'text',
+    props: { level: 'p', runs: [{ text: '', bind }] },
+  })
+  const when = (is: unknown) =>
+    trains([said('t', 'code')], {
+      style: { when: [{ state: 'item.seats', is, decl: { opacity: 0.5 } }] },
+    } as never)
+  const cases: [string, object[], boolean][] = [
+    ['when a number', [when(4)], true],
+    ['when a list', [when([4])], false],
+    [
+      'filter',
+      [find({ filter: 'trains', field: ['code', 'to'] }), list()],
+      true,
+    ],
+    [
+      'filter by a number',
+      [find({ filter: 'trains', field: 4 }), list()],
+      false,
+    ],
+    [
+      'filter is',
+      [press({ filter: 'trains', field: 'seats', is: 4 }), list()],
+      true,
+    ],
+    [
+      'filter bound',
+      [press({ filter: 'trains', field: 'seats', bound: 'most' }), list()],
+      false,
+    ],
+    [
+      'sort',
+      [press({ sort: 'trains', field: 'code', dir: 'desc' }), list()],
+      true,
+    ],
+    [
+      'sort dir',
+      [press({ sort: 'trains', field: 'code', dir: 'down' }), list()],
+      false,
+    ],
+    [
+      'count',
+      [count({ from: 'list', list: 'trains', field: 'shown' }), list()],
+      true,
+    ],
+    [
+      'count of a field',
+      [count({ from: 'list', list: 'trains', field: 'code' }), list()],
+      false,
+    ],
+    [
+      'count of no list',
+      [count({ from: 'list', field: 'shown' }), list()],
+      false,
+    ],
+    [
+      'each',
+      [
+        trains([said('t', 'code'), details()]),
+        sheet([
+          {
+            ...said('h', 'to'),
+            props: { level: 'h2', runs: [{ text: '', bind: item('to') }] },
+          },
+        ]),
+      ],
+      true,
+    ],
+    [
+      'disabled by the row',
+      [
+        trains([
+          {
+            ...press({ value: 'train', to: item('code') }),
+            bind: { disabled: item('full') },
+          } as never,
+        ]),
+      ],
+      true,
+    ],
+  ]
+  for (const [what, children, good] of cases) {
+    const doc = emptySite('T', LOOK)
+    doc.values = [{ name: 'train', type: 'text', initial: '', keep: 'view' }]
+    doc.pages[0]!.root.children = children as Node[]
+    const said = validateSite(doc, trainsReg)
+    assert.equal(said.length === 0, good, `${what} ${JSON.stringify(said)}`)
+    const r = ok({
+      root: { kind: 'column', children: JSON.parse(JSON.stringify(children)) },
+    })
+    assert.equal(r.ok, good, `${what} ${JSON.stringify(r.errors.at(-1))}`)
+  }
 })

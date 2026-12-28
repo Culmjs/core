@@ -819,3 +819,38 @@ test('a sort button inside a row that moved still sorts once, and the empty choi
   await press(p, 'Turn')
   assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
 })
+
+for (const kind of ['table', 'grid'] as const)
+  test(`turn and more page a ${kind}, and a turn past its end goes round`, async t => {
+    const cell: Node =
+      kind === 'table'
+        ? node('tr', 'table-row', [
+            node('td', 'table-cell', [said('t', 'code')]),
+          ])
+        : node('tr', 'box', [said('t', 'code')])
+    const { p } = await open(t, [
+      {
+        ...node('trains', kind, [cell]),
+        props: { chunk: 2, ...(kind === 'grid' && { cols: 2 }) },
+        repeat: { source: 'trains' },
+      },
+      pressing('Next', { turn: 'trains', by: 1 }),
+      pressing('More', { more: 'trains' }),
+      counting,
+    ])
+    /** The rows that show, in the order they are seen: down, then across. */
+    const placed = () =>
+      p.evaluate<string>(
+        `[...document.querySelectorAll('main ul > li, main tbody > tr')].filter(e => e.offsetHeight).map(e => [e.getBoundingClientRect(), e.textContent.slice(0, 2)]).sort(([a], [b]) => a.top - b.top || a.left - b.left).map(x => x[1]).join()`,
+      )
+    assert.equal(await placed(), 'N1,N2')
+    await press(p, 'Next')
+    assert.equal(await placed(), 'N2,N3')
+    await press(p, 'Next')
+    // the rows of a table keep the order of the page, since a row takes no `order`; a grid shows its own
+    assert.equal(await placed(), kind === 'table' ? 'N1,N3' : 'N3,N1')
+    await press(p, 'Next')
+    assert.equal(await placed(), 'N1,N2')
+    await press(p, 'More')
+    assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  })
