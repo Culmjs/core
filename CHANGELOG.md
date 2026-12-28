@@ -94,6 +94,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A surface may hold 1,500 elements, and says how many it holds.** `profile.elements` is 1 to 1,500 (it was 160), and the answer of every change, and `state()`, have `elements` and `depth`.
 - **A surface says which font or icon it could not draw.** `createSurface`, the answer of a change and the entry of a stream line may have `notices`: a font that is not in `fonts`, whose entry cannot be read (with the field that is wrong) or that has no `fontBase`, and an icon with no drawing. They refuse nothing, and each is told once. A font whose entry cannot be read keeps the system font of its `kind`: a serif stays a serif.
 - **What a surface adds can come in.** `mountSurface(el, { appear: 'fade' })`, or `'rise'`, moves the sections and rows a later patch adds, and `mcpAppsResource({ origin, appear })` does it in the MCP Apps view; a function gets the new elements. The first drawing does not move, and nothing does for a visitor who asks for less motion.
+- **The outline spelling writes a block with its settings, and a style that is on in one word.** `&note.b1 default heading="Cash"` inserts the block with that setting, and `row.r | wrap gap=8` is `wrap: true`.
 
 ### Changed
 

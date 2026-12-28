@@ -183,9 +183,6 @@ const takesTrue = (style: string) => {
     : undefined
   return schema?.type === 'boolean' || schema?.const === true
 }
-/** A bare word after `|`: a style that is on or off is missing its `=true`; any other word is most often text. */
-const afterBar = (word: string) =>
-  `after | every word is key=value${takesTrue(word) ? `: write ${word}=true` : ''}`
 const isSetting = (kind: string, key: string) =>
   Object.hasOwn(KINDS, kind) &&
   Object.hasOwn(KINDS[kind as keyof typeof KINDS].props, key)
@@ -259,8 +256,10 @@ function nodeLine(t: string, known: (kind: string) => boolean): NodeLine {
       if (out.style) throw new Error('a line has one |')
       out.style = rec()
     } else if (out.style) {
-      if (!('key' in tok)) throw new Error(afterBar(name))
-      out.style[keyOf(name)] = tok.value
+      // a style that is on or off may be a bare word; any other word is most often text without its quotes
+      if (!('key' in tok) && !takesTrue(name))
+        throw new Error('after | every word is key=value')
+      out.style[keyOf(name)] = 'key' in tok ? tok.value : true
     } else if ('word' in tok) {
       if (kind === 'text' && /^h[1-6]$/.test(name)) props.level = name
       else {
@@ -579,7 +578,7 @@ export function openOutline(
           : word === listed || new RegExp(`^${ID}$`).test(rest)
             ? ([`&${word}`, listed, rest || undefined] as const)
             : null
-      if (!m) throw new Error('a block line is &block.id look ^place')
+      if (!m) throw new Error('a block line is &block.id look key=value ^place')
       // a bare listed name another listed block could read as its own id: refuse, never pick one silently
       const other =
         word === listed
@@ -595,12 +594,18 @@ export function openOutline(
         )
       let look: string | undefined
       let place: Place | undefined
+      const set = rec()
       for (const tok of tokens(t.slice(m[0].length))) {
-        if (!('word' in tok))
-          throw new Error('a block line is &block.id look ^place')
-        if (tok.word[0] === '^' && !place) place = placeOf(tok.word)
-        else if (look === undefined && tok.word[0] !== '^') look = tok.word
-        else throw new Error('a block line is &block.id look ^place')
+        if ('text' in tok)
+          throw new Error(
+            'a block takes no text: write its words as a setting, for example heading="..."',
+          )
+        if ('key' in tok) set[keyOf(tok.key)] = tok.value
+        else if (tok.word[0] === '^') {
+          if (place) throw new Error('a line has one place')
+          place = placeOf(tok.word)
+        } else if (look === undefined) look = tok.word
+        else set[keyOf(tok.word)] = true
       }
       flush()
       const it: Rec = { id: named(m[2]) }
@@ -613,6 +618,7 @@ export function openOutline(
           index: place?.index ?? childCount(parent),
           block: m[1],
           ...(look !== undefined && { look }),
+          ...(Object.keys(set).length && { settings: set }),
           ...it,
         },
         at,
