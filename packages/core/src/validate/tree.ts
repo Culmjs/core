@@ -1,7 +1,7 @@
 import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { CheckId } from '../document/checkIds.ts'
 import { LANG_RE } from '../document/languages.ts'
-import { WHEN_PROPS } from '../document/whenProps.ts'
+import { runLists, WHEN_PROPS } from '../document/whenProps.ts'
 import {
   KINDS,
   MAX_NODES,
@@ -2043,6 +2043,11 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
     say('Only a date field takes a calendar.', 'props.calendar')
   if (p.days !== undefined && p.input !== 'date')
     say('Only a date field takes days.', 'props.days')
+  else if (Array.isArray(p.days) && typeof p.value === 'string') {
+    const day = WEEKDAYS[new Date(p.value).getUTCDay()]
+    if (day && !(p.days as unknown[]).includes(day))
+      say(`Its value is a ${day}, which its days leave out.`, 'props.value')
+  }
   for (const k of ['min', 'max', 'step'])
     if (p[k] === 'today' && k !== 'step') continue
     else if (boundOk(p[k]) && typeof p[k] !== want(k))
@@ -2573,9 +2578,12 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       if (m) say(m, 'props.shadow')
     }
     if (w.kind === 'text' && pr.visuallyHidden === true) {
-      const runs = (Array.isArray(pr.runs) ? pr.runs : []).filter(isObj)
       if (
-        runs.some(r => r.link !== undefined || r.bindHref !== undefined) ||
+        runLists(w).some(([, runs]) =>
+          runs.some(
+            r => isObj(r) && (r.link !== undefined || r.bindHref !== undefined),
+          ),
+        ) ||
         (isObj(w.bind) && w.bind.link !== undefined)
       )
         say(

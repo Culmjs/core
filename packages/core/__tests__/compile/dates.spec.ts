@@ -80,6 +80,11 @@ test('a day a field cannot take says why', () => {
       'Its days is not a choice of days. Name 1 to 6 days, or leave days out.',
     ])
   assert.equal(said({ value: 'today' }).length, 1)
+  // a Tuesday, then a Wednesday
+  assert.deepEqual(said({ days: ['tue'], value: '2026-03-24' }), [])
+  assert.deepEqual(said({ days: ['tue'], value: '2026-03-25' }), [
+    'Its value is a wed, which its days leave out.',
+  ])
   const r = compileSurface(
     surfaceDoc(form(date({ min: 'today', days: ['mon'] }))),
     { registry, profile: PROFILE },

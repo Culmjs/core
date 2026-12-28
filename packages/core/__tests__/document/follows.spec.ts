@@ -374,6 +374,28 @@ test('disabled and current are refused where they cannot work', () => {
   ])
 })
 
+test('the words a visually hidden text takes for a state hold no link either', () => {
+  const at = (run: object) =>
+    said([
+      {
+        ...node('h', 'column', [
+          {
+            ...text('t', 'x'),
+            props: { level: 'p', runs: [{ text: 'x' }], visuallyHidden: true },
+            style: {
+              when: [{ state: 's', is: 'on', props: { runs: [run] } }],
+            },
+          } as Node,
+        ]),
+        state: [{ name: 's', values: 'on-off', initial: 'off' }],
+      },
+    ])
+  assert.deepEqual(at({ text: 'x' }), [])
+  assert.deepEqual(at({ text: 'x', link: { url: 'https://a.example' } }), [
+    'A keyboard would land on a link nobody sees: show the text.',
+  ])
+})
+
 test('a surface runs no such script, and says so', () => {
   const at = (...nodes: Node[]) => {
     const r = compileSurface(surfaceDoc(...nodes), {
