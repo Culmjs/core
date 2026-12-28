@@ -355,13 +355,15 @@ q.map(i=>i[0]._a=i[1])
 })()`
 
 /**
- * Added only for a page with the live script on a site that has a secret or a value kept for the tab or between visits. A page that Back brings
+ * Added only for a page with the live script that asks a source with cookies, or on a site that has a secret or a value kept for the tab or between visits. A page that Back brings
  * from the browser's cache still holds what it had, though the visitor may have signed out since. It is hidden as it leaves, and looks before it shows:
  * a secret that changed, that is gone, or that was never stored (nobody can say if it holds), a value that is gone, any change on a page with live data, or
  * a source that sends cookies: it loads again (a text that is gone parses to null, which is no value). Other new values are set in place, and what was typed stays, but never a password.
+ * It never stays blank: as it leaves it gets an empty state, its title as a link to itself, which an animation shows after 2 s. That needs no script, so it comes too
+ * when scripts are off by then, and when the new load brings no page. What the page held is taken out first.
  */
 export const BACK_SOURCE = `;(function(){
-var w=window,d=document,h=d.documentElement,R;
+var w=window,d=document,h=d.documentElement,R,N,wait=()=>N.animate({visibility:["hidden","visible"]},{delay:2e3,duration:1,fill:"both"});
 if(d._J)return;
 d._J=1;
 var conf=()=>JSON.parse(d.getElementById("culm-live").textContent),
@@ -370,7 +372,11 @@ addEventListener("pagehide",e=>{
 if(!e.persisted)return;
 h.style.visibility="hidden";
 R=0;
-try{var v=conf().v,r={};for(var n in v)r[n]=text(n,v[n]);R=r}catch(e){}
+try{
+N=d.createElement("a");N.href=location.pathname+location.search;N.textContent=d.title;
+N.style.cssText="position:fixed;inset:0;z-index:99999;display:grid;place-content:center;background:Canvas;color:LinkText";
+h.append(N);wait();
+var v=conf().v,r={};for(var n in v)r[n]=text(n,v[n]);R=r}catch(e){}
 });
 addEventListener("pageshow",e=>{
 if(!e.persisted)return;
@@ -384,11 +390,13 @@ if(a[2]=="view"&&!a[3]||(t==null?R[n]==null&&h.getAttribute("data-v-"+n)==(a[3]?
 if(a[3]||s[0]||typeof(x=JSON.parse(t))!=typeof a[1]||JSON.stringify(x)!=t)ok=0;
 put.push([n,x])
 }
-}catch(e){ok=0}
-if(!ok){h.style.display="none";return location.reload()}
+if(ok){
 put.map(p=>w.__culm.set(p[0],p[1]));
 d.querySelectorAll("[type=password]").forEach(i=>i.value="");
-h.style.visibility=""
+N.remove();h.style.visibility=""
+}
+}catch(e){ok=0}
+if(!ok){location.reload();d.body.textContent="";wait()}
 })
 })()`
 

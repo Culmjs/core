@@ -85,6 +85,7 @@ A browser may keep a page as it was and show it again on Back. A visitor who sig
 
 - **It loads again** when a secret changed or is gone, when it holds a key kept for the `view` or one the browser would not store, when a value is back at `initial`, when any value changed on a page that uses a live source, and always when one of its sources sends `cookies`. What was typed is then lost, in a form too: the next person may not be the one who typed it.
 - **It stays** in every other case, with what was typed. New values are set in place. A typed password is always emptied.
+- **It is never blank for good.** When it cannot load again, the visitor sees the browser's own error page, or after 2 seconds the page's title as a link that loads it, with nothing of what the page held. That also comes when scripts are off by then.
 
 The page sees only what is stored in the browser. When a backend ends the session by itself, the page learns of it at its next request. A page with only public live data does not check, and stays as it was.
 

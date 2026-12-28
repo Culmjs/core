@@ -123,7 +123,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
-- **After a sign-out, Back no longer shows the signed-in page.** A page with a secret, with a value kept for the tab or between visits, or with a source that sends cookies stays hidden when the browser brings it back from its cache, until it knows that nothing changed. Otherwise it loads again, and a page whose source sends cookies always does. A typed password is emptied.
+- **After a sign-out, Back no longer shows the signed-in page.** A page with a secret, with a value kept for the tab or between visits, or with a source that sends cookies stays hidden when the browser brings it back from its cache, until it knows that nothing changed. Otherwise it loads again, and a page whose source sends cookies always does. When it cannot load, the visitor sees the browser's error page or a link to the page, never a blank one. A typed password is emptied.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
 - **Two outline streams open at once on a surface, or a stream and an `apply`, no longer give two nodes one name.** The second was refused. A node without an id takes the next free name.
 - **A `$slot=` after an outline line's text is refused**, as a style there is. It was printed on the page.

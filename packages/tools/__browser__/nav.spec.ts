@@ -130,6 +130,8 @@ type Rig = {
   hits: string[]
   /** Another tab of the same browser, with the same storage. */
   tab: (path: string) => Promise<Page>
+  /** What the server does with every request from now on: cut it off, or answer that there is nothing to show. */
+  fail: (how: 'cut' | 'nothing') => void
 }
 async function open(
   t: TestContext,
@@ -144,7 +146,10 @@ async function open(
   const files = new Map(built.files.map(f => [f.path, f.content]))
   const header = policyHeader(built)
   const hits: string[] = []
+  let failing: 'cut' | 'nothing' | undefined
   const server = createServer((req, res) => {
+    if (failing === 'cut') return void req.socket.destroy()
+    if (failing) return void res.writeHead(204).end()
     let path = new URL(req.url!, 'http://x').pathname
     if (path.endsWith('/')) path += 'index.html'
     hits.push(path)
@@ -185,7 +190,14 @@ async function open(
     assert.ok((await p.goto(origin + path, 10000)).ok)
     return p
   }
-  return { p: await tab(start), origin, hits, built, tab }
+  return {
+    p: await tab(start),
+    origin,
+    hits,
+    built,
+    tab,
+    fail: x => (failing = x),
+  }
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -1366,7 +1378,7 @@ async function backAgain(p: Page, meanwhile: string, persisted = true) {
     const away = getComputedStyle(h).visibility
     ${meanwhile}
     at('pageshow')
-    return [away, getComputedStyle(h).visibility, h.style.display]
+    return [away, getComputedStyle(h).visibility, document.body.childElementCount ? 'full' : 'empty']
   })()`)
   await sleep(300)
   await until(p, `document.readyState === 'complete' && window.__culm`)
@@ -1375,10 +1387,10 @@ async function backAgain(p: Page, meanwhile: string, persisted = true) {
   assert.deepEqual(
     now,
     !persisted
-      ? ['visible', 'visible', '']
+      ? ['visible', 'visible', 'full']
       : stays
-        ? ['hidden', 'visible', '']
-        : ['hidden', 'hidden', 'none'],
+        ? ['hidden', 'visible', 'full']
+        : ['hidden', 'hidden', 'empty'],
   )
   assert.equal(
     await p.evaluate(`getComputedStyle(document.documentElement).visibility`),
@@ -1490,6 +1502,13 @@ const cookied = () => {
   doc.liveSources![0]!.cookies = true
   return doc
 }
+/** The empty state: the page's title as a link to the page, over everything, with nothing of the page to be seen. */
+const EMPTY = `(() => {
+  const n = document.elementFromPoint(640, 450)
+  return n?.localName === 'a' && getComputedStyle(n).visibility === 'visible' && n.textContent === document.title && n.pathname === location.pathname &&
+    [...document.querySelectorAll('body *')].every(e => getComputedStyle(e).visibility === 'hidden')
+})()`
+
 test('back: a page with a source that sends cookies loads again, also with no value and after a swap; a public one is left alone', async t => {
   const alone = await open(t, cookied(), '/about/')
   assert.equal(await backAgain(alone.p, ''), 'loads')
@@ -1513,6 +1532,66 @@ test('back: a page with a source that sends cookies loads again, also with no va
   assert.ok(await same(pub.p))
 })
 
+const NO_BACK =
+  'not proven here: a real Back needs full Chromium (CULM_CHROME), the headless shell keeps no page for it'
+
+for (const [what, doc, path] of [
+  ['a source that sends cookies', cookied, '/about/'],
+  ['a secret and kept values', typing, '/'],
+] as const) {
+  const away = `document.querySelector('main').append('Ada owes 40'), dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))`
+  const shown = `dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`
+
+  test(`back: a page with ${what} that cannot load again never stays blank`, async t => {
+    for (const how of ['nothing', 'cut'] as const) {
+      const { p, fail } = await open(t, doc(), path)
+      if (path === '/') await p.evaluate(`__culm.set('key','tok')`)
+      fail(how)
+      await p
+        .evaluate(`${away}, sessionStorage.clear(), ${shown}, void 0`)
+        .catch(() => {})
+      if (how === 'cut')
+        // the browser's own page says that the site does not answer
+        await until(p, `location.protocol === 'chrome-error:'`)
+      else {
+        await until(p, EMPTY)
+        assert.ok(
+          !(await p.evaluate<string>(`document.body.textContent`)).includes(
+            'Ada',
+          ),
+        )
+      }
+    }
+  })
+
+  test(`back: a page with ${what} whose scripts fail or stop never stays blank`, async t => {
+    // the live script did not run, or what it holds throws
+    const thrown = await open(t, doc(), path)
+    assert.equal(
+      await backAgain(
+        thrown.p,
+        `document.getElementById('culm-live').textContent = '{'; delete window.__culm;`,
+      ),
+      'loads',
+    )
+    if (path === '/') {
+      await thrown.p.evaluate(`__culm.set('mine','a')`)
+      assert.equal(
+        await backAgain(
+          thrown.p,
+          `sessionStorage.setItem('culm-v-mine', '"b"'); __culm.set = () => { throw Error('no') };`,
+        ),
+        'loads',
+      )
+    }
+    // scripts are off once it has left: nothing hears that it is back
+    const { p } = await open(t, doc(), path)
+    await p.evaluate(`${away}, void 0`)
+    assert.equal(await p.evaluate(EMPTY), false, 'not at once')
+    await until(p, EMPTY)
+  })
+}
+
 test('back: after a sign-out in this tab or another, the page the browser kept shows nothing of before', async t => {
   const { doc, reg } = asking()
   const { p, tab } = await open(t, doc, '/', reg)
@@ -1527,7 +1606,7 @@ test('back: after a sign-out in this tab or another, the page the browser kept s
     await until(other, `__culm.get('q') === 'ada'`)
     await mark(p)
     await p.evaluate(
-      `void addEventListener('pageshow', e => sessionStorage.setItem('back', e.persisted + document.documentElement.style.display))`,
+      `void addEventListener('pageshow', e => sessionStorage.setItem('back', e.persisted + ' ' + document.body.childElementCount))`,
     )
     await leave(p, `document.querySelector('a[href="/about/"]').click()`)
     await until(p, `document.title.startsWith('About') && window.__culm`)
@@ -1538,12 +1617,10 @@ test('back: after a sign-out in this tab or another, the page the browser kept s
       p,
       `document.title.startsWith('Home') && window.__culm && !window.__same`,
     )
-    // the headless shell keeps no page: the two tests above stand in for it there
+    // the headless shell keeps no page: the tests above stand in for it there
     if ((await p.evaluate(`sessionStorage.getItem('back')`)) === null)
-      return t.skip(
-        'not proven here: a real Back needs full Chromium (CULM_CHROME), the headless shell keeps no page for it',
-      )
-    assert.equal(await p.evaluate(`sessionStorage.getItem('back')`), 'truenone')
+      return t.skip(NO_BACK)
+    assert.equal(await p.evaluate(`sessionStorage.getItem('back')`), 'true 0')
     assert.ok(
       !(await p.evaluate<string>(`document.body.innerText`)).includes('Ada'),
     )
@@ -1552,5 +1629,28 @@ test('back: after a sign-out in this tab or another, the page the browser kept s
       assert.deepEqual(await values(p), ['ada', 1, false, ''])
     } else assert.deepEqual(await values(p), ['', 1, false, 'x'])
     await p.evaluate(`sessionStorage.removeItem('back')`)
+  }
+})
+
+test('back: the page the browser really kept is never blank for good, with the server gone or scripts off', async t => {
+  for (const how of ['nothing', 'cut', 'scripts off'] as const) {
+    const { p, origin, fail } = await open(t, cookied(), '/about/')
+    await p.evaluate(
+      `document.querySelector('main').append('Ada owes 40'), addEventListener('pagehide', e => sessionStorage.setItem('kept', e.persisted)), void 0`,
+    )
+    await mark(p)
+    await leave(p, `location.href = '/'`)
+    await until(p, `document.title.startsWith('Home') && window.__culm`)
+    if ((await p.evaluate(`sessionStorage.getItem('kept')`)) !== 'true')
+      return t.skip(NO_BACK)
+    if (how === 'scripts off') await p.setScripts(false)
+    else fail(how)
+    await leave(p, `history.back()`)
+    if (how === 'cut') await until(p, `location.protocol === 'chrome-error:'`)
+    else {
+      await until(p, EMPTY, how)
+      assert.equal(await p.evaluate(`location.href`), origin + '/about/')
+      assert.ok(await same(p), 'the page that was kept')
+    }
   }
 })
