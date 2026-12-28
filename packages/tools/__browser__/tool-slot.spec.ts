@@ -141,10 +141,7 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
   )
 
   assert.equal(on.swap?.pages, 4)
-  assert.deepEqual(
-    on.swap?.full.map(p => p.why),
-    [['page tools'], ['page tools'], ['page tools']],
-  )
+  assert.deepEqual(on.swap?.full, [])
   const tables: Record<string, ReturnType<typeof tableOf>> = {}
   for (const f of PAGES) {
     const a = await text(on.out, f)
@@ -162,7 +159,7 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
       assert.equal(a.replace(META, ''), b.replace(META, ''))
       assert.match(a, /<html[^>]* data-n="1"/)
     } else {
-      assert.match(a, /<html[^>]* data-n="0"/, f)
+      assert.match(a, /<html[^>]* data-n="1"/, f)
       assert.match(
         a,
         new RegExp(

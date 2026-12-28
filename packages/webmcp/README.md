@@ -31,7 +31,7 @@ In the site folder:
 
 The script is on a built page only when that page has a tool that is drawn. `culm check` lists each page's declared tools.
 
-On a site with `navigation: "swap"` a page that has a tool is loaded in full, not changed in place, so nothing the visitor opened or typed stays when they come back to it.
+On a site with `navigation: "swap"` a page that has a tool changes in place like any other. The tools of the page left behind are gone before those of the new page are there. A call that is still open then ends as `timeout`.
 
 ## Test your tools
 

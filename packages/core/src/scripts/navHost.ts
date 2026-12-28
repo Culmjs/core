@@ -174,7 +174,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     )
       return
     const u = new URL(a.getAttribute('href'), L.href)
-    // a page that is not marked 1 (a timeline, a GPU effect, a tool table) is left to the browser
+    // a page that is not marked 1 (a timeline, a GPU effect) is left to the browser
     if (u.origin != L.origin || here(u) == cur || !can(d)) return
     e.preventDefault()
     go(u.href, 1)

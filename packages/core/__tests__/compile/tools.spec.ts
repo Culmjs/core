@@ -387,11 +387,22 @@ test('emission: tools on, a tool script and no page with a drawn tool ships noth
   unchanged({ ...s, problems: [] }, { ...site(dark, plain()), problems: [] })
 })
 
-test('emission: tools on and a tool script ship the table, the marks, the tag and the full-load flag on the page with a tool', () => {
+test('emission: tools on and a tool script ship the table, the marks, and the tag on the page with a tool, which changes in place', () => {
   const s = site(toolSite())
   assert.deepEqual(s.problems, [])
   const home = file(s, 'index.html')
-  assert.match(home, /<html lang="en" data-n="0">/)
+  assert.match(home, /<html lang="en" data-n="1">/)
+  // the table is the last thing in what a page change replaces
+  assert.match(
+    home,
+    /<script type="application\/json" id="culm-tools">[^<]*<\/script><\/div><script/,
+  )
+  // a site that loads every page in full has it after that
+  const whole = file(
+    site(toolSite(undefined, { navigation: undefined })),
+    'index.html',
+  )
+  assert.ok(whole.indexOf('id="culm-tools"') > whole.lastIndexOf('</div>'))
   assert.match(home, /<button [^>]*data-t="go"[^>]*>go<\/button>/)
   const table =
     /<script type="application\/json" id="culm-tools">(.*?)<\/script>/.exec(
@@ -453,15 +464,15 @@ test('the tool tag sits after the live tag and before the island tags', () => {
       /<script[^>]*(?:id="culm-[a-z]+"|src="([^"]+)")/g,
     ),
   ].map(m => m[1] ?? m[0].match(/id="([^"]+)"/)![1])
-  // the page loads in full, so it carries no nav tag
-  assert.deepEqual(srcs.slice(0, 4), [
+  assert.deepEqual(srcs.slice(0, 5), [
+    'culm-tools',
     'culm-live',
     '/_culm/live.js',
-    'culm-tools',
+    '/_culm/nav.js',
     '/_culm/agent.js',
   ])
   assert.ok(
-    srcs.slice(4).length > 0 && srcs.slice(4).every(x => x!.includes('island')),
+    srcs.slice(5).length > 0 && srcs.slice(5).every(x => x!.includes('island')),
     String(srcs),
   )
 })
@@ -568,14 +579,14 @@ test('a tool that follows a link holds the address the page writes, and is left 
   assert.deepEqual(at(dark), [['part', '#w-linked']])
 })
 
-test('a header or footer tool is on every page, and every page loads in full', () => {
+test('a header or footer tool is on every page, and every page changes in place', () => {
   for (const strip of ['header', 'footer'] as const) {
     const doc = toolSite([text('t', 'Hi')])
     doc[strip] = { ...doc[strip], children: [pressTool('menu')] }
     const s = site(doc)
     assert.deepEqual(s.problems, [], strip)
     for (const path of ['index.html', 'about/index.html']) {
-      assert.match(file(s, path), /data-n="0"/, path)
+      assert.match(file(s, path), /data-n="1"/, path)
       assert.match(file(s, path), /id="culm-tools"/, path)
       assert.match(
         file(s, path),

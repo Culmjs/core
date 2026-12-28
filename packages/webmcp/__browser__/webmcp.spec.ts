@@ -1851,3 +1851,117 @@ test('a tool on the button of a live row presses the row the answer brought, and
     reason: 'not-ready',
   })
 })
+
+test('pages with tools change in place: the old page’s tools go before the new ones come, and each script is loaded once', async t => {
+  // the same name on two pages, which sets another word on each
+  const pick = (id: string, to: string) => ({
+    id,
+    kind: 'column',
+    state: [{ name: 'word', values: ['none', 'a', 'b'], initial: 'none' }],
+    children: [
+      {
+        id: `${id}go`,
+        kind: 'button',
+        props: { label: 'Pick' },
+        tool: { name: 'pick', description: `Picks ${to}.` },
+        on: [{ on: 'click', do: { set: 'word', to } }],
+      },
+    ],
+  })
+  const site = await serveSite(t, {
+    delay: { '/items?q=slow': 900 },
+    prepare: async dir => {
+      await edit(
+        dir,
+        'pages/items.json',
+        ['root', 'children', 99],
+        pick('one', 'a'),
+      )
+      await edit(
+        dir,
+        'pages/about.json',
+        ['root', 'children', 99],
+        pick('two', 'b'),
+      )
+      await edit(dir, 'pages/about.json', ['root', 'children', 99], {
+        id: 'toacc',
+        kind: 'button',
+        props: { label: 'Account', link: { page: '/account' } },
+        tool: { name: 'openAccount', description: 'Opens the account.' },
+      })
+    },
+  })
+  const p = await openPage(t, site.origin + '/')
+  assert.deepEqual(await names(p), [])
+  // one document throughout; every tool that comes or goes is written down
+  await p.evaluate(`{
+    window.log = []
+    const mc = document.modelContext, add = mc.registerTool.bind(mc)
+    mc.registerTool = (tool, o) => {
+      log.push('+' + tool.name)
+      o.signal.addEventListener('abort', () => log.push('-' + tool.name))
+      return add(tool, o)
+    }
+  }`)
+  const step = async (path: string, has: string[]) => {
+    await p.evaluate(
+      `log.length = 0; [...document.querySelectorAll('a')].find(a => a.pathname.replace(/\\/$/, '') === ${JSON.stringify(path)}).click()`,
+    )
+    await within(
+      async () =>
+        JSON.stringify((await names(p)).sort()) ===
+        JSON.stringify([...has].sort()),
+      `${path} does not list ${has.join()}: ${String(await names(p))}`,
+    )
+    const log = await p.evaluate<string[] | undefined>(`window.log`)
+    assert.ok(log, `${path} was loaded in full`)
+    return log
+  }
+  const about = ['sendContact', 'pick', 'openAccount']
+  await step('/about', about)
+  assert.deepEqual(await call(p, 'pick'), { state: 'b' })
+  const log = await step('/items', [
+    'filterItems',
+    'toggleMenu',
+    'openDetails',
+    'sortItems',
+    'highlight',
+    'pick',
+  ])
+  assert.deepEqual(
+    log.slice(0, 3).sort(),
+    about.map(n => `-${n}`).sort(),
+    'the tools of the page left behind go first',
+  )
+  assert.deepEqual(await call(p, 'pick'), { state: 'a' })
+  // a call on its way when its page goes answers nothing of the new page
+  const late = p.evaluate<string>(
+    `Promise.race([${calling('filterItems', { q: 'slow' })}.then(String, () => 'gone'), new Promise(r => setTimeout(r, 3000, 'open'))])`,
+  )
+  await sleep(100)
+  await step('/about', about)
+  assert.match(await late, /^gone$|^open$|"ok":false/)
+  assert.deepEqual(await call(p, 'openAccount'), { goTo: '/account' })
+  await within(
+    async () => (await names(p)).join() === 'saveAccount',
+    'the account page does not list its tool alone',
+  )
+  await p.evaluate(`history.back()`)
+  await within(
+    async () => (await names(p)).length === 3,
+    'the way back does not list the tools of the page',
+  )
+  assert.deepEqual(await call(p, 'pick'), { state: 'b' })
+  assert.deepEqual(
+    await p.evaluate(
+      `[...document.scripts].map(s => /agent.*/.exec(s.src)?.[0]).filter(Boolean).sort()`,
+    ),
+    ['agent-tools.js', 'agent.js'],
+  )
+  await step('', [])
+  // no script and no hash was refused; the backend asks for a sign-in this visitor has not done
+  assert.deepEqual(
+    p.errors.filter(e => !e.includes('401')),
+    [],
+  )
+})

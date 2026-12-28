@@ -1146,7 +1146,6 @@ export function build(
     gpu && 'an effect on the graphics card',
     pointer && 'pointer tracking',
     hostScripts.length && 'a script of a plug-in',
-    tools && 'page tools',
   ].filter(why => typeof why === 'string')
   const canSwap = nav && !cannotSwap.length
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
@@ -1267,7 +1266,8 @@ export function build(
     islands.reduce((n, u) => n + u.file.bytes, 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
   const roomForNav =
-    !(toolFile || search) || siteCount + islands.length + 12 < BUDGETS.elements
+    !(toolFile || search || tools) ||
+    siteCount + islands.length + 12 < BUDGETS.elements
   const swaps =
     canSwap &&
     roomForNav &&
@@ -1469,9 +1469,11 @@ export function build(
       },
       raw: { kind: 'script', content: '' },
     })
+  // on a page that changes in place the table is a part of what is changed: the old one goes with its page
+  if (tools && swaps) site.children = [...(site.children ?? []), tools.node]
   if (tools)
     body.push(
-      tools.node,
+      ...(swaps ? [] : [tools.node]),
       ...agentFiles.map((f): HtmlNode => ({
         tag: 'script',
         attrs: { defer: true, src: `/${f.path}`, integrity: f.integrity },
@@ -1486,8 +1488,7 @@ export function build(
     attrs: {
       lang: p.lang,
       dir: p.rtl ? 'rtl' : undefined,
-      // tools are registered once per document, so a page with them loads in full; so does one with host scripts, which a swap would not run,
-      // and one with a tracked container, which its script wires only as the page loads
+      // a page with host scripts, which a swap would not run, loads in full; so does one with a tracked container, which its script wires only as the page loads
       'data-n': nav ? (swaps ? '1' : '0') : undefined,
       // first paint of a style that reads a site value, before the script mirrors the real one; a secret is only ever set or unset
       ...Object.fromEntries(

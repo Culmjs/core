@@ -1199,14 +1199,13 @@ test('check says which plug-in supplies the tool script, and at most one notice'
   await edit(dir, 'pages/about.json', ['on'], true)
   assert.deepEqual(await checked(dir), [SUPPLIES])
 
-  // the footer's tool is on every page; a `swap` site says that no page changes in place
+  // the footer's tool is on every page, and each still changes in place
   await addTool(dir, 'site.json', 'foot', 'down')
   assert.deepEqual(await checked(dir), [SUPPLIES])
   await edit(dir, 'site.json', ['navigation'], 'swap')
   assert.deepEqual(await checked(dir), [
     SUPPLIES,
-    'navigation swap: 0 of 3 pages change in place',
-    'loaded in full: Home (page tools), Menu (page tools), About (page tools)',
+    'navigation swap: 3 of 3 pages change in place',
   ])
 })
 
@@ -1220,7 +1219,7 @@ test('check and build say that no listed plug-in ships the tools', async () => {
   assert.deepEqual(shipLines(built.out), [NO_SCRIPT])
 })
 
-test('build says what ships: pages loaded in full on a `swap` site, the script and the largest table', async () => {
+test('build says what ships: how many pages change in place on a `swap` site, the script and the largest table', async () => {
   const dir = await toolSite()
   await edit(dir, 'site.json', ['agents'], { tools: true })
   await addTool(dir, 'pages/about.json', 'abouttitle')
@@ -1234,8 +1233,7 @@ test('build says what ships: pages loaded in full on a `swap` site, the script a
   await edit(dir, 'site.json', ['navigation'], 'swap')
   const swap = await run(['build'], dir)
   assert.deepEqual(shipLines(swap.out), [
-    'navigation swap: 2 of 3 pages change in place',
-    'loaded in full: About (page tools)',
+    'navigation swap: 3 of 3 pages change in place',
     script,
     table,
   ])
