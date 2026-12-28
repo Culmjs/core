@@ -5,7 +5,7 @@ import { node, text } from '../__tests__/kit.ts'
 import { API_VERSION, type Node } from '../src/index.ts'
 import { counter, island, registryWith } from '../__tests__/islandKit.ts'
 import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
-import { openDoc } from './openDoc.ts'
+import { hover, openDoc } from './openDoc.ts'
 
 let browser: Browser
 before(async () => {
@@ -399,7 +399,9 @@ test('an act is offered while the visitor is signed in, and other words of the m
       )) as number
       assert.equal(await after(n), 'times other book')
       assert.equal(await after(n + 1), 'times other')
-      // the browser kit's own policy knows no import map; the island itself is not under test
+      // the policy of a page alone, unlike a site's, lists no import map: that one message, and no other
+      assert.equal(p.errors.length, 1, JSON.stringify(p.errors))
+      assert.match(p.errors[0]!, /inline script violates/)
       p.errors.length = 0
     },
   )
@@ -512,6 +514,14 @@ test('words that change are said, and a toast leaves by itself unless it is in u
       await p.evaluate(`document.activeElement.blur()`)
       await wait(1200)
       assert.equal(await p.evaluate(state), 'off')
+      // the pointer on it holds it too
+      await p.evaluate(save)
+      await hover(p, `document.querySelectorAll('main button')[1]`)
+      await wait(3300)
+      assert.equal(await p.evaluate(state), 'on')
+      await p.pointer(1100, 700)
+      await wait(1200)
+      assert.equal(await p.evaluate(state), 'off')
       // set again before it ends, the time starts again
       await p.evaluate(save)
       await wait(1800)
@@ -568,6 +578,11 @@ test('a date starts today and takes only its days, and says which', async () => 
         return p.evaluate(told)
       }
       assert.equal(await p.evaluate(`${input}.min`), inDays(0))
+      assert.deepEqual(await pick(monday), [false, 'Pick Tuesday or Sunday'])
+      // a day chosen while the form part listens after this one, as when a page swap brought it later
+      await p.evaluate(
+        `EventTarget.prototype.addEventListener.call(document, 'input', e => e.target.setCustomValidity(''), true)`,
+      )
       assert.deepEqual(await pick(monday), [false, 'Pick Tuesday or Sunday'])
       // the form part keeps the sentence when Send is refused
       await p.evaluate(`document.querySelector('form').requestSubmit()`)
@@ -670,6 +685,48 @@ test('a Persian date is chosen in three lists and sent as its day', async () => 
       await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
       assert.deepEqual(await read('birth'), ['1979-02-11', '22', '11', '1357'])
       assert.deepEqual(await read('from'), ['', '', '', ''])
+    },
+  )
+})
+
+test('a Persian date in a question that an answer hides is asked, held and sent only while it shows', async () => {
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          field('closed', { input: 'radio', options: yesNo }),
+          field(
+            'day',
+            { input: 'date', calendar: 'persian', required: true },
+            when('closed', 'yes'),
+          ),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [CLOSED],
+      } as Node,
+    ],
+    {},
+    async p => {
+      await p.evaluate(watch)
+      const lists = `[...document.querySelectorAll('.s-cal select')]`
+      const are = `${lists}.map(s => [s.disabled, s.required])`
+      const sent = async () => {
+        const x = (await p.evaluate(send)) as Record<string, string> | undefined
+        return x && [x.closed, x.day]
+      }
+      await p.evaluate(pick('yes'))
+      assert.deepEqual(await p.evaluate(are), Array(3).fill([false, true]))
+      assert.equal(await sent(), undefined)
+      await p.evaluate(
+        `[1, 1, 1405].forEach((v, i) => { const s = ${lists}[i]; s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })) })`,
+      )
+      assert.deepEqual(await sent(), ['yes', '2026-03-21'])
+      await p.evaluate(pick('no'))
+      assert.deepEqual(await p.evaluate(are), Array(3).fill([true, false]))
+      assert.deepEqual(await sent(), ['no', undefined])
     },
   )
 })

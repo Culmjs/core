@@ -491,6 +491,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       divide: { type: 'switch' },
       track,
       tag,
+      announce,
       disabled,
     },
     styles: [

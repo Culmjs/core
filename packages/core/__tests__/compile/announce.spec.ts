@@ -31,6 +31,19 @@ test('a block that announces and a state that ends are marked, and bring their s
   assert.match(page, / data-say(=""|[ >])/)
   assert.ok(page.includes('document._Y'))
   assert.ok(!html(toast({}, {})).includes('document._Y'))
+  for (const kind of ['row', 'column', 'grid', 'box'] as const)
+    assert.match(
+      html({
+        ...node('b', kind, [text('w', 'Hi')]),
+        props: { announce: true },
+      } as Node),
+      / data-say/,
+      kind,
+    )
+  assert.match(
+    html(text('w', '', { props: { runs: [{ text: 'Hi' }], announce: true } })),
+    /<p[^>]* data-say/,
+  )
 })
 
 test('what cannot be announced, or cannot end, says why', () => {

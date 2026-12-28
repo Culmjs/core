@@ -277,8 +277,8 @@ try{run([])}catch(e){}
  * script starts, so the first request has it. After a page swap this runs again, and then the live script takes the value at once.
  */
 export const SHARE_SOURCE = `;(function(){
-var w=window,e=document.querySelector("[data-q]"),q=new URLSearchParams(location.search),go=(n,x)=>w.__culm&&w.__culm.set(n,x);
-try{e&&JSON.parse(e.getAttribute("data-q")).forEach(v=>{
+var w=window,q=new URLSearchParams(location.search),go=(n,x)=>w.__culm&&w.__culm.set(n,x);
+try{var e=document.querySelector("[data-q]");e&&JSON.parse(e.getAttribute("data-q")).forEach(v=>{
 var x=q.get(v[1]);
 if(!x||x.length>200||/[\\0-\\x1f\\x7f]/.test(x)||v[4]&&!RegExp("^(?:"+v[4]+")$","u").test(x))return;
 if(v[2]=="n"){x=x.trim()?+x:NaN;if(!isFinite(x))return}
@@ -315,7 +315,7 @@ all()
  * control, which stays in the form out of sight and holds the day as YYYY-MM-DD. Names and digits come from `Intl` in the page's language.
  * The days part runs before it, so a `min` of today is there to read. `_cz` on the input shows its value in the selects: the follow part calls it.
  * Once one of the three is chosen the others are required, or a half date would be sent as none.
- * A browser with no `Intl` for this throws before anything is changed, and keeps its own control.
+ * A browser that does not know the calendar, or a word for the three, leaves this before anything is changed and keeps its own control.
  */
 export const CALENDAR_SOURCE = `;document._Z||(document._Z=1,(function(){
 var d=document,L=d.documentElement.lang||"en",D=864e5,
@@ -327,6 +327,7 @@ size=(y,m)=>m<7?31:m<12?30:(start(y+1)-day(y,12))/D,
 num=n=>new Intl.NumberFormat(L,{useGrouping:false}).format(n),
 name=k=>new Intl.DisplayNames(L,{type:"dateTimeField"}).of(k),
 make=i=>{
+if(F(L,{}).resolvedOptions().calendar!="persian")return;
 var g=d.createElement("span"),l=i.closest("label"),A=k=>i.getAttribute(k),S={},busy,rq=i.required,dr=A("data-req")!=null,
 a=i.min?Date.parse(i.min):-9e15,b=i.max?Date.parse(i.max):9e15,wd=JSON.parse(A("data-day")||"{}").days,
 no=t=>t<a||t>b||wd&&!wd.includes(new Date(t).getUTCDay()),
@@ -357,7 +358,7 @@ if(A("aria-describedby"))g.setAttribute("aria-describedby",A("aria-describedby")
 var s=S[k]=d.createElement("select");
 s.setAttribute("aria-label",name(k));
 ["class","data-req","aria-invalid"].map(n=>A(n)!=null&&s.setAttribute(n,A(n)));
-s.required=i.required;s.disabled=i.disabled;s._cs=1;g.append(s)
+s.required=i.required;s.disabled=i.disabled;s._fd=i._fd;s._cs=1;g.append(s)
 });
 opt(S.month,[...Array(12)].map((_,k)=>[k+1,F(L,{month:"long"}).format(day(1400,k+1))]));
 opt(S.year,[...Array(y2-y1+1)].map((_,k)=>[y1+k,num(y1+k)]));

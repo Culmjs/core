@@ -5,6 +5,7 @@ import {
   DAYS_SCRIPT,
   FOLLOW_SCRIPT,
   SAY_SCRIPT,
+  SHARE_SCRIPT,
   compilePage,
   compileSurface,
   validateSite,
@@ -148,6 +149,7 @@ test('a part of the page script that fails leaves the rest running', () => {
   for (const [name, code] of Object.entries({
     FOLLOW_SCRIPT,
     SAY_SCRIPT,
+    SHARE_SCRIPT,
     DAYS_SCRIPT,
     CALENDAR_SCRIPT,
   }))
@@ -159,6 +161,8 @@ test('a part of the page script that fails leaves the rest running', () => {
           'EventTarget',
           'Element',
           'addEventListener',
+          'window',
+          'location',
           code,
         )(
           broken,
@@ -166,6 +170,8 @@ test('a part of the page script that fails leaves the rest running', () => {
           { prototype: { addEventListener() {} } },
           { prototype: {} },
           () => {},
+          {},
+          { search: '?n=1' },
         ),
       name,
     )

@@ -175,6 +175,17 @@ test('a row fills its fields on a page and on a surface; a live row cannot', () 
   })
   assert.ok(drawn.ok, JSON.stringify(!drawn.ok && drawn.problems))
   assert.deepEqual(filled(writeHtml(drawn.tree)), want)
+  const valued = compileSurface(
+    surfaceDoc({
+      ...node('vf', 'form', [
+        field('v', { key: 'v' }, { value: from('email') }),
+      ]),
+    } as Node),
+    { registry: reg, profile: PROFILE },
+  )
+  assert.deepEqual(!valued.ok && valued.problems.map(x => x.path), [
+    'bind.value',
+  ])
 
   const live = {
     ...site(),
