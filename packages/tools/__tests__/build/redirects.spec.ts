@@ -34,8 +34,8 @@ async function site(host: string | undefined, redirects: object = OLD) {
   )
   return dir
 }
-async function built(host: string | undefined) {
-  const r = await buildSite(await openProject(await site(host)))
+async function built(host: string | undefined, redirects?: object) {
+  const r = await buildSite(await openProject(await site(host, redirects)))
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   return {
     read: (f: string) => readFile(join(r.out, f), 'utf8'),
@@ -78,19 +78,115 @@ test('any other host gets a page at each old address, out of the sitemap', async
   for (const host of ['github-pages', 'other', undefined]) {
     const b = await built(host)
     const page = await b.read('guide/setup/index.html')
-    assert.match(page, /<meta http-equiv="refresh" content="0;url=\/about">/)
+    assert.match(page, /<meta http-equiv="refresh" content="0;url=\/about\/">/)
     assert.match(page, /<link rel="canonical" href="https:\/\/e\.org\/about">/)
     assert.match(page, /<meta name="robots" content="noindex">/)
-    assert.match(page, /<a href="\/about">\/about<\/a>/)
+    assert.match(page, /<a href="\/about\/">\/about\/<\/a>/)
     assert.doesNotMatch(page, /<script/)
     assert.match(
       await b.read('chat/index.html'),
       /<a href="https:\/\/chat\.example\.org\/a\?b=1&#38;c=:d">/,
     )
-    assert.match(await b.read('old.html'), /url=\/menu#lunch"/)
+    assert.match(await b.read('old.html'), /url=\/menu\/#lunch"/)
     assert.equal(await b.has('_redirects'), false)
     assert.doesNotMatch(await b.read('sitemap.xml'), /guide|chat|old/)
   }
+})
+
+test('a page at an old address leads to the last slash of a page, so that no host answers it with itself', async () => {
+  const at = 'https://e.org'
+  const cases = {
+    '/about.html': ['/about', '/about/'],
+    '/menu.html': ['/menu#lunch', '/menu/#lunch'],
+    '/home.html': ['/', '/'],
+    '/a.html': [`${at}/about?b=c#d`, `${at}/about/?b=c#d`],
+    '/b.html': [`${at}/about/`, `${at}/about/`],
+    '/c.html': [`${at}/about/index.html`, `${at}/about/index.html`],
+    '/d.html': [at, at],
+    // the page of another redirect
+    '/old': ['/menu', '/menu/'],
+    '/old.html': [`${at}/old`, `${at}/old/`],
+    // no page of the site
+    '/e.html': [`${at}/sitemap.xml`, `${at}/sitemap.xml`],
+    '/f.html': [`${at}/app?x=1`, `${at}/app?x=1`],
+    '/g.html': ['https://x.org/about', 'https://x.org/about'],
+  }
+  const redirects = Object.fromEntries(
+    Object.entries(cases).map(([from, [to]]) => [from, to]),
+  )
+  for (const host of ['github-pages', undefined]) {
+    const b = await built(host, redirects)
+    for (const [from, [, to]] of Object.entries(cases)) {
+      const page = await b.read(
+        from === '/old' ? 'old/index.html' : from.slice(1),
+      )
+      assert.equal(/content="0;url=([^"]*)"/.exec(page)?.[1], to, from)
+      assert.equal(/<a href="([^"]*)"/.exec(page)?.[1], to, from)
+    }
+    // the page's own address, as the page itself writes it
+    assert.match(
+      await b.read('about.html'),
+      /<link rel="canonical" href="https:\/\/e\.org\/about">/,
+    )
+    assert.ok(await b.has('about/index.html'))
+  }
+  assert.match(
+    await (await built('netlify', redirects)).read('_redirects'),
+    /^\/about\.html \/about 301\n/,
+  )
+})
+
+test('a page of a language keeps its last slash too, and an old address that could hide a page is a note', async () => {
+  const notes = async (host: string | undefined, redirects: object) => {
+    const dir = await site(host, redirects)
+    const f = join(dir, 'site.json')
+    await writeFile(
+      f,
+      (await readFile(f, 'utf8')).replace(
+        '"languages": [{ "code": "en" }]',
+        '"languages": [{ "code": "en" }, { "code": "fa", "dir": "rtl" }]',
+      ),
+    )
+    const p = join(dir, 'pages/about.json')
+    await writeFile(
+      p,
+      (await readFile(p, 'utf8')).replace(
+        '"/about"',
+        '"/fa/about",\n  "lang": "fa"',
+      ),
+    )
+    const r = await buildSite(await openProject(dir))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return {
+      page: (path: string) => readFile(join(r.out, path), 'utf8'),
+      said: r.notices
+        .filter(n => n.message.includes('some hosts'))
+        .map(n => [n.file, n.line, n.message]),
+    }
+  }
+  const fine = {
+    '/fa/about.html': '/fa/about#x',
+    '/a.html': '/menu',
+    '/a': '/menu',
+  }
+  const b = await notes('github-pages', fine)
+  assert.match(await b.page('fa/about.html'), /url=\/fa\/about\/#x"/)
+  assert.deepEqual(b.said, [])
+  // the same page by its full address, and the way round through the other one
+  const full = {
+    '/fa/about.html': 'https://e.org/fa/about',
+    '/a.html': 'https://e.org/a',
+    '/a': '/menu',
+  }
+  assert.deepEqual((await notes(undefined, full)).said, [])
+  const hides = { '/fa/about.html': '/menu', '/a.html': '/menu', '/a': '/' }
+  const note = (from: string, to: string, at: string) =>
+    `"${from}" leads to "${to}", and some hosts answer "${at}" with the file at "${from}", so a visitor of "${at}" could land there too. Give both one new address, or name the host under "host" in culm.json (vercel, firebase, netlify or cloudflare).`
+  assert.deepEqual((await notes('github-pages', hides)).said, [
+    ['site.json', 6, note('/fa/about.html', '/menu', '/fa/about')],
+    ['site.json', 7, note('/a.html', '/menu', '/a')],
+  ])
+  assert.deepEqual((await notes('netlify', hides)).said, [])
 })
 
 test('a site with no redirects builds no file for them', async () => {

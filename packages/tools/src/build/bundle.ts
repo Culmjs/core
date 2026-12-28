@@ -362,11 +362,49 @@ function strayRedirects(
   ]
 }
 
+/** The redirects from `/a.html` that a host may give a visitor of `/a`, where `/a` is a page or leads elsewhere: a note for each. */
+function hidingRedirects(doc: SiteDocument, site: CompiledSite): Problem[] {
+  const all = doc.redirects ?? {}
+  const page = (to: string) =>
+    to.startsWith('/') ? to.split('#')[0] : (ownPath(to, doc.url) ?? to)
+  return Object.entries(all).flatMap(([from, to]) => {
+    const at = from.replace(/\.html$/i, '')
+    const right =
+      all[at] ?? (site.files.some(f => f.path === oldFile(at)) ? at : undefined)
+    return at === from ||
+      right === undefined ||
+      [at, page(right)].includes(page(to))
+      ? []
+      : [
+          bad(
+            `"${from}" leads to "${to.slice(0, 200)}", and some hosts answer "${at}" with the file at "${from}", so a visitor of "${at}" could land there too. Give both one new address, or name the host under "host" in culm.json (vercel, firebase, netlify or cloudflare).`,
+            { path: `redirects.${from}` },
+          ),
+        ]
+  })
+}
+
+/**
+ * The new address with its last slash where a page of the site, or of another redirect, stands: a host may answer `/about` with
+ * `about.html`, and that page would then lead to itself.
+ */
+const withSlash = (to: string, files: Set<string>, url?: string) => {
+  const at = to.search(/[?#]|$/)
+  const path = to.startsWith('/')
+    ? decodeURIComponent(to.slice(0, at))
+    : ownPath(to, url)
+  return path !== undefined &&
+    to[at - 1] !== '/' &&
+    files.has(`${path.slice(1)}/index.html`)
+    ? `${to.slice(0, at)}/${to.slice(at)}`
+    : to
+}
+
 const escaped = (s: string) =>
   s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 /** A page at an old address: it leads on at once, tells a search engine where the page is, and holds a link for a browser that stays. */
-const oldPage = (to: string, url = '') => {
-  const at = escaped(to)
+const oldPage = (to: string, files: Set<string>, url = '') => {
+  const at = escaped(withSlash(to, files, url))
   const full = escaped(to.startsWith('/') ? url + to : to)
   return `<!doctype html><html><head><meta charset="utf-8"><title>${at}</title><meta name="robots" content="noindex"><link rel="canonical" href="${full}"><meta http-equiv="refresh" content="0;url=${at}"><meta name="viewport" content="width=device-width"></head><body><a href="${at}">${at}</a></body></html>\n`
 }
@@ -490,9 +528,13 @@ export function hostFiles(
           },
         ]
       : []
+  const files = new Set([
+    ...site.files.map(f => f.path),
+    ...redirects.map(r => oldFile(r.from)),
+  ])
   const pages = redirects.map(({ from, to }) => ({
     path: oldFile(from),
-    content: oldPage(to, url),
+    content: oldPage(to, files, url),
   }))
   // GitHub Pages' branch deploy runs Jekyll, which leaves out `_culm/` and `_fonts/` unless this file is there
   return host === 'github-pages'
@@ -741,8 +783,11 @@ export async function buildPreflight(
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
   if (!problems.length) {
     const sent = shipped(site.files, hashes).map(f => f.path)
-    const stray = strayRedirects(doc, site, sent)
-    if (stray.length) site.notices = [...(site.notices ?? []), ...stray]
+    const said = [
+      ...strayRedirects(doc, site, sent),
+      ...(TOLD.includes(project.config.host) ? [] : hidingRedirects(doc, site)),
+    ]
+    if (said.length) site.notices = [...(site.notices ?? []), ...said]
   }
   problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   return { problems, site, hashes, media: files }
