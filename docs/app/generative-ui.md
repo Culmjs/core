@@ -112,7 +112,7 @@ The ceilings are the same numbers. The 500 counts the ops sent to the surface, a
 
 ### Description
 
-`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, `OUTLINE_VERSION`, 2 (the default text has `DESCRIBE_VERSION`, also 2). A product that caches the text should key it on the spelling and the version together.
+`describeSurface(registry, profile, { spelling: 'outline' })` returns the text for this spelling: the grammar with example sections, the order and writing rules adapted to sections, and the same generated lists of kinds, settings, blocks and ceilings. Each example section is tried on a throwaway surface and printed only if it is accepted. The text has its own version, `OUTLINE_VERSION`, 3 (the default text has `DESCRIBE_VERSION`, also 3). A product that caches the text should key it on the spelling, the topic and the version together.
 
 ## Drawing the patches: one frame
 
@@ -129,26 +129,79 @@ To restore a surface, do not replay its stream. Use `surface.snapshot()` for a n
 
 ## `describeSurface`
 
-`describeSurface(registry, profile)` (from `@culmjs/surface`, Node entry only; it is not in `client.js`) returns the text a product gives its model so that the model writes valid lines for a surface with that profile: `{ ok: true, text, version }`, or `{ ok: false, problems }`.
+`describeSurface(registry, profile)` (from `@culmjs/surface`, Node entry only; it is not in `client.js`) returns the text a product gives its model so that the model writes valid lines for a surface with that profile: `{ ok: true, text, version, topics }`, or `{ ok: false, problems }`. `topics` names the [further texts](#topics) it can give.
 
 The text holds, in order:
 
-1. `Culm surface description, version 2.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Version 2 lists only the settings a surface takes: the kind and choice lines leave out `layer`, `opens`, `command`, `tabs`, `src`, `open` on a kind that holds `layer`, a `field`'s `post`, `value`, `icon`, `hint`, `error` and `autocomplete` (a plug-in kind keeps its own settings of those names), and the `password` and `tel` options of `field.input`. The Stage 9 figures were measured on version 1.
+1. `Culm surface description, version 3.` (`DESCRIBE_VERSION`, raised whenever the structure of the text changes). Since version 3 the main text names a fixed list of settings for each built-in kind, so that a setting added to a kind does not lengthen it; the others are in the topic of the kind. A plug-in kind has all its settings in the main text. A setting a surface refuses or does nothing with is in no text. The Stage 9 figures were measured on version 1.
 2. The grammar: one op per line, a JSON object, one of the nine it teaches (a line may also hold `replace`, `setStates` or `bindData`), with one example line for each op. No example has `tree`, and the text does not mention it. Where the profile has nothing an op could name, the text says so in place of an example.
 3. The id rule: 1 to 20 lower-case letters or digits.
 4. The order rules (`ORDER_RULES`, exported), as above.
 5. The profile's kinds with their props, and its blocks with their looks and settings, from core's `catalogue`. A kind a surface never takes (`embed`, `island`) is left out.
 6. The ceilings: the profile's elements and depth, and 500 ops in one stream.
 
-After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row or a column, with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the data line is dropped first, then the styles line.
+After the kinds comes a styles line, which shows the base styles a model may give a text, a block, a row or a column, with the colour names. A data line follows it when the profile has `list` and the registry has sources: it shows `repeat` and `bind` and names each source (at most 8) with its key and fields. When the text would pass 6,000 characters, the names of `document` are left out first, then the data line, then the styles line.
 
 Example lines for blocks and settings are chosen by trying them on a fresh surface with the profile, so each example is one the surface accepts.
 
 The text is at most 6,000 characters. Past that, `describeSurface` returns `RESOURCE_LIMIT_EXCEEDED`, path `profile`, with `measured` and `limit`: list fewer kinds or blocks.
 
-The text teaches the common case and leaves much out that a surface takes: charts and diagrams, states and tabs, a field's starting `value`. To have a model write them, add examples of your own after the text. Those of [shapes.md](../shapes.md) and the first two of [states.md](../states.md) work on a surface as they stand, when the profile lists their kinds.
+### Topics
 
-`describeSurface` refuses a name that is no kind and a kind listed without the kinds it holds. It does not check the rest of the profile: it can return text for one that `createSurface` would refuse. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a checkbox field, a form marked required): the text would teach an insert that always fails.
+The main text teaches the common case and ends with a line that names what it leaves out. Each of those is a text of its own, a topic, also of at most 6,000 characters:
+
+```ts
+import { describeSurface } from '@culmjs/surface'
+
+describeSurface(registry, profile, { spelling: 'outline', topic: 'charts' })
+```
+
+| Topic         | Teaches                                                                                   |
+| ------------- | ----------------------------------------------------------------------------------------- |
+| `actions`     | What an action sits on, `value` and `moves` on a button, an action in a row               |
+| `charts`      | The chart types, a diagram, a plain figure, `label`                                       |
+| `forms`       | `value`, `options`, bounds, `hint`, `error`, `disabled`                                   |
+| `layout`      | A child's `slot`, a grid, `queryWidth` and `atWidth`                                      |
+| `lists`       | The rows of a source, `bind`, `showIf`, a style by the row's data                         |
+| `states`      | A state, tabs, a toggle, `when`, `pressed`                                                |
+| `styles`      | The layers, colours let through and mixed, `transition`, `animate`, the names of the site |
+| A kind's name | Every setting of the kind that a surface takes, with its values                           |
+
+`topics` in the result lists those this profile has: `charts` needs the kind `shape`, `forms` the kinds `form`, `field` and `button`, `lists` a source. Another name is refused at `topic`, with the list in `allowed`. The examples of a topic are tried on a throwaway surface as those of the main text are.
+
+There are two ways to use them. When you know what the surface is for, join the topics to the prompt:
+
+```ts
+import { describeSurface } from '@culmjs/surface'
+
+const texts = [undefined, 'charts', 'lists'].map(topic =>
+  describeSurface(registry, profile, { topic }),
+)
+const prompt = texts.flatMap(t => (t.ok ? [t.text] : [])).join('\n\n')
+```
+
+When you do not, give the model the main text and one tool of your own that takes a topic and answers with its text:
+
+```ts
+import { describeSurface } from '@culmjs/surface'
+
+const main = describeSurface(registry, profile)
+if (!main.ok) throw new Error(main.problems[0]!.message)
+const tool = {
+  name: 'surface_topic',
+  description: 'How to write one part of the surface. Ask before you use it.',
+  input_schema: {
+    type: 'object',
+    properties: { topic: { type: 'string', enum: main.topics } },
+    required: ['topic'],
+  },
+}
+// a call of it: describeSurface(registry, profile, { topic: input.topic })
+```
+
+`document`, the site's document or the surface's own, puts the names of its colours and text styles in the styles line while there is room, and in the topic `styles`: `describeSurface(registry, profile, { document })`. A list too long for its place ends in how many more there are.
+
+`describeSurface` refuses a name that is no kind and a kind listed without the kinds it holds. It does not check the rest of the profile: it can return text for one that `createSurface` would refuse. Every block the profile lists is in the text, so a profile should not list a block whose looks hold a setting a surface refuses (a box with `track`, a form marked required): the text would teach an insert that always fails.
 
 ## MCP Apps view
 

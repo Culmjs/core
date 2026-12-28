@@ -48,3 +48,4 @@ export {
   ORDER_RULES,
   describeSurface,
 } from './describe.ts'
+export type { DescribeOptions } from './describe.ts'

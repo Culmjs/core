@@ -90,10 +90,8 @@ test('text may start with any currency sign', () => {
   assert.match(lines('text $name=Sum Hi\n').document, /"name":"Sum"/)
 })
 
-test('a bare style after | says to write =true, and any other word is told of the quotes', () => {
-  const p = said(lines('row.a | wrap\n').problems)
-  assert.match(p, /write wrap=true/)
-  assert.doesNotMatch(p, /quotes/)
+test('a bare on or off style after | is true, and any other word is told of the quotes', () => {
+  assert.ok(lines('row.a | wrap\n').ok)
   assert.ok(lines('row.a | wrap=true\n').ok)
   assert.match(said(lines('row.a | gap=4 total\n').problems), /quotes/)
 })
