@@ -699,3 +699,49 @@ test('a text whose sending failed, and one behind a request that fails, are sent
   // each is tried once: a server that is gone is not asked for ever
   assert.equal(api.bodies.length, failing + 1)
 })
+
+test('a text typed just before the sign-in key changes goes to nobody', async t => {
+  const { api, p, go } = await start(t, 1, { key: true })
+  const got: unknown[] = []
+  api.answer = writing(got)
+  await go()
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  await rest()
+  const sent = api.bodies.length
+  await p.evaluate(`{ ${write('dear diary')}; ${sign('bob')} }`)
+  await asked(api, sent + 1)
+  await told()
+  assert.deepEqual(
+    api.bodies.slice(sent).map(b => b.event),
+    [undefined],
+  )
+  assert.deepEqual(got, [])
+  assert.equal(api.keys.at(-1), 'Bearer bob')
+})
+
+test('a server that answers 401 ends the surface, and the next key makes a new one', async t => {
+  const { api, p, go } = await start(t, 1, { key: true })
+  const got: unknown[] = []
+  api.answer = writing(got)
+  await go()
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  await rest()
+  api.status = 401
+  const free = holding(api)
+  await p.evaluate(click)
+  await p.evaluate(write('dear diary'))
+  await told()
+  const sent = api.bodies.length
+  free()
+  await until(p, `!${ROOT}`)
+  assert.equal(await shows(p), FALLBACK)
+  await told()
+  assert.equal(api.bodies.length, sent, 'what waited is not sent')
+  api.status = 200
+  await p.evaluate(sign('bob'))
+  await until(p, words('Lesson fractions'))
+  assert.equal(await p.evaluate(`${INPUT}.value`), '')
+  assert.deepEqual(got, [])
+})

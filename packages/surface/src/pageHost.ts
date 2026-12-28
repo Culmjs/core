@@ -100,7 +100,10 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
           await ask(e)
           lost = undefined
           waiting.shift()
-        } catch {
+        } catch (why) {
+          // whoever this was is signed out for the server
+          if (!over && (why as { s?: number } | undefined)?.s === 401)
+            return end()
           // the next answer is a full state
           at.v = 0
           line.textContent =
@@ -151,14 +154,15 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
         el.style.minHeight = '0'
       },
     )
+    const end = () => {
+      ended = true
+      waiting = []
+      leave()
+      el.replaceChildren(...fallback)
+    }
     return {
       leave,
-      end() {
-        ended = true
-        waiting = []
-        leave()
-        el.replaceChildren(...fallback)
-      },
+      end,
       follow: (scheme: 'auto') => view.setScheme(scheme),
       resize() {
         // a hidden island has no width

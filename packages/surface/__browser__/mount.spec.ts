@@ -1901,6 +1901,13 @@ test("a block placed out of the surface never lies over the page's own button, w
       [true, false],
       rule,
     )
+    // only an older WebKit needs it, which no run here has
+    assert.equal(
+      await p.page.evaluate(
+        `getComputedStyle(window.root.querySelector('.s-site')).overflow`,
+      ),
+      'clip',
+    )
   }
 })
 

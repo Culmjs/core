@@ -136,6 +136,7 @@ export const practice = async (request: Request) =>
 - After a restart, or when a surface was dropped, the page gets a new one from `open`, the event it sent is dropped with the old one, and what was typed is cleared, since the old one may have been another person's. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
 - Each event names the surface it was made on (`event.surface`). One made on another than it finds is dropped, and the page gets the whole state, with every field put back.
 - Each event is given to `onEvent` once. The page sends one again when the answer was lost, with the same `event.id`, and gets the state as it is. One whose `onEvent` threw runs again, so change your own store last, or by that id.
+- To refuse a `move`, send a [`reset`](surfaces.md#rows-a-person-moves) of its handle: with no change the row stays where the person put it.
 - An `onEvent` that throws rejects: answer with an error status. The page then says so, and its next request gets the whole state as it is.
 
 The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node. Such a server drops an event whose `event.surface` is not the surface it has.
@@ -159,13 +160,16 @@ With a sign-in key the page ends the surface itself when the key changes ([below
 - Load the page again after a sign-in and a sign-out, as a form that posts to your server and is sent back does. Do not sign out with a request of a script and leave the page as it is, above all with `persistent`.
 - Send the page with `Cache-Control: no-store`, so Back asks for it again and does not show it as it was left.
 
+Signing out in another tab changes nothing in this one, with a key or a cookie: the surface stays on the screen. Refuse the old key or session on your server with a 401, and the surface goes at the next request.
+
 ## In the page
 
 - One request at a time. Events wait, each with the surface and the state it was made on, and are dropped when an answer puts another surface in its place. What waits when the island leaves the page is still sent, also a text whose sending failed before: each once, and one that fails then is lost.
 - The surface follows the light and dark of the page and its scheme button.
 - `layout` is `phone` under 600 pixels of the island's width, `tablet` under 900, and `desktop` above. A new one is asked for when that changes.
 - A link of the surface is followed as a click on a link of the page.
-- When the server refuses, or does not answer in 30 seconds, a status line under the surface says the text of the setting `failed`, or an English sentence without it. An answer that comes later is not drawn. The presses, submits and moves that waited are dropped, and the visitor does them again; what they wrote or chose is still in its field, and is sent before the next one. The same press made again has the `id` of the first, so `answerPage` does not do it twice when only the answer was lost.
+- When the server refuses, or does not answer in 30 seconds, a status line under the surface says the text of the setting `failed`, or an English sentence without it. An answer that comes later is not drawn. The presses, submits and moves that waited are dropped, and the visitor does them again; what they wrote or chose is still in its field, and is sent before the next one. The same press made again has the `id` of the first, so `answerPage` does not do it twice when only the answer was lost. This holds for the first answer too, and with none in time the children stay: answer from `open` at once, and fill the surface in answer to an event if that takes long.
+- **A 401 ends the surface**, as a sign-in key that goes does: what was typed and what waits are gone and the children of the island show, until the key changes or the page is loaded again. So answer 401 when the session is over, and another status, such as 403, when only this press is not allowed.
 - **A surface belongs to the person it was made for.** When the sign-in key for the server changes or goes, the surface is taken away with all that was typed in it, what waits is dropped, and the children of the island show again. Then the page asks for a new surface with the key of now, or with none, and `open` decides. A page the browser shows again on Back, with a key that is no longer the one of the tab, loads again. With `persistent` the surface stays over a change of page, with the settings of the first, but not over a change of key. With a cookie the page cannot see who is signed in: see [below](#who-a-surface-belongs-to).
 - When an answer holds something the page's module does not know, since the server is newer than the page, the page loads again, once in a tab. A page kept open over an update so gets the new module; what was typed in it is lost.
 
