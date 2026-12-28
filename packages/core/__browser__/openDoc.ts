@@ -5,6 +5,7 @@ import {
   validateSite,
   type CompileOptions,
   type Node,
+  type Registry,
   type SiteDocument,
 } from '../src/index.ts'
 import { sampleRegistry, siteWith } from '../__tests__/kit.ts'
@@ -18,6 +19,7 @@ export type Opening = {
   centre?: SiteDocument['centreMaxWidth']
   site?: Partial<SiteDocument>
   compile?: Partial<CompileOptions>
+  registry?: Registry
 }
 /** A picture of 200 by 40, all dark, which the page can ask for. */
 export const PICTURE = `${URL}picture.svg`
@@ -32,7 +34,7 @@ export async function openDoc(
     ...o.site,
     ...(o.centre ? { centreMaxWidth: o.centre } : {}),
   })
-  const registry = sampleRegistry()
+  const registry = o.registry ?? sampleRegistry()
   assert.deepEqual(validateSite(doc, registry), [])
   const r = compilePage(doc, 'home', {
     registry,

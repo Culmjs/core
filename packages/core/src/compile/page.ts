@@ -122,6 +122,7 @@ import { prepareStyles } from './styles.ts'
 import { TOOLS_CSS } from './stylesRules.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
+import { printsWhite } from './printInk.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
 import {
   executableHashes,
@@ -1266,11 +1267,14 @@ export function build(
     p.sheet(motion?.inlineClasses, motion?.hostAlpha).css +
     (listTools ? TOOLS_CSS : '') +
     (motion?.css ?? '') +
-    (gpu?.css ?? '')
+    // a printed page has the block's own ground in place of the drawing
+    (gpu?.css && doc.print
+      ? `@media screen{${gpu.css}}@media print{.culm-plane{display:none}}`
+      : (gpu?.css ?? ''))
   const css =
     (light ? darkOnScreen(screen) : screen) +
     (doc.print ? PRINT_CSS : '') +
-    (light ? PRINT_LIGHT_CSS : '')
+    (doc.print && printsWhite(doc.look) ? PRINT_LIGHT_CSS : '')
   const body: HtmlNode[] = [site]
   if (scheme)
     body.push({

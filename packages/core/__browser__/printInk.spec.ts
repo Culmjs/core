@@ -1,0 +1,265 @@
+// The colour of words on a printed page whose ground is not printed, read in Chrome with print media on.
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import {
+  createRegistry,
+  type Look,
+  type Node,
+  type Style,
+} from '../src/index.ts'
+import { LOOK, node, text } from '../__tests__/kit.ts'
+import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
+import { PICTURE, css, openDoc } from './openDoc.ts'
+
+let browser: Browser
+before(async () => {
+  const o = await openBrowser()
+  assert.ok(o.ok, JSON.stringify(o))
+  browser = o.browser
+})
+after(() => browser?.close())
+
+const WHITE = 'rgb(255, 255, 255)'
+const INK = 'rgb(17, 17, 17)'
+const BLACK = 'rgb(0, 0, 0)'
+const px = (n: number) => ({ n, unit: 'px' }) as const
+const styled = (n: Node, style: Style): Node => ({ ...n, style })
+const registry = createRegistry({ gpu: { enabled: true } })
+/** The element that holds these words and nothing else. */
+const at = (words: string) =>
+  `[...document.querySelectorAll('.s-site :is(p,h2,a,span,summary,li,code,pre,text)')].findLast(e => e.textContent === ${JSON.stringify(words)})`
+const light = (id: string, words: string, more: Style['base'] = {}): Node =>
+  styled(text(id, words), { base: { color: '#ffffff', ...more } })
+/** A block with something laid behind its words. */
+const over = (id: string, ground: Node, words: Node[]): Node =>
+  styled(
+    node(id, 'box', [
+      { ...ground, placement: { mode: 'behind', x: 0, y: 0 } } as Node,
+      ...words,
+    ]),
+    { base: { height: px(120) } },
+  )
+const video: Node = {
+  ...node('vid', 'video'),
+  props: { assetId: 'film' },
+}
+const picture: Node = {
+  ...node('pic', 'image'),
+  props: { src: PICTURE, alt: 'Dark' },
+}
+
+/** Opens the nodes and reads the colour of the words on the screen, then in print. */
+const colours = async (
+  look: Partial<Look>,
+  nodes: Node[],
+  want: Record<string, [screen: string, print: string]>,
+  key: 'color' | 'fill' = 'color',
+) =>
+  openDoc(
+    browser,
+    nodes,
+    {
+      site: { print: true, look: { ...LOOK, dark: 'light', ...look } },
+      registry,
+    },
+    async p => {
+      const read = async () => {
+        const got: Record<string, string> = {}
+        for (const words of Object.keys(want))
+          got[words] = words.startsWith('the number of ')
+            ? (
+                await css(
+                  p,
+                  `${at(words.slice(14))}.parentElement`,
+                  [key],
+                  '::before',
+                )
+              )[key]!
+            : (await css(p, at(words), [key]))[key]!
+        return got
+      }
+      const screen = await read()
+      await p.setPrint(true)
+      const print = await read()
+      assert.deepEqual(
+        Object.fromEntries(
+          Object.keys(want).map(w => [w, [screen[w], print[w]]]),
+        ),
+        want,
+      )
+    },
+  )
+
+test('a light look whose own ground is dark keeps it in print, so its light words read', () =>
+  openDoc(
+    browser,
+    [text('t', 'Words')],
+    {
+      site: {
+        print: true,
+        look: {
+          ...LOOK,
+          bg: '#101418',
+          ink: '#f4f4f4',
+          brand: '#9fd0ff',
+          dark: 'light',
+        },
+      },
+    },
+    async p => {
+      const ground = async () =>
+        (await css(p, `document.querySelector('main')`, ['backgroundColor']))
+          .backgroundColor
+      await p.setPrint(true)
+      assert.equal(await ground(), 'rgb(16, 20, 24)')
+      assert.equal(
+        (await css(p, at('Words'), ['color'])).color,
+        'rgb(244, 244, 244)',
+      )
+    },
+  ))
+
+test('words that stood on the ground of the page are dark in print: a text, a link, a marked word, code, a table, a fold, a list, a gradient', () =>
+  colours(
+    { bg: '#8a8a8a', ink: '#000000', brand: '#000000' },
+    [
+      light('t', 'Plain'),
+      {
+        ...light('r', ''),
+        props: {
+          level: 'p',
+          runs: [
+            { text: 'Go ' },
+            { text: 'linked', link: { url: 'https://example.org' } },
+            { text: 'pale', style: { color: '#ffeeaa' } },
+            { text: 'marked', style: { color: '#ffeeaa', bg: '#223344' } },
+          ],
+        },
+        style: { base: { color: '#ffffff', links: { color: '#ddffdd' } } },
+      },
+      {
+        ...light('c', ''),
+        props: {
+          level: 'code',
+          runs: [{ text: 'let', style: { color: '#ffffff' } }],
+        },
+      },
+      styled(
+        node('tb', 'table', [
+          node('tr', 'table-row', [
+            node('td', 'table-cell', [text('tt', 'Cell')]),
+          ]),
+        ]),
+        { base: { color: '#ffffff' } },
+      ),
+      {
+        ...node('d', 'details', [
+          text('dt', 'Inside'),
+          // its own ground is printed, so the light words of the fold stay light on it
+          styled(node('db', 'box', [text('dbt', 'On a band')]), {
+            base: { bg: '#112233' },
+          }),
+        ]),
+        props: { summary: 'Fold' },
+        style: { base: { color: '#ffffff' } },
+      },
+      light('g', 'Gradient', {
+        textFill: { from: '#ffffff', to: '#ddffdd', angle: 90 },
+      }),
+    ],
+    {
+      Plain: [WHITE, BLACK],
+      linked: ['rgb(221, 255, 221)', BLACK],
+      pale: ['rgb(255, 238, 170)', BLACK],
+      marked: ['rgb(255, 238, 170)', 'rgb(255, 238, 170)'],
+      let: [WHITE, BLACK],
+      Cell: [WHITE, BLACK],
+      Fold: [WHITE, BLACK],
+      Inside: [WHITE, BLACK],
+      'On a band': [WHITE, WHITE],
+      Gradient: ['rgba(0, 0, 0, 0)', BLACK],
+    },
+  ))
+
+test('a dark band in a light page prints as it is, and so do words over a picture', () =>
+  colours(
+    {},
+    [
+      styled(node('band', 'box', [light('b', 'Band')]), {
+        base: { bg: '#112233' },
+      }),
+      over('hero', picture, [light('h', 'On a picture')]),
+    ],
+    { Band: [WHITE, WHITE], 'On a picture': [WHITE, WHITE] },
+  ))
+
+test('words over a video or a shader, which print leaves out, are dark', () =>
+  colours(
+    {},
+    [
+      over('hero', video, [
+        light('h', 'On a video'),
+        {
+          ...node('ol', 'list', [node('li', 'box', [text('lt', 'One')])]),
+          props: { marker: 'decimal' },
+          style: { base: { color: '#ffffff' } },
+        },
+      ]),
+      {
+        ...styled(node('sh', 'box', [light('s', 'On a shader')]), {
+          base: { height: px(100) },
+        }),
+        motion: { trigger: 'enter-view', gpu: 'contours' },
+      } as Node,
+      {
+        ...styled(node('sd', 'box', [light('sdt', 'On its dark poster')]), {
+          base: { height: px(100), bg: '#112233' },
+        }),
+        motion: { trigger: 'enter-view', gpu: 'contours' },
+      } as Node,
+    ],
+    {
+      'On a video': [WHITE, INK],
+      One: [WHITE, INK],
+      'the number of One': [WHITE, INK],
+      'On a shader': [WHITE, INK],
+      'On its dark poster': [WHITE, WHITE],
+    },
+  ))
+
+test('a fill that print replaces takes its words along, and a colour print sets stays', () =>
+  colours(
+    {},
+    [
+      styled(
+        node('x', 'box', [
+          light('a', 'Lost'),
+          {
+            ...light('b', 'Said'),
+            style: { base: { color: '#ffffff' }, print: { color: '#cccccc' } },
+          },
+        ]),
+        { base: { bg: '#112233' }, print: { bg: '#ffffff' } },
+      ),
+    ],
+    { Lost: [WHITE, INK], Said: [WHITE, 'rgb(204, 204, 204)'] },
+  ))
+
+test('a light label in a drawing is dark in print where its ground is not printed', () =>
+  colours(
+    {},
+    [
+      over('hero', video, [
+        {
+          ...node('draw', 'shape'),
+          props: {
+            geometry: { type: 'scene', view: [200, 60] },
+            marks: [{ label: 'Peak', at: [40, 30], fill: '#ffffff' }],
+          },
+          style: { base: { width: px(200), height: px(60) } },
+        } as Node,
+      ]),
+    ],
+    { Peak: [WHITE, INK] },
+    'fill',
+  ))

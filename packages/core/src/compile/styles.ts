@@ -1,3 +1,4 @@
+import { NOT_PRINTED, printInk } from './printInk.ts'
 import { split } from '../document/motionSteps.ts'
 import {
   KINDS,
@@ -197,9 +198,6 @@ const contentWide = (
   }
   return said
 }
-
-/** The kinds a printed page has no use for. */
-const NOT_PRINTED = new Set(['button', 'menu', 'video', 'embed'])
 
 const displayOf = (spec: KindSpec, w: Node) => {
   const d = spec.display(w)
@@ -419,6 +417,10 @@ export function prepareStyles(
     pluginStyles,
   )
   const textStyles = siteStyles.text
+  const inks =
+    ctx.print && ctx.mode === 'live'
+      ? printInk(t, ctx.look, siteStyles)
+      : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
     string,
@@ -1896,6 +1898,13 @@ export function prepareStyles(
         key: `unithover|${!!uh.color}`,
         rules: unitHoverRules(!!uh.color),
       })
+    const ink = inks?.get(w.id)
+    if (ink)
+      more.push({
+        key: `ink|${ink.join('|')}`,
+        rules: cls =>
+          `@media print{${ink.map(([tail, css]) => `.${cls}${tail}{${css}}`).join('')}}`,
+      })
     const ownAll = more.reduce<typeof own>(
       (acc, x) => ({
         key: `${acc?.key ?? ''}|${x.key}`,
@@ -2600,11 +2609,13 @@ export function prepareStyles(
             declStyle,
             true,
           )
-        if (s || override)
+        const ink = inks?.get(`${w.id}:run${i}`)
+        if (s || override || ink)
           add(`${w.id}:run${i}`, 'run', {
             ...noRules(),
             base: s ? [s] : [],
             phone: override ? [override] : [],
+            print: ink ? [ink[0]![1]] : [],
           })
       })
     }
