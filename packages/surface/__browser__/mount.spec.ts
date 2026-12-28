@@ -1514,9 +1514,8 @@ test('a link whose click is stopped inside the root leaves no mark behind', asyn
   await p.mount()
   await p.send(
     hand(mk('a', { href: 'https://example.com/' }, [{ id: 'b' }]), {
-      b: mk('button', { 'data-s-on': 'hover:goTo:%2Fnext', type: 'button' }, [
-        'x',
-      ]),
+      // a click would set the mark itself, so another event does the goTo
+      b: mk('form', { 'data-s-on': 'submit:goTo:%2Fnext' }, ['x']),
     }),
   )
   await p.page.evaluate(`{
@@ -1527,7 +1526,7 @@ test('a link whose click is stopped inside the root leaves no mark behind', asyn
   assert.deepEqual(await p.events(), [])
   await settle(50)
   await p.page.evaluate(
-    `window.root.querySelector('button').dispatchEvent(new MouseEvent('mouseenter'))`,
+    `window.root.querySelector('form').dispatchEvent(new Event('submit', { cancelable: true }))`,
   )
   assert.deepEqual(await p.events(), [
     sees({ kind: 'goTo', href: 'https://product.culm.invalid/next' }),

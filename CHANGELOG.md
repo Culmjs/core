@@ -234,6 +234,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - With `features.gpu` off, a shader is refused with what to ask the person who owns the site. It said only that GPU support is needed.
 - A motion, and an effect of a plug-in, may have 64 steps. It was 16.
 - The timeline script has a third text for a page with neither a pin nor an `along`: 8,192 bytes, where such a page had 8,754. A page with a pin gets 9,871.
+- **The scripts of a surface go without the code of triggers that a surface refuses**: `hover`, `enter-view`, `leave-view` and a button that sets a site value. The page module is 29,174 bytes, 752 less, and `mount.js` and the MCP Apps frame shrink too. Only a patch written by hand, which no surface makes, could carry such a trigger; `mountSurface` now leaves its `hover` alone.
 
 ### Fixed
 

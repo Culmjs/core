@@ -825,7 +825,7 @@ export async function frameBytes(): Promise<Omit<Outcome, 'question'>> {
   const doc = frameDocument()
   const bytes = Buffer.byteLength(doc)
   const probe = Buffer.byteLength(probeSurfaceMin())
-  const mount = Buffer.byteLength(renderMount())
+  const mount = Buffer.byteLength(await renderMount())
   // self-check: the document in a srcdoc frame (its script from a blob), this page playing host: handshake, one snapshot drawn, one press out
   const s = make()
   const c = s.apply([
