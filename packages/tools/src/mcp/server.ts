@@ -942,25 +942,29 @@ export function createMcpServer(o: McpOptions): Server {
         : []),
     ]
   }
-  /** What `written` found over a limit, for the tool that called it: a site is compiled once for one write. */
-  const overOf = new WeakMap<Result, Problem[]>()
-  /** The rows and values a page is drawn with: of the folder as it was read, or the host's; none when the folder has a problem. */
-  const dataOf = (s: FolderSnapshot | { problems: Problem[] } | undefined) =>
-    !s ? o.data : 'problems' in s ? undefined : s.data
-  /** The reply of `apply` and `restore`. */
+  /** What `written` read and found over a limit, for the tool that called it: a site is read and compiled once for one write. */
+  const wrote = new WeakMap<Result, { doc?: SiteDocument; over: Problem[] }>()
+  /**
+   * The reply of `apply` and `restore`. `head` is what this request read before it wrote, which `from` names; `quiet` leaves the warnings to the
+   * caller. `o.data` is of that same read: a folder's head brings its rows with it.
+   */
   const written = async (
     r: Extract<ApplyResult, { ok: true }>,
     from: unknown,
     ops?: unknown,
+    head?: Head,
+    quiet?: boolean,
   ): Promise<Result> => {
     const doc = await store.get(site, r.revision)
     const over = await overLimits(doc, r.revision, ops)
     const sent = Array.isArray(ops) ? (ops as Obj[]) : []
-    const before = await store.get(site, from as number)
-    const data =
-      before && doc && drawsData(before, doc)
-        ? dataOf(await o.snapshot?.({ revision: r.revision, doc }))
-        : undefined
+    const before =
+      quiet || !doc
+        ? undefined
+        : head?.revision === from
+          ? head!.doc
+          : await store.get(site, from as number)
+    const data = before && drawsData(before, doc) ? o.data : undefined
     const warns = [
       // first: a long list is cut from its end
       ...(before && doc
@@ -984,7 +988,7 @@ export function createMcpServer(o: McpOptions): Server {
         ...(warns.length ? { warning: warningText(warns) } : {}),
       }),
     )
-    overOf.set(out, over)
+    wrote.set(out, { doc, over })
     return out
   }
   /** The one read of the folder a request works from: a refusal, the snapshot, or nothing for a host without a folder (its options are read as they are). */
@@ -1510,7 +1514,7 @@ export function createMcpServer(o: McpOptions): Server {
         )
       }
       return r.ok
-        ? written(r, a.baseRevision, f.ops)
+        ? written(r, a.baseRevision, f.ops, seen ? undefined : h, checked)
         : fail(r.problems, a.ops, checked)
     },
 
@@ -1667,11 +1671,18 @@ export function createMcpServer(o: McpOptions): Server {
       const made =
         doc.pages.some(p => p.each !== undefined) ||
         b.ops.some(op => 'each' in op && typeof op.each === 'string')
-      const data =
-        made || drawsData(doc, b.ops)
-          ? dataOf(await o.snapshot?.({ revision: h.revision, doc }))
-          : undefined
-      const rows = made ? data?.rows : undefined
+      const read = made
+        ? await o.snapshot?.({ revision: h.revision, doc })
+        : undefined
+      const rows = !made
+        ? undefined
+        : read
+          ? 'problems' in read
+            ? undefined
+            : read.data.rows
+          : o.data.rows
+      // the head above brought the rows of the same read with it
+      const data = drawsData(doc, b.ops) ? o.data : undefined
       const lost = (site: SiteDocument) => [
         // a site value nobody supplies is for the build to say
         ...silentLosses(site, rows && { rows, values: null }),
@@ -1755,7 +1766,7 @@ export function createMcpServer(o: McpOptions): Server {
         if (found.length) return rejected(found)
       }
       let sum: Obj
-      let over: Problem[] | undefined
+      let done: { doc?: SiteDocument; over: Problem[] } | undefined
       if (!b.ops.length && !seen && ordered)
         return ordered.response(
           h.doc,
@@ -1793,7 +1804,7 @@ export function createMcpServer(o: McpOptions): Server {
           )
         }
         if (ordered) return res
-        over = overOf.get(res)
+        done = wrote.get(res)
         sum = {
           revision: j.revision,
           from: base,
@@ -1806,9 +1817,12 @@ export function createMcpServer(o: McpOptions): Server {
       }
       // the report of the page just written; the write is kept whatever it says
       const committed =
+        done?.doc ??
         (await store.get(site, sum.revision as number)) ??
         ((await store.head(site)) as { doc?: SiteDocument }).doc
-      over ??= await overLimits(committed, sum.revision as number, b.ops)
+      const over =
+        done?.over ??
+        (await overLimits(committed, sum.revision as number, b.ops))
       const warnings = warned(committed, over)
       if (o.sections) {
         const first = committed?.pages[0]?.id
@@ -2023,8 +2037,16 @@ export function createMcpServer(o: McpOptions): Server {
     },
 
     async restore(a) {
+      let head: Head | undefined
       const r = await restore(
-        store,
+        {
+          ...store,
+          head: async s => {
+            const h = await store.head(s)
+            if ('doc' in h) head = h
+            return h
+          },
+        },
         registry,
         {
           site,
@@ -2034,7 +2056,9 @@ export function createMcpServer(o: McpOptions): Server {
         },
         allow,
       )
-      return r.ok ? written(r, a.baseRevision) : fail(r.problems)
+      return r.ok
+        ? written(r, a.baseRevision, undefined, head)
+        : fail(r.problems)
     },
 
     async diff(a) {

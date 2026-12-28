@@ -1,6 +1,9 @@
 // The boxes a visitor has to tick ("I agree"), as the replies of a folder site tell them.
 import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { parse } from 'jsonc-parser'
 import { copyFixture } from '../fixtures.ts'
 import { folderMcpOptions } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -39,10 +42,32 @@ async function folder(jsonOps: boolean) {
     undefined,
     { local: true },
   )
-  const call = await connectClient(createMcpServer({ ...options, jsonOps }))
+  const reads = { get: 0, snapshot: 0 }
+  // the getters of the options (`data`) stay getters
+  const counted = Object.create(options, {
+    jsonOps: { value: jsonOps },
+    store: {
+      value: {
+        ...options.store,
+        get: (site: string, n: number) => (
+          reads.get++,
+          options.store.get(site, n)
+        ),
+      },
+    },
+    snapshot: {
+      value: (h: Parameters<typeof options.snapshot>[0]) => (
+        reads.snapshot++,
+        options.snapshot(h)
+      ),
+    },
+  }) as Parameters<typeof createMcpServer>[0]
+  const call = await connectClient(createMcpServer(counted))
   let revision = (await call(jsonOps ? 'find' : 'describe')).json
     .revision as number
   return {
+    dir,
+    reads,
     at: () => revision,
     send: async (name: string, args: Obj): Promise<string> => {
       const r = await call(name, { baseRevision: revision, ...args })
@@ -128,4 +153,49 @@ test('a list drawn from a data file is compared with its rows', async () => {
     }),
     '"I agree" (id "ok") on page "about": a visitor had to tick these 4 boxes, and need not now.',
   )
+})
+
+test('a data file changed by hand between two writes is seen, and a write reads nothing twice', async () => {
+  const list = block('ls', 'list', {
+    repeat: { source: 'menu', max: 6 },
+    children: [block('one', 'column', { children: [box('ok')] })],
+  })
+  const node = form(block('in', 'column', { children: [list] }))
+  const free = { required: false }
+  for (const jsonOps of [false, true]) {
+    const { dir, reads, send } = await folder(jsonOps)
+    const plain: Obj = { ...node }
+    delete plain.slot
+    await send(
+      jsonOps ? 'write' : 'apply',
+      jsonOps
+        ? { page: 'about', ops: [{ op: 'insert', node: plain }] }
+        : { key: 'a', ops: [add(node)] },
+    )
+    const file = join(dir, 'data/menu.json')
+    const { rows, ...rest } = parse(await readFile(file, 'utf8'))
+    await writeFile(
+      file,
+      JSON.stringify({ ...rest, rows: rows.slice(0, 3) }, null, 2),
+    )
+    Object.assign(reads, { get: 0, snapshot: 0 })
+    const said = await send(
+      jsonOps ? 'write' : 'apply',
+      jsonOps
+        ? { page: 'about', ops: [{ op: 'update', id: 'ok', props: free }] }
+        : {
+            key: 'b',
+            ops: [{ op: 'setProps', tree: ABOUT, id: 'ok', props: free }],
+          },
+    )
+    assert.match(said, /had to tick these 3 boxes/)
+    // the one read is of the revision just written
+    assert.ok(reads.get <= 1, JSON.stringify(reads))
+    assert.equal(reads.snapshot, 0)
+  }
+  const { reads, send } = await folder(false)
+  Object.assign(reads, { get: 0, snapshot: 0 })
+  await send('write', { page: 'two', json: { kind: 'column', children: [] } })
+  // the snapshot is of the measurement in the reply of a full write
+  assert.deepEqual(reads, { get: 1, snapshot: 1 })
 })
