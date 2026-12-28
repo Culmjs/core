@@ -1041,6 +1041,66 @@ const goBack = async (p: Page, ready: string) => {
 }
 const loaded = `document.readyState === 'complete'`
 
+test('a form nobody changed writes nothing to its history entry, and a box unticked before or after a # link stays unticked after Back, in a browser that fires no `beforeunload`', async () => {
+  const box = (id: string) =>
+    ({
+      ...field(id, { input: 'checkbox' }),
+      bind: { checked: { from: 'value', field: 'news' } },
+    }) as Node
+  await openDoc(
+    browser,
+    [node('fm', 'form', [box('a'), box('b')])],
+    {
+      site: {
+        values: [
+          { name: 'news', type: 'boolean', initial: true, keep: 'view' },
+        ],
+      },
+    },
+    async p => {
+      const read = `['a', 'b'].map(n => document.querySelector('main form').elements[n].checked)`
+      const hash = (go: string) =>
+        p.evaluate(
+          `new Promise(r => { addEventListener('hashchange', () => setTimeout(r, 20), { once: true }); ${go} })`,
+        )
+      // with nothing changed by the visitor, nothing is written: not on load, not over a # link, not as the page goes
+      await p.evaluate(`__culm.set('news', false)`)
+      await p.evaluate(`__culm.set('news', true)`)
+      await p.evaluate(
+        `(window.n = 0, window.was = history.replaceState, history.replaceState = () => { n++ })`,
+      )
+      await hash(`location.hash = 'w'`)
+      assert.equal(
+        await p.evaluate(
+          `(dispatchEvent(new Event('beforeunload')), dispatchEvent(new PageTransitionEvent('pagehide')), history.replaceState = was, n)`,
+        ),
+        0,
+      )
+      await hash(`history.back()`)
+      assert.equal(await p.evaluate(`history.state`), null)
+      // an iPhone fires none. A listener added now would run after the page's own and stop nothing, so what that one writes is dropped
+      const leave = async () => {
+        await p.evaluate(`void (history.replaceState = () => {})`)
+        await goBack(p, loaded)
+        await new Promise(r => setTimeout(r, 100))
+      }
+      assert.deepEqual(await p.evaluate(read), [true, true])
+      await p.evaluate(`${q('a')}.click()`)
+      await hash(`location.hash = 'x'`)
+      await leave()
+      assert.equal(await p.evaluate(`location.hash`), '#x')
+      assert.deepEqual(await p.evaluate(read), [false, true])
+      // on to a new entry, a second change there, and back to the entry that knows only the first
+      await hash(`location.hash = 'y'`)
+      await p.evaluate(`${q('b')}.click()`)
+      await hash(`history.back()`)
+      await leave()
+      assert.equal(await p.evaluate(`location.hash`), '#x')
+      assert.deepEqual(await p.evaluate(read), [false, false])
+    },
+  )
+})
+
 test('after Back an unticked box stays unticked and a cleared text empty; what was left alone follows its value', async () => {
   const bound = (id: string, field_: string, props: object = {}) => {
     const k = props && 'input' in props ? 'checked' : 'value'
