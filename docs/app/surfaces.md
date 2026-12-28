@@ -389,7 +389,7 @@ A patch is `{ surface, from, v, revision, css?, fonts?, nodes, newer? }`.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
 - `newer` holds, whole, the entries of `nodes` that a mount of this release draws more fully: a table header's `scope`, a number field's `step`, whether a choice button is pressed. There `nodes` has what the mount of 0.0.1-beta.10 can draw, so a page that is open while the server is updated goes on. For a control that mount would report wrong or never (a checkbox, switch, radio, select or range field; a field, a `details` or a block with a state that has an `action`; a button whose `action` has a `value` or `moves`), `nodes` has an entry with the tag `needs-newer-mount`: that mount refuses the patch and changes nothing. Read an entry as `patch.newer?.[id] ?? patch.nodes[id]`.
 - `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `newer`, `css` and `fonts` hold only what changed. A full state holds everything.
-- In a partial patch `css` is most often a list of edits, `[at, remove, text]`: at the character `at` of the CSS that was shown before, `remove` characters go and `text` comes in. They are in order and do not overlap. It is the whole text where that is shorter, and always in a full state. A class is named by what it says, not by its place, so a card put first sends no other card again. A product that joins patches itself applies them so:
+- In a partial patch `css` is most often a list of edits, `[at, remove, text]`: at the character `at` of the CSS that was shown before, `remove` characters go and `text` comes in. They are in order and do not overlap. It is the whole text where that is shorter, and always in a full state. The mount of 0.0.1-beta.10 refuses a list, as it does a `needs-newer-mount`, and takes the full state. A class is named by what it says, not by its place, so a card put first sends no other card again. A product that joins patches itself applies them so:
 
 ```ts
 import type { Patch } from '@culmjs/surface'
@@ -434,7 +434,7 @@ A full state is reconciled with the elements already there, so typed text surviv
 - Every submit is cancelled. A form with an action reports `submit`.
 - A link click is cancelled and reports `goTo` once with the absolute address. Every middle-button click (`auxclick`) on a link is cancelled, and only button 1 reports `goTo`. An address that `URL` refuses is cancelled and not reported. A click on an `a` with no `href` is not cancelled. Links and `goTo` triggers resolve against `document.baseURI`.
 - A second `mountSurface` on the same element takes it over.
-- `view.patch` returns `true` for a patch it applied or ignored, and `false` for a missed patch. It throws on a refused or malformed patch (the message starts "The patch ") and after `destroy`.
+- `view.patch` returns `true` for a patch it applied or ignored, and `false` for a missed patch. It throws on a refused or malformed patch (the message starts "The patch ") and after `destroy`. The README of `@culmjs/surface` has [what to do then](https://github.com/Culmjs/core/blob/main/packages/surface/README.md#when-a-patch-is-missed-or-refused).
 
 ## Security
 

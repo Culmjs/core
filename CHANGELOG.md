@@ -64,7 +64,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A field, a details and a block with a state on a surface may have an `action`.** A field then tells each change (`change`), alone or in a form, so a list of boxes to tick needs no form; a details and a state tell what the person opened or chose (`state`). A button's action takes a `value` that its press carries. A box that must be ticked is never ticked in advance on a surface.
 - **`surface.actions()`, `patch.actions` and `view.actions()`** list what a surface can report, with a JSON Schema of what each event carries.
 - **Rows a person moves on a surface.** A button in a keyed row with `moves: "row"` in its action moves the row by a drag, the arrow keys or two presses, in a list, a grid and a table, and reports its new neighbours (`move`).
-- **A surface in a page of a site**: an island with `"module": "@culmjs/surface/page"` and one live source, and `answerPage({ open, onEvent })` from `@culmjs/surface` on the server. Its script counts as `scriptBytes.surface`, with a ceiling of 30,000 of its own, and not in `appScripts`. See `docs/app/surface-in-a-page.md`.
+- **A surface in a page of a site**: an island with `"module": "@culmjs/surface/page"` and one live source, and `answerPage({ open, onEvent })` from `@culmjs/surface` on the server. Its script counts as `scriptBytes.surface`, with a ceiling of 29,500 of its own, and not in `appScripts`. See `docs/app/surface-in-a-page.md`.
 - **A surface may hold what the page draws itself**, such as a map: an island registered with `drawn: "host"` and named in `profile.islands`, drawn by `mountSurface(el, { islands })` in the page's own DOM, with its children as the fallback.
 - **`createSurface({ onChange })`** hears every change that was accepted, in one place to send patches and to save.
 - **`reset` on a surface** puts a field, a form, a state or a details back to what the document says, in one row or in all. No other patch takes away what a person typed or chose.
@@ -149,9 +149,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
 - `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
 - **A surface sends the base rules of what it draws only.** An empty one sent those of a whole page, `body`, a sticky header and a form's thank-you among them: 1,111 characters of CSS now, from 2,640.
-- **A change of style on a surface sends what changed of the CSS, not all of it.** `patch.css` is a list of edits, `[at, remove, text]`, in a partial patch where that is shorter, and the whole text in a full state; a class is named by what it says, so a card put first no longer sends every other card. Ten recorded patches of cards went from 10,437 characters to 2,628. A page still on the mount of 0.0.1-beta.10 refuses such a patch and keeps what it shows: send it `surface.snapshot()`, or reload it. A product that joins patches itself applies the edits, as `docs/app/surfaces.md` shows.
+- **A change of style on a surface sends what changed of the CSS, not all of it.** `patch.css` is a list of edits, `[at, remove, text]`, in a partial patch where that is shorter, and the whole text in a full state; a class is named by what it says, so a card put first no longer sends every other card. Ten recorded patches of cards went from 10,437 characters to 2,628. A page still on the mount of 0.0.1-beta.10 refuses such a patch and keeps what it shows; `surface.snapshot()` draws it there, with what the person typed (see Compatibility). A product that joins patches itself applies the edits, as `docs/app/surfaces.md` shows.
 - `Look['family']` is a list of names in place of any text, so an editor offers them and a wrong name is a type error. A family in a plain `string` needs a check or a cast (`as LookFamily`). `@culmjs/surface/client` exports `LOOK_FAMILIES`.
-- `@culmjs/surface/client` is 170,802 bytes with Brotli, down from 193,603. The drawings of Culm's own icons left it: pass those you use as `icons`, from the new entry `@culmjs/surface/client-icons`, or an icon is missing and a notice names it. A plug-in's shader is judged in Node only. A surface no longer makes a diff of its document at each change. `@culmjs/core` exports `ICONS`.
+- `@culmjs/surface/client` is 171,019 bytes with Brotli, down from 193,603. The drawings of Culm's own icons left it: pass those you use as `icons`, from the new entry `@culmjs/surface/client-icons`, or an icon is missing and a notice names it. A plug-in's shader is judged in Node only. A surface no longer makes a diff of its document at each change. `@culmjs/core` exports `ICONS`.
 
 ### Fixed
 
@@ -239,6 +239,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A shader comes back after the back button, keeps its drawing while its region is scrolled away, and rests after slow frames instead of ending for good. Its quality rises on a 60 Hz display.
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
+
+### Compatibility
+
+- **A page left open over the update needs a reload, or `surface.snapshot()`.** The mount of 0.0.1-beta.10 throws on a change of style of a surface, and on a control it cannot report, and keeps what it shows. Catch what `view.patch` throws and draw the whole state, and answer an event that has no `v` with it: the [README of `@culmjs/surface`](packages/surface/README.md#when-a-patch-is-missed-or-refused) has both in a few lines. `answerPage` does its half itself. A surface that holds a new control needs the reload.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

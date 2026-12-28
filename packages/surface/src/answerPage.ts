@@ -40,7 +40,8 @@ const isEvent = (v: unknown): v is SurfaceEvent =>
   ['row', 'key', 'after', 'before'].every(
     k => v[k] === undefined || isText(v[k]),
   ) &&
-  Number.isInteger(v.v) &&
+  // a mount before 0.0.1-beta.11 sends none
+  (v.v === undefined || Number.isInteger(v.v)) &&
   (v.id === undefined || (isText(v.id) && (v.id as string).length <= 64)) &&
   (v.revision === undefined || Number.isInteger(v.revision)) &&
   (v.kind !== 'press' || v.value === undefined || isText(v.value)) &&
@@ -117,7 +118,8 @@ export function answerPage({
     const work = async () => {
       const { surface, done } = known
       const patches: Patch[] = []
-      const current = body.v === surface.v
+      // the mount of an event with no `v` refuses style edits, so it gets the whole state
+      const current = body.v === surface.v && !(event && event.v === undefined)
       const stop = listen(surface, p => patches.push(p))
       try {
         if (layout !== known.layout) {

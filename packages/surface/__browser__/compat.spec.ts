@@ -234,14 +234,25 @@ try { view.patch(${JSON.stringify(s.snapshot())}); window.drew = true } catch (e
   )
 })
 
-test('the mount of beta.10 refuses style edits and keeps what it shows, and a snapshot goes on from there', async () => {
-  const s = make({ look: undefined, document: before10() })
+test('the mount of beta.10 refuses style edits and keeps what it shows, and a snapshot goes on from there with what the person did', async () => {
+  const document = before10()
+  document.pages[0]!.root.children!.push(
+    n('de', 'details', {
+      props: { summary: 'More' },
+      children: [n('dt', 'text', words({ text: 'in' }))],
+    }),
+  )
+  const s = make({ look: undefined, document })
   await p.load({ mount: 'beta.10' })
   await p.mount()
   await p.send(s.snapshot())
-  await p.page.evaluate(
-    `window.root.querySelector('[data-key=qty]').value = '3'`,
-  )
+  await p.page.evaluate(`(() => {
+    const at = q => window.root.querySelector(q)
+    at('[data-id=de]').open = true
+    at('[data-id=pickl]').click()
+    at('[data-key=qty]').value = '3'
+    at('[data-key=qty]').focus()
+  })()`)
   const dom = await p.dom()
   const { patch } = ok(
     s.apply([
@@ -255,9 +266,27 @@ test('the mount of beta.10 refuses style edits and keeps what it shows, and a sn
   assert.equal(await p.send(s.snapshot()), true)
   assert.deepEqual(
     await p.page.evaluate(
-      `[getComputedStyle(window.root.querySelector('[data-id=txr]')).color, window.root.querySelector('[data-key=qty]').value]`,
+      `(() => {
+        const at = q => window.root.querySelector(q)
+        return [
+          getComputedStyle(at('[data-id=txr]')).color,
+          at('[data-key=qty]').value,
+          window.root.activeElement.getAttribute('data-key'),
+          at('[data-id=de]').open,
+          at('[data-id=pick]').getAttribute('data-s-size'),
+        ]
+      })()`,
     ),
-    ['rgb(255, 0, 0)', '3'],
+    ['rgb(255, 0, 0)', '3', 'qty', true, 'l'],
+  )
+  // what it cannot do: a later release's order to put a form back
+  assert.equal(
+    await p.send(ok(s.apply([{ op: 'reset', id: 'fm' }])).patch),
+    true,
+  )
+  assert.equal(
+    await p.page.evaluate(`window.root.querySelector('[data-key=qty]').value`),
+    '3',
   )
 })
 

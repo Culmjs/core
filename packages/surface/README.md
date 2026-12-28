@@ -160,24 +160,17 @@ const view = mountSurface(el, {
 })
 ```
 
-**A page that is open while you update the server keeps the mount it was loaded with.** A newer mount draws what an older server sends. The mount of 0.0.1-beta.10 draws what a newer server sends too: it leaves out what it does not know (a pressed mark, a `step`), reports events with no `id`, `v` and `revision`, and does nothing with what an operation of a later release asks of the mount. **These need the new `mount.js`**: a checkbox, switch, radio, select or range field; a field, a `details` or a block with a state that has an `action`; a button whose `action` has a `value` or `moves`; and an island the page draws is only its fallback there. That mount would report such a control wrong or not at all, so it refuses the whole patch that holds one: the page keeps the last drawing it took, with what a person typed, and reports only that. Catch what `view.patch` throws and reload the page, as below. The mount of 0.0.1-beta.9 and before also throws on `disabled`, `value`, `data-off` and `aria-disabled`, which a disabled field, button, text or block and a field's starting text write. The frame of `@culmjs/surface/mcp-apps` carries its own mount, so the same holds for a frame a host has cached.
+**A page that is open while you update the server keeps the mount it was loaded with.** A newer mount draws what an older server sends. The mount of 0.0.1-beta.10 draws what a newer server sends too: it leaves out what it does not know (a pressed mark, a `step`), reports events with no `id`, `v` and `revision`, and does nothing with what an operation of a later release asks of the mount (`reset`).
+
+**These need the new `mount.js`**: a checkbox, switch, radio, select or range field; a field, a `details` or a block with a state that has an `action`; a button whose `action` has a `value` or `moves`; and an island the page draws is only its fallback there. That mount would report such a control wrong or not at all.
+
+**It refuses two kinds of patch, whole**: one that holds such a control, and one that changes style, as its `css` is a list of edits. `view.patch` throws, the page keeps the last drawing it took, with what a person typed, and reports only that. Send it `surface.snapshot()`, as [below](#when-a-patch-is-missed-or-refused): it is drawn with everything the person typed, opened and chose still there, unless the surface holds a control that mount lacks. Then only a reload helps, which loses all of that. The mount of 0.0.1-beta.9 and before also throws on `disabled`, `value`, `data-off` and `aria-disabled`, which a disabled field, button, text or block and a field's starting text write. The frame of `@culmjs/surface/mcp-apps` carries its own mount, so the same holds for a frame a host has cached.
 
 `appear: 'rise'` (or `'fade'`, or a function that gets the new elements) brings in what a later patch adds, such as each section of an answer as it streams. Without it nothing moves. See [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).
 
 An element cloned from a `<template>` can be mounted before it is put in the page: the mount moves it to this page's document. An element of another page, such as a frame's, is refused.
 
 How a patch gets from the server to `view.patch` is the product's own transport. **Send `surface.snapshot()` first.** A new mount is empty, and every patch builds on the state before it. After that, send each `patch` from `apply` or `setData` to `view.patch`.
-
-- If `view.patch` returns `false`, a patch was missed. Fetch `surface.snapshot()` on the server and pass that.
-- `view.patch` throws on a refused or malformed patch (the message starts "The patch "), and after `view.destroy()` ("View destroyed."). Catch it. After a deploy it is most often a page that is older than the server, which no later patch repairs: reload the page, or load the new mount file and mount again from `surface.snapshot()`. A reload loses what a person typed, so ask first:
-
-  ```ts
-  try {
-    view.patch(patch)
-  } catch {
-    if (confirm('This page is out of date. Reload it?')) location.reload()
-  }
-  ```
 
 - To hide the surface, hide `el`: with `hidden`, or with a rule of your own CSS.
 - `mountSurface(el, { onAction, fill: true })` makes the surface at least as high as `el`, for a panel with a `height` or a `min-height`. The top block fills it too.
@@ -192,6 +185,39 @@ How a patch gets from the server to `view.patch` is the product's own transport.
 - `press` holds `value` when the button's `action` has one, so buttons of one action can be told apart.
 - `surface.actions()` lists what the surface can report, with a JSON Schema of what each event carries, and `patch.actions` brings the list to the page when it changes. `view.actions()` is what a person can use at this moment: on show, not disabled, one entry for each row. A box that must be ticked is no part of a schema: only the person ticks it.
 - A page still on the mount of 0.0.1-beta.10 refuses a patch with one of these new actions, as it could not report them; see above for how it loads again.
+
+#### When a patch is missed or refused
+
+`view.patch` returns `false` when a patch before it was missed. It throws on a patch it refuses (the message starts "The patch "), which after a deploy is most often because the page is older than the server, and after `view.destroy()` ("View destroyed."). One answer fits all of them: ask for the whole state, and when that is refused too, reload. On the page:
+
+```ts
+import type { Patch } from '@culmjs/surface'
+
+const wholeState = async (): Promise<Patch> => (await fetch('/surface')).json()
+const took = (patch: Patch) => {
+  try {
+    return view.patch(patch)
+  } catch {
+    return false
+  }
+}
+async function show(patch: Patch) {
+  if (took(patch) || took(await wholeState())) return
+  // a reload loses what a person typed, so ask first
+  if (confirm('This page is out of date. Reload it?')) location.reload()
+}
+```
+
+On the server, `/surface` answers with `surface.snapshot()`. An event with no `v` comes from a mount before 0.0.1-beta.11, so answer it with the whole state too. A page that was opened before the update runs your page code of that time, and this half helps it without the other:
+
+```ts
+import type { Patch, SurfaceEvent } from '@culmjs/surface'
+
+const answerTo = (event: SurfaceEvent, patch: Patch) =>
+  event.v === undefined ? surface.snapshot() : patch
+```
+
+`answerPage` does this for you. A view of `@culmjs/surface/mcp-apps` sends its events to a tool of yours, so there the answer is yours to choose.
 
 Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-patch), [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).
 

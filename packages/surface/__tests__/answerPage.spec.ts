@@ -121,6 +121,23 @@ test("an onEvent that throws is the product's to see, and the next request is an
   assert.deepEqual(await answer({ ...at, v: 0 }), [surface.snapshot()])
 })
 
+test('an event with no v, of a mount before 0.0.1-beta.11, is answered with the whole state', async () => {
+  const { answer, made } = page()
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface }
+  const old = { ...press(1), v: undefined }
+  assert.deepEqual(await answer({ ...at, v: s!.v, event: old }), [
+    made[0]!.snapshot(),
+  ])
+  // the same press of today's mount is answered with what it changed
+  const [next] = await answer({
+    ...at,
+    v: made[0]!.v,
+    event: press(made[0]!.v),
+  })
+  assert.notEqual(next!.from, 0)
+})
+
 test('a body of another shape is refused before the product sees it', async () => {
   const { answer, made, seen } = page()
   const [s] = await answer(first)
@@ -144,7 +161,7 @@ test('a body of another shape is refused before the product sees it', async () =
       event: { ...press(1), kind: 'goTo', href: 'javascript:alert(1)' },
     },
     { ...at, event: { ...press(1), node: { id: 'b' } } },
-    { ...at, event: { ...press(1), v: undefined } },
+    { ...at, event: { ...press(1), v: '1' } },
     { ...at, event: { ...press(1), row: 5 } },
     { ...at, event: { ...press(1), id: 5 } },
     { ...at, event: { ...press(1), id: 'x'.repeat(65) } },
