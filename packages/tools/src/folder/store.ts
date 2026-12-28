@@ -694,7 +694,7 @@ export async function fileStore(
   }
 
   /** Why the stored text `h` cannot be used; its content is looked at only with `read`. */
-  async function badBlob(h: string, read: boolean) {
+  async function badBlob(h: string, read: boolean, advice?: string) {
     const file = `.culm/blobs/${h}`
     if (!(await isPlain(join(dir, file))))
       return bad(
@@ -702,9 +702,10 @@ export async function fileStore(
         (await lstat(join(dir, file)).catch(() => undefined))
           ? 'is not a plain file'
           : 'is missing',
+        advice,
       )
     if (read && (await blobText(h).catch(() => undefined)) === undefined)
-      return bad(file, 'is damaged')
+      return bad(file, 'is damaged', advice)
     return undefined
   }
 
@@ -1030,7 +1031,12 @@ export async function fileStore(
     async damaged(_site, revision) {
       const rec = await readRec(revision)
       for (const h of Object.values(rec?.files ?? {})) {
-        const wrong = await badBlob(h, true)
+        // only what uses this text is lost, so never the advice to delete the history
+        const wrong = await badBlob(
+          h,
+          true,
+          `revision ${revision} cannot be read, and the revisions that do not use this file are not affected`,
+        )
         if (wrong?.kind === 'bad') return wrong.problem
       }
       return undefined

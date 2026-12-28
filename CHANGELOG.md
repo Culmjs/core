@@ -354,7 +354,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Compatibility
 
-- **New optional member `SiteStore.damaged(site, revision)`.** `restore` asks it when `get` gives nothing, and says what is damaged in place of "does not hold revision". A store without it answers as before.
+- **New optional member `SiteStore.damaged(site, revision)`.** `restore` and `diff` ask it when `get` gives nothing, and say what is damaged in place of "does not hold revision". A store without it answers as before.
 - **An app in client mode passes its icons.** `@culmjs/surface/client` knows the names of Culm's icons and no longer holds their drawings. Without them an icon's place is empty, and a link or a button shows its words. Server mode needs nothing.
 
 ```ts

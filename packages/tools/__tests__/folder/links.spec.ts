@@ -241,6 +241,12 @@ test('a restore takes no text from a stored file that is a link or was changed',
       /\.culm\/blobs\/\w+ is (not a plain file|damaged)\. Nothing was changed/,
     )
     assert.doesNotMatch(JSON.stringify(r.json), /SECRET/)
+    const d = await call('diff', { from: one })
+    for (const { json } of [r, d]) {
+      const said = JSON.stringify(json)
+      assert.match(said, new RegExp(`revision ${one} cannot be read, and the`))
+      assert.doesNotMatch(said, /delete/, 'the other revisions are whole')
+    }
     assert.equal(readFileSync(join(dir, 'site.json'), 'utf8'), two, kind)
   }
 })
