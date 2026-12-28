@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { createRegistry, emptySite, type SiteDocument } from '@culmjs/core'
 import { projectOps } from '@culmjs/core/internal/projection'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
-import { collectImageRequests } from '../../src/image/generate.ts'
+import {
+  collectImageRequests,
+  rewriteImageOps,
+} from '../../src/image/generate.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
 import { buildWrite } from '../../src/jsx/write.ts'
 
@@ -477,4 +480,48 @@ test('a block with no id does not take one that a block further on gives', () =>
     ['column', 'phello'],
   )
   assert.doesNotMatch(JSON.stringify(b.warnings), /another block has that id/)
+})
+
+test('a block written as another kind is kept or released as the write says, and takes the slot it gives', () => {
+  const held = pageOf('<Column id="a" keep slot={{ grow: 1 }} />').doc
+  const at = (jsx: string, on = held) => pageOf(jsx, on).root.children[0]
+  assert.ok(!at('<Row id="a" keep={false} />').required)
+  const free = pageOf('<Column id="a" slot={{ grow: 1 }} />').doc
+  assert.equal(at('<Row id="a" keep />', free).required, true)
+  // no slot in the write is no slot, as for a block of the same kind
+  assert.equal(at('<Row id="a" />', free).slot.grow, undefined)
+  assert.equal(at('<Column id="a" />', free).slot.grow, undefined)
+})
+
+test('replace keeps what must stay in the block, and gives what stays the slot of its new parent', () => {
+  const on = pageOf(
+    '<Column id="c"><Text id="t" level="p" keep slot={{ grow: 1 }}>One</Text></Column>',
+  ).doc
+  const run = (node: Obj) => {
+    const r = projectOps(on, registry, {
+      baseRevision: 0,
+      key: 'k',
+      ops: [{ op: 'replace', tree: { page: 'home' }, id: 'c', node }],
+    } as never)
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return (r.doc.pages[0]!.root as Obj).children[0].children[0]
+  }
+  const text = { id: 't', kind: 'text', props: { runs: [{ text: 'Two' }] } }
+  assert.equal(run({ kind: 'row', children: [text] }).required, true)
+  assert.equal(run({ kind: 'row' }).slot.grow, 1)
+  assert.deepEqual(run({ kind: 'grid' }).slot, { cols: 1, rows: 1 })
+})
+
+test('a picture made for the block of a replace is put in it', () => {
+  const [op] = rewriteImageOps(
+    [
+      {
+        op: 'replace',
+        id: 'c',
+        node: { kind: 'image', props: { generate: 'a boat' } },
+      },
+    ],
+    new Map(),
+  ) as Obj[]
+  assert.equal(op!.node.props.generate, undefined)
 })

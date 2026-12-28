@@ -357,3 +357,22 @@ test('a child that stays in a replaced block is not said to be gone with what it
   assert.deepEqual(await lost({ kind: 'row', children: [t1] }), ['box', 't1'])
   assert.deepEqual(await lost({ kind: 'row', children: [] }), ['box', 't1'])
 })
+
+test('a live block in a replace is told that the site has no live data, as in an insert', async () => {
+  const send = await connect(true)
+  const live = { source: 'orders', load: 'open' }
+  const node = { kind: 'column', children: [{ kind: 'column', live }] }
+  await send('write', {
+    page: 'home',
+    ops: [{ op: 'insert', node: { kind: 'column', id: 'cta' } }],
+  })
+  for (const op of [
+    { op: 'insert', node },
+    { op: 'replace', id: 'cta', node },
+  ])
+    assert.match(
+      await send('write', { page: 'home', ops: [op] }, true),
+      /declares no backends, values or live sources/,
+      op.op,
+    )
+})

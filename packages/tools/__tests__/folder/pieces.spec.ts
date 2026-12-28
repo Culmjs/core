@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { compilePage } from '@culmjs/core/compile'
 import { plan } from '@culmjs/core/ops'
+import { validateSite } from '@culmjs/core'
 import { toolPlans } from '../../../core/src/validate/index.ts'
 import { hasSignIn } from '../../../core/src/document/app.ts'
 import { BLANK_SITE } from '../../src/cli/blank.ts'
@@ -10,6 +11,7 @@ import { formatLocated } from '../../src/cli/print.ts'
 import { loadFiles } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
 import { buildRequest } from '../../src/jsx/batch.ts'
+import { settingEnd } from '../../../core/src/document/components.ts'
 import { find } from '../../../core/src/document/tree.ts'
 
 type Obj = Record<string, unknown>
@@ -780,4 +782,133 @@ test('each use of a piece can offer a tool of its own, and one in a list cannot'
     none.problems.map(formatLocated).join('\n'),
     /used more than once/,
   )
+})
+
+test('two pieces that hand a setting to each other are refused, and do not hang', async () => {
+  const hands = (use: string) => ({
+    settings: [set('words', 'text', 'in', { setting: 'words' })],
+    root: {
+      kind: 'column',
+      id: 'c',
+      children: [{ use: `./${use}.json`, id: 'in' }],
+    },
+  })
+  const l = await load([{ use: '../pieces/one.json', id: 'u' }], {
+    one: hands('two'),
+    two: hands('end'),
+    end: {
+      settings: [set('words', 'text', 't', { field: 'text', default: 'x' })],
+      root: { kind: 'column', id: 'c', children: [text('t')] },
+    },
+  })
+  assert.deepEqual(l.problems.map(formatLocated), [])
+  // files that make a ring are refused before this, so a document is what can hold one
+  const doc = structuredClone(l.doc!)
+  const by = (id: string) => doc.components.find(c => c.id === id)!
+  by('two').root.children![0]!.component = 'one'
+  assert.match(
+    validateSite(doc, l.registry)
+      .map(p => p.message)
+      .join('\n'),
+    /itself|cycle|ring/i,
+  )
+  // the setting ends nowhere, whoever asks before that check
+  const one = by('one')
+  const all = new Map(doc.components.map(c => [c.id, c]))
+  assert.equal(settingEnd(all, one, one.props[0]!), undefined)
+})
+
+test("a use takes the part's tool away, and gives a part no more than 8 triggers and a tab none", async () => {
+  const given = {
+    root: {
+      ...flip.root,
+      children: [
+        { ...flip.root.children[0], tool: tool('own') },
+        ...flip.root.children.slice(1),
+      ],
+    },
+  }
+  const plans = async (o?: Obj) => {
+    const l = await load([flipUse('u', o)], { flip: given })
+    assert.deepEqual(l.problems.map(formatLocated), [])
+    return toolPlans(l.doc!, l.registry, 'home').map(p => p.name)
+  }
+  assert.deepEqual(await plans(), ['own'])
+  assert.deepEqual(await plans({ b: { tool: null } }), [])
+  const nine = Array.from({ length: 9 }, () => click({ toggle: 'more' })[0])
+  await refused(
+    ['a list of at most 8 triggers'],
+    [flipUse('u', { b: { on: nine } })],
+    { flip },
+  )
+  const tabs = {
+    root: {
+      kind: 'column',
+      id: 'c',
+      state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+      children: [
+        {
+          kind: 'row',
+          id: 'list',
+          props: { tabs: 'list' },
+          children: ['a', 'b'].map(k => ({
+            kind: 'button',
+            id: k,
+            props: { label: k, tabs: 'tab' },
+            on: click({ set: 'tab', to: k }),
+          })),
+        },
+        ...['a', 'b'].map(k => ({
+          kind: 'column',
+          id: `p${k}`,
+          props: { tabs: 'panel' },
+          style: {
+            base: { hidden: true },
+            when: [{ state: 'tab', is: k, decl: { hidden: false } }],
+          },
+        })),
+      ],
+    },
+  }
+  await refused(
+    ['a tab only switches its panel'],
+    [
+      {
+        use: '../pieces/tabs.json',
+        id: 'u',
+        overrides: { a: { on: click({ scrollTo: 'end' }) } },
+      },
+      text('end'),
+    ],
+    { tabs },
+  )
+})
+
+test('a block that leaves a piece for a column by replace leaves the name of its slot there', async () => {
+  const l = await load(
+    [
+      {
+        use: '../pieces/card.json',
+        id: 'c',
+        children: [{ ...text('say'), slot: { into: 'actions' } }],
+      },
+    ],
+    { card },
+  )
+  assert.deepEqual(l.problems.map(formatLocated), [])
+  const r = plan(l.doc!, l.registry, {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [
+      {
+        op: 'replace',
+        tree: { page: 'home' },
+        id: 'c',
+        node: { kind: 'box' },
+      } as never,
+    ],
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.equal((find(r.doc.pages[0]!.root, 'say')!.slot as Obj).into, undefined)
 })

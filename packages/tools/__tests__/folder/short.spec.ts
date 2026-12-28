@@ -314,3 +314,40 @@ test('a change inside a block leaves the short words of the block itself, and of
   for (const line of lines)
     assert.ok(e.write[PAGE]!.includes(line), e.write[PAGE])
 })
+
+test('sizes and fonts are short in a when and in a run too', async () => {
+  const font = 'google:Overpass'
+  const state = [{ name: 'more', values: 'on-off', initial: 'off' }]
+  const block = (width: unknown, f: string) => ({
+    id: 'a',
+    kind: 'text',
+    state,
+    props: { runs: [{ text: 'Hi', style: { font: f } }] },
+    style: { base: {}, when: [{ state: 'more', is: 'on', decl: { width } }] },
+  })
+  const [short, long] = [block(40, font), block(px(40), 'up:overpass')]
+  assert.deepEqual(await doc(short), await doc(long))
+})
+
+test('a package whose list leads outside by "viewAll" says so', () => {
+  const root = { kind: 'list', viewAll: 'https://a.example' }
+  assert.equal(
+    computeFacts(new Map([['x.json', Buffer.from(J({ root }))]])).outsideLinks,
+    1,
+  )
+})
+
+test('a built-in text style outside the range is told at the range the file sets', async () => {
+  const site = J({
+    ...(parseFile(BLANK_SITE['site.json']!, 1).value as Obj),
+    styles: { textRange: { min: 15, max: 20 } },
+  })
+  const l = await load(page([]), { 'site.json': site })
+  const built = l.problems.filter(p => /built-in/.test(p.message))
+  assert.ok(built.length, l.problems.map(formatLocated).join('\n'))
+  for (const p of built)
+    assert.deepEqual(
+      [p.path, p.line],
+      ['styles.textRange', lineOf(site, '"textRange"')],
+    )
+})

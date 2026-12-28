@@ -546,3 +546,78 @@ test('an agent writes it with setSite, is told of a link it broke, and an id it 
   const [p] = (await loadFiles(files, l.registry)).problems
   assert.match(p!.message, /has no written id; write an "id" on it/)
 })
+
+test('a change in one language adds to what the header holds, and never writes into the site', async () => {
+  const l = await sound(
+    {
+      brand: { style: { base: { size: 30 } } },
+      cta: { set: { tone: 'loud' } },
+      'cta.note': { text: 'a note' },
+    },
+    [
+      { ...nav[0], style: { base: { size: 20, opacity: 0.5 } } },
+      nav[1]!,
+      { ...nav[2], overrides: { note: { style: { base: { size: 40 } } } } },
+    ],
+  )
+  const [brand, , use] = inLanguage(l.doc, 'en').header.children!
+  assert.deepEqual(brand!.style!.base, { size: 30, opacity: 0.5 })
+  assert.deepEqual(use!.set, { words: 'بیشتر', tone: 'loud' })
+  assert.deepEqual(use!.overrides!.note!.style, { base: { size: 40 } })
+  assert.deepEqual(use!.overrides!.note!.props!.runs, [{ text: 'a note' }])
+  // the site is as its file says, whatever has read it in English by now
+  const [first, , cta] = l.doc.header.children!
+  assert.deepEqual(first!.style!.base, { size: 20, opacity: 0.5 })
+  assert.deepEqual(cta!.set, { words: 'بیشتر' })
+  assert.deepEqual(cta!.overrides, { note: { style: { base: { size: 40 } } } })
+})
+
+test('a page brings the script its other language needs', async () => {
+  const more = {
+    values: [{ name: 'busy', type: 'boolean', initial: false, keep: 'view' }],
+  }
+  const press = {
+    id: 'go',
+    kind: 'button',
+    props: { label: 'x' },
+    on: [{ on: 'click', do: { value: 'busy', to: true } }],
+  }
+  const gone = {
+    style: {
+      when: [{ state: 'site.busy', is: 'true', decl: { hidden: true } }],
+    },
+  }
+  // a visitor goes from one language to the other without a load, so the first page brings the script the second needs
+  const scripts = async (en: Obj) => {
+    const l = await sound(en, [press], undefined, more)
+    return html(l, 'home').html.match(/<script>[\s\S]*?<\/script>/g)
+  }
+  assert.notDeepEqual(
+    await scripts({ go: gone }),
+    await scripts({ go: { props: { label: 'y' } } }),
+  )
+})
+
+test('the editor asks for a block of the header in a language, and a loss of the header as written is said once', async () => {
+  const l = await sound({ brand: { text: 'Home' } }, [
+    ...nav,
+    { id: 'far', kind: 'button', props: { label: 'x', link: '/nowhere' } },
+  ])
+  const words = (lang?: string) => {
+    const r = compileSubtree(l.doc, 'home', 'brand', {
+      registry: l.registry,
+      ...(lang && { lang }),
+    })
+    assert.ok(r.ok)
+    return r.html
+  }
+  assert.match(words('en'), /Home/)
+  assert.match(words(), /خانه/)
+  assert.deepEqual(
+    silentLosses(l.doc, { rows: {} }, undefined, {}).map(p => [
+      p.nodeId,
+      p.path,
+    ]),
+    [['far', 'props.link']],
+  )
+})

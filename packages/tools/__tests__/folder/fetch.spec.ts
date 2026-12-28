@@ -777,6 +777,15 @@ test('add with an icon lucide:camera nested two deep writes LICENSE then camera.
   )
 })
 
+test('an icon of the block a replace gives is fetched', async () => {
+  const { dir, doc, o } = await site()
+  const { node } = nested('lucide:camera')
+  assert.ok(
+    (await fetchFor(dir, doc, [{ op: 'replace', id: 'x', node }], o)).ok,
+  )
+  assert.deepEqual(await svgs(dir), ['lucide/camera.svg'])
+})
+
 test('the LICENSE of an ISC, MIT or Apache-2.0 set holds the licence text and the holder; a CC-BY set holds the attribution only', async () => {
   const { dir, doc, o } = await site()
   const r = await fetchFor(
