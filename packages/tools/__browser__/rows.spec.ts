@@ -2188,3 +2188,64 @@ test('a link in a sheet over a live list is the link the live row has', async t 
     await p.evaluate(`document.querySelector('dialog').close()`)
   }
 })
+
+test('a number too long to be kept exactly is never sent: its button is off, and the console says why', async t => {
+  const long = '9007199254740993'
+  const { p, calls } = await open(
+    t,
+    [
+      trains(
+        [
+          pressable('Text', act),
+          pressable('Number', [
+            { on: 'click', do: { value: 'seats', to: item('seats') } },
+            act[1]!,
+          ]),
+        ],
+        {},
+        LIVE,
+      ),
+      {
+        ...book,
+        live: {
+          ...book.live!,
+          send: { code: { value: 'train' }, seats: { value: 'seats' } },
+        },
+      },
+    ],
+    {
+      site: {
+        values: [
+          ...LIVE_SITE.values,
+          { name: 'seats', type: 'number', initial: 0, keep: 'view' },
+        ],
+      },
+      wait: { '/trains': 400 },
+      answers: {
+        '/trains': [
+          { code: long, seats: long },
+          { code: 1, seats: '0x10' },
+          { code: 2 ** 53 - 1, seats: 2 ** 53 - 1 },
+          // what a browser makes of the digits above, where they are no text
+          { code: 2 ** 53, seats: 5 },
+        ],
+      },
+    },
+  )
+  await p.evaluate(
+    `window.told = [], console.warn = (...a) => void told.push(a.join(' '))`,
+  )
+  await until(p, `${ROW}.length == 4`)
+  const off = (label: string) =>
+    p.evaluate(`[0, 1, 2, 3].map(n => [...${ROW}[n]${what(label)}.disabled)`)
+  assert.deepEqual(await off('Text'), [false, false, false, true])
+  assert.deepEqual(await off('Number'), [true, true, false, false])
+  // once for each field, however many rows
+  assert.deepEqual(await p.evaluate('told'), [
+    'A button is off: "seats" of its row holds no number that can be sent exactly. Send a long id as text.',
+    'A button is off: "code" of its row holds no text that can be sent exactly. Send a long id as text.',
+  ])
+  await click(p, inRow(0, 'Text'))
+  await pause(80)
+  assert.deepEqual(sentTo(calls), [{ code: long, seats: 0 }])
+})

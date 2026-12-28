@@ -74,10 +74,11 @@ const words = (to: string) => [{ ...TRAINS[0]!, code: 'N1', to }]
 const arms = (html: string) =>
   [...html.matchAll(/data-l-on="([^"]*)"/g)].map(m => m[1])
 
-test('a row whose word holds half a character builds, with that half replaced', () => {
+test('a row whose word holds half a character builds, and its button is off: without that half it could be another row', () => {
   const r = page([trains([press(item('to'))])], site, words('a\ud800b\udc00'))
-  assert.deepEqual(arms(r.html), ['click:value:train:to:a%EF%BF%BDb%EF%BF%BD'])
-  assert.equal(r.notices, undefined)
+  assert.deepEqual(arms(r.html), [])
+  assert.match(r.html, /<button[^>]* disabled/)
+  assert.match(r.notices![0]!.message, /holds no text that can be sent exactly/)
 })
 
 test('a word of 200 characters is set whole, and one that is longer switches the button off, never cut', () => {
@@ -172,7 +173,7 @@ test('a row whose field holds nothing of the type of the value has its button sw
         'INVALID_NODE',
         'b',
         'on',
-        'In 2 rows the field "seats" holds no number, which the click sets a site value to, so the actions of that click are left out there and a button is switched off. Give each row that field, or bind another.',
+        'In 2 rows the field "seats" holds no number that can be sent exactly, and the click sets a site value to it, so the actions of that click are left out there and a button is switched off. Give each row that field, or bind another. A number past 9007199254740991 loses its last digits: write a long id as text.',
       ],
     ],
   )
@@ -201,6 +202,25 @@ test('what a field gives a site value, by the type of the value', () => {
     ],
     ['boolean', [true, 'false', 'yes', 0, null], [true, false, no, no, no]],
     ['text', ['a', '', 42, false, null, {}], ['a', '', '42', 'false', no, no]],
+    // what is not exactly what the row says is nothing
+    [
+      'number',
+      [2 ** 53 - 1, 2 ** 53, '9007199254740993', '-9007199254740993', '0x10'],
+      [2 ** 53 - 1, no, no, no, no],
+    ],
+    ['number', ['1e3', 1e-7, Infinity], [1000, 1e-7, no]],
+    [
+      'text',
+      [
+        '9007199254740993',
+        2 ** 53,
+        2 ** 53 - 1,
+        '0x10',
+        'a\ud83d',
+        '\u{1f686}',
+      ],
+      ['9007199254740993', no, '9007199254740991', '0x10', no, '\u{1f686}'],
+    ],
   ] as const)
     assert.deepEqual(
       given.map(v => rowValue(type, v)),
@@ -277,5 +297,20 @@ test('a link whose row has no value for its click is a button that is off', () =
       ['button', undefined, true],
       ['button', undefined, true],
     ],
+  )
+})
+
+test('each field a click finds nothing in is counted by itself', () => {
+  const both: Node = {
+    ...press(item('to')),
+    on: [...press(item('to')).on!, ...press(item('seats'), 'seats').on!],
+  }
+  const { notices } = page([trains([both])], site, [
+    { code: 'N1', to: null, seats: 1 },
+    { code: 'N2', to: 'Wien', seats: null },
+  ])
+  assert.deepEqual(
+    notices!.map(n => /^In 1 row the field "(\w+)"/.exec(n.message)?.[1]),
+    ['to', 'seats'],
   )
 })

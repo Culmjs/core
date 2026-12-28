@@ -30,11 +30,11 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     txt = (v: J) => (v == null || typeof v == 'object' ? '' : '' + v),
     // `rowValue` of the build (document/rules.ts), for a row that is only known here
     can = (v: J, type: string) =>
-      type == 'number'
-        ? txt(v).trim() && isFinite(+txt(v))
-        : type == 'boolean'
-          ? /^(true|false)$/.test(txt(v))
-          : v != null && typeof v != 'object',
+      v != null &&
+      typeof v != 'object' &&
+      ((type != 'number' && typeof v != 'number') ||
+        (txt(v).trim() && !/[xob]/i.test(v) && Math.abs(v) < 2 ** 53)) &&
+      (type != 'boolean' || /^(true|false)$/.test(v)),
     has = (v: J, x: J) => (Array.isArray(v) ? v.includes(x) : v === x),
     // a value a visitor picked is a text
     like = (v: J, x: string) => [v].flat().some(y => txt(y) == x),
@@ -75,6 +75,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       if (e.closest('[data-r]') == r) f(e, ga(e, k)!)
     })
 
+  // the fields the console has named
+  const told = new Set<string>()
   /** The first value a click on `b` takes from the row `o` that the row does not have. */
   const lacks = (b: Element, o: J): J =>
     (js(b, 'data-r-set') || []).find(
@@ -96,12 +98,18 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       put(e, 'data-tip', !!t, t)
       put(e, 'aria-description', !!t, t)
     })
-    at(r, 'data-r-set', e =>
+    at(r, 'data-r-set', e => {
+      const no = lacks(e, o)
       // a link has no disabled state: its press is stopped
-      e.matches('a')
-        ? put(e, 'aria-disabled', lacks(e, o), 'true')
-        : put(e, 'disabled', lacks(e, o)),
-    )
+      if (e.matches('a')) put(e, 'aria-disabled', no, 'true')
+      else put(e, 'disabled', no)
+      if (no && !told.has('' + no)) {
+        told.add('' + no)
+        console.warn(
+          `A button is off: "${no[1]}" of its row holds no ${no[2]} that can be sent exactly. Send a long id as text.`,
+        )
+      }
+    })
     at(r, 'data-r-prop', (e, s) => {
       const p = JSON.parse(s)
       for (const k in p) {

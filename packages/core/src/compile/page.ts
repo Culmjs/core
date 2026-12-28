@@ -1600,7 +1600,7 @@ export function build(
           path: 'on',
           message: `In ${rows} ${rows === 1 ? 'row' : 'rows'} the field "${field}" ${
             type
-              ? `holds no ${type}, which the click sets a site value to, so the actions of that click are left out there and a button is switched off. Give each row that field, or bind another.`
+              ? `holds no ${type} that can be sent exactly, and the click sets a site value to it, so the actions of that click are left out there and a button is switched off. Give each row that field, or bind another. A number past 9007199254740991 loses its last digits: write a long id as text.`
               : `has more than ${VALUE_WORD_MAX} characters, the most a click sets a site value to, so the actions of that click are left out there and a button is switched off. Bind a shorter field, such as an id.`
           }`,
         })),

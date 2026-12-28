@@ -63,14 +63,21 @@ export const wellFormed = (s: string) => s.replace(/\p{Cs}/gu, '\ufffd')
 /** The most characters a click sets a text value to. */
 export const VALUE_WORD_MAX = 200
 
-/** What a click sets a site value of `type` to from a field of a row; undefined where the field holds nothing of that type. The rows script reads a live row by the same rule. */
+/** What a click sets a site value of `type` to from a field of a row; undefined where the field holds nothing of that type. The rows script reads a live row by the same rule, but sends a text as it came. */
 export const rowValue = (type: string, v: unknown) => {
   if (v == null || typeof v === 'object') return undefined
   const s = String(v)
-  if (type === 'number') return s.trim() && isFinite(+s) ? +s : undefined
+  // a number past 2^53 has lost its last digits, and would name another row
+  if (
+    (type === 'number' || typeof v === 'number') &&
+    !(s.trim() && !/[xob]/i.test(s) && Math.abs(+s) < 2 ** 53)
+  )
+    return undefined
+  if (type === 'number') return +s
   if (type === 'boolean')
     return s === 'true' || (s === 'false' ? false : undefined)
-  return wellFormed(s)
+  // half a character cannot be written, and the text without it could be another row's
+  return /\p{Cs}/u.test(s) ? undefined : s
 }
 
 /** Safe address schemes only; a leading `//`, a backslash or a control character can escape to another host. Used before an address is saved and before it is written. */

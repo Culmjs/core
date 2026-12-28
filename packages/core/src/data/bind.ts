@@ -85,7 +85,7 @@ type Pass = {
   lost: Map<string, Set<string>>
   /** The type of each site value, by name. */
   types: ReadonlyMap<string, string>
-  /** Fields a click cannot set its site value from, with in how many rows and why, by node id and reason. */
+  /** Fields a click cannot set its site value from, with in how many rows and why, by node id, field and reason. */
   unset: Map<string, Unset>
 }
 
@@ -141,7 +141,7 @@ function node(w: Node, c: Pass, depth: number): Node | null {
           continue
         }
         const id = w.id.split('~')[0]!
-        const key = `${id} ${v === undefined}`
+        const key = `${id} ${r.field} ${v === undefined}`
         c.unset.set(key, {
           id,
           field: r.field,
