@@ -128,7 +128,7 @@ function placedBad(
   if (
     !isObj(tool) ||
     Object.keys(tool).some(
-      k => !['name', 'description', 'confirm', 'returns'].includes(k),
+      k => !['name', 'description', 'confirm', 'returns', 'fields'].includes(k),
     ) ||
     (tool.confirm !== undefined && tool.confirm !== 'visitor')
   )
@@ -151,6 +151,26 @@ function placedBad(
       "Only a form's tool can ask the visitor to confirm.",
       'tool.confirm',
     ]
+  const { fields } = f.node.tool!
+  if (fields) {
+    const o = f.origin as Origin
+    if (o.kind !== 'triggerLoaded' || o.class !== 'read')
+      return [
+        'Only a tool that reads a list can ask questions of its own; a form asks with its fields.',
+        'tool.fields',
+      ]
+    const twice = fields.find(q => {
+      const v = Object.hasOwn(o.node.live?.send ?? {}, q.key)
+        ? o.node.live!.send![q.key]
+        : undefined
+      return isObj(v) && 'field' in v
+    })
+    if (twice)
+      return [
+        `"${twice.key}" is already filled from a field of the form.`,
+        `tool.fields.${fields.indexOf(twice)}`,
+      ]
+  }
   const returns = returnsBad(doc, f, f.origin as Origin)
   return returns ? [returns, 'tool.returns'] : null
 }

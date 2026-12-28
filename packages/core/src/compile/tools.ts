@@ -79,7 +79,7 @@ const entry = (p: ToolPlan, trap: string, to?: string) => {
     ...(p.goes && { g: to }),
   }
   // what only the second script can run is wrapped: the first one passes over it, and the second unwraps it when it starts
-  return e.v || e.o || e.g ? { m: e } : e
+  return e.v || e.o || e.g || e.q ? { m: e } : e
 }
 
 const entryOf = (p: ToolPlan, trap: string) => ({
@@ -109,6 +109,7 @@ const entryOf = (p: ToolPlan, trap: string) => ({
   // the script leaves these words out of the text it returns
   ...(p.returns === 'text' ? { x: trap || UI.trap } : {}),
   ...(p.values && { v: p.values }),
+  ...(p.asks && { q: p.asks }),
 })
 
 /**

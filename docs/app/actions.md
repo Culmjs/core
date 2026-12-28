@@ -8,13 +8,13 @@ A site can say which of its actions are **tools**: a form, a live load, a click,
 
 All keys are optional and live in the site document at schema version 2.
 
-| Where          | Key                                               | Holds                                                                                                                                                                                                                                                                                                                |
-| -------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The site       | `agents: { tools: true }`                         | The site's switch. Absent: tools are off                                                                                                                                                                                                                                                                             |
-| A node         | `tool: { name, description, confirm?, returns? }` | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called. `returns` is for a live form or a trigger-loaded node: `"text"` for the node's visible text, or 1 to 8 names of site values that its `then` or `else` stores ([What a call answers](#what-a-call-answers)) |
-| An island node | `acts: ["name", …]`                               | Which of the island's declared acts the page offers                                                                                                                                                                                                                                                                  |
-| A `field`      | `props.description`                               | The description of its parameter                                                                                                                                                                                                                                                                                     |
-| An island      | `acts: [{ name, description, class, input? }]`    | The acts it has, in its descriptor ([islands.md](islands.md))                                                                                                                                                                                                                                                        |
+| Where          | Key                                                        | Holds                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The site       | `agents: { tools: true }`                                  | The site's switch. Absent: tools are off                                                                                                                                                                                                                                                                                                                                                                           |
+| A node         | `tool: { name, description, confirm?, returns?, fields? }` | One tool. `confirm: "visitor"` is for a form's tool only; absent, a form submits when the tool is called. `returns` is for a live form or a trigger-loaded node: `"text"` for the node's visible text, or 1 to 8 names of site values that its `then` or `else` stores ([What a call answers](#what-a-call-answers)). `fields` is for a list that only reads ([A tool that asks a list](#a-tool-that-asks-a-list)) |
+| An island node | `acts: ["name", …]`                                        | Which of the island's declared acts the page offers                                                                                                                                                                                                                                                                                                                                                                |
+| A `field`      | `props.description`                                        | The description of its parameter                                                                                                                                                                                                                                                                                                                                                                                   |
+| An island      | `acts: [{ name, description, class, input? }]`             | The acts it has, in its descriptor ([islands.md](islands.md))                                                                                                                                                                                                                                                                                                                                                      |
 
 A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop. A `description` is plain text: not empty after trimming, with no `<` and no `>`. Culm sets no length limit on a description, no limit on how many tools a page has, and does not refuse control characters in it.
 
@@ -74,7 +74,7 @@ A page carries something only when all of these hold: the build is of a publishe
 - **Marks.** `data-t="<name>"` on a tool's element (several acts of one island are separated by spaces) and `data-tf="<name>"` on the firing element of a trigger-loaded tool. A tool whose element is not drawn, or whose firing element is not, is left out.
 - **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `h` the hints the browser is given (`readOnlyHint` for a class `read` tool, `consequentialHint` for a class `send` one, `untrustedContentHint` when the answer can hold words from a server), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `a: { name }`, the name the island hears; `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to the selector of its field, by its `data-key` (live) or its posted name (static), which passes over a field that is switched off; `s`, the attribute of the state a click changes (`data-s-menu`); `x` when a call also returns the node's text: the label of the form's spam trap, which is left out of it. This is table 2: a plug-in says that its script reads it with `toolScript.table: 2`, and is refused when it registers with another number or none. The table and the marks are experimental.
 - **The script.** `<script defer src="/_culm/agent.js">` with an `integrity` hash, which the site policy lists ([policy.md](policy.md)).
-- **The second script.** `_culm/agent-tools.js`, before the first, only on a page with a tool that needs it: one whose entry is written as `{ "m": { … } }`. Those are a tool with a list in `returns` (`v`: the names `then` stores and the names `else` stores), one with `returns` beside `confirm` (`o: 1`), and a link's (`g`: its address). The plug-in supplies it as `toolScript.more`, at most 3,456 bytes like the first. A plug-in without one stops the build of a page that needs it. When any page needs it, the policy of every page lists its hash.
+- **The second script.** `_culm/agent-tools.js`, before the first, only on a page with a tool that needs it: one whose entry is written as `{ "m": { … } }`. Those are a tool with a list in `returns` (`v`: the names `then` stores and the names `else` stores), one with `returns` beside `confirm` (`o: 1`), a link's (`g`: its address), and one with `fields` (`q`). The plug-in supplies it as `toolScript.more`, at most 3,456 bytes like the first. A plug-in without one stops the build of a page that needs it. When any page needs it, the policy of every page lists its hash.
 - **Full loads.** On a `swap` site a page with a table is loaded in full, not changed in place.
 
 ## What a call answers
@@ -91,6 +91,50 @@ A page carries something only when all of these hold: the build is of a publishe
 - **A list of site values** answers `{ "state": "ready", "values": { "retid": "R-1" } }`, and after a refusal `{ "state": "error", "values": { "why": "full" } }`. A name that only `then` stores does not come with a refusal, so an old number never stands beside a failure. It works when the form hides itself or its dialog closes. The server should send every field that `returns` names: the page skips a field that is not in the reply, and the value of the call before stays. An `else` that stores for one `status` only leaves the value as it was after another: give it a `clear` for that case.
 - **`"text"`** answers the words the node shows, at most 4,000 characters.
 - **Beside `confirm: "visitor"`**, on a live form, the call fills the form, puts the focus on its button and stays open until the visitor has sent it and the server has answered. After 5 minutes it answers `{ "pending": "visitor" }`; so does a call that a later one replaces, or whose page is left. The input schema says that the call stays open. Without `returns` the call answers `{ "pending": "visitor" }` at once.
+
+## A tool that asks a list
+
+A tool of a node that only reads (class `read`) can ask questions that are not on the page:
+
+```json
+{
+  "kind": "list",
+  "repeat": { "max": 10 },
+  "live": {
+    "source": "availability",
+    "load": "trigger",
+    "send": { "guests": { "text": 2 } }
+  },
+  "tool": {
+    "name": "readAvailability",
+    "description": "Free tables for one day.",
+    "returns": "text",
+    "fields": [
+      {
+        "key": "date",
+        "input": "date",
+        "label": "The day",
+        "min": "2026-12-01",
+        "required": true
+      },
+      {
+        "key": "guests",
+        "input": "number",
+        "label": "How many people",
+        "min": 1,
+        "max": 12
+      }
+    ]
+  }
+}
+```
+
+- `fields` has 1 to 12 questions. Each takes props of a `field` node, with the same meaning and the same checks: `key` and `label`, which it must have, `description`, `input` (`text`, `email`, `number`, `date`, `select` or `switch`), `required`, `options`, `min`, `max` and `step`.
+- An answer is sent under its `key` with that one request, in place of a `send` entry of that name. A question left out leaves `send` as it is. The visitor's own press sends what it always did.
+- The list on the page shows the rows the agent asked for, until its next request: the visitor sees what the agent sees.
+- An answer that does not fit is `invalid` with the name of the question, and nothing is sent.
+- A request that writes, a form and a click take no `fields`: a send could carry words the visitor never saw. A `key` that `send` fills from a form field is refused.
+- It runs in the second script (`q`: each question as the input that checks it).
 
 ## `toolsOf`
 

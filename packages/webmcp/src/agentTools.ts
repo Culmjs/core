@@ -20,7 +20,8 @@ export function hostMore(d: Document, w: Window) {
       send = live?.send
     // the tool's own questions: each checked as the browser checks a field of its kind, then sent by this one press.
     // The live script reads `send` during the press, which is made before `run` returns
-    if (e.q && live) {
+    if (e.q) {
+      if (!live) return { ok: false, reason: 'not-ready' }
       const asked: any = {}
       for (const k in Object(input))
         if (has(e.q, k)) {

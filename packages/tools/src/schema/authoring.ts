@@ -799,6 +799,37 @@ const NODE_KEYS: Record<string, Schema> = {
           },
         ],
       },
+      fields: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 12,
+        items: {
+          type: 'object',
+          properties: {
+            key: str,
+            label: str,
+            description: str,
+            input: {
+              enum: ['text', 'email', 'number', 'date', 'select', 'switch'],
+            },
+            required: bool,
+            options: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: { value: str, label: str, group: str },
+                required: ['value', 'label'],
+                additionalProperties: false,
+              },
+            },
+            min: { type: ['number', 'string'] },
+            max: { type: ['number', 'string'] },
+            step: num,
+          },
+          required: ['key', 'label'],
+          additionalProperties: false,
+        },
+      },
     },
     required: ['name', 'description'],
     additionalProperties: false,

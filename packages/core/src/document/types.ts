@@ -959,6 +959,21 @@ export type Tool = {
   confirm?: 'visitor'
   /** A live form, or a trigger-loaded node. A call also answers the node's visible text, or the 1 to 8 site values named here that its `then` (its `else`, when it failed) has just stored. Beside `confirm` the call stays open until the visitor has sent the form, at most 5 minutes. */
   returns?: 'text' | string[]
+  /** A trigger-loaded node that only reads: 1 to 12 questions the tool asks beside its form's fields. Each answer is sent under its `key` with that one request, in place of a `send` entry of the same name. */
+  fields?: ToolField[]
+}
+/** A question of a tool's own: the props of a `field` node, with the same meaning. */
+export type ToolField = {
+  key: string
+  label: string
+  description?: string
+  /** Absent: `text`. */
+  input?: 'text' | 'email' | 'number' | 'date' | 'select' | 'switch'
+  required?: boolean
+  options?: FieldOption[]
+  min?: number | string
+  max?: number | string
+  step?: number
 }
 /** Absent from a site: tools are off. */
 export type Agents = { tools: true }

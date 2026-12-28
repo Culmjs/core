@@ -30,7 +30,17 @@ const plansOf = (doc: SiteDocument, registry = reg) =>
     const plans = toolPlans(doc, registry, p.id)
     assert.deepEqual(
       plans.map(p =>
-        without(p, 'kind', 'live', 'params', 'state', 'act', 'values', 'goes'),
+        without(
+          p,
+          'kind',
+          'live',
+          'params',
+          'state',
+          'act',
+          'values',
+          'goes',
+          'asks',
+        ),
       ),
       toolsOf(doc, registry, p.id),
     )
@@ -1532,5 +1542,166 @@ test('an act number without bounds and a text input carry neither key', () => {
         label: { type: 'string', description: 'Label' },
       },
     },
+  )
+})
+
+test("a tool that only reads asks questions of its own, each checked as a field and described by a field's code", () => {
+  const reads = (
+    fields: unknown,
+    more: Partial<Node> = {},
+    extra: Partial<SiteDocument> = {},
+  ) =>
+    site(
+      [
+        lazy({
+          live: {
+            source: 'read',
+            load: 'trigger',
+            send: { guests: { text: 2 } },
+          },
+          tool: { ...tool('days'), fields: fields as never },
+          ...more,
+        }),
+        button('g', { on: [loads] }),
+      ],
+      extra,
+    )
+  const good = [
+    {
+      key: 'day',
+      input: 'date',
+      label: 'The day',
+      min: '2026-12-01',
+      required: true,
+    },
+    { key: 'guests', input: 'number', label: 'How many', min: 1, max: 12 },
+    {
+      key: 'room',
+      input: 'select',
+      label: 'Where',
+      options: [{ value: 'bar', label: 'The bar' }],
+    },
+    { key: 'late', input: 'switch', label: 'Late' },
+    { key: 'note', label: 'Note', description: 'A wish' },
+  ]
+  const doc = reads(good)
+  assert.deepEqual(found(doc), [])
+  const [plan] = plansOf(doc)
+  assert.deepEqual(plan!.input, {
+    type: 'object',
+    properties: {
+      day: {
+        type: 'string',
+        description: 'The day (from 2026-12-01)',
+        format: 'date',
+      },
+      guests: {
+        type: 'number',
+        description: 'How many',
+        minimum: 1,
+        maximum: 12,
+        multipleOf: 1,
+      },
+      room: {
+        type: 'string',
+        description: 'Where (bar = The bar)',
+        enum: ['', 'bar'],
+      },
+      // no default: left out, the list sends what it always does
+      late: { type: 'boolean', description: 'Late' },
+      note: { type: 'string', description: 'A wish' },
+    },
+    required: ['day'],
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(plan!.asks)), {
+    day: { type: 'date', required: true, min: '2026-12-01' },
+    guests: { type: 'number', min: 1, max: 12 },
+    room: {},
+    late: {},
+    note: { type: 'text' },
+  })
+  const says = (d: SiteDocument) =>
+    validateSite(d, reg)
+      .filter(p => p.path?.startsWith('tool'))
+      .map(p => [p.path, p.message])
+  const q = { key: 'a', label: 'A' }
+  const cases: [unknown, string, RegExp][] = [
+    [[], 'tool.fields', /1 to 12 questions/],
+    ['day', 'tool.fields', /1 to 12 questions/],
+    [
+      Array.from({ length: 13 }, (_, i) => ({ ...q, key: `k${i}` })),
+      'tool.fields',
+      /1 to 12/,
+    ],
+    [[null], 'tool.fields.0', /A question of a tool is/],
+    [[{ ...q, name: 'x' }], 'tool.fields.0', /A question of a tool is/],
+    [[{ label: 'A' }], 'tool.fields.0.key', /Its key is missing/],
+    [[{ key: 'a' }], 'tool.fields.0.label', /Its label is missing/],
+    [[q, q], 'tool.fields.1.key', /Two of its questions have the key "a"\./],
+    [
+      [{ ...q, input: 'password' }],
+      'tool.fields.0.input',
+      /Its input is not one of/,
+    ],
+    [[{ ...q, input: 'number', min: 'x' }], 'tool.fields.0.min', /Its min/],
+    [
+      [{ ...q, input: 'number', min: 3, max: 1 }],
+      'tool.fields.0.min',
+      /min is above its max/,
+    ],
+    [[{ ...q, input: 'select' }], 'tool.fields.0.options', /it needs them/],
+    [[{ ...q, input: 'date', step: 0 }], 'tool.fields.0.step', /not above 0/],
+  ]
+  for (const [fields, path, message] of cases) {
+    const [first, ...rest] = says(reads(fields))
+    assert.equal(first?.[0], path, JSON.stringify(fields))
+    assert.match(first![1]!, message)
+    assert.deepEqual(rest, [], JSON.stringify(fields))
+  }
+  assert.deepEqual(
+    validateSite(reads([{ ...q, input: 'file' }]), reg)[0]!.allowed,
+    ['text', 'email', 'number', 'date', 'select', 'switch'],
+  )
+  // a form asks with its fields, and a request that writes asks nothing the visitor does not see
+  const only = [
+    [
+      'tool.fields',
+      'Only a tool that reads a list can ask questions of its own; a form asks with its fields.',
+    ],
+  ]
+  assert.deepEqual(
+    says(site([x, press('b', { tool: { ...tool('b'), fields: [q] } })])),
+    only,
+  )
+  assert.deepEqual(
+    says(
+      reads(
+        [q],
+        {},
+        {
+          liveSources: [
+            { name: 'read', backend: 'api', path: '/r', method: 'POST' },
+          ],
+        },
+      ),
+    ),
+    only,
+  )
+  // a form that is loaded by a button: its field already fills that name
+  assert.deepEqual(
+    says(
+      site([
+        form('out', [field('i', { key: 'day', label: 'Day' })], {
+          live: {
+            source: 'read',
+            load: 'trigger',
+            send: { day: { field: 'day' } },
+          },
+          tool: { ...tool('days'), fields: [{ key: 'day', label: 'Day' }] },
+        }),
+        button('g', { on: [loads] }),
+      ]),
+    ),
+    [['tool.fields.0', '"day" is already filled from a field of the form.']],
   )
 })

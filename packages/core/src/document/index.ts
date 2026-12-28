@@ -143,6 +143,7 @@ export type {
   SurfaceAction,
   SurfaceProfile,
   Tool,
+  ToolField,
   Track,
   Trigger,
   TriggerDo,

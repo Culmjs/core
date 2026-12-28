@@ -711,52 +711,119 @@ test('a tool inside an inert subtree is not listed', async t => {
   )
 })
 
-test('a read tool with returns: "text" answers the visible text of its list', async t => {
-  const site = await serveSite(t, {
-    prepare: dir =>
-      // a second list on the items source, and the button that loads it
-      edit(dir, 'pages/items.json', ['root', 'children', 99], {
-        id: 'readwrap',
-        kind: 'column',
-        children: [
-          {
-            id: 'readlist',
-            kind: 'list',
-            repeat: { source: 'feed' },
-            live: { source: 'items', load: 'trigger', rows: 'rows' },
-            tool: {
-              name: 'readItems',
-              description: 'Read the items.',
-              returns: 'text',
-            },
-            children: [
-              {
-                id: 'readrow',
-                kind: 'column',
-                children: [
-                  {
-                    id: 'readtitle',
-                    kind: 'text',
-                    props: {
-                      level: 'p',
-                      runs: [
-                        { text: '', bind: { from: 'item', field: 'title' } },
-                      ],
-                    },
+/** A second list on the items source, which the tool `readItems` reads, and the button that loads it. */
+const reading =
+  (tool: object = {}, live: object = {}) =>
+  (dir: string) =>
+    // a second list on the items source, and the button that loads it
+    edit(dir, 'pages/items.json', ['root', 'children', 99], {
+      id: 'readwrap',
+      kind: 'column',
+      children: [
+        {
+          id: 'readlist',
+          kind: 'list',
+          repeat: { source: 'feed' },
+          live: { source: 'items', load: 'trigger', rows: 'rows', ...live },
+          tool: {
+            name: 'readItems',
+            description: 'Read the items.',
+            returns: 'text',
+            ...tool,
+          },
+          children: [
+            {
+              id: 'readrow',
+              kind: 'column',
+              children: [
+                {
+                  id: 'readtitle',
+                  kind: 'text',
+                  props: {
+                    level: 'p',
+                    runs: [
+                      { text: '', bind: { from: 'item', field: 'title' } },
+                    ],
                   },
-                ],
-              },
-            ],
-          },
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'readbtn',
+          kind: 'button',
+          props: { label: 'Read' },
+          on: [{ on: 'click', do: { load: 'readlist' } }],
+        },
+      ],
+    })
+
+test('a read tool asks questions of its own: checked as a field is, sent once, and the visitor’s press as before', async t => {
+  const site = await serveSite(t, {
+    prepare: reading(
+      {
+        fields: [
+          { key: 'day', input: 'date', label: 'Day', min: '2026-05-01' },
+          { key: 'page', input: 'number', label: 'Page', min: 1 },
           {
-            id: 'readbtn',
-            kind: 'button',
-            props: { label: 'Read' },
-            on: [{ on: 'click', do: { load: 'readlist' } }],
+            key: 'room',
+            input: 'select',
+            label: 'Room',
+            options: [{ value: 'bar', label: 'Bar' }],
           },
+          { key: 'late', input: 'switch', label: 'Late' },
         ],
-      }),
+      },
+      { send: { page: { text: 0 } } },
+    ),
   })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const from = site.backend.calls.length
+  const asked = () => site.backend.calls.slice(from).map(c => c.path)
+  for (const [field, bad] of [
+    ['day', { day: 'soon' }],
+    ['day', { day: '2026-04-30' }],
+    ['page', { page: 0 }],
+    ['page', { page: 1.5 }],
+    ['page', { page: '4' }],
+    ['room', { room: 'attic' }],
+    ['late', { late: 'yes' }],
+    ['other', { other: 1 }],
+  ] as const)
+    assert.deepEqual(
+      await call(p, 'readItems', bad),
+      { ok: false, reason: 'invalid', field },
+      JSON.stringify(bad),
+    )
+  assert.deepEqual(asked(), [])
+  const got = (await call(p, 'readItems', {
+    day: '2026-05-02',
+    page: 4,
+    room: 'bar',
+    late: true,
+  })) as { state: string; text: string }
+  assert.equal(got.state, 'ready')
+  assert.match(got.text, /\/4\/0/)
+  await p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent === 'Read').click()`,
+  )
+  await until(() => asked().length === 2, 'the press sent nothing')
+  const [first, second] = asked().map(a =>
+    Object.fromEntries(new URL(a, 'http://x').searchParams),
+  )
+  assert.deepEqual(first, {
+    page: '4',
+    day: '2026-05-02',
+    room: 'bar',
+    late: 'true',
+  })
+  assert.deepEqual(second, { page: '0' })
+})
+
+test('a read tool with returns: "text" answers the visible text of its list', async t => {
+  const site = await serveSite(t, { prepare: reading() })
   const p = await openPage(t, site.origin + '/')
   await items(p, site)
   // not `run`: this result is meant to carry the rows

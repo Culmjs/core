@@ -8,6 +8,7 @@ import {
   type Node,
   type SiteDocument,
   type Tool,
+  type ToolField,
 } from '../document/index.ts'
 import { LAYERS, isOff } from '../document/kinds.ts'
 import { nameOk } from '../document/app.ts'
@@ -142,6 +143,8 @@ export type ToolPlan = ToolEntry & {
   state?: string
   /** An island's act: the name the island hears. */
   act?: string
+  /** The tool's own questions, each as the input that checks it. */
+  asks?: Record<string, Record<string, unknown>>
   /** It goes to another page or part, whose address the call answers. */
   goes?: true
   /** The site values it answers with: those `then` stores, and those `else` does. */
@@ -670,6 +673,115 @@ function schema(
   }
 }
 
+/** What a call may say for a field of the form. */
+function param(
+  { name, field }: { name: string; field: Node },
+  /** The form waits for the visitor. */
+  waits = false,
+): Param {
+  const {
+    input,
+    options,
+    min: low,
+    max: high,
+    step,
+    value,
+    checked,
+  } = field.props!
+  // a slider with no bound of its own still has one: the browser's
+  const slider = input === 'range'
+  const min = low ?? (slider ? 0 : undefined)
+  const max = high ?? (slider ? 100 : undefined)
+  const type = fieldType({ ...field.props }) as Param['type']
+  const num = type === 'number'
+  const tick = type === 'boolean'
+  const date = input === 'date'
+  // the browser checks an address in what compile draws as `type=email`
+  const mail =
+    input === 'email' ||
+    ((input === undefined || input === 'text') &&
+      fieldRole({ ...field.props }) === 'email')
+  const choices =
+    (input === 'select' || input === 'radio') && Array.isArray(options)
+      ? (options as { value: string; label: string; group?: string }[])
+      : undefined
+  // a browser gives a number field with no step a step of 1
+  const stepped = num ? (typeof step === 'number' ? step : 1) : 0
+  // HTML counts steps from the `min` the field writes, else from its `value`, else from 0; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
+  const from = num ? Number(low ?? value ?? 0) : 0
+  const multiple =
+    stepped && from % stepped === 0 && Number.isInteger(stepped * 1024)
+      ? stepped
+      : 0
+  // JSON Schema has no date bound
+  // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
+  const days = date && typeof step === 'number' && step > 1 ? step : 0
+  const note = [
+    days && `every ${days} days from ${min || value || '1970-01-01'}`,
+    date && !days && typeof min === 'string' && `from ${min}`,
+    date && typeof max === 'string' && `to ${max}`,
+    stepped &&
+      !multiple &&
+      `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
+    // the words a visitor picks by, where the value does not say them already
+    choices
+      ?.filter(o => o.group || o.label !== o.value)
+      .map(o => `${o.value} = ${o.group ? `${o.group}: ` : ''}${o.label}`)
+      .join('; '),
+  ].filter(Boolean)
+  // in a form that waits, a choice left out is the visitor's to make
+  const open = waits && input === 'radio' && !!field.props!.required
+  return {
+    name,
+    // a password has already refused the whole declaration
+    type,
+    description:
+      describe(field)! +
+      (note.length ? ` (${note.join(' ')})` : '') +
+      (open ? ' Left out, the visitor chooses.' : ''),
+    required: !!field.props!.required && !open,
+    ...(choices && {
+      // the blank first choice: an optional select can be cleared, a radio group cannot
+      enum: [
+        ...(field.props!.required || input === 'radio' ? [] : ['']),
+        ...choices.map(o => o.value),
+      ],
+    }),
+    ...(num && typeof min === 'number' && { minimum: min }),
+    ...(num && typeof max === 'number' && { maximum: max }),
+    ...(date && { format: 'date' as const }),
+    ...(mail && { format: 'email' as const }),
+    ...(multiple && { multipleOf: multiple }),
+    ...(tick
+      ? { default: checked === true }
+      : value !== undefined && value !== ''
+        ? { default: num ? Number(value) : String(value) }
+        : slider && {
+            default: middle(Number(min), Number(max), stepped),
+          }),
+    // the browser checks it only for what is typed
+    ...(fieldRole({ ...field.props }) === 'subject' &&
+      type === 'string' &&
+      !choices &&
+      !date && { maxLength: 200 }),
+  }
+}
+
+/** What a call may say for a question of the tool's own. Left out, the node sends what it always does: the script knows no default. */
+const asked = (q: ToolField): Param => ({
+  ...param({
+    name: q.key,
+    field: { props: q } as unknown as Node,
+  }),
+  default: undefined,
+})
+
+/** The questions a tool asks beside its form's fields. */
+const questionsOf = (o: Origin): ToolField[] =>
+  o.kind === 'triggerLoaded' && o.class === 'read'
+    ? (o.node.tool?.fields ?? [])
+    : []
+
 function entries(f: Found): ToolEntry[] {
   if (!('origin' in f)) return []
   const { origin: o, node } = f
@@ -716,96 +828,10 @@ function entries(f: Found): ToolEntry[] {
             : 'send',
       node: node.id,
       input: schema(
-        paramsOf(o).map(({ name, field }) => {
-          const {
-            input,
-            options,
-            min: low,
-            max: high,
-            step,
-            value,
-            checked,
-          } = field.props!
-          // a slider with no bound of its own still has one: the browser's
-          const slider = input === 'range'
-          const min = low ?? (slider ? 0 : undefined)
-          const max = high ?? (slider ? 100 : undefined)
-          const type = fieldType({ ...field.props }) as Param['type']
-          const num = type === 'number'
-          const tick = type === 'boolean'
-          const date = input === 'date'
-          // the browser checks an address in what compile draws as `type=email`
-          const mail =
-            input === 'email' ||
-            ((input === undefined || input === 'text') &&
-              fieldRole({ ...field.props }) === 'email')
-          const choices =
-            (input === 'select' || input === 'radio') && Array.isArray(options)
-              ? (options as { value: string; label: string; group?: string }[])
-              : undefined
-          // a browser gives a number field with no step a step of 1
-          const stepped = num ? (typeof step === 'number' ? step : 1) : 0
-          // HTML counts steps from the `min` the field writes, else from its `value`, else from 0; and a validator's float division refuses 0.3 for a step of 0.1, so only a step that binary holds exactly (1024ths) is a `multipleOf`
-          const from = num ? Number(low ?? value ?? 0) : 0
-          const multiple =
-            stepped && from % stepped === 0 && Number.isInteger(stepped * 1024)
-              ? stepped
-              : 0
-          // JSON Schema has no date bound
-          // an HTML date step counts days from `min`, else from the epoch; a step of 1 is the default
-          const days = date && typeof step === 'number' && step > 1 ? step : 0
-          const note = [
-            days && `every ${days} days from ${min || value || '1970-01-01'}`,
-            date && !days && typeof min === 'string' && `from ${min}`,
-            date && typeof max === 'string' && `to ${max}`,
-            stepped &&
-              !multiple &&
-              `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
-            // the words a visitor picks by, where the value does not say them already
-            choices
-              ?.filter(o => o.group || o.label !== o.value)
-              .map(
-                o => `${o.value} = ${o.group ? `${o.group}: ` : ''}${o.label}`,
-              )
-              .join('; '),
-          ].filter(Boolean)
-          // in a form that waits, a choice left out is the visitor's to make
-          const open = waits && input === 'radio' && !!field.props!.required
-          return {
-            name,
-            // a password has already refused the whole declaration
-            type,
-            description:
-              describe(field)! +
-              (note.length ? ` (${note.join(' ')})` : '') +
-              (open ? ' Left out, the visitor chooses.' : ''),
-            required: !!field.props!.required && !open,
-            ...(choices && {
-              // the blank first choice: an optional select can be cleared, a radio group cannot
-              enum: [
-                ...(field.props!.required || input === 'radio' ? [] : ['']),
-                ...choices.map(o => o.value),
-              ],
-            }),
-            ...(num && typeof min === 'number' && { minimum: min }),
-            ...(num && typeof max === 'number' && { maximum: max }),
-            ...(date && { format: 'date' as const }),
-            ...(mail && { format: 'email' as const }),
-            ...(multiple && { multipleOf: multiple }),
-            ...(tick
-              ? { default: checked === true }
-              : value !== undefined && value !== ''
-                ? { default: num ? Number(value) : String(value) }
-                : slider && {
-                    default: middle(Number(min), Number(max), stepped),
-                  }),
-            // the browser checks it only for what is typed
-            ...(fieldRole({ ...field.props }) === 'subject' &&
-              type === 'string' &&
-              !choices &&
-              !date && { maxLength: 200 }),
-          }
-        }),
+        [
+          ...paramsOf(o).map(p => param(p, waits)),
+          ...questionsOf(o).map(asked),
+        ],
         'left' in o ? o.left : [],
         waits && !!returns,
       ),
@@ -862,6 +888,19 @@ function plans(f: Found): ToolPlan[] {
     ...(state === undefined ? {} : { state }),
     ...(live && Array.isArray(returns) && { values }),
     ...(o.kind === 'link' && { goes: true as const }),
+    ...(questionsOf(o).length && {
+      asks: Object.fromEntries(
+        questionsOf(o).map(
+          ({ key, input = 'text', required, min, max, step }) => [
+            key,
+            // the choices and a switch are checked by the schema alone
+            input === 'select' || input === 'switch'
+              ? {}
+              : { type: input, required, min, max, step },
+          ],
+        ),
+      ),
+    }),
     ...(o.kind === 'islandActs' && { act: entry.name }),
   }))
 }
