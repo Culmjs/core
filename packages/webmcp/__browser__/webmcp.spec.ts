@@ -1449,13 +1449,165 @@ test('a form that waits shows all it would send: words in a field that a style h
     failed('invalid', 'password'),
   )
   assert.equal(await code(), '')
-  // the button comes in a later step, and the field before it
+  // the button comes in a later step, and so does the last field
   await hide('[type=submit]', 'none')
-  assert.deepEqual(await call(p, 'book', { password: 'LATER', guests: 2 }), {
+  await hide('label:has([data-key=password])', '')
+  await hide('label:has([data-key=guests])', 'none')
+  assert.deepEqual(await call(p, 'book', { password: 'R', guests: 2 }), {
     pending: 'visitor',
-    unseen: ['password'],
+    unseen: ['guests'],
   })
   assert.deepEqual(saves(site), [])
+})
+
+/** The booking form in three steps, its button in the last. `next` and `back` are tools too, and press the visitor's own buttons. */
+const inSteps = booking({
+  tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
+  required: false,
+  state: [{ name: 'step', values: ['one', 'two', 'three'], initial: 'one' }],
+  live: {
+    source: 'save',
+    load: 'submit',
+    send: Object.fromEntries(
+      ['password', 'table', 'guests'].map(k => [k, { field: k }]),
+    ),
+    then: [],
+    else: [],
+  },
+  children: [
+    ...(
+      [
+        ['one', 'password', {}],
+        [
+          'two',
+          'table',
+          { input: 'select', options: [{ value: 'bar', label: 'The bar' }] },
+        ],
+        ['three', 'guests', { input: 'number' }],
+      ] as const
+    ).map(([is, key, props]) => ({
+      id: `pane${is}`,
+      kind: 'column',
+      style: {
+        when: ['one', 'two', 'three']
+          .filter(v => v !== is)
+          .map(v => ({ state: 'step', is: v, decl: { hidden: true } })),
+      },
+      children: [
+        { id: `bk${key}`, kind: 'field', props: { key, label: key, ...props } },
+        ...(is === 'three'
+          ? [{ id: 'bkgo', kind: 'button', props: { label: 'Book' } }]
+          : []),
+      ],
+    })),
+    ...[1, -1].map(by => ({
+      id: by > 0 ? 'bknext' : 'bkback',
+      kind: 'button',
+      props: { label: by > 0 ? 'Next' : 'Back', type: 'button' },
+      on: [
+        {
+          on: 'click',
+          do: { step: 'step', by, over: ['one', 'two', 'three'] },
+        },
+      ],
+      tool: { name: by > 0 ? 'next' : 'back', description: 'Moves.' },
+    })),
+  ],
+})
+
+test('while a form in steps waits, no tool moves its steps or presses another button, and Enter in a step sends nothing the visitor has yet to see', async t => {
+  const site = await serveSite(t, { prepare: inSteps })
+  const p = await openPage(t, site.origin + '/account/')
+  const step = () => p.evaluate(attr('[data-t=book]', 'data-s-step'))
+  assert.deepEqual(await call(p, 'next'), { state: 'two' })
+  assert.deepEqual(await call(p, 'back'), { state: 'one' })
+  assert.deepEqual(await call(p, 'book', { password: 'R', guests: 2 }), {
+    pending: 'visitor',
+    unseen: ['guests'],
+  })
+  const busy = { ok: false, reason: 'busy', tool: 'book' }
+  assert.deepEqual(await call(p, 'next'), busy)
+  assert.deepEqual(await call(p, 'saveAccount', { title: 'x' }), busy)
+  assert.equal(await step(), 'one')
+  await p.evaluate(`document.querySelector('[data-key=password]').focus()`)
+  await p.key('Enter', true)
+  await p.key('Enter', false)
+  await sleep(300)
+  assert.deepEqual(saves(site), [], 'sent from the first step')
+  // the visitor goes through the steps, and sends it from the last
+  await p.evaluate(click('[data-t=next]'))
+  await p.evaluate(click('[data-t=next]'))
+  assert.equal(await step(), 'three')
+  await p.evaluate(click('[data-t=book] [type=submit]'))
+  await until(() => saves(site).length, 'the visitor’s press sent nothing')
+  await within(
+    async () =>
+      (await step()) === 'three' &&
+      !((await call(p, 'back')) as { ok?: boolean }).ok,
+    'still busy once it was sent',
+  )
+})
+
+test('words for a step that a tool has passed are refused, so the visitor sees each before the button', async t => {
+  const site = await serveSite(t, { prepare: inSteps })
+  const p = await openPage(t, site.origin + '/account/')
+  for (const step of ['two', 'three']) {
+    assert.deepEqual(await call(p, 'next'), { state: step })
+    assert.deepEqual(
+      await call(p, 'book', { password: 'NOT SHOWN', guests: 2 }),
+      failed('invalid', 'password'),
+      step,
+    )
+    assert.equal(
+      await p.evaluate(`document.querySelector('[data-key=password]').value`),
+      '',
+    )
+  }
+  assert.deepEqual(saves(site), [])
+})
+
+test('a field that is laid out but cannot be seen is refused by name; one that fades in as it comes into view is not', async t => {
+  const site = await serveSite(t, {
+    prepare: booking({
+      tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
+      required: false,
+    }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const field = `document.querySelector('[data-t=book] label:has([data-key=password])')`
+  const style = (css: string) =>
+    p.evaluate(`${field}.style.cssText = ${JSON.stringify(css)}; 0`)
+  for (const css of [
+    'opacity:0',
+    'visibility:hidden',
+    'position:absolute;left:-9999px',
+    'height:0;overflow:hidden',
+    'clip-path:inset(50%)',
+  ]) {
+    await style(css)
+    assert.deepEqual(
+      await call(p, 'book', { password: 'NOT SHOWN' }),
+      failed('invalid', 'password'),
+      css,
+    )
+  }
+  await style('position:relative')
+  await p.evaluate(
+    `{const c = document.createElement('div'); c.id = 'cover'; c.style.cssText = 'position:absolute;inset:0;background:#fff'; ${field}.after(c); ${field}.parentNode.style.position = 'relative'}`,
+  )
+  assert.deepEqual(
+    await call(p, 'book', { password: 'NOT SHOWN' }),
+    failed('invalid', 'password'),
+    'under a block',
+  )
+  await p.evaluate(`document.getElementById('cover').remove()`)
+  await style('opacity:0;transition:opacity .3s;margin-top:3000px')
+  await p.evaluate(
+    `new IntersectionObserver(l => l.forEach(i => { if (i.isIntersecting) i.target.style.opacity = 1 })).observe(${field})`,
+  )
+  assert.deepEqual(await call(p, 'book', { password: 'SHOWN' }), {
+    pending: 'visitor',
+  })
 })
 
 test('a form whose submit button is switched off is not sent by its tool', async t => {
@@ -1595,12 +1747,18 @@ test('an open call ends when its page goes or its time is over, and says that a 
       `[...document.querySelectorAll('a')].find(a => a.pathname.replace(/\\/$/, '') === '${path}').click()`,
     )
   const press = `document.activeElement.click()`
+  // a page that has just come in fades, and the form waits once its fields can be seen
+  const waits = () =>
+    untilTrue(
+      p,
+      `document.activeElement.matches('[data-t=book] [type=submit]')`,
+    )
   const listed = () =>
     within(async () => (await names(p)).includes('book'), 'book is not listed')
   const unknown = { ok: false, reason: 'timeout', sent: true }
 
   await start()
-  await sleep(200)
+  await waits()
   await to('/about')
   assert.deepEqual(await answer(), { pending: 'visitor' })
   assert.deepEqual(saves(site), [])
@@ -1608,7 +1766,7 @@ test('an open call ends when its page goes or its time is over, and says that a 
   await p.evaluate(`history.back()`)
   await listed()
   await start()
-  await sleep(200)
+  await waits()
   await p.evaluate(press)
   await to('/about')
   assert.deepEqual(await answer(), unknown)
@@ -1620,7 +1778,7 @@ test('an open call ends when its page goes or its time is over, and says that a 
     `{const real = setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 3e5 ? 600 : ms, ...a)}`,
   )
   await start()
-  await sleep(200)
+  await waits()
   await p.evaluate(press)
   assert.deepEqual(await answer(), unknown)
   assert.equal(saves(site).length, 2)

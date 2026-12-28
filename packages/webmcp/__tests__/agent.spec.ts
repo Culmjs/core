@@ -26,6 +26,9 @@ class El extends EventTarget {
   /** What was done to the element, shared by the whole document. */
   log: string[] = []
   focused = false
+  /** Laid out with an opacity of 0. */
+  clear = false
+  place = 0
   constructor(tag: string, attrs: Record<string, string>, kids: El[]) {
     super()
     this.tag = tag
@@ -113,9 +116,17 @@ class El extends EventTarget {
   querySelector(sel: string) {
     return El.prototype.querySelectorAll.call(this, sel)[0] ?? null
   }
-  checkVisibility() {
+  checkVisibility(o?: { opacityProperty?: number }) {
     checks++
-    return this.shown
+    return this.shown && !(o?.opacityProperty && this.clear)
+  }
+  // each at a place of its own; the document finds it there again
+  getBoundingClientRect() {
+    return { x: this.place * 10, y: 0, width: 8, height: 8 }
+  }
+  scrollIntoView() {}
+  compareDocumentPosition(other: El) {
+    return this.place < other.place ? 4 : 2
   }
   // the text of what is shown; an input's value is not text
   get innerText(): string {
@@ -178,7 +189,11 @@ class Observer {
       this.node.watches = this.node.watches.filter(w => w.o !== this)
   }
 }
-Object.assign(globalThis, { MutationObserver: Observer, Element: El })
+Object.assign(globalThis, {
+  MutationObserver: Observer,
+  Element: El,
+  HTMLElement: El,
+})
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
 afterEach(() => mock.timers.reset())
@@ -244,12 +259,20 @@ function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
     root.kids.push(el)
   }
   const all = (e: El): El[] => [e, ...e.kids.flatMap(all)]
-  for (const e of all(root)) e.log = log
+  const placed = all(root)
+  placed.forEach((e, i) => {
+    e.log = log
+    e.place = i
+  })
   const d = {
     documentElement: root,
     querySelector: (s: string) => root.querySelector(s),
     querySelectorAll: (s: string) => root.querySelectorAll(s),
     getAnimations: () => fades,
+    elementFromPoint(x: number) {
+      const e = placed[Math.floor(x / 10)]
+      return e?.shown ? e : root
+    },
     getElementById: (id: string) => root.querySelector(`[id="${id}"]`),
     modelContext:
       mc === undefined
@@ -670,6 +693,52 @@ test('while a form waits, every other call that acts is busy with the name of it
   assert.deepEqual(await page.call('sort'), busy)
   page.root.kids.splice(page.root.kids.indexOf(f.form), 1)
   assert.deepEqual(await page.call('sort'), 1)
+})
+
+test('a field that is displayed gets a moment to fade in; a press or a page change in it ends the call', async () => {
+  const fading = async (then: (page: any, f: any) => void) => {
+    const f = formPage('name')
+    f.field.clear = true
+    const page = boot(
+      [save({ w: 1 }), entry('next', 'c')],
+      [f.form, h('button', { 'data-t': 'next' })],
+    )
+    const got = page.call('save', { title: 'Hello' })
+    await flush()
+    // the form is not to be written by two calls at once
+    for (const name of ['save', 'next'])
+      assert.deepEqual(await page.call(name, { title: 'x' }), {
+        ok: false,
+        reason: 'busy',
+        tool: 'save',
+      })
+    then(page, f)
+    for (let n = 0; n < 12; n++) {
+      mock.timers.tick(99)
+      await flush()
+    }
+    return [await got, await page.call('next'), f.field.value]
+  }
+  const unknown = (sent: boolean) => ({ ok: false, reason: 'timeout', sent })
+  assert.deepEqual(await fading((_, f) => (f.field.clear = false)), [
+    { pending: 'visitor' },
+    { ok: false, reason: 'busy', tool: 'save' },
+    'Hello',
+  ])
+  // one that stays as it was is refused
+  assert.deepEqual(await fading(() => {}), [invalid('title'), {}, ''])
+  assert.deepEqual(
+    (await fading((page, f) => page.submit(f.form)))[0],
+    unknown(true),
+  )
+  assert.deepEqual(
+    (
+      await fading((page, f) =>
+        page.root.kids.splice(page.root.kids.indexOf(f.form), 1),
+      )
+    ).slice(0, 2),
+    [unknown(false), {}],
+  )
 })
 
 test('a form does not begin to wait while another call that acts is on its way', async () => {
