@@ -124,7 +124,13 @@ function site(more: Partial<SiteDocument> = {}): SiteDocument {
   return doc
 }
 
-type Rig = { p: Page; origin: string; hits: string[] }
+type Rig = {
+  p: Page
+  origin: string
+  hits: string[]
+  /** Another tab of the same browser, with the same storage. */
+  tab: (path: string) => Promise<Page>
+}
 async function open(
   t: TestContext,
   doc: SiteDocument,
@@ -170,13 +176,16 @@ async function open(
   const b = await openBrowser()
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
-  const p = await b.browser.newPage()
-  t.after(() => p.close())
-  await p.unblock()
-  await p.setViewport(1280, 900)
-  await p.setReducedMotion(false)
-  assert.ok((await p.goto(origin + start, 10000)).ok)
-  return { p, origin, hits, built }
+  const tab = async (path: string) => {
+    const p = await b.browser.newPage()
+    t.after(() => p.close())
+    await p.unblock()
+    await p.setViewport(1280, 900)
+    await p.setReducedMotion(false)
+    assert.ok((await p.goto(origin + path, 10000)).ok)
+    return p
+  }
+  return { p: await tab(start), origin, hits, built, tab }
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -966,6 +975,244 @@ test('a built fixture site with navigation swaps by its real addresses, behind a
   const icon = `${dev.url.replace(/\/$/, '')}/favicon.ico`
   assert.deepEqual(
     errors.filter(e => !e.endsWith(icon)),
+    [],
+  )
+})
+
+/** Pages that keep values between visits, one that lives as long as its tab, and a secret. */
+const kept = (more: Partial<SiteDocument> = {}) =>
+  site({
+    backends: [{ name: 'api', url: 'https://api.example' }],
+    values: [
+      { name: 'q', type: 'text', initial: '', keep: 'visits' },
+      { name: 'n', type: 'number', initial: 1, keep: 'visits' },
+      { name: 'on', type: 'boolean', initial: false, keep: 'visits' },
+      { name: 'mine', type: 'text', initial: '', keep: 'tab' },
+      {
+        name: 'key',
+        type: 'text',
+        initial: '',
+        keep: 'tab',
+        secret: { backend: 'api' },
+      },
+    ],
+    ...more,
+  })
+const values = (p: Page) =>
+  p.evaluate<unknown[]>(`['q','n','on','mine'].map(n => __culm.get(n))`)
+/** Long enough for a storage event to reach the other tab. */
+const quiet = () => sleep(300)
+
+test('tabs: a value kept between visits changes and clears in every open tab, after a swap too', async t => {
+  const { p, tab } = await open(t, kept())
+  const other = await tab('/')
+  await p.evaluate(
+    `__culm.set('q','red'), __culm.set('n',4), __culm.set('on',true), __culm.set('mine','a')`,
+  )
+  await until(other, `__culm.get('on') === true`)
+  assert.deepEqual(await values(other), ['red', 4, true, ''])
+  assert.equal(
+    await other.evaluate(
+      `document.querySelector('[data-v-text=q]').textContent + document.documentElement.getAttribute('data-v-q')`,
+    ),
+    'redred',
+  )
+  // a page that was swapped in hears it, and tells
+  await mark(other)
+  await visit(other, '/about/', 'About page')
+  assert.ok(await same(other), 'a swap, not a load')
+  await p.evaluate(`__culm.set('q','')`)
+  await until(other, `__culm.get('q') === ''`)
+  await other.evaluate(`__culm.set('q','blue')`)
+  await until(p, `__culm.get('q') === 'blue'`)
+  // the visitor, or another script, empties the storage
+  await p.evaluate(`localStorage.clear()`)
+  await until(other, `__culm.get('n') === 1`)
+  assert.deepEqual(await values(other), ['', 1, false, ''])
+  assert.deepEqual([...p.errors, ...other.errors], [])
+})
+
+test('tabs: a bound field that is typed in keeps its text, and one that is not follows', async t => {
+  const doc = kept()
+  const bound = (id: string): Node =>
+    ({
+      ...node(id, 'field'),
+      props: { label: id, post: id, input: 'text' },
+      bind: { value: { from: 'value', field: 'q' } },
+    }) as Node
+  doc.pages[0]!.root.children!.push({
+    ...node('fm', 'form', [bound('typed'), bound('idle')]),
+    props: { formId: 'F' },
+  } as Node)
+  const { p, tab } = await open(t, doc)
+  const other = await tab('/')
+  await other.evaluate(
+    `(e => { e.focus(); document.execCommand('insertText', false, 'half a wo') })(document.querySelector('[name=typed]'))`,
+  )
+  await p.evaluate(`__culm.set('q','from the first tab')`)
+  await until(other, `__culm.get('q') !== ''`)
+  await until(
+    other,
+    `document.querySelector('[name=idle]').value === 'from the first tab'`,
+  )
+  assert.equal(
+    await other.evaluate(`document.querySelector('[name=typed]').value`),
+    'half a wo',
+  )
+  assert.equal(await other.evaluate(`document.activeElement.name`), 'typed')
+  await p.evaluate(`__culm.set('q','')`)
+  await until(other, `document.querySelector('[name=idle]').value === ''`)
+  assert.equal(
+    await other.evaluate(`document.querySelector('[name=typed]').value`),
+    'half a wo',
+  )
+  assert.deepEqual([...p.errors, ...other.errors], [])
+})
+
+test('tabs: two tabs that write at once settle on one value and then write no more', async t => {
+  const { p, tab } = await open(t, kept())
+  const other = await tab('/')
+  for (const x of [p, other])
+    await x.evaluate(`(() => {
+      window.__writes = 0
+      for (const k of ['setItem', 'removeItem']) {
+        const f = Storage.prototype[k]
+        Storage.prototype[k] = function (...a) { window.__writes++; return f.apply(this, a) }
+      }
+    })()`)
+  const burst = (who: string) =>
+    `(async () => { for (let i = 0; i < 40; i++) { __culm.set('q', '${who}' + i); if (i % 8 === 7) await new Promise(r => setTimeout(r, 5)) } })()`
+  await Promise.all([p.evaluate(burst('a')), other.evaluate(burst('b'))])
+  await quiet()
+  const writes = () =>
+    Promise.all([p, other].map(x => x.evaluate<number>(`window.__writes`)))
+  const before = await writes()
+  await quiet()
+  assert.deepEqual(await writes(), before, 'the tabs went quiet')
+  const [a, b, stored] = [
+    await p.evaluate(`__culm.get('q')`),
+    await other.evaluate(`__culm.get('q')`),
+    await p.evaluate(`JSON.parse(localStorage.getItem('culm-v-q'))`),
+  ]
+  assert.deepEqual([a, b], [stored, stored])
+  assert.match(String(stored), /^[ab]\d+$/)
+  // one change is one write in the tab that made it, and none that changes anything in the other
+  await p.evaluate(`__culm.set('q','last')`)
+  await until(other, `__culm.get('q') === 'last'`)
+  await quiet()
+  const after = await writes()
+  assert.equal(after[0], before[0]! + 1)
+  assert.ok(after[1]! <= before[1]! + 1)
+  assert.deepEqual([...p.errors, ...other.errors], [])
+})
+
+test('tabs: damaged or foreign text in the storage changes nothing', async t => {
+  const { p, tab } = await open(t, kept())
+  const other = await tab('/')
+  await p.evaluate(`__culm.set('q','good'), __culm.set('n',7)`)
+  await until(other, `__culm.get('n') === 7`)
+  for (const [name, bad] of [
+    ['q', '{"a'],
+    ['q', 'null'],
+    ['q', '["x"]'],
+    ['q', '12'],
+    ['n', '"9"'],
+    ['n', '1e999'],
+    ['n', ''],
+    ['on', '"true"'],
+    ['nobody', '"x"'],
+  ])
+    await p.evaluate(
+      `localStorage.setItem('culm-v-${name}', ${JSON.stringify(bad)})`,
+    )
+  // storage that is none of ours, and the wrong storage
+  await p.evaluate(`localStorage.setItem('q', '"x"')`)
+  await other.evaluate(
+    `dispatchEvent(new StorageEvent('storage', { key: 'culm-v-q', newValue: '"x"', storageArea: sessionStorage }))`,
+  )
+  await quiet()
+  assert.deepEqual(await values(other), ['good', 7, false, ''])
+  // a good value after it is taken
+  await p.evaluate(`localStorage.setItem('culm-v-q', '"better"')`)
+  await until(other, `__culm.get('q') === 'better'`)
+  assert.deepEqual([...p.errors, ...other.errors], [])
+})
+
+test('tabs: a browser that refuses the storage leaves each tab with its own value, and no error', async t => {
+  const { p, tab } = await open(t, kept())
+  const other = await tab('/')
+  // full: the write fails, so the other tab hears nothing
+  await p.evaluate(`(() => {
+    const f = Storage.prototype.setItem
+    window.__full = () => { Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') } }
+    window.__room = () => { Storage.prototype.setItem = f }
+    __full()
+    __culm.set('q', 'alone')
+  })()`)
+  await quiet()
+  assert.equal(await p.evaluate(`__culm.get('q')`), 'alone')
+  assert.equal(await other.evaluate(`__culm.get('q')`), '')
+  // blocked: reading the storage itself throws
+  await p.evaluate(`__room(), __culm.set('q', 'shared')`)
+  await until(other, `__culm.get('q') === 'shared'`)
+  await other.evaluate(
+    `void Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('no', 'SecurityError') } })`,
+  )
+  await p.evaluate(`__culm.set('q', 'later')`)
+  await quiet()
+  assert.equal(await other.evaluate(`__culm.get('q')`), 'shared')
+  await other.evaluate(`__culm.set('q', 'own')`)
+  assert.equal(await other.evaluate(`__culm.get('q')`), 'own')
+  assert.deepEqual([...p.errors, ...other.errors], [])
+})
+
+test('tabs: a page where the name is another value is left alone, and a secret is never shared', async t => {
+  // the pages of one address may come from two sites, or from two builds of one
+  const swap = (path: string, body: string) =>
+    path.startsWith('/about')
+      ? body.replace('"q":["text","","visits"]', '"q":["number",3,"visits"]')
+      : path.startsWith('/mail')
+        ? body
+            .replace('"q":["text","","visits"]', '"q":["text","","tab"]')
+            // validation refuses this one: the script does not count on it
+            .replace('"key":["text","","tab"', '"key":["text","","visits"')
+        : body
+  const { p, tab } = await open(t, kept(), '/', registry, swap)
+  const other = await tab('/')
+  const number = await tab('/about/')
+  const own = await tab('/mail/')
+  assert.equal(await number.evaluate(`__culm.get('q')`), 3)
+  assert.match(
+    await own.evaluate<string>(
+      `document.getElementById('culm-live').textContent`,
+    ),
+    /"q":\["text","","tab"\].*"key":\["text","","visits","api"\]/,
+  )
+  await p.evaluate(`__culm.set('q','red')`)
+  await until(other, `__culm.get('q') === 'red'`)
+  await quiet()
+  assert.equal(await number.evaluate(`__culm.get('q')`), 3)
+  assert.equal(await own.evaluate(`__culm.get('q')`), '')
+  // and it did not write its own over the text
+  assert.equal(
+    await p.evaluate(`localStorage.getItem('culm-v-q')`),
+    JSON.stringify('red'),
+  )
+  await p.evaluate(`__culm.set('key','s3cret-token')`)
+  await p.evaluate(`localStorage.setItem('culm-v-key', '"forged"')`)
+  await quiet()
+  for (const x of [other, number, own])
+    assert.equal(
+      await x.evaluate(`document.documentElement.getAttribute('data-v-key')`),
+      'unset',
+    )
+  assert.ok(
+    !(await p.evaluate<string>(`JSON.stringify({ ...localStorage })`)).includes(
+      's3cret',
+    ),
+  )
+  assert.deepEqual(
+    [p, other, number, own].flatMap(x => x.errors),
     [],
   )
 })

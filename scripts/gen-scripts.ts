@@ -21,6 +21,7 @@ import {
   OPEN_SOURCE,
   SAY_SOURCE,
   SHARE_SOURCE,
+  TABS_SOURCE,
 } from '../packages/core/src/scripts/base.ts'
 
 const dir = new URL('../packages/core/src/scripts/', import.meta.url)
@@ -218,6 +219,7 @@ export function render(checked = RELEASE_CHECKED): string {
     DAYS_SCRIPT: minify(DAYS_SOURCE),
     SAY_SCRIPT: minify(SAY_SOURCE),
     SHARE_SCRIPT: minify(SHARE_SOURCE),
+    TABS_SCRIPT: minify(TABS_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),
     TIMELINE_SCRIPT: renderTimeline(),

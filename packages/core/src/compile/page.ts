@@ -59,6 +59,7 @@ import {
   SAY_SCRIPT,
   SHARE_SCRIPT,
   STATES_SCRIPT,
+  TABS_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_SCRIPT,
   GPU_LOADER_SCRIPT,
@@ -127,7 +128,7 @@ import {
   withPolicy,
   type PageScript,
 } from './gpuPolicy.ts'
-import { addressValues, countElements, lowerLive } from './live.ts'
+import { addressValues, countElements, isLive, lowerLive } from './live.ts'
 import {
   islandAssets,
   islandScripts,
@@ -976,6 +977,27 @@ export function build(
       p.follow?.held,
     )
   if (keep) keep.tree = site
+  // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
+  const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
+  // a frame is granted the sources a person wrote for it, and no more: the page's grant table and the sources the live script then knows
+  const frames = mode === 'live' && !p.ids ? usedFrames(site, p.islands) : []
+  const grants = new Map(
+    frames.flatMap(f => {
+      const mine = (doc.grants ?? [])
+        .filter(g => g.island === f.def.name)
+        .map(g => g.source)
+      return mine.length ? [[f.def.name, mine] as const] : []
+    }),
+  )
+  const hasIslands = islands.length > 0 || frames.length > 0
+  // only an island in the page can read the site: a frame's origin is opaque
+  const fetchSelf = islands.some(u => u.def.fetch === 'self')
+  const islandSources = [
+    ...islands.flatMap(u => u.def.sources ?? []),
+    ...[...grants.values()].flat(),
+  ]
+  // the page needs the live script for more than what is written on it
+  const liveUsed = readValues.size > 0 || islandSources.length > 0
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly
     ? PLAYBACK_TIMELINE_SCRIPT
@@ -1061,6 +1083,11 @@ export function build(
       site,
       e => !!e.attrs?.['data-say'] || !!e.attrs?.['data-ls'],
     )
+    // a value of the site that is kept between visits, on a page whose live script holds it
+    const tabs =
+      !p.ids &&
+      !!doc.values?.some(v => v.keep === 'visits' && !v.secret) &&
+      (liveUsed || anyElement(site, isLive))
     const days = anyElement(site, e => !!e.attrs?.['data-day'])
     const calendar = anyElement(site, e => !!e.attrs?.['data-cal'])
     scripts.push({
@@ -1076,6 +1103,7 @@ export function build(
         (follows ? FOLLOW_SCRIPT : '') +
         (says ? SAY_SCRIPT : '') +
         (site.attrs?.['data-q'] ? SHARE_SCRIPT : '') +
+        (tabs ? TABS_SCRIPT : '') +
         (days ? DAYS_SCRIPT : '') +
         (calendar ? CALENDAR_SCRIPT : ''),
     })
@@ -1131,25 +1159,6 @@ export function build(
     )
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
-  // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
-  const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
-  // a frame is granted the sources a person wrote for it, and no more: the page's grant table and the sources the live script then knows
-  const frames = mode === 'live' && !p.ids ? usedFrames(site, p.islands) : []
-  const grants = new Map(
-    frames.flatMap(f => {
-      const mine = (doc.grants ?? [])
-        .filter(g => g.island === f.def.name)
-        .map(g => g.source)
-      return mine.length ? [[f.def.name, mine] as const] : []
-    }),
-  )
-  const hasIslands = islands.length > 0 || frames.length > 0
-  // only an island in the page can read the site: a frame's origin is opaque
-  const fetchSelf = islands.some(u => u.def.fetch === 'self')
-  const islandSources = [
-    ...islands.flatMap(u => u.def.sources ?? []),
-    ...[...grants.values()].flat(),
-  ]
   const favicon = faviconHref(options)
   const prefetch =
     mode === 'live' && !p.ids
@@ -1211,7 +1220,7 @@ export function build(
             // the config and the script tag
             2,
           {
-            used: readValues.size > 0 || islandSources.length > 0,
+            used: liveUsed,
             sources: islandSources,
             grants,
             pageHref: slug => href({ page: slug }, doc, p.links),

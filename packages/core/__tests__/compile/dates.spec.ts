@@ -6,6 +6,7 @@ import {
   FOLLOW_SCRIPT,
   SAY_SCRIPT,
   SHARE_SCRIPT,
+  TABS_SCRIPT,
   compilePage,
   compileSurface,
   validateSite,
@@ -150,6 +151,7 @@ test('a part of the page script that fails leaves the rest running', () => {
     FOLLOW_SCRIPT,
     SAY_SCRIPT,
     SHARE_SCRIPT,
+    TABS_SCRIPT,
     DAYS_SCRIPT,
     CALENDAR_SCRIPT,
   }))

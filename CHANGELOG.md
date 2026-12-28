@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A field takes `bind`**, on `value` or `checked`: it follows a site value until the visitor changes it, or is filled from its row, on sites and surfaces.
 - **A block takes `announce` and a state takes `lasts`**: a screen reader says a price or a message when it changes, and a message leaves by itself after the time given.
 - **A site value takes `query` and `pattern`**: `/track/?n=PW-4471` fills it before the first request, if the text matches.
+- **Open tabs share a `keep: "visits"` value**: a change or a clear in one tab shows in the others. A field being typed in keeps its text; a secret is never shared.
 - **A date field takes `"today"` as `min` or `max`, and `days`**, the days of the week that can be chosen. The label `wrongDay` is what it says of another.
 - **A date field takes `"calendar": "persian"`**: day, month and year in lists, sent as `YYYY-MM-DD`.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.

@@ -289,6 +289,26 @@ go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
 })()`
 
 /**
+ * Added only for a page with the live script on a site that keeps a value for `visits`: such a value follows the other open tabs.
+ * It reads what the storage holds now, not what the event says, so a tab never writes back a text that another tab has replaced:
+ * `set` then finds the same text there, which makes no new event. A text of another type is not ours and changes nothing.
+ */
+export const TABS_SOURCE = `;(function(){
+var w=window,d=document;
+if(d._Q)return;
+d._Q=1;
+addEventListener("storage",e=>{try{
+var s=w.localStorage,v=JSON.parse(d.getElementById("culm-live").textContent).v;
+if(e.storageArea==s)for(let n in v)try{
+var k="culm-v-"+n,a=v[n],x=a[1],t=s.getItem(k);
+if(a[2]!="visits"||a[3]||e.key!=null&&e.key!=k)continue;
+if(t!=null){t=JSON.parse(t);if(typeof t!=typeof x||t===1/0||t===-1/0)continue;x=t}
+w.__culm.set(n,x)
+}catch(e){}
+}catch(e){}})
+})()`
+
+/**
  * Added only for a date field with `"today"` or `days`. `data-day` on its input: `{ min?: 1, max?: 1, days?: <0 is Sunday>[], say? }`.
  * It listens in the bubble phase: the form part clears a field's message in the capture phase of the same event.
  */

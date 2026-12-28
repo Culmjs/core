@@ -55,7 +55,9 @@ A live node holds the reserved state `live` with values `loading`, `sending` (a 
 
 - **`view`**: in the page's memory. It survives an in-place page change, and is gone on a reload, a new visit or any full page load (see [Changing pages in place](#changing-pages-in-place) for when a change is not in place).
 - **`tab`**: in `sessionStorage`. It survives a reload and is gone when the tab closes.
-- **`visits`**: in `localStorage`. It survives visits.
+- **`visits`**: in `localStorage`. It survives visits, and the open tabs of the site share it: a change in one, or its return to `initial`, shows in the others at once. A live block that sends the value asks again in each tab.
+
+A field bound to a shared value keeps what the visitor typed in it. When two tabs change a value at the same time, both end with the text that was stored last. A page on which the name has another `type` or `keep` is not touched. `view` and `tab` values, and every secret, stay in their own tab.
 
 ### A value from the address
 

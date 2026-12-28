@@ -57,6 +57,9 @@ export function addressValues(doc: SiteDocument): string | undefined {
 
 /** The attributes that make a page need the live script. */
 const LIVE_ATTRS = ['data-l', 'data-l-on', 'data-v-text']
+/** Whether an element makes its page need the live script. */
+export const isLive = (e: HtmlNode): boolean =>
+  LIVE_ATTRS.some(k => e.attrs?.[k] !== undefined)
 
 /** What Task 7 adds: islands with their own sources. */
 export type LiveExtra = {
@@ -109,7 +112,7 @@ export function lowerLive(
   const visit = (e: HtmlNode | string) => {
     if (typeof e === 'string') return
     const a = e.attrs ?? {}
-    if (LIVE_ATTRS.some(k => a[k] !== undefined)) used = true
+    if (isLive(e)) used = true
     if (typeof a['data-l'] === 'string') {
       const live = parse(a['data-l'])
       if (typeof live.source === 'string') sources.add(live.source)

@@ -17,7 +17,7 @@ const hosts = [
  * Names shared across scripts on purpose:
  * - `_r`: `document` marker `navHost` clears so a swapped-in page re-runs `statesHost`
  * - `_P`: state write hook `statesHost` exposes, and `liveHost` and the form script in `base` call
- * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost`, `islandsHost` and the share script in `base`
+ * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost`, `islandsHost` and the share and tabs scripts in `base`
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
