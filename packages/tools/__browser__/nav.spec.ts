@@ -1516,7 +1516,9 @@ const EMPTY = `(() => {
 
 test('back: a page with a source that sends cookies loads again, also with no value and after a swap; a public one is left alone', async t => {
   const alone = await open(t, cookied(), '/about/')
+  await fill(alone.p, 'name', 'half a wo')
   assert.equal(await backAgain(alone.p, ''), 'loads')
+  assert.equal(await typed(alone.p, 'name'), '', 'what was typed goes')
   // where links swap the page in place, the document began on a page without the part
   const doc = cookied()
   doc.navigation = 'swap'
@@ -1645,22 +1647,36 @@ test('back: after a sign-out in this tab or another, the page the browser kept s
 })
 
 test('back: the page the browser really kept is never blank for good, with the server gone or scripts off', async t => {
-  for (const how of ['nothing', 'cut', 'scripts off'] as const) {
+  for (const how of ['up', 'nothing', 'cut', 'scripts off'] as const) {
     const { p, origin, fail } = await open(t, cookied(), '/about/')
     await p.evaluate(
       `document.querySelector('main').append('Ada owes 40'), addEventListener('pagehide', e => sessionStorage.setItem('kept', e.persisted)), void 0`,
     )
+    await fill(p, 'name', 'half a wo')
     await mark(p)
     await leave(p, `location.href = '/'`)
     await until(p, `document.title.startsWith('Home') && window.__culm`)
     if ((await p.evaluate(`sessionStorage.getItem('kept')`)) !== 'true')
       return t.skip(NO_BACK)
     if (how === 'scripts off') await p.setScripts(false)
-    else fail(how)
+    else if (how !== 'up') fail(how)
     await leave(p, `history.back()`)
-    if (how === 'cut') await until(p, `location.protocol === 'chrome-error:'`)
+    if (how === 'up') {
+      await until(
+        p,
+        `window.__same !== 1 && document.title.startsWith('About') && window.__culm`,
+      )
+      await sleep(300)
+      assert.equal(await typed(p, 'name'), '', 'what was typed goes')
+    } else if (how === 'cut')
+      await until(p, `location.protocol === 'chrome-error:'`)
     else {
       await until(p, EMPTY, how)
+      // with scripts it was emptied for the new load; without them it is only covered
+      assert.equal(
+        await p.evaluate(`document.body.textContent.includes('Ada')`),
+        how === 'scripts off',
+      )
       assert.equal(await p.evaluate(`location.href`), origin + '/about/')
       assert.ok(await same(p), 'the page that was kept')
     }
