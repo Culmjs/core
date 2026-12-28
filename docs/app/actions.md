@@ -38,7 +38,7 @@ A `tool` needs exactly one of these origins. An island node carries `acts` and n
 
 A static form posts each field under its `post` name, else one of four default names (`name`, `email`, `subject`, `message`); two fields with one name refuse the tool. A live form names its parameters by `send` and has no such cap.
 
-- **A trigger-loaded tool is class `read`** when its live source is read with `GET` (the default) and none of the node's `then` or `else` replies stores a value, clears one or navigates. Otherwise it is `send`.
+- **A trigger-loaded tool is class `read`** when its live source is read with `GET` (the default) and none of the node's `then` or `else` replies stores a value, clears one or navigates; otherwise it is `send`. One that would be `read` is `page` when a reply has `show` or `close`, or when a form with `confirm: "visitor"` is in the node: it could hide that form. It has no hint for the browser, asks nothing more of the visitor, and is `busy` while a form waits.
 - **A trigger-loaded live node needs exactly one firing node**: one other node whose `click` or `submit` trigger does `load` of it. `toolsOf` reports it as `fire`.
 - **A trigger-loaded tool has parameters only when the live node is itself a form**, because only a form can send a field. A form cannot also be the list that draws the rows, so today no document can both send a field's value and draw what comes back.
 - **Visible field.** A field is visible when it is not hidden on every one of the three layouts (desktop, tablet, phone). The form's trap input (`website`) and a static form's hidden `form` input are never parameters. A live-form field with no `key` cannot be named by `send`, so it is never a parameter.
@@ -95,11 +95,11 @@ A page carries something only when all of these hold: the build is of a publishe
 
 - **A list of site values** answers `{ "state": "ready", "values": { "retid": "R-1" } }`, and after a refusal `{ "state": "error", "values": { "why": "full" } }`. A name that only `then` stores does not come with a refusal, so an old number never stands beside a failure. It works when the form hides itself or its dialog closes. The server should send every field that `returns` names: the page skips a field that is not in the reply, and the value of the call before stays. An `else` that stores for one `status` only leaves the value as it was after another: give it a `clear` for that case.
 - **`"text"`** answers the words the node shows, at most 4,000 characters.
-- **Beside `confirm: "visitor"`**, on a live form, the call fills the form, puts the focus on its button and stays open until the visitor has sent it and the server has answered. After 5 minutes it answers `{ "pending": "visitor" }`; so does a call that a later one replaces, or whose page is left. The input schema says that the call stays open. Without `returns` the call answers `{ "pending": "visitor" }` at once.
+- **Beside `confirm: "visitor"`**, on a live form, the call fills the form, leaves the focus where it is and stays open until the visitor has sent it and the server has answered. After 5 minutes it answers `{ "pending": "visitor" }`; so does a call that a later one replaces, or whose page is left. The input schema says that the call stays open. Without `returns` the call answers `{ "pending": "visitor" }` at once.
 
 ## A tool that asks a list
 
-A tool of a node that only reads (class `read`) can ask questions that are not on the page:
+A tool of a node that only reads (class `read`, or `page` as above) can ask questions that are not on the page:
 
 ```json fragment
 {

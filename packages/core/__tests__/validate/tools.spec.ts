@@ -1662,6 +1662,62 @@ test('an act number without bounds and a text input carry neither key', () => {
   )
 })
 
+test('a tool that can put a form away is not one that reads, and is no more than a change of the page', () => {
+  const one = (
+    then: object[],
+    more: Partial<Node> = {},
+    other: object[] = [],
+  ) =>
+    site([
+      x,
+      {
+        ...node('holder', 'column', [
+          lazy({
+            live: {
+              source: 'read',
+              load: 'trigger',
+              then,
+              else: other,
+            } as never,
+            ...more,
+          }),
+        ]),
+        props: { layer: 'popover-auto' },
+        state: [{ name: 'view', values: ['on', 'off'], initial: 'on' }],
+      } as Node,
+      button('go', { on: [loads] }),
+    ])
+  const is = (doc: SiteDocument) => {
+    assert.deepEqual(found(doc), [])
+    return plansOf(doc)[0]!.class
+  }
+  const show = { show: 'view', is: 'off' }
+  assert.equal(is(one([])), 'read')
+  assert.equal(is(one([show])), 'page')
+  assert.equal(is(one([], {}, [show])), 'page')
+  assert.equal(is(one([{ close: true }])), 'page')
+  assert.equal(is(one([], {}, [{ close: true }])), 'page')
+  // it still asks its own questions
+  const asks = {
+    tool: {
+      ...tool('refresh'),
+      fields: [{ key: 'day', input: 'text', label: 'Day' }],
+    },
+  } as never
+  assert.equal(is(one([show], asks)), 'page')
+  assert.ok(plansOf(one([show], asks))[0]!.asks)
+  // what it reads can hide the form in it for as long as it loads
+  const around = (confirm?: 'visitor') => ({
+    children: [
+      form('f', [field('c', { name: 'email', label: 'Email' })], {
+        tool: { ...tool('contact'), ...(confirm && { confirm }) },
+      }),
+    ],
+  })
+  assert.equal(plansOf(one([], around('visitor')))[0]!.class, 'page')
+  assert.equal(plansOf(one([], around()))[0]!.class, 'read')
+})
+
 test("a tool that only reads asks questions of its own, each checked as a field and described by a field's code", () => {
   const reads = (
     fields: unknown,

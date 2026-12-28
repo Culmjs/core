@@ -41,7 +41,7 @@ export type Origin =
       fire: Node
       fields: Node[]
       left: Node[]
-      class: 'read' | 'send'
+      class: 'read' | 'page' | 'send'
     }
   /** A click trigger, or the button's own command, that only changes the page. */
   | { kind: 'clickTrigger'; node: Node }
@@ -552,7 +552,11 @@ function originOf(
       fire,
       fields: read,
       left: [],
-      class: onlyReads(node, doc) ? 'read' : 'send',
+      class: !onlyReads(node, doc)
+        ? 'send'
+        : putsAway(spot, spots)
+          ? 'page'
+          : 'read',
     }
   } else
     origin = {
@@ -613,6 +617,13 @@ const onlyReads = ({ live }: Node, doc: SiteDocument) => {
     )
   )
 }
+
+/** Whether a call of a live node can hide a form that waits for the visitor: by a reply that shows or closes something, or, around that form, by its own live state. */
+const putsAway = (spot: Spot, spots: Spot[]) =>
+  [...(spot.node.live!.then ?? []), ...(spot.node.live!.else ?? [])].some(
+    r => 'show' in r || 'close' in r,
+  ) ||
+  spots.some(s => s.node.tool?.confirm === 'visitor' && chain(s).includes(spot))
 
 /** A row's button whose click `pick` sets a site value from the row: with nothing beside it but the load of one block. */
 function rowButton(
@@ -881,7 +892,7 @@ const asked = (q: ToolField): Param => ({
 
 /** The questions a tool asks beside its form's fields. */
 const questionsOf = (o: Origin): ToolField[] =>
-  o.kind === 'triggerLoaded' && o.class === 'read'
+  o.kind === 'triggerLoaded' && o.class !== 'send'
     ? (o.node.tool?.fields ?? [])
     : []
 

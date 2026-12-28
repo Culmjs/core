@@ -161,7 +161,7 @@ function placedBad(
   const { fields } = f.node.tool!
   if (fields) {
     const o = f.origin as Origin
-    if (o.kind !== 'triggerLoaded' || o.class !== 'read')
+    if (o.kind !== 'triggerLoaded' || o.class === 'send')
       return [
         'Only a tool that reads a list can ask questions of its own; a form asks with its fields.',
         'tool.fields',
