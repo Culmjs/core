@@ -57,10 +57,10 @@ test('a state that follows a radio is told by CSS from the control, and by the s
     page,
     /<form[^>]* data-s-closed="none"[^>]* data-sf="closed:fclose:none\.yes\.no"/,
   )
-  assert.match(page, /<fieldset[^>]* data-f="fclose"/)
+  assert.match(page, /<fieldset[^>]* data-fo="fclose"/)
   assert.ok(
     page.includes(
-      ':where([data-s-closed]:has([data-f="fclose"] [value="yes"]:checked)) .',
+      ':where([data-s-closed]:has([data-fo="fclose"] [value="yes"]:checked:not([data-no]))) .',
     ),
   )
   // it is required only while it shows: the script says so
@@ -78,13 +78,13 @@ test('the value for "none chosen", and the two of a tick, are told by what is no
   const none = html([form(CLOSED, close(), hours(shownAt('closed', 'none')))])
   assert.ok(
     none.includes(
-      ':where([data-s-closed]:not(:has([data-f="fclose"] :is([value="yes"],[value="no"]):checked))) .',
+      ':where([data-s-closed]:not(:has([data-fo="fclose"] :is([value="yes"],[value="no"]):checked:not([data-no])))) .',
     ),
   )
   const tick = { name: 'gift', values: 'on-off', initial: 'off', follows: 'g' }
   for (const [is, sel] of [
-    ['on', '[data-s-gift]:has([data-f="g"] :checked)'],
-    ['off', '[data-s-gift]:not(:has([data-f="g"] :checked))'],
+    ['on', '[data-s-gift]:has([data-fo="g"] :checked:not([data-no]))'],
+    ['off', '[data-s-gift]:not(:has([data-fo="g"] :checked:not([data-no])))'],
   ] as const)
     assert.ok(
       html([
@@ -112,7 +112,7 @@ test('a state that follows a text field or a block is the script’s, and a butt
       } as Node,
     ),
   ])
-  assert.match(page, /<div[^>]* data-f="one"/)
+  assert.match(page, /<div[^>]* data-fo="one"/)
   assert.match(page, /<button[^>]* data-w="[^"]*"/)
   assert.ok(!/<button[^>]* disabled/.test(page))
 })
@@ -142,7 +142,7 @@ test('disabled and current start as the state does', () => {
 
 test('a page with none of it has no follow part', () => {
   const plain = html([form(undefined, close(), field('hours'))])
-  assert.ok(!/document\._W|data-f=|data-w=|data-req/.test(plain))
+  assert.ok(!/document\._W|data-fo=|data-w=|data-req/.test(plain))
 })
 
 test('a state that cannot follow its node is refused, in words that say what to do', () => {

@@ -161,8 +161,9 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
 
 /**
  * Added only when the page needs it: a state that follows a field, or `disabled` and `current` in a `when` entry. Listeners on the document, put there once; it finds its elements anew at each change.
- * `data-sf` on a holder: `<state>:<data-f of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
- * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one; with an act's name in the fourth place, that act is offered (a word of `data-t`) while one such entry holds. A control in a block that is hidden so is switched off: it is not sent, checked or read.
+ * `data-sf` on a holder: `<state>:<data-fo of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
+ * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one; with an act's name in the fourth place, that act is offered (a word of `data-t`) while one such entry holds. A control in a block that is hidden so is switched off (`data-no`): it is not sent, checked or read, and gives no answer.
+ * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
  */
@@ -170,14 +171,15 @@ export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
 var d=document,E=Element.prototype,C="input,select,textarea",on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true),
 all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
 val=t=>{
-var x,c=[...E.querySelectorAll.call(t,C)],i=c[0]||{};
-if(t.localName=="fieldset")return (x=c.find(y=>y.checked))?x.value:"";
+var x,c=[...E.querySelectorAll.call(t,C)],i=c[0]||{},no=i.localName&&A(i,"data-no")!=null;
+if(t.localName=="fieldset")return !no&&(x=c.find(y=>y.checked))?x.value:"";
 if(t.localName!="label")x=c.every(y=>y.disabled||y.validity.valid);
-else if(i.localName=="select")return i.value;
-else x=i.type=="checkbox"?i.checked:i.value&&i.validity.valid;
+else if(i.localName=="select")return no?"":i.value;
+else x=!no&&(i.type=="checkbox"?i.checked:i.value&&i.validity.valid);
 return x?"on":"off"
 },
 run=()=>{
+var n=2,m=1;
 all("[data-vf]",e=>{
 var v=A(d.documentElement,"data-v-"+A(e,"data-vf"));
 if(v==null||e._fu||e._fv===v)return;
@@ -195,12 +197,14 @@ if(i._cz)i._cz()
 }
 },e)
 });
-for(var z=0;z<4;z++){
+all("[data-sf]",h=>n+=A(h,"data-sf").split(" ").length);
+for(;m&&n--;){
+m=0;
 all("[data-sf]",h=>A(h,"data-sf").split(" ").forEach(s=>{
-var p=s.split(":"),k="data-s-"+p[0],l=p[2].split("."),t=E.querySelector.call(h,'[data-f="'+p[1]+'"]'),v=t&&val(t);
+var p=s.split(":"),k="data-s-"+p[0],l=p[2].split("."),t=E.querySelector.call(h,'[data-fo="'+p[1]+'"]'),v=t&&val(t);
 if(!t)return;
 if(!l.includes(v))v=l[0];
-if(A(h,k)!=v)d._P?d._P(h,k,v):S(h,k,v)
+if(A(h,k)!=v){m=1;d._P?d._P(h,k,v):S(h,k,v)}
 }));
 var off=new Map;
 all("[data-w]",e=>{
@@ -222,9 +226,17 @@ s[1]=s[1]||o.o;
 off.set(c,s)
 },e)
 });
-off.forEach((s,c)=>{c.disabled=!!(s[0]||s[1]);if(A(c,"data-req")!=null)c.required=!s[1]})
+off.forEach((s,c)=>{
+var x=!!(s[0]||s[1]);
+if(c.disabled!=x)m=1;
+c.disabled=x;
+c.toggleAttribute("data-no",!!s[1]);
+if(A(c,"data-req")!=null)c.required=!s[1]
+})
 }
-};
+M.takeRecords()
+},
+M=new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run());
 ["input","change"].map(n=>on(n,e=>{
 var b=e.target.closest&&E.closest.call(e.target,"[data-vf]");
 if(b)b._fu=1;
@@ -232,7 +244,7 @@ run()
 }));
 on("reset",()=>setTimeout(()=>{all("[data-vf]",e=>e._fu=0);run()}));
 addEventListener("pageshow",run);
-new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run()).observe(d.documentElement,{attributes:true,subtree:true,childList:true});
+M.observe(d.documentElement,{attributes:true,subtree:true,childList:true});
 try{run()}catch(e){}
 })())`
 

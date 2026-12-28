@@ -46,7 +46,10 @@ export type Follow = {
 /** Where a holder's state that follows a choice has a value, told by the control itself, so that it holds with no script. */
 function holderAt({ s, field }: Held & { field: Node }, is: string): string {
   const at = `[data-s-${s.name}]`
-  const has = (value: string) => `:has([data-f="${field.id}"] ${value}:checked)`
+  // a control the script switched off with its question gives no answer (what is checked in a select is its option)
+  const off = field.props?.input === 'select' ? '[data-no] *' : '[data-no]'
+  const has = (value: string) =>
+    `:has([data-fo="${field.id}"] ${value}:checked:not(${off}))`
   if (followedAs(field) === 'tick')
     return is === 'on' ? at + has('') : `${at}:not(${has('')})`
   if (is !== s.initial) return at + has(`[value="${is}"]`)

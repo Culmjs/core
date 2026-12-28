@@ -445,7 +445,7 @@ function draw(
     // a surface host reads which action was pressed here; only validated surfaces have one, and a disabled button none
     'data-a': ctx.surface && !isOff(w) ? w.action?.name : undefined,
     // what the page's follow part reads: the node a state follows, the states that follow one, and what a `when` entry switches
-    'data-f': ctx.follow?.followed.has(w.id) ? w.id : undefined,
+    'data-fo': ctx.follow?.followed.has(w.id) ? w.id : undefined,
     'data-vf':
       w.kind === 'field'
         ? (w.bind?.value ?? w.bind?.checked)?.field

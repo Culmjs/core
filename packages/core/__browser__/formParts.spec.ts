@@ -174,6 +174,135 @@ test('a question that shows holds its step and the form, also from another step'
   })
 })
 
+/** A yes or no question, asked when `state` is yes, and the state that follows its answer. */
+const ask = (id: string, state?: string, props: object = {}): Node =>
+  field(
+    id,
+    { input: 'radio', options: yesNo, ...props },
+    state ? when(state, 'yes') : undefined,
+  )
+const after1 = (id: string) => ({
+  name: `s${id}`,
+  values: ['none', 'yes', 'no'],
+  initial: 'none',
+  follows: id,
+})
+const choose = (name: string, value: string) =>
+  `document.querySelector('[name=${name}][value=${value}]').click()`
+/** Six questions side by side, each asked after a yes to the one before it; the last is a required text. */
+const CHAIN = ['a', 'b', 'c', 'd', 'e', 'f']
+const chain = (order: (nodes: Node[]) => Node[]): Node =>
+  ({
+    ...node('fm', 'form', [
+      ...order([
+        ...CHAIN.map((id, i) => ask(id, i ? `s${CHAIN[i - 1]}` : undefined)),
+        field('last', { required: true }, when('sf', 'yes')),
+      ]),
+      button('go', { label: 'Send', type: 'submit' }),
+    ]),
+    props: { formId: 'F' },
+    required: false,
+    state: CHAIN.map(after1),
+  }) as Node
+
+test('when a question hides, every question that waits for its answer hides too, in any order and number', async () => {
+  for (const order of [(n: Node[]) => n, (n: Node[]) => [...n].reverse()])
+    await openDoc(browser, [chain(order)], {}, async p => {
+      await p.evaluate(watch)
+      for (const id of CHAIN) {
+        assert.equal(await p.evaluate(shows(id)), true, id)
+        await p.evaluate(choose(id, 'yes'))
+      }
+      await p.evaluate(type('last', 'x'))
+      assert.deepEqual(await p.evaluate(send), {
+        form: 'F',
+        website: '',
+        ...Object.fromEntries(CHAIN.map(id => [id, 'yes'])),
+        last: 'x',
+      })
+      await p.evaluate(`${q('last')}.value = ''`)
+      // the first answer alone changes: all the others go at once, and the last one is not required
+      await p.evaluate(choose('a', 'no'))
+      for (const id of [...CHAIN.slice(1), 'last'])
+        assert.equal(await p.evaluate(shows(id)), false, id)
+      assert.deepEqual(await p.evaluate(send), {
+        form: 'F',
+        website: '',
+        a: 'no',
+      })
+      // the answers were kept, and come back with their questions
+      await p.evaluate(choose('a', 'yes'))
+      assert.equal(await p.evaluate(shows('last')), true)
+      assert.equal(await p.evaluate(send), undefined)
+    })
+})
+
+test('a tick, a select and a text that hide give no answer either', async () => {
+  const kinds: [object, object, string, string][] = [
+    [
+      { input: 'checkbox' },
+      { values: 'on-off', initial: 'off' },
+      'on',
+      `${q('b')}.click()`,
+    ],
+    [
+      { input: 'select', options: yesNo },
+      { values: ['none', 'yes', 'no'], initial: 'none' },
+      'yes',
+      `(e => { e.value = 'yes'; e.dispatchEvent(new Event('change', { bubbles: true })) })(${q('b')})`,
+    ],
+    [{}, { values: 'on-off', initial: 'off' }, 'on', type('b', 'words')],
+  ]
+  for (const [props, state, is, answer] of kinds)
+    await openDoc(
+      browser,
+      [
+        {
+          ...node('fm', 'form', [
+            ask('a'),
+            field('b', props, when('sa', 'yes')),
+            field('c', { required: true }, when('sb', is)),
+            button('go', { label: 'Send', type: 'submit' }),
+          ]),
+          props: { formId: 'F' },
+          required: false,
+          state: [after1('a'), { name: 'sb', follows: 'b', ...state }],
+        } as Node,
+      ],
+      {},
+      async p => {
+        await p.evaluate(watch)
+        await p.evaluate(choose('a', 'yes'))
+        await p.evaluate(answer)
+        assert.equal(await p.evaluate(shows('c')), true)
+        await p.evaluate(choose('a', 'no'))
+        assert.equal(await p.evaluate(shows('c')), false)
+        assert.deepEqual(await p.evaluate(send), {
+          form: 'F',
+          website: '',
+          a: 'no',
+        })
+      },
+    )
+})
+
+test('a page whose states wait for each other still answers', async () => {
+  await openDoc(browser, [street()], {}, async p => {
+    // validation refuses such a document; a page may still get one from elsewhere
+    await p.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', \`
+      <form id="loop" data-s-ready="off" data-sf="ready:one1:off.on"><div data-fo="one1" data-f="one1">
+        <label><input name="who1"></label>
+        <label data-w='[["","",{"o":1}],["s-ready","on",{"o":0}]]'><input name="more1" data-req></label>
+      </div></form>\`)`)
+    for (const text of ['x', 'xy'])
+      await p.evaluate(type('who1', text), { timeout: 4000 })
+    assert.equal(await p.evaluate(`1 + 1`, { timeout: 4000 }), 2)
+    // and the form beside it still works
+    await p.evaluate(pick('yes'))
+    assert.equal(await p.evaluate(shows('hours')), true)
+  })
+})
+
 test('with scripts off the question still shows and hides, and does not hold the form', async () => {
   const form = street({
     state: [CLOSED],
