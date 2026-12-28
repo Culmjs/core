@@ -138,14 +138,14 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 | Script                                                    | Bytes |
 | --------------------------------------------------------- | ----: |
-| live                                                      | 5,093 |
+| live                                                      | 5,089 |
 | navigation                                                | 2,499 |
 | islands (+broker)                                         | 2,852 |
 | pointer (`track`)                                         | 1,036 |
 | `page.js`: copy, progress, scheme                         | 1,480 |
-| `list-tools.js`: filter, more, turn                       | 2,514 |
-| `tools.js`: a page with some of both, in place of the two | 3,634 |
-| `rows.js`: rows and lists by their data                   | 6,589 |
+| `list-tools.js`: filter, more, turn                       | 2,574 |
+| `tools.js`: a page with some of both, in place of the two | 3,693 |
+| `rows.js`: rows and lists by their data                   | 6,593 |
 | the scheme's restore, on a page with a scheme button      |   275 |
 | a frame's runtime                                         |   714 |
 
