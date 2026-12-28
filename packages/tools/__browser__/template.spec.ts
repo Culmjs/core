@@ -104,7 +104,7 @@ test('with a 120-character heading and a 60-character button label it has none a
   assert.equal(title.length, 120)
   assert.equal(label.length, 60)
   // the blank page has a heading and no button: the copy gets a button after the lead
-  const intro = ['root', 'children', 0, 'children']
+  const intro = ['root', 'children', 0, 'children', 0, 'children']
   await edit(
     dir,
     'pages/home.json',

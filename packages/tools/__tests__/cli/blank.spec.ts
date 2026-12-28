@@ -114,7 +114,7 @@ test('the three files of BLANK_SITE load, compile and pass the schema with no pr
 
 test('the home heading may be removed, is balanced and is 32 px on a phone', () => {
   const heading = parse(BLANK_SITE['pages/home.json']!).root.children[0]
-    .children[0]
+    .children[0].children[0]
   assert.equal(heading.id, 'heading')
   // the first write of a new site replaces the page whole
   assert.equal(heading.required, undefined)

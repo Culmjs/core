@@ -46,7 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`current: "auto"`** on a row, column, box, grid, list, text or button marks the links inside: the one to the open page, and, as the page scrolls, the one to the part being read. A text takes the `current` layer. The script for the parts (854 bytes) is only on a page with such a link.
 - **A hidden mail address reads right as soon as the page loads.** Its words were `name [at] site` until the first touch. `"hideEmails": false` in `site.json` writes the addresses as they are, which is what a page needs where scripts are off.
 - **A `links` style** sets the colour and the underline of the links in the texts inside a block, at rest and on hover, and `styles.links` in `site.json` does for the whole site. A page without one is written as before.
-- **The page `culm init` writes has no padding of its own.** The padding is on its first block, so a band of colour written in that block's place reaches both edges of the window. A folder made before keeps its page as it is.
+- **The page `culm init` writes has no padding of its own.** The padding is on its first block, so a colour of that block, or a band written in its place, reaches both edges of the window. A folder made before keeps its page as it is.
 - **`foldOn` of a menu and a details takes `sm`, `md` and `tablet`** beside `phone`: a fold and the style layer of that name change at the same pixel.
 - **`side` takes the layer it folds on**: `{ "width": 240, "foldOn": "tablet" }`. A side header folded at 900 px, which no layer matched.
 - **A list's `marker` takes `persian` (۱.) and `arabic-indic` (١.).**
