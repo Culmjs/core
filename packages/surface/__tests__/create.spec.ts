@@ -10,6 +10,7 @@ import {
 } from '../../core/__tests__/surfaceKit.ts'
 import { createRegistry, plan } from '../../core/src/index.ts'
 import { createSurface, describeSurface } from '../src/index.ts'
+import type { SiteDocument } from '../../core/src/index.ts'
 import type { Surface } from '../src/index.ts'
 import {
   P,
@@ -87,11 +88,11 @@ test('a surface from a document keeps its revision and draws the rows', () => {
   assert.ok(!nodes['tt~k62'])
 })
 
-test('an elements ceiling of 160 is accepted', () => {
+test('an elements ceiling of 1,500 is accepted', () => {
   make({
     look: undefined,
     document: surfaceDoc(),
-    profile: { ...P, elements: 160 },
+    profile: { ...P, elements: 1500 },
   }) // throws on a problem
 })
 
@@ -129,7 +130,7 @@ test('bad options are problems, not throws', () => {
       { look: undefined, document: surfaceDoc(), revision: -0 },
     ],
     ['revision with a look', 'revision', { revision: 3 }],
-    ['elements 161', 'profile', profile({ elements: 161 })],
+    ['elements 1501', 'profile', profile({ elements: 1501 })],
     ['elements 0', 'profile', profile({ elements: 0 })],
     ['depth 9', 'profile', profile({ depth: 9 })],
     ['no column', 'profile', profile({ kinds: ['text'] })],
@@ -1077,7 +1078,8 @@ test('a saved surface whose font is missing or cannot be read still opens, in th
   }).state().document
   document.fonts.push('up:brand')
   const evil = 'Evil"}body{background:url(//evil.example)}'
-  let missing: string | undefined
+  // one of a kind that can be read keeps the system font of that kind
+  const missing: Record<string, string> = {}
   for (const fonts of [
     undefined,
     {},
@@ -1101,9 +1103,12 @@ test('a saved surface whose font is missing or cannot be read still opens, in th
     assert.ok(r.ok, JSON.stringify(fonts))
     const { fonts: faces, ...rest } = r.surface.snapshot()
     const css = rest.css as string
-    missing ??= css
-    assert.match(css, /--s-head:system-ui/)
-    assert.deepEqual([css, faces], [missing, ''])
+    const kind = (fonts?.brand as { kind?: string } | null)?.kind
+    const head = kind === 'serif' ? 'Georgia' : 'system-ui'
+    missing[head] ??= css
+    assert.ok(css.includes(`--s-head:${head}`), css)
+    assert.doesNotMatch(css, /evil/i)
+    assert.deepEqual([css, faces], [missing[head], ''])
   }
 })
 
@@ -1880,4 +1885,200 @@ test('a surface holds an island the page draws, only one its profile lists, and 
     assert.equal(bad.problems[0]!.code, 'INVALID_DOCUMENT')
     assert.match(bad.problems[0]!.path!, /^profile/)
   }
+})
+
+test('200 rows with a tick and an icon are drawn and patched, and every answer has the count a refusal gives', () => {
+  const list = surfaceDoc(
+    n('l', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        n('row', 'row', {
+          children: [
+            n('tick', 'button', { props: { label: 'Done', icon: 'check' } }),
+            n('name', 'text', {
+              props: {
+                runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+              },
+            }),
+            n('note', 'text', { props: { runs: [{ text: 'x' }] } }),
+          ],
+        }),
+      ],
+    }),
+  )
+  const many = (count: number) =>
+    rows(
+      ...Array.from({ length: count }, (_, i): [string, string] => [
+        `k${i}`,
+        `Row ${i}`,
+      ]),
+    )
+  const at = (elements: number, data = many(200)) =>
+    createSurface({
+      registry: registry(),
+      profile: { ...P, elements },
+      document: list,
+      data,
+    })
+  const r = at(1500)
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  const { elements, depth } = r.surface.state()
+  assert.ok(elements > 1200 && elements <= 1500, String(elements))
+  const small = at(elements - 1)
+  assert.ok(!small.ok && small.problems[0]!.measured === elements)
+  const text = accepted(r.surface, [setText('note', 'y')])
+  assert.deepEqual([text.elements, text.depth], [elements, depth])
+  assert.equal(ids(text).length, 200)
+  const fewer = set(r.surface, many(199))
+  assert.ok(fewer.elements < elements)
+  assert.equal(r.surface.state().elements, fewer.elements)
+  for (const c of [r.surface.setLayout('phone'), r.surface.setScheme('dark')])
+    assert.ok(c.ok && c.elements === fewer.elements && c.depth === depth)
+})
+
+const face = (more: object = {}) => ({
+  family: 'Literata',
+  kind: 'serif',
+  licence: 'OFL-1.1',
+  source: 'https://fonts.google.com/specimen/Literata',
+  files: [{ weight: [200, 900], style: 'normal', file: '200-900.woff2' }],
+  ...more,
+})
+const withFont = (ref: string) => {
+  const doc = surfaceDoc(
+    n('t', 'text', { props: { runs: [{ text: 'x' }] } }),
+  ) as SiteDocument
+  doc.fonts = [ref] as never
+  doc.look = { ...doc.look, headingFont: ref as never }
+  return doc
+}
+const noted = (options: object) => {
+  const r = createSurface({
+    registry: registry(),
+    profile: { ...P, kinds: [...new Set([...P.kinds, 'icon', 'details'])] },
+    ...options,
+  } as never)
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return {
+    surface: r.surface,
+    told: r.notices?.map(x => [x.path, x.message]),
+  }
+}
+
+test('a font or an icon that cannot be drawn is a notice, and the surface opens', () => {
+  assert.deepEqual(noted({ document: withFont('up:averia') }).told, [
+    [
+      'fonts.averia',
+      'The font "up:averia" is used and is not in fonts, so the system font is drawn. Pass its font.json as fonts.averia, with fontBase.',
+    ],
+  ])
+  const bad = noted({
+    document: withFont('up:literata'),
+    fontBase: '/f',
+    fonts: {
+      literata: face({
+        files: [{ weight: 400, style: 'normal', file: 'literata.woff2' }],
+      }),
+    },
+  })
+  assert.deepEqual(bad.told, [
+    [
+      'fonts.literata.files.0.file',
+      'The file name "literata.woff2" is not one Culm reads: write the weights, for example 200-900.woff2 or 400-italic.woff2. The system font is drawn.',
+    ],
+  ])
+  assert.match(bad.surface.snapshot().css as string, /--s-head:Georgia/)
+  assert.deepEqual(noted({ document: withFont('cat:inter') }).told, [
+    [
+      'fontBase',
+      'The font "cat:inter" is used and there is no fontBase, so its file is not loaded.',
+    ],
+  ])
+  assert.match(
+    noted({ document: withFont('up:My_Font') }).told![0]![1]!,
+    /only lower case letters/,
+  )
+  const good = { fontBase: '/f', fonts: { literata: face() } }
+  assert.equal(
+    noted({ document: withFont('up:literata'), ...good }).told,
+    undefined,
+  )
+  // each kind of bad entry opens, and names its field
+  const file = { weight: 400, style: 'normal', file: '400.woff2' }
+  for (const [path, entry] of [
+    ['', null],
+    ['', []],
+    ['.family', face({ family: 'Émile' })],
+    ['.kind', face({ kind: 'slab' })],
+    ['.licence', face({ licence: '' })],
+    ['.source', face({ source: 'here' })],
+    ['.files', face({ files: [] })],
+    ['.files.0', face({ files: [3] })],
+    ['.files.1.weight', face({ files: [file, { ...file, weight: [9, 1] }] })],
+    ['.files.0.style', face({ files: [{ ...file, style: 'slanted' }] })],
+    ['.files.0.range', face({ files: [{ ...file, range: 'latin' }] })],
+  ] as const) {
+    const { told } = noted({
+      document: withFont('up:literata'),
+      fontBase: '/f',
+      fonts: { literata: entry },
+    })
+    assert.equal(told?.length, 1, path)
+    assert.equal(told[0]![0], `fonts.literata${path}`)
+    assert.match(told[0]![1]!, /The system font is drawn\.$/)
+  }
+})
+
+test('a notice is told once, by the change that brings it, a line of a stream too, and not by one that is refused', () => {
+  const heard: unknown[] = []
+  const { surface, told } = noted({
+    document: surfaceDoc(),
+    onChange: (c: { notices?: unknown }) => heard.push(c.notices),
+  })
+  assert.equal(told, undefined)
+  const icon = (id: string, name: string) => ({
+    op: 'add',
+    parent: 'homeroot',
+    index: 0,
+    node: { id, kind: 'icon', props: { name } },
+  })
+  const foo = {
+    code: 'UNSUPPORTED_CAPABILITY',
+    nodeId: 'a',
+    path: 'props.name',
+    message: 'There is no drawing for the icon "foo" here. Pass it in icons.',
+  }
+  const refusedOne = surface.apply([
+    icon('a', 'foo'),
+    remove('nothing'),
+  ] as never)
+  assert.equal(refusedOne.ok, false)
+  const first = accepted(surface, [icon('a', 'foo')], { key: 'k1' })
+  assert.deepEqual(first.notices, [foo])
+  // a retry gets the answer it missed
+  assert.deepEqual(
+    accepted(surface, [icon('a', 'foo')], { key: 'k1' }).notices,
+    [foo],
+  )
+  assert.equal(accepted(surface, [icon('b', 'foo')]).notices, undefined)
+  assert.deepEqual(heard, [[foo], undefined])
+  for (const spelling of ['core', 'outline'] as const) {
+    const s = surface.stream({ spelling })
+    const line =
+      spelling === 'core'
+        ? JSON.stringify(icon('c', 'bar'))
+        : 'button.d "Go" icon=bar'
+    const lines = [...s.write(`${line}\n`).lines, ...s.close().lines]
+    assert.ok(lines[0]!.ok, JSON.stringify(lines))
+    assert.equal(lines[0]!.notices?.length, 1, spelling)
+  }
+  const { told: summary } = noted({
+    document: surfaceDoc(
+      n('d', 'details', {
+        props: { summary: 'x', summaryIcon: { name: 'a:foo' } },
+        children: [],
+      }),
+    ),
+  })
+  assert.deepEqual(summary?.[0]?.[0], 'props.summaryIcon.name')
 })

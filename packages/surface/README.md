@@ -90,13 +90,15 @@ Options of `createSurface`:
 - `data`: the rows for lists and other sources.
 - `links`: the `Links` that turn a file id into an address.
 - `icons`: the site's icons.
-- `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. An `up:` font that is used and not here, or whose entry cannot be read, draws as the system's, with no problem reported.
+- `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. An `up:` font that is used and not here, or whose entry cannot be read, draws as the system's, and `notices` says which and why.
 - `fontBase`: the address that font files load from. No package holds a font file: you put them there. A font of your own (`up:literata`) loads from `<fontBase>/literata/<file>`, with the file name in its `fonts` entry. A font of Culm's catalogue (`cat:inter`) loads from `<fontBase>/inter.woff2`.
 
 `apply(ops, { baseRevision, key })` takes a batch of operations. Both options are optional.
 
 - `baseRevision` makes the batch fail with `REVISION_CONFLICT` if the surface is at another revision.
 - `key` makes a retry safe. The same key with the same request returns the first result again. The same key with other content is `KEY_CONFLICT`. Only the latest key is remembered, and `setData`, `setLayout` and `setScheme` forget it: a retry after one is a new call, so with `baseRevision` it is `REVISION_CONFLICT`. Across them only `baseRevision` makes a retry safe: without it the retry runs again, and a batch that is not idempotent (an insert) applies twice.
+
+The answer is `{ ok: true, revision, patch, elements, depth }`: the last two are what is drawn now, counted as the profile's ceilings count it. It may have `notices`, and so may the answer of `createSurface`: a font or an icon that is used and was not passed. They refuse nothing, and each is told once. See [notices](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#notices).
 
 `setData(data)` replaces all the rows. `setData({ rows: {} })` clears them. A call made while a change is being drawn (from code of yours that the drawing calls) is refused.
 

@@ -33,7 +33,7 @@ const last = stream.close() // also { applied, refused }
 
 Each `write` returns a step: `{ lines, patches, stopped? }`.
 
-- `lines` has one entry per counted line that ended in this chunk: `{ line, ok: true, op }`, or `{ line, ok: false, problems }`. `line` is the line's number in the stream, from 1.
+- `lines` has one entry per counted line that ended in this chunk: `{ line, ok: true, op }` (with [`notices`](surfaces.md#notices) when it brings one), or `{ line, ok: false, problems }`. `line` is the line's number in the stream, from 1.
 - `patches` has one patch per applied line, in order. Pass each to `view.patch`.
 - `stopped` is set on the step that reached the limit and on every step after it, and after `close`. Nothing more is applied.
 
@@ -123,7 +123,7 @@ The ceilings are the same numbers. The 500 counts the ops sent to the surface, a
 
 ## Replay and restore
 
-The 500-line ceiling comes with a time budget: replaying a 500-op stream (Node `apply` for each line, plus the mount patching all 500) should take at most 5,000 ms of compute on the reference machine. This is a compute budget, not a limit on how long a model may take to write. The measured times are in [limits.md](limits.md#stage-9-generative-ui).
+The 500-line ceiling comes with a time budget: replaying a 500-op stream (Node `apply` for each line, plus the mount patching all 500) should take at most 5,000 ms of compute on the reference machine. This is a compute budget, not a limit on how long a model may take to write. The measured times are in [limits.md](limits.md#stage-9-generative-ui). It is for the recorded stream, which draws under 160 elements: every line draws the whole surface again, so 500 single lines that fill 1,500 elements take several times as long. Have the model write a long list as one repeated row and pass the rows with `setData`, or write it in sections.
 
 To restore a surface, do not replay its stream. Use `surface.snapshot()` for a new mount, or `surface.state()` to rebuild the surface (see the [README](../../packages/surface/README.md#saving-and-restoring)).
 

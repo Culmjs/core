@@ -1,4 +1,4 @@
-import type { FontRef, Node, SiteDocument } from '../document/index.ts'
+import type { FontRef, Node, Problem, SiteDocument } from '../document/index.ts'
 import { STATES, whenDecls } from '../document/layers.ts'
 
 export const SYSTEM_STACKS: Record<'sans' | 'serif' | 'mono', string> = {
@@ -486,62 +486,92 @@ const RANGE = /^(U\+[\dA-F?]{1,6}(-[\dA-F]{1,6})?(, ?(?=U)|$))+$/i
 const isW = (n: unknown): n is number =>
   typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 1000
 
-/**
- * A held font as the file says it, or undefined. The family goes into CSS and the file name into a URL, so both are held to a plain
- * grammar here; the result is built again from the fields it knows.
- */
-export function checkSiteFont(v: unknown): SiteFont | undefined {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return undefined
-  const o = v as Record<string, unknown>
-  const { family, kind, licence, source, files } = o
+/** Where a `font.json` is not one Culm reads, and why; undefined for one it does. `path` is inside the file, and empty for all of it. */
+export function siteFontProblem(
+  v: unknown,
+): { path: string; message: string } | undefined {
+  const no = (path: string, message: string) => ({ path, message })
+  const shown = (x: unknown) => `"${String(x).slice(0, 80)}"`
+  if (typeof v !== 'object' || v === null || Array.isArray(v))
+    return no('', 'It is not the object a font.json holds.')
+  const { family, kind, licence, source, files } = v as Record<string, unknown>
   if (typeof family !== 'string' || !/^[A-Za-z0-9 ]{1,64}$/.test(family))
-    return undefined
-  if (
-    kind !== 'serif' &&
-    kind !== 'sans' &&
-    kind !== 'mono' &&
-    kind !== 'display'
-  )
-    return undefined
+    return no(
+      'family',
+      'Its family must be 1 to 64 letters without accents, digits and spaces.',
+    )
+  if (!['serif', 'sans', 'mono', 'display'].includes(kind as string))
+    return no('kind', 'Its kind must be serif, sans, mono or display.')
   if (typeof licence !== 'string' || !/^[A-Za-z0-9.+ -]{1,40}$/.test(licence))
-    return undefined
+    return no(
+      'licence',
+      'Its licence must be a short name, for example OFL-1.1.',
+    )
   if (
     typeof source !== 'string' ||
     !/^https?:\/\/[^\s"'<>()\\{}`]{1,290}$/.test(source)
   )
-    return undefined
+    return no('source', 'Its source must be the web address it comes from.')
   // 9 weights, upright and italic, in latin and each of the 8 other subsets a fetch can keep
   if (!Array.isArray(files) || files.length < 1 || files.length > 162)
-    return undefined
-  const out: SiteFont['files'] = []
-  for (const f of files) {
-    if (typeof f !== 'object' || f === null) return undefined
+    return no('files', 'Its files must be a list of 1 to 162.')
+  for (const [i, f] of files.entries()) {
+    const at = `files.${i}`
+    if (typeof f !== 'object' || f === null)
+      return no(at, 'A file must be an object with weight, style and file.')
     const { weight, style, file, range } = f as Record<string, unknown>
-    const ok =
-      isW(weight) ||
-      (Array.isArray(weight) &&
+    if (
+      !isW(weight) &&
+      !(
+        Array.isArray(weight) &&
         weight.length === 2 &&
         isW(weight[0]) &&
         isW(weight[1]) &&
-        weight[0] <= weight[1])
-    if (
-      !ok ||
-      (style !== 'normal' && style !== 'italic') ||
-      typeof file !== 'string' ||
-      !FILE.test(file) ||
-      (range !== undefined && (typeof range !== 'string' || !RANGE.test(range)))
+        weight[0] <= weight[1]
+      )
     )
-      return undefined
-    out.push({
-      weight: Array.isArray(weight)
-        ? [weight[0], weight[1]]
-        : (weight as number),
+      return no(
+        `${at}.weight`,
+        'A weight must be a whole number from 1 to 1000, or two of them from low to high.',
+      )
+    if (style !== 'normal' && style !== 'italic')
+      return no(`${at}.style`, 'A style must be normal or italic.')
+    if (typeof file !== 'string' || !FILE.test(file))
+      return no(
+        `${at}.file`,
+        `The file name ${shown(file)} is not one Culm reads: write the weights, for example 200-900.woff2 or 400-italic.woff2.`,
+      )
+    if (
+      range !== undefined &&
+      (typeof range !== 'string' || !RANGE.test(range))
+    )
+      return no(
+        `${at}.range`,
+        'A range must be a CSS unicode-range, for example U+0000-00FF.',
+      )
+  }
+  return undefined
+}
+
+/**
+ * A held font as the file says it, or undefined. The family goes into CSS and the file name into a URL, so both are held to a plain
+ * grammar (`siteFontProblem`); the result is built again from the fields it knows.
+ */
+export function checkSiteFont(v: unknown): SiteFont | undefined {
+  if (siteFontProblem(v)) return undefined
+  const { family, kind, licence, source, files } = v as SiteFont
+  return {
+    family,
+    kind,
+    licence,
+    source,
+    files: files.map(({ weight, style, file, range }) => ({
+      weight: Array.isArray(weight) ? [weight[0], weight[1]] : weight,
       style,
       file,
       ...(range ? { range } : {}),
-    })
+    })),
   }
-  return { family, kind, licence, source, files: out }
 }
 
 /** The fonts a block names itself: in its style's states and `when` rules, its text style, its runs and its marks. */
@@ -592,6 +622,55 @@ export const heldFont = (ref: FontRef, fonts?: SiteFonts) => {
     : undefined
 }
 
+/** The kind a held font's file says, also when the rest of it cannot be read: its text then keeps the system font of that kind. */
+const heldKind = (ref: FontRef, fonts?: SiteFonts) => {
+  const h = heldFont(ref, fonts)
+  return h && (fonts![h.slug] as Partial<SiteFont> | null)?.kind
+}
+
+/** What the fonts in use lack: each is drawn as a system font, or not loaded. */
+export function fontNotices(
+  refs: FontRef[],
+  base: string | undefined,
+  fonts?: SiteFonts,
+): Problem[] {
+  const out: Problem[] = []
+  const say = (path: string, message: string) =>
+    out.push({ code: 'UNSUPPORTED_CAPABILITY', path, message })
+  for (const ref of refs) {
+    if (ref.startsWith('sys:')) continue
+    if (ref.startsWith('up:')) {
+      const h = heldFont(ref, fonts)
+      const slug = ref.slice(3)
+      const why = h && siteFontProblem(fonts![slug])
+      if (!h) {
+        say(
+          `fonts.${slug}`,
+          `The font "${ref}" is used and is not in fonts, so the system font is drawn. ${
+            SLUG.test(slug)
+              ? `Pass its font.json as fonts.${slug}, with fontBase.`
+              : 'Its name can hold only lower case letters, digits and single dashes: rename it here and in fonts.'
+          }`,
+        )
+        continue
+      }
+      if (why) {
+        say(
+          ['fonts', slug, why.path].filter(Boolean).join('.'),
+          `${why.message} The system font is drawn.`,
+        )
+        continue
+      }
+    }
+    if (base === undefined)
+      say(
+        'fontBase',
+        `The font "${ref}" is used and there is no fontBase, so its file is not loaded.`,
+      )
+  }
+  return out
+}
+
 const entry = (ref: FontRef) => {
   const id = ref.slice(4)
   return ref.startsWith('cat:') && Object.hasOwn(FONTS, id)
@@ -611,11 +690,11 @@ export function fontFamily(
   }
   const h = heldFont(ref, fonts)
   if (h) {
-    const k = h.font?.kind
-    return (
-      h.font &&
-      `"${h.font.family}", ${SYSTEM_STACKS[k === 'serif' || k === 'mono' ? k : 'sans']}`
-    )
+    const k = heldKind(ref, fonts)
+    const own = k === 'serif' || k === 'mono' ? SYSTEM_STACKS[k] : undefined
+    return h.font
+      ? `"${h.font.family}", ${own ?? SYSTEM_STACKS.sans}`
+      : (own ?? (k === 'sans' ? SYSTEM_STACKS.sans : undefined))
   }
   const e = entry(ref)
   return e && `"${e.family}", ${fontFamily(e.fallback)}`
@@ -624,7 +703,7 @@ export function fontFamily(
 export function fontKind(ref: FontRef, fonts?: SiteFonts): 'serif' | 'sans' {
   return ref === 'sys:serif' ||
     entry(ref)?.kind === 'serif' ||
-    heldFont(ref, fonts)?.font?.kind === 'serif'
+    heldKind(ref, fonts) === 'serif'
     ? 'serif'
     : 'sans'
 }

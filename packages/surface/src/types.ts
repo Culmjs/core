@@ -82,7 +82,7 @@ export type SurfaceEvent = {
 
 /** One counted line of a stream: the op as applied, or why it was refused. */
 export type LineResult =
-  | { line: number; ok: true; op: SurfaceOp }
+  | { line: number; ok: true; op: SurfaceOp; notices?: Problem[] }
   | { line: number; ok: false; problems: Problem[] }
 /** `stopped` is set on every step from the one that hit the limit or followed `close`, and nothing more is applied. */
 export type StreamStep = {

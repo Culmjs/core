@@ -1,16 +1,19 @@
-import type {
-  Problem,
-  SiteDocument,
-  SurfaceProfile,
+import {
+  walk,
+  type Node,
+  type Problem,
+  type SiteDocument,
+  type SurfaceProfile,
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
 import { surfaceBaseCss } from '../style/baseCss.ts'
-import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
+import { fontFaceCss, fontNotices, type SiteFonts } from '../style/fonts.ts'
 import { baseGroups, baseParts } from './baseGroups.ts'
 import { surfaceActions, type SurfaceActionInfo } from '../validate/origins.ts'
 import type { HtmlNode } from './html.ts'
+import { glyph } from './elementsBase.ts'
 import type { Links } from './links.ts'
 import { countElements } from './live.ts'
 import {
@@ -56,6 +59,8 @@ export type CompiledSurface =
       depth: number
       /** What its forms, buttons, fields and states report. */
       actions: SurfaceActionInfo[]
+      /** What is drawn as a system font or not at all, for want of a font or an icon of the caller's. */
+      notices: Problem[]
     }
   | { ok: false; problems: Problem[] }
 
@@ -75,6 +80,31 @@ const profileOk = (p: unknown) =>
     (Array.isArray(p.pieces) && p.pieces.every(x => typeof x === 'string'))) &&
   (p.islands === undefined ||
     (Array.isArray(p.islands) && p.islands.every(x => typeof x === 'string')))
+
+/** The icons that draw nothing: neither core's table nor the caller's `icons` has a drawing. One for each name in each setting. */
+function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
+  const out = new Map<string, Problem>()
+  walk(shell, w => {
+    const p = w.props ?? {}
+    const icon: unknown = p.summaryIcon
+    for (const [path, name] of [
+      ['props.name', w.kind === 'icon' && p.name],
+      ['props.icon', (w.kind === 'button' || w.kind === 'field') && p.icon],
+      ['props.summaryIcon.name', isObj(icon) && icon.name],
+    ] as const) {
+      if (typeof name !== 'string' || !name || glyph(name, {}, icons)) continue
+      const key = `${path} ${name}`
+      if (!out.has(key))
+        out.set(key, {
+          code: 'UNSUPPORTED_CAPABILITY',
+          nodeId: w.id,
+          path,
+          message: `There is no drawing for the icon "${name.slice(0, 80)}" here. Pass it in icons.`,
+        })
+    }
+  })
+  return [...out.values()]
+}
 
 /** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels, and each style attribute as a class (`styles` maps the style to it, in the order first seen). */
 function finish(
@@ -170,18 +200,20 @@ export function compileSurface(
             .join(';')}}`,
       )
       .join('')
+    const used = fontsOf(site, p.shell)
     return {
       ok: true,
       tree,
       // the reset first: the surface's own rules, some of no more weight, follow it
       css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}`,
-      fonts:
-        fontBase === undefined
-          ? ''
-          : fontFaceCss(fontsOf(site, p.shell), fontBase, fonts),
+      fonts: fontBase === undefined ? '' : fontFaceCss(used, fontBase, fonts),
       elements: countElements(tree),
       depth: p.depth,
       actions: surfaceActions(site, registry),
+      notices: [
+        ...fontNotices(used, fontBase, fonts),
+        ...iconNotices(p.shell, icons),
+      ],
     }
   } catch (e) {
     return refused(failed('home', e))
