@@ -6,6 +6,7 @@
 import {
   API_VERSION,
   type createRegistry,
+  ICONS,
   type Node,
   type Plugin,
   type SurfaceOp,
@@ -287,6 +288,18 @@ const NODES: Record<string, Probe> = {
   },
   'a message that starts with a new line': {
     node: inForm(field({ name: 'message', value: '\nReed' })),
+    taken: true,
+  },
+  'a picture that writes an email': {
+    node: n('x', 'image', {
+      props: { assetId: 'pic', alt: 'a', link: { email: 'a@e.org' } },
+    }),
+    taken: true,
+  },
+  'an icon that writes an email': {
+    node: n('x', 'icon', {
+      props: { name: 'star', label: 'Write', link: { email: 'a@e.org' } },
+    }),
     taken: true,
   },
   'a button that goes to the top': {
@@ -1204,6 +1217,9 @@ export function ask(m: Makes, { node, way }: { node: Node; way: Way }) {
     registry,
     id: 's',
     data,
+    // a client has no drawings of its own, and a picture with no address is not drawn
+    icons: { star: ICONS.star },
+    links: { page: (s: string) => s, file: (f: string) => `/f/${f}` },
     profile: {
       ...P,
       kinds: KINDS,
