@@ -109,8 +109,17 @@ const WIRED_ONCE = [
 ]
 const rowLayer = (source: unknown) =>
   `A live list copies its row, so a layer in it would repeat its id. Put one layer outside the list, give it "each": "${String(source).slice(0, 40)}", and open it from the row's button.`
+/** A trigger other than a click that takes a value from the row: only a press is given its row in the browser. */
+const takesRow = (x: unknown) =>
+  isObj(x) &&
+  x.on !== 'click' &&
+  isObj(x.do) &&
+  'to' in x.do &&
+  fromItem(x.do.to)
 const ROW_SET =
   'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.'
+const SHEET_SET =
+  'In a sheet, only a click takes a value from the row it shows: write "on": "click", or a fixed value in to.'
 const ROW_RADIO =
   "A live row repeats this group's name, so a choice in one row would clear the others: use a select, or put the radio in a form."
 const SHEET_LIST =
@@ -470,10 +479,13 @@ export function checkComposedRows(
               // what the states script wires once at load; value, clear and load go to the live script, which scans each copy
               const verb = isObj(d) ? WIRED_ONCE.find(v => v in d) : undefined
               if (verb) say(w, rowTrigger(verb), `on.${i}`, `row-on.${i}`)
-              if (isObj(d) && 'to' in d && fromItem(d.to) && x.on !== 'click')
-                say(w, ROW_SET, `on.${i}`, 'row-set')
+              if (takesRow(x)) say(w, ROW_SET, `on.${i}`, 'row-set')
             })
         } else if (sheet) {
+          if (Array.isArray(w.on))
+            w.on.forEach((x, i) => {
+              if (takesRow(x)) say(w, SHEET_SET, `on.${i}`, 'sheet-set')
+            })
           if (w.repeat !== undefined && w.live === undefined)
             say(w, SHEET_LIST, 'repeat', 'sheet-repeat')
           if (fromItem(w.showIf)) say(w, SHEET_IF, 'showIf', 'sheet-showIf')

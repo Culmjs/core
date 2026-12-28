@@ -240,3 +240,33 @@ test("a picture's field that names a file of the site is written as the address 
     ['/files/wien.jpg', 'https://example.com/rome.jpg'],
   )
 })
+
+test('in a sheet, as in a live row, only a click takes a value from the row', () => {
+  const book: Node = {
+    ...node('book', 'column', [node('sp', 'divider')]),
+    live: {
+      source: 'book',
+      load: 'trigger',
+      send: { code: { value: 'train' } },
+    },
+  }
+  const act = (on: string): Node => ({
+    ...node('b', 'button'),
+    props: { label: 'Book' },
+    on: [
+      { on, do: { value: 'train', to: item('code') } },
+      { on, do: { load: 'book' } },
+    ] as Node['on'],
+  })
+  const inSheet = (on: string) =>
+    problems([trains([details()]), sheet([title, act(on)]), book], LIVE_SITE)
+  assert.deepEqual(inSheet('click'), [])
+  for (const on of ['hover', 'enter-view', 'leave-view'])
+    assert.deepEqual(
+      inSheet(on),
+      [
+        'In a sheet, only a click takes a value from the row it shows: write "on": "click", or a fixed value in to.',
+      ],
+      on,
+    )
+})
