@@ -117,7 +117,8 @@ function nearTop(root: Node, header: Node, view: View, site: Opening): Node[] {
   ]
 }
 
-const shifts = (f: Frame) => !!(f.xPx || f.xPercent || f.yPx || f.yPercent)
+const shifts = (f: Frame) =>
+  !!(f.xPx || f.xPercent || f.yPx || f.yPercent || f.along)
 
 /** The blocks a motion or a state moves, by the block it targets. */
 function movedIn(trees: Node[]): Set<Node> {

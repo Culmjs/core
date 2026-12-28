@@ -136,6 +136,7 @@ const PUBLIC_NAMES = [
   'siteIcon',
   'siteOutline',
   'sitePolicy',
+  'stepRefs',
   'targetOf',
   'textOf',
   'textRangeFor',

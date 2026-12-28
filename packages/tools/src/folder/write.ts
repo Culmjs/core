@@ -7,6 +7,7 @@ import {
   insertBlock,
   kindSpec,
   motionsOf,
+  stepRefs,
   readSettings,
   targetOf,
   walk,
@@ -622,12 +623,7 @@ export function fileEdits(
       }
       for (const m of motionsOf(n))
         for (const s of 'steps' in m ? m.steps : [])
-          if (
-            typeof s.target === 'object' &&
-            s.target !== null &&
-            typeof s.target.id === 'string'
-          )
-            targets.push(s.target.id)
+          targets.push(...stepRefs(s).map(([id]) => id))
       for (const target of targets) {
         if (!inAfter.has(target)) continue
         const o =

@@ -30,6 +30,38 @@ export function presetTarget(
   return t
 }
 
+/** The step of a preset with the ids it names as the inserted block stores them. */
+export const presetStep = (owner: Node, s: Step, ns?: unknown): Step => {
+  const line = s.path && presetTarget(owner, { id: s.path }, ns)
+  return {
+    ...s,
+    target: presetTarget(owner, s.target, ns),
+    ...(typeof line === 'object' && { path: line.id }),
+  }
+}
+
+/** What is wrong with the line a step follows. */
+function lineProblem(owner: Node, s: Step): string | undefined {
+  const at = descendant(owner, s.path!)
+  const t = s.target
+  const line = JSON.stringify(s.path)
+  if (!at)
+    return `path names ${line}, which is no block inside this one, in the same repeat template.`
+  const g: unknown = at.props?.geometry
+  if (
+    at.kind !== 'instance' &&
+    (at.kind !== 'shape' || !isObj(g) || g.type !== 'path')
+  )
+    return `path names ${line}, which is not a path shape.`
+  const hit = typeof t === 'object' ? descendant(owner, t.id) : owner
+  const moved =
+    t === 'children' || (typeof t === 'object' && t.part === 'children')
+      ? (hit?.children ?? [])
+      : [hit]
+  if (moved.some(n => n && (n === at || descendant(n, s.path!))))
+    return `The line ${line} is in the block that moves along it, so it would move too. Put the line beside that block.`
+}
+
 /** SVG stroke inherits in a layer. Union and the first subtract part paint with
  * the outer group; the remaining subtract parts paint black, stroke:none, in its mask. */
 export function paintedStrokes(root: Node) {
@@ -85,5 +117,7 @@ export function checkTargets(
   steps.forEach((s, i) => {
     const bad = targetProblem(owner, s.target, 'draw' in s.from, painted)
     if (bad) say(bad, `motion.steps.${i}.target`)
+    const off = s.path && lineProblem(owner, s)
+    if (off) say(off, `motion.steps.${i}.path`)
   })
 }

@@ -13,6 +13,7 @@ import {
   kindSpec,
   migrate,
   motionsOf,
+  stepRefs,
   targetOf,
   validateSite,
   walk,
@@ -1006,20 +1007,15 @@ async function build(
       }
       for (const [j, m] of motionsOf(n).entries())
         for (const [i, s] of ('steps' in m ? m.steps : []).entries())
-          if (
-            typeof s.target === 'object' &&
-            s.target !== null &&
-            typeof s.target.id === 'string'
-          )
+          for (const [id, at] of stepRefs(s))
             refs.push([
-              s.target.id,
+              id,
               [
                 'motion',
                 ...(Array.isArray(n.motion) ? [j] : []),
                 'steps',
                 i,
-                'target',
-                'id',
+                ...at,
               ],
             ])
       for (const [target, rel] of refs) {

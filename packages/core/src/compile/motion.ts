@@ -14,7 +14,7 @@ import { scrollScene } from './scrollScene.ts'
 import { sharing } from './shareRules.ts'
 import { StateConditions, StateAnalysisLimit } from './stateConditions.ts'
 import { resolveEffect } from '../registry/effect.ts'
-import { presetTarget } from '../validate/motionTargets.ts'
+import { presetStep } from '../validate/motionTargets.ts'
 import type { Registry } from '../registry/index.ts'
 import type { HtmlNode } from './html.ts'
 import type { Scene } from '../scripts/motionHost.ts'
@@ -60,10 +60,7 @@ export function lowerMotion(
         })!
   const steps =
     'effect' in m && owner
-      ? rawSteps.map(step => ({
-          ...step,
-          target: presetTarget(owner, step.target, ns),
-        }))
+      ? rawSteps.map(step => presetStep(owner, step, ns))
       : rawSteps
   return { tier: motionTier(m, def?.tier, steps), steps }
 }
@@ -259,6 +256,7 @@ function timelines(
   const byOwner = new Map<HtmlNode, Scene[]>()
   let timeline = false
   let playbackOnly = true
+  let pinOrLine = false
   let alpha = false
   for (const {
     w,
@@ -286,9 +284,9 @@ function timelines(
       const t = step.target
       const inner = typeof t === 'object' ? t.part : t
       const part = inner === 'self' || inner === 'children' ? undefined : inner
-      const at = typeof t === 'object' ? find(w, t.id) : w
+      const from = typeof t === 'object' ? find(w, t.id) : w
       const nodes =
-        inner === 'children' ? (at ? orderedChildren(at) : []) : [at]
+        inner === 'children' ? (from ? orderedChildren(from) : []) : [from]
       const targets: number[] = []
       for (const n of nodes) {
         if (!n) continue
@@ -317,7 +315,18 @@ function timelines(
         if (part || !moves(step.from)) continue
         transformBox(n, el, id)
       }
-      if (targets.length) bound.push({ step, targets, part })
+      if (!targets.length) continue
+      const line = step.path && find(w, step.path)
+      const drawn = line && rendered.get(line)
+      const at = drawn && (geometry.get(drawn) ?? directPath(drawn))
+      // its line is not on this page: the target stays where the layout puts it
+      if (step.path && !at) continue
+      bound.push({
+        step,
+        targets,
+        part,
+        ...(at && { line: token(at) }),
+      })
     }
     if (!bound.length) continue
     let trigger: Scene['trigger']
@@ -370,6 +379,7 @@ function timelines(
     if (scenes) scenes.push(scene)
     else byOwner.set(owner, [scene])
     timeline = true
+    pinOrLine ||= !!scene.pin || steps.some(s => s.path)
     playbackOnly &&=
       (trigger === 'enter-view' || trigger === 'load') &&
       !scene.layout &&
@@ -396,7 +406,12 @@ function timelines(
       : '')
   return {
     timeline,
-    playbackOnly,
+    // which text of the timeline script the page needs: `scenes` has the pin and the line
+    profile: pinOrLine
+      ? ('scenes' as const)
+      : playbackOnly
+        ? ('playback' as const)
+        : ('triggers' as const),
     alpha,
     css: css ? `@media (prefers-reduced-motion:no-preference){${css}}` : '',
   }
@@ -693,7 +708,7 @@ const unseen = (f: Frame) =>
   (f.clipLeft ?? 0) + (f.clipRight ?? 0) >= 100 ||
   (f.clipTop ?? 0) + (f.clipBottom ?? 0) >= 100
 
-/** The blocks that a motion of a composed tree starts unseen and holds so until it plays: paper has no motion, so a print sheet shows them (`opacity`, `scale`, `translate`, `clip-path` and `stroke-dashoffset`, on the block and, for split text and a drawn line, on what is inside it).
+/** The blocks that a motion of a composed tree starts unseen and holds so until it plays: a printed page has no motion, so the print sheet shows them (`opacity`, `scale`, `translate`, `clip-path` and `stroke-dashoffset`, on the block and, for split text and a drawn line, on what is inside it).
  * A hover, press, pointer or state motion holds nothing before it plays, and one that ends unseen went away on purpose. */
 export function startsUnseen(tree: Node): Set<Node> {
   const out = new Set<Node>()
@@ -951,7 +966,7 @@ export function motionCss(
         : '') + host.css,
     hostAlpha: host.alpha,
     timeline: host.timeline,
-    playbackOnly: host.playbackOnly,
+    profile: host.profile,
     problems,
     nativeScroll: pending.filter(p => p.native).map(p => p.w),
     inlineClasses,

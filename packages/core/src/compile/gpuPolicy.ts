@@ -6,6 +6,7 @@ import {
   LAYER_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_INTEGRITY,
@@ -80,7 +81,9 @@ const KNOWN: Record<InlineScript['name'], (code: string) => boolean> = {
   base: baseKnown,
   states: code => code === STATES_SCRIPT,
   timeline: code =>
-    code === TIMELINE_SCRIPT || code === PLAYBACK_TIMELINE_SCRIPT,
+    code === TIMELINE_SCRIPT ||
+    code === TRIGGERS_TIMELINE_SCRIPT ||
+    code === PLAYBACK_TIMELINE_SCRIPT,
   gpuLoader: code => code === GPU_LOADER_SCRIPT,
 }
 // one entry for each selection of known texts that a page has used

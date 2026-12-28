@@ -65,6 +65,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`target: { "id": "lamps", "part": "children" }`** moves the blocks inside an inner block, one after the other with `staggerMs`.
 - **A motion frame takes `yPercent`, `scaleY`, `clipTop`, `clipRight`, `clipBottom`, `clipLeft`, `color` and `bg`.** A wipe, a line that grows up and a change of colour needed a script. A wipe that ends open leaves no clip, so a shadow or a focus ring shows again.
 - **`ease` in a motion takes the words of `style.transition`** (`smooth`, `out`, `in-out`, `spring`, `sine`, `ease`) **and a curve of four numbers**, `[0.76, 0, 0.24, 1]`.
+- **A block goes along a line.** A motion step takes `path`, the id of a path shape, and its frames `along`, 0 to 1. The middle of the block stays on the line, also after a resize.
+- New check, as advice: `pinned-clip`, a pinned row in a block with `overflow: clip`, which nobody can reach past its side when motion is off.
 
 ### Changed
 
@@ -111,6 +113,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
 - With `features.gpu` off, a shader is refused with what to ask the person who owns the site. It said only that GPU support is needed.
 - A motion, and an effect of a plug-in, may have 64 steps. It was 16.
+- The timeline script has a third text for a page with neither a pin nor an `along`: 8,192 bytes, where such a page had 8,754. A page with a pin gets 9,871.
 
 ### Fixed
 
@@ -187,6 +190,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A shader comes back after the back button, keeps its drawing while its region is scrolled away, and rests after slow frames instead of ending for good. Its quality rises on a 60 Hz display.
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
+- The keyboard focus takes a pinned scene to what it is on. Before, the focus could go to a link in a room outside the window, or to one still at opacity 0, and a row in `overflow: scroll-x` moved twice.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

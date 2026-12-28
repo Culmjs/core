@@ -43,6 +43,8 @@ export type Frame = {
   /** The text colour and the fill, as `style` takes them. */
   color?: Color
   bg?: Color
+  /** How far along the step's `path` the middle of the target is, 0 to 1. */
+  along?: number
 }
 
 /** The words of `style.transition`, two of motion's own, or a curve `[x1, y1, x2, y2]` (x 0 to 1, y -2 to 3). */
@@ -61,6 +63,8 @@ export type Step = {
   staggerMs?: number
   ease?: MotionEase
   mask?: boolean
+  /** The id of a path shape inside the block that holds the motion: the line that `along` follows. */
+  path?: string
 }
 
 export type Program =

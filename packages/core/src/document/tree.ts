@@ -1,4 +1,4 @@
-import type { GpuMotion, Motion, StepMotion } from './motion.ts'
+import type { GpuMotion, Motion, Step, StepMotion } from './motion.ts'
 import type { Component, FreeSlot, Kind, Node, Slot } from './types.ts'
 import { isObj } from './rules.ts'
 import { TOOL_TARGETS, toolWord } from './listTools.ts'
@@ -256,7 +256,21 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
       for (const step of m.steps) {
         const t = step?.target
         if (t && typeof t === 'object' && ids.has(t.id)) t.id = ids.get(t.id)!
+        if (step?.path && ids.has(step.path)) step.path = ids.get(step.path)!
       }
+}
+
+/** The ids a step names, each with where it stands in the step. */
+export function stepRefs(s: Step): [id: string, at: string[]][] {
+  const t: unknown = s.target
+  return [
+    ...(isObj(t) && typeof t.id === 'string'
+      ? [[t.id, ['target', 'id']] as [string, string[]]]
+      : []),
+    ...(typeof s.path === 'string'
+      ? [[s.path, ['path']] as [string, string[]]]
+      : []),
+  ]
 }
 
 export function refsTo(root: Node, id: string): Node[] {

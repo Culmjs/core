@@ -94,6 +94,7 @@ import {
   VENDORS_PATH,
   VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   HOVER_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
@@ -941,9 +942,12 @@ export function build(
     plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
   if (keep) keep.tree = site
   const scripts: PageScript[] = []
-  const timeline = motion?.playbackOnly
-    ? PLAYBACK_TIMELINE_SCRIPT
-    : TIMELINE_SCRIPT
+  const timeline =
+    motion?.profile === 'playback'
+      ? PLAYBACK_TIMELINE_SCRIPT
+      : motion?.profile === 'triggers'
+        ? TRIGGERS_TIMELINE_SCRIPT
+        : TIMELINE_SCRIPT
   if (mode === 'live') {
     const open = anyElement(site, e => e.attrs?.['data-s-open'] !== undefined)
     // a container with `keys` (not `data-s-`: that prefix is a state's and loads the states script)

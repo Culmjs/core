@@ -45,7 +45,7 @@ import {
 } from './common.ts'
 import { stateIn, type StateScope } from './states.ts'
 import { unrollInstances } from './unroll.ts'
-import { checkTargets, paintedStrokes, presetTarget } from './motionTargets.ts'
+import { checkTargets, paintedStrokes, presetStep } from './motionTargets.ts'
 import { checkGpuMotion, gpuOwnerProblems } from './gpu.ts'
 
 type Lookup = (
@@ -199,12 +199,11 @@ function checkOne(
     if (steps) {
       // insertBlock has already applied blockIds to the stored look. Reconstruct
       // only that exact namespace mapping, then apply the ordinary owner/template check.
-      for (const step of steps)
-        step.target = presetTarget(e.w, step.target, e.ns)
-      checkTargets(e.w, steps, say)
-      checkColours(c, steps, say)
-      checkPlayed(e.w, steps, say)
-      return { ...(m as StepMotion), steps }
+      const own = steps.map(s => presetStep(e.w, s, e.ns))
+      checkTargets(e.w, own, say)
+      checkColours(c, own, say)
+      checkPlayed(e.w, own, say)
+      return { ...(m as StepMotion), steps: own }
     }
     return
   }
@@ -258,7 +257,7 @@ function checkBeside(owner: Node, motions: Motion[], say: Say) {
 }
 /** Frame fields that write one property together. */
 const WHOLE = (k: string) =>
-  /^[xy]P/.test(k) ? 'position' : k.replace(/^(scale|clip).*/, '$1')
+  /^([xy]P|along)/.test(k) ? 'position' : k.replace(/^(scale|clip).*/, '$1')
 
 /** A filter of the node's own: its `filter` style, a flip's blur, or a shape's shadow, blur or grain. */
 function ownFilter(n: Node | undefined): boolean {
@@ -363,6 +362,7 @@ function checkCovered(owner: Node, steps: Step[], say: Say) {
 /** What a step may not do to its target, on the stored tree and again on the composed one. */
 function checkPlayed(owner: Node, steps: Step[], say: Say) {
   checkTogether(owner, steps, say)
+  checkAlong(owner, steps, say)
   checkBlur(owner, steps, say)
   checkCovered(owner, steps, say)
   checkFollowMotion(owner, steps, say)
@@ -419,6 +419,23 @@ function checkTogether(owner: Node, steps: Step[], say: Say) {
   })
 }
 
+/** `along` writes the whole place of its target, so no other step of the motion may move it. */
+function checkAlong(owner: Node, steps: Step[], say: Say) {
+  const goers = steps.flatMap(s =>
+    'along' in s.from ? stepTargets(owner, s) : [],
+  )
+  if (!goers.length) return
+  steps.forEach((s, i) => {
+    if (!Object.keys(s.from).some(k => /^[xy]P/.test(k))) return
+    const n = stepTargets(owner, s).find(n => goers.includes(n))
+    if (n)
+      say(
+        `along already sets where ${n === owner ? 'the block itself' : `"${n.id}"`} is. Leave the x and y fields out, or put them on a block around it.`,
+        `motion.steps.${i}`,
+      )
+  })
+}
+
 /** The individual transform property each frame field animates. */
 const FRAME_PROPS: Partial<
   Record<keyof Frame, 'translate' | 'rotate' | 'scale'>
@@ -427,6 +444,7 @@ const FRAME_PROPS: Partial<
   yPx: 'translate',
   xPercent: 'translate',
   yPercent: 'translate',
+  along: 'translate',
   rotateDeg: 'rotate',
   scale: 'scale',
   scaleX: 'scale',

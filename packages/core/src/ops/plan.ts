@@ -7,7 +7,7 @@ import type {
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { hasAddress } from '../document/sections.ts'
-import { find, motionsOf, walk } from '../document/tree.ts'
+import { find, motionsOf, stepRefs, walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import type { SiteChecks } from '../validate/common.ts'
 import { SITE } from '../validate/siteChecks.ts'
@@ -504,8 +504,7 @@ function planWith(
       const m = tm && match?.node && motionsOf(match.node)[Number(tm[1] ?? 0)]
       if (m && 'steps' in m) {
         const step = m.steps[Number(tm[2])]
-        if (step && typeof step.target === 'object') {
-          const tId = step.target.id
+        for (const [tId] of step ? stepRefs(step) : []) {
           const targetOp =
             last.get(refKey(match.tree, tId)) ?? lastById.get(tId)
           if (targetOp !== undefined) opIdx = Math.max(opIdx, targetOp)

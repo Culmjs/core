@@ -5,7 +5,13 @@ import type { PackedTrack, Scene } from '../scripts/motionHost.ts'
 import type { TextPlan } from '../scripts/motionText.ts'
 
 type Part = 'path' | NonNullable<Scene['parts']>[number]['unit']
-export type BoundStep = { step: Step; targets: number[]; part?: Part }
+export type BoundStep = {
+  step: Step
+  targets: number[]
+  part?: Part
+  /** The token of the line that `along` follows. */
+  line?: number
+}
 type Segment = { start: number; end: number; from: Keyframe; to: Keyframe }
 type Channel = { segments: Segment[]; add: boolean; both: boolean }
 
@@ -110,7 +116,7 @@ export function prepareTracks(
       duration: 0,
       tracks: [],
       text,
-      parts: bound.map(({ step: s, targets, part }, i) => {
+      parts: bound.map(({ step: s, targets, part, line }, i) => {
         const unit = part === 'path' ? undefined : part
         // A fixed block already includes all of its child offsets. For text,
         // stamp the prepared local track once per measured group at i * stagger.
@@ -129,7 +135,7 @@ export function prepareTracks(
           : undefined
         return {
           ...fixedTracks(
-            [{ step, targets }],
+            [{ step, targets, line }],
             unit ? undefined : reveals,
             // a step beside another shows its first frame until it starts, unless an earlier step left its property somewhere
             k => i === 0 || (!!s.with && !seen.has(k)),
@@ -160,12 +166,29 @@ function fixedTracks(
   seen?: Set<string>,
 ) {
   const targets = new Map<number, Map<string, Channel>>()
+  const routes: PackedTrack[] = []
   let duration = 0,
     start = 0
-  for (const { step: s, targets: ids } of bound) {
+  for (const { step: s, targets: ids, line } of bound) {
     start = (s.with ? start : duration) + (s.delayMs ?? 0)
     const stagger = s.staggerMs ?? 0
     const ease = s.ease && s.ease !== 'linear' ? easing(s.ease) : undefined
+    // the script reads the line and writes the keyframes, so the curve is of the whole step
+    if (line)
+      routes.push([
+        ids.map((id, i) => [id, start + i * stagger]),
+        [{ along: s.from.along! }, { along: s.to.along! }],
+        {
+          duration: s.durationMs,
+          fill:
+            both(`${unit}:${ids[0]}:along`) && !routes.length
+              ? 'both'
+              : 'forwards',
+          ...(ease && { easing: ease }),
+        },
+        ,
+        line,
+      ] as unknown as PackedTrack)
     for (const [i, id] of ids.entries()) {
       const by = targets.get(id) ?? new Map<string, Channel>()
       targets.set(id, by)
@@ -257,5 +280,5 @@ function fixedTracks(
       track[0].push([id, delay])
       unique.set(key, track)
     }
-  return { duration, tracks: [...unique.values()] }
+  return { duration, tracks: [...unique.values(), ...routes] }
 }

@@ -57,6 +57,7 @@ A motion has 1 to 64 steps. A step has:
 | `with`       | `"previous"`: starts together with the step before it. Not on the first step                                       |
 | `staggerMs`  | 0 to 1,000: how much later each next child, line, word or letter starts                                            |
 | `ease`       | How the speed changes, see [Eases](#eases). `linear` when left out                                                 |
+| `path`       | The id of a `shape` with a `path`: the line that `along` follows, see [Along a line](#along-a-line)                |
 | `mask`       | `true`: each line, word or letter moves inside a box of its own that hides what is outside it. For split text only |
 
 Times are whole numbers. Steps run one after the other, unless a step has `with`. The next step without it waits until all of them have ended. Steps that run together may not move the same property of the same target.
@@ -89,19 +90,20 @@ A node can move only itself and what is inside it. To move something from outsid
 
 ### Frames
 
-| Property                                         | Range                   | Moves                                               |
-| ------------------------------------------------ | ----------------------- | --------------------------------------------------- |
-| `opacity`                                        | 0 to 1                  |                                                     |
-| `xPx`, `yPx`                                     | -2,000 to 2,000         | Pixels                                              |
-| `xPercent`                                       | -200 to 200             | Percent of the target's own width                   |
-| `yPercent`                                       | -200 to 200             | Percent of the target's own height                  |
-| `scale`                                          | 0 to 8                  | Both ways                                           |
-| `scaleX`, `scaleY`                               | 0 to 8                  | Width only, height only                             |
-| `rotateDeg`                                      | -360 to 360             | Degrees                                             |
-| `blur`                                           | 0 to 100                | Pixels                                              |
-| `draw`                                           | 0 to 1                  | How much of a line is drawn. The target is a `path` |
-| `clipTop`, `clipRight`, `clipBottom`, `clipLeft` | 0 to 100                | How much of that side is hidden, in percent         |
-| `color`, `bg`                                    | A colour, as in `style` | The text colour, the fill                           |
+| Property                                         | Range                   | Moves                                                     |
+| ------------------------------------------------ | ----------------------- | --------------------------------------------------------- |
+| `opacity`                                        | 0 to 1                  |                                                           |
+| `xPx`, `yPx`                                     | -2,000 to 2,000         | Pixels                                                    |
+| `xPercent`                                       | -200 to 200             | Percent of the target's own width                         |
+| `yPercent`                                       | -200 to 200             | Percent of the target's own height                        |
+| `scale`                                          | 0 to 8                  | Both ways                                                 |
+| `scaleX`, `scaleY`                               | 0 to 8                  | Width only, height only                                   |
+| `rotateDeg`                                      | -360 to 360             | Degrees                                                   |
+| `blur`                                           | 0 to 100                | Pixels                                                    |
+| `draw`                                           | 0 to 1                  | How much of a line is drawn. The target is a `path`       |
+| `clipTop`, `clipRight`, `clipBottom`, `clipLeft` | 0 to 100                | How much of that side is hidden, in percent               |
+| `along`                                          | 0 to 1                  | How far along the line of the step's `path` the target is |
+| `color`, `bg`                                    | A colour, as in `style` | The text colour, the fill                                 |
 
 A frame may not hold `xPx` with `xPercent`, `yPx` with `yPercent`, or `scale` with `scaleX` or `scaleY`. On a right-to-left page `xPx` and `xPercent` are turned around, and `clipLeft` and `clipRight` change places; `"physical": true` beside `trigger` keeps them as written.
 
@@ -128,6 +130,74 @@ This block is wiped in from its left edge. When the wipe has ended open, the cli
   }
 }
 ```
+
+### Along a line
+
+`along` takes a block along the line of a `shape`. The step names the line in `path`. Both must be inside the block that holds the motion, and the line may not be inside the block that moves.
+
+Here the line is drawn, and a dot goes along with it.
+
+```json node
+{
+  "id": "flight",
+  "kind": "column",
+  "motion": {
+    "trigger": "enter-view",
+    "steps": [
+      {
+        "target": { "id": "swash", "part": "path" },
+        "from": { "draw": 0 },
+        "to": { "draw": 1 },
+        "durationMs": 1800
+      },
+      {
+        "target": { "id": "dot" },
+        "with": "previous",
+        "path": "swash",
+        "from": { "along": 0 },
+        "to": { "along": 1 },
+        "durationMs": 1800
+      }
+    ]
+  },
+  "children": [
+    {
+      "id": "swash",
+      "kind": "shape",
+      "props": {
+        "geometry": {
+          "type": "path",
+          "view": [240, 40],
+          "d": "M4 30 Q60 4 120 22 T236 12"
+        },
+        "fill": "none",
+        "stroke": { "color": "brand", "width": 3 }
+      },
+      "style": {
+        "base": { "width": "fill", "height": { "n": 100, "unit": "px" } }
+      }
+    },
+    {
+      "id": "dot",
+      "kind": "box",
+      "style": {
+        "base": {
+          "width": { "n": 16, "unit": "px" },
+          "height": { "n": 16, "unit": "px" },
+          "bg": "brand",
+          "radius": 8
+        }
+      }
+    }
+  ]
+}
+```
+
+The middle of the target stays on the line, wherever the two stand in the layout, and it does not lean with the line. The way is measured again when the block changes width. A line with no stroke is not seen and works as well.
+
+With motion off or scripts off the target stays where the layout puts it, so put it where it should end. A turn or a scale in the style of a block around the two is not taken into account.
+
+`along` already sets where the target is, so no other step of the motion may set `xPx`, `yPx`, `xPercent` or `yPercent` of it.
 
 ### Eases
 
@@ -300,6 +370,8 @@ On the link itself a hover motion may have several targets, a `staggerMs` or a `
 
 `pinPx` (1 to 4,000) holds the block in place for that many pixels of scrolling while its steps play. It needs the `scroll` trigger, on a container with one child that shows.
 
+When the keyboard focus goes to something in the scene that is outside the window, or not yet to be seen, the page scrolls to the part of the scene that shows it. With motion off nothing is pinned, and what a row holds past its side is reached by scrolling the row: give the block around it `"overflow": "scroll-x"`, not `"clip"`. `culm check` says so (`pinned-clip`).
+
 ```json node
 {
   "id": "pinned",
@@ -401,6 +473,6 @@ A `scroll` motion runs for the whole way of the node through the window. `startP
 
 ## What it costs
 
-`load`, `hover`, `scroll` and a state play in CSS when every step has the same target (`self`, `children` or one id) and there is no `staggerMs` or `with`. So does `press` on a button. Everything else loads the motion script: `enter-view`, `pointer-x`, `pinPx`, `repeat`, split text, a drawn line. On a site with `navigation: "swap"` a page that loads this script is loaded in full ([live-data.md](app/live-data.md#changing-pages-in-place)).
+`load`, `hover`, `scroll` and a state play in CSS when every step has the same target (`self`, `children` or one id) and there is no `staggerMs` or `with`. So does `press` on a button. Everything else loads the motion script: `enter-view`, `pointer-x`, `pinPx`, `repeat`, split text, a drawn line, `along`. On a site with `navigation: "swap"` a page that loads this script is loaded in full ([live-data.md](app/live-data.md#changing-pages-in-place)).
 
 For a loop that never stops there is no need for a motion. `style.base.animate` is `spin`, `pulse` or, on a text or a button, `shimmer`, and `style.base.transition` eases a change of a hover or a state.

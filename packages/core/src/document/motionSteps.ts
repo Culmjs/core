@@ -13,6 +13,7 @@ const stepKeys = fieldsOf<Step>({
   staggerMs: true,
   ease: true,
   mask: true,
+  path: true,
 })
 const targetKeys = fieldsOf<Exclude<MotionTarget, string>>({
   id: true,
@@ -34,6 +35,7 @@ const bounds = {
   clipRight: [0, 100],
   clipBottom: [0, 100],
   clipLeft: [0, 100],
+  along: [0, 1],
 } satisfies Record<Exclude<keyof Frame, 'color' | 'bg'>, [number, number]>
 const frameKeys = [...Object.keys(bounds), 'color', 'bg']
 const eases = [
@@ -107,12 +109,14 @@ function isTarget(v: unknown): v is MotionTarget {
   if (
     !Object.keys(v).every(k => targetKeys.has(k)) ||
     typeof v.id !== 'string' ||
-    v.id.length > 41 ||
     (Object.hasOwn(v, 'part') && !oneOf(v.part, ['path', 'children']))
   )
     return false
-  const parts = v.id.split('.')
-  return parts.length <= 2 && parts.every(x => ID_RE.test(x))
+  return isId(v.id)
+}
+const isId = (id: string) => {
+  const parts = id.split('.')
+  return id.length <= 41 && parts.length <= 2 && parts.every(x => ID_RE.test(x))
 }
 
 /** The same data grammar for authored steps, registration probes and actual factory results. */
@@ -159,6 +163,17 @@ export function checkSteps(steps: unknown, say: Say) {
       (typeof s.mask !== 'boolean' || !oneOf(s.target, split))
     )
       say('Mask is a switch for split text only.', `${path}.mask`)
+    const goes = isObj(from) && 'along' in from
+    if (goes && (typeof s.path !== 'string' || !isId(s.path)))
+      say(
+        'along needs path, the id of a path shape in this block.',
+        `${path}.path`,
+      )
+    else if (!goes && s.path !== undefined)
+      say(
+        'path is the line that along follows: name along in from and to, or leave path out.',
+        `${path}.path`,
+      )
     if (!isTarget(s.target))
       say('This motion target is not valid.', `${path}.target`)
     else if (
@@ -178,6 +193,15 @@ export function checkSteps(steps: unknown, say: Say) {
         'A line has no text colour and no fill to change: color and bg are for a block.',
         `${path}.target`,
       )
+    else if (
+      goes &&
+      (oneOf(s.target, ['path', ...split]) ||
+        (typeof s.target === 'object' && s.target.part === 'path'))
+    )
+      say(
+        'along moves a whole block: not a line, and not the parts of a text.',
+        `${path}.target`,
+      )
   }
 }
 
@@ -185,8 +209,9 @@ export function checkSteps(steps: unknown, say: Say) {
 export function stepsTier(steps: Step[]): 1 | 2 {
   const first = steps[0].target
   return steps.some(
-    ({ target: t, staggerMs, with: w }) =>
+    ({ target: t, staggerMs, with: w, path }) =>
       !!staggerMs ||
+      !!path ||
       !!w ||
       (typeof t === 'object'
         ? !!t.part || typeof first !== 'object' || first.id !== t.id
