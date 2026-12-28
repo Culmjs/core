@@ -1,5 +1,5 @@
 /** What differs between a site and a runtime surface: `checkDocument` runs one of these two. */
-import { whenDecls } from '../document/layers.ts'
+import { foldsOn, whenDecls } from '../document/layers.ts'
 import { MAX_DEPTH, MAX_NODES } from '../document/index.ts'
 import type {
   Node,
@@ -109,9 +109,9 @@ const present = (v: unknown) =>
   !(typeof v === 'object' && v !== null && !Object.keys(v).length)
 const objects = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
 /** A declaration that takes its block out of the surface and fixes it to the window. */
-/** The refusal of `toggle` on a menu that does not fold on phone: a site (`rows.ts`) and a surface give it in these words. */
+/** The refusal of `toggle` on a menu that does not fold: a site (`rows.ts`) and a surface give it in these words. */
 export const TOGGLE =
-  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
+  'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.'
 const pinned = (decl: unknown) =>
   isObj(decl) && (decl.pin !== undefined || decl.position === 'fixed')
 
@@ -598,8 +598,8 @@ export function surfaceProblems(
         id,
         { path: 'props.anchor' },
       )
-    // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
-    if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+    // a surface menu folds and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
+    if (kind === 'menu' && p.toggle !== undefined && !foldsOn(p.foldOn))
       refuse('toggle', TOGGLE, id, { path: 'props.toggle' })
     const math = inRun('math')
     if (math) no('math', 'math', math, 'Write it as text.')

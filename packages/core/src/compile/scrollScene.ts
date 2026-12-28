@@ -1,6 +1,6 @@
 import type { Decl, Look, Node } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
-import { declsOf, scrollsBy, whenDecls } from '../document/layers.ts'
+import { declsOf, ENDS, scrollsBy, whenDecls } from '../document/layers.ts'
 import { walk } from '../document/tree.ts'
 import { interactiveLayers, layoutDisplays, WIDTHS } from '../layout/display.ts'
 import type { HtmlNode } from './html.ts'
@@ -156,7 +156,8 @@ export function scrollScene(
   rendered: ReadonlyMap<Node, HtmlNode>,
   classOf: ReadonlyMap<string, string>,
   scheme: Look['dark'],
-  side: boolean,
+  /** The narrowest window a side header is a column in; Infinity without one. */
+  side: number,
   conditions: StateConditions,
 ) {
   const { parents, facts } = renderedFacts(
@@ -193,11 +194,16 @@ export function scrollScene(
     }
     if (
       root === header &&
-      side &&
+      side < Infinity &&
       targetViews().some(v =>
         v.some(
-          // the side header's scrollport starts at 901 px
-          (f, i) => i % WIDTHS.length < 2 && f.visible !== NO,
+          // a band of widths has the side header's scrollport where it ends at or past the width that starts it
+          (f, i) => {
+            const band = WIDTHS[i % WIDTHS.length]!
+            return (
+              (band === 'desktop' || ENDS[band] >= side) && f.visible !== NO
+            )
+          },
         ),
       )
     )

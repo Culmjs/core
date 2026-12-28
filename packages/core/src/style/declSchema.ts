@@ -1,6 +1,7 @@
 // The JSON Schema of each style value. Kept apart from PROPS so a client bundle that checks styles does not carry it.
 // A schema may be looser than the property's `check` (a rule across fields), never stricter.
 import type { Decl } from '../document/index.ts'
+import { WIDTH_LAYERS } from '../document/layers.ts'
 import {
   ANCHOR_ALIGNS,
   ANCHOR_SIDES,
@@ -370,7 +371,10 @@ export const DECL_SCHEMAS = {
   pulse: obj({ kind: oneOf(['ping', 'beat']), ms: num(600, 4000) }),
   spotlight: obj({ size: num(40, 1600), color, strength: num(0.05, 1) }),
   reveal: bool,
-  side: num(160, 480),
+  side: any(
+    num(160, 480),
+    obj({ width: num(160, 480), foldOn: oneOf(WIDTH_LAYERS) }),
+  ),
   follow: some({
     x: num(-200, 200),
     y: num(-200, 200),

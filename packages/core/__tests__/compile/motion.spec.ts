@@ -363,7 +363,14 @@ test('scrollport and visibility must coincide in the same theme, including for t
   header.style = { base: { side: 240 } }
   const withHeader = siteWith([], { header })
   assert.match(page(withHeader).css, /animation-timeline:view\(\)/)
-  delete phone.hide
+  // folded on phone alone, it is a scrollport at 601 px too, where the target shows
+  header.style = { base: { side: { width: 240, foldOn: 'phone' } } }
+  phone.hide = undefined
+  phone.style = { base: { hidden: true }, md: { hidden: false } }
+  assert.equal(compilePage(withHeader, 'home', { registry }).ok, false)
+  header.style = { base: { side: { width: 240, foldOn: 'tablet' } } }
+  assert.match(page(withHeader).css, /animation-timeline:view\(\)/)
+  delete phone.style
   assert.equal(compilePage(withHeader, 'home', { registry }).ok, false)
 })
 test('a scrollport and the complete target path need a common declared-state assignment', () => {

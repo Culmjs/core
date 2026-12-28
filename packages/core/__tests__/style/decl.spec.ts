@@ -1218,6 +1218,11 @@ test('a wrong part of textColumns is named, and the keys are refused where a kin
     /textColumns\.rule/,
   )
   assert.match(said({ keepWhole: false }), /keepWhole/)
+  assert.match(said({ side: { width: 240 } }), /side needs "foldOn"/)
+  assert.match(
+    said({ side: { width: 240, foldOn: 'never' } }),
+    /side\.foldOn has a value that is not allowed; it takes "phone"\|"sm"\|"md"\|"tablet"/,
+  )
   assert.match(said({ indent: 9 }), /indent/)
   assert.match(said({ hyphens: 'auto' }, 'image'), /hyphens does not apply/)
 })

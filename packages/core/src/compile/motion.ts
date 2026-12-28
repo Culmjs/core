@@ -642,7 +642,8 @@ export function motionCss(
   registry: Registry,
   style: {
     appearByClass: ReadonlyMap<string, number>
-    sideClasses: ReadonlySet<string>
+    /** The classes of a side header, each with the narrowest window it is a column in. */
+    sideClasses: ReadonlyMap<string, number>
     pulseClasses: ReadonlySet<string>
     inlineRestores: ReadonlySet<string>
     classOf: ReadonlyMap<string, string>
@@ -660,14 +661,14 @@ export function motionCss(
     pulse = new Set<HtmlNode>(),
     inline = new Set<HtmlNode>(),
     inlineClasses = new Set<string>()
-  let side = false
+  let side = Infinity
   for (const el of rendered.values()) {
     const classes = el.attrs?.class
     if (typeof classes === 'string')
       for (const cls of classes.split(' ')) {
         const vh = style.appearByClass.get(cls)
         if (vh !== undefined) appear.set(el, vh)
-        if (style.sideClasses.has(cls)) side = true
+        side = Math.min(side, style.sideClasses.get(cls) ?? Infinity)
         if (style.pulseClasses.has(cls)) pulse.add(el)
       }
   }

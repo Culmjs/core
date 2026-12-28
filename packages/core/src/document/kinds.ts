@@ -802,9 +802,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       viewAllLabel: { type: 'text', maxLength: 60 },
       as: sel(['dropdown']),
       drop: sel(['down', 'up']),
-      // `foldOn: phone` folds the links behind a menu button on phone (it always renders the dropdown markup); from the tablet width up they show in a row
-      foldOn: sel(['phone']),
-      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn: 'phone'`; a plain `as: dropdown` draws no glyph, so a site that sets `toggle` there is refused (`validate/rows.ts`)
+      // `foldOn` folds the links behind a menu button up to the end of the width layer it names (it always renders the dropdown markup); in a wider window they show in a row
+      foldOn: sel(['phone', 'sm', 'md', 'tablet']),
+      // the folded menu's button: the glyph alone (`icon`), on a grey square (`box`) or in an outlined square (`outline`); the word "Menu" stays for screen readers. It applies to a menu with `foldOn`; a plain `as: dropdown` draws no glyph, so a site that sets `toggle` there is refused (`validate/rows.ts`)
       toggle: sel(['icon', 'box', 'outline']),
     },
     styles: [...LAYOUT, ...BOX, ...TYPE, ...FX, ...TYPE_MORE, 'linkHover'],
@@ -957,7 +957,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         type: 'record',
         hint: '{"name","size"?:8-64,"color"?,"turn"?:true}',
       },
-      foldOn: sel(['phone', 'always', 'never']),
+      foldOn: sel(['phone', 'sm', 'md', 'tablet', 'always', 'never']),
       sample: { type: 'switch' },
     },
     styles: [

@@ -26,6 +26,8 @@ import {
   specFor,
 } from '../document/kinds.ts'
 import {
+  ENDS,
+  foldsOn,
   scrollsBy,
   whenDecls,
   WIDTH_LAYERS,
@@ -118,7 +120,6 @@ import {
   divideRules,
   turnedAt,
   turnedLines,
-  ENDS,
   fitSize,
   linkHoverRules,
   unitHoverRules,
@@ -430,7 +431,8 @@ export function prepareStyles(
   // blocks that appear after scrolling, a pinned footer, any tooltip, and any link back to the top of the page: also shared rules
   const appearing = new Map<number, string[]>(),
     revealed: string[] = [],
-    sided: { id: string; w: number }[] = []
+    // each header column with its width and the narrowest window it stands in
+    sided: { id: string; w: number; min: number }[] = []
   // the kinds of the page's disabled nodes
   const offKinds = new Set<string>()
   const tails = new Map(STATE_SEL)
@@ -1651,7 +1653,7 @@ export function prepareStyles(
           ? props.markerMs
           : 0
       const fold =
-        props.foldOn === 'phone' || props.foldOn === 'never'
+        foldsOn(props.foldOn) || props.foldOn === 'never'
           ? props.foldOn
           : undefined
       const slide = opening
@@ -1683,15 +1685,15 @@ export function prepareStyles(
     }
     if (
       w.kind === 'menu' &&
-      (props.as === 'dropdown' || props.foldOn === 'phone')
+      (props.as === 'dropdown' || foldsOn(props.foldOn))
     ) {
-      const fold = props.foldOn === 'phone' ? 'phone' : undefined
+      const fold = foldsOn(props.foldOn) ? props.foldOn : undefined
       const toggle =
         fold && ['icon', 'box', 'outline'].includes(props.toggle as string)
           ? (props.toggle as string)
           : undefined
       more.push({
-        key: `${fold ? 'dropdown|phone' : 'dropdown'}${toggle ? `|${toggle}` : ''}`,
+        key: `${fold ? `dropdown|${fold}` : 'dropdown'}${toggle ? `|${toggle}` : ''}`,
         rules: dropdownRules(fold, toggle),
       })
     }
@@ -2012,7 +2014,13 @@ export function prepareStyles(
           w.id,
         ])
       if (st.base?.reveal) revealed.push(w.id)
-      if (st.base?.side) sided.push({ id: w.id, w: st.base.side })
+      const side = st.base?.side
+      if (side !== undefined)
+        sided.push(
+          typeof side === 'number'
+            ? { id: w.id, w: side, min: 901 }
+            : { id: w.id, w: side.width, min: ENDS[side.foldOn] + 1 },
+        )
     }
     if (
       typeof props.tip === 'string' &&
@@ -2813,10 +2821,11 @@ export function prepareStyles(
     // reveal: the footer's wrapper stays at the foot of the window and the page, opaque and above it, scrolls off to uncover it. Wide and tall windows only: a footer taller than the window could not be read.
     if (revealed.length)
       css += `@media (min-width:601px) and (min-height:561px){${revealed.map(id => `.s-site:has(.${classOf.get(id)})`).join(',')}{isolation:isolate}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>.s-footer`).join(',')}{position:sticky;bottom:0;z-index:-1;background-color:var(--s-bg)}${revealed.map(id => `.s-site:has(.${classOf.get(id)})>main`).join(',')}{position:relative;background-color:var(--s-bg)}}`
-    // side: from 901 px up the header is a sticky left column and the page and footer stack beside it; narrower, the header stays the bar it is.
+    // side: from its `min` up (901 px, or past the layer `foldOn` names) the header is a sticky left column and the page and footer stack beside it; narrower, the header stays the bar it is.
     // A column covers nothing above an anchor, so the page's scroll-padding for a header bar is taken back.
-    if (sided.length)
-      css += `@media (min-width:901px){${sided
+    for (const at of new Set(sided.map(s => s.min)))
+      css += `@media (min-width:${at}px){${sided
+        .filter(s => s.min === at)
         .map(({ id, w }) => {
           const c = `:has(.${classOf.get(id)})`
           const s = `.s-site${c}`
@@ -2926,7 +2935,7 @@ export function prepareStyles(
         clsOf(ids).map(cls => [cls, vh] as const),
       ),
     ),
-    sideClasses: new Set(clsOf(sided.map(s => s.id))),
+    sideClasses: new Map(sided.map(s => [classOf.get(s.id)!, s.min])),
     pulseClasses: new Set(clsOf(pulsing)),
     inlineRestores: new Set(
       all.filter(e => e.inline || e.extra?.restoresInline).map(e => e.cls),

@@ -1325,7 +1325,7 @@ test('a menu lists the pages of the menu or the footer, or the languages', () =>
 })
 
 const TOGGLE =
-  'The button style toggle only applies to a menu that folds on phone: set foldOn to "phone", or remove toggle.'
+  'The button style toggle only applies to a menu that folds: set foldOn to "phone", "sm", "md" or "tablet", or remove toggle.'
 const toggleMenu = (props: object) =>
   put({
     id: 'mn',

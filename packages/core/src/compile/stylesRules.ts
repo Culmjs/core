@@ -8,10 +8,12 @@ import {
   type SiteStyles,
 } from '../document/index.ts'
 import {
+  ENDS,
   LIGHT_STATES,
   WIDTH_LAYERS,
   declsOf,
   whenDecls,
+  type WidthLayer,
 } from '../document/layers.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
@@ -450,12 +452,12 @@ export const fitSize = (chars: number, caps: boolean) => {
   return `font-size:clamp(8px,calc(100vw / ${k}),1000px);font-size:clamp(8px,calc(100cqw / ${k}),1000px)`
 }
 
-/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: from the tablet width up for "phone", everywhere for "never". */
+/** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: past the end of the width layer it names, everywhere for "never". */
 export const detailsRules =
   (
     marker: 'plus' | 'chevron' | undefined,
     ms: number,
-    fold: 'phone' | 'never' | undefined,
+    fold: WidthLayer | 'never' | undefined,
     slide?: Opening,
     more: SummaryMore = {},
   ) =>
@@ -502,7 +504,7 @@ export const detailsRules =
     if (slide) css += slideRules([cls], slide, fold)
     if (fold) {
       const inert = `.${cls}::details-content{content-visibility:visible;height:auto;overflow:visible}${bare}.${cls}>summary{pointer-events:none;cursor:default}.${cls}>summary::after{display:none}`
-      css += `@supports selector(::details-content){${fold === 'phone' ? `@media (min-width:601px){${inert}}` : inert}}`
+      css += `@supports selector(::details-content){${fold === 'never' ? inert : `@media (min-width:${ENDS[fold] + 1}px){${inert}}`}}`
     }
     return css
   }
@@ -520,22 +522,20 @@ export type SummaryMore = {
 }
 /** A menu folded into a native disclosure: the panel hangs under the summary, or above it with data-up. */
 export const dropdownRules =
-  (fold?: 'phone', toggle?: string) => (cls: string) =>
+  (fold?: WidthLayer, toggle?: string) => (cls: string) =>
     `.${cls} details{position:relative}.${cls} summary{display:inline-flex;align-items:center;gap:.4em;cursor:pointer;list-style:none}.${cls} summary::-webkit-details-marker{display:none}` +
     `.${cls} summary::after{content:"";width:.45em;height:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.1em) rotate(45deg)}.${cls} details[open]>summary::after{transform:translateY(.1em) rotate(225deg)}` +
     `.${cls} details>div{position:absolute;inset-inline-start:0;top:calc(100% + 6px);z-index:30;display:flex;flex-direction:column;align-items:stretch;gap:2px;min-width:max-content;padding:6px;--dot-x:2px;background-color:var(--s-bg);border:1px solid var(--s-line);border-radius:var(--s-radius);box-shadow:0 8px 24px rgb(0 0 0/.12)}` +
     // where the browser can anchor and scope the anchor name to its own details (else two dropdowns share one name and a panel takes the last summary), the panel is placed against the summary and flips to its other side when it would leave the screen (fixed, so a short sticky header does not hold it); `[open]` lets the upward rule outrank the one below. Elsewhere it hangs from its start edge, as before.
     `@supports (position-try-fallbacks:flip-inline) and (anchor-scope:--s-dd){.${cls} details{anchor-scope:--s-dd}.${cls} summary{anchor-name:--s-dd}.${cls} details>div{position:fixed;position-anchor:--s-dd;top:calc(anchor(bottom) + 6px);inset-inline:anchor(start) auto;position-try-fallbacks:flip-inline}.${cls} details[data-up][open]>div{top:auto;bottom:calc(anchor(top) + 6px)}}` +
     `.${cls} details[data-up]>div{top:auto;bottom:calc(100% + 6px)}${fold ? '' : `.${cls} details>div a{padding:.35em .7em}`}` +
-    // `foldOn: phone`: the summary and the links are 44 px tall; from the tablet width up, where a closed details can show its content, the panel is the link row (the menu's own flex, gap and wrap) and the summary is gone. Elsewhere it stays the dropdown.
+    // `foldOn`: the summary and the links are 44 px tall up to the end of the width layer it names; past it, where a closed details can show its content, the panel is the link row (the menu's own flex, gap and wrap) and the summary is gone. Elsewhere it stays the dropdown.
     (fold
-      ? `.${cls} summary{min-height:44px}@media (max-width:600px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:601px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible;gap:inherit}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;--dot-x:inherit;background:none;border:0;border-radius:0;box-shadow:none}}}`
+      ? `.${cls} summary{min-height:44px}@media (max-width:${ENDS[fold]}px){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports not selector(::details-content){.${cls} :where(details>div a){display:inline-flex;align-items:center;min-height:44px;padding:.35em .7em}}@supports selector(::details-content){@media (min-width:${ENDS[fold] + 1}px){.${cls} details,.${cls} details>div{gap:inherit;flex-wrap:inherit}.${cls} details::details-content{content-visibility:visible;height:auto;overflow:visible;gap:inherit}.${cls} summary{display:none}.${cls} details>div{position:static;flex-direction:row;align-items:inherit;min-width:0;padding:0;--dot-x:inherit;background:none;border:0;border-radius:0;box-shadow:none}}}`
       : '') +
     (toggle
       ? `.${cls} summary{justify-content:center;width:44px;min-height:44px;padding:0;box-sizing:border-box;${toggle === 'box' ? 'background:color-mix(in srgb,currentColor 10%,transparent);border-radius:4px' : toggle === 'outline' ? 'border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px' : ''}}.${cls} summary::after{display:none}`
       : '')
-/** Where each width layer ends, as its media block says. */
-export const ENDS = { tablet: 1024, md: 767, sm: 639, phone: 600 } as const
 /** An item of a divided block that is no motion mark. */
 const ITEM = ':not([data-cm-m])'
 /** The lines of a divided block for one layout: `x` (side by side), `y` (stacked) or `gN` (a grid of N columns). */

@@ -1,6 +1,7 @@
 import { postedName, walk, type Link } from '../document/index.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
+import { foldsOn } from '../document/layers.ts'
 import { langOf } from '../document/languages.ts'
 import { DETAILS_NAME, isObj, urlOk } from '../document/rules.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
@@ -89,7 +90,7 @@ function menu(b: Build): HtmlNode | null {
   const { p, ctx, attrs } = b
   const { doc, links, mode } = ctx
   const live = mode === 'live'
-  const fold = p.foldOn === 'phone'
+  const fold = foldsOn(p.foldOn)
   const dropdown = p.as === 'dropdown' || fold
   const wrap = (
     label: string,

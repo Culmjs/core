@@ -376,8 +376,8 @@ export type Decl = Partial<{
   pulse: { kind: 'ping' | 'beat'; ms: number }
   // The footer's top block only, live pages only. The footer is pinned to the bottom of the window behind the page, which scrolls away to uncover it (CSS only).
   reveal: boolean
-  // The header's top blocks only, live pages only. At 901 px and wider the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
-  side: number
+  // The header's top blocks only, live pages only. At 901 px and wider, or past the width layer `foldOn` names, the header is a left column of this many px (160 to 480) beside the page and footer; narrower it stays a bar on top (CSS only).
+  side: number | { width: number; foldOn: 'phone' | 'sm' | 'md' | 'tablet' }
   order: number
   float: 'start' | 'end'
   sticky: 'top'

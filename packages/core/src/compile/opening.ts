@@ -1,4 +1,5 @@
 import type { Decl } from '../document/index.ts'
+import { ENDS, type WidthLayer } from '../document/layers.ts'
 import { sharing } from './shareRules.ts'
 import { restated } from '../style/openingPlan.ts'
 import {
@@ -95,7 +96,7 @@ export const lateRules = (
 export const slideRules = (
   classes: string[],
   t: Opening,
-  fold?: 'phone' | 'never',
+  fold?: WidthLayer | 'never',
   /** A state shows and hides the details, so its `display` moves too (`held`). */
   shown = false,
 ) => {
@@ -114,7 +115,7 @@ export const slideRules = (
 const rowRules = (
   s: ReturnType<typeof each>,
   t: Opening,
-  fold: 'phone' | 'never' | undefined,
+  fold: WidthLayer | 'never' | undefined,
   shown: boolean,
 ) => {
   if (fold === 'never') return ''
@@ -126,8 +127,8 @@ const rowRules = (
     ? [',display', `,${t.ms}ms`, `,${delay}ms`, ',allow-discrete']
     : ['', '', '', '']
   const own = `--s-do:0;transition-property:${TRANSITIONS[t.what]},--s-do${prop};transition-duration:${t.ms}ms,0s${dur};transition-delay:${delay}ms,${end}ms${wait};transition-behavior:normal,allow-discrete${how}`
-  // from the tablet width up a fold shows the content whatever is open
-  return `@media (prefers-reduced-motion:no-preference)${fold ? ' and (max-width:600px)' : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}${s(':has(:target)::details-content')}{transition:none}}}`
+  // past its width a fold shows the content whatever is open
+  return `@media (prefers-reduced-motion:no-preference)${fold ? ` and (max-width:${ENDS[fold]}px)` : ''}{@supports selector(::details-content) and (not (interpolate-size:allow-keywords)){${s('')}{${own}}${s(':where([open])')}{--s-do:1;transition-delay:${delay}ms,0s${wait}}${s('::details-content')}{display:grid;grid-template:0fr/100%;align-items:start;overflow:clip;transition:${slide}}@container style(--s-do:1){${s('::details-content')}{content-visibility:visible}}${s('[open]::details-content')}{grid-template-rows:1fr;overflow:visible;transition:${slide},overflow 0s allow-discrete ${end}ms}${s('>div')}{min-height:0}${s(':has(:target)::details-content')}{transition:none}}}`
 }
 
 /**

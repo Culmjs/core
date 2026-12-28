@@ -7,6 +7,7 @@ import type {
 } from '../document/index.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { applyOverride } from '../document/components.ts'
+import { foldsOn } from '../document/layers.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
 import { templateIndex } from '../document/tree.ts'
@@ -26,7 +27,7 @@ import {
 
 /**
  * What a published page cannot honour, refused at the edit rather than dropped when it is written. Site-only (`SITE`), so these sentences
- * never reach a surface's client (but for the menu toggle's, which a surface refuses in the same words, `surface.toggle`): a top block's show condition, a menu's `toggle` where the menu does not fold on phone, and what a live list's row, which the page script copies and fills, cannot realise.
+ * never reach a surface's client (but for the menu toggle's, which a surface refuses in the same words, `surface.toggle`): a top block's show condition, a menu's `toggle` where the menu does not fold, and what a live list's row, which the page script copies and fills, cannot realise.
  */
 const UC = 'UNSUPPORTED_CAPABILITY'
 const WHO: Record<Which, string> = {
@@ -120,8 +121,8 @@ const wrongs = (c: Ctx, w: Node, row: boolean): Wrong[] => {
   const out: Wrong[] = []
   const say = (tag: string, message: string, path: string) =>
     void out.push({ tag, message, path })
-  // the compiler draws the toggle glyph only on a menu that folds on phone
-  if (w.kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
+  // the compiler draws the toggle glyph only on a menu that folds
+  if (w.kind === 'menu' && p.toggle !== undefined && !foldsOn(p.foldOn))
     say('toggle', TOGGLE, 'props.toggle')
   if (Array.isArray(p.runs))
     (p.runs as unknown[]).forEach((x, ri) => {

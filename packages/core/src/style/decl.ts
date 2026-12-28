@@ -24,6 +24,7 @@ import {
   STATES,
   WHEN_PARTS,
   declsOf,
+  foldsOn,
   whenDecls,
   type WhenPart,
 } from '../document/layers.ts'
@@ -1706,10 +1707,20 @@ export const PROPS = {
   },
   // Only a marker is written here; compile.ts lays the site out as a left column of this width on wide live pages.
   side: {
-    forms: 'a width in px, 160 to 480',
-    example: 280,
-    check: (v: unknown) => int(v, 160, 480),
-    css: (v: number) => `--s-sd:${v}px`,
+    forms:
+      'a width in px, 160 to 480, or {"width":160 to 480,"foldOn":"phone"|"sm"|"md"|"tablet"}',
+    example: { width: 280, foldOn: 'tablet' },
+    check: (v: unknown) => {
+      if (!isObj(v)) return int(v, 160, 480)
+      const width = int(v.width, 160, 480)
+      return only(v, ['width', 'foldOn']) &&
+        width !== undefined &&
+        foldsOn(v.foldOn)
+        ? { width, foldOn: v.foldOn }
+        : undefined
+    },
+    css: (v: number | { width: number }) =>
+      `--s-sd:${typeof v === 'number' ? v : v.width}px`,
   },
   // The pointer script (scripts/pointerHost.ts) writes --pdx, --pdy (-1 to 1 from the middle of the nearest container with `track`) and --pin (1 while the pointer is inside); they are 0 until it does, so without it the block stands still.
   // The individual translate, rotate and scale properties join the block's own `transform`. `lag` is a CSS transition on them, so the block trails the pointer. Before `transition`, so a transition the block sets wins.

@@ -97,6 +97,11 @@ export const WRITE_ORDER = [
 /** The width layers, widest first. Each is a media block that holds up to its width (`max-width`, so 1,024 px is still tablet): `md` to 767 px and `sm` to 639 px, the widths below Tailwind's `md:` and `sm:`, which start at 768 and 640 px. */
 export const WIDTH_LAYERS = ['tablet', 'md', 'sm', 'phone'] as const
 export type WidthLayer = (typeof WIDTH_LAYERS)[number]
+/** Where each width layer ends, as its media block says. */
+export const ENDS = { tablet: 1024, md: 767, sm: 639, phone: 600 } as const
+/** Whether a menu, a details or a side header folds at a width layer: up to the layer's end it is folded, one pixel wider it is not. */
+export const foldsOn = (v: unknown): v is WidthLayer =>
+  WIDTH_LAYERS.includes(v as WidthLayer)
 
 /** The layers a layout reads, nearest first: phone (390 px) is inside every width layer, tablet (834 px) is inside tablet only, since `md` and `sm` end below it. */
 export const CHAIN: Record<Layout, ('base' | WidthLayer)[]> = {

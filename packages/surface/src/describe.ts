@@ -91,8 +91,12 @@ const CONTROL = new Set([
   'error',
   'autocomplete',
 ])
-/** The `field.input` choices the text leaves out: a surface refuses a password (`surface.password`), and takes `tel`. */
-const NO_INPUT = new Set(['password', 'tel'])
+/** The choices of a core setting the text leaves out, by kind and key: a surface refuses a password (`surface.password`); it takes the others (the text is full). */
+const NO_CHOICE: Record<string, readonly string[]> = {
+  'field.input': ['password', 'tel'],
+  'menu.foldOn': ['sm', 'md', 'tablet'],
+  'details.foldOn': ['sm', 'md', 'tablet'],
+}
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
 /** The kinds whose `disabled` the text leaves out; a plug-in kind keeps its own. */
@@ -431,7 +435,7 @@ export function describeSurface(
     const keys = rows.map(r => r.key)
     for (const r of rows) {
       const options = r.options?.filter(
-        o => !(k === 'field' && r.key === 'input' && NO_INPUT.has(o)),
+        o => !NO_CHOICE[`${k}.${r.key}`]?.includes(o),
       )
       if (
         r.type === 'select' &&

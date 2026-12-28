@@ -189,3 +189,87 @@ for (const centre of [true, 'all'] as const)
             assert.equal(got[s]![0], 0, s)
       },
     ))
+
+const shown = (p: Page, sel: string) =>
+  p.evaluate<boolean>(
+    `document.querySelector(${JSON.stringify(sel)}).checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true })`,
+  )
+for (const [foldOn, end] of [
+  ['phone', 600],
+  ['sm', 639],
+  ['md', 767],
+  ['tablet', 1024],
+] as const)
+  test(`foldOn ${foldOn} and a side header fold up to ${end} px, as the ${foldOn} layer holds, and open one pixel wider`, async () => {
+    for (const width of [end, end + 1])
+      await openDoc(
+        browser,
+        [
+          {
+            ...node('d', 'details', [text('dt', 'Inside')]),
+            props: { summary: 'More', foldOn },
+          },
+        ],
+        {
+          width,
+          site: {
+            header: node('hd', 'column', [
+              {
+                ...node('m', 'menu'),
+                props: { which: 'menu', foldOn },
+              },
+              styled(
+                {
+                  ...text('hh', 'Name'),
+                  props: { level: 'h2', runs: [{ text: 'Name' }] },
+                },
+                { color: 'ink' },
+                { [foldOn]: { color: '#ff0000' } },
+              ),
+            ]),
+          },
+        },
+        async p => {
+          const folded = width === end
+          assert.equal(await shown(p, 'nav summary'), folded, `menu ${width}`)
+          assert.equal(await shown(p, 'nav a'), !folded, `links ${width}`)
+          assert.equal(
+            await shown(p, 'main details p'),
+            !folded,
+            `details ${width}`,
+          )
+          const { color } = await css(
+            p,
+            "document.querySelector('header h2')",
+            ['color'],
+          )
+          assert.equal(color === 'rgb(255, 0, 0)', folded, `layer ${width}`)
+          // the header is a bar here: its column is asked for below
+          const h = await box(p, "document.querySelector('.s-header')")
+          assert.equal(h.width, width)
+        },
+      )
+  })
+
+test('a side header stands from the width after the layer it folds on', async () => {
+  for (const width of [1024, 1025])
+    await openDoc(
+      browser,
+      [text('t', 'Page')],
+      {
+        width,
+        site: {
+          header: styled(node('hd', 'column', [text('ht', 'Name')]), {
+            side: { width: 240, foldOn: 'tablet' },
+          }),
+        },
+      },
+      async p => {
+        const h = await box(p, "document.querySelector('.s-header')")
+        assert.deepEqual(
+          [h.width, h.height > 700],
+          width === 1025 ? [240, true] : [1024, false],
+        )
+      },
+    )
+})
