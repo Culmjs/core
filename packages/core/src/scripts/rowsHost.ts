@@ -309,7 +309,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       x.click()
       return reply({})
     }
-    // `_s`: a call waits for this block (packages/webmcp)
+    // `_s`: a call waits for this block
     if (to._s || state() == 'sending') return no('busy')
     const watch = new MutationObserver(() => {
       to._s = 0
@@ -327,7 +327,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       no('not-started')
     }
   }
-  // a tool on a list's button (packages/webmcp), sent as an island's act is: pressed as a visitor presses it, and answered with how many rows show
+  // a tool on a list's button, sent as an island's act is: pressed as a visitor presses it, and answered with how many rows show
   d.addEventListener(
     'culm-act',
     e => {

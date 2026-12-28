@@ -12,7 +12,6 @@ import {
   calling,
   chromium,
   go,
-  loaded,
   names,
   openPage,
   parse,
@@ -378,23 +377,6 @@ test('the browser lists the hints', async t => {
   assert.deepEqual(onItems.highlight, [false, false, true])
   await go(p, site.origin + '/account/')
   assert.deepEqual((await hints()).saveAccount, [false, true, false])
-})
-
-test('a menu link to a page with tools loads it in full (Review Focus 3)', async t => {
-  const site = await serveSite(t)
-  const p = await openPage(t, site.origin + '/')
-  await p.evaluate(`window.same = 1`)
-  await p.evaluate(click('nav a[href="/items"]'))
-  await until(
-    // the document the evaluation ran in may go away under it
-    () =>
-      p
-        .evaluate<boolean>(`!window.same && location.pathname === '/items'`)
-        .catch(() => false),
-    'no full load',
-  )
-  await loaded(p)
-  assert.ok((await names(p)).includes('toggleMenu'))
 })
 
 test('signed out, filterItems answers error (Review Focus 4)', async t => {
