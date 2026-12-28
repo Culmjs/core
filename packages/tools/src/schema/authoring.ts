@@ -349,6 +349,7 @@ const geometry: Schema = {
       required: [],
       minProperties: 1,
     },
+    dir: { enum: ['ltr', 'rtl', 'LR', 'TB'] },
   },
   required: ['type'],
 }

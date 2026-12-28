@@ -46,16 +46,17 @@ test('a currency has its own sign at home, and its code where no sign is known',
   assert.equal(n(-5, 0, { currency: 'GBP' }), '-£5')
 })
 
-test('right to left, marks that are not seen keep the sign and the unit in place, and a plain number has none', () => {
-  const rtl = true
-  assert.equal(n(20, 0, { rtl }), '20')
-  assert.equal(n(-5, 0, { rtl }), '\u200e-5')
-  assert.equal(n(-5, 0, { rtl, lang: 'ar-EG' }), '\u061c-٥')
-  assert.equal(n(5, 0, { rtl, unit: ' °C' }), '5\u200e °C\u200e')
-  assert.equal(
-    n(5, 0, { rtl, lang: 'he', currency: 'ILS' }),
-    '5\u200f_\u200e₪\u200e',
-  )
+test('right to left, a text comes in the order it is seen, and one with Arabic or Hebrew letters as it is said', () => {
+  const said = (v: number, f: NumberForm) => n(v, 0, { rtl: true, ...f })
+  assert.equal(said(20, { lang: 'fa' }), '۲۰')
+  assert.equal(said(-5, { lang: 'he' }), '-5')
+  assert.equal(said(-5, { lang: 'ar-EG' }), '٥-')
+  assert.equal(said(-5, { lang: 'fa', unit: ' °C' }), '\u2212۵ °C')
+  assert.equal(said(-5, { lang: 'ar-EG', unit: ' °C' }), '°C ٥-')
+  assert.equal(said(-5, { lang: 'he', currency: 'ILS' }), '₪_-5')
+  assert.equal(said(5, { lang: 'he', currency: 'ILS', unit: '/kg' }), '₪/kg_5')
+  assert.equal(said(5, { lang: 'fa', unit: ' درجه' }), '۵ درجه')
+  assert.equal(said(5, { lang: 'ar-EG', currency: 'EGP' }), '٥_ج.م.')
 })
 
 test('the machine that builds has no say in a number', () => {

@@ -28,6 +28,8 @@ export type ElementCtx = {
   alternates?: readonly Alternate[]
   /** The page's language: the alternate with this code is the current one. */
   lang?: string
+  /** The page runs right to left. */
+  rtl?: boolean
   /** The fonts the site's folder holds (`up:<name>`), read by the tools; core opens no file. */
   fonts?: SiteFonts
   availableMedia?: ReadonlySet<string>

@@ -1,5 +1,5 @@
 export const MAX_MARKS = 256
-import { moneyDecimals, numberText, seen } from './numbers.ts'
+import { moneyDecimals, numberText, runsLeft } from './numbers.ts'
 import type {
   Color,
   FontRef,
@@ -64,6 +64,8 @@ export type LoweredPrimitive =
       x: number
       y: number
       anchor?: 'start' | 'middle' | 'end'
+      /** Drawn left to right whatever the page's direction. */
+      ltr?: true
       size?: number
       weight?: number
       font?: FontRef
@@ -414,17 +416,21 @@ function chartAxis(
 }
 
 /** What a drawing takes from the page it is on. */
-export type ScenePage = { lang?: string }
+export type ScenePage = { lang?: string; rtl?: boolean }
 
 function lowerChart(
   g: Chart,
-  { lang }: ScenePage,
+  page: ScenePage,
 ): {
   view: [number, number]
   primitives: LoweredPrimitive[]
 } {
   const view: [number, number] = g.view ?? [480, 260]
   const [vw, vh] = view
+  const { lang } = page
+  const rtl = g.dir ? g.dir === 'rtl' : !!page.rtl
+  // right to left, a point is mirrored, and a box by its other edge; an SVG text turns its own `start` and `end`
+  const X = (x: number, w = 0) => (rtl ? r2(vw - x - w) : x)
   const primitives: LoweredPrimitive[] = []
   const count = Math.max(1, ...g.series.map(s => s.values.length))
   // a label sits centred on its point, so the last one needs half its width (an estimate) past the plot, while the plot keeps its 20 px floor
@@ -456,7 +462,7 @@ function lowerChart(
       ? Math.max(axis.decimals, moneyDecimals(currency))
       : axis.decimals
   const ticks = axis.ticks.map(v =>
-    numberText(v, v ? decimals : 0, { ...g.format, lang }),
+    numberText(v, v ? decimals : 0, { ...g.format, lang, rtl }),
   )
   const pad =
     g.chart === 'spark'
@@ -466,7 +472,7 @@ function lowerChart(
           l: Math.min(
             Math.max(
               46,
-              ...ticks.map(t => Math.ceil(seen(t).length * 11 * 0.6) + 12),
+              ...ticks.map(t => Math.ceil(t.length * 11 * 0.6) + 12),
             ),
             vw / 2,
           ),
@@ -482,16 +488,20 @@ function lowerChart(
     const share = (v: number) => {
       const n = r2((Math.max(0, v) / total) * 100)
       const { length } = String(n).split('.')[1] ?? ''
-      return numberText(n, length, { lang, percent: true })
+      return numberText(n, length, { lang, rtl, percent: true })
     }
     const texts = vals.map((v, i) =>
-      g.labels?.[i] ? `${g.labels[i]} (${share(v)})` : '',
+      // in a left-to-right drawing a mark ends an Arabic or Hebrew label, or it would take the bracket and the figure along
+      g.labels?.[i]
+        ? `${g.labels[i]}${!rtl && runsLeft(g.labels[i]) ? '\u200e' : ''} (${share(v)})`
+        : '',
     )
     // the ring keeps its left edge and shrinks until the longest legend line (an estimate, 0.6 em a character) ends inside the view, down to a 20 px radius but never past r0, which already fits a small view
     const r0 = Math.min(vw * 0.34, vh * 0.42)
     const left = vw * 0.42 - r0
     const labelW =
-      16 + Math.max(0, ...texts.map(t => seen(t).length)) * 12 * 0.6
+      16 +
+      Math.max(0, ...texts.map(t => t.replace('\u200e', '').length)) * 12 * 0.6
     const r = Math.min(Math.max(20, (vw - 26 - labelW - left) / 2), r0)
     // the full radius keeps 0.0.1-beta.5's centre to the last digit; left + r drifts in the last bit
     const cx = r === r0 ? vw * 0.42 : left + r
@@ -519,7 +529,7 @@ function lowerChart(
         primitives.push({
           kind: 'path',
           d: arcPath(
-            cx,
+            X(cx),
             cy,
             r,
             angle,
@@ -535,7 +545,7 @@ function lowerChart(
         primitives.push(
           {
             kind: 'rect',
-            x: lx,
+            x: X(lx, 10),
             y: ly - 9,
             w: 10,
             h: 10,
@@ -546,7 +556,7 @@ function lowerChart(
           {
             kind: 'text',
             text: texts[i],
-            x: lx + 16,
+            x: X(lx + 16),
             y: ly,
             size: 12,
             fill: 'ink',
@@ -563,20 +573,22 @@ function lowerChart(
 
   axis.ticks.forEach((v, i) => {
     const y = r2(yOf(v))
+    const ltr = rtl && !runsLeft(ticks[i]!)
     primitives.push({
       kind: 'line',
-      x1: pad.l,
+      x1: X(pad.l),
       y1: y,
-      x2: vw - pad.r,
+      x2: X(vw - pad.r),
       y2: y,
       stroke: { color: 'line', width: 1 },
     })
     primitives.push({
       kind: 'text',
       text: ticks[i]!,
-      x: pad.l - 8,
+      x: X(pad.l - 8),
       y: y + 4,
-      anchor: 'end',
+      // it ends at the plot: with its right edge, or with its left one
+      ...(ltr ? { anchor: 'start' as const, ltr } : { anchor: 'end' as const }),
       size: 11,
       font: 'sys:mono',
       fill: 'muted',
@@ -596,7 +608,7 @@ function lowerChart(
         const x = pad.l + idx * slotW + (slotW - barW * sCount) / 2 + si * barW
         primitives.push({
           kind: 'rect',
-          x: r2(x),
+          x: r2(X(x, Math.max(2, barW - 2))),
           y: r2(Math.min(yv, baseZero)),
           w: r2(Math.max(2, barW - 2)),
           h: r2(h),
@@ -609,7 +621,7 @@ function lowerChart(
     g.series.forEach((s, si) => {
       const color = s.color ?? SERIES_COLORS[si % SERIES_COLORS.length]!
       const pts: [number, number][] = s.values.map((v, idx) => [
-        r2(count === 1 ? pad.l + pw / 2 : pad.l + (idx * pw) / (count - 1)),
+        r2(X(count === 1 ? pad.l + pw / 2 : pad.l + (idx * pw) / (count - 1))),
         r2(yOf(v)),
       ])
       const lineD = splinePath(pts, false, 0.35)
@@ -656,7 +668,7 @@ function lowerChart(
       primitives.push({
         kind: 'text',
         text: lbl,
-        x: r2(x),
+        x: r2(X(x)),
         y: vh - 12,
         anchor: 'middle',
         size: 11,
@@ -670,11 +682,11 @@ function lowerChart(
       if (!s.name) return
       const color = s.color ?? SERIES_COLORS[si % SERIES_COLORS.length]!
       primitives.push(
-        { kind: 'rect', x: lx, y: 10, w: 10, h: 10, r: 3, fill: color },
+        { kind: 'rect', x: X(lx, 10), y: 10, w: 10, h: 10, r: 3, fill: color },
         {
           kind: 'text',
           text: s.name,
-          x: lx + 15,
+          x: X(lx + 15),
           y: 19,
           size: 11,
           weight: 600,

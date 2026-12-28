@@ -731,6 +731,7 @@ export function siteElement(
     },
     ...(p.alternates ? { alternates: p.alternates } : {}),
     lang: p.lang,
+    rtl: p.rtl,
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(p.pictures ? { pictures: p.pictures } : {}),

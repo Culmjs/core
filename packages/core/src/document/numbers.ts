@@ -93,18 +93,18 @@ const signOf = (currency: string, tags: string[]): string => {
 export const moneyDecimals = (currency: string): number =>
   has(WHOLE, currency) ? 0 : has(THOUSANDTHS, currency) ? 3 : 2
 
-// marks that are not seen: each says which way the characters beside it run
-const LRM = '\u200e'
-const RLM = '\u200f'
-const ALM = '\u061c'
-/** A text without the marks that take no room. */
-export const seen = (s: string): string =>
-  s.replace(/[\u200e\u200f\u061c]/g, '')
+/** Whether a text has Hebrew or Arabic letters. */
+export const runsLeft = (s: string): boolean =>
+  /(?=\p{L})[\u0590-\u08ff\ufb1d-\ufefc]/u.test(s)
 
 export type NumberForm = {
   /** The page's language. */
   lang?: string
-  /** Whether the text around it runs right to left: the sign, the money and the unit then keep their place by marks. */
+  /**
+   * On a right-to-left drawing: the text comes back in the order it is seen from left to right, to be drawn left to right, unless it has
+   * Hebrew or Arabic letters (`runsLeft`), which put it in order themselves. Marks and isolates in it would not do: Safari heeds neither
+   * in an SVG text, and draws pieces of it over each other.
+   */
   rtl?: boolean
   percent?: boolean
   currency?: string
@@ -133,21 +133,29 @@ export function numberText(
           space(group),
         )) + (part ? decimal + part : '')
   ).replace(/\d/g, d => (zero ? String.fromCodePoint(zero + Number(d)) : d))
-  const hold = (s: string) => (rtl ? LRM + s + LRM : s)
-  const minus = v < 0 && Number(v.toFixed(decimals)) !== 0
-  const less = minus
-    ? (rtl ? (zero === 0x660 ? ALM : LRM) : '') +
-      (tags.some(t => has(MINUS, t)) ? '\u2212' : '-')
-    : ''
+  const less =
+    v < 0 && Number(v.toFixed(decimals)) !== 0
+      ? tags.some(x => has(MINUS, x))
+        ? '\u2212'
+        : '-'
+      : ''
   if (percent) return less + space(share).replace('0', () => digits)
-  let text = less + digits
-  if (currency) {
-    const sign = signOf(currency, tags)
-    const [before, after] = space(money).split('0') as [string, string]
-    // a sign of letters does not touch the digits: CHF 20
-    text = before
-      ? `${less}${hold(sign)}${before.slice(1) || (/[\p{L}.]$/u.test(sign) ? '\u00a0' : '')}${digits}`
-      : `${text}${rtl ? RLM : ''}${after.slice(0, -1) || (/^\p{L}/u.test(sign) ? '\u00a0' : '')}${hold(sign)}`
-  }
-  return text + (unit ? hold(unit) : '')
+
+  const sign = currency && signOf(currency, tags)
+  const [before = '', after = ''] = sign ? space(money).split('0') : []
+  // a sign of letters does not touch the digits: CHF 20
+  const apart = (letter: RegExp, room: string) =>
+    room || (letter.test(sign!) ? '\u00a0' : '')
+  let number = before
+    ? `${less}${sign}${apart(/[\p{L}.]$/u, before.slice(1))}${digits}`
+    : less + digits
+  const room = after && apart(/^\p{L}/u, after.slice(0, -1))
+  const plain = number + (after ? room + sign : '') + (unit ?? '')
+  if (!rtl || runsLeft(plain)) return plain
+  // the sign of money and, with Arabic digits, the unit and the minus stand on the side the text runs to
+  const arabic = zero === 0x660
+  if (arabic && less) number = number.slice(less.length) + less
+  if (after) return sign + (unit ?? '') + room + number
+  if (!unit || !arabic) return number + (unit ?? '')
+  return unit.trimStart() + /^\s*/.exec(unit)![0] + number
 }

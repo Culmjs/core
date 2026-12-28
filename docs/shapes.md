@@ -42,6 +42,7 @@ A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a pat
 | `colors`     | For a donut only: a colour for each slice, as many as there are values                                                               |
 | `min`, `max` | The ends of the axis, for every chart but a donut                                                                                    |
 | `format`     | How the numbers of the axis are written, see [below](#numbers-and-languages)                                                         |
+| `dir`        | `"ltr"` or `"rtl"`, when a chart must not follow [the direction of its page](#numbers-and-languages)                                 |
 | `view`       | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
 
 The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. A low chart has fewer lines, so that the numbers do not touch.
@@ -92,6 +93,8 @@ Give a chart a `label` that says what it shows: it is what a screen reader reads
 ### Numbers and languages
 
 The numbers of the axis, and the shares of a donut, are written as the page's language writes them: `21,000` in English, `21.000` in German, `۲۱٬۰۰۰` in Persian. The thousands mark comes from five digits up. Your `labels` and names stay as you wrote them, so a year is never changed. The way of each language is a table in Culm, so a page is the same whichever machine builds it. A language that is not in it is written as English is. `ar` writes the digits 0 to 9; `ar-EG` and other countries that use them write the Arabic ones.
+
+On a right-to-left page a chart is turned round: the first value stands at the right, and so do the numbers of the axis and the start of the legend. Write your values and labels in their own order, first to last, in every language. `"dir": "ltr"` or `"dir": "rtl"` on a chart keeps one direction on every page.
 
 `format` on a bar, line or area chart adds a currency, a unit, or both:
 

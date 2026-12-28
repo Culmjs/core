@@ -1128,7 +1128,7 @@ const GEOMETRY: Record<string, string> = {
   arc: 'start and end (-720 to 720), cx?, cy?, r? (0.5 to 10000), inner? (0 to 10000), view?',
   wave: 'amp (0 to 5000), freq (0.1 to 64), phase? (-100 to 100), y?, closeBottom? (true or false), view?',
   chart:
-    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), format? ({"currency"?: three capital letters, "unit"?: 1 to 12 characters}), view?',
+    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), format? ({"currency"?: three capital letters, "unit"?: 1 to 12 characters}), dir? ("ltr" or "rtl"), view?',
   diagram:
     'nodes (1 to 32 of {"id", "label", "sub"?, "col"?, "row"?, "fill"?}), edges (at most 64 of [from id, to id, label?]), dir? ("LR" or "TB"), view?',
   contours:
@@ -1247,6 +1247,7 @@ export function geometryBad(v: unknown): string | null {
           'min',
           'max',
           'format',
+          'dir',
         ) &&
         oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
         Array.isArray(v.series) &&
@@ -1270,6 +1271,7 @@ export function geometryBad(v: unknown): string | null {
         (v.legend === undefined || typeof v.legend === 'boolean') &&
         (v.min === undefined || isNum(v.min, -1e9, 1e9)) &&
         (v.max === undefined || isNum(v.max, -1e9, 1e9)) &&
+        (v.dir === undefined || oneOf(v.dir, ['ltr', 'rtl'])) &&
         (v.format === undefined ||
           (isObj(v.format) &&
             only(v.format, ['currency', 'unit']) &&

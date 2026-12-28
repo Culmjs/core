@@ -177,6 +177,74 @@ test('a format adds a currency, a unit or both', () => {
   assert.ok(left({ format: { unit: ' passengers' } }) > left({}) + 60)
 })
 
+type Side = { lang?: string; rtl?: boolean }
+const turned = (g: Partial<Chart>, page: Side) =>
+  lowerSceneGeometry(
+    {
+      type: 'chart',
+      chart: 'bar',
+      series: [{ name: 'A', values: [-4, 11, 7] }],
+      labels: ['one', 'two', 'three'],
+      legend: true,
+      ...g,
+    },
+    undefined,
+    's',
+    undefined,
+    page,
+  )!.primitives
+
+test('on a right-to-left page a chart is mirrored: the first value and the figures stand at the right', () => {
+  for (const chart of ['bar', 'line', 'area', 'spark', 'donut'] as const) {
+    const to = turned({ chart }, {})
+    const from = turned({ chart }, { rtl: true })
+    assert.equal(to.length, from.length)
+    for (const [i, a] of to.entries()) {
+      const b = from[i]!
+      const near = (x: number, y: number) =>
+        assert.ok(Math.abs(x - y) < 0.02, `${chart} ${a.kind} ${i}: ${x} ${y}`)
+      if (a.kind === 'rect' && b.kind === 'rect') near(b.x + b.w, 480 - a.x)
+      if (a.kind === 'text' && b.kind === 'text') {
+        near(b.x, 480 - a.x)
+        // the same words in the same order; SVG turns `start` and `end` of a text by itself, and a figure is drawn left to right
+        assert.equal(b.text, a.text)
+        if (a.font) assert.deepEqual([b.anchor, b.ltr], ['start', true])
+        else assert.equal(b.anchor, a.anchor)
+      }
+      if (a.kind === 'ellipse' && b.kind === 'ellipse') near(b.cx, 480 - a.cx)
+      if (a.kind === 'line' && b.kind === 'line') near(b.x1, 480 - a.x1)
+    }
+  }
+  const bars = turned({}, { rtl: true }).flatMap(p =>
+    p.kind === 'rect' && p.w > 12 ? [p.x] : [],
+  )
+  assert.deepEqual(
+    bars,
+    bars.toSorted((a, b) => b - a),
+  )
+})
+
+test('an Arabic or Hebrew name in a left-to-right donut keeps its share after it', () => {
+  const l = turned(
+    { chart: 'donut', series: [{ values: [1, 1] }], labels: ['מרץ', 'May'] },
+    {},
+  )
+  assert.deepEqual(
+    l.flatMap(p => (p.kind === 'text' ? [p.text] : [])),
+    ['מרץ\u200e (50%)', 'May (50%)'],
+  )
+})
+
+test('dir on a chart wins over the page', () => {
+  assert.deepEqual(turned({ dir: 'ltr' }, { rtl: true }), turned({}, {}))
+  assert.deepEqual(turned({ dir: 'rtl' }, {}), turned({}, { rtl: true }))
+  assert.equal(bad({ dir: 'rtl' }), null)
+  assert.match(
+    String(bad({ dir: 'auto' })),
+    /^is not valid for its type\. .*dir\?/,
+  )
+})
+
 test('a donut’s shares follow the language too', () => {
   const l = lowerSceneGeometry(
     {
@@ -188,7 +256,7 @@ test('a donut’s shares follow the language too', () => {
     undefined,
     's',
     undefined,
-    { lang: 'fa' },
+    { lang: 'fa', rtl: true },
   )!
   assert.deepEqual(
     l.primitives.flatMap(p => (p.kind === 'text' ? [p.text] : [])),

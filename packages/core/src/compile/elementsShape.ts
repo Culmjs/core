@@ -356,6 +356,7 @@ function renderScenePrimitives(
         wt,
         fam ? `font-family:${fam}` : '',
         bl,
+        m.ltr ? 'direction:ltr' : '',
       ]
         .filter(Boolean)
         .join(';')
@@ -533,6 +534,8 @@ function geometry(
           ? 'none'
           : 'xMidYMid meet'
   }
+  // its texts are placed for this direction, whatever the page's is
+  if (g.type === 'chart' && g.dir) style.push(`direction:${g.dir}`)
   if (scene) {
     const rendered = renderScenePrimitives(
       w.id,

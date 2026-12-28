@@ -799,6 +799,8 @@ export type ShapeGeometry =
       max?: number
       /** How the figures of the axis are written. The digits and the marks follow the page's language. A bar, line or area chart. */
       format?: { currency?: string; unit?: string }
+      /** Which side the first value stands at. Absent: the page's direction. */
+      dir?: 'ltr' | 'rtl'
     }
   | {
       type: 'diagram'
