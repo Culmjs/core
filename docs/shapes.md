@@ -33,16 +33,40 @@ A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a pat
 | `spark` | A small line with no axis and no grid, to stand beside a number |
 | `donut` | A ring with a slice for each value of its one series            |
 
-| Key      | Value                                                                                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `series` | 1 to 8 of `{ "values", "name"?, "color"? }`. `values` holds 1 to 64 numbers, `name` at most 40 characters                            |
-| `labels` | The words under the values, in order: at most 64 of at most 40 characters. For a donut, the names of the slices. A spark prints none |
-| `legend` | `true` prints the names of the series above the chart. A donut prints its `labels` beside the ring without it                        |
-| `grid`   | `false` leaves out the lines and the numbers of the axis                                                                             |
-| `colors` | For a donut only: a colour for each slice, as many as there are values                                                               |
-| `view`   | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
+| Key          | Value                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `series`     | 1 to 8 of `{ "values", "name"?, "color"? }`. `values` holds 1 to 64 numbers, `name` at most 40 characters                            |
+| `labels`     | The words under the values, in order: at most 64 of at most 40 characters. For a donut, the names of the slices. A spark prints none |
+| `legend`     | `true` prints the names of the series above the chart. A donut prints its `labels` beside the ring without it                        |
+| `grid`       | `false` leaves out the lines and the numbers of the axis                                                                             |
+| `colors`     | For a donut only: a colour for each slice, as many as there are values                                                               |
+| `min`, `max` | The ends of the axis, for every chart but a donut                                                                                    |
+| `view`       | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
 
 The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. A low chart has fewer lines, so that the numbers do not touch.
+
+`min` and `max` set the ends. An end you give is exact, and the other still follows from the values. A line that moves between 20,900 and 21,300 is flat on an axis from 0, and shows its shape with a `min`:
+
+```json node
+{
+  "id": "balance",
+  "kind": "shape",
+  "props": {
+    "label": "The balance fell from 21,265 to 20,878 and rose to 21,040",
+    "geometry": {
+      "type": "chart",
+      "chart": "area",
+      "view": [720, 220],
+      "min": 20600,
+      "labels": ["1 Sep", "8 Sep", "15 Sep"],
+      "series": [{ "values": [21265, 20878, 21040] }]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+A value outside the ends is refused. So is a bar chart whose axis leaves out 0, because the length of a bar is its value.
 
 ```json node
 {

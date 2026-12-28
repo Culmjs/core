@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import type { ShapeGeometry } from '../../src/index.ts'
 import { lowerSceneGeometry } from '../../src/document/scene.ts'
+import { geometryBad } from '../../src/validate/tree.ts'
 
 type Chart = Extract<ShapeGeometry, { type: 'chart' }>
 const draw = (g: Partial<Chart>) =>
@@ -58,6 +59,78 @@ test('values too small or too close for a step still draw', () => {
   for (const values of [[1e-300], [1e9, 1e9 - 1e-7], [5e-324, 0], [-1e9, 1e9]])
     for (const p of draw(of(...values)).primitives)
       assert.doesNotMatch(JSON.stringify(p), /null|NaN|Infinity/)
+})
+
+test('an end the author gives is exact, and the lines stand on whole steps inside it', () => {
+  const balance = of(21265, 20878, 21040)
+  assert.equal(
+    figures({ ...balance, min: 20600 }).join(' '),
+    '20600 20800 21000 21200 21400',
+  )
+  assert.equal(
+    figures({ ...balance, min: 20650, max: 21300 }).join(' '),
+    '20800 21000 21200',
+  )
+  assert.equal(figures({ ...of(3, 4), max: 10 }).join(' '), '0 2 4 6 8 10')
+  // a min equal to every value: the axis runs to 1 above it
+  assert.equal(
+    figures({ ...of(5, 5), min: 5 }).join(' '),
+    '5.0 5.2 5.4 5.6 5.8 6.0',
+  )
+  assert.equal(
+    figures({ ...of(0, 0), max: 0 }).join(' '),
+    '-1.0 -0.8 -0.6 -0.4 -0.2 0',
+  )
+  // the lowest value is on the bottom edge of the plot, and an area is filled down to it
+  const l = draw({ ...of(20600, 21000), chart: 'area', min: 20600 })
+  const area = l.primitives.find(p => p.kind === 'path' && p.fill === 'brand')
+  assert.ok(area?.kind === 'path')
+  assert.match(area.d, /^M46 240C.*L460 240L46 240Z$/)
+})
+
+test('a spark takes both ends, so a flat balance shows its shape', () => {
+  const ys = (g: Partial<Chart>) =>
+    draw({ ...of(20600, 21000), chart: 'spark', ...g })
+      .primitives.flatMap(p => (p.kind === 'path' ? [p.d] : []))
+      .join()
+  assert.match(ys({ min: 20600 }), /^M8 250C.*,472 10$/)
+  assert.match(ys({ min: 20600, max: 21400 }), /^M8 250C.*,472 130$/)
+  assert.doesNotMatch(ys({}), /^M8 250/)
+})
+
+const bad = (g: Record<string, unknown>) =>
+  geometryBad({
+    type: 'chart',
+    chart: 'line',
+    series: [{ values: [4, 11] }],
+    ...g,
+  })
+
+test('a range that is wrong, or that leaves a value or a bar’s 0 out, is refused in words', () => {
+  assert.equal(bad({ min: 0, max: 20 }), null)
+  assert.equal(bad({ min: 4 }), null)
+  assert.equal(bad({ chart: 'spark', min: 4, max: 11 }), null)
+  assert.equal(bad({ chart: 'bar', min: -5 }), null)
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [{ min: '4' }, /^is not valid for its type\. A chart takes .*min\?, max\?/],
+    [{ min: 2e9 }, /^is not valid for its type/],
+    [{ min: 5, max: 5 }, /^has a min that is not below its max\.$/],
+    [
+      { min: 5 },
+      /^has the value 4, which is outside its min and max: widen the range or leave the end out\.$/,
+    ],
+    [{ max: 10 }, /^has the value 11, which is outside/],
+    [
+      { chart: 'bar', min: 2 },
+      /^is a bar chart whose axis leaves out 0, so its bars would lie about their size: use a line, or a min of 0 or less and a max of 0 or more\.$/,
+    ],
+    [
+      { chart: 'donut', min: 0 },
+      /^has a min or a max, which a donut does not draw\.$/,
+    ],
+  ]
+  for (const [g, want] of cases)
+    assert.match(String(bad(g)), want, JSON.stringify(g))
 })
 
 test('a spark, a donut and a chart with no grid are drawn as they were in beta.10', () => {

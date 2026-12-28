@@ -339,6 +339,8 @@ const geometry: Schema = {
       },
     },
     labels: { type: 'array', items: str },
+    min: num,
+    max: num,
   },
   required: ['type'],
 }

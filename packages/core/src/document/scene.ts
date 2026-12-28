@@ -367,14 +367,17 @@ type Chart = Extract<ShapeGeometry, { type: 'chart' }>
 
 /**
  * The ends of a chart's axis and the values its lines stand at. A step is 1, 2 or 5 times a power of ten: the smallest that leaves 16 px
- * between two figures on a plot `height` px high, and at most 6 of them. An end that is not at a line moves out to the next one.
+ * between two figures on a plot `height` px high, and at most 6 of them. An end that is not at a line moves out to the next one, unless
+ * the author gave it (`min`, `max`).
  */
 function chartAxis(
+  g: Chart,
   lo: number,
   hi: number,
   height: number,
 ): { lo: number; hi: number; ticks: number[]; decimals: number } {
-  if (lo === hi) hi = lo + 1
+  if (lo === hi && g.max === undefined) hi = lo + 1
+  else if (lo === hi) lo = hi - 1
   const most = clamp(Math.floor(height / 16), 1, 6)
   // no finer than 14 digits of the largest value: a step below that is lost in the number itself
   const least = Math.max(1e-12, Math.max(Math.abs(lo), Math.abs(hi)) / 1e14)
@@ -389,15 +392,18 @@ function chartAxis(
   )
     for (const m of [1, 2, 5]) {
       const step = Number(`${m}e${e}`)
-      // a whole number of steps can come out a hair off, as 0.3 / 0.1 does
-      const first = Math.floor(lo / step + 1e-9)
-      const last = Math.ceil(hi / step - 1e-9)
-      if (last - first > most) continue
       // from decimal text, so a line is at 0.3 and not at 0.30000000000000004
       const at = (i: number) => Number(`${i * m}e${e}`)
+      // a whole number of steps can come out a hair off, as 0.3 / 0.1 does
+      const [below, above] = [lo / step + 1e-9, hi / step - 1e-9]
+      const from = g.min === undefined ? at(Math.floor(below)) : lo
+      const to = g.max === undefined ? at(Math.ceil(above)) : hi
+      if ((to - from) / step > most + 1e-9) continue
+      const first = Math.ceil(from / step - 1e-9)
+      const last = Math.floor(to / step + 1e-9)
       return {
-        lo: at(first),
-        hi: at(last),
+        lo: from,
+        hi: to,
         ticks: Array.from({ length: last - first + 1 }, (_, i) =>
           at(first + i),
         ),
@@ -428,12 +434,12 @@ function lowerChart(g: Chart): {
   const ph =
     g.chart === 'spark' ? Math.max(20, vh - 20) : Math.max(20, vh - padT - padB)
   const allVals = g.series.flatMap(s => s.values)
-  const rawMax = Math.max(0, ...allVals)
-  const rawMin = Math.min(0, ...allVals)
+  const rawMax = g.max ?? Math.max(0, ...allVals)
+  const rawMin = g.min ?? Math.min(0, ...allVals)
   const axis =
     g.grid === false || g.chart === 'spark' || g.chart === 'donut'
       ? { lo: rawMin, hi: rawMax, ticks: [], decimals: 0 }
-      : chartAxis(rawMin, rawMax, ph)
+      : chartAxis(g, rawMin, rawMax, ph)
   const { lo } = axis
   const span = axis.hi - lo || 1
   const ticks = axis.ticks.map(v => (v ? v.toFixed(axis.decimals) : '0'))

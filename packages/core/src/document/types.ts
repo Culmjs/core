@@ -794,6 +794,9 @@ export type ShapeGeometry =
       legend?: boolean
       /** A donut's slices, in order. */
       colors?: Color[]
+      /** The ends of the axis. One left out follows from the values. Not on a donut. */
+      min?: number
+      max?: number
     }
   | {
       type: 'diagram'

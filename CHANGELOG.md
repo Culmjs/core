@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A grid takes `rowGap` and `align`.**
 - **A run of a text takes `code: true`**, for code among words: `<code>` in the page, backticks in the Markdown copy, and `<code>` in written JSX and HTML.
 - **A donut takes `colors`**, one for each slice.
+- **A chart takes `min` and `max`**, the ends of its axis, so a line between 20,900 and 21,300 shows its shape. A `spark` takes them too. A value outside them is refused, and so is a bar chart whose axis leaves out 0.
 - **A page takes `description`, `image` and `jsonLd`**, written in its head as a description, a share card and structured data. A folder site could only put the same tags on every page.
 - **`url` in `site.json`** says where the site is published. Each page then names its full address, and the build writes `sitemap.xml`.
 - **`notFound: true` on a page** writes it to `404.html`, which hosts serve for an address the site does not have. `culm dev` serves it too.
