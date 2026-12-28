@@ -25,6 +25,11 @@ test('client.js is self-contained and deterministic', t => {
     text,
     /data-plausible|data-umami|api\/event|culm:nav|__culmBeaconLocal|analytics\.plausible|analytics\.umami|googletagmanager|google-analytics|facebook\.net|usefathom|cloudflareinsights|data-ga4|data-gtm|data-meta-pixel|data-fathom|data-cloudflare|analytics\.vendors|widenPolicy|fbevents|gtag|s-consent|culm-consent|Cookie choice|analytics cookies/,
   )
+  // the checks only a site runs (`validate/siteChecks.ts`), one sentence of each large file, and the languages of code colours
+  assert.doesNotMatch(
+    text,
+    /A dialog needs a name|nothing a tool can run|The not-found page is one page|a live list copies every row|A state trigger needs|namespace satisfies|instanceof synchronized/,
+  )
   // the final statement only: the bundle's strings contain `export { name as default }`
   const tail = text.match(/export\s*\{([^}]*)\};?\s*$/)
   assert.ok(tail, 'ends in one export statement')

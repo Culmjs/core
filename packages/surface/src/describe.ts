@@ -105,7 +105,7 @@ const DISABLED_LEFT = new Set([
   'box',
   'grid',
 ])
-/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`); its `language` is taken and not taught; a details' `summaryIcon`, a row, column or box's `link`, a block's `alert` and a form's `validate` (a site's page only), a button's `current` and `type` (and its `openOn`, which a surface refuses) and the `disabled` of a field, a button, a text or a block are not taught (a surface takes them, the text does not say so). */
+/** Whether the text leaves a setting of a kind out: `open` goes with `layer`, which the same kinds hold; a text's `dir` is a site's only, which a surface refuses (`surface.dir`); its `language` is taken, drawn plain and not taught; a details' `summaryIcon`, a row, column or box's `link`, a block's `alert` and a form's `validate` (a site's page only), a button's `current` and `type` (and its `openOn`, which a surface refuses) and the `disabled` of a field, a button, a text or a block are not taught (a surface takes them, the text does not say so). */
 const left = (key: string, keys: string[], kind: string) =>
   REFUSED.has(key) ||
   (kind === 'text' && ['dir', 'language'].includes(key)) ||

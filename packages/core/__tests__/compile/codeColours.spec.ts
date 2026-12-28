@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   compilePage,
   compileSite,
+  compileSubtree,
   compileSurface,
   validateSite,
 } from '../../src/index.ts'
@@ -15,7 +16,7 @@ import {
 } from '../../src/document/codeLanguages.ts'
 import type { SiteDocument } from '../../src/document/index.ts'
 import { contrast } from '../../src/style/colors.ts'
-import { node, sampleRegistry, siteWith } from '../kit.ts'
+import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 import { n, PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const registry = sampleRegistry()
@@ -291,7 +292,7 @@ test('a language is refused where it cannot work, with what to do', () => {
     )
 })
 
-test('a surface draws the same pieces, each one element of its count, and names no language in its markup', () => {
+test('a surface takes a language and draws the code plain, since its client leaves the languages out', () => {
   const drawn = (props: object) => {
     const r = compileSurface(
       surfaceDoc(
@@ -305,6 +306,20 @@ test('a surface draws the same pieces, each one element of its count, and names 
     return r
   }
   const [plain, coloured] = [drawn({}), drawn({ language: 'ts' })]
-  assert.equal(coloured.elements, plain.elements + 2)
-  assert.doesNotMatch(JSON.stringify(coloured.tree), /language-/)
+  assert.equal(coloured.elements, plain.elements)
+  assert.deepEqual(coloured.tree, plain.tree)
+})
+
+test('a part of a page drawn for the editor has the colours the page has', () => {
+  const doc = siteWith([
+    text('c', 'const a = 1', {
+      props: { level: 'code', language: 'js', runs: [{ text: 'const a = 1' }] },
+    }),
+  ])
+  const part = compileSubtree(doc, 'home', 'c', { registry })
+  const whole = compilePage(doc, 'home', { registry, mode: 'edit' })
+  assert.ok(part.ok && whole.ok)
+  const words = (html: string) => html.match(/<span[^>]*>const<\/span>/g)
+  assert.equal(words(part.html)?.length, 1)
+  assert.equal(words(whole.html)?.length, 1)
 })

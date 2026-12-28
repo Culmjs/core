@@ -250,27 +250,32 @@ export function checkedInput(
 ) {
   // site-only, like `SITE`: a surface never reaches this function, so the sentences stay out of its client
   const analytics = analyticsProblems(options.analytics)
-  const checked = checkedInputWith(doc, options, surface, SITE)
+  const checked = checkedInputWith(
+    doc,
+    options,
+    surface,
+    SITE,
+    surface ? undefined : judgedAlready(doc, options.registry),
+  )
   return analytics.length
     ? { doc, problems: [...analytics, ...checked.problems] }
     : checked
 }
 
-/** `checkedInput` with the site's checks given: `compileSurface` passes none. */
+/** `checkedInput` with the site's checks given, and the answer they gave where one is known: `compileSurface` passes neither, and naming `SITE` here would put every site check in its client. */
 export function checkedInputWith(
   doc: SiteDocument,
   options: CompileOptions,
   surface: SurfaceProfile | undefined,
   site: SiteChecks | undefined,
+  known?: ReturnType<typeof checkedCore>,
 ) {
   const { registry, data } = options
   const bad = [
     ...optionProblems(options),
     ...alternateProblems(options.alternates, doc),
   ]
-  const checked =
-    (!surface && site === SITE && judgedAlready(doc, registry)) ||
-    checkedCore(doc, registry, surface, site)
+  const checked = known ?? checkedCore(doc, registry, surface, site)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
   const rows =
@@ -597,6 +602,8 @@ export function prepare(
   surface?: { sources: ReadonlyMap<string, DataSource> },
   /** The row the page, the first of the roots, is made from. */
   row?: Row,
+  /** `colourCode` for a page: a surface passes none, so its client leaves the languages out. */
+  colour?: typeof colourCode,
 ) {
   const r = resolve(doc, o)
   const plugin = o.registry.styles()
@@ -626,7 +633,7 @@ export function prepare(
     slot: {},
     children: done.map(d => d.tree),
   })
-  colourCode(shell, doc.look, styles)
+  colour?.(shell, doc.look, styles)
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -900,6 +907,7 @@ export function build(
     undefined,
     undefined,
     page.row,
+    colourCode,
   )
   const { mode } = p
   const mail = { used: false }
