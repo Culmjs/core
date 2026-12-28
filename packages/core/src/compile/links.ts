@@ -109,6 +109,10 @@ export function href(
   return out !== undefined && urlOk(out) ? out : undefined
 }
 
+/** The address as words: what a link with no name shows when the drawing in it is missing. */
+export const addressWords = (to: string) =>
+  to.replace(/^(https?:\/\/|mailto:|tel:)/i, '').replace(/\/$/, '')
+
 /** The two halves of a plain `mailto:user@domain` address, or null. */
 export const mailParts = (to: string | undefined) => {
   const m = to && /^mailto:([^@?\s]+)@([^?\s]+)$/i.exec(to)

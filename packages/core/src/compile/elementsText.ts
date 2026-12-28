@@ -22,7 +22,7 @@ import {
   type Inner,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { href, knownMedia, linkProps, mediaKey } from './links.ts'
+import { href, knownMedia, linkProps, addressWords, mediaKey } from './links.ts'
 import { pictureAttrs } from './pictures.ts'
 
 const ENTITIES: Record<string, string> = {
@@ -330,10 +330,7 @@ export function textElement(b: Build): HtmlNode | null {
       const said = str(p.label) || str(p.tip)
       if (!g) {
         // with no drawing the link stays, and shows its name or its address
-        const words =
-          said ||
-          to.replace(/^(https?:\/\/|mailto:|tel:)/i, '').replace(/\/$/, '')
-        const mail = linkProps(to, ctx.mail, words)
+        const mail = linkProps(to, ctx.mail, said || addressWords(to))
         return el('a', { ...attrs, ...mail.props }, [mail.text!])
       }
       const mail = linkProps(to, ctx.mail)

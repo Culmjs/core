@@ -2097,6 +2097,17 @@ test('a missing drawing takes no link and no button away: its words stand in its
       }),
       n('f', 'button', { props: { icon: 'foo', iconOnly: true, label: '' } }),
       n('g', 'icon', { props: { name: 'foo' } }),
+      n('h', 'box', {
+        props: { link: { url } },
+        children: [
+          n('hr', 'row', {
+            children: [
+              n('hi', 'icon', { props: { name: 'foo', label: 'Help' } }),
+            ],
+          }),
+        ],
+      }),
+      n('i', 'box', { props: { link: { url } }, children: [] }),
     ),
   })
   assert.equal(told?.length, 2)
@@ -2114,6 +2125,9 @@ test('a missing drawing takes no link and no button away: its words stand in its
   assert.deepEqual(drawn('e'), ['button', ['Open it'], undefined])
   assert.deepEqual(drawn('f'), ['button', ['foo'], undefined])
   assert.equal(nodes.g, undefined)
+  // a linked box around one shows its words; one that was empty stays empty
+  assert.deepEqual(drawn('h'), ['a', [{ id: 'hr' }, 'Help'], undefined])
+  assert.deepEqual(drawn('i'), ['a', [], undefined])
 })
 
 test('five rows have five descriptions from their data, and a new title changes that row alone', () => {
