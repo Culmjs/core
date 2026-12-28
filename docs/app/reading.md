@@ -49,7 +49,7 @@ A twin is the page's text and structure: headings, paragraphs, lists, tables, co
 - **Nodes the style hides on every layout in the default state.** A node whose `style.hidden` hides it on desktop, tablet and phone (`base.hidden`, with no `tablet`, `md`, `sm` or `phone` `hidden: false`) is left out even when a `when` state would show it (the twin is the page as it loads) or an `atWidth` entry would (the twin has no width to ask). A node hidden in the base and shown on the tablet or the phone (a phone is inside `sm` and `md`, so a `hidden: false` in either shows it there) is still in the twin. The page marks a left-out node `data-tw-hidden` (live pages only) so the twin can tell it from content.
 - **Closed dialogs.** A `dialog` without `open` is not read, with everything in it.
 - **Styling.** No colour, size, spacing or layout.
-- **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
+- **Mail addresses.** A plain `mailto:` link on a live page is already written without its address in the page, unless the site has `"hideEmails": false`; the twin does not write it either. A hidden `mailto:` whose text is the address itself is still written as `user [at] domain`, the same as the page.
 - **Images, as their alt text.** An image is written as `Image: <alt>`, and nothing if it has no alt text.
 - Inputs, selects, text areas, scripts, styles, SVG and anything marked `aria-hidden` or `hidden`.
 

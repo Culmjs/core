@@ -210,10 +210,11 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     o.navigation === undefined &&
     o.cache === undefined &&
     o.dnsPrefetch === undefined &&
+    o.hideEmails === undefined &&
     o.url === undefined
   )
     return bad(
-      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, url, or any of them.',
+      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, hideEmails, url, or any of them.',
     )
   const wrong = checkTypes(o, {
     name: isStr,
@@ -222,6 +223,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     navigation: v => v === null || v === 'swap',
     cache: v => v === null || isCache(v),
     dnsPrefetch: v => v === null || isBool(v),
+    hideEmails: v => v === null || isBool(v),
     url: v => v === null || isStr(v),
   })
   if (wrong) return wrong
@@ -236,7 +238,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     next.centreMaxWidth = o.centreMaxWidth
   if (o.navigation === null) delete next.navigation
   else if (o.navigation !== undefined) next.navigation = o.navigation
-  for (const k of ['cache', 'dnsPrefetch', 'url'])
+  for (const k of ['cache', 'dnsPrefetch', 'hideEmails', 'url'])
     if (o[k] === null) delete next[k]
     else if (o[k] !== undefined) next[k] = o[k]
   return done(next as SiteDocument)

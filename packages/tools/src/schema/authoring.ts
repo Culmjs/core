@@ -1089,6 +1089,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
         navigation: { const: 'swap' },
         cache,
         dnsPrefetch: { type: 'boolean' },
+        hideEmails: { type: 'boolean' },
         url: {
           type: 'string',
           pattern: '^https://[^/?#@\\s]+$',

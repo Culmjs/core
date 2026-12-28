@@ -1090,6 +1090,9 @@ async function build(
     ...(site.dnsPrefetch !== undefined
       ? { dnsPrefetch: site.dnsPrefetch as SiteDocument['dnsPrefetch'] }
       : {}),
+    ...(site.hideEmails !== undefined
+      ? { hideEmails: site.hideEmails as SiteDocument['hideEmails'] }
+      : {}),
     ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
   }
   const treeOf = new Map<Node, TreeRef>([

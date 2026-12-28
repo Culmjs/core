@@ -749,7 +749,9 @@ export function siteElement(
     look: doc.look,
     ...(p.surface ? { surface: true } : {}),
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
-    ...(mode === 'live' && !p.surface ? { mail } : {}),
+    ...(mode === 'live' && !p.surface && doc.hideEmails !== false
+      ? { mail }
+      : {}),
     current: page.id,
     targets: pageTargets([header, root, footer], asked?.get(page.slug)),
     ...marks,

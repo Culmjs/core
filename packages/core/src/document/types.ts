@@ -1152,6 +1152,8 @@ export type SiteDocument = {
   cache?: boolean | number
   /** The `dnsPrefetch` of a page that sets none of its own. Unset: the browser decides. */
   dnsPrefetch?: boolean
+  /** `false` writes each mail address as it is, in the links and the words. Absent or true: a page holds it in two parts, which its script joins, so a program that reads the file does not collect it. */
+  hideEmails?: boolean
   /** Where the site is published, as `https://example.org`: with it each page names its full address and the build writes `sitemap.xml`. */
   url?: string
   agents?: Agents

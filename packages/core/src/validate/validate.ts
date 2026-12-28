@@ -67,6 +67,7 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   navigation: true,
   cache: true,
   dnsPrefetch: true,
+  hideEmails: true,
   url: true,
   agents: true,
 })
@@ -449,6 +450,9 @@ export function checkDocument(
     typeof doc.centreMaxWidth !== 'boolean'
   )
     bad('centreMaxWidth must be true, false or "all".', 'centreMaxWidth')
+  for (const k of ['hideEmails'] as const)
+    if (doc[k] !== undefined && typeof doc[k] !== 'boolean')
+      bad(`${k} must be true or false, or left out.`, k)
   const agents = doc.agents
   if (
     agents !== undefined &&

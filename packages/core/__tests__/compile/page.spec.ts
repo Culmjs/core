@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { validateSite } from '../../src/validate/index.ts'
 import {
   BUDGETS,
   compilePage,
@@ -452,12 +453,15 @@ test('owner text that looks like a script marker stays text, and the email scrip
   assert.ok(html.indexOf(EMAIL_SCRIPT) > html.indexOf('before /*@email*/'))
 })
 
-test('on the first touch of a hidden address the link becomes mailto: and the words the address', () => {
+test('the words of a hidden address are right as the page loads, and the first touch makes the link mailto:', () => {
   const handlers: Record<string, (e: unknown) => void> = {}
   const attrs: Record<string, string> = { href: '#' }
   const a = {
     dataset: { u: 'ada', d: 'lab.example' },
-    textContent: 'ada [at] lab.example',
+    innerHTML: 'ada [at] lab.example',
+    get textContent() {
+      return this.innerHTML
+    },
     getAttribute: (k: string) => attrs[k],
     set href(v: string) {
       attrs.href = v
@@ -465,6 +469,7 @@ test('on the first touch of a hidden address the link becomes mailto: and the wo
   }
   const target = { closest: (q: string) => (q === '[data-u]' ? a : null) }
   new Function('document', EMAIL_SCRIPT)({
+    querySelectorAll: () => [a],
     addEventListener: (t: string, f: (e: unknown) => void) => {
       handlers[t] = f
     },
@@ -475,9 +480,28 @@ test('on the first touch of a hidden address the link becomes mailto: and the wo
     'keydown',
     'pointerdown',
   ])
+  assert.equal(a.textContent, 'ada@lab.example')
+  assert.equal(attrs.href, '#')
   handlers.pointerdown({ target })
   assert.equal(attrs.href, 'mailto:ada@lab.example')
-  assert.equal(a.textContent, 'ada@lab.example')
+})
+
+test('hideEmails false writes the address as it is, in the page and its twin, and loads no script for it', () => {
+  const doc = siteWith([mail(), mailButton], { hideEmails: false })
+  assert.deepEqual(validateSite(doc, registry), [])
+  const r = page(doc)
+  assert.match(
+    r.html,
+    /<a[^>]*href="mailto:ada@lab.example"[^>]*>ada@lab.example<\/a>/,
+  )
+  assert.ok(!r.html.includes('data-u'))
+  assert.equal(r.scripts[0].code, BASE_SCRIPT)
+  assert.deepEqual(
+    validateSite({ ...doc, hideEmails: 'no' } as never, registry).map(
+      p => p.message,
+    ),
+    ['hideEmails must be true or false, or left out.'],
+  )
 })
 
 test('every script that can share one page is written, and its reported bytes are the written bytes', () => {

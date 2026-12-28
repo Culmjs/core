@@ -168,6 +168,7 @@ export type Op =
       navigation?: 'swap' | null
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
+      hideEmails?: boolean | null
       url?: string | null
     }
   | { op: 'setLook'; look: Look }

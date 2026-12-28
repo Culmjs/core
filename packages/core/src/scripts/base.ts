@@ -4,8 +4,8 @@ export const BASE_SOURCE = `document.querySelectorAll("[data-s-pattern]").forEac
 /** Added only when the page has a popover marked open: popovers cannot start open without script. */
 export const OPEN_SOURCE = `;document.querySelectorAll("[popover][data-s-open]").forEach(function(e){if(e.showPopover)e.showPopover()})`
 
-/** Added only when the page has a hidden email address (a link with data-u and data-d): the first touch joins the address into the link and the words. */
-export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map(t=>document.addEventListener(t,e=>{var a=e.target.closest&&e.target.closest("[data-u]"),m;if(a&&a.getAttribute("href")=="#"){m=a.dataset.u+"@"+a.dataset.d;a.href="mailto:"+m;if(a.textContent.indexOf("[at]")>0)a.textContent=m}},1))`
+/** Added only when the page has a hidden email address (a link with data-u and data-d): the words `name [at] site` become the address as the page loads, and the first touch joins it into the link. `navHost.ts` finds this text by its first letters. */
+export const EMAIL_SOURCE = `;["pointerdown","focusin","keydown","click"].map((t,i)=>{var join=a=>{var x=a.dataset,m=x.u+"@"+x.d;if(a.textContent.indexOf("[at]")>0)a.innerHTML=a.innerHTML.replace(x.u+" [at] "+x.d,()=>m);return m};document.addEventListener(t,e=>{var a=e.target.closest&&e.target.closest("[data-u]");if(a&&a.getAttribute("href")=="#")a.href="mailto:"+join(a)},1);i||document.querySelectorAll("[data-u]").forEach(join)})`
 
 /**
  * Added only when the page has a container with `keys` (`data-keys`): delegated listeners on the document, put there once (a swap runs this text again, and one from a page with a hidden address hides `document.addEventListener`, so they are added through the prototype). The arrow keys, Home and End move focus between the buttons and links of the container that holds the focused one, and from the button that opened an open popover into the container inside it.
