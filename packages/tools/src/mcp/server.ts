@@ -963,13 +963,14 @@ export function createMcpServer(o: McpOptions): Server {
       ...over,
       ...(before && doc
         ? [
+            // first: a long list is cut from its end
+            ...lostTicks(before, doc, registry),
             ...writeLosses(
               sent.map(op => ({ op })),
               before,
               doc,
               registry,
             ),
-            ...lostTicks(before, doc, registry),
           ]
         : []),
     ]
@@ -1686,8 +1687,8 @@ export function createMcpServer(o: McpOptions): Server {
           ...over,
           ...(committed
             ? [
-                ...writeLosses(b.plan.entries, doc, committed, registry),
                 ...lostTicks(doc, committed, registry),
+                ...writeLosses(b.plan.entries, doc, committed, registry),
               ]
             : []),
           ...b.warnings,
