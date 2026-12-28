@@ -97,6 +97,8 @@ export type RenderResult =
       width: number
       height: number
       scale: number
+      /** The width layer it was drawn in; a shape as SVG has none. */
+      layout?: LayoutRaw['layout']
       bytes: number
       sha256: string
       svg?: string
@@ -946,6 +948,7 @@ export async function renderImage(
       width: clip ? clip.w : width,
       height: clip ? clip.h : height,
       scale,
+      layout: layoutName,
       bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
       findings,

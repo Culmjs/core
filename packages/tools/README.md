@@ -64,7 +64,8 @@ culm render [spec.json | page] --out <file> [--id node] [--size name|WxH] [--sca
                                     export a standalone node, page or shape as PNG, WebP or SVG; --id exports one
                                     node of the page and reports only the findings inside it; --size is
                                     square, og, poster, story, wide, icon or WIDTHxHEIGHT (16 to 4096 each,
-                                    default 1200x630); --dark uses the dark scheme
+                                    default 1200x630); a width of 600 or less draws the phone layout,
+                                    1024 or less the tablet layout; --dark uses the dark scheme
 culm schema                         write culm.schema.json in the project folder
 culm mcp [--port n] [--chrome path] [--full | --sections]
                                     serve 6 JSON tools by default (--full exposes all 12 tools;

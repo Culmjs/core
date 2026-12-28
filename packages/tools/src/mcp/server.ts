@@ -2368,6 +2368,7 @@ export function createMcpServer(o: McpOptions): Server {
             width: res.width,
             height: res.height,
             scale: res.scale,
+            ...(res.layout ? { layout: res.layout } : {}),
             bytes: res.bytes,
             sha256: res.sha256,
             ...(res.svg && !res.out ? { svg: res.svg } : {}),

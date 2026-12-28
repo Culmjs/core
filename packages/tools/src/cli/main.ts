@@ -120,7 +120,9 @@ Commands:
                                export a standalone node/page/shape as PNG, WebP, or SVG;
                                --id exports one node of the page; --size is square, og,
                                poster, story, wide, icon or WIDTHxHEIGHT (16 to 4096 each,
-                               default 1200x630); --dark uses the dark scheme
+                               default 1200x630); a width of 600 or less draws the
+                               phone layout, 1024 or less the tablet layout;
+                               --dark uses the dark scheme
   schema                       write culm.schema.json in the project folder
   mcp [--port n] [--chrome path] [--full | --sections]
                                JSON authoring by default; --full exposes the low-level tools;
@@ -631,7 +633,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       }
       for (const f of res.findings) err(`${formatLocated(f)}\n`)
       out(
-        `Rendered ${readable(res.out ?? outPath)} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.findings.length} findings${countsText(res.findings)})\n`,
+        `Rendered ${readable(res.out ?? outPath)} (${res.format}, ${res.width}x${res.height}@${res.scale}x, ${res.bytes} bytes, ${res.layout ? `${res.layout} layout, ` : ''}${res.findings.length} findings${countsText(res.findings)})\n`,
       )
       // advice, and a finding a plug-in allows or a node accepts, is printed and does not fail, as in `culm check`
       return res.findings.some(failsCheck) ? 1 : 0
