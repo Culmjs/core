@@ -34,7 +34,7 @@ test('client.js is self-contained and deterministic', async t => {
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  // provisional: 173,314 with forms, lists and surfaces together, set again when text and motion are in
+  // provisional: 173,329 with forms, lists and surfaces together, set again when text and motion are in
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
