@@ -714,6 +714,11 @@ async function listTools(p: Page, n: number) {
 }
 const COPIES = `window.__copies=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:t=>(window.__copies.push(t),Promise.resolve())}})`
 
+/** Keeps the name of each script file once it has run: its `load` comes right after. Added before the listeners are counted. */
+const RAN = `window.__ran=[];document.addEventListener('load',e=>{if(e.target.src)window.__ran.push(e.target.src.split('/').pop())},true)`
+const ran = (p: Page, file: string) =>
+  until(p, `window.__ran.includes('${file}')`, `${file} to run`)
+
 test('tools_after_swap: scheme, copy, progress, filter, more and turn work with each tools file, loaded with the page or added by a swap, and nothing is wired twice', async t => {
   const pages = [
     ['/', 'Home page', 'page.js'],
@@ -739,6 +744,8 @@ test('tools_after_swap: scheme, copy, progress, filter, more and turn work with 
       itemsRegistry(),
       undefined,
       TOOL_ROWS,
+      // the list's file comes after its page works, when the file for both is there already
+      path => (path === '/_culm/list-tools.js' ? 300 : undefined),
     )
     for (const [path, , file] of pages) {
       const html = built.files.find(
@@ -753,6 +760,7 @@ test('tools_after_swap: scheme, copy, progress, filter, more and turn work with 
       )
     }
     await p.evaluate(COPIES)
+    await p.evaluate(RAN)
     await mark(p)
     // every listener on the window or the document that is added from here on; on the prototype, since a swap takes back what is set on the document itself
     await p.evaluate(
@@ -762,6 +770,8 @@ test('tools_after_swap: scheme, copy, progress, filter, more and turn work with 
     for (const i of order.slice(1)) {
       await visit(p, pages[i]![0], pages[i]![1])
       await works(p, i)
+      // a page whose buttons another file wired works before its own file has come, and that file adds its listeners when it does
+      await ran(p, pages[i]![2])
     }
     const added = await p.evaluate(`window.__added.join()`)
     // round again, through a page with none
@@ -780,9 +790,55 @@ test('tools_after_swap: scheme, copy, progress, filter, more and turn work with 
       added,
       'a swap adds no listener to the window or the document',
     )
+    assert.deepEqual(
+      await p.evaluate(`window.__ran`),
+      order.slice(1).map(i => pages[i]![2]),
+      'each added file ran once',
+    )
     assert.ok(await same(p), 'one document throughout')
     for (const [, , file] of pages)
       assert.equal(hits.filter(h => h === `/_culm/${file}`).length, 1, file)
+    assert.deepEqual(p.errors, [])
+    await p.close()
+  }
+})
+
+test('tools_file_on_its_way: a tools file that is still loading while the page changes again and again is asked for once, runs once, and one press acts once', async t => {
+  // with the file for both there first, so the list works while its own file is on its way, and with none
+  for (const start of ['/both/', '/plain/']) {
+    const { p, hits } = await open(
+      t,
+      toolSite(),
+      start,
+      itemsRegistry(),
+      undefined,
+      TOOL_ROWS,
+      path => (path === '/_culm/list-tools.js' ? 1500 : undefined),
+    )
+    await mark(p)
+    await p.evaluate(COPIES)
+    await p.evaluate(RAN)
+    await visit(p, '/list/', 'List page')
+    await visit(p, '/plain/', 'Plain page')
+    // a second change starts while the first is fetched, waits for its transition, or has just been made
+    for (const [i, gap] of [0, 5, 10, 20, 40, 80].entries()) {
+      await p.evaluate(`document.querySelector('a[href="/list/"]').click()`)
+      await sleep(gap)
+      // not the page it is on: the browser loads that one again
+      if (i % 2) await visit(p, '/plain/', 'Plain page')
+      else await visit(p, '/', 'Home page')
+    }
+    await visit(p, '/list/', 'List page')
+    const runs = `window.__ran.filter(f=>f==='list-tools.js').length`
+    assert.equal(await p.evaluate(runs), 0, 'still on its way')
+    await ran(p, 'list-tools.js')
+    await listTools(p, 2)
+    await visit(p, '/both/', 'Both page')
+    await listTools(p, 3)
+    await pageTools(p, 3, 'Both page')
+    assert.equal(hits.filter(h => h === '/_culm/list-tools.js').length, 1)
+    assert.equal(await p.evaluate(runs), 1)
+    assert.ok(await same(p))
     assert.deepEqual(p.errors, [])
     await p.close()
   }
