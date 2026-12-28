@@ -177,7 +177,7 @@ test('dark rules are kept to the screen inside a condition as well, and no other
   )
 })
 
-test('a block the script starts unseen is shown on paper', () => {
+test('a block that waits for its motion is shown on paper where the motion leaves it', () => {
   const m = (from: object, to: object) =>
     ({
       trigger: 'enter-view',
@@ -189,7 +189,14 @@ test('a block the script starts unseen is shown on paper', () => {
     css(m({ opacity: 0 }, { opacity: 1 })),
     /\.cm-p[^}]*opacity:1!important/,
   )
-  assert.ok(!css(m({ yPx: 20 }, { yPx: 0 })).includes('.cm-p'))
+  // moved, not hidden: it prints in its place, and only what moves is written
+  const moved = css(m({ yPx: 20 }, { yPx: 0 }))
+  assert.match(moved, /\.cm-p1\{translate:0px 0px!important\}/)
+  const hover = {
+    ...m({ opacity: 0.5 }, { opacity: 1 }),
+    trigger: 'hover',
+  } as Motion
+  assert.ok(!css(hover).includes('.cm-p'))
   assert.ok(!css(m({ opacity: 0 }, { opacity: 1 }), false).includes('.cm-p'))
 })
 

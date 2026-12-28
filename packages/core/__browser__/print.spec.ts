@@ -181,3 +181,148 @@ test('an open dialog, an open popover and the cookie prompt are not printed over
       assert.ok((await high(dialog)) > 0)
     },
   ))
+
+/** A drawn line; with `d` of several strokes, each is drawn on its own. */
+const line = (id: string, d: string): Node => ({
+  ...node(id, 'shape'),
+  props: {
+    geometry: { type: 'path', d, view: [100, 10] },
+    stroke: { width: 2, color: 'ink' },
+  },
+  style: { base: { width: px(300), height: px(30) } },
+})
+const moving = (steps: object[], more: object = {}): Partial<Node> => ({
+  motion: { trigger: 'scroll', steps, ...more } as Motion,
+})
+const step = (
+  target: unknown,
+  from: object,
+  to: object,
+  more: object = {},
+) => ({
+  target,
+  from,
+  to,
+  durationMs: 300,
+  ...more,
+})
+
+test('a printed page shows what a motion holds back as the motion leaves it, and an end that is not at rest stays', () =>
+  openDoc(
+    browser,
+    [
+      styled(node('gap', 'box', []), { base: { height: px(2000) } }),
+      {
+        ...node('kids', 'column', [
+          text('k1', 'Dim one'),
+          text('k2', 'Dim two'),
+        ]),
+        ...moving([
+          step(
+            'children',
+            { opacity: 0.14 },
+            { opacity: 1 },
+            { staggerMs: 50 },
+          ),
+        ]),
+      },
+      {
+        ...node('scene', 'column', [
+          text('one', 'First'),
+          text('two', 'Second'),
+        ]),
+        ...moving([
+          step(
+            { id: 'one' },
+            { opacity: 0.4, xPx: 80 },
+            { opacity: 1, xPx: 0 },
+          ),
+          step(
+            { id: 'two' },
+            { opacity: 0, scale: 0, rotateDeg: 45, blur: 8 },
+            { opacity: 0.8, scale: 1.5, rotateDeg: 5, blur: 0 },
+          ),
+        ]),
+      },
+      {
+        ...text('split', 'Letters fly in'),
+        ...moving([
+          step(
+            'letters',
+            { opacity: 0, yPx: 20 },
+            { opacity: 1, yPx: 0 },
+            { staggerMs: 20 },
+          ),
+        ]),
+      },
+      {
+        ...text('masked', 'Words rise'),
+        ...moving([
+          step('words', { yPx: 40 }, { yPx: 0 }, { mask: true, staggerMs: 20 }),
+        ]),
+      },
+      {
+        ...line('oneline', 'M0 5 H100'),
+        ...moving([step('path', { draw: 0 }, { draw: 1 })]),
+      },
+      {
+        ...line('lines', 'M0 5 H40 M60 5 H100'),
+        ...moving([step('path', { draw: 0 }, { draw: 1 })]),
+      },
+    ],
+    { site, width: 718 },
+    async p => {
+      const look = (el: string) =>
+        css(p, el, ['opacity', 'translate', 'scale', 'rotate', 'filter'])
+      const dash = (nth: number) =>
+        p.evaluate<string[]>(
+          `[...document.querySelectorAll('.s-site svg')[${nth}].querySelectorAll('path')].map(e => { const c = getComputedStyle(e); return c.strokeDasharray + ' / ' + c.strokeDashoffset })`,
+        )
+      const frags = (words: string) =>
+        p.evaluate<string[]>(
+          `[...new Set([...[...document.querySelectorAll('.s-site p')].find(e => e.textContent.includes(${JSON.stringify(words)})).querySelectorAll('.cm-frag')].map(e => { const c = getComputedStyle(e); return c.opacity + ' ' + c.translate }))]`,
+        )
+      const still = {
+        translate: '0px',
+        scale: 'none',
+        rotate: 'none',
+        filter: 'none',
+      }
+      assert.equal((await look(at('Dim one'))).opacity, '0.14')
+      assert.equal((await look(at('First'))).opacity, '0.4')
+      assert.equal((await look(at('Second'))).scale, '0')
+      const before = [await dash(0), await dash(1)]
+      const held = [await frags('Letters'), await frags('Words')]
+      assert.ok(
+        held.every(f => f.length),
+        JSON.stringify(held),
+      )
+      await p.setPrint(true)
+      assert.equal((await look(at('Dim one'))).opacity, '1')
+      assert.equal((await look(at('Dim two'))).opacity, '1')
+      assert.deepEqual(await look(at('First')), { ...still, opacity: '1' })
+      assert.deepEqual(await look(at('Second')), {
+        opacity: '0.8',
+        translate: 'none',
+        scale: '1.5',
+        rotate: '5deg',
+        filter: 'blur(0px)',
+      })
+      const after = [await dash(0), await dash(1)]
+      const shown = [await frags('Letters'), await frags('Words')]
+      assert.deepEqual(
+        [before, held],
+        [
+          [['100px / 100px'], Array(3).fill('0px, 1px / 0px')],
+          [['1 none', '0 0px 20px'], ['1 0px 40px']],
+        ],
+      )
+      assert.deepEqual(
+        [after, shown],
+        [
+          [['100px / 0px'], Array(3).fill('1px, 0px / 0px')],
+          [['1 0px'], ['1 0px']],
+        ],
+      )
+    },
+  ))

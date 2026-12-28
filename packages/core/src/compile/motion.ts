@@ -23,7 +23,7 @@ import { textRules } from '../scripts/motionText.ts'
 import { prepareTracks, type BoundStep } from './motionTracks.ts'
 import { directPath } from './elementsShape.ts'
 import { heldAside, neg } from './stylesRules.ts'
-import { prepareCompound, drawTracks } from './pathStrokes.ts'
+import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
 import {
@@ -633,15 +633,96 @@ function aside(steps: Step[], w: Node): Step[] {
   return steps.map(s => ({ ...s, from: flip(s.from), to: flip(s.to) }))
 }
 
+/** What a motion moves of a target: the block itself, the units its text is split into, or the line it draws. */
+type Held = { node: Node; part: 'block' | 'units' | 'path'; end: Frame }
+/**
+ * What the motions of a composed tree that play by themselves or by scrolling move, each with where they leave it. Until they have played, the block may be
+ * dim, moved or hidden; a printed page has no motion, so it shows the end (`endCss`). `stepsOf` gives the lowered steps of a node's motions.
+ */
+export function startsUnseen(tree: Node, stepsOf: (w: Node) => Step[]): Held[] {
+  const out = new Map<string, Held>()
+  walk(tree, w => {
+    for (const { target: t, to } of stepsOf(w)) {
+      const inner = typeof t === 'object' ? (t.part ?? 'self') : t
+      const part =
+        inner === 'path'
+          ? 'path'
+          : inner === 'self' || inner === 'children'
+            ? 'block'
+            : 'units'
+      const on = typeof t === 'object' ? find(w, t.id) : w
+      for (const node of inner === 'children' ? (on?.children ?? []) : [on]) {
+        if (!node) continue
+        const key = `${node.id} ${part}`
+        const held = out.get(key) ?? { node, part, end: {} }
+        Object.assign(held.end, to)
+        out.set(key, held)
+      }
+    }
+  })
+  return [...out.values()]
+}
+
+/** The value of a frame's key where nothing is moved. Every key is here: one that rests elsewhere than at 0 would print a block unseen. */
+const REST: Record<keyof Frame, number> = {
+  opacity: 1,
+  xPx: 0,
+  yPx: 0,
+  xPercent: 0,
+  scale: 1,
+  scaleX: 1,
+  rotateDeg: 0,
+  draw: 1,
+  blur: 0,
+}
+/** The frame as print writes it: a running animation wins over all but `!important`. */
+const endCss = (f: Frame) =>
+  frame(f, { scale: f.scale }, false, false)
+    .split(';')
+    .filter(Boolean)
+    .map(d => `${d}!important`)
+    .join(';')
+
+/** The rules that show each block of a tree on a printed page as its motions leave it; it puts their classes on the elements. */
+function printEnds(
+  held: Held[],
+  rendered: ReadonlyMap<Node, HtmlNode>,
+  rules: Map<string, string>,
+) {
+  const put = (el: HtmlNode, tail: string, css: string) => {
+    if (!css) return
+    const rule = `${tail}{${css}}`
+    const name = rules.get(rule) ?? `cm-p${rules.size + 1}`
+    rules.set(rule, name)
+    classOn(el, name)
+  }
+  for (const { node, part, end } of held) {
+    const drawn = rendered.get(node)
+    if (!drawn) continue
+    if (part === 'units') {
+      const rest: Frame = {}
+      for (const k of Object.keys(end) as (keyof Frame)[]) rest[k] = REST[k]
+      put(drawn, ' .cm-frag', endCss(rest))
+      // words in lines and letters in words: the end is on the smallest, or it would count twice
+      if (endCss(end) !== endCss(rest))
+        put(drawn, ' .cm-frag:not(:has(.cm-frag))', endCss(end))
+      continue
+    }
+    const { draw, ...more } = end
+    const el = (part === 'path' && directPath(drawn)) || drawn
+    const line =
+      draw === undefined
+        ? ''
+        : // of several strokes, each has a dash of its own (`drawTracks`)
+          subpaths(String(el.attrs?.d ?? ''))
+          ? `stroke-dasharray:${draw} ${1 - draw}!important`
+          : `stroke-dashoffset:${draw === 1 ? 0 : `calc(var(--cm-length)*${1 - draw})`}!important`
+    put(el, '', [endCss(more), line].filter(Boolean).join(';'))
+  }
+}
+
 /** Emit only after the real builders have chosen their elements. A table's tbody, a
  * button's glyph, or a group's mask are not authored children and never match by accident. */
-/** Whether a step that waits for the script's clock leaves its target unseen until it plays. A printed page shows such a target (`UNSEEN_CSS`): a way of hiding added to a step's `from` is added in both. */
-const startsUnseen = (s: Step): boolean =>
-  !!s.mask || (s.from.opacity === 0 && s.to.opacity !== 0)
-/** `!important` is what a running animation cannot win over. */
-const UNSEEN_CSS =
-  '@media print{.cm-p,.cm-p .cm-frag{opacity:1!important;translate:none!important;scale:none!important;rotate:none!important}}'
-
 export function motionCss(
   trees: Node[],
   site: HtmlNode,
@@ -661,7 +742,7 @@ export function motionCss(
     print?: boolean
   },
 ) {
-  let unseen = false
+  const ends = new Map<string, string>()
   const tracks: Track[] = [],
     problems: Problem[] = []
   const pending: Pending[] = []
@@ -682,6 +763,32 @@ export function motionCss(
         if (style.pulseClasses.has(cls)) pulse.add(el)
       }
   }
+  const lowered = (w: Node, m: StepMotion) => {
+    // The fallback buys a host even when native CSS is available. Defer only
+    // its execution to the host; a host-only program has no CSS branch.
+    const { tier, steps } = lowerMotion(
+      m.scrollFallback ? { ...m, scrollFallback: undefined } : m,
+      registry,
+    )
+    // `pointer-x` follows the pointer across the glass, whichever way the page reads
+    const turned = style.rtl && !m.physical && m.trigger !== 'pointer-x'
+    return { tier, steps: turned ? aside(steps, w) : steps }
+  }
+  if (style.print)
+    for (const root of trees)
+      printEnds(
+        startsUnseen(root, w => {
+          const m = w.motion
+          // a hover, press, pointer or state motion holds nothing at rest
+          return m &&
+            !('gpu' in m) &&
+            ['load', 'enter-view', 'scroll'].includes(m.trigger as string)
+            ? lowered(w, m).steps
+            : []
+        }),
+        rendered,
+        ends,
+      )
   const header = trees[1]
   let conditions: StateConditions | undefined
   for (const root of trees) {
@@ -697,18 +804,7 @@ export function motionCss(
       // A hover owner inside a link adds no tab stop: the link's focus plays the motion.
       const lk =
         m.trigger === 'hover' ? linkAbove(chain, depth, rendered) : undefined
-      // The fallback buys a host even when native CSS is available. Defer only
-      // its execution to the host; a host-only program has no CSS branch.
-      const lowered = lowerMotion(
-        m.scrollFallback ? { ...m, scrollFallback: undefined } : m,
-        registry,
-      )
-      const { tier } = lowered
-      // `pointer-x` follows the pointer across the glass, whichever way the page reads
-      const steps =
-        style.rtl && !m.physical && m.trigger !== 'pointer-x'
-          ? aside(lowered.steps, w)
-          : lowered.steps
+      const { tier, steps } = lowered(w, m)
       const state = bindState(m, chain, depth, header, site, rendered)
       const hostOnly = tier === 2 || (m.trigger === 'press' && !cssPress(owner))
       if (lk && (hostOnly || m.scrollFallback)) {
@@ -747,16 +843,6 @@ export function motionCss(
           if (!pinChild) return
         }
         pending.push({ w, motion: m, owner, steps, state, pinChild })
-        if (style.print)
-          for (const { target: t } of steps.filter(startsUnseen))
-            for (const n of t === 'children'
-              ? (w.children ?? [])
-              : [typeof t === 'object' ? find(w, t.id) : w]) {
-              const el = n && rendered.get(n)
-              if (!el) continue
-              classOn(el, 'cm-p')
-              unseen = true
-            }
       }
       if (hostOnly) return
       const t = steps[0].target
@@ -888,7 +974,9 @@ export function motionCss(
         ? writeTracks(tracks, appear, pulse, host.alpha)
         : '') +
       host.css +
-      (unseen ? UNSEEN_CSS : ''),
+      (ends.size
+        ? `@media print{${[...ends].map(([rule, name]) => `.${name}${rule}`).join('')}}`
+        : ''),
     hostAlpha: host.alpha,
     timeline: host.timeline,
     playbackOnly: host.playbackOnly,
