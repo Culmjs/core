@@ -322,6 +322,84 @@ test('with scripts off the question still shows and hides, and does not hold the
   })
 })
 
+/** One of each control in a question asked after yes, each with a choice made in advance. */
+const PRESET: Record<string, object> = {
+  r: { input: 'range', value: 30 },
+  rr: { input: 'radio', options: yesNo, value: 'yes' },
+  cc: { input: 'checkbox', checked: true },
+  sw: { input: 'switch', checked: true },
+  m: { name: 'message', value: 'pre' },
+  t: { value: 'words' },
+  n: { input: 'number', value: '7' },
+  d: { input: 'date', value: '2026-03-21' },
+  s: { input: 'select', options: yesNo, value: 'no' },
+}
+const preset = (): Node =>
+  ({
+    ...node('fm', 'form', [
+      ask('a'),
+      ...Object.entries(PRESET).map(([id, props]) =>
+        field(id, props, when('sa', 'yes')),
+      ),
+      button('go', { label: 'Send', type: 'submit' }),
+    ]),
+    props: { formId: 'F' },
+    required: false,
+    state: [after1('a')],
+  }) as Node
+const base = { form: 'F', website: '' }
+const ALL = {
+  r: '30',
+  rr: 'yes',
+  cc: 'on',
+  sw: 'on',
+  m: 'pre',
+  t: 'words',
+  n: '7',
+  d: '2026-03-21',
+  s: 'no',
+}
+
+test('with scripts off a question nobody was asked sends no choice made in advance', async () => {
+  await openDoc(browser, [preset()], { scripts: false }, async p => {
+    await p.evaluate(watch)
+    const empty = { r: '30', m: '', t: '', n: '', d: '', s: '' }
+    // a range cannot be empty; what is typed or picked is sent empty; no tick and no radio is sent
+    assert.deepEqual(await p.evaluate(send), { ...base, ...empty })
+    await p.evaluate(choose('a', 'no'))
+    assert.deepEqual(await p.evaluate(send), { ...base, a: 'no', ...empty })
+  })
+})
+
+test('a choice made in advance is there when its question first shows, and stays as the visitor leaves it', async () => {
+  await openDoc(browser, [preset()], {}, async p => {
+    await p.evaluate(watch)
+    assert.deepEqual(await p.evaluate(send), base)
+    await p.evaluate(choose('a', 'yes'))
+    assert.deepEqual(await p.evaluate(send), { ...base, a: 'yes', ...ALL })
+    await p.evaluate(`${q('cc')}.click()`)
+    await p.evaluate(type('t', 'mine'))
+    await p.evaluate(type('m', ''))
+    await p.evaluate(choose('a', 'no'))
+    assert.deepEqual(await p.evaluate(send), { ...base, a: 'no' })
+    await p.evaluate(choose('a', 'yes'))
+    const { cc, ...rest } = ALL
+    assert.equal(cc, 'on')
+    assert.deepEqual(await p.evaluate(send), {
+      ...base,
+      a: 'yes',
+      ...rest,
+      t: 'mine',
+      m: '',
+    })
+    // a reset gives them back
+    await p.evaluate(`document.querySelector('main form').reset()`)
+    await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
+    await p.evaluate(choose('a', 'yes'))
+    assert.deepEqual(await p.evaluate(send), { ...base, a: 'yes', ...ALL })
+  })
+})
+
 test('a live form leaves a hidden answer out', async () => {
   const live = street({
     props: {},

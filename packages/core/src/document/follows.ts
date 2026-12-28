@@ -17,6 +17,14 @@ export const followedAs = (w: Node): 'pick' | 'tick' | 'right' =>
         ? 'tick'
         : 'right'
 
+/** The states that hide or show a node, by name. */
+export const hides = (w: Node): string[] =>
+  (Array.isArray(w.style?.when) ? w.style.when : []).flatMap(x =>
+    isObj(x) && isObj(x.decl) && x.decl.hidden !== undefined
+      ? [String(x.state)]
+      : [],
+  )
+
 /** The values of a state, its first one first. */
 export const valuesOf = (s: StateDecl): string[] => {
   const all = s.values === 'on-off' ? ['on', 'off'] : s.values

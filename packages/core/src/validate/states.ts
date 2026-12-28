@@ -30,7 +30,7 @@ import {
 import { linkBad } from './tree.ts'
 import { valueTriggerBad } from './live.ts'
 import { runLists } from '../document/whenProps.ts'
-import { followable, followedAs, valuesOf } from '../document/follows.ts'
+import { followable, followedAs, hides, valuesOf } from '../document/follows.ts'
 
 export const EVENTS = [
   'click',
@@ -250,7 +250,12 @@ export const followsField = (s: StateDecl | undefined): string | undefined =>
     : `The state "${s.name}" follows a field, so nothing else can set it: change the field.`
 
 /** Why a state may not follow the node it names: it is not inside the holder, is drawn more than once, or has other values. */
-function followsBad(t: Tree, e: Entry, s: StateDecl): string | undefined {
+function followsBad(
+  c: Ctx,
+  t: Tree,
+  e: Entry,
+  s: StateDecl,
+): string | undefined {
   const says = `The state "${s.name}"`
   const named = `${says} follows "${String(s.follows).slice(0, 40)}"`
   const inside = t.entries.find(x => x.w.id === s.follows)
@@ -281,7 +286,11 @@ function followsBad(t: Tree, e: Entry, s: StateDecl): string | undefined {
   }
   // a value the page brings is there only when it runs
   const bound = isObj(w.bind) && (w.bind.value ?? w.bind.checked)
-  if (!bound && starts !== s.initial)
+  // a question asked after another starts with nothing chosen (validate/follows.ts)
+  let asked = false
+  for (a = inside; a; a = a.parent)
+    asked ||= hides(a.w).some(name => stateIn(c, t, a!, name)?.s.follows)
+  if (!bound && !asked && starts !== s.initial)
     return `${says} starts as "${s.initial}", but its field starts as "${starts}".`
 }
 
@@ -378,7 +387,8 @@ export function checkStates(
           if (m) say(m, 'state')
         }
         const lost =
-          s.follows !== undefined && followsBad(t, e, s as unknown as StateDecl)
+          s.follows !== undefined &&
+          followsBad(c, t, e, s as unknown as StateDecl)
         if (lost) say(lost, 'state')
         if (s.lasts !== undefined)
           if (!lastsOk(s.lasts)) say('A state lasts 3000 to 60000 ms.', 'state')

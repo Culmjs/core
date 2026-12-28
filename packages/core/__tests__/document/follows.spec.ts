@@ -291,6 +291,42 @@ test('a state that changes what it waits for is refused, by itself or through ot
   )
 })
 
+test('a question that is asked after another starts with nothing chosen, whatever it is preset to', () => {
+  const at = (state: object, b: Node) =>
+    said([
+      {
+        ...form(undefined, close(), b, field('hours', {}, shownAt('b', 'no'))),
+        state: [CLOSED, { name: 'b', follows: 'b', ...state }],
+      } as Node,
+    ])
+  const pick = (value: string) =>
+    field('b', { input: 'radio', options, value }, shownAt('closed', 'yes'))
+  const tick = field(
+    'b',
+    { input: 'checkbox', checked: true },
+    shownAt('closed', 'yes'),
+  )
+  assert.deepEqual(
+    at({ values: ['none', 'yes', 'no'], initial: 'none' }, pick('yes')),
+    [],
+  )
+  assert.deepEqual(at({ values: ['yes', 'no'], initial: 'yes' }, pick('yes')), [
+    'The state "b" starts as "yes", but its field is asked only after another answer, so it starts with nothing chosen: give the state one more value for that, and start there.',
+  ])
+  // "off" is what a tick gives while nobody is asked
+  const onOff = (initial: string) =>
+    said([
+      {
+        ...form(undefined, close(), tick),
+        state: [CLOSED, { name: 'b', values: 'on-off', initial, follows: 'b' }],
+      } as Node,
+    ])
+  assert.deepEqual(onOff('off'), [])
+  assert.deepEqual(onOff('on'), [
+    'The state "b" starts as "on", but its field is asked only after another answer, so it starts with nothing chosen: start the state at "off".',
+  ])
+})
+
 test('a circle in a component is refused where the component is used', () => {
   const root = form(
     { name: 'ready', values: 'on-off', initial: 'off', follows: 'one' },

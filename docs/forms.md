@@ -309,7 +309,17 @@ A state may not hide or disable what it waits for, itself or through another sta
 
 While the question is hidden its answer is not sent and not checked, even one that was typed before, and `required` counts only while it shows. A field that a button's state hides, such as one in another step, is sent as before. A form keeps its fields on the page, so write `"required": false` beside the `kind` of a form, or of a field, that a state may hide.
 
-**With scripts off** the question still shows and hides by CSS after a radio, a select, a checkbox or a switch. The browser then sends the hidden field too: empty, or with what was typed before it was hidden. So the server decides by the first answer whether to read the second, and checks that a required one is there. A state that follows a text field or a block stays at `initial`.
+**With scripts off** the question still shows and hides by CSS after a radio, a select, a checkbox or a switch. The browser then sends the hidden field too:
+
+| The hidden control                        | Before anyone answers it                            | After an answer that was then hidden |
+| ----------------------------------------- | --------------------------------------------------- | ------------------------------------ |
+| A checkbox, a switch or a radio           | Nothing                                             | What was ticked or chosen            |
+| A text, message, number or date; a select | An empty value                                      | What was typed or picked             |
+| `"input": "range"`                        | A number: its `value`, else the middle of its range | The number it was moved to           |
+
+A `value` or `checked` on such a field is not in the page's HTML, or a ticked box would be sent as an agreement nobody gave. The script sets it when the question first shows; with scripts off the question starts empty. A range cannot be empty, so it keeps its `value`. A state that follows such a field therefore starts at "none chosen", or at `off`.
+
+So the server decides by the first answer whether to read the second, and checks that a required one is there. With scripts off a hidden question still counts as answered for a third one that waits for it: put the third inside the block that hides the second, and both hide. A state that follows a text field or a block stays at `initial`.
 
 `{ "values": "on-off", "initial": "off", "follows": "step1" }`, where `step1` is the block of a step, is `on` when that step is filled in. A button waits for it with `disabled` in a [`when` entry](states.md#a-state). With scripts off that button is not disabled.
 

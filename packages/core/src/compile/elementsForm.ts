@@ -406,6 +406,11 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
+  // A question that waits for an answer holds no choice made in advance: with scripts off it would be sent though nobody was asked. The script sets it when the question
+  // first shows. A range keeps its own, since a browser sends some number for it in any case, and a field that follows a site value takes that.
+  const later = ctx.mode !== 'edit' && !!ctx.follow?.asked.has(w.id)
+  const first = (v: string | undefined | false) =>
+    later && v && attrs['data-vf'] === undefined ? v : undefined
   // what a browser may fill a select or a message with; an input writes its own, below
   const fill = {
     autocomplete: ctx.surface ? undefined : str(p.autocomplete) || undefined,
@@ -432,14 +437,14 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       // the icon (if any) is drawn beside the select, in a holder that places it
       withIcon(
         // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
-        el('select', { ...input, ...fill }, [
+        el('select', { ...input, ...fill, 'data-pre': first(str(p.value)) }, [
           el('option', { value: '' }, [str(p.placeholder)]),
           ...options.reduce<HtmlNode[]>((out, o) => {
             const opt = el(
               'option',
               {
                 value: str(o.value),
-                selected: start(o.value) ? '' : undefined,
+                selected: !later && start(o.value) ? '' : undefined,
               },
               [str(o.label)],
             )
@@ -464,7 +469,8 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
           ...input,
           type: 'checkbox',
           role: choice === 'switch' ? 'switch' : undefined,
-          checked: p.checked === true ? '' : undefined,
+          checked: !later && p.checked === true ? '' : undefined,
+          'data-pre': first(p.checked === true && 'true'),
         },
       },
       more ? el('span', { class: 's-words' }, [label, ...under]) : label,
@@ -493,7 +499,8 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
                 'aria-label': undefined,
                 type: 'radio',
                 value: str(o.value),
-                checked: start(o.value) ? '' : undefined,
+                checked: !later && start(o.value) ? '' : undefined,
+                'data-pre': first(start(o.value) && str(o.value)),
               },
             },
             str(o.label),
@@ -523,9 +530,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             ...input,
             rows: typeof p.rows === 'number' ? p.rows : 3,
             ...fill,
+            'data-pre': first(str(p.value)),
           },
           // an HTML parser drops one newline straight after the tag, so a page writes a text that starts with one with another; a surface builds its elements with no parser
-          typeof p.value === 'string' && p.value
+          !later && typeof p.value === 'string' && p.value
             ? [(p.value[0] === '\n' && !ctx.surface ? '\n' : '') + p.value]
             : [],
         )
@@ -549,9 +557,15 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             value:
               p.input === 'range'
                 ? bound('value')
-                : typeof p.value === 'string' && p.input !== 'password'
+                : !later &&
+                    typeof p.value === 'string' &&
+                    p.input !== 'password'
                   ? p.value
                   : undefined,
+            'data-pre':
+              p.input === 'range' || p.input === 'password'
+                ? undefined
+                : first(str(p.value)),
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined

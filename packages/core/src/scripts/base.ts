@@ -164,6 +164,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * `data-sf` on a holder: `<state>:<data-fo of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
  * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one; with an act's name in the fourth place, that act is offered (a word of `data-t`) while one such entry holds. A control in a block that is hidden so is switched off (`data-no`): it is not sent, checked or read, and gives no answer.
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
+ * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
  */
@@ -178,13 +179,7 @@ else if(i.localName=="select")return no?"":i.value;
 else x=!no&&(i.type=="checkbox"?i.checked:i.value&&i.validity.valid);
 return x?"on":"off"
 },
-run=()=>{
-var n=2,m=1;
-all("[data-vf]",e=>{
-var v=A(d.documentElement,"data-v-"+A(e,"data-vf"));
-if(v==null||e._fu||e._fv===v)return;
-e._fv=v;
-all(C,i=>{
+put=(i,v)=>{
 if(i._cs)return;
 if(i.type=="checkbox")i.checked=i.defaultChecked=v=="true";
 else if(i.type=="radio")i.checked=i.defaultChecked=i.value==v;
@@ -195,7 +190,14 @@ i.value=v;
 if(i.options&&!i.value)i.value="";
 if(i._cz)i._cz()
 }
-},e)
+},
+run=()=>{
+var n=2,m=1;
+all("[data-vf]",e=>{
+var v=A(d.documentElement,"data-v-"+A(e,"data-vf"));
+if(v==null||e._fu||e._fv===v)return;
+e._fv=v;
+all(C,i=>put(i,v),e)
 });
 all("[data-sf]",h=>n+=A(h,"data-sf").split(" ").length);
 for(;m&&n--;){
@@ -227,7 +229,8 @@ off.set(c,s)
 },e)
 });
 off.forEach((s,c)=>{
-var x=!!(s[0]||s[1]);
+var x=!!(s[0]||s[1]),v=A(c,"data-pre");
+if(!s[1]&&v!=null){c.removeAttribute("data-pre");put(c,v);m=1}
 if(c.disabled!=x)m=1;
 c.disabled=x;
 c.toggleAttribute("data-no",!!s[1]);
