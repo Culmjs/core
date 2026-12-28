@@ -278,8 +278,28 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
         : l,
     )
     for (const l of doc.languages ?? []) {
+      const now = list.find(x => isObj(x) && x.code === l.code) as
+        Fields | undefined
+      if (now) {
+        const less = (['labels', 'overrides'] as const).flatMap(k => {
+          const given = now[k]
+          const gone = Object.entries(l[k] ?? {}).filter(
+            ([key]) => isObj(given) && given[key] === undefined,
+          )
+          return gone.length
+            ? [partSaid({ ...l, [k]: Object.fromEntries(gone) }, k)]
+            : []
+        })
+        if (less.length)
+          notes.push({
+            kind: 'info',
+            ids: [],
+            text: `The language "${l.code}" no longer has these, which the list leaves out: ${less.join(', ')}.`,
+          })
+        continue
+      }
       const went = LANGUAGE_PARTS.filter(([k]) => holds(l[k]))
-      if (went.length && !list.some(x => isObj(x) && x.code === l.code))
+      if (went.length)
         notes.push({
           kind: 'info',
           ids: [],

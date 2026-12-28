@@ -144,7 +144,12 @@ test('the op site takes what one language changes, or the whole list, and a bloc
     op: 'site',
     languages: [{ code: 'en', overrides }],
   })
-  await write(0, [small(tag), remove])
+  const less = await write(0, [small(tag), remove])
+  assert.equal(less.warningCount, 1)
+  assert.match(
+    JSON.stringify(less.warning),
+    /The language \\"en\\" no longer has these, which the list leaves out: overrides \(logo\)\./,
+  )
   assert.deepEqual(await languages(), [list[0], { ...bare, overrides: tag }])
   await write(1, [small({})])
   assert.deepEqual(await languages(), [list[0], bare])
@@ -164,5 +169,9 @@ test('with apply, a header block a language changes goes with setSite in the sam
   )
   const fa = { code: 'fa', name: '', dir: '' }
   const languages = [fa, { code: 'en', labels: {}, overrides: {} }]
-  await apply([remove, { op: 'setSite', languages }], false)
+  const r = await apply([remove, { op: 'setSite', languages }], false)
+  assert.match(
+    r.notes[0].text,
+    /"en" no longer has these, .*: labels \(menu\), overrides \(logo\)/,
+  )
 })

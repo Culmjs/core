@@ -324,6 +324,7 @@ export function buildRequest(
     )
     b?.plan.byId.forEach((v, k) => out.plan.byId.set(k, v))
     b?.plan.kinds.forEach((v, k) => out.plan.kinds.set(k, v))
+    return r.notes
   }
   // a theme edit keeps a font that a later edit of the batch uses
   const batch = JSON.stringify(a)
@@ -990,7 +991,7 @@ export function buildRequest(
               ? 'The site name is too long: 200 characters at most.'
               : 'name must not be empty.',
           )
-        project(
+        const notes = project(
           [
             {
               op: 'setSite',
@@ -1000,6 +1001,12 @@ export function buildRequest(
           ],
           path,
         )
+        // this profile's receipt has no notes: what a language loses is a warning
+        for (const { text } of notes ?? [])
+          out.warnings.push({
+            message: text,
+            jsx: { path, line: start.line, column: start.col },
+          })
         break
       case 'update': {
         const p = { ...edit }

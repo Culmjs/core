@@ -540,6 +540,23 @@ test('setSite treats the name, direction and labels of a language as its overrid
       'The language "fa" is gone, and with it its name ("فارسی"), dir ("rtl"), labels (menu), overrides (h1).',
     ],
   )
+  // what is missing inside what is given goes, and is named in one line
+  const two = {
+    ...fa,
+    labels: { ...fa.labels, skip: 'x' },
+    overrides: { ...fa.overrides, t1: { text: 'x' } },
+  }
+  const less = ok(
+    run('setSite', { ...site, languages: [two] } as SiteDocument, {
+      languages: [{ ...fa, overrides: { t1: { text: 'y' } } }],
+    }),
+  )
+  assert.deepEqual(
+    less.notes!.map(n => n.text),
+    [
+      'The language "fa" no longer has these, which the list leaves out: labels (skip), overrides (h1).',
+    ],
+  )
   // one that held nothing goes without a word
   assert.equal(ok(set(fa)).notes, undefined)
 })
