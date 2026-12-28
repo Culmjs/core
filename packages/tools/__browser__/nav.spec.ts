@@ -1464,6 +1464,37 @@ test('tabs: a value that comes back too often leaves no rows of before, and a vi
   )
 })
 
+test('tabs: a value that came back too often is asked for when the visitor comes back to the tab, and after a minute', async t => {
+  const { doc, reg } = asking()
+  const { p, tab } = await open(t, doc, '/', reg)
+  const other = await tab('/')
+  await people(p)
+  const often = async () => {
+    for (const who of ['Ada', 'Bo', 'Ada']) {
+      await other.evaluate(`__culm.set('q', '${who}')`)
+      await until(p, `__culm.get('q') === '${who}'`)
+      await sleep(600)
+    }
+  }
+  await often()
+  assert.deepEqual(await drawn(p), [0, 'error'])
+  // the clock of the page, a minute on
+  await p.evaluate(
+    `void (performance.now = () => Performance.prototype.now.call(performance) + 61000)`,
+  )
+  await other.evaluate(`__culm.set('q', 'Bo')`)
+  await until(p, `document.querySelector('[data-s-live=ready]')`)
+  assert.deepEqual(await drawn(p), [2, 'ready'])
+  await often()
+  assert.deepEqual(await drawn(p), [0, 'error'])
+  if (await p.evaluate<boolean>(`document.visibilityState === 'visible'`))
+    return t.diagnostic('the headless shell hides no tab')
+  // brings the tab to the front; the key itself is no act the script listens for
+  await p.tab()
+  await until(p, `document.querySelector('[data-s-live=ready]')`)
+  assert.deepEqual(await drawn(p), [2, 'ready'])
+})
+
 test('tabs: eight tabs that each get another answer come to rest', async t => {
   const { doc, reg } = asking()
   const list = doc.pages[0]!.root.children!.at(-1)!
@@ -1867,10 +1898,14 @@ test('back: nothing of a page that left for the cache is painted, whatever its o
   await p.evaluate(`(() => {
     // as a block whose animation has made it visible, and parts with a style of their own
     const s = document.createElement('style')
-    s.textContent = '.own, .own::before { visibility: visible; transition: all 5s } .own::before { content: "Ada" } .own { position: fixed; left: 40%; bottom: 0; background: red }'
+    s.textContent = '.own, .own::before, dialog::before, dialog::after, dialog::backdrop { visibility: visible; transition: all 5s } .own::before, dialog::before, dialog::after { content: "Ada" } dialog::backdrop { background: green } .own { position: fixed; left: 40%; bottom: 0; background: red }'
     const o = document.createElement('div')
     o.className = 'own', o.textContent = 'Ada owes 40'
     document.head.append(s), document.body.append(o)
+    // what a host script draws in a shadow root, where no selector of the page reaches
+    const q = document.createElement('div')
+    q.attachShadow({ mode: 'open' }).innerHTML = '<b style="visibility: visible; position: fixed; top: 0; background: blue">Ada</b>'
+    document.body.append(q)
     document.querySelector('[popover]').showPopover()
     const g = document.querySelector('dialog')
     g.style.transition = 'visibility 5s'
