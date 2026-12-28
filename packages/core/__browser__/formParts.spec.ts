@@ -1755,11 +1755,13 @@ test('a Persian date in a question that an answer hides is asked, held and sent 
       )
       await p.evaluate(empty)
       assert.deepEqual(await p.evaluate(are), Array(3).fill([false, true]))
-      // a day alone, taken back
-      await p.evaluate(
-        `[1, ''].forEach(v => { const s = ${lists}[0]; s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })) })`,
+      // a day alone, taken back: the lists hold the form at every moment, not only after the next look
+      assert.deepEqual(
+        await p.evaluate(
+          `([1, ''].forEach(v => { const s = ${lists}[0]; s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })) }), ${are})`,
+        ),
+        Array(3).fill([false, true]),
       )
-      assert.deepEqual(await p.evaluate(are), Array(3).fill([false, true]))
       assert.equal(await sent(), undefined)
     },
   )
