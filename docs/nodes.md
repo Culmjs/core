@@ -317,6 +317,7 @@ A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A lay
 
 - The ground is white, and each block keeps its own colours. A site with a light scheme prints light, also for a visitor in dark; a site that is only dark prints dark.
 - A `button`, a `menu`, a `video`, an `embed`, a block with `pin` or `position: "fixed"`, the skip link and the cookie prompt are left out. `"print": { "hidden": false }` on the block brings it back.
+- An open dialog or popover is left out too: a person who prints from inside a dialog gets the page without it. Put what must be printed, such as a receipt, on the page.
 - A closed `details` prints open, a block that scrolls prints whole (a row wraps), a sticky block stays in its place, and a block that waits for a motion shows.
 - No page ends right after a heading, or inside a picture or a table row.
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   compilePage,
   validateSite,
+  type CompileOptions,
   type Node,
   type SiteDocument,
 } from '../src/index.ts'
@@ -16,6 +17,7 @@ export type Opening = {
   forced?: boolean
   centre?: SiteDocument['centreMaxWidth']
   site?: Partial<SiteDocument>
+  compile?: Partial<CompileOptions>
 }
 /** A picture of 200 by 40, all dark, which the page can ask for. */
 export const PICTURE = `${URL}picture.svg`
@@ -32,7 +34,11 @@ export async function openDoc(
   })
   const registry = sampleRegistry()
   assert.deepEqual(validateSite(doc, registry), [])
-  const r = compilePage(doc, 'home', { registry, mode: 'live' })
+  const r = compilePage(doc, 'home', {
+    registry,
+    mode: 'live',
+    ...o.compile,
+  })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const files = new Map((r.assets ?? []).map(a => [URL + a.path, a.content]))
   const p = await browser.newPage()

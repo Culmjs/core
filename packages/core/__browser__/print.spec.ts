@@ -134,3 +134,50 @@ test('a visitor who chose dark with a button prints light too', () =>
       assert.equal(await ink(), light)
     },
   ))
+
+const layer = (id: string, kind: string): Node => ({
+  ...node(id, 'column', [text(`${id}t`, `In the ${kind}`)]),
+  props: { layer: kind, labelledBy: `${id}t` },
+})
+const opens = (id: string, command: string): Node => ({
+  ...node(`${id}o`, 'button'),
+  props: { label: `Open ${id}`, opens: id, command },
+})
+
+test('an open dialog, an open popover and the cookie prompt are not printed over the page', () =>
+  openDoc(
+    browser,
+    [
+      text('plain', 'Plain'),
+      opens('dlg', 'show-modal'),
+      layer('dlg', 'dialog'),
+      opens('pop', 'toggle-popover'),
+      layer('pop', 'popover-auto'),
+    ],
+    {
+      site,
+      compile: {
+        analytics: {
+          vendors: { ga4: 'G-ABCD123456' },
+          widenPolicy: true,
+          consent: 'ask',
+        },
+      } as never,
+    },
+    async p => {
+      const high = async (el: string) => (await box(p, el)).height
+      const dialog = `document.querySelector('dialog')`
+      const popover = `document.querySelector('[popover]')`
+      const consent = `document.querySelector('.s-consent')`
+      await p.evaluate(`${consent}.hidden = false`)
+      await p.evaluate(`${dialog}.showModal(), ${popover}.showPopover()`)
+      for (const el of [dialog, popover, consent])
+        assert.ok((await high(el)) > 0, el)
+      await p.setPrint(true)
+      for (const el of [dialog, popover, consent])
+        assert.equal(await high(el), 0, el)
+      assert.ok((await high(at('Plain'))) > 0)
+      await p.setPrint(false)
+      assert.ok((await high(dialog)) > 0)
+    },
+  ))
