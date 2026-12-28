@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { toElements } from '../../src/compile/elements.ts'
 import type { ElementCtx } from '../../src/compile/elementsBase.ts'
@@ -12,7 +13,6 @@ import { toolPlans, type ToolPlan } from '../../src/validate/index.ts'
 import { ACT_EVENT, API_VERSION, type SiteDocument } from '../../src/index.ts'
 import type { Node } from '../../src/index.ts'
 import { integrityOf } from '../../src/registry/island.ts'
-import { LIVE_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
 import {
   agentRegistry,
@@ -598,7 +598,14 @@ test('a component root fires a trigger-loaded tool by the id of its use, and its
 test('pins of API version 2: what core writes and the tool script reads', () => {
   assert.equal(API_VERSION, 2)
   assert.equal(ACT_EVENT, 'culm-act')
-  assert.match(LIVE_SCRIPT, /"loading"/)
+  // the source and not the minified text, where a word that others begin with may be written in two parts
+  assert.match(
+    readFileSync(
+      new URL('../../src/scripts/liveHost.ts', import.meta.url),
+      'utf8',
+    ),
+    /'data-s-live', e\._L \? 'sending' : 'loading'/,
+  )
   const out = lowerTools(tree(marked('a'), marked(undefined, 'a')), [
     plan('a', {
       kind: 'trigger',
