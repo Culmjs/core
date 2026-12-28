@@ -131,6 +131,43 @@ const NODES: Record<string, Probe> = {
       ],
     ]),
   ),
+  // what a click may do, by another event: a surface has clicks alone
+  ...Object.fromEntries(
+    Object.entries({
+      set: { set: 'pick', to: 'b' },
+      toggle: { toggle: 'lit' },
+      step: { step: 'pick', by: 1, over: ['a', 'b'] },
+      goTo: { goTo: { url: 'https://e.org' } },
+      scrollTo: { scrollTo: 'l' },
+    }).flatMap(([what, d]) =>
+      ['click', 'hover', 'change', 'submit', 'enter-view', 'leave-view'].map(
+        event => {
+          const does = on(d, event)
+          const node =
+            event === 'change'
+              ? inForm(field({}, does))
+              : event === 'submit'
+                ? n('x', 'form', { children: [field({}, {}, 'who')], ...does })
+                : event === 'click'
+                  ? btn(does)
+                  : box(does)
+          return [
+            `${what} on ${event}`,
+            {
+              node: n('holder', 'column', {
+                state: [
+                  ...state(),
+                  { name: 'lit', values: ['off', 'on'], initial: 'off' },
+                ],
+                children: [node, list()],
+              }),
+              ...(event !== 'click' && { says: 'surface.trigger' }),
+            },
+          ]
+        },
+      ),
+    ),
+  ),
   'on click: value from a row, in a row': {
     node: list(
       {},
@@ -322,6 +359,16 @@ const NODES: Record<string, Probe> = {
   },
   'a box that starts ticked': {
     node: inForm(field({ input: 'checkbox', checked: true })),
+  },
+  'two fields of one key': {
+    node: n('form', 'form', {
+      children: [field({}, {}, 'one'), field({ name: 'email' }, {}, 'two')],
+    }),
+    says: 'INVALID_NODE',
+  },
+  'a key that is no name': {
+    node: inForm(field({ key: 'Not a name' })),
+    says: 'INVALID_NODE',
   },
   'a text field bound to a value': {
     node: inForm(field({}, { bind: { value: { from: 'value', field: 'v' } } })),

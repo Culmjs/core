@@ -346,13 +346,14 @@ test('fails closed: an island of a plug-in that is not in-page, or a package isl
   const html = (
     trust: 'in-page' | 'framed' | 'declarative',
     props: Record<string, unknown>,
+    given: { parts?: typeof SITE_PARTS } = { parts: SITE_PARTS },
   ) => {
     const def = { ...counter(), trust, plugin: 'pkg' }
     const e = toElements(island('a', props), {
       doc: { pages: [] },
       links,
       mode: 'live',
-      parts: SITE_PARTS,
+      ...given,
       classOf: new Map(),
       islands: new Map([['counter', def]]),
     })
@@ -364,6 +365,12 @@ test('fails closed: an island of a plug-in that is not in-page, or a package isl
     ['framed', { run: 'in-page' }],
   ] as const) {
     const out = html(trust, props)
+    assert.ok(!/data-i|data-f|iframe/.test(out), out)
+    assert.match(out, /Fallback/)
+  }
+  // without the site's parts, and on no surface, even one it may run is the fallback
+  for (const trust of ['in-page', 'framed', 'declarative'] as const) {
+    const out = html(trust, {}, {})
     assert.ok(!/data-i|data-f|iframe/.test(out), out)
     assert.match(out, /Fallback/)
   }

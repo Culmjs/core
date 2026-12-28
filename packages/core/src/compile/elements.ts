@@ -360,7 +360,9 @@ function draw(
     case 'shape':
       return shapeElement(b)
     case 'island':
-      return ctx.parts ? ctx.parts.siteIsland(b) : islandSlot(b)
+      if (ctx.surface) return islandSlot(b)
+      // fails closed: without either it is the fallback alone
+      return ctx.parts?.siteIsland(b) ?? el('div', attrs, kids())
     case 'divider':
       return { tag: 'hr', attrs }
     case 'table':
