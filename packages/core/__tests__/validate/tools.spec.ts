@@ -2168,9 +2168,38 @@ test('a clip cuts the text off where any block from it to the text has a limited
     ['height in the dark', page({ base: clip }, { dark: tall }), true],
     ['height above the clip', page({ base: tall }, { base: clip }), false],
     ['fills', page({ base: { ...clip, height: 'fill' } }), true],
+    [
+      'a round card in it',
+      page({}, {}, { base: { ...clip, radius: 12 } }),
+      false,
+    ],
+    ['a round card around', page({ base: { ...clip, radius: 12 } }), false],
+    ['a low card in it', page({}, {}, { base: { ...clip, ...tall } }), true],
     ['fills, with no clip', page({ base: { height: 'fill' } }), false],
   ]
   for (const [what, doc, cuts] of cases) assert.equal(unseen(doc), cuts, what)
+  const rows = (row: unknown) =>
+    app([
+      {
+        ...node('o', 'column', [
+          waiting([
+            {
+              ...node('g', 'grid', [says('code')]),
+              style: {
+                base: { columns: [{ fr: 1 }], rows: [row] },
+              } as never,
+            },
+          ]),
+        ]),
+        style: { base: clip } as never,
+      },
+    ])
+  assert.ok(unseen(rows({ n: 40, unit: 'px' })))
+  const least = { n: 40, unit: 'px' }
+  assert.ok(unseen(rows({ min: 'fit', max: least })))
+  assert.ok(!unseen(rows({ min: least, max: 'fit' })))
+  assert.ok(!unseen(rows('fit')))
+  assert.ok(!unseen(rows({ fr: 1 })))
 })
 
 test('a style that takes the text out of sight is no proof, and a small one is', () => {
@@ -2191,7 +2220,8 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     { rotate: -180 },
     { skew: { x: 45, y: 0 } },
     { scale: 0.1 },
-    { scale: 3 },
+    { scale: 1.5 },
+    { rotate: 10 },
     { position: 'relative', z: -1 },
     { textFill: { ...fill, fromAlpha: 0, toAlpha: 0 } },
     { textFill: { ...fill, to: '#11223300' } },
@@ -2290,6 +2320,20 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
     ],
     ['loops', plays([into], 'load', { repeat: 'loop' }), true],
     ['scrolls', plays([into], 'scroll'), true],
+    ['a press', plays([step({ scale: 0.98 }, { scale: 1 })], 'press'), false],
+    [
+      'floats',
+      plays([step({ yPx: -6 }, { yPx: 0 })], 'load', { repeat: 'loop' }),
+      false,
+    ],
+    [
+      'pulses',
+      plays([step({ opacity: 0.8 }, { opacity: 1 })], 'load', {
+        repeat: 'loop',
+      }),
+      false,
+    ],
+    ['drifts', plays([step({ yPx: -20 }, { yPx: 20 })], 'scroll'), false],
   ]
   for (const [what, x, strays] of cases) {
     const line = { ...says('code'), ...x }
@@ -2344,6 +2388,64 @@ test('a motion that can leave the text faded, moved or scaled is no proof, and a
       fx,
     ).length
   assert.deepEqual(['gone', 'come', 'far'].map(named), [1, 0, 1])
+  // a piece's effect names its own block, though another block of the page has that id
+  const used = (id: string) =>
+    unseenValues(
+      Object.assign(
+        app([waiting([use('u1')]), text('line', 'x')]),
+        card({
+          ...node('part', 'column', [
+            { ...says('code'), id: 'line' },
+            text(id, 'x'),
+          ]),
+          motion: { trigger: 'load', effect: 'far' },
+        }),
+      ),
+      fx,
+    ).length
+  assert.equal(used('other'), 1)
+  // the same effect on another block of the piece leaves the text alone
+  const beside = Object.assign(
+    app([waiting([use('u1')])]),
+    card({
+      ...node('part', 'column', [says('code'), text('line', 'x')]),
+      motion: { trigger: 'load', effect: 'far' },
+    }),
+  )
+  assert.equal(unseenValues(beside, fx).length, 0)
+  // a block with that id, but not below the one that moves: in doubt
+  const elsewhere = app([
+    waiting([
+      {
+        ...node('box', 'column', [says('code')]),
+        motion: { trigger: 'load', effect: 'far' },
+      },
+    ]),
+    text('line', 'x'),
+  ])
+  assert.equal(unseenValues(elsewhere, fx).length, 1)
+  // a motion and a style, or two motions, are too faint or too small together
+  const both = (inner: Partial<Node>, outer: Partial<Node>) =>
+    unseen(
+      app([
+        waiting([
+          {
+            ...node('bx', 'column', [{ ...says('code'), ...inner }]),
+            ...outer,
+          },
+        ]),
+      ]),
+    )
+  const ends = (to: object, from: object) => plays([step(to, from)])
+  const half = ends({ opacity: 0.6 }, { opacity: 1 })
+  const faint = { style: { base: { opacity: 0.6 } } }
+  assert.ok(!both(half, {}))
+  assert.ok(both(half, faint))
+  assert.ok(both(faint, half))
+  assert.ok(both(half, half))
+  const small = ends({ scale: 0.8 }, { scale: 1 })
+  assert.ok(!both(small, {}))
+  assert.ok(both(small, small))
   // in a piece, whose blocks have ids of their own
   const piece = (to: number) =>
     Object.assign(

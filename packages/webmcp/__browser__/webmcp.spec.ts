@@ -2345,6 +2345,66 @@ test('a clip around a form with a limited height cuts its text off while the but
   )
 })
 
+test('a form whose text lifts under the pointer is accepted, and its words are seen; one that fades out is not', async t => {
+  const line = (motion: object) =>
+    ending({
+      id: 'liftform',
+      kind: 'form',
+      required: false,
+      tool: { name: 'lift', description: 'Sends.', confirm: 'visitor' },
+      live: {
+        source: 'save',
+        load: 'submit',
+        send: { c: { value: 'chosen' } },
+      },
+      children: [
+        {
+          id: 'lifttext',
+          kind: 'text',
+          motion,
+          props: {
+            level: 'p',
+            runs: [{ text: '', bind: { from: 'value', field: 'chosen' } }],
+          },
+        },
+        { id: 'liftgo', kind: 'button', props: { label: 'Lift' } },
+      ],
+    })
+  const plays = (trigger: string, from: object, to: object) => ({
+    trigger,
+    steps: [{ target: 'self', from, to, durationMs: 100 }],
+  })
+  const site = await serveSite(t, {
+    prepare: line(
+      plays('hover', { yPx: 0, scale: 1 }, { yPx: -4, scale: 1.02 }),
+    ),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const words = `document.querySelector('[data-t=lift] p')`
+  const at = await p.evaluate<{ x: number; y: number }>(
+    `{const e = ${words}; e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(); ({ x: r.x + 5, y: r.y + r.height / 2 })}`,
+  )
+  const top = `${words}.getBoundingClientRect().top`
+  const before = await p.evaluate<number>(top)
+  await p.pointer(at.x, at.y)
+  await until(
+    async () => (await p.evaluate<number>(top)) < before - 2,
+    'the text did not lift',
+  )
+  assert.deepEqual(
+    await p.evaluate(
+      `{const e = ${words}, r = e.firstElementChild.getBoundingClientRect(); [e.textContent, getComputedStyle(e).opacity, e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))]}`,
+    ),
+    ['first', '1', true],
+  )
+  await assert.rejects(
+    serveSite(t, {
+      prepare: line(plays('load', { opacity: 1 }, { opacity: 0 })),
+    }),
+    /sends the site value ..?chosen/,
+  )
+})
+
 test('neither a text in the last step nor the field that set a value shows what the press sends', async t => {
   const site = await serveSite(t, { prepare: puttable(true) })
   const p = await openPage(t, site.origin + '/account/')

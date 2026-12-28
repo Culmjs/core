@@ -16,9 +16,10 @@ import { compose } from './origins.ts'
 const NEAR = { px: 24, '%': 10, ch: 2, vw: 2, vh: 2 }
 /** How far in from an edge an `inset` may put it: further in, it is out again on a small window. */
 const INSIDE = { px: 200, '%': 50, ch: 20, vw: 50, vh: 50 }
-const TURN = 10
+/** A text as wide as the page turns and grows from its middle, so its first letters go furthest. */
+const TURN = 5
 const SMALLEST = 0.75
-const LARGEST = 1.5
+const LARGEST = 1.05
 const FAINTEST = 0.5
 
 const turned = (deg = 0) => Math.abs(deg - 360 * Math.round(deg / 360)) > TURN
@@ -59,22 +60,6 @@ const displaced = (d: Decl) =>
     (faint(d.textFill.from, d.textFill.fromAlpha) ||
       faint(d.textFill.to, d.textFill.toAlpha)))
 
-/** Whether blocks inside each other make the text too faint or too small together. */
-const faded = (blocks: Spot[]) =>
-  (
-    [
-      ['opacity', FAINTEST],
-      ['scale', SMALLEST],
-    ] as const
-  ).some(
-    ([key, least]) =>
-      blocks.reduce(
-        (all, { node }) =>
-          all * Math.min(1, ...declsOf(node.style).map(d => d[key] ?? 1)),
-        1,
-      ) < least,
-  )
-
 /** Whether the end of a motion leaves the text to be seen. */
 const rests = (f: Frame) =>
   (f.opacity ?? 1) >= FAINTEST &&
@@ -107,22 +92,25 @@ function drawn(n: Node): boolean {
         d.clampLines !== undefined ||
         d.nowrap ||
         d.appearAfter !== undefined ||
-        (d.overflow ?? 'visible') !== 'visible' ||
-        cropped(d) ||
+        d.overflow?.startsWith('scroll') ||
         displaced(d),
     )
   )
 }
 
-const limits = (d: Decl) => isObj(d.height) || isObj(d.maxHeight)
+const limits = (d: Decl) =>
+  isObj(d.height) ||
+  isObj(d.maxHeight) ||
+  d.rows?.some(
+    row => isObj(row) && ('n' in row || ('max' in row && isObj(row.max))),
+  )
 
 /**
- * Whether the form or a block around it can cut the text off while the button still shows: by a shape, or by a clip whose own height, or that
+ * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, or by a clip whose own height, or that
  * of a block between it and the text, has a limit. What hides or folds the form hides the button too, and what scrolls can be scrolled.
  */
-const cutOff = (up: Spot[], form: number) =>
+const cutOff = (up: Spot[]) =>
   up.some(({ node }, i) => {
-    if (i < form) return false
     const own = declsOf(node.style)
     return (
       own.some(cropped) ||
@@ -133,12 +121,18 @@ const cutOff = (up: Spot[], form: number) =>
   })
 
 /**
- * Whether a motion can leave the text, the form or a block between them faded, moved or scaled. One that plays once is judged by where it ends;
- * any other (a loop, a scroll, a hover) can stand at either end when the visitor presses.
+ * Where a motion can leave the text, the form or a block between them, each with its place in `up`. One that plays once leaves it where it
+ * ends; any other (a loop, a scroll, a hover) can stand at either end when the visitor presses.
  */
-const strays = (up: Spot[], form: number, spots: Spot[], registry: Registry) =>
-  up.some(({ node: { motion } }, i) => {
-    if (!motion || 'gpu' in motion) return false
+const framesOf = (
+  up: Spot[],
+  form: number,
+  spots: Spot[],
+  registry: Registry,
+) =>
+  up.flatMap((owner, i) => {
+    const { motion } = owner.node
+    if (!motion || 'gpu' in motion) return []
     const steps =
       'steps' in motion
         ? motion.steps
@@ -150,31 +144,56 @@ const strays = (up: Spot[], form: number, spots: Spot[], registry: Registry) =>
     const once =
       (motion.trigger === 'load' || motion.trigger === 'enter-view') &&
       !motion.repeat
-    const ends = new Map<string, Frame>()
+    const frames: { at: number; frame: Frame }[] = []
+    const ends = new Map<string, { at: number; frame: Frame }>()
     for (const { target, from, to } of steps ?? []) {
-      const at =
-        target === 'children'
-          ? i - 1
-          : target === 'path'
-            ? Infinity
-            : typeof target === 'string'
-              ? i
-              : up.findIndex(a => a.node.id === target.id)
-      // an id that no block has is in doubt
-      const unknown = isObj(target) && !spots.some(a => a.node.id === target.id)
-      if (!unknown && (at < 0 || at > form)) continue
-      if (!once && !(rests(from) && rests(to))) return true
+      let at = target === 'children' ? i - 1 : target === 'path' ? Infinity : i
+      if (isObj(target)) {
+        // a named effect has the id a block had before a piece or an insert put a prefix to it
+        const named = ({ node: { id } }: Spot) =>
+          id === target.id || id.endsWith(`.${target.id}`)
+        at = up.slice(0, i).findIndex(named)
+        // an id that no block below this one has is in doubt, and counts as the text's
+        if (at < 0 && !spots.some(s => named(s) && chain(s.up).includes(owner)))
+          at = 0
+      }
+      if (at < 0 || at > form) continue
+      if (!once) frames.push({ at, frame: from }, { at, frame: to })
       const key = JSON.stringify(target)
-      ends.set(key, { ...ends.get(key), ...to })
+      ends.set(key, { at, frame: { ...ends.get(key)?.frame, ...to } })
     }
-    return [...ends.values()].some(f => !rests(f))
+    return [...frames, ...ends.values()]
   })
+
+/** Whether styles and motions of blocks inside each other make the text too faint or too small together. */
+const faded = (up: Spot[], form: number, frames: ReturnType<typeof framesOf>) =>
+  (
+    [
+      ['opacity', FAINTEST],
+      ['scale', SMALLEST],
+    ] as const
+  ).some(
+    ([key, least]) =>
+      up
+        .slice(0, form)
+        .reduce(
+          (all, { node }, i) =>
+            all *
+            Math.min(1, ...declsOf(node.style).map(d => d[key] ?? 1)) *
+            Math.min(
+              1,
+              ...frames.filter(f => f.at === i).map(f => f.frame[key] ?? 1),
+            ),
+          1,
+        ) < least,
+  )
 
 const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
   spots.some(s => {
     const up = chain(s)
     const at = up.indexOf(form)
     const runs = s.node.props?.runs
+    const frames = framesOf(up, at, spots, registry)
     return (
       s.node.kind === 'text' &&
       Array.isArray(runs) &&
@@ -189,9 +208,9 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
       ) &&
       at >= 0 &&
       up.slice(0, at).every(a => drawn(a.node)) &&
-      !faded(up.slice(0, at)) &&
-      !cutOff(up, at) &&
-      !strays(up, at, spots, registry)
+      !cutOff(up) &&
+      frames.every(f => rests(f.frame)) &&
+      !faded(up, at, frames)
     )
   })
 
