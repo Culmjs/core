@@ -61,6 +61,7 @@ async function folder(jsonOps: boolean) {
     .revision as number
   return {
     dir,
+    call,
     reads,
     at: () => revision,
     send: async (name: string, args: Obj): Promise<string> => {
@@ -223,5 +224,43 @@ test('a box that is moved to another form is told in both profiles', async () =>
       const ops = [{ ...go, tree: ABOUT }]
       assert.equal(await send('apply', { key: 'b', ops }), want)
     }
+  }
+})
+
+test('a use of a piece with a form is not moved into a form, in both profiles', async () => {
+  for (const jsonOps of [false, true]) {
+    const { dir, call } = await folder(jsonOps)
+    await writeFile(
+      join(dir, 'pieces/ask.json'),
+      JSON.stringify({
+        ...{ id: 'ask', name: 'Ask', props: [], variants: [] },
+        root: block('cr', 'column', {
+          slot: {},
+          children: [block('g', 'form', { children: [box('b')] })],
+        }),
+      }),
+    )
+    const file = join(dir, 'pages/about.json')
+    const page = parse(await readFile(file, 'utf8'))
+    page.root.children.push(
+      form(box('ok')),
+      block('u9', 'instance', { component: 'ask' }),
+    )
+    await writeFile(file, JSON.stringify(page, null, 2))
+    const { json } = await call(jsonOps ? 'find' : 'describe')
+    const baseRevision = json.revision as number
+    assert.notEqual(baseRevision, undefined, JSON.stringify(json))
+    const go = { op: 'move', id: 'u9', parent: 'fm', index: 0 }
+    const r = await (jsonOps
+      ? call('write', { baseRevision, page: 'about', ops: [go] })
+      : call('apply', {
+          ...{ baseRevision, key: 'm' },
+          ops: [{ ...go, tree: ABOUT }],
+        }))
+    assert.equal(r.error, true)
+    assert.match(
+      JSON.stringify(r.json.problems),
+      /A form cannot hold a form: the form \\"g\\" of the piece \\"ask\\" is inside the form \\"fm\\"\. Move \\"u9\\" outside the form\./,
+    )
   }
 })

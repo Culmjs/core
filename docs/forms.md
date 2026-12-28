@@ -84,6 +84,8 @@ The files on this page are built by a test. The server that takes the answers is
 
 To show what was wrong after a post, let the server answer with a page that says so. Culm has no page of its own for it. `validate: "server"` on the form turns the checks of the browser off, and `error` on a field prints a sentence under it. See [the notes on `state` and `on`](overview.md#nodes).
 
+A form cannot be inside another form, also when a piece brings it or a piece has its slot in a form: HTML has no such thing, and the browser would end the outer form where the inner one ends.
+
 ## A live form
 
 This form sends an address to a service, shows a thank-you when it is taken, and shows the service's own sentence when it is not. Put these keys in `site.json`:

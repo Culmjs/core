@@ -439,8 +439,26 @@ test('a dialog that fades in is refused when any other layer, entry, override or
 test('a form in a form is told to move out, not into a box', async () => {
   const inner = { ...form([field('q2')]), id: 'f2' }
   const lines = await said([form([field('q'), inner])])
-  has(lines, 'A form cannot hold a form', 'Move it outside the form.')
+  has(lines, 'A form cannot hold a form', 'Move it outside the form "f".')
   assert.ok(!lines.some(l => l.includes('in a box')), lines.join('\n'))
+})
+
+test('a form that a piece brings into a form of another piece is told in the file of the one that uses it', async () => {
+  // both pieces and the page have a part "u"
+  const file = (id: string, children: unknown[]) =>
+    J({ id, root: { id: 'top', kind: 'column', children } })
+  const lines = await said([{ id: 'u', kind: 'column', children: [] }], {
+    'pieces/ask.json': file('ask', [form([field('q')]), text('u')]),
+    'pieces/both.json': file('both', [
+      { ...form([field('q'), { use: 'ask.json', id: 'u' }]), id: 'fm' },
+    ]),
+  })
+  assert.equal(lines.length, 1, lines.join('\n'))
+  has(
+    lines,
+    'pieces/both.json',
+    'the form "f" of the piece "ask" is inside the form "fm". Move "u" outside the form.',
+  )
 })
 
 test('a patch that makes a use clear is refused, whatever its open look says', async () => {

@@ -14,6 +14,7 @@ import type { SiteChecks } from './common.ts'
 import { checkComposedStarts } from './consent.ts'
 import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
+import { nestedForms } from './nestedForms.ts'
 import { checkPageMenus } from './pageMenus.ts'
 import { checkSearch } from './search.ts'
 import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
@@ -35,6 +36,7 @@ export const SITE: SiteChecks = {
   checkApp,
   imageOriginProblems,
   siteActionProblems,
+  nestedForms,
   conditionedRequired,
   checkAnchor,
   checkClosedby,

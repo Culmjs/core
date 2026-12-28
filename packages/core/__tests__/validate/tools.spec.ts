@@ -4,6 +4,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js'
 import { walk } from '../../src/document/tree.ts'
 import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
+import { toolProblems } from '../../src/validate/tools.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
 import { DEMO_PLUGIN, node, siteWith, text, twoPages } from '../kit.ts'
 
@@ -753,6 +754,15 @@ test('a message field with its own input is accepted, and a password one still r
 })
 
 test('a password in any enclosing form refuses the tool, through nested forms', () => {
+  // a site with a form in a form is refused before its tools are judged, so the rule is asked by itself
+  const asked = (doc: SiteDocument) => {
+    assert.deepEqual(found(doc), [bad('f')])
+    const told: [string | undefined, string][] = []
+    toolProblems(doc, reg, (w, _message, _path, code) =>
+      told.push([code, w.id]),
+    )
+    return told
+  }
   const password = field('p', { input: 'password', label: 'Password' })
   const outer = (kids: Node[]) =>
     form('outer', [password, node('col', 'column', kids)])
@@ -760,7 +770,7 @@ test('a password in any enclosing form refuses the tool, through nested forms', 
     x,
     outer([form('f', [press('peek')], { tool: tool('inner') })]),
   ])
-  assert.deepEqual(found(nested), [
+  assert.deepEqual(asked(nested), [
     ['POLICY_VIOLATION', 'f'],
     ['POLICY_VIOLATION', 'peek'],
   ])
@@ -768,7 +778,7 @@ test('a password in any enclosing form refuses the tool, through nested forms', 
     outer([form('f', [], { on: [{ on: 'submit', do: { load: 'out' } }] })]),
     lazy(),
   ])
-  assert.deepEqual(found(fired), [['POLICY_VIOLATION', 'out']])
+  assert.deepEqual(asked(fired), [['POLICY_VIOLATION', 'out']])
 })
 
 test('a tool in a repeat, in a component used twice, or hidden on every layout is refused', () => {

@@ -29,6 +29,7 @@ import type { checkBarOff } from './disabled.ts'
 import type { checkComposedStarts } from './consent.ts'
 import type { checkFollows } from './follows.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
+import type { nestedForms } from './nestedForms.ts'
 import type { checkPageMenus } from './pageMenus.ts'
 import type { checkSearch } from './search.ts'
 import type {
@@ -107,6 +108,7 @@ export type SiteChecks = {
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
   siteActionProblems?: typeof siteActionProblems
+  nestedForms?: typeof nestedForms
   conditionedRequired?: typeof conditionedRequired
   checkAnchor?: typeof checkAnchor
   checkClosedby?: typeof checkClosedby
