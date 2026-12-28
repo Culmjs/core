@@ -141,6 +141,8 @@ export type MdSite = {
   slugOf(file: string): string | undefined
   /** whether a page has this address */
   hasPage(slug: string): boolean
+  /** whether something is at this address of the site: a page, with a query or a part, a redirect, or what may be a file */
+  answers(href: string): boolean
 }
 
 /** The address of a page file that states none: its path, and for `index.md` its folder. */
@@ -332,7 +334,10 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     const href = decoded(typed)
     if (/^(https?:|mailto:|#)/i.test(href)) return { url: href }
     if (/^\/(?!\/)/.test(href))
-      return site.hasPage(href) ? { page: href } : { url: href }
+      // one that is no page is written as one, so that it is said as in a JSON page
+      return site.hasPage(href) || !site.answers(href)
+        ? { page: href.split(/[?#]/)[0]! }
+        : { url: href }
     const to = pathOf(href)
     if (to?.path.endsWith('.md')) {
       const slug = site.slugOf(to.path)

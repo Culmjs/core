@@ -1028,6 +1028,7 @@ async function build(
     if (typeof id === 'string') stems.set(id, (stems.get(id) ?? 0) + 1)
   }
   const addresses = new Set(slugs.values())
+  const redirects = isObj(site.redirects) ? site.redirects : {}
   /** Puts what a Markdown page says where `parse` finds it, as the object its JSON file would hold. False when it was refused. */
   function markdownPage(file: string): boolean {
     const front = fronts.get(file)!
@@ -1049,6 +1050,14 @@ async function build(
         : {}),
       slugOf: f => slugs.get(f),
       hasPage: slug => addresses.has(slug),
+      answers: href => {
+        const path = href.split(/[?#]/)[0]!.replace(/(?<=.)\/$/, '')
+        return (
+          addresses.has(path) ||
+          /\.[^/]*$/.test(path) ||
+          Object.hasOwn(redirects, path)
+        )
+      },
     })
     parsed.set(file, read.parsed)
     for (const p of read.problems)

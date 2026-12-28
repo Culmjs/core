@@ -18,6 +18,7 @@ import {
   type Node,
   type PageReuse,
 } from '@culmjs/core'
+import { silentLosses } from '@culmjs/core/measure'
 import { apply, restore } from '@culmjs/core/ops'
 import { loadFiles, loadFolder, readFolder } from '../../src/folder/load.ts'
 import {
@@ -339,6 +340,37 @@ test('links go to the page of a .md file, a file, a part and an outside address'
   )
 })
 
+test('a link to an address with no page is told as in a JSON page, and one that something answers is kept', async () => {
+  const said = async (href: string) => {
+    const l = await load({
+      pages: { 'a.md': `${T}[a](${href})`, 'b.md': T },
+      site: { redirects: { '/old': '/b' } },
+    })
+    assert.deepEqual(l.problems, [])
+    return silentLosses(l.doc!).map(p => {
+      const { file, line, message } = l.map.locateProblem(p)
+      return `${file}:${line} ${message}`
+    })
+  }
+  const dead = (to: string) => [
+    `pages/a.md:4 It links to "${to}", and the site has no such page that is on, so it is drawn as a link that goes nowhere.`,
+  ]
+  assert.deepEqual(await said('/instal'), dead('/instal'))
+  assert.deepEqual(await said('/instal#part'), dead('/instal'))
+  assert.deepEqual(await said('/instal?a=b'), dead('/instal'))
+  for (const href of [
+    '/b',
+    '/b/',
+    '/b?a=b',
+    '/',
+    '/old',
+    '/feed.xml',
+    '/assets/a.pdf',
+    'https://x.org/instal',
+  ])
+    assert.deepEqual(await said(href), [], href)
+})
+
 test('an anchor is one Culm takes, whatever the words of the heading are', async () => {
   const heads = [
     'Top',
@@ -630,6 +662,7 @@ test('the time to read a page grows in a line with its length, whatever is repea
     text: {},
     slugOf: () => undefined,
     hasPage: () => false,
+    answers: () => true,
   }
   /** The least of three reads, in time of this process alone. */
   const cost = (body: string) =>
