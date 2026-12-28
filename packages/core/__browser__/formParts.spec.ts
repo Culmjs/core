@@ -71,3 +71,261 @@ test('a text and a button change their words with a state', async () => {
     },
   )
 })
+
+const field = (id: string, props: object, style?: object): Node =>
+  ({
+    ...node(id, 'field'),
+    props: { label: id, post: id, ...props },
+    ...(style && { style }),
+  }) as Node
+const yesNo = ['yes', 'no'].map(value => ({ value, label: value }))
+const when = (state: string, is: string) => ({
+  base: { hidden: true },
+  when: [{ state, is, decl: { hidden: false } }],
+})
+const CLOSED = {
+  name: 'closed',
+  values: ['none', 'yes', 'no'],
+  initial: 'none',
+  follows: 'closed',
+}
+const q = (name: string) => `document.querySelector('[name=${name}]')`
+const pick = (value: string) =>
+  `document.querySelector('[type=radio][value=${value}]').click()`
+const type = (name: string, value: string) =>
+  `(e => { e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('input', { bubbles: true })) })(${q(name)})`
+const shows = (name: string) => `${q(name)}.checkVisibility()`
+/** What the browser would post: `sent` stays undefined while it holds the form back. */
+const watch = `addEventListener('submit', e => { e.preventDefault(); window.sent = Object.fromEntries(new FormData(e.target)) })`
+const send = `(window.sent = undefined, document.querySelector('[type=submit]').click(), window.sent)`
+const next = `document.querySelector('#nx, [data-valid]').click()`
+const step = `document.querySelector('form').getAttribute('data-s-step')`
+/** Two steps with `valid`. The first asks a question, and its answer "yes" asks for the hours, which are then required. */
+const street = (more: object = {}): Node =>
+  ({
+    ...node('fm', 'form', [
+      {
+        ...node('one', 'column', [
+          field('closed', { input: 'radio', options: yesNo }),
+          field('hours', { required: true }, when('closed', 'yes')),
+        ]),
+        style: when('step', 'one'),
+      },
+      {
+        ...node('two', 'column', [field('phone', { input: 'tel' })]),
+        style: when('step', 'two'),
+      },
+      button(
+        'nx',
+        { label: 'Next' },
+        { on: [{ on: 'click', do: { set: 'step', to: 'two', valid: true } }] },
+      ),
+      button('go', { label: 'Send', type: 'submit' }),
+    ]),
+    props: { formId: 'F' },
+    required: false,
+    state: [{ name: 'step', values: ['one', 'two'], initial: 'one' }, CLOSED],
+    ...more,
+  }) as Node
+
+test('a question that an answer hides is not sent, not checked and does not hold the form', async () => {
+  await openDoc(browser, [street()], {}, async p => {
+    await p.evaluate(watch)
+    assert.equal(await p.evaluate(shows('hours')), false)
+    // hidden and required: Next and Send both go
+    await p.evaluate(next)
+    assert.equal(await p.evaluate(step), 'two')
+    const first = (await p.evaluate(send)) as Record<string, string>
+    assert.ok(first && !('hours' in first), JSON.stringify(first))
+    assert.equal(first.phone, '')
+    // typed, then hidden: the answer stays behind, and comes back with the question
+    await p.evaluate(pick('yes'))
+    await p.evaluate(type('hours', '9 to 5'))
+    // the field in the step that is not open is sent, as before
+    assert.equal(
+      ((await p.evaluate(send)) as Record<string, string>).hours,
+      '9 to 5',
+    )
+    await p.evaluate(pick('no'))
+    const no = (await p.evaluate(send)) as Record<string, string>
+    assert.equal(no.closed, 'no')
+    assert.ok(!('hours' in no), JSON.stringify(no))
+    await p.evaluate(pick('yes'))
+    assert.equal(await p.evaluate(`${q('hours')}.value`), '9 to 5')
+  })
+})
+
+test('a question that shows holds its step and the form, also from another step', async () => {
+  await openDoc(browser, [street()], {}, async p => {
+    await p.evaluate(watch)
+    await p.evaluate(pick('yes'))
+    assert.equal(await p.evaluate(shows('hours')), true)
+    await p.evaluate(next)
+    assert.equal(await p.evaluate(step), 'one')
+    assert.equal(await p.evaluate('document.activeElement.name'), 'hours')
+    await p.evaluate(type('hours', '9'))
+    await p.evaluate(next)
+    assert.equal(await p.evaluate(step), 'two')
+    await p.evaluate(type('hours', ''))
+    assert.equal(await p.evaluate(send), undefined)
+    assert.equal(await p.evaluate(step), 'one')
+    assert.equal(await p.evaluate('document.activeElement.name'), 'hours')
+  })
+})
+
+test('with scripts off the question still shows and hides, and does not hold the form', async () => {
+  const form = street({
+    state: [CLOSED],
+    children: street().children![0]!.children!.concat(
+      button('go', { label: 'Send', type: 'submit' }),
+    ),
+  })
+  await openDoc(browser, [form], { scripts: false }, async p => {
+    await p.evaluate(watch)
+    assert.equal(await p.evaluate(shows('hours')), false)
+    // the browser alone sends it, empty: the server checks it
+    assert.equal(((await p.evaluate(send)) as Record<string, string>).hours, '')
+    await p.evaluate(pick('yes'))
+    assert.equal(await p.evaluate(shows('hours')), true)
+    await p.evaluate(pick('no'))
+    assert.equal(await p.evaluate(shows('hours')), false)
+  })
+})
+
+test('a live form leaves a hidden answer out', async () => {
+  const live = street({
+    props: {},
+    state: [CLOSED],
+    live: {
+      source: 'save',
+      load: 'submit',
+      send: { closed: { field: 'closed' }, hours: { field: 'hours' } },
+    },
+    children: [
+      {
+        ...node('closed', 'field'),
+        props: {
+          label: 'Closed',
+          input: 'radio',
+          options: yesNo,
+          key: 'closed',
+        },
+      } as Node,
+      {
+        ...node('hours', 'field'),
+        props: { label: 'Hours', required: true, key: 'hours' },
+        style: when('closed', 'yes'),
+      } as Node,
+      button('go', { label: 'Send', type: 'submit' }),
+    ],
+  })
+  await openDoc(
+    browser,
+    [live],
+    {
+      site: {
+        backends: [{ name: 'api', url: 'https://api.example' }],
+        liveSources: [
+          { name: 'save', backend: 'api', path: '/save', method: 'POST' },
+        ],
+      },
+    },
+    async p => {
+      const bodies = async () => {
+        await p.evaluate(`document.querySelector('[type=submit]').click()`)
+        await p.evaluate(`new Promise(r => setTimeout(r, 50))`)
+        return p.evaluate('window.bodies')
+      }
+      await p.evaluate(
+        `window.bodies = []; window.fetch = async (u, o) => (bodies.push(o.body), new Response('{}', { headers: { 'content-type': 'application/json' } }))`,
+      )
+      const hours = `document.querySelector('[data-key=hours]')`
+      await p.evaluate(pick('yes'))
+      await p.evaluate(
+        `${hours}.value = '9'; ${hours}.dispatchEvent(new Event('input', { bubbles: true }))`,
+      )
+      await p.evaluate(pick('no'))
+      const sent = (await bodies()) as string[]
+      assert.deepEqual(
+        sent.map(x => JSON.parse(x)),
+        [{ closed: 'no' }],
+      )
+    },
+  )
+})
+
+test('a button waits for its step to be right; one row of sizes serves every colour; the current step is marked', async () => {
+  const size = button(
+    'm',
+    { label: 'M' },
+    {
+      style: {
+        when: [
+          { state: 'colour', is: 'moss', props: { disabled: true } },
+          { state: 'colour', is: 'clay', props: { current: true } },
+        ],
+      },
+    },
+  )
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('shop', 'column', [
+          size,
+          button('clay', { label: 'Clay' }, set('colour', 'clay')),
+          button('moss', { label: 'Moss' }, set('colour', 'moss')),
+        ]),
+        state: [{ name: 'colour', values: ['moss', 'clay'], initial: 'moss' }],
+      },
+      {
+        ...node('fm', 'form', [
+          node('one', 'column', [
+            field('who', { required: true }),
+            field('mail', { input: 'email' }),
+          ]),
+          button(
+            'go',
+            { label: 'Send', type: 'submit', disabled: true },
+            {
+              style: {
+                when: [
+                  { state: 'ready', is: 'on', props: { disabled: false } },
+                ],
+              },
+            },
+          ),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [
+          { name: 'ready', values: 'on-off', initial: 'off', follows: 'one' },
+        ],
+      } as Node,
+    ],
+    {},
+    async p => {
+      const [m, clay, moss, go] = [0, 1, 2, 3].map(
+        i => `document.querySelectorAll('main button')[${i}]`,
+      )
+      const look = `[${m}.disabled, ${m}.getAttribute('aria-current')]`
+      assert.deepEqual(await p.evaluate(look), [true, null])
+      await p.evaluate(`${clay}.click()`)
+      await p.evaluate(`new Promise(r => setTimeout(r))`)
+      assert.deepEqual(await p.evaluate(look), [false, 'page'])
+      await p.evaluate(`${moss}.click()`)
+      await p.evaluate(`new Promise(r => setTimeout(r))`)
+      assert.deepEqual(await p.evaluate(look), [true, null])
+      assert.equal(await p.evaluate(`${go}.disabled`), true)
+      await p.evaluate(type('who', 'Ada'))
+      await p.evaluate(`new Promise(r => setTimeout(r))`)
+      assert.equal(await p.evaluate(`${go}.disabled`), false)
+      await p.evaluate(type('mail', 'not one'))
+      await p.evaluate(`new Promise(r => setTimeout(r))`)
+      assert.equal(await p.evaluate(`${go}.disabled`), true)
+      await p.evaluate(`document.querySelector('form').reset()`)
+      await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
+      assert.equal(await p.evaluate(`${go}.disabled`), true)
+    },
+  )
+})

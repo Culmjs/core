@@ -189,4 +189,87 @@ In a page that runs from right to left, `"dir": "ltr"` on a field sets the direc
 
 There is no field for a file.
 
+## A question that depends on an answer
+
+A [state](states.md) with `follows` takes its value from a field inside its block. A question is then hidden until the answer that asks for it.
+
+```jsonc file=pages/street.json
+{
+  "id": "street",
+  "title": "Close a street",
+  "slug": "/street",
+  "root": {
+    "kind": "column",
+    "children": [
+      {
+        "id": "streetform",
+        "kind": "form",
+        "props": { "formId": "Order" },
+        "required": false,
+        "state": [
+          {
+            "name": "closed",
+            "values": ["none", "yes", "no"],
+            "initial": "none",
+            "follows": "fclose",
+          },
+        ],
+        "children": [
+          {
+            "id": "fclose",
+            "kind": "field",
+            "props": {
+              "input": "radio",
+              "post": "closed",
+              "label": "Do you want it closed to cars?",
+              "options": [
+                { "value": "yes", "label": "Yes, for part of the day" },
+                { "value": "no", "label": "No, traffic can pass" },
+              ],
+            },
+          },
+          {
+            "id": "hours",
+            "kind": "field",
+            "props": {
+              "post": "hours",
+              "label": "Closing hours",
+              "required": true,
+            },
+            "style": {
+              "base": { "hidden": true },
+              "when": [
+                { "state": "closed", "is": "yes", "decl": { "hidden": false } },
+              ],
+            },
+          },
+          {
+            "id": "streetsend",
+            "kind": "button",
+            "props": { "label": "Send" },
+          },
+        ],
+      },
+    ],
+  },
+}
+```
+
+| `follows` names                    | The value of the state                                            |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| A radio or a select                | The value of the chosen option, or `initial` while none is chosen |
+| A checkbox or a switch             | `on` or `off`                                                     |
+| Any other field                    | `on` when it is filled and right, else `off`                      |
+| A form, row, column, grid or a box | `on` when every field in it is right, else `off`                  |
+
+The values of the state are values of the field's options, and one more for "none chosen". For the last three they are `"on-off"`. Nothing else can set such a state.
+
+While the question is hidden its answer is not sent and not checked, even one that was typed before, and `required` counts only while it shows. A field that a button's state hides, such as one in another step, is sent as before. A form keeps its fields on the page, so write `"required": false` beside the `kind` of a form, or of a field, that a state may hide.
+
+**With scripts off** the question still shows and hides by CSS after a radio, a select, a checkbox or a switch. The browser then sends the hidden field too: empty, or with what was typed before it was hidden. So the server decides by the first answer whether to read the second, and checks that a required one is there. A state that follows a text field or a block stays at `initial`.
+
+`{ "values": "on-off", "initial": "off", "follows": "step1" }`, where `step1` is the block of a step, is `on` when that step is filled in. A button waits for it with `disabled` in a [`when` entry](states.md#a-state). With scripts off that button is not disabled.
+
+A [tool](app/actions.md) for such a form asks the question first, does not require the answer that may stay hidden, and says when it is asked.
+
 A form in steps is a [state](states.md) with one block for each step. A button that moves it with `{ "step": …, "valid": true }` does so only when the fields that show are right.

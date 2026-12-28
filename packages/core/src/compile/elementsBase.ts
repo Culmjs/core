@@ -8,6 +8,7 @@ import {
   type SiteDocument,
 } from '../document/index.ts'
 import { LAYERS } from '../document/kinds.ts'
+import type { Follow } from '../document/follows.ts'
 import { isObj } from '../document/rules.ts'
 import { type TabAttrs } from '../document/tabs.ts'
 import { STATE_NAME, stateNameOk } from '../style/decl.ts'
@@ -67,6 +68,8 @@ export type ElementCtx = {
   current?: string
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */
   targets?: ReadonlyMap<string, Node>
+  /** What follows a field or a state in this page (`followIn`). */
+  follow?: Follow
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
   holds?: boolean
   /** Inside the site's header, where a button that links to the open page is marked. */
@@ -131,6 +134,7 @@ export const UI = {
 export const refusable = ({ tag, attrs }: HtmlNode): boolean =>
   ['input', 'select', 'textarea'].includes(tag) &&
   (attrs?.required !== undefined ||
+    attrs?.['data-req'] !== undefined ||
     ['email', 'number', 'date'].includes(String(attrs?.type)))
 
 /** A word of the markup in the page's language: the language's own label, else the English one. */

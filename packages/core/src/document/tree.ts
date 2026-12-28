@@ -205,7 +205,7 @@ export const targetOf = (d: unknown): string | undefined => {
   return k ? (o[k] as string) : undefined
 }
 
-/** Points internal references (`props.opens`, `props.labelledBy`, `#id` links, trigger actions, and motion targets) at new ids. */
+/** Points internal references (`props.opens`, `props.labelledBy`, a state's `follows`, `#id` links, trigger actions, and motion targets) at new ids. */
 export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
   const swapHash = (v: unknown) => {
     if (isObj(v) && typeof v.url === 'string' && v.url.startsWith('#')) {
@@ -222,6 +222,16 @@ export function retarget(w: Node, ids: ReadonlyMap<string, string>): void {
     swapHash(w.props.link)
     swapHash(w.props.viewAll)
   }
+  // a list of states is shared between copies, so the one that points elsewhere is a new one
+  if (
+    Array.isArray(w.state) &&
+    w.state.some(s => ids.has(s?.follows as string))
+  )
+    w.state = w.state.map(s =>
+      ids.has(s?.follows as string)
+        ? { ...s, follows: ids.get(s.follows!)! }
+        : s,
+    )
   for (const [, runs] of runLists(w))
     for (const r of runs) if (isObj(r) && 'link' in r) swapHash(r.link)
   for (const t of Array.isArray(w.on) ? w.on : []) {
@@ -254,6 +264,7 @@ export function refsTo(root: Node, id: string): Node[] {
     if (
       w.props?.opens === id ||
       w.props?.labelledBy === id ||
+      (Array.isArray(w.state) && w.state.some(s => s?.follows === id)) ||
       (Array.isArray(w.on) && w.on.some(t => targetOf(t?.do) === id))
     )
       out.push(w)

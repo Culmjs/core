@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  compilePage,
+  compileSurface,
+  validateSite,
+  type Node,
+  type SiteDocument,
+} from '../../src/index.ts'
+import { toolPlans } from '../../src/validate/index.ts'
+import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
+
+const registry = sampleRegistry()
+const field = (id: string, props: object = {}, style?: object): Node =>
+  ({
+    ...node(id, 'field'),
+    props: { label: id, post: id, ...props },
+    ...(style && { style }),
+  }) as Node
+const options = ['yes', 'no'].map(value => ({ value, label: value }))
+const close = (props: object = {}) =>
+  field('fclose', { input: 'radio', options, ...props })
+const shownAt = (state: string, is: string) => ({
+  base: { hidden: true },
+  when: [{ state, is, decl: { hidden: false } }],
+})
+const hours = (style: object = shownAt('closed', 'yes')) =>
+  field('hours', { required: true }, style)
+const CLOSED = {
+  name: 'closed',
+  values: ['none', 'yes', 'no'],
+  initial: 'none',
+  follows: 'fclose',
+}
+const form = (state: object | undefined, ...children: Node[]): Node =>
+  ({
+    ...node('fm', 'form', children),
+    // a field a state may hide
+    required: false,
+    props: { formId: 'F' },
+    ...(state && { state: [state] }),
+  }) as Node
+const html = (nodes: Node[], more: Partial<SiteDocument> = {}) => {
+  const r = compilePage(siteWith(nodes, more), 'home', { registry })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r.html
+}
+const said = (nodes: Node[], more: Partial<SiteDocument> = {}) =>
+  validateSite(siteWith(nodes, more), registry).map(p => p.message)
+
+test('a state that follows a radio is told by CSS from the control, and by the script', () => {
+  const page = html([form(CLOSED, close(), hours())])
+  assert.match(
+    page,
+    /<form[^>]* data-s-closed="none"[^>]* data-sf="closed:fclose:none\.yes\.no"/,
+  )
+  assert.match(page, /<fieldset[^>]* data-f="fclose"/)
+  assert.ok(
+    page.includes(
+      ':where([data-s-closed]:has([data-f="fclose"] [value="yes"]:checked)) .',
+    ),
+  )
+  // it is required only while it shows: the script says so
+  assert.match(page, /<input name="hours"[^>]* data-req/)
+  assert.ok(!/<input name="hours"[^>]* required/.test(page))
+  assert.ok(
+    page.includes(
+      `data-w="[[&quot;&quot;,&quot;&quot;,{&quot;o&quot;:1}],[&quot;s-closed&quot;,&quot;yes&quot;,{&quot;o&quot;:0}]]"`,
+    ),
+  )
+  assert.ok(page.includes('document._W'))
+})
+
+test('the value for "none chosen", and the two of a tick, are told by what is not checked', () => {
+  const none = html([form(CLOSED, close(), hours(shownAt('closed', 'none')))])
+  assert.ok(
+    none.includes(
+      ':where([data-s-closed]:not(:has([data-f="fclose"] :is([value="yes"],[value="no"]):checked))) .',
+    ),
+  )
+  const tick = { name: 'gift', values: 'on-off', initial: 'off', follows: 'g' }
+  for (const [is, sel] of [
+    ['on', '[data-s-gift]:has([data-f="g"] :checked)'],
+    ['off', '[data-s-gift]:not(:has([data-f="g"] :checked))'],
+  ] as const)
+    assert.ok(
+      html([
+        form(
+          tick,
+          field('g', { input: 'checkbox' }),
+          hours(shownAt('gift', is)),
+        ),
+      ]).includes(`:where(${sel}) .`),
+      is,
+    )
+})
+
+test('a state that follows a text field or a block is the script’s, and a button that waits for it is not dead without one', () => {
+  const page = html([
+    form(
+      { name: 'ready', values: 'on-off', initial: 'off', follows: 'one' },
+      node('one', 'column', [field('who', { required: true })]),
+      {
+        ...node('go', 'button'),
+        props: { label: 'Send', disabled: true },
+        style: {
+          when: [{ state: 'ready', is: 'on', props: { disabled: false } }],
+        },
+      } as Node,
+    ),
+  ])
+  assert.match(page, /<div[^>]* data-f="one"/)
+  assert.match(page, /<button[^>]* data-w="[^"]*"/)
+  assert.ok(!/<button[^>]* disabled/.test(page))
+})
+
+test('disabled and current start as the state does', () => {
+  const size = (id: string, is: string) =>
+    ({
+      ...node(id, 'button'),
+      props: { label: id },
+      style: {
+        when: [
+          { state: 'colour', is, props: { disabled: true, current: true } },
+        ],
+      },
+    }) as Node
+  const page = html([
+    {
+      ...node('h', 'column', [size('m', 'moss'), size('l', 'clay')]),
+      state: [{ name: 'colour', values: ['moss', 'clay'], initial: 'moss' }],
+    },
+  ])
+  const [m, l] = [...page.matchAll(/<button[^>]*>/g)].map(x => x[0])
+  assert.match(m!, / disabled/)
+  assert.match(m!, / aria-current="page"/)
+  assert.ok(!/ disabled| aria-current/.test(l!), l)
+})
+
+test('a page with none of it has no follow part', () => {
+  const plain = html([form(undefined, close(), field('hours'))])
+  assert.ok(!/document\._W|data-f=|data-w=|data-req/.test(plain))
+})
+
+test('a state that cannot follow its node is refused, in words that say what to do', () => {
+  const at = (s: object, ...kids: Node[]) =>
+    said([form({ ...CLOSED, ...s }, ...kids)])
+  assert.deepEqual(at({}, close(), hours()), [])
+  assert.deepEqual(at({ follows: 'gone' }, close()), [
+    'The state "closed" follows "gone", which is not inside this block: put the state on a block that holds the field.',
+  ])
+  assert.deepEqual(at({ values: ['none', 'maybe'] }, close()), [
+    'The state "closed" follows a field with no option "maybe": its values are the field\'s options, and one more for "none chosen".',
+  ])
+  assert.deepEqual(at({ follows: 'b' }, node('b', 'column', [close()])), [
+    'The state "closed" follows a block, so its values are "on-off".',
+  ])
+  assert.deepEqual(at({}, close({ value: 'yes' })), [
+    'The state "closed" starts as "none", but its field starts as "yes".',
+  ])
+  assert.deepEqual(at({ follows: 't' }, text('t', 'x')), [
+    'The state "closed" follows "t", which is neither a field nor a block with fields: a row, column, grid, box or form.',
+  ])
+  assert.deepEqual(
+    at({}, close(), {
+      ...node('b', 'button'),
+      props: { label: 'x' },
+      on: [{ on: 'click', do: { set: 'closed', to: 'yes' } }],
+    } as Node),
+    [
+      'The state "closed" follows a field, so nothing else can set it: change the field.',
+    ],
+  )
+  assert.ok(
+    said([
+      {
+        ...node('out', 'column', [
+          {
+            ...node('list', 'list', [
+              node('row', 'column', [field('q', { post: undefined })]),
+            ]),
+            repeat: { source: 'projects' },
+          },
+        ]),
+        state: [{ name: 's', values: 'on-off', initial: 'off', follows: 'q' }],
+      },
+    ]).includes(
+      'The state "s" follows "q", which is drawn more than once: follow a field that is there once.',
+    ),
+  )
+})
+
+test('disabled and current are refused where they cannot work', () => {
+  const state = [{ name: 's', values: 'on-off' as const, initial: 'off' }]
+  const at = (w: Node, props: object) =>
+    said([
+      {
+        ...node('h', 'column', [
+          { ...w, style: { when: [{ state: 's', is: 'on', props }] } } as Node,
+        ]),
+        state,
+      },
+    ])
+  const link = {
+    ...node('b', 'button'),
+    props: { label: 'x', link: { url: 'https://a.example' } },
+  } as Node
+  assert.deepEqual(at(link, { disabled: true }), [
+    'A link cannot be disabled: hide it, or use a button.',
+  ])
+  assert.deepEqual(at(link, { current: 'auto' }), [
+    'A when entry sets current to true or false.',
+  ])
+  assert.deepEqual(at(text('t', 'x'), { disabled: true }), [
+    'A text takes no "disabled" in a when entry.',
+  ])
+})
+
+test('a surface runs no such script, and says so', () => {
+  const at = (...nodes: Node[]) => {
+    const r = compileSurface(surfaceDoc(...nodes), {
+      registry: surfaceRegistry(),
+      profile: PROFILE,
+    })
+    return r.ok ? [] : r.problems.map(p => p.message)
+  }
+  assert.ok(
+    at({
+      ...node('h', 'column', [
+        { ...node('q', 'field'), props: { input: 'checkbox', label: 'x' } },
+      ]),
+      state: [{ name: 's', values: 'on-off', initial: 'off', follows: 'q' }],
+    } as Node).includes(
+      'A surface runs no form script, so a state there cannot follow a field: set it with a button.',
+    ),
+  )
+  assert.ok(
+    at({
+      ...node('h', 'column', [
+        {
+          ...text('t', 'x'),
+          style: { when: [{ state: 's', is: 'on', props: { current: true } }] },
+        } as Node,
+      ]),
+      state: [{ name: 's', values: 'on-off', initial: 'off' }],
+    }).includes(
+      'A surface runs no script for this: show one of two buttons with hidden.',
+    ),
+  )
+})
+
+test('a tool asks the question first, and does not require the answer that may stay hidden', () => {
+  const doc = siteWith(
+    [
+      {
+        ...form(CLOSED, hours(), close({ required: true })),
+        tool: { name: 'close_street', description: 'Asks to close a street' },
+      },
+    ],
+    { agents: { tools: true } } as Partial<SiteDocument>,
+  )
+  assert.deepEqual(validateSite(doc, registry), [])
+  const [plan] = toolPlans(doc, registry, 'home')
+  assert.deepEqual(
+    plan!.params.map(p => p.name),
+    ['fclose', 'hours'],
+  )
+  assert.deepEqual(plan!.input.required, ['fclose'])
+  assert.match(
+    plan!.input.properties!.hours!.description!,
+    /Asked only when fclose is yes\.$/,
+  )
+})

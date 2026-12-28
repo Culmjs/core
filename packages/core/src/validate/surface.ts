@@ -441,6 +441,24 @@ export function surfaceProblems(
     if (w.tool !== undefined || w.acts !== undefined)
       no('tool', 'tools', w.tool !== undefined ? 'tool' : 'acts')
     if (w.live !== undefined) no('backend', 'live data', 'live')
+    if (objects(w.state).some(s => s.follows !== undefined))
+      refuse(
+        'trigger',
+        'A surface runs no form script, so a state there cannot follow a field: set it with a button.',
+        id,
+        { path: 'state' },
+      )
+    if (isObj(w.style))
+      objects(w.style.when).forEach((x, i) => {
+        for (const k of ['disabled', 'current'])
+          if (isObj(x.props) && x.props[k] !== undefined)
+            refuse(
+              'trigger',
+              'A surface runs no script for this: show one of two buttons with hidden.',
+              id,
+              { path: `style.when.${i}.props.${k}` },
+            )
+      })
     // the children are visited on their own
     const vh = vhPath({ ...w, children: undefined })
     if (vh !== undefined) refuse('height', noHeight, id, { path: vh })

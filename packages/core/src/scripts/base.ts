@@ -158,3 +158,55 @@ var m=e.key=="Escape"&&!e.isComposing&&[...d.querySelectorAll(menus)].pop();
 if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").focus()}
 })
 })())`
+
+/**
+ * Added only when the page needs it: a state that follows a field, or `disabled` and `current` in a `when` entry. Listeners on the document, put there once; it finds its elements anew at each change.
+ * `data-sf` on a holder: `<state>:<data-f of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
+ * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one. A control in a block that is hidden so is switched off: it is not sent, checked or read.
+ * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
+ */
+export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
+var d=document,E=Element.prototype,C="input,select,textarea",on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true),
+all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
+val=t=>{
+var x,c=[...E.querySelectorAll.call(t,C)],i=c[0]||{};
+if(t.localName=="fieldset")return (x=c.find(y=>y.checked))?x.value:"";
+if(t.localName!="label")x=c.every(y=>y.disabled||y.validity.valid);
+else if(i.localName=="select")return i.value;
+else x=i.type=="checkbox"?i.checked:i.value&&i.validity.valid;
+return x?"on":"off"
+},
+run=()=>{
+for(var z=0;z<4;z++){
+all("[data-sf]",h=>A(h,"data-sf").split(" ").forEach(s=>{
+var p=s.split(":"),k="data-s-"+p[0],l=p[2].split("."),t=E.querySelector.call(h,'[data-f="'+p[1]+'"]'),v=t&&val(t);
+if(!t)return;
+if(!l.includes(v))v=l[0];
+if(A(h,k)!=v)d._P?d._P(h,k,v):S(h,k,v)
+}));
+var off=new Map;
+all("[data-w]",e=>{
+var o={};
+(e._ft=e._ft||JSON.parse(A(e,"data-w"))).forEach(x=>{
+var k="data-"+x[0],h=x[0]&&(x[0][0]=="v"?d.documentElement:E.closest.call(e,"["+k+"]"));
+if(!x[0]||h&&A(h,k)==x[1])Object.assign(o,x[2])
+});
+if("c"in o)o.c?S(e,"aria-current","page"):E.removeAttribute.call(e,"aria-current");
+if(e.localName=="button"){if("d"in o)e.disabled=!!o.d}
+else if("d"in o||"o"in o)all(C,c=>{
+if(c._fd==null)c._fd=c.disabled;
+var s=off.get(c)||[c._fd,0];
+if("d"in o)s[0]=o.d;
+s[1]=s[1]||o.o;
+off.set(c,s)
+},e)
+});
+off.forEach((s,c)=>{c.disabled=!!(s[0]||s[1]);if(A(c,"data-req")!=null)c.required=!s[1]})
+}
+};
+["input","change"].map(n=>on(n,run));
+on("reset",()=>setTimeout(run));
+addEventListener("pageshow",run);
+new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run()).observe(d.documentElement,{attributes:true,subtree:true,childList:true});
+try{run()}catch(e){}
+})())`

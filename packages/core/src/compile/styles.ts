@@ -152,6 +152,7 @@ import {
   appearRange,
   appearTrack,
 } from './appear.ts'
+import type { Follow } from '../document/follows.ts'
 import { wordings } from '../document/whenProps.ts'
 
 const DISPLAY = /^[a-z]+(-[a-z]+)*( [a-z]+(-[a-z]+)*)?$/
@@ -351,6 +352,8 @@ export function prepareStyles(
     plugin?: Pick<SiteStyles, 'colors' | 'shadows'>
     dir?: 'rtl'
     prefix?: string
+    /** Where a state that follows a choice has its values (`followIn`). */
+    follow?: Follow
     /** The kinds a registry's plug-ins add; a node of one is styled like any other node. */
     kinds?: ReadonlyMap<string, KindSpec>
   },
@@ -831,7 +834,8 @@ export function prepareStyles(
             site,
             at: site
               ? `:where(:root[data-v-${x.state.slice(5)}="${x.is}"])`
-              : `[data-s-${x.state}="${x.is}"]`,
+              : (ctx.follow?.at.get(w.id)?.get(`${x.state}=${x.is}`) ??
+                `[data-s-${x.state}="${x.is}"]`),
           }
     }
     // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself; a site value is the root's, so only the descendant form exists.

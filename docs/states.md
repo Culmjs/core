@@ -42,6 +42,7 @@ Three keys do the work.
 | `name`    | Lower-case letters, digits and `-`, at most 32. A few words are taken, such as `open`, and the build names them |
 | `values`  | A list of such words, or `"on-off"` for the two values `on` and `off`                                           |
 | `initial` | The value it has when the page loads                                                                            |
+| `follows` | Optional: the `id` of a [field that gives its value](forms.md#a-question-that-depends-on-an-answer)             |
 
 **`on`** is a list of triggers. Each says when, in `on`, and what, in `do`.
 
@@ -90,6 +91,8 @@ The `on` of a trigger is `click`, `hover`, `enter-view`, `leave-view` or `submit
 ```
 
 Every wording is in the page and CSS shows one, so it works with scripts off and a screen reader hears only the one that shows. Words that come from data, and a text a motion splits, cannot change this way.
+
+Two more props go in such a layer. `disabled`, `true` or `false`, is for a field and for a button with no link: `{ "state": "colour", "is": "moss", "props": { "disabled": true } }` on the button of a size serves every colour with one row of sizes. `current` is for a button and a text, and marks the step or the page the visitor is on. A later layer wins over an earlier one and over the node's own `props`. These two need a script, so a surface refuses them; with scripts off the page keeps what holds for the `initial` value.
 
 A [motion](motion.md) may also start on a state.
 

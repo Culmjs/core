@@ -3,6 +3,8 @@ import type { Node, Run } from './types.ts'
 
 /** The props a `when` entry may change, each with the kinds that take it. */
 export const WHEN_PROPS: Readonly<Record<string, readonly string[]>> = {
+  disabled: ['button', 'field'],
+  current: ['button', 'text'],
   label: ['button'],
   runs: ['text'],
 }

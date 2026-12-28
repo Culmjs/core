@@ -49,6 +49,7 @@ import type { FontRef } from '../document/index.ts'
 import {
   BASE_SCRIPT,
   EMAIL_SCRIPT,
+  FOLLOW_SCRIPT,
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
@@ -136,6 +137,7 @@ import { formSource, sitePolicy } from './policy.ts'
 import { lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
 import { withWordings } from '../document/whenProps.ts'
+import { followIn } from '../document/follows.ts'
 
 export type CompileOptions = {
   registry: Registry
@@ -603,7 +605,7 @@ export function prepare(
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
   if (r.mode === 'live') for (const d of done) d.tree = dropSamples(d.tree)
   // a `has` entry is resolved once here, over the whole page, so every reader of the tree sees one base layer
-  const shell = withWordings(
+  const worded = withWordings(
     resolveHas({
       id: SHELL,
       kind: 'box',
@@ -612,6 +614,11 @@ export function prepare(
       children: done.map(d => d.tree),
     }),
   )
+  const following = surface
+    ? undefined
+    : followIn(worded, worded.children![1], doc.values)
+  const shell = following?.tree ?? worded
+  const follow = following?.follow
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -621,6 +628,7 @@ export function prepare(
     plugin,
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
+    ...(follow && { follow }),
     prefix,
     style: {
       fileUrl: r.links.file,
@@ -632,6 +640,7 @@ export function prepare(
     ...r,
     surface: !!surface,
     shell,
+    ...(follow && { follow }),
     trees: shell.children!,
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
@@ -737,6 +746,7 @@ export function siteElement(
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(p.pictures ? { pictures: p.pictures } : {}),
+    ...(p.follow ? { follow: p.follow } : {}),
     ...(mode === 'live' && !p.surface
       ? { picturePlans: planPictures(root, header, footer, p.ids, doc.values) }
       : {}),
@@ -779,6 +789,7 @@ export function siteElement(
       class: `s-site s-scheme-${doc.look.dark}${mode === 'live' ? ' s-site--live' : ''}`,
       // The header root's states are site-wide, so they sit on this wrapper; the page and footer hold their own where they are.
       ...stateAttrs(header),
+      'data-sf': p.follow?.holds.get(header.id),
     },
     [
       skip &&
@@ -1021,6 +1032,10 @@ export function build(
             anyElement(e, x => x.attrs?.command === 'show-modal')) ||
           e.attrs?.class === 's-dd',
       ) || swaps
+    // a state that follows a field, and what a `when` entry switches off or marks
+    const follows = anyElement(site, e =>
+      ['data-sf', 'data-w'].some(k => e.attrs?.[k] !== undefined),
+    )
     scripts.push({
       name: 'base',
       code:
@@ -1030,7 +1045,8 @@ export function build(
         (keys ? KEYS_SCRIPT : '') +
         (hover ? HOVER_SCRIPT : '') +
         (forms ? FORM_SCRIPT : '') +
-        (layers ? LAYER_SCRIPT : ''),
+        (layers ? LAYER_SCRIPT : '') +
+        (follows ? FOLLOW_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

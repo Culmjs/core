@@ -2962,6 +2962,21 @@ function checkWhenProps(
         )
       else if (!kinds.includes(w.kind))
         say(`A ${w.kind} takes no "${k}" in a when entry.`, at)
+      else if (k === 'current' && typeof v !== 'boolean')
+        say('A when entry sets current to true or false.', at)
+      else if (
+        k === 'current' &&
+        currentProblem({ ...w, props: { ...p, current: v } })
+      )
+        say(currentProblem({ ...w, props: { ...p, current: v } })!, at)
+      else if (
+        k === 'disabled' &&
+        w.kind === 'button' &&
+        (p.link !== undefined || bind.link !== undefined)
+      )
+        say('A link cannot be disabled: hide it, or use a button.', at)
+      else if ((k === 'disabled' || k === 'current') && bind[k] !== undefined)
+        say(`Both bind and a when entry set ${k}: keep one.`, at)
       else if (
         k === 'runs' &&
         ([p.runs, v].some(

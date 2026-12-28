@@ -517,6 +517,8 @@ export type StateDecl = {
   name: string
   values: string[] | 'on-off'
   initial: string
+  /** The id of a field, or of a block with fields, inside the block that holds the state: its value follows what is chosen there, or whether it is right. */
+  follows?: string
 }
 /** `scroll` takes `progress` only; `change` goes on a field and changes or clears a site value, or reloads a live node. */
 export type TriggerEvent =
@@ -569,7 +571,12 @@ export type When = {
   dark?: Decl
   darkHover?: Decl
   /** What the block says while the entry holds: other words on a text (`runs`) or a button (`label`). */
-  props?: { label?: string; runs?: Run[] }
+  props?: {
+    disabled?: boolean
+    current?: boolean
+    label?: string
+    runs?: Run[]
+  }
 }
 
 /** A layer that applies while the nearest block above with `queryWidth` is at least `min` px wide (120 to 2000, a whole number). Later entries win. */

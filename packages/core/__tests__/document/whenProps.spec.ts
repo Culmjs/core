@@ -72,7 +72,7 @@ test('the words are held to what the kind takes', () => {
   assert.deepEqual(problems(price({ icon: 'x' })), [
     [
       'style.when[0].props.icon',
-      'A when entry can change label and runs, not "icon".',
+      'A when entry can change disabled, current, label and runs, not "icon".',
     ],
   ])
   assert.deepEqual(problems(price({ label: 'x' })), [

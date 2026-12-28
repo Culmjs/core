@@ -15,7 +15,7 @@ import {
   type TCtx,
   type Tree,
 } from './common.ts'
-import { stateIn } from './states.ts'
+import { followsField, stateIn } from './states.ts'
 
 const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
 const LOADS = ['view', 'enter-view', 'trigger', 'submit']
@@ -350,6 +350,10 @@ function checkReplies(
         )
       else if (!st.values.includes(r.is))
         say('It sets a state to a value it does not have.', `${at}.is`)
+      else {
+        const m = followsField(st.s)
+        if (m) say(m, `${at}.show`)
+      }
     } else if ('close' in r) {
       if (!only(r, ['close']) || r.close !== true)
         say('A close reply is { close: true }.', at)

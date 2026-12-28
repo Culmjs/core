@@ -1,6 +1,7 @@
 import {
   BASE_SCRIPT,
   EMAIL_SCRIPT,
+  FOLLOW_SCRIPT,
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
@@ -66,6 +67,7 @@ export const BASE_PARTS: readonly string[] = [
   HOVER_SCRIPT,
   FORM_SCRIPT,
   LAYER_SCRIPT,
+  FOLLOW_SCRIPT,
 ]
 /** Whether a text is the base script and then any of its parts, each at most once and in order, and not a character more. */
 const baseKnown = (code: string) => {

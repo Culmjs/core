@@ -391,7 +391,9 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
         : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
-    required: p.required ? '' : undefined,
+    // while a followed state hides it, a field must not hold the form back: the script says `required` when it shows
+    required: p.required && !ctx.follow?.asked.has(w.id) ? '' : undefined,
+    'data-req': p.required && ctx.follow?.asked.has(w.id) ? '' : undefined,
     dir:
       !NO_TEXT.includes(p.input as string) &&
       (p.dir === 'ltr' || p.dir === 'rtl')

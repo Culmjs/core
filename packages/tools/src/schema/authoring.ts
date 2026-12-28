@@ -24,8 +24,9 @@ type Schema = Record<string, unknown>
 
 /** The props a `when` entry may change, by kind (core/document/whenProps.ts). */
 const WHEN_PROPS: Record<string, string[]> = {
-  button: ['label'],
-  text: ['runs'],
+  button: ['disabled', 'current', 'label'],
+  field: ['disabled'],
+  text: ['current', 'runs'],
 }
 
 const ref = (name: string): Schema => ({
@@ -248,16 +249,22 @@ const states: Schema = {
   description:
     'The states the block holds, each with the values it may have and the one it starts at.',
   maxItems: 8,
-  items: declaration({
-    name: word,
-    values: {
-      anyOf: [
-        { const: 'on-off' },
-        { type: 'array', minItems: 2, maxItems: 16, items: word },
-      ],
+  items: {
+    type: 'object',
+    properties: {
+      name: word,
+      values: {
+        anyOf: [
+          { const: 'on-off' },
+          { type: 'array', minItems: 2, maxItems: 16, items: word },
+        ],
+      },
+      initial: word,
+      follows: str,
     },
-    initial: word,
-  }),
+    required: ['name', 'values', 'initial'],
+    additionalProperties: false,
+  },
 }
 const range = (minimum: number, maximum: number): Schema => ({
   type: 'number',

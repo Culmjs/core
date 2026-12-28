@@ -15,6 +15,8 @@ export type Opening = {
   scheme?: 'light' | 'dark'
   forced?: boolean
   centre?: boolean
+  /** The page as it is with scripts off: none is in it. */
+  scripts?: false
   site?: Partial<SiteDocument>
 }
 
@@ -37,7 +39,13 @@ export async function openDoc(
   try {
     await p.answer(async u =>
       u === URL
-        ? { type: 'text/html', body: r.html }
+        ? {
+            type: 'text/html',
+            body:
+              o.scripts === false
+                ? r.html.replace(/<script[^>]*>.*?<\/script>/gs, '')
+                : r.html,
+          }
         : files.has(u)
           ? { type: 'text/javascript', body: files.get(u)! }
           : u === URL + 'favicon.ico'

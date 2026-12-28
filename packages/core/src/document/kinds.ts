@@ -1078,8 +1078,14 @@ const OFF_KINDS: readonly Kind[] = [
   'button',
 ]
 /** Whether a text, a row, column, box or grid, or a button has `disabled` on (a field's is its control's own). */
-export const isOff = (w: Pick<Node, 'kind' | 'props'>): boolean =>
-  OFF_KINDS.includes(w.kind) && w.props?.disabled === true
+export const isOff = (w: Pick<Node, 'kind' | 'props' | 'style'>): boolean =>
+  OFF_KINDS.includes(w.kind) &&
+  w.props?.disabled === true &&
+  // one that a `when` entry switches on is off only for now
+  !(
+    Array.isArray(w.style?.when) &&
+    w.style.when.some(x => x?.props?.disabled === false)
+  )
 
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**
