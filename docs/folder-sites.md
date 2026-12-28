@@ -849,14 +849,14 @@ Measure serves each page from memory under a Content-Security-Policy, answers on
 
 ### What losing `.culm/` means
 
-Your files are the site. If `.culm/` is deleted:
+Your files are the site. If `.culm` is deleted:
 
 - the site loads and builds exactly as before;
 - every earlier revision is gone, so `diff` and `restore` to an older revision are `UNSUPPORTED_CAPABILITY`;
 - every request key is forgotten, so a retry of a batch sent before the loss is applied again, not answered from the record;
 - the next revision numbers are the Unix time in seconds, and count up from it, so a number from the lost history is lower than any number in the new one. A batch, cursor or key that names an old number is refused, never matched to a different state.
 
-A store that is running when `.culm/` is deleted never restarts at an old number either. Damage that is not a clean deletion (a missing `head` beside several revision records, an unreadable record) is reported as a problem naming the file, and nothing is rewritten. A record that a newer Culm wrote (a higher `v`, a writer or a covered path this version does not know) is not damage: the problem says to upgrade `@culmjs/tools`, and the history is left as it is.
+A store that is running when `.culm` is deleted never restarts at an old number either. Damage that is not a clean deletion (a missing `head` beside several revision records, an unreadable record) is reported as a problem naming the file, and nothing is rewritten. A record that a newer Culm wrote (a higher `v`, a writer or a covered path this version does not know) is not damage: the problem says to upgrade `@culmjs/tools`, and the history is left as it is.
 
 ## The JSON Schema for editors
 
