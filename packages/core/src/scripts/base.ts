@@ -322,21 +322,58 @@ go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
  * Added only for a page with the live script on a site that keeps a value for `visits`: such a value follows the other open tabs.
  * It reads what the storage holds now, not what the event says, so a tab never writes back a text that another tab has replaced:
  * `set` then finds the same text there, which makes no new event. A text of another type is not ours and changes nothing.
- * A page that Back brings from the browser's cache heard no event while it was away, so it reads them all as it shows (`persisted`).
  */
 export const TABS_SOURCE = `;(function(){
 var w=window,d=document;
 if(d._Q)return;
 d._Q=1;
-["storage","pageshow"].map(n=>addEventListener(n,e=>{try{
+addEventListener("storage",e=>{try{
 var s=w.localStorage,v=JSON.parse(d.getElementById("culm-live").textContent).v;
-if(e.persisted||e.storageArea==s)for(let n in v)try{
+if(e.storageArea==s)for(let n in v)try{
 var k="culm-v-"+n,a=v[n],x=a[1],t=s.getItem(k);
 if(a[2]!="visits"||a[3]||e.key!=null&&e.key!=k)continue;
 if(t!=null){t=JSON.parse(t);if(typeof t!=typeof x||t===1/0||t===-1/0)continue;x=t}
 w.__culm.set(n,x)
 }catch(e){}
-}catch(e){}}))
+}catch(e){}})
+})()`
+
+/**
+ * Added only for a page with the live script on a site that has a secret or a value kept for the tab or between visits. A page that Back brings
+ * from the browser's cache still holds what it had, though the visitor may have signed out since. It is hidden as it leaves, and looks before it shows:
+ * a secret that changed, that is gone, or that was never stored (nobody can say if it holds), a value that is gone, any change on a page with live data, or
+ * a source that sends cookies: it loads again (a text that is gone parses to null, which is no value). Other new values are set in place, and what was typed stays, but never a password.
+ */
+export const BACK_SOURCE = `;(function(){
+var w=window,d=document,h=d.documentElement,R;
+if(d._J)return;
+d._J=1;
+var conf=()=>JSON.parse(d.getElementById("culm-live").textContent),
+text=(n,a)=>{try{return w[{tab:"sessionStorage",visits:"localStorage"}[a[2]]].getItem("culm-v-"+n)}catch(e){return null}};
+addEventListener("pagehide",e=>{
+if(!e.persisted)return;
+h.style.visibility="hidden";
+R=0;
+try{var v=conf().v,r={};for(var n in v)r[n]=text(n,v[n]);R=r}catch(e){}
+});
+addEventListener("pageshow",e=>{
+if(!e.persisted)return;
+var ok=R,put=[];
+try{
+var c=conf(),s=Object.values(c.s);
+if(s.some(x=>x[3]))ok=0;
+for(let n in c.v){
+var a=c.v[n],t=text(n,a),x;
+if(a[2]=="view"&&!a[3]||(t==null?R[n]==null&&h.getAttribute("data-v-"+n)==(a[3]?"unset":""+a[1]):t==R[n]))continue;
+if(a[3]||s[0]||typeof(x=JSON.parse(t))!=typeof a[1]||JSON.stringify(x)!=t)ok=0;
+put.push([n,x])
+}
+}catch(e){ok=0}
+if(!ok){h.style.display="none";return location.reload()}
+put.map(p=>w.__culm.set(p[0],p[1]));
+d.querySelectorAll("[type=password]").forEach(i=>i.value="");
+h.style.visibility=""
+})
 })()`
 
 /**

@@ -1280,51 +1280,194 @@ test('tabs: a live block that sends a shared value asks again in every open tab,
   await each(['?n=', '?n=ada', '?n='])
 })
 
-test('tabs: a page that is shown again reads what was stored while it heard nothing', async t => {
-  const { p } = await open(t, kept())
-  await p.evaluate(`__culm.set('q','ada'), __culm.set('n',4)`)
-  // a page hears no event of its own writes, as one in the cache hears none of any tab's
-  const back = (persisted: boolean) =>
-    p.evaluate(
-      `(localStorage.removeItem('culm-v-q'), localStorage.setItem('culm-v-n', '7'), dispatchEvent(new PageTransitionEvent('pageshow', { persisted: ${persisted} })))`,
-    )
-  await back(false)
-  assert.deepEqual(await values(p), ['ada', 4, false, ''], 'a first load')
-  await back(true)
-  assert.deepEqual(await values(p), ['', 7, false, ''])
+/** A form with a text and a password, on a site whose links load in full. */
+const typing = (more: Partial<SiteDocument> = {}) => {
+  const doc = kept(more)
+  delete doc.navigation
+  const field = (id: string, input: string) =>
+    ({
+      ...node(id, 'field'),
+      props: { label: id, input, key: id },
+    }) as Node
+  doc.liveSources = [
+    { name: 'login', backend: 'api', path: '/login', method: 'POST' },
+  ]
+  doc.pages[1]!.root.children!.push({
+    ...node('fm', 'form', [field('name', 'text'), field('pass', 'password')]),
+    required: false,
+    live: { source: 'login', load: 'submit', send: { a: { field: 'name' } } },
+  } as Node)
+  // the same fields on a page that asks no source
+  doc.pages[0]!.root.children!.push({
+    ...node('fp', 'form', [
+      {
+        ...field('note', 'text'),
+        props: { label: 'Note', input: 'text', post: 'note' },
+      } as Node,
+    ]),
+    props: { formId: 'F' },
+  } as Node)
+  return doc
+}
+/** The page leaves for the cache of the browser, `meanwhile` runs, and it comes back: what is seen in that moment, and whether it loads again. */
+async function backAgain(p: Page, meanwhile: string, persisted = true) {
+  await mark(p)
+  const now = await p.evaluate<string[]>(`(() => {
+    const h = document.documentElement, at = n => dispatchEvent(new PageTransitionEvent(n, { persisted: ${persisted} }))
+    at('pagehide')
+    const away = getComputedStyle(h).visibility
+    ${meanwhile}
+    at('pageshow')
+    return [away, getComputedStyle(h).visibility, h.style.display]
+  })()`)
+  await sleep(300)
+  await until(p, `document.readyState === 'complete' && window.__culm`)
+  const stays = await same(p)
+  // hidden while it is away; then seen, or gone until it has loaded again
+  assert.deepEqual(
+    now,
+    !persisted
+      ? ['visible', 'visible', '']
+      : stays
+        ? ['hidden', 'visible', '']
+        : ['hidden', 'hidden', 'none'],
+  )
+  assert.equal(
+    await p.evaluate(`getComputedStyle(document.documentElement).visibility`),
+    'visible',
+  )
+  return stays ? 'stays' : 'loads'
+}
+const fill = (p: Page, name: string, words: string) =>
+  p.evaluate(
+    `void (document.querySelector('[name=${name}], [data-key=${name}]').value = '${words}')`,
+  )
+const typed = (p: Page, name: string) =>
+  p.evaluate(
+    `document.querySelector('[name=${name}], [data-key=${name}]').value`,
+  )
+const key = (p: Page) =>
+  p.evaluate(`document.documentElement.getAttribute('data-v-key')`)
+
+test('back: a page that comes back loads again when a sign-in may have ended, and else keeps what was typed', async t => {
+  const { p, origin } = await open(t, typing())
+  const put = (kind: string, name: string, x: unknown) =>
+    `${kind}Storage.setItem('culm-v-${name}', ${JSON.stringify(JSON.stringify(x))});`
+  // nothing changed: it stays, signed in, with the text
+  await p.evaluate(`__culm.set('key','tok'), __culm.set('mine','a')`)
+  await fill(p, 'note', 'half a wo')
+  assert.equal(await backAgain(p, ''), 'stays')
+  assert.deepEqual([await key(p), await typed(p, 'note')], ['set', 'half a wo'])
+  // other values, on a page with no live data: set in place
+  assert.equal(
+    await backAgain(p, put('session', 'mine', 'b') + put('local', 'n', 7)),
+    'stays',
+  )
+  assert.deepEqual(await values(p), ['', 7, false, 'b'])
+  assert.equal(await typed(p, 'note'), 'half a wo')
+  // a load that is not from the cache is left alone
+  assert.equal(
+    await backAgain(p, `sessionStorage.removeItem('culm-v-key')`, false),
+    'stays',
+  )
+  await p.evaluate(`__culm.set('key',''), __culm.set('key','tok')`)
+  // signed out, or another person signed in
+  assert.equal(
+    await backAgain(p, `sessionStorage.removeItem('culm-v-key')`),
+    'loads',
+  )
+  assert.deepEqual([await key(p), await typed(p, 'note')], ['unset', ''])
+  assert.equal(await backAgain(p, put('session', 'key', 'other')), 'loads')
+  assert.equal(await key(p), 'set')
+  assert.equal(await backAgain(p, put('session', 'key', 'third')), 'loads')
+  // a value that is gone, and a text that is no value of ours
+  assert.equal(
+    await backAgain(p, `sessionStorage.removeItem('culm-v-mine')`),
+    'loads',
+  )
+  assert.equal(
+    await backAgain(p, `localStorage.setItem('culm-v-n', '"x"')`),
+    'loads',
+  )
+  // a key the browser would not store: nobody can say whether it holds
+  await p.evaluate(
+    `void (Storage.prototype.setItem = () => { throw new DOMException('full', 'QuotaExceededError') }), sessionStorage.clear(), __culm.set('key','memory')`,
+  )
+  assert.equal(await backAgain(p, ''), 'loads')
+  assert.equal(await key(p), 'unset')
   assert.deepEqual(p.errors, [])
+
+  // a page with a live source: a password never stays, and any change loads it again
+  assert.ok((await p.goto(origin + '/about/', 10000)).ok)
+  await fill(p, 'name', 'Ada')
+  await fill(p, 'pass', 'hunter2')
+  assert.equal(await backAgain(p, ''), 'stays')
+  assert.deepEqual(
+    [await typed(p, 'name'), await typed(p, 'pass')],
+    ['Ada', ''],
+  )
+  assert.equal(await backAgain(p, put('session', 'mine', 'c')), 'loads')
 })
 
-test('tabs: a page that Back brings from the cache of the browser reads the values again before it is seen', async t => {
+test('back: a key kept for the view, and a source that sends cookies, always load again', async t => {
+  const secret = { backend: 'api' }
+  const view = await open(
+    t,
+    typing({
+      values: [
+        { name: 'key', type: 'text', initial: '', keep: 'view', secret },
+        { name: 'q', type: 'text', initial: '', keep: 'view' },
+      ],
+    }),
+  )
+  await view.p.evaluate(`__culm.set('q','x')`)
+  assert.equal(await backAgain(view.p, ''), 'stays', 'nobody is signed in')
+  await view.p.evaluate(`__culm.set('key','tok')`)
+  assert.equal(await backAgain(view.p, ''), 'loads')
+  assert.equal(await key(view.p), 'unset')
+
+  const doc = typing({ backends: [{ name: 'api', url: '/api' }] })
+  doc.liveSources![0]!.cookies = true
+  const cookies = await open(t, doc, '/about/')
+  assert.equal(await backAgain(cookies.p, ''), 'loads')
+})
+
+test('back: after a sign-out in this tab or another, the page the browser kept shows nothing of before', async t => {
   const { doc, reg } = asking()
   const { p, tab } = await open(t, doc, '/', reg)
   const other = await tab('/')
-  await p.evaluate(
-    `__culm.set('q','ada'), __culm.set('on',true), __culm.set('n',4), __culm.set('mine','own')`,
-  )
-  await until(other, `__culm.get('on') === true`)
-  await sleep(600)
-  await mark(p)
-  await p.evaluate(
-    `void addEventListener('pageshow', e => { window.__back = [e.persisted, __culm.get('q'), document.querySelector('[data-v-text=q]').textContent, document.documentElement.getAttribute('data-v-on')] })`,
-  )
-  await leave(p, `document.querySelector('a[href="/about/"]').click()`)
-  await until(p, `document.title.startsWith('About') && window.__culm`)
-  await other.evaluate(
-    `__culm.set('q',''), __culm.set('on',false), __culm.set('n',7)`,
-  )
-  await quiet()
-  await leave(p, `history.back()`)
-  await until(p, `document.title.startsWith('Home') && window.__culm`)
-  // the headless shell keeps no page: the test below stands in for it there
-  if (!(await same(p))) return t.skip('this browser keeps no page for Back')
-  await until(p, `window.__back`)
-  // what a listener that runs in the same event sees: nothing was drawn before
-  assert.deepEqual(await p.evaluate(`window.__back`), [true, '', '', 'false'])
-  assert.deepEqual(await values(p), ['', 7, false, 'own'])
-  // the live block asks again, as nobody
-  await sleep(1200)
-  assert.equal((await asked(p)).at(-1), '?n=')
-  // and the page did not write what it had over what the other tab stored
-  assert.deepEqual(await values(other), ['', 7, false, ''])
+  for (const [who, sign] of [
+    [p, `__culm.set('key',''), __culm.set('mine','')`],
+    [other, `__culm.set('q','')`],
+  ] as const) {
+    await p.evaluate(
+      `__culm.set('q','ada'), __culm.set('key','tok'), __culm.set('mine','x'), void document.querySelector('main').append('Ada owes 40')`,
+    )
+    await until(other, `__culm.get('q') === 'ada'`)
+    await mark(p)
+    await p.evaluate(
+      `void addEventListener('pageshow', e => sessionStorage.setItem('back', e.persisted + document.documentElement.style.display))`,
+    )
+    await leave(p, `document.querySelector('a[href="/about/"]').click()`)
+    await until(p, `document.title.startsWith('About') && window.__culm`)
+    await who.evaluate(sign)
+    await quiet()
+    await leave(p, `history.back()`)
+    await until(
+      p,
+      `document.title.startsWith('Home') && window.__culm && !window.__same`,
+    )
+    // the headless shell keeps no page: the two tests above stand in for it there
+    if ((await p.evaluate(`sessionStorage.getItem('back')`)) === null)
+      return t.skip('this browser keeps no page for Back')
+    assert.equal(await p.evaluate(`sessionStorage.getItem('back')`), 'truenone')
+    assert.ok(
+      !(await p.evaluate<string>(`document.body.innerText`)).includes('Ada'),
+    )
+    if (who === p) {
+      assert.equal(await key(p), 'unset')
+      assert.deepEqual(await values(p), ['ada', 1, false, ''])
+    } else assert.deepEqual(await values(p), ['', 1, false, 'x'])
+    await p.evaluate(`sessionStorage.removeItem('back')`)
+  }
 })

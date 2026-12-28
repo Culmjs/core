@@ -10,6 +10,7 @@ import {
   CONTOURS_SOURCE,
 } from '../packages/core/src/registry/gpuBuiltins.ts'
 import {
+  BACK_SOURCE,
   BASE_SOURCE,
   CALENDAR_SOURCE,
   DAYS_SOURCE,
@@ -220,6 +221,7 @@ export function render(checked = RELEASE_CHECKED): string {
     SAY_SCRIPT: minify(SAY_SOURCE),
     SHARE_SCRIPT: minify(SHARE_SOURCE),
     TABS_SCRIPT: minify(TABS_SOURCE),
+    BACK_SCRIPT: minify(BACK_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),
     TIMELINE_SCRIPT: renderTimeline(),

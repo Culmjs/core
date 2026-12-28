@@ -47,6 +47,7 @@ import {
 } from '../style/fonts.ts'
 import type { FontRef } from '../document/index.ts'
 import {
+  BACK_SCRIPT,
   BASE_SCRIPT,
   CALENDAR_SCRIPT,
   DAYS_SCRIPT,
@@ -1083,11 +1084,11 @@ export function build(
       site,
       e => !!e.attrs?.['data-say'] || !!e.attrs?.['data-ls'],
     )
-    // a value of the site that is kept between visits, on a page whose live script holds it
+    // on a page whose live script holds the site's values: one that is kept between visits, and one that a page the browser keeps for Back may show too long
+    const holds = !p.ids && (liveUsed || anyElement(site, isLive))
     const tabs =
-      !p.ids &&
-      !!doc.values?.some(v => v.keep === 'visits' && !v.secret) &&
-      (liveUsed || anyElement(site, isLive))
+      holds && !!doc.values?.some(v => v.keep === 'visits' && !v.secret)
+    const back = holds && !!doc.values?.some(v => v.keep !== 'view' || v.secret)
     const days = anyElement(site, e => !!e.attrs?.['data-day'])
     const calendar = anyElement(site, e => !!e.attrs?.['data-cal'])
     scripts.push({
@@ -1104,6 +1105,7 @@ export function build(
         (says ? SAY_SCRIPT : '') +
         (site.attrs?.['data-q'] ? SHARE_SCRIPT : '') +
         (tabs ? TABS_SCRIPT : '') +
+        (back ? BACK_SCRIPT : '') +
         (days ? DAYS_SCRIPT : '') +
         (calendar ? CALENDAR_SCRIPT : ''),
     })

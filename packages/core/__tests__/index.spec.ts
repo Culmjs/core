@@ -6,6 +6,7 @@ import * as core from '../src/index.ts'
 const PUBLIC_NAMES = [
   'ACT_EVENT',
   'API_VERSION',
+  'BACK_SCRIPT',
   'BAND_REFUSED',
   'BASE_SCRIPT',
   'BUDGETS',

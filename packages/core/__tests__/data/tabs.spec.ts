@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  BACK_SCRIPT,
   TABS_SCRIPT,
   compilePage,
   type Node,
@@ -61,6 +62,21 @@ test('only a page that keeps a value between visits and runs the live script lis
       [value('q', 'view'), value('key', 'tab', { secret: { backend: 'api' } })],
     ).includes(TABS_SCRIPT),
     'a secret is shared with no tab',
+  )
+})
+
+test('only a page that holds a secret or a kept value looks again when Back brings it from the cache', () => {
+  const secret = { secret: { backend: 'api' } }
+  const has = (...values: object[]) =>
+    html([shown('q')], [value('q', 'view'), ...values]).includes(BACK_SCRIPT)
+  assert.ok(!has())
+  assert.ok(has(value('a', 'tab')))
+  assert.ok(has(value('a', 'visits')))
+  assert.ok(has(value('a', 'view', secret)))
+  assert.ok(has(value('a', 'tab', secret)))
+  assert.ok(
+    !html([], [value('a', 'tab', secret)]).includes(BACK_SCRIPT),
+    'no live script, so nothing holds the value',
   )
 })
 

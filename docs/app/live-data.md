@@ -55,7 +55,7 @@ A live node holds the reserved state `live` with values `loading`, `sending` (a 
 
 - **`view`**: in the page's memory. It survives an in-place page change, and is gone on a reload, a new visit or any full page load (see [Changing pages in place](#changing-pages-in-place) for when a change is not in place).
 - **`tab`**: in `sessionStorage`. It survives a reload and is gone when the tab closes.
-- **`visits`**: in `localStorage`. It survives visits, and the open tabs of the site share it: a change in one, or its return to `initial`, shows in the others at once. A live block that sends the value asks again in each tab. A page that Back brings from the browser's cache reads the stored values again as it shows.
+- **`visits`**: in `localStorage`. It survives visits, and the open tabs of the site share it: a change in one, or its return to `initial`, shows in the others at once. A live block that sends the value asks again in each tab.
 
 A field bound to a shared value keeps what the visitor typed in it. When two tabs change a value at the same time, both end with the text that was stored last. A page on which the name has another `type` or `keep` is not touched. `view` and `tab` values, and every secret, stay in their own tab.
 
@@ -74,6 +74,15 @@ A field bound to a shared value keeps what the visitor typed in it. When two tab
 `pattern` is a regular expression, at most 200 characters, that the whole text must match. A text that does not, one of more than 200 characters, a number that is none and a boolean other than `true` or `false` are not taken. **Anyone can write a link**, so without a `pattern` anyone can put words of their own where the page shows the value; `culm build` and `culm check` say so. For the same reason a node that loads by itself may not send such a value to a `POST` source with `cookies`: let the visitor press a button for it.
 
 A value is `text`, `number` or `boolean`. The page keeps a value current only in the words of a paragraph (`bind` on a text run, or a text property of a component use), in a [field](../forms.md#a-field-that-starts-from-data) and in a `when` layer; a value bound to any other prop would stay at its `initial`, so that is refused (`UNSUPPORTED_CAPABILITY`). A read of the value on the page is mirrored on `<html data-v-<name>>`; a secret is mirrored only as `set` or `unset`. A `when` layer reads a site value as `{ state: "site.<name>", is }`.
+
+### A page that comes back
+
+A browser may keep a page as it was and show it again on Back. A visitor who signed out in the meantime would leave their data to the next person. So such a page, when it holds a secret or a `tab` or `visits` value, checks before it shows anything:
+
+- **It loads again** when a secret changed or is gone, when it holds a key kept for the `view` or one the browser would not store, when a value is back at `initial`, when any value changed on a page that uses a live source, and always when one of its sources sends `cookies`. What was typed is then lost.
+- **It stays** in every other case, with what was typed. New values are set in place. A typed password is always emptied.
+
+The page sees only what is stored in the browser. When a backend ends the session by itself, the page learns of it at its next request. A page with no secret and no `tab` or `visits` value does not check, also when its sources send `cookies`: let the host send that page with `Cache-Control: no-store`.
 
 ## The key (a secret value)
 
