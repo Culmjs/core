@@ -159,6 +159,23 @@ export type TCtx = Tree & {
   here: Map<string, Node>
 }
 
+/** What opens or closes a layer of a row from outside that row: each row has its own, so the name finds none. */
+export const OTHER_ROW =
+  'It opens a layer inside a list, and there is one of those for each row: put this button in the same row, or move the layer out of the list.'
+/** Whether the node `id` is in a repeated row that `e` is not in. */
+export const otherRow = (t: TCtx, e: Entry, id: string): boolean => {
+  const around = new Set<Node>()
+  for (let a: Entry | null = e; a; a = a.parent) around.add(a.w)
+  if (!t.here.has(id)) return false
+  for (
+    let a = t.entries.find(x => x.w.id === id)?.parent ?? null;
+    a;
+    a = a.parent
+  )
+    if (a.w.repeat !== undefined && !around.has(a.w)) return true
+  return false
+}
+
 export const add = (
   c: Ctx,
   w: Node,

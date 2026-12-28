@@ -105,6 +105,8 @@ const WIRED_ONCE = [
   'play',
   'pause',
 ]
+const rowLayer = (source: unknown) =>
+  `A live list copies its row, so a layer in it would repeat its id. Put one layer outside the list, give it "each": "${String(source).slice(0, 40)}", and open it from the row's button.`
 const ROW_SET =
   'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.'
 const ROW_OPENING =
@@ -410,9 +412,13 @@ export function checkComposedRows(
         if (tree === t.root) add(c, w, message, path, UC)
         else addComposed(c, t, authored, tree, w, message, path, UC)
       }
-      const go = (w: Node, row: boolean) => {
-        for (const x of wrongs(c, w, row)) say(w, x.message, x.path, x.tag)
-        if (row) {
+      // `row`: the source of the live list whose row this is in
+      const go = (w: Node, row?: unknown) => {
+        for (const x of wrongs(c, w, row !== undefined))
+          say(w, x.message, x.path, x.tag)
+        if (row !== undefined) {
+          if (w.props?.layer !== undefined)
+            say(w, rowLayer(row), 'props.layer', 'row-layer')
           if (fromItem(w.showIf)) say(w, ROW_CONDITION, 'showIf', 'row-showIf')
           if (Array.isArray(w.showIfAny))
             w.showIfAny.forEach((x, i) => {
@@ -448,9 +454,10 @@ export function checkComposedRows(
         }
         const list = w.live !== undefined && w.repeat !== undefined
         const tpl = list ? w.children?.[templateIndex(w)] : undefined
-        for (const k of w.children ?? []) go(k, row || k === tpl)
+        for (const k of w.children ?? [])
+          go(k, k === tpl ? (w.repeat?.source ?? '') : row)
       }
-      go(tree, false)
+      go(tree)
     } finally {
       c.site?.own?.(c.out, before, t.origRoot ?? t.root)
     }

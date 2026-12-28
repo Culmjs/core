@@ -228,3 +228,35 @@ test('a live row takes its tooltip from its data, and has none where the field i
     ],
   )
 })
+
+test('a menu in each row opens at its own button with scripts off', async t => {
+  const { p } = await open(
+    t,
+    [
+      trains([
+        {
+          ...node('more', 'button'),
+          props: { label: 'More', opens: 'menu', command: 'toggle-popover' },
+        },
+        {
+          ...node('menu', 'column', [said('m', 'code')]),
+          props: { layer: 'popover-auto' },
+          style: { base: { anchor: { side: 'bottom', gap: 4 } } },
+        },
+      ]),
+    ],
+    { scripts: false },
+  )
+  const [x, y] = await p.evaluate<[number, number]>(
+    `(() => { const r = document.querySelectorAll('main li > button')[1].getBoundingClientRect(); return [r.x + 5, r.y + 5] })()`,
+  )
+  await p.pointer(x, y, true)
+  assert.deepEqual(
+    await all(
+      p,
+      '[popover]:popover-open',
+      `[e.id, e.textContent, Math.round(e.getBoundingClientRect().top - document.querySelectorAll('main li > button')[1].getBoundingClientRect().bottom)]`,
+    ),
+    [['w-menu~1', 'N2', 4]],
+  )
+})

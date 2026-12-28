@@ -67,6 +67,8 @@ import {
   isStr,
   oneOf,
   only,
+  OTHER_ROW,
+  otherRow,
   placeOf,
   specOf,
   toldBefore,
@@ -2774,10 +2776,10 @@ export function checkSettings(
       say('Open on load needs a manual popover.', 'props.open')
     else if (!t.closers.has(w.id)) say(OPEN_BAR, 'props.open')
   }
-  if (pr.layer !== undefined)
+  if (pr.layer !== undefined && pr.open === true)
     for (let a: Entry | null = e; a; a = a.parent)
       if (a.w.repeat !== undefined) {
-        say("A layer can't sit inside a repeating list.", 'props.layer')
+        say("A layer inside a list can't start open.", 'props.open')
         break
       }
   if (pr.layer === 'dialog') c.site?.checkRawDialog?.(c, t, w, say)
@@ -2833,6 +2835,7 @@ export function checkSettings(
           'It points at a node that cannot take that command.',
           'props.command',
         )
+      else if (otherRow(t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
     }
   }
 }

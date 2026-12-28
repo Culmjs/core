@@ -94,3 +94,26 @@ A click may set a [site value](app/live-data.md#site-values) from the row the bu
 `order` is a block outside the list with a `live` setting that sends the value: `"live": { "source": "order", "load": "trigger", "send": { "loaf": { "value": "loaf" } } }`. The two triggers run in order, so what is sent is the row that was pressed. The field has the type of the value; in a list inside a row, `"outer": 1` reads the row around it. In a live list it works on a click, and where the row has no such field the value is emptied.
 
 On a site that changes its pages in place, the first step to a page with `rows.js` loads that page in full, and the build says so.
+
+## A menu or a dialog in each row
+
+A block with a `layer` may sit in a row, beside the button that opens it. Each row then has its own, and the browser opens it with no script. An `anchor` places it against the button of its row.
+
+```json fragment
+[
+  {
+    "id": "more",
+    "kind": "button",
+    "props": { "label": "More", "opens": "menu", "command": "toggle-popover" }
+  },
+  {
+    "id": "menu",
+    "kind": "column",
+    "props": { "layer": "popover-auto" },
+    "style": { "base": { "anchor": { "side": "bottom", "align": "end" } } },
+    "children": []
+  }
+]
+```
+
+The button and the layer go in the same row. Everything in a layer counts toward the 2,000 elements of a page, once for each row, so a long list shares one layer instead. A live list has no layer in its row.
