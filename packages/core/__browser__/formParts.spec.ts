@@ -1108,12 +1108,13 @@ test('after Back an unticked box stays unticked and a cleared text empty; what w
         JSON.stringify(await p.evaluate(`history.state`)),
         /\["t1",0\].*\["cleared",0\]/,
       )
-      // nor as the page goes: WebKit is by then at the entry the visitor steps to, and what is written lands there
-      await p.evaluate(
-        `(window.was = history.state, history.replaceState({ y: 1 }, ''), dispatchEvent(new PageTransitionEvent('pagehide')))`,
+      // and nothing as the page goes: in WebKit it can land on the entry the visitor steps to
+      assert.equal(
+        await p.evaluate(
+          `(() => { let n = 0; const was = history.replaceState; history.replaceState = () => n++; dispatchEvent(new Event('beforeunload')); dispatchEvent(new PageTransitionEvent('pagehide')); history.replaceState = was; return n })()`,
+        ),
+        0,
       )
-      assert.deepEqual(await p.evaluate(`history.state`), { y: 1 })
-      await p.evaluate(`history.replaceState(window.was, '')`)
       // twice: what came back once is known the second time too
       for (const n of [1, 2]) {
         // another script may take the entry's state for its own

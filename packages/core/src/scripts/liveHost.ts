@@ -41,6 +41,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     },
     // a field of an answer: its own, never one of the prototype's
     own = (o: J, k: string): J => (o && has(o, k) ? o[k] : undefined),
+    // nothing that can be shown or kept: null, undefined or an object
+    none = (x: J) => /^[ou]/.test(typeof x),
     vd = (n: string): J[] | undefined => own(C.v, n),
     init = (v: J[]) => (v[3] ? '' : v[1]),
     pub = (v: J[], x: J) => (v[3] ? (x ? 'set' : 'unset') : x),
@@ -64,7 +66,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   }
   const set = (n: string, x: J) => {
     const v = vd(n)
-    if (!v || /^[ou]/.test(typeof x)) return
+    if (!v || none(x)) return
     x = v[0][0] == 'n' ? +x : v[0][0] == 'b' ? '' + x == 'true' : '' + x
     if (x != x || x === V.get(n)) return
     V.set(n, x)
@@ -187,7 +189,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                 v: J
               if (k != null) {
                 v = own(o, k)
-                a.textContent = v != null && typeof v != 'object' ? v : ''
+                a.textContent = none(v) ? '' : v
               }
               // an address from an answer: a link may be http, https or mailto, an image http or https; anything else is not set
               ;['href', 'src'].forEach(at => {
