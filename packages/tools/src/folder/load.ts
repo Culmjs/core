@@ -85,9 +85,14 @@ export type Loaded = {
   problems: Located[]
 }
 
-/** The notices of a load that belong beside the findings of a check: an `accept` of a package left out, and a `require()` of an island. */
+/** The notices of a load that belong beside the findings of a check: an `accept` of a package left out, a link of a Markdown page to no page, and a `require()` of an island. */
 export const checkNotices = (l: Loaded): Located[] =>
-  l.notices.filter(n => n.path === 'accept' || n.file?.startsWith('islands/'))
+  l.notices.filter(
+    n =>
+      n.path === 'accept' ||
+      n.path === 'link' ||
+      n.file?.startsWith('islands/'),
+  )
 
 // ---------------------------------------------------------------- reading
 
@@ -1066,6 +1071,15 @@ async function build(
         message: p.message,
         file,
         line: p.line,
+        column: 1,
+      })
+    for (const n of read.notes)
+      notices.push({
+        code: 'INVALID_DOCUMENT',
+        path: 'link',
+        message: n.message,
+        file,
+        line: n.line,
         column: 1,
       })
     return !read.problems.length && !(own && !layout)

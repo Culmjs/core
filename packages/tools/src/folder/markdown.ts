@@ -8,7 +8,7 @@ import {
   type TokensList,
 } from 'marked'
 import { CODE_NAMES, type ComponentProp } from '@culmjs/core'
-import { ANCHOR_RE, PAGE_KEYS } from '@culmjs/core/internal/projection'
+import { ANCHOR_RE, PAGE_KEYS, SLUG_RE } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import {
   MAX_NESTING,
@@ -434,6 +434,8 @@ class Tables extends Tokenizer {
  */
 export function readMarkdown(file: string, front: Front, site: MdSite) {
   const problems: Refusal[] = [...front.problems]
+  /** What is said and does not stop a build. */
+  const notes: Refusal[] = []
   const no = (message: string, line: number) =>
     void problems.push({ message, line })
   const places = new Map<string, number>()
@@ -480,11 +482,19 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     }
     const href = decoded(typed)
     if (/^(https?:|mailto:|#)/i.test(href)) return { url: href }
-    if (/^\/(?!\/)/.test(href))
-      // one that is no page is written as one, so that it is said as in a JSON page
-      return site.hasPage(href) || !site.answers(href)
-        ? { page: href.split(/[?#]/)[0]! }
-        : { url: href }
+    // a browser reads a backslash as a slash, so it may name another host
+    if (/^\/(?!\/)[^\\\p{Cc}]*$/u.test(href)) {
+      if (site.hasPage(href)) return { page: href }
+      if (site.answers(href)) return { url: href }
+      const page = href.split(/[?#]/)[0]!.replace(/(?<=.)\/$/, '')
+      // written as a page, so that it is said as in a JSON page
+      if (SLUG_RE.test(page)) return { page }
+      notes.push({
+        message: `It links to "${href.slice(0, 80)}", which no page of the site can have as its address, so its words are drawn with no link. If another app answers there, write its full address (https:).`,
+        line,
+      })
+      return undefined
+    }
     const to = pathOf(href)
     if (to?.path.endsWith('.md')) {
       const slug = site.slugOf(to.path)
@@ -1176,6 +1186,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
 
   return {
     problems,
+    notes,
     parsed: {
       value: page as unknown,
       errors: [],

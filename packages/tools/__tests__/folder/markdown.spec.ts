@@ -20,7 +20,12 @@ import {
 } from '@culmjs/core'
 import { silentLosses } from '@culmjs/core/measure'
 import { apply, restore } from '@culmjs/core/ops'
-import { loadFiles, loadFolder, readFolder } from '../../src/folder/load.ts'
+import {
+  checkNotices,
+  loadFiles,
+  loadFolder,
+  readFolder,
+} from '../../src/folder/load.ts'
 import {
   editFront,
   MD_LIMITS,
@@ -371,6 +376,47 @@ test('a link to an address with no page is told as in a JSON page, and one that 
     assert.deepEqual(await said(href), [], href)
 })
 
+test('a link to what can be no address of a page is a note at its line, and one that is unsafe is refused', async () => {
+  const said = async (href: string) => {
+    const l = await load({
+      pages: { 'a.md': `${T}a\n\n[b](${href})`, 'b.md': T },
+    })
+    assert.deepEqual(l.problems, [], href)
+    const all: Node[] = []
+    walk(l.doc!.pages.find(p => p.id === 'a')!.root, w => void all.push(w))
+    const runs = all.flatMap(w => (w.props?.runs as object[]) ?? [])
+    return [checkNotices(l).map(n => `${n.file}:${n.line} ${n.message}`), runs]
+  }
+  for (const href of [
+    '/About',
+    '/API/users',
+    '/my_page',
+    '/~joe',
+    '/v1.2/x',
+    '/nope%20x',
+    '/café',
+    '/a//b',
+    '/About/#part',
+  ])
+    assert.deepEqual(await said(href), [
+      [
+        `pages/a.md:6 It links to "${href}", which no page of the site can have as its address, so its words are drawn with no link. If another app answers there, write its full address (https:).`,
+      ],
+      [{ text: 'T' }, { text: 'a' }, { text: 'b' }],
+    ])
+  // these are said as in a JSON page
+  for (const href of ['/nope/', '/home/#a', '/nope/?a=b'])
+    assert.deepEqual((await said(href))[0], [], href)
+  for (const href of ['/\\\\evil.example', '//evil.example', 'javascript:a'])
+    assert.match(
+      (await refusals({ pages: { 'a.md': `${T}[b](${href})` } })).join(),
+      /^pages\/a\.md:4 A link goes to /,
+      href,
+    )
+  const l = await load({ pages: { 'a.md': `${T}[b](/nope/)` } })
+  assert.match(silentLosses(l.doc!)[0]!.message, /^It links to "\/nope", /)
+})
+
 test('a callout reads the link addresses given outside it, a column its side, a picture its own size, and an entity no character has a mark', async () => {
   const page = async (md: string) => {
     const l = await load({ pages: { 'a.md': T + md } })
@@ -606,7 +652,7 @@ test('what a Markdown page cannot hold is refused at its line', async () => {
     ],
     ['a\n\n:::note\nb\n:::\n', 6, /^Only ":::tabs" is read here/],
     [':::tabs\n```js A\n1\n```\n:::\n', 4, /two fences of code or more/],
-    ['[a](/\\evil.org)\n', 4, /web address that is not allowed/],
+    ['[a](/\\evil.org)\n', 4, /A link goes to/],
     [':::tabs\n```js A\n1\n```\n', 4, /^Only ":::tabs"/],
     [
       ':::tabs\n```js A\n1\n```\n```\n2\n```\n:::\n',

@@ -1039,7 +1039,10 @@ export async function buildSite(
     policyDelivery: policyDelivery(project.config.host),
     notices: [
       ...loaded.notices.filter(
-        n => n.file === LOCK_FILE || n.file?.startsWith('islands/'),
+        n =>
+          n.file === LOCK_FILE ||
+          n.path === 'link' ||
+          n.file?.startsWith('islands/'),
       ),
       ...lossNotices(project, site),
       // a named host is not Cloudflare: that one refused above
