@@ -240,7 +240,7 @@ test('a plug-in block whose default would tick a required box leaves it empty, a
 
 test('a required box in a form that a state, a row, a width or the layout can hide opens the surface with a notice, once', () => {
   const says = (by: string) =>
-    `The required box "I agree" can be hidden by ${by}. While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`
+    `The required box "I agree" can be hidden by ${by}. While it is hidden its form cannot be sent, and the visitor cannot tick it. Hide the whole form instead, or keep the box shown.`
   const hidden = (state: string, is: string, dark = false) => ({
     style: {
       when: [
