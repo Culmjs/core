@@ -9,7 +9,7 @@ import {
   type Browser,
   type Page,
 } from '../../tools/src/measure/browser.ts'
-import { box, css, hover, openDoc } from './openDoc.ts'
+import { box, css, hover, openDoc, PICTURE } from './openDoc.ts'
 
 let browser: Browser
 before(async () => {
@@ -387,4 +387,49 @@ test('a hanging quote mark leaves the first word at the edge, and stands in the 
   await openDoc(browser, doc, { width: 390 }, async p => {
     assert.ok((await p.evaluate<number>(word)) > 5)
   })
+})
+
+test('centreMaxWidth all: in a column and in a box, a picture and a button keep their own width in the middle, and a button hidden on tablets stays hidden there', () => {
+  const two = (id: string): Node[] => [
+    styled(
+      {
+        ...node(`${id}i`, 'image'),
+        props: { src: PICTURE, alt: id },
+      },
+      { maxWidth: px(600) },
+    ),
+    styled(
+      {
+        ...node(`${id}b`, 'button'),
+        props: { label: 'Go', link: { url: `#${id}` } },
+      },
+      { maxWidth: px(600) },
+    ),
+    {
+      ...node(`${id}h`, 'button'),
+      props: { label: 'Not shown', link: { url: `https://example.org/${id}` } },
+      style: { base: { maxWidth: px(600) }, tablet: { hidden: true } },
+    },
+  ]
+  return openDoc(
+    browser,
+    [node('c', 'column', two('col')), node('x', 'box', two('box'))],
+    { centre: 'all' },
+    async p => {
+      for (const id of ['col', 'box']) {
+        const a = `a[href="#${id}"]`,
+          img = `img[alt="${id}"]`
+        const got = await edges(p, [a, img])
+        assert.deepEqual(got[img], [500, 200], id)
+        const [x, w] = got[a]!
+        assert.ok(w! < 200, `${id}: the button is ${w} px wide`)
+        assert.ok(Math.abs(x! + w! / 2 - 600) < 1, `${id}: ${x} + ${w}`)
+      }
+      await p.setViewport(800, 800)
+      for (const id of ['col', 'box']) {
+        const a = `a[href$="/${id}"]`
+        assert.equal((await edges(p, [a]))[a]![1], 0)
+      }
+    },
+  )
 })

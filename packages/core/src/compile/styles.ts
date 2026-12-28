@@ -804,8 +804,12 @@ export function prepareStyles(
       )
         r.base.push(`align-self:${f.align}`)
     } else if (p?.kind === 'box' && centred(ctx.centre, w, null)) {
-      // a block parent: the same as `margin-inline:auto`
-      r.base.push('margin-inline:auto')
+      // a block parent: the same as `margin-inline:auto`, which a button's inline box does not take
+      r.base.push(
+        w.kind === 'button'
+          ? 'display:flex;width:fit-content;margin-inline:auto'
+          : 'margin-inline:auto',
+      )
     } else if (p?.kind === 'grid') {
       const g = w.slot as GridSlot
       const [gc, gr] = [posInt(g.cols), posInt(g.rows)]

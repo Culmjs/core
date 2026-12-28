@@ -17,6 +17,8 @@ export type Opening = {
   centre?: SiteDocument['centreMaxWidth']
   site?: Partial<SiteDocument>
 }
+/** A picture of 200 by 40, all dark, which the page can ask for. */
+export const PICTURE = `${URL}picture.svg`
 
 export async function openDoc(
   browser: Browser,
@@ -40,9 +42,14 @@ export async function openDoc(
         ? { type: 'text/html', body: r.html }
         : files.has(u)
           ? { type: 'text/javascript', body: files.get(u)! }
-          : u === URL + 'favicon.ico'
-            ? { type: 'image/x-icon', body: '' }
-            : undefined,
+          : u === PICTURE
+            ? {
+                type: 'image/svg+xml',
+                body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><rect width="200" height="40" fill="#123"/></svg>',
+              }
+            : u === URL + 'favicon.ico'
+              ? { type: 'image/x-icon', body: '' }
+              : undefined,
     )
     await p.setViewport(o.width ?? 1200, 800)
     await p.setReducedMotion(false)
