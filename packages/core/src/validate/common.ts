@@ -18,6 +18,7 @@ import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
+import type { checkComposedStarts } from './consent.ts'
 import type { checkFollows } from './follows.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
 import type {
@@ -99,6 +100,7 @@ export type SiteChecks = {
   checkBarOff?: typeof checkBarOff
   checkHeadingAnchors?: typeof checkHeadingAnchors
   checkFollows?: typeof checkFollows
+  checkComposedStarts?: typeof checkComposedStarts
 }
 export type Ctx = {
   reg: Registry

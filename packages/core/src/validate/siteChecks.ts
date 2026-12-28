@@ -8,6 +8,7 @@ import {
   checkRawDialog,
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
+import { checkComposedStarts } from './consent.ts'
 import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { checkComposedMotions, checkMotion, linkedHover } from './motion.ts'
@@ -34,4 +35,5 @@ export const SITE: SiteChecks = {
   checkBarOff,
   checkHeadingAnchors,
   checkFollows,
+  checkComposedStarts,
 }

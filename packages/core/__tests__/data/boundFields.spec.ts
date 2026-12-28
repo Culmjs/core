@@ -103,6 +103,75 @@ test('a field that may not start from data says why', () => {
   )
 })
 
+test('a use, a look or a property cannot make a box that data ticks required, nor a filled field a password', () => {
+  const said = (root: Node, more: object, use: object = {}) =>
+    validateSite(
+      {
+        ...site(),
+        pages: siteWith([
+          { ...node('u', 'instance'), component: 'cm', ...use } as Node,
+        ]).pages,
+        components: [
+          { id: 'cm', name: 'Part', root, props: [], variants: [], ...more },
+        ],
+      },
+      registry,
+    ).map(p => [p.nodeId, p.path, p.message])
+  const inForm = (fields: Node[]) =>
+    ({
+      ...node('cf', 'form', fields),
+      props: { formId: 'C' },
+      required: false,
+    }) as Node
+  const box = field('agree', { input: 'checkbox' }, { checked: from('news') })
+  const over = (props: object) => ({ overrides: { agree: { props } } })
+  const visitor = 'Only the visitor ticks a required box: remove the binding.'
+  const inside = inForm([box])
+  assert.deepEqual(said(inside, {}), [])
+  assert.deepEqual(said(inside, {}, over({ required: true })), [
+    ['u', 'parts.agree.bind.checked', visitor],
+  ])
+  const look = (props: object) => ({
+    props: [
+      {
+        key: 'look',
+        label: 'Look',
+        type: 'choice',
+        options: ['plain', 'strict'],
+        default: 'plain',
+      },
+    ],
+    variants: [{ when: { look: 'strict' }, patch: { agree: { props } } }],
+  })
+  assert.deepEqual(said(inside, look({ required: true })), [])
+  assert.deepEqual(
+    said(inside, look({ required: true }), { set: { look: 'strict' } }),
+    [['u', 'parts.agree.bind.checked', visitor]],
+  )
+  const typed = inForm([field('agree', {}, { value: from('email') })])
+  assert.deepEqual(said(typed, {}, over({ input: 'password' })), [
+    ['u', 'parts.agree.bind.value', 'A password field takes no value.'],
+  ])
+  // what is wrong in the component itself is told there, once
+  const secret = inForm([field('agree', {}, { value: from('token') })])
+  assert.deepEqual(said(secret, {}), [
+    ['agree', 'bind.value', 'A secret cannot fill a field.'],
+  ])
+  assert.deepEqual(
+    said(
+      inForm([
+        field(
+          'agree',
+          { input: 'checkbox', required: true },
+          { checked: from('news') },
+        ),
+      ]),
+      {},
+    ),
+    [['agree', 'bind.checked', visitor]],
+  )
+})
+
 const rows = (source: string, by: 'post' | 'key', live?: object) =>
   ({
     ...node('l', 'list', [
