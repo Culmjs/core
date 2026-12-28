@@ -19,7 +19,7 @@ import {
   type When,
 } from '../document/index.ts'
 import { itemStateOk, siteStateOk } from '../document/app.ts'
-import { choices, isObj, shown } from '../document/rules.ts'
+import { choices, isObj, shown, wellFormed } from '../document/rules.ts'
 import {
   STATES,
   WHEN_PARTS,
@@ -664,8 +664,7 @@ export const PROPS = {
     css: (v: string, ctx: StyleCtx) => {
       const u = ctx.fileUrl(v)
       if (!u) return ''
-      const safe = typeof u.toWellFormed === 'function' ? u.toWellFormed() : u
-      return `background-image:url("${encodeURI(safe).replace(/"/g, '%22')}");background-size:cover`
+      return `background-image:url("${encodeURI(wellFormed(u)).replace(/"/g, '%22')}");background-size:cover`
     },
   },
   // After bg and bgImage: it clips what they paint. A later layer cannot undo it, since the one value is the only one.

@@ -93,6 +93,8 @@ A click may set a [site value](app/live-data.md#site-values) from the row the bu
 
 `order` is a block outside the list with a `live` setting that sends the value: `"live": { "source": "order", "load": "trigger", "send": { "loaf": { "value": "loaf" } } }`. The two triggers run in order, so what is sent is the row that was pressed. The field has the type of the value; in a list inside a row, `"outer": 1` reads the row around it. In a live list it works on a click, and where the row has no such field the value is emptied.
 
+In a row that is in the page the field may hold 200 characters, as a fixed value may. A longer one is never cut, since a cut id could name another row: every action of that click is left out in that row, and the build says in how many rows.
+
 On a site that changes its pages in place, the first step to a page with `rows.js` loads that page in full, and the build says so.
 
 ## What repeats

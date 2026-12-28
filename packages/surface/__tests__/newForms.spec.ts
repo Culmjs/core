@@ -739,3 +739,39 @@ test('what needs the rows script is refused on a surface, and a fixed order of a
     ['props.sorted'],
   )
 })
+
+test('a surface whose row or address holds half a character is drawn', () => {
+  const doc = surfaceDoc(
+    n('ls', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        n('row', 'box', {
+          children: [
+            n('b', 'button', {
+              props: { label: 'x' },
+              bind: { label: { from: 'item', field: 'title' } },
+              on: [
+                {
+                  on: 'click',
+                  do: { goTo: { url: 'https://a.example/\ud800' } },
+                },
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  )
+  const r = compileSurface(doc, {
+    registry: reg,
+    profile: profile('desktop'),
+    links: links as never,
+    data: { rows: { tasks: [{ id: 'a\ud800', title: 'b\udc00' }] } } as never,
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.match(
+    JSON.stringify(r.tree),
+    /goTo:https%3A%2F%2Fa\.example%2F%EF%BF%BD/,
+  )
+  assert.deepEqual(unknown(r.tree), [])
+})

@@ -23,7 +23,7 @@ import {
   firstHeading,
   hiddenEverywhere,
 } from '../document/names.ts'
-import { isInt, isObj, urlOk } from '../document/rules.ts'
+import { isInt, isObj, urlOk, wellFormed } from '../document/rules.ts'
 import {
   byData,
   LIST_TOOLS,
@@ -153,7 +153,7 @@ function valueArm(d: Record<string, unknown>): string | undefined {
     typeof to === 'boolean' ||
     (typeof to === 'number' && Number.isFinite(to))
   )
-    return `value:${d.value}:to:${encodeURIComponent(String(to))}`
+    return `value:${d.value}:to:${encodeURIComponent(wellFormed(String(to)))}`
   if (d.by === 1 || d.by === -1) return `value:${d.value}:by:${d.by}`
   if (nameOk(d.from)) return `value:${d.value}:from:${d.from}`
 }
@@ -282,7 +282,10 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       const to = isObj(d.goTo)
         ? href(d.goTo as Link, ctx.doc, ctx.links)
         : undefined
-      rest = to === undefined ? undefined : `goTo:${encodeURIComponent(to)}`
+      rest =
+        to === undefined
+          ? undefined
+          : `goTo:${encodeURIComponent(wellFormed(to))}`
     } else {
       const tool = LIST_TOOLS.find(v => v in d)
       if (tool)

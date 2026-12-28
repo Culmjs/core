@@ -121,6 +121,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **An address or a row's word that holds half of a character (a lone surrogate) no longer stops the build.** That half is written as `\ufffd`, as a file writes it.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
 - **Two outline streams open at once on a surface, or a stream and an `apply`, no longer give two nodes one name.** The second was refused. A node without an id takes the next free name.
 - **A `$slot=` after an outline line's text is refused**, as a style there is. It was printed on the page.

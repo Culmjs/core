@@ -11,7 +11,12 @@ import {
   type SiteValue,
 } from '../document/index.ts'
 import { itemStateOk } from '../document/app.ts'
-import { UNSAFE_FIELDS, isObj } from '../document/rules.ts'
+import {
+  UNSAFE_FIELDS,
+  isObj,
+  VALUE_WORD_MAX,
+  wellFormed,
+} from '../document/rules.ts'
 import { retarget, templateIndex } from '../document/tree.ts'
 import { tagLost, tagWords } from '../document/listTools.ts'
 import { keyHex } from '../registry/dataSource.ts'
@@ -75,6 +80,8 @@ type Pass = {
   seen: Budget
   /** Bound tags that lost a word, by node id. */
   lost: Map<string, Set<string>>
+  /** Fields too long for the site value a click sets from them, with in how many rows, by node id. */
+  long: Map<string, { field: string; rows: number }>
 }
 
 /** Whether a reference reads the row a live list's script fills. */
@@ -118,7 +125,18 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       const d = isObj(t) ? (t.do as { value?: unknown; to?: unknown }) : null
       if (isObj(d) && 'value' in d && isObj(d.to)) {
         const r = d.to as Ref
-        if (!fromLiveRow(c, r)) d.to = scalar(readRef(held(c, r), scope))
+        if (fromLiveRow(c, r)) continue
+        const v = scalar(readRef(held(c, r), scope))
+        d.to = typeof v === 'string' ? wellFormed(v) : v
+        if (String(v).length <= VALUE_WORD_MAX) continue
+        const id = w.id.split('~')[0]!
+        c.long.set(id, {
+          field: r.field,
+          rows: (c.long.get(id)?.rows ?? 0) + 1,
+        })
+        // a cut word could be another row's; and with only the value left out, a load of the same click would send the row chosen before
+        out.on = out.on.filter(x => x.on !== t.on)
+        break
       }
     }
   }
@@ -291,8 +309,10 @@ export function expand(
   depth: number
   over: boolean
   lostTags: { id: string; words: string[] }[]
+  longWords: { id: string; field: string; rows: number }[]
 } {
   const lost = new Map<string, Set<string>>()
+  const long: Pass['long'] = new Map()
   const seen: Budget = { n: 0, over: false }
   const unroll: Budget = { n: 0, over: false }
   const unrolled = unrollInstances(
@@ -320,6 +340,7 @@ export function expand(
       sources: ctx.sources,
       seen,
       lost,
+      long,
     },
     1,
   )!
@@ -336,5 +357,6 @@ export function expand(
     depth,
     over: seen.over,
     lostTags: [...lost].map(([id, words]) => ({ id, words: [...words] })),
+    longWords: [...long].map(([id, x]) => ({ id, ...x })),
   }
 }

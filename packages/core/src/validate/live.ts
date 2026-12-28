@@ -1,6 +1,12 @@
 import type { Code, Node, SiteDocument, StateDecl } from '../document/index.ts'
 import { itemStateOk, MIN_EVERY, nameOk, siteStateOk } from '../document/app.ts'
-import { UNSAFE_FIELDS, choices, isNum, isObj } from '../document/rules.ts'
+import {
+  UNSAFE_FIELDS,
+  choices,
+  isNum,
+  isObj,
+  VALUE_WORD_MAX,
+} from '../document/rules.ts'
 import { templateIndex } from '../document/tree.ts'
 import { isListTool } from '../document/listTools.ts'
 import {
@@ -429,7 +435,7 @@ export function valueTriggerBad(
     }
     return (v.type === 'text' &&
       typeof d.to === 'string' &&
-      d.to.length <= 200) ||
+      d.to.length <= VALUE_WORD_MAX) ||
       (v.type === 'number' && isNum(d.to, -1e12, 1e12)) ||
       (v.type === 'boolean' && typeof d.to === 'boolean')
       ? null

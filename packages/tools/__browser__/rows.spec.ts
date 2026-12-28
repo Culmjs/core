@@ -854,3 +854,55 @@ for (const kind of ['table', 'grid'] as const)
     await press(p, 'More')
     assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
   })
+
+test('a live row with half a character in its field is drawn, filled into a sheet and sent, and nothing throws', async t => {
+  const odd = 'a\ud800b'
+  const { p, calls } = await open(
+    t,
+    [
+      trains(
+        [
+          said('t', 'code'),
+          {
+            ...details(),
+            on: [
+              { on: 'click', do: { value: 'train', to: item('code') } },
+              { on: 'click', do: { load: 'one' } },
+            ],
+          },
+        ],
+        {},
+        LIVE,
+      ),
+      sheet([
+        {
+          ...said('name', 'code'),
+          props: { level: 'h2', runs: [{ text: '', bind: item('code') }] },
+        },
+      ]),
+      {
+        ...node('one', 'column', [node('sp', 'divider')]),
+        live: {
+          source: 'book',
+          load: 'trigger',
+          send: { code: { value: 'train' } },
+        },
+      },
+    ],
+    { answers: { '/trains': [{ ...TRAINS[0]!, code: odd }] } },
+  )
+  await until(p, `document.querySelector('main li button')`)
+  await p.evaluate(`document.querySelector('main li button').click()`)
+  await until(p, `document.querySelector('dialog').open`)
+  assert.equal(
+    await p.evaluate(`document.querySelector('dialog h2').textContent.length`),
+    3,
+  )
+  for (let i = 0; i < 100 && !calls.some(c => c.body); i++)
+    await new Promise(ok => setTimeout(ok, 20))
+  assert.deepEqual(
+    calls.find(c => c.body),
+    { path: '/book', body: { code: odd } },
+  )
+  assert.deepEqual(p.errors, [])
+})

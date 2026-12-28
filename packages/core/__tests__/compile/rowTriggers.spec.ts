@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Node, TriggerDo } from '../../src/index.ts'
 import { node } from '../kit.ts'
-import { item, LIVE_SITE, page, problems, trains } from '../rowsKit.ts'
+import { item, LIVE_SITE, page, problems, trains, TRAINS } from '../rowsKit.ts'
 
 const press = (to: unknown, value = 'train'): Node => ({
   ...node('b', 'button'),
@@ -58,4 +58,59 @@ test('a trigger that reads the row is refused outside one, for a field the row l
   assert.deepEqual(one(press({ from: 'value', field: 'train' })), [
     'A trigger takes a value from a field of the row: write "to": { "from": "item", "field": "…" }.',
   ])
+})
+
+// Row data comes from outside: a file, a source, a backend.
+const words = (to: string) => [{ ...TRAINS[0]!, code: 'N1', to }]
+const arms = (html: string) =>
+  [...html.matchAll(/data-l-on="([^"]*)"/g)].map(m => m[1])
+
+test('a row whose word holds half a character builds, with that half replaced', () => {
+  const r = page([trains([press(item('to'))])], site, words('a\ud800b\udc00'))
+  assert.deepEqual(arms(r.html), ['click:value:train:to:a%EF%BF%BDb%EF%BF%BD'])
+  assert.equal(r.notices, undefined)
+})
+
+test('a word of 200 characters is set whole, and one that is longer leaves the click without its actions, never cut', () => {
+  const both: Node = {
+    ...press(item('to')),
+    on: [
+      ...press(item('to')).on!,
+      { on: 'click', do: { load: 'one' } },
+      { on: 'hover', do: { load: 'one' } },
+    ],
+  }
+  const one: Node = {
+    ...node('one', 'column', [node('sp', 'divider')]),
+    live: { source: 'trains', load: 'trigger' },
+  }
+  const built = (to: string) => page([trains([both]), one], site, words(to))
+  const full = 'x'.repeat(198) + '\u{1f686}'
+  assert.match(
+    arms(built(full).html)[0]!,
+    new RegExp(`^click:value:train:to:x{198}%F0%9F%9A%86 click:load:`),
+  )
+  // with the value left out, the load of the same click would send the row chosen before
+  const long = built('x' + full)
+  assert.match(arms(long.html)[0]!, /^hover:load:\S+$/)
+  assert.deepEqual(
+    long.notices!.map(p => [p.code, p.nodeId, p.path, p.message]),
+    [
+      [
+        'RESOURCE_LIMIT_EXCEEDED',
+        'b',
+        'on',
+        'In 1 row the field "to" has more than 200 characters, the most a click sets a site value to, so the actions of that click are left out there. Bind a shorter field, such as an id.',
+      ],
+    ],
+  )
+})
+
+test('an address with half a character does not stop the build', () => {
+  const go: Node = {
+    ...node('b', 'button'),
+    props: { label: 'Go' },
+    on: [{ on: 'click', do: { goTo: { url: 'https://a.example/\ud800' } } }],
+  }
+  assert.match(page([go]).html, /goTo:https%3A%2F%2Fa\.example%2F%EF%BF%BD/)
 })
