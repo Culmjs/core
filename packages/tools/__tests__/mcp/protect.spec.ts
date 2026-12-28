@@ -366,19 +366,30 @@ test("setSite cannot change any language's consent, consentText, accept or decli
   const was = withLabels({ accept: 'Accept', decline: 'Decline' })
   for (const labels of [
     { accept: 'No thanks', decline: 'Accept' },
-    { accept: 'Accept' },
     { accept: 'Accept', decline: 'Decline', consent: 'Notice' },
     { accept: 'Accept', decline: 'Decline', consentText: 'Information only.' },
-    undefined,
   ]) {
-    const p = protect(
-      setLanguages([{ code: 'en', ...(labels ? { labels } : {}) }]),
-      was,
-    )
+    const p = protect(setLanguages([{ code: 'en', labels }]), was)
     assert.equal(p?.code, 'POLICY_VIOLATION', JSON.stringify(labels))
     assert.equal(p?.rule, 'consent')
     assert.equal(p?.message, CONSENT_MESSAGE)
   }
+  // words left out were not meant to change: the way out is to send them, and that way works
+  const list: [unknown[], string][] = [
+    [[{ code: 'en' }], 'accept, decline'],
+    [[{ code: 'en', labels: {} }], 'accept, decline'],
+    [[{ code: 'en', labels: { menu: 'M', accept: 'Accept' } }], 'decline'],
+    [[{ code: 'fr' }], 'accept, decline'],
+  ]
+  for (const [languages, words] of list) {
+    const p = protect(setLanguages(languages), was)
+    assert.equal(p?.rule, 'consent')
+    assert.equal(
+      p?.message,
+      `The list leaves out words of the cookie prompt, which are labels of the language "en" (${words}). Send them again unchanged: describe {languages:true} gives them. To change or remove them, a person edits site.json by hand, outside the agent.`,
+    )
+  }
+  assert.equal(protect(setLanguages(was.languages!), was), undefined)
   // a language that had no prompt words cannot gain them, and one that had them cannot be dropped
   assert.equal(
     protect(

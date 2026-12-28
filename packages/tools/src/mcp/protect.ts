@@ -65,6 +65,24 @@ const wordsOf = (l: { labels?: Record<string, unknown> } | undefined) =>
     .filter(k => l?.labels?.[k] !== undefined)
     .map(k => [k, l!.labels![k]])
 
+/** The refusal for a list that leaves prompt words out, or undefined. Nobody asked to change them, so the way out is to send them, not a person. */
+function leftOut(
+  doc: SiteDocument,
+  languages: readonly unknown[],
+): string | undefined {
+  const all = languages as ({ code?: unknown } & Parameters<
+    typeof wordsOf
+  >[0])[]
+  const gone = (doc.languages ?? []).flatMap(l => {
+    const now = wordsOf(all.find(x => x?.code === l.code)).map(([k]) => k)
+    const less = wordsOf(l).flatMap(([k]) => (now.includes(k) ? [] : [k]))
+    return less.length ? [`"${l.code}" (${less.join(', ')})`] : []
+  })
+  return gone.length
+    ? `The list leaves out words of the cookie prompt, which are labels of the language ${gone.join(', ')}. Send them again unchanged: describe {languages:true} gives them. To change or remove them, a person edits site.json by hand, outside the agent.`
+    : undefined
+}
+
 /** The cookie prompt's words in each language that sets any of them, as `code -> labels`, and the first language's: the words a visitor's choice rests on. A folder build prompts in the first language, so putting one without labels first changes the prompt too. */
 const promptWords = (languages: unknown): string => {
   const all = Array.isArray(languages) ? languages : []
@@ -193,7 +211,12 @@ export const protect: Allow = (op, doc, head) => {
     op.languages !== undefined &&
     promptWords(doc.languages) !== promptWords(op.languages)
   )
-    return veto(CONSENT_MESSAGE, 'consent', { path: 'languages' })
+    return veto(
+      (Array.isArray(op.languages) && leftOut(doc, op.languages)) ||
+        CONSENT_MESSAGE,
+      'consent',
+      { path: 'languages' },
+    )
   if (
     op.op === 'restore' &&
     head &&

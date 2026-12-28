@@ -118,6 +118,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A `setSite` that leaves out words of the cookie prompt says to send them again**, with the language and the labels. It said that a person must edit them by hand, though nobody meant to change them.
 - **Every write says when a box a visitor had to tick becomes optional**: `update`, `patch`, `setProps` and a use of a piece too, where only `replace` and a page write said it.
 - **`setSite` says when another language becomes the first.** A page without `lang` is in the first language of the site, so a list in another order, or without the first one, changed the language of those pages without a word. The reply gives the old and the new language and the number of pages.
 - **Only the right empty value removes what a language has**: `""` for `name` and `dir`, `{}` for `labels` and `overrides`. `overrides: ""` took all changes of a language away, and `name: {}` its name, without a word; they are refused now, and the reply names a `name` or `dir` that was removed.
