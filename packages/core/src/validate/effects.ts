@@ -1,0 +1,163 @@
+/** What a call sets off beside its own request: by the triggers of the fields it fills, and by the blocks that move when its rows are drawn. */
+import { walk, type Node, type SiteDocument } from '../document/index.ts'
+import type { Live } from '../document/app.ts'
+import { isObj } from '../document/rules.ts'
+
+/** A node of a composed page, with what is around it. */
+export type Spot = { node: Node; up: Spot | null }
+/** A page as composed, and the site it is of. */
+type On = { doc: SiteDocument; spots: Spot[] }
+
+export const chain = (s: Spot | null): Spot[] => {
+  const out: Spot[] = []
+  for (; s; s = s.up) out.push(s)
+  return out
+}
+export const triggers = (n: Node) =>
+  Array.isArray(n.on) ? n.on.filter(isObj) : []
+export const isFormSpot = (s: Spot) => s.node.kind === 'form'
+const waits = ({ node }: Spot) =>
+  node.kind === 'form' && node.tool?.confirm === 'visitor'
+
+const posts = (live: Live, doc: SiteDocument) =>
+  doc.liveSources?.find(s => s.name === live.source)?.method === 'POST'
+const replies = (live: Live) => [...(live.then ?? []), ...(live.else ?? [])]
+const names = (live: Live, value: string) =>
+  Object.values(live.send ?? {}).some(
+    x => isObj(x) && 'value' in x && x.value === value,
+  )
+
+/** Whether a live node asks with `GET`, and its replies keep, clear and open nothing. */
+export const onlyReads = ({ live }: Node, doc: SiteDocument) => {
+  const source = doc.liveSources?.find(s => s.name === live!.source)
+  return (
+    !!source &&
+    (source.method ?? 'GET') === 'GET' &&
+    !replies(live!).some(r => 'store' in r || 'clear' in r || 'goTo' in r)
+  )
+}
+
+/** Whether a call of a live node can hide a form that waits for the visitor: by a reply that shows or closes something, or, around that form, by its own live state. */
+export const putsAway = (node: Node, spots: Spot[]) =>
+  replies(node.live!).some(r => 'show' in r || 'close' in r) ||
+  spots.some(s => waits(s) && chain(s).some(a => a.node === node))
+
+/** The live nodes of the whole site, and the events that load each: a value lives on when its page is left. */
+function lives(doc: SiteDocument) {
+  const nodes: (Node & { live: Live })[] = []
+  const loads: { id: unknown; on: string }[] = []
+  for (const root of [
+    doc.header,
+    doc.footer,
+    ...doc.pages.map(p => p.root),
+    ...doc.components.map(c => c.root),
+  ])
+    walk(root, n => {
+      if (isObj(n.live)) nodes.push(n as Node & { live: Live })
+      for (const t of triggers(n))
+        if (isObj(t.do) && 'load' in t.do)
+          loads.push({ id: t.do.load, on: t.on })
+    })
+  return { nodes, loads }
+}
+
+/** Whether a state (`site.<name>` for a value) dresses a form that waits, something in it or something around it. */
+const dresses = (state: string, { spots }: On) =>
+  spots.some(
+    s =>
+      Array.isArray(s.node.style?.when) &&
+      s.node.style.when.some(x => x.state === state) &&
+      spots.some(
+        f => waits(f) && (chain(f).includes(s) || chain(s).includes(f)),
+      ),
+  )
+
+const quietLoad = (n: Node | undefined, on: On) =>
+  !n?.live || (onlyReads(n, on.doc) && !putsAway(n, on.spots))
+
+/**
+ * Whether it is certain that a trigger's action writes nothing, changes nothing that a write or a waiting form sends, and does not touch a
+ * form that waits. In doubt it is not.
+ */
+export function quiet(d: unknown, on: On): boolean {
+  if (!isObj(d)) return true
+  const { doc, spots } = on
+  if ('load' in d)
+    return quietLoad(spots.find(s => s.node.id === d.load)?.node, on)
+  const value = d.value ?? d.clear
+  if (typeof value === 'string')
+    return (
+      // a secret goes with every request to its backend
+      doc.values?.find(v => v.name === value)?.secret === undefined &&
+      !lives(doc).nodes.some(
+        n =>
+          names(n.live, value) &&
+          (n.live.load === 'submit' || posts(n.live, doc)),
+      ) &&
+      // an island hears of it, and may do anything
+      !spots.some(s => s.node.kind === 'island') &&
+      !dresses(`site.${value}`, on) &&
+      // these ask again
+      spots.every(
+        s =>
+          !s.node.live || !names(s.node.live, value) || quietLoad(s.node, on),
+      )
+    )
+  const state = d.set ?? d.toggle ?? d.step
+  if (typeof state === 'string') return !dresses(state, on)
+  return [
+    'filter',
+    'sort',
+    'more',
+    'turn',
+    'scrollTo',
+    'scheme',
+    'play',
+    'pause',
+    'progress',
+  ].some(k => k in d)
+}
+
+/** Events that need no press: rows that a call draws move the page, so a block comes into sight, leaves it, or comes under the mouse. */
+const MOVED = ['enter-view', 'leave-view', 'hover']
+
+/** Whether moving the page can set off something that is not `quiet`. */
+export const stirs = (on: On) =>
+  on.spots.some(
+    ({ node }) =>
+      triggers(node).some(t => MOVED.includes(t.on) && !quiet(t.do, on)) ||
+      (node.live?.load === 'enter-view' && !quietLoad(node, on)),
+  )
+
+/** Whether a trigger's action leads to a `POST` with no press: of the block it loads, or of one that sends a value it changes. */
+export function sendsAlone(d: unknown, { doc, spots }: On): boolean {
+  const all = lives(doc)
+  const seen = new Set<unknown>()
+  const answer = (live: Live) =>
+    replies(live).some(r =>
+      'store' in r ? value(r.store) : 'clear' in r && value(r.clear),
+    )
+  const value = (name: string): boolean => {
+    if (seen.has(name)) return false
+    seen.add(name)
+    return all.nodes.some(n => {
+      const { live } = n
+      // a form sends at a press
+      if (!names(live, name) || live.load === 'submit') return false
+      if (!posts(live, doc)) return answer(live)
+      return (
+        live.load !== 'trigger' ||
+        all.loads.some(
+          l => l.id === n.id && !['click', 'submit'].includes(l.on),
+        )
+      )
+    })
+  }
+  if (!isObj(d)) return false
+  if ('load' in d) {
+    const live = spots.find(s => s.node.id === d.load)?.node.live
+    return !!live && (posts(live, doc) || answer(live))
+  }
+  const name = d.value ?? d.clear
+  return typeof name === 'string' && value(name)
+}

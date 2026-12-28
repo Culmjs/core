@@ -25,6 +25,17 @@ import {
 import { shownAtLayout } from '../document/visibility.ts'
 import type { Registry } from '../registry/index.ts'
 import { islandProblems, runsIn, type IslandAct } from '../registry/island.ts'
+import {
+  chain,
+  isFormSpot,
+  onlyReads,
+  putsAway,
+  quiet,
+  sendsAlone,
+  stirs,
+  triggers,
+  type Spot,
+} from './effects.ts'
 import { unrollEnv, unrollInstances, type Budget } from './unroll.ts'
 
 /** `left`: the required fields that are no parameter, which the visitor must set before the form can go. */
@@ -41,6 +52,8 @@ export type Origin =
       fire: Node
       fields: Node[]
       left: Node[]
+      /** Its own request writes nothing, whatever else a call sets off. */
+      reads: boolean
       class: 'read' | 'page' | 'send'
     }
   /** A click trigger, or the button's own command, that only changes the page. */
@@ -97,6 +110,8 @@ export type Reason =
   | 'rowSends'
   /** Its form asks the visitor to confirm, but something else than their press sends it. */
   | 'unconfirmed'
+  /** Its form asks the visitor to confirm, but a change of its `field` makes another block send. */
+  | 'fieldSends'
   | 'actsNotIsland'
   | 'actsAndTool'
   | 'actUndeclared'
@@ -174,25 +189,16 @@ export type ToolPlan = ToolEntry & {
   values?: [string[], string[]]
 }
 
-export type Spot = { node: Node; up: Spot | null }
-
 /** Marks a node of a composed tree with the component it was copied from. */
 const FROM = '__from'
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 
-export const chain = (s: Spot | null): Spot[] => {
-  const out: Spot[] = []
-  for (; s; s = s.up) out.push(s)
-  return out
-}
 const hidden = (s: Spot) => {
   const around = chain(s)
   return !LAYOUTS.some(l => around.every(a => shownAtLayout(a.node, l)))
 }
 const lists = (s: Spot) => chain(s.up).filter(a => a.node.repeat !== undefined)
 const repeated = (s: Spot) => lists(s).length > 0
-export const triggers = (n: Node) =>
-  Array.isArray(n.on) ? n.on.filter(isObj) : []
 const declares = (n: Node) => n.tool !== undefined || n.acts !== undefined
 
 /** The header, the page and the footer with every component use unrolled, and the declarations a use itself carries, which the unroll drops. */
@@ -335,8 +341,6 @@ export function originsOf(
 
 type Judged = { origin: Origin } | { reason: Reason; field?: Node }
 
-export const isFormSpot = (s: Spot) => s.node.kind === 'form'
-
 /** The fields of a form; by default the nearest one at or above a node. */
 function fieldsBy(
   spot: Spot,
@@ -395,7 +399,7 @@ const alsoActs = (n: Node, d: unknown) =>
   (n.props?.command !== undefined &&
     !(isObj(d) && ('open' in d || 'close' in d)))
 
-export function originOf(
+function originOf(
   doc: SiteDocument,
   registry: Registry,
   spots: Spot[],
@@ -553,11 +557,15 @@ export function originOf(
       fire,
       fields: read,
       left: [],
-      class: !onlyReads(node, doc)
-        ? 'send'
-        : putsAway(spot, spots)
-          ? 'page'
-          : 'read',
+      reads: onlyReads(node, doc),
+      class:
+        !onlyReads(node, doc) ||
+        // a call that fills the field sets its triggers off
+        read.some(f => triggers(f).some(t => !quiet(t.do, { doc, spots })))
+          ? 'send'
+          : putsAway(node, spots) || stirs({ doc, spots })
+            ? 'page'
+            : 'read',
     }
   } else
     origin = {
@@ -583,6 +591,12 @@ export function originOf(
   const judged = { origin: { ...origin, left } }
   if (kind !== 'triggerLoaded' && node.tool?.confirm === 'visitor') {
     if (goesAlone(node, spots)) return { reason: 'unconfirmed' }
+    const alone = enabled.find(f =>
+      triggers(f.node).some(
+        t => t.on === 'change' && sendsAlone(t.do, { doc, spots }),
+      ),
+    )?.node
+    if (alone) return { reason: 'fieldSends', field: alone }
     const field = left.find(n => consents(n) && !describe(n))
     return field ? { reason: 'undescribed', field } : judged
   }
@@ -606,25 +620,6 @@ const goesAlone = (form: Node, spots: Spot[]) =>
         t.do.load === form.id,
     ),
   )
-
-/** Whether a live node asks with `GET`, and its replies keep, clear and open nothing. */
-const onlyReads = ({ live }: Node, doc: SiteDocument) => {
-  const source = doc.liveSources?.find(s => s.name === live!.source)
-  return (
-    !!source &&
-    (source.method ?? 'GET') === 'GET' &&
-    ![...(live!.then ?? []), ...(live!.else ?? [])].some(
-      r => 'store' in r || 'clear' in r || 'goTo' in r,
-    )
-  )
-}
-
-/** Whether a call of a live node can hide a form that waits for the visitor: by a reply that shows or closes something, or, around that form, by its own live state. */
-const putsAway = (spot: Spot, spots: Spot[]) =>
-  [...(spot.node.live!.then ?? []), ...(spot.node.live!.else ?? [])].some(
-    r => 'show' in r || 'close' in r,
-  ) ||
-  spots.some(s => s.node.tool?.confirm === 'visitor' && chain(s).includes(spot))
 
 /** A row's button whose click `pick` sets a site value from the row: with nothing beside it but the load of one block. */
 function rowButton(
@@ -893,9 +888,7 @@ const asked = (q: ToolField): Param => ({
 
 /** The questions a tool asks beside its form's fields. */
 const questionsOf = (o: Origin): ToolField[] =>
-  o.kind === 'triggerLoaded' && o.class !== 'send'
-    ? (o.node.tool?.fields ?? [])
-    : []
+  o.kind === 'triggerLoaded' && o.reads ? (o.node.tool?.fields ?? []) : []
 
 function entries(f: Found): ToolEntry[] {
   if (!('origin' in f)) return []

@@ -2009,193 +2009,80 @@ const says = (value: string): Node => ({
     runs: [{ text: '', bind: { from: 'value', field: value } }],
   },
 })
-/** A form that waits and sends the value `code`, `inside` it, beside `beside`; the second page holds `there`. */
-const sending = (
-  inside: Node[],
-  beside: Node[] = [],
-  there: Node[] = [],
-  type: 'text' | 'boolean' = 'text',
-) => {
-  const doc = siteWith(
-    [
-      form('f', [field('a', { key: 'a', label: 'Name' }), ...inside], {
-        tool: { ...tool('book'), confirm: 'visitor' },
-        live: {
-          source: 'save',
-          load: 'submit',
-          send: { a: { field: 'a' }, sent: { value: 'code' } },
-        },
-      }),
-      ...beside,
-    ],
-    {
-      backends: [{ name: 'api', url: 'https://api.example.com' }],
-      liveSources: [
-        { name: 'read', backend: 'api', path: '/r' },
-        { name: 'save', backend: 'api', path: '/s', method: 'POST' },
-      ],
-      values: [
-        {
-          name: 'code',
-          type,
-          initial: type === 'text' ? '' : false,
-          keep: 'tab',
-        },
-        { name: 'other', type: 'text', initial: '', keep: 'tab' },
-      ],
-    },
-  )
-  if (there.length)
-    doc.pages.push({
-      ...structuredClone(doc.pages[0]!),
-      id: 'p2',
-      slug: '/p2',
-      title: 'Two',
-      root: node('root2', 'column', there),
-    })
-  return doc
+const POSTS = {
+  backends: [{ name: 'api', url: 'https://api.example.com' }],
+  liveSources: [
+    { name: 'read', backend: 'api', path: '/r' },
+    { name: 'save', backend: 'api', path: '/s', method: 'POST' as const },
+  ],
+  values: [
+    { name: 'code', type: 'text' as const, initial: '', keep: 'tab' as const },
+    { name: 'other', type: 'text' as const, initial: '', keep: 'tab' as const },
+  ],
 }
-/** What is said of a value the waiting form sends and does not show. */
-const unseen = (doc: SiteDocument) =>
-  validateSite(doc, reg)
-    .filter(p => /waits for the visitor and sends/.test(p.message))
-    .map(p => [p.nodeId, p.path])
-const others = (doc: SiteDocument) =>
-  validateSite(doc, reg)
-    .filter(p => !/waits for the visitor and sends/.test(p.message))
-    .map(p => `${p.nodeId} ${p.message}`)
-const UNSEEN = [['f', 'live.send.sent']]
-/** A read that a tool sets off, and whose answer is kept in `store`. */
-const stores = (store: string, x: Partial<Node> = {}) => [
-  lazy({
+/** A form that waits and sends its field `a` and, `sent`, the value `code`; `inside` it. */
+const waiting = (inside: Node[], sent = true, x: Partial<Node> = {}) =>
+  form('f', [field('a', { key: 'a', label: 'Name' }), ...inside], {
+    tool: { ...tool('book'), confirm: 'visitor' },
     live: {
-      source: 'read',
-      load: 'trigger',
-      then: [{ store, field: 'c' }],
+      source: 'save',
+      load: 'submit',
+      send: { a: { field: 'a' }, ...(sent && { sent: { value: 'code' } }) },
     },
     ...x,
-  }),
-  button('go', { on: [loads] }),
-]
-
-test('a form that waits shows each site value it sends that a tool can change', () => {
-  const doc = sending([], stores('code'))
-  assert.deepEqual(others(doc), [])
-  assert.deepEqual(unseen(doc), UNSEEN)
-  const { message } = validateSite(doc, reg)[0]!
-  assert.match(
-    message,
-    /"f".*"code".*the tool "refresh" can change.*Add a text/,
-  )
-  assert.deepEqual(unseen(sending([says('code')], stores('code'))), [])
-  // outside the form it may be out of sight when the visitor presses
+  })
+const app = (kids: Node[]) => siteWith(kids, POSTS)
+const problems = (doc: SiteDocument) =>
+  validateSite(doc, reg).map(p => `${p.nodeId} ${p.path} ${p.message}`)
+/** Accepted, but for the value the waiting form sends and does not show. */
+const unseen = (doc: SiteDocument) => {
+  const all = problems(doc)
   assert.deepEqual(
-    unseen(sending([], [...stores('code'), says('code')])),
-    UNSEEN,
-  )
-  assert.deepEqual(unseen(sending([says('other')], stores('code'))), UNSEEN)
-  // a value lives on when the page is left
-  assert.deepEqual(unseen(sending([], [], stores('code'))), UNSEEN)
-})
-
-test('a value that no tool can change needs no text', () => {
-  const pick = { on: 'click' as const, do: { value: 'code', to: 'x' } }
-  for (const beside of [
+    all.filter(m => !/waits for the visitor and sends/.test(m)),
     [],
-    stores('other'),
-    stores('code', { tool: undefined }),
-    [button('b', { on: [pick] })],
-  ]) {
-    const doc = sending([], beside)
-    assert.deepEqual(others(doc), [])
-    assert.deepEqual(unseen(doc), [])
-  }
-})
-
-test('every way a call can change a value counts', () => {
-  const ways: Record<string, Node[]> = {
-    'a clear': stores('other', {
-      live: { source: 'read', load: 'trigger', else: [{ clear: 'code' }] },
-    }),
-    'a field a call fills': [
-      form(
-        'g',
-        [
-          field('b', {
-            key: 'b',
-            label: 'B',
-          }),
-        ],
-        {
-          tool: tool('fill'),
-          live: { source: 'save', load: 'submit', send: { b: { field: 'b' } } },
-        },
-      ),
-    ],
-    'a list that asks again when another value changes': [
-      ...stores('other'),
-      {
-        ...node('again', 'column', []),
-        live: {
-          source: 'read',
-          load: 'view',
-          send: { o: { value: 'other' } },
-          then: [{ store: 'code', field: 'c' }],
-        },
-      },
-    ],
-    'a block that comes into view': [
-      {
-        ...node('seen', 'column', [text('s1', 's')]),
-        on: [{ on: 'enter-view', do: { value: 'code', to: 'x' } }],
-      },
-    ],
-  }
-  ways['a field a call fills']![0]!.children![0]!.on = [
-    { on: 'change', do: { value: 'code', from: 'b' } },
-  ]
-  for (const [way, beside] of Object.entries(ways)) {
-    const doc = sending([], beside)
-    assert.deepEqual(others(doc), [], way)
-    assert.deepEqual(unseen(doc), UNSEEN, way)
-    assert.deepEqual(unseen(sending([says('code')], beside)), [], way)
-  }
-})
-
-test('an island whose act does more than read can change every value', () => {
-  const counts = registryWith(
-    counter({
-      acts: [
-        { name: 'total', description: 'Read the total.', class: 'read' },
-        { name: 'reset', description: 'Start again.', class: 'page' },
-      ],
-    }),
   )
-  const says = (act: string) =>
-    validateSite(
-      sending([], [island('chart', {}, { acts: [act] })]),
-      counts,
-    ).map(p => p.path)
-  assert.deepEqual(says('total'), [])
-  assert.deepEqual(says('reset'), ['live.send.sent'])
-  // a tool that surely does it is named first
-  const both = sending(
-    [],
-    [island('chart', {}, { acts: ['reset'] }), ...stores('code')],
+  return all.length > 0
+}
+
+test('a form that waits shows each site value it sends, whoever sets it', () => {
+  // nothing on the page sets it: another page, another tab or the visit before may have
+  const doc = app([waiting([])])
+  assert.ok(unseen(doc))
+  assert.match(
+    problems(doc)[0]!,
+    /^f live\.send\.sent The form "f".*"code".*Add a text/,
   )
-  assert.match(validateSite(both, counts)[0]!.message, /the tool "refresh" can/)
+  assert.ok(!unseen(app([waiting([says('code')])])))
+  assert.ok(!unseen(app([waiting([], false)])))
+  // outside the form it may be out of sight when the visitor presses
+  assert.ok(unseen(app([waiting([]), says('code')])))
+  assert.ok(unseen(app([waiting([says('other')])])))
+  // a form that does not wait sends at the call
+  assert.ok(!unseen(app([waiting([], true, { tool: tool('book') })])))
+  // a field that sets the value starts empty on the next page, while the value lives on
+  const sets = waiting([])
+  sets.children![0]!.on = [{ on: 'change', do: { value: 'code', from: 'a' } }]
+  assert.ok(unseen(app([sets])))
 })
 
-test('a text that something can hide, fold or repeat does not show a value', () => {
+test('the text may be in a piece, but the piece in the form', () => {
+  const piece = (kids: Node[]) =>
+    Object.assign(app(kids), card(node('part', 'column', [says('code')])))
+  assert.ok(!unseen(piece([waiting([use('u1')])])))
+  assert.ok(unseen(piece([waiting([]), use('u1')])))
+})
+
+test('a text that something can hide, fold, cut or repeat does not show a value', () => {
   const holder = (x: Partial<Node>): Node => ({
     ...node('h', 'column', [says('code')]),
     ...x,
   })
+  const style = (base: object) => holder({ style: { base } })
   const hides: Record<string, Node> = {
     phone: holder({ hide: { phone: true } }),
     dark: holder({ style: { dark: { hidden: true } } }),
     narrow: holder({ style: { sm: { hidden: true } } }),
-    clear: holder({ style: { base: { opacity: 0 } } }),
+    clear: style({ opacity: 0 }),
     state: holder({
       state: [{ name: 'v', values: ['a', 'b'], initial: 'a' }],
       style: { when: [{ state: 'v', is: 'b', decl: { hidden: true } }] },
@@ -2208,46 +2095,279 @@ test('a text that something can hide, fold or repeat does not show a value', () 
         when: [{ state: 'site.code', is: 'x', decl: { hidden: true } }],
       },
     }),
-    details: {
-      ...holder({}),
+    details: holder({
       kind: 'details',
       props: { summary: 'More', open: true } as never,
-    },
+    }),
     layer: holder({ props: { layer: 'popover-auto' } as never }),
+    clamped: { ...says('code'), style: { base: { clampLines: 1 } } },
+    'on a phone clamped': {
+      ...says('code'),
+      style: { phone: { clampLines: 2 } },
+    },
+    'one line': { ...says('code'), style: { base: { nowrap: true } } },
+    clipped: style({ height: { n: 20, unit: 'px' }, overflow: 'clip' }),
+    scrolled: style({ height: { n: 20, unit: 'px' }, overflow: 'scroll-y' }),
   }
-  for (const [how, n] of Object.entries(hides)) {
-    const doc = sending([node('w', 'column', [n])], stores('code'))
-    assert.deepEqual(others(doc), [], how)
-    assert.deepEqual(unseen(doc), UNSEEN, how)
-  }
+  for (const [how, n] of Object.entries(hides))
+    assert.ok(unseen(app([waiting([node('w', 'column', [n])])])), how)
 })
 
-test('a label for each word counts where the words are known, as for a value of yes or no', () => {
-  const when = (is: string, hidden: boolean) => ({
-    when: [{ state: 'site.code', is, decl: { hidden } }],
+/** A search a call fills and runs, whose field does `on`. */
+const search = (...on: Record<string, unknown>[]): Node[] => {
+  const q = field('q', { key: 'q', label: 'Q' })
+  q.on = on.map(d => ({ on: 'change', do: d })) as never
+  return [
+    form(
+      'sr',
+      [q, button('srgo', { on: [{ on: 'click', do: { load: 'sr' } }] })],
+      {
+        tool: tool('search'),
+        live: { source: 'read', load: 'trigger', send: { q: { field: 'q' } } },
+      },
+    ),
+  ]
+}
+/** A block that asks `source`. */
+const block = (id: string, source: string, live: object = {}): Node => ({
+  ...node(id, 'column', []),
+  live: { source, load: 'trigger', ...live } as never,
+})
+const classOf = (kids: Node[], name: string) => {
+  const doc = app(kids)
+  assert.deepEqual(problems(doc), [])
+  return plansOf(doc).find(p => p.name === name)!.class
+}
+const shown = waiting([says('code')])
+const sets = (value: string) => ({ value, from: 'q' })
+
+test('a tool that fills a field reads only when the field’s own trigger writes nothing that is sent', () => {
+  const pin = { on: 'click' as const, do: { load: 'blk' } }
+  const cases: [string, Node[], 'read' | 'send'][] = [
+    ['no trigger', search(), 'read'],
+    ['a value nothing sends', search(sets('other')), 'read'],
+    [
+      'a value only a list asks with',
+      [
+        ...search(sets('other')),
+        block('l', 'read', { load: 'view', send: { o: { value: 'other' } } }),
+      ],
+      'read',
+    ],
+    [
+      'a value the waiting form sends',
+      [shown, ...search(sets('code'))],
+      'send',
+    ],
+    ['a clear of it', [shown, ...search({ clear: 'code' })], 'send'],
+    [
+      'a block that posts',
+      [...search({ load: 'blk' }), block('blk', 'save')],
+      'send',
+    ],
+    [
+      'a block that reads',
+      [...search({ load: 'blk' }), block('blk', 'read')],
+      'read',
+    ],
+    [
+      'a value that a write sends at a press',
+      [
+        ...search(sets('other')),
+        block('blk', 'save', { send: { o: { value: 'other' } } }),
+        button('b', { on: [pin] }),
+      ],
+      'send',
+    ],
+    [
+      'a value another form sends, also with a GET',
+      [
+        ...search(sets('other')),
+        form('g', [field('b', { key: 'b', label: 'B' })], {
+          live: {
+            source: 'read',
+            load: 'submit',
+            send: { o: { value: 'other' } },
+          },
+        }),
+      ],
+      'send',
+    ],
+    [
+      'a value a list asks with, whose answer sets the one that is sent',
+      [
+        shown,
+        ...search(sets('other')),
+        block('l', 'read', {
+          load: 'view',
+          send: { o: { value: 'other' } },
+          then: [{ store: 'code', field: 'c' }],
+        }),
+      ],
+      'send',
+    ],
+    [
+      'a value an island hears of',
+      [...search(sets('other')), island('chart')],
+      'send',
+    ],
+    [
+      'a value that hides the waiting form',
+      [
+        {
+          ...node('h', 'column', [{ ...shown, required: false }]),
+          style: {
+            when: [{ state: 'site.other', is: 'x', decl: { hidden: true } }],
+          },
+        },
+        ...search(sets('other')),
+      ],
+      'send',
+    ],
+  ]
+  for (const [what, kids, is] of cases)
+    assert.equal(classOf(kids, 'search'), is, what)
+  // a filter or a sort of the rows writes nothing, also beside a form that waits
+  for (const d of [{ filter: 'rows', field: 'title' }, { sort: 'rows' }]) {
+    const rows: Node = {
+      ...node('rows', 'list', [node('row', 'column', [])]),
+      repeat: { source: 'projects' },
+    }
+    const doc = app([shown, rows, ...search(d)])
+    Object.assign(
+      doc.pages[0]!.root.children!.at(-1)!.children![0]!.props!,
+      'sort' in d
+        ? { input: 'select', options: [{ value: 'title', label: 'Title' }] }
+        : { input: 'search' },
+    )
+    assert.deepEqual(validateSite(doc, known), [])
+    assert.equal(
+      plansOf(doc, known).find(p => p.name === 'search')!.class,
+      'read',
+    )
+  }
+  // a secret goes with every request to its backend
+  const keyed = app(search(sets('other')))
+  keyed.values = POSTS.values.map(v => ({
+    ...v,
+    ...(v.name === 'other' && { secret: { backend: 'api' } }),
+  }))
+  assert.deepEqual(problems(keyed), [])
+  assert.equal(plansOf(keyed)[0]!.class, 'send')
+  // the field may be in a piece
+  const doc = app([shown, ...search()])
+  const [q] = doc.pages[0]!.root.children!.at(-1)!.children!.splice(0, 1)
+  q!.on = [{ on: 'change', do: { value: 'code', from: 'q' } }]
+  doc.pages[0]!.root.children!.at(-1)!.children!.unshift(use('u1'))
+  Object.assign(doc, card(node('part', 'column', [q!])))
+  assert.deepEqual(problems(doc), [])
+  assert.equal(plansOf(doc).find(p => p.name === 'search')!.class, 'send')
+})
+
+test('a tool whose rows move the page is no more than a change of the page where moving it can write, or change what is sent', () => {
+  const comes = (
+    on: 'enter-view' | 'leave-view' | 'hover',
+    d: object,
+  ): Node => ({
+    ...node('c', 'column', [text('ct', 'c')]),
+    on: [{ on, do: d as never }],
   })
-  const yes = text('yes', 'With a gift card', {
-    style: { base: { hidden: true }, ...when('true', false) },
-  })
-  const no = text('no', 'Without a card', { style: when('true', true) })
-  const tick = form(
-    'g',
-    [field('b', { key: 'b', label: 'B', input: 'checkbox' })],
-    {
-      tool: tool('fill'),
-      live: { source: 'save', load: 'submit', send: { b: { field: 'b' } } },
-    },
+  const cases: [string, Node[], 'read' | 'page'][] = [
+    [
+      'sets what is sent',
+      [shown, comes('enter-view', { value: 'code', to: 'x' })],
+      'page',
+    ],
+    [
+      'under the mouse',
+      [shown, comes('hover', { value: 'code', to: 'x' })],
+      'page',
+    ],
+    ['leaves', [shown, comes('leave-view', { clear: 'code' })], 'page'],
+    [
+      'posts',
+      [comes('enter-view', { load: 'blk' }), block('blk', 'save')],
+      'page',
+    ],
+    [
+      'reads',
+      [comes('enter-view', { load: 'blk' }), block('blk', 'read')],
+      'read',
+    ],
+    [
+      'sets what nothing sends',
+      [shown, comes('enter-view', { value: 'other', to: 'x' })],
+      'read',
+    ],
+    [
+      'posts as it comes',
+      [block('blk', 'save', { load: 'enter-view' })],
+      'page',
+    ],
+    [
+      'reads as it comes',
+      [block('blk', 'read', { load: 'enter-view' })],
+      'read',
+    ],
+  ]
+  for (const [what, kids, is] of cases)
+    assert.equal(classOf([...kids, ...search()], 'search'), is, what)
+  // it may still ask questions of its own
+  const doc = app([
+    shown,
+    comes('enter-view', { value: 'code', to: 'x' }),
+    lazy({
+      tool: { ...tool('refresh'), fields: [{ key: 'day', label: 'Day' }] },
+    }),
+    button('go', { on: [loads] }),
+  ])
+  assert.deepEqual(problems(doc), [])
+})
+
+test('a form that waits is refused where filling its field makes another block send', () => {
+  const doc = (on: object[], ...kids: Node[]) => {
+    const f = waiting([], false)
+    f.children![0]!.on = on.map(d => ({ on: 'change', do: d })) as never
+    return app([f, ...kids])
+  }
+  const refused = (d: SiteDocument) =>
+    problems(d).filter(m => /already send.*\(field "Name", id "a"\)/.test(m))
+      .length
+  const keep = { value: 'other', from: 'a' }
+  const sends = { send: { t: { value: 'other' } } }
+  assert.equal(
+    refused(doc([keep, { load: 'blk' }], block('blk', 'save', sends))),
+    1,
   )
-  tick.children![0]!.on = [{ on: 'change', do: { value: 'code', from: 'b' } }]
-  const doc = (inside: Node[]) => sending(inside, [tick], [], 'boolean')
-  assert.deepEqual(others(doc([yes, no])), [])
-  assert.deepEqual(unseen(doc([yes, no])), [])
-  // one of the two says nothing of the other word, and a sentence that always stands says nothing of either
-  assert.deepEqual(unseen(doc([yes])), UNSEEN)
-  assert.deepEqual(
-    unseen(doc([text('t', 'A gift card may be with it')])),
-    UNSEEN,
+  // with nothing of the form in it
+  assert.equal(refused(doc([{ load: 'blk' }], block('blk', 'save'))), 1)
+  // through the value alone
+  assert.equal(
+    refused(
+      doc([keep], block('blk', 'save', { ...sends, load: 'enter-view' })),
+    ),
+    1,
   )
-  // an answer can hold any word, so labels cannot cover them
-  assert.deepEqual(unseen(sending([yes, no], stores('code'))), UNSEEN)
+  assert.equal(
+    refused(
+      doc(
+        [keep],
+        block('l', 'read', {
+          load: 'view',
+          ...sends,
+          then: [{ store: 'code', field: 'c' }],
+        }),
+        block('blk', 'save', { load: 'view', send: { c: { value: 'code' } } }),
+      ),
+    ),
+    1,
+  )
+  // a read, a write behind the visitor's own press, and a value nothing sends
+  const press = button('b', { on: [{ on: 'click', do: { load: 'blk' } }] })
+  for (const d of [
+    doc([keep, { load: 'blk' }], block('blk', 'read', sends)),
+    doc([keep], block('blk', 'save', sends), press),
+    doc([keep]),
+  ])
+    assert.deepEqual(problems(d), [])
 })

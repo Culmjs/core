@@ -1835,7 +1835,7 @@ test('a form the visitor put away holds no other tool, and its unseen words stil
 
 /**
  * The steps of `inSteps` in a block that `away` hides and `again` shows, each a tool whose reply does it, with `choose`, which sets a value
- * the form sends; `told`: the form shows that value. `other` is a second form that waits.
+ * the form sends, and `look`, a search whose field sets it too; `told`: the form shows that value. `other` is a second form that waits.
  */
 const puttable = (told: boolean) => async (dir: string) => {
   await inSteps(dir)
@@ -1904,6 +1904,32 @@ const puttable = (told: boolean) => async (dir: string) => {
       },
       ...mover('away', 'off'),
       ...mover('again', 'on'),
+      {
+        id: 'look',
+        kind: 'form',
+        required: false,
+        tool: { name: 'look', description: 'Searches.' },
+        live: {
+          source: 'items',
+          load: 'trigger',
+          send: { q: { field: 'q' } },
+        },
+        children: [
+          {
+            id: 'lookq',
+            kind: 'field',
+            required: false,
+            props: { key: 'q', label: 'Q', required: false },
+            on: [{ on: 'change', do: { value: 'chosen', from: 'q' } }],
+          },
+          {
+            id: 'lookgo',
+            kind: 'button',
+            props: { label: 'Look', type: 'button' },
+            on: [{ on: 'click', do: { load: 'look' } }],
+          },
+        ],
+      },
       {
         id: 'picks',
         kind: 'list',
@@ -2003,11 +2029,36 @@ test('a site value that a tool set stands in the form when the visitor presses, 
   }
 })
 
-test('a form that waits and does not show the site value a tool can change is refused', async t => {
+test('a form that waits and does not show a site value it sends is refused', async t => {
   await assert.rejects(
     serveSite(t, { prepare: puttable(false) }),
-    /waits for the visitor and sends the site value ..?chosen.*the tool ..?choose/s,
+    /waits for the visitor and sends the site value ..?chosen/,
   )
+})
+
+test('neither a text in the last step nor the field that set a value shows what the press sends', async t => {
+  const site = await serveSite(t, { prepare: puttable(true) })
+  const p = await openPage(t, site.origin + '/account/')
+  const told = () =>
+    p.evaluate(`document.querySelector('[data-t=book] p').textContent`)
+  // a field sets the value, then something else does: the field keeps its words
+  await call(p, 'look', { q: 'A' })
+  await until(async () => (await told()) === 'A', 'the field set nothing')
+  await call(p, 'choose', { title: 'B' })
+  await until(async () => (await told()) === 'B', 'the row set nothing')
+  assert.equal(
+    await p.evaluate(`document.querySelector('[data-key=q]').value`),
+    'A',
+  )
+  // Enter in the first step sends the form: the visitor never comes to the last one
+  assert.deepEqual(await call(p, 'book', { password: 'R' }), {
+    pending: 'visitor',
+  })
+  await p.evaluate(focusOn('password'))
+  await stroke(p, 'Enter')
+  await until(() => saves(site).length, 'Enter sent nothing')
+  assert.equal(await p.evaluate(attr('[data-t=book]', 'data-s-step')), 'one')
+  assert.equal((saves(site)[0] as { code: string }).code, 'B')
 })
 
 test('an agent alone cannot bring unseen words past the visitor by putting the form away and back', async t => {
@@ -2021,6 +2072,12 @@ test('an agent alone cannot bring unseen words past the visitor by putting the f
   }
   await call(p, 'book', { password: 'R', guests: 2 })
   assert.deepEqual(await call(p, 'away'), BUSY)
+  // it only asks a list, but its field sets the value the form sends
+  assert.deepEqual(await call(p, 'look', { q: 'AGENT' }), BUSY)
+  assert.equal(
+    await p.evaluate(`document.querySelector('[data-t=book] p').textContent`),
+    'first',
+  )
   // the visitor puts it away: the tools are free, but for one that would wait in its place
   await view('off')
   assert.deepEqual(await call(p, 'other', { note: 'n' }), BUSY)
@@ -2294,8 +2351,11 @@ test('a form that hides itself answers with the values its reply stored, and a r
   })
 })
 
-/** The five minutes of an open call are `minutes` ms from when the page sets it: the scripts take the timer as they start. */
-const MINUTES = `{const real = setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 3e5 ? (window.minutes ?? ms) : ms, ...a)}`
+/**
+ * The five minutes of an open call end when a test says so: `opened` holds what the timer of each would run. A call sets it once its form
+ * waits, so its length also says that. The scripts take `setTimeout` as they start.
+ */
+const MINUTES = `{const real = setTimeout; window.opened = []; window.setTimeout = (f, ms, ...a) => ms === 3e5 ? opened.push(f) : real(f, ms, ...a)}`
 
 test('a form that waits answers what came back after the visitor’s press, and a later call ends the one before it', async t => {
   const site = await serveSite(t, {
@@ -2324,26 +2384,31 @@ test('a form that waits answers what came back after the visitor’s press, and 
     values: { ref: 'R-2' },
   })
   assert.deepEqual(saves(site), [{ password: 'R-2' }])
-  // no press in five minutes: here a clock that runs faster
+  // no press in five minutes
   await p.evaluate(
-    `window.minutes = 100; document.querySelector('[data-t=book]').setAttribute('data-s-sent', 'off')`,
+    `document.querySelector('[data-t=book]').setAttribute('data-s-sent', 'off')`,
   )
-  assert.deepEqual(await call(p, 'book', { password: 'R-3' }), {
-    pending: 'visitor',
-  })
+  await start('third', 'R-3')
+  await untilTrue(p, `opened.length === 3`)
+  await p.evaluate(`opened[2]()`)
+  await untilTrue(p, `window.third !== null`)
+  assert.deepEqual(await got('third'), { pending: 'visitor' })
   assert.equal(saves(site).length, 1)
 })
 
 test('an open call ends when its page goes or its time is over, and says that a form was sent once the visitor has sent it', async t => {
   const site = await serveSite(t, {
-    delay: { '/save': 6000 },
+    // no answer while the test runs
+    delay: { '/save': 60_000 },
     prepare: returning({ confirm: 'visitor' }),
   })
   const p = await openPage(t, site.origin + '/account/', MINUTES)
-  const start = () =>
-    p.evaluate(
+  const start = () => {
+    calls++
+    return p.evaluate(
       `window.first = null; ${calling('book', { password: 'R-1' })}.then(r => { window.first = r }); 0`,
     )
+  }
   const answer = async () => {
     await untilTrue(p, `window.first !== null`)
     return parse(await p.evaluate<string>(`window.first`))
@@ -2352,14 +2417,8 @@ test('an open call ends when its page goes or its time is over, and says that a 
     p.evaluate(
       `[...document.querySelectorAll('a')].find(a => a.pathname.replace(/\\/$/, '') === '${path}').click()`,
     )
-  // a page that has just come in fades, and the form waits once its fields can be seen
-  const waits = async () => {
-    await untilTrue(
-      p,
-      `document.querySelector('[data-key=password]').value === 'R-1'`,
-    )
-    await sleep(1200)
-  }
+  let calls = 0
+  const waits = () => untilTrue(p, `opened.length === ${calls}`)
   const listed = () =>
     within(async () => (await names(p)).includes('book'), 'book is not listed')
   const unknown = { ok: false, reason: 'timeout', sent: true }
@@ -2375,18 +2434,19 @@ test('an open call ends when its page goes or its time is over, and says that a 
   await start()
   await waits()
   await p.evaluate(send)
+  await until(() => saves(site).length === 1, 'the press sent nothing')
   await to('/about')
   assert.deepEqual(await answer(), unknown)
   assert.equal(saves(site).length, 1)
 
   await p.evaluate(`history.back()`)
   await listed()
-  await p.evaluate(`window.minutes = 3000`)
   await start()
   await waits()
   await p.evaluate(send)
+  await until(() => saves(site).length === 2, 'the press sent nothing')
+  await p.evaluate(`opened.at(-1)()`)
   assert.deepEqual(await answer(), unknown)
-  assert.equal(saves(site).length, 2)
 })
 
 test('a link’s tool answers the address it goes to, and a button’s command opens its layer', async t => {

@@ -195,7 +195,7 @@ test('a trigger-loaded tool records fire, and is read only for a GET with quiet 
         },
       ),
     ])
-  assert.deepEqual(accepted(doc('read', [{ show: 'seen', is: 'on' }])), [
+  assert.deepEqual(accepted(doc('read')), [
     {
       name: 'find',
       description: 'Does find.',
@@ -206,6 +206,11 @@ test('a trigger-loaded tool records fire, and is read only for a GET with quiet 
     },
   ])
   assert.equal(accepted(doc('write'))[0]!.class, 'send')
+  // a state it shows may hide a form that waits
+  assert.equal(
+    accepted(doc('read', [{ show: 'seen', is: 'on' }]))[0]!.class,
+    'page',
+  )
   // `confirm` belongs to a form tool: here it is not carried over
   const confirmed = doc('read')
   confirmed.pages[0]!.root.children![0]!.tool!.confirm = 'visitor'

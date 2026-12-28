@@ -76,6 +76,8 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
     'Its click may load only a block with live.load: "trigger" and no field in its form: a call would send what the visitor typed, or a form that waits for them. Load a block outside the form, or remove the tool.',
   unconfirmed:
     'It asks the visitor to confirm, but it can be sent without their press: a trigger other than a click loads it. Remove that trigger, or tool.confirm.',
+  fieldSends:
+    'It asks the visitor to confirm, but a call that fills this field would already send: its change trigger loads a block that writes, or sets a value that such a block sends. Load that block with a button, or remove the trigger',
 }
 
 const RETURNS =
@@ -162,7 +164,7 @@ function placedBad(
   const { fields } = f.node.tool!
   if (fields) {
     const o = f.origin as Origin
-    if (o.kind !== 'triggerLoaded' || o.class === 'send')
+    if (o.kind !== 'triggerLoaded' || !o.reads)
       return [
         'Only a tool that reads a list can ask questions of its own; a form asks with its fields.',
         'tool.fields',
@@ -283,10 +285,10 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
       }
     }
   }
-  for (const { form, sent, value, by } of unseenValues(doc, registry))
+  for (const { form, sent, value } of unseenValues(doc, registry))
     tell(
       form,
-      `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", which ${by}, but no text in the form always shows it, so their press could send what they never saw. Add a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside anything that hides, folds or repeats.`,
+      `The form "${form.id.slice(0, 41)}" waits for the visitor and sends the site value "${value}", but no text in the form always shows it, so their press could send what they never saw. Add a text to the form with the run { "text": "", "bind": { "from": "value", "field": "${value}" } }, outside its steps and anything that hides, folds, cuts or repeats. A field does not show it: to send what a field holds, send the field.`,
       `live.send.${sent}`,
     )
 }
