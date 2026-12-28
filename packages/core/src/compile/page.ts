@@ -734,19 +734,11 @@ export function siteElement(
   missingMedia?: Map<string, Problem>,
   barred?: Problem[],
   formTo?: Set<string>,
-  /** The parts of each page that links from other pages name (`sectionsAsked`). */
-  asked?: ReadonlyMap<string, ReadonlySet<string>>,
-  /** The site whose pages a link names a part of: a test hands `doc` without their blocks (`PageReuse.watch`). */
-  whole = doc,
+  others?: Pick<OtherPages, 'asked' | 'partAt'>,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
-  const known = new Map<string, ReturnType<typeof idsOn>>()
-  const idsAt = (slug: string) => {
-    const ids = known.get(slug) ?? idsOn(whole, slug)
-    known.set(slug, ids)
-    return ids
-  }
+  const partAt = others?.partAt ?? partsOf(doc)
   const ctx: ElementCtx = {
     classOf: p.classOf,
     rendered,
@@ -754,9 +746,9 @@ export function siteElement(
     links: {
       ...p.links,
       section: (slug, id) =>
-        idsAt(slug).get(id) === 'anchor'
+        partAt(slug, id) === 'anchor'
           ? id
-          : SAFE_ID.test(id) && (id.includes('.') || idsAt(slug).has(id))
+          : SAFE_ID.test(id) && (id.includes('.') || partAt(slug, id))
             ? domId(id)
             : undefined,
     },
@@ -783,7 +775,7 @@ export function siteElement(
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
     pageTree: root,
-    targets: pageTargets([header, root, footer], asked?.get(page.slug)),
+    targets: pageTargets([header, root, footer], others?.asked),
     ...marks,
   }
   const strip = (tag: string, cls: string, tree: Node, holds?: true) =>
@@ -881,6 +873,26 @@ export function statesOf(doc: SiteDocument): SiteStates {
   return { held, swaps }
 }
 
+/**
+ * All that the compile of a page is told of the blocks of other pages, as answers: each is in the key of the page (`compile/reuse.ts`).
+ * Never hand it the site itself, which a test could not tell from the page's own part of it.
+ */
+export type OtherPages = {
+  /** The parts of this page that links from other pages name (`sectionsAsked`). */
+  asked?: ReadonlySet<string>
+  states: SiteStates
+  /** What the page at this address has by this name. */
+  partAt(slug: string, id: string): 'block' | 'anchor' | undefined
+}
+export const partsOf = (doc: SiteDocument): OtherPages['partAt'] => {
+  const known = new Map<string, ReturnType<typeof idsOn>>()
+  return (slug, id) => {
+    const ids = known.get(slug) ?? idsOn(doc, slug)
+    known.set(slug, ids)
+    return ids.get(id)
+  }
+}
+
 export function build(
   doc: SiteDocument,
   page: BuiltPage,
@@ -898,9 +910,11 @@ export function build(
     }
   >,
   keep?: { tree?: HtmlNode },
-  parts = sectionsAsked(doc, options.data?.rows),
-  siteStates = statesOf(doc),
-  whole = doc,
+  others: OtherPages = {
+    asked: sectionsAsked(doc, options.data?.rows).get(page.slug),
+    states: statesOf(doc),
+    partAt: partsOf(doc),
+  },
 ): CompiledPage {
   // what the host says wins: one that keeps a document for each language knows its pages' languages
   options = {
@@ -957,8 +971,7 @@ export function build(
     missingMedia,
     barred,
     formTo,
-    parts,
-    whole,
+    others,
   )
   nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address
@@ -1023,7 +1036,7 @@ export function build(
     // Decided from what was written, not from the source trees: a node that is not drawn writes nothing for the script to read.
     // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script), `open`, and what
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
-    const { held, swaps } = siteStates
+    const { held, swaps } = others.states
     const states = anyElement(site, e =>
       Object.entries(e.attrs ?? {}).some(
         ([k, v]) =>

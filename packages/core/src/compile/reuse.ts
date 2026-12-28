@@ -6,7 +6,12 @@ import { sha256BytesHex } from '../registry/sha256.ts'
 import { SCRIPTS_DIGEST } from '../scripts/scriptsMin.ts'
 import { FRAMEWORK_VERSION } from './identity.ts'
 import type { Links } from './links.ts'
-import type { CompiledPage, CompileOptions, SiteStates } from './page.ts'
+import type {
+  CompiledPage,
+  CompileOptions,
+  OtherPages,
+  SiteStates,
+} from './page.ts'
 import type { SearchEntry } from './search.ts'
 
 /** What the compile of one page gives the site, as plain data: it can be written as JSON and read back. */
@@ -32,14 +37,15 @@ export type PageReuse = {
   get(key: string): KeptPage | undefined
   set(key: string, page: KeptPage): void
   /**
-   * For tests: what the compile of `page` is given in place of the site and its options, so a test can notice a read that is not in the
-   * key (`__tests__/reuseGuard.ts`). Which parts another page has is asked of the whole site, since those answers are in the key.
+   * For tests: what the compile of `page` is given in place of the site, its options and what it is told of the other pages, so a test
+   * can notice a read that is not in the key (`__tests__/reuseGuard.ts`).
    */
   watch?(
     page: BuiltPage,
     doc: SiteDocument,
     options: CompileOptions,
-  ): [SiteDocument, CompileOptions]
+    others: OtherPages,
+  ): [SiteDocument, CompileOptions, OtherPages]
 }
 
 const hash = (s: string) => sha256BytesHex(new TextEncoder().encode(s))
@@ -107,7 +113,7 @@ export function pageKeys(
       rest,
       data?.values,
       answers([header, footer, components, site, rows, data?.values]),
-      [more.states.swaps, [...more.states.held].sort()],
+      { ...more.states, held: [...more.states.held].sort() },
       [
         r.plugins(),
         r.kinds(),

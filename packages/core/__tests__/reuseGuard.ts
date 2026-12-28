@@ -1,3 +1,4 @@
+import { sectionsNamed } from '../src/document/sections.ts'
 import type { KeptPage, PageReuse } from '../src/index.ts'
 
 /** What the key of a page holds of the registry (compile/reuse.ts), and the same by one name. */
@@ -18,10 +19,13 @@ const REGISTRY = new Set<PropertyKey>([
 
 /**
  * Compiles every page with what its key leaves out taken away: the blocks and the row of every other page, the rows of a source it does
- * not name, a source's sample and what else the registry answers. A read of one throws, so the page fails, and is in `reads`.
+ * not name, a source's sample, what else the registry answers, and whether another page has a part that nothing in the key names. A read of one throws, so the page fails, and is in `reads`.
  *
  * A failure here means that a kept page would go stale after an edit. Put what is read into the key in `pageKeys`, as an answer where the
  * whole would compile every page, and add the edit to `EDITS` in `compile/reuse.spec.ts`.
+ *
+ * It sees what `compileOne` (compile/site.ts) is given. It cannot see a fact of the site that `compileSite` works out itself and hands to
+ * `compileOne` as a new argument, so none may be added there without its place in the key.
  */
 export function guarded(): PageReuse & { reads: string[]; pages: number } {
   const reads: string[] = []
@@ -38,7 +42,7 @@ export function guarded(): PageReuse & { reads: string[]; pages: number } {
     },
     get: () => undefined,
     set: (_, page) => void kept.push(page),
-    watch(page, doc, options) {
+    watch(page, doc, options, others) {
       const named = JSON.stringify([
         page,
         doc.header,
@@ -96,12 +100,31 @@ export function guarded(): PageReuse & { reads: string[]; pages: number } {
           return Reflect.get(r, k) as unknown
         },
       })
+      const asks = sectionsNamed(
+        [page.root, { ...doc, pages: [] }, given, options.data?.values],
+        doc.pages,
+      )
       return [
         { ...doc, pages },
         {
           ...options,
           registry,
           ...(options.data && { data: { ...options.data, rows } }),
+        },
+        {
+          // each answer the key holds, by name: a new one has to be put in the key, then here
+          ...Object.fromEntries(
+            Object.keys(others)
+              .filter(k => !['asked', 'states', 'partAt'].includes(k))
+              .map(k => [k, no(`"${page.id}": "${k}" of the other pages`)]),
+          ),
+          asked: others.asked,
+          // the key holds every field of it
+          states: others.states,
+          partAt: (slug, id) =>
+            slug === page.slug || asks.get(slug)?.has(id)
+              ? others.partAt(slug, id)
+              : no(`"${page.id}": whether "${slug}" has "${id}"`),
         },
       ]
     },

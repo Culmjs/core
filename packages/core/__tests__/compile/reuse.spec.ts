@@ -481,7 +481,12 @@ test('the guard notices a read of another page, of rows and of the registry that
   const s = site()
   const [page] = s.doc.pages
   const g = guarded()
-  const [doc, options] = g.watch!(page!, s.doc, s.options)
+  const others = {
+    asked: new Set<string>(),
+    states: { held: new Set<string>(), swaps: false },
+    partAt: () => 'block' as const,
+  }
+  const [doc, options, told] = g.watch!(page!, s.doc, s.options, others)
   assert.equal(doc.pages[0], page)
   for (const read of [
     () => doc.pages[1]!.root,
@@ -490,9 +495,16 @@ test('the guard notices a read of another page, of rows and of the registry that
     () => options.data!.rows.items,
     () => options.registry.source('items')!.sample,
     () => options.registry.rules(),
+    // the first is a part no link of this page or of the site names
+    () => told.partAt('/deux', 'd1'),
+    () => told.partAt('/nowhere', 'x'),
+    () => g.watch!(page!, s.doc, s.options, { ...others, more: 1 } as never),
   ])
     assert.throws(read, /is not in the key of the page/)
-  assert.equal(g.reads.length, 6)
+  assert.equal(g.reads.length, 9)
+  // its own parts, and one that a link of the site names
+  assert.equal(told.partAt(page!.slug, 'any'), 'block')
+  assert.equal(told.partAt('/sync', 'merge'), 'block')
 })
 
 type Keys = Parameters<typeof pageKeys>
@@ -543,6 +555,8 @@ test('the key of a page holds each thing its compile reads', () => {
       void (k[3].states = { ...k[3].states, held: new Set() }),
     'a state that swaps': k =>
       void (k[3].states = { ...k[3].states, swaps: true }),
+    'whatever else is said of the states of the site': k =>
+      void (k[3].states = { ...k[3].states, more: 1 } as never),
     'a site value': k => void (k[1].data!.values = { open: 'no' }),
     'the address of a page': k => void (k[2].page = x => `/docs${x}`),
     'what the links answer': k =>

@@ -1,9 +1,9 @@
 import { langOf } from '../document/languages.ts'
 import { searchOf } from '../document/search.ts'
 import { href } from './links.ts'
-import { pageKeys, type PageReuse } from './reuse.ts'
+import { pageKeys, type KeptPage, type PageReuse } from './reuse.ts'
 import { searchEntries, searchPath, type SearchEntry } from './search.ts'
-import { pageSource } from '../data/index.ts'
+import { pageSource, type BuiltPage } from '../data/index.ts'
 import { feedXml, FEED_PATH, type Feed } from './feed.ts'
 import { pageUrl, sitemap } from './pageHead.ts'
 import { redirectProblems } from '../validate/redirects.ts'
@@ -25,6 +25,8 @@ import {
   checkedInput,
   type CompiledPage,
   type CompileOptions,
+  type OtherPages,
+  partsOf,
   resolve,
   statesOf,
 } from './page.ts'
@@ -88,6 +90,53 @@ const cacheControl = (c: boolean | number) =>
     : c === true
       ? 'public, max-age=0, must-revalidate'
       : `public, max-age=${c}`
+
+/**
+ * One page and what the site takes of it, all of which is kept for the next build. It stands outside `compileSite`, so that it reads
+ * nothing but what it is given: each argument is in the key of the page (`pageKeys`), and a new one belongs there too.
+ */
+function compileOne(
+  doc: SiteDocument,
+  page: BuiltPage,
+  options: CompileOptions,
+  effects: ReturnType<typeof checkedInput>['effects'],
+  others: OtherPages,
+  also: { llms: boolean; searches: boolean },
+): Omit<KeptPage, 'page'> & { page: CompiledPage } {
+  const keep: { tree?: HtmlNode } = {}
+  const hashes = new Set<string>()
+  const modules = new Map<string, WasmModule>()
+  const r = build(
+    doc,
+    page,
+    { ...options, mode: 'live' },
+    effects,
+    hashes,
+    modules,
+    keep,
+    others,
+  )
+  // a twin that cannot be written is this page's problem, like any other page failure
+  const tree = r.ok ? keep.tree : undefined
+  const to =
+    also.searches && href({ page: page.slug }, doc, resolve(doc, options).links)
+  return {
+    page: r,
+    hashes: [...hashes],
+    wasm: [...modules.values()].map(
+      ({ name, sha256, bytes, transportBytes }) => ({
+        name,
+        sha256,
+        bytes,
+        transportBytes,
+      }),
+    ),
+    ...(also.llms && tree
+      ? { twin: writeMarkdown(tree, { title: page.title }) }
+      : {}),
+    ...(to && tree ? { search: searchEntries(page, to, tree) } : {}),
+  }
+}
 
 /**
  * Every page that is on, as a file: `index.html` for the slug `/`, `<slug>/index.html` for the rest. A page that fails is left out and its problems come back
@@ -177,12 +226,14 @@ export function compileSite(
   const searched = new Set<string>()
   const asked = sectionsAsked(doc, options.data?.rows)
   const states = statesOf(doc)
+  const partAt = partsOf(doc)
+  const also = { llms: !!more?.llms, searches }
   let reused = 0
   const keyOf =
     more?.reuse &&
     pageKeys(doc, options, links, {
       salt: more.reuse.salt,
-      also: [!!more.llms, searches],
+      also,
       asked,
       states,
     })
@@ -193,43 +244,22 @@ export function compileSite(
     let one = key === undefined ? undefined : more!.reuse!.get(key)
     if (one) reused++
     else {
-      const keep: { tree?: HtmlNode } = {}
-      const own = new Set<string>()
-      const modules = new Map<string, Omit<WasmModule, 'pages'>>()
       try {
-        const [from, how] = more?.reuse?.watch?.(page, doc, live) ?? [doc, live]
-        r = build(
-          from,
-          page,
-          how as typeof live,
-          effects,
-          own,
-          modules as Map<string, WasmModule>,
-          keep,
-          asked,
+        const others = {
+          asked: asked.get(page.slug),
           states,
+          partAt,
+        }
+        const [from, how, told] = more?.reuse?.watch?.(
+          page,
           doc,
-        )
-        // inside the try: a twin that cannot be written is this page's problem, like any other page failure
-        if (r.ok) {
-          const { tree } = keep
-          const to = searches && href({ page: page.slug }, from, links)
-          one = {
-            page: r,
-            hashes: [...own],
-            wasm: [...modules.values()].map(
-              ({ name, sha256, bytes, transportBytes }) => ({
-                name,
-                sha256,
-                bytes,
-                transportBytes,
-              }),
-            ),
-            ...(more?.llms && tree
-              ? { twin: writeMarkdown(tree, { title: page.title }) }
-              : {}),
-            ...(to && tree ? { search: searchEntries(page, to, tree) } : {}),
-          }
+          live,
+          others,
+        ) ?? [doc, live, others]
+        const made = compileOne(from, page, how, effects, told, also)
+        r = made.page
+        if (made.page.ok) {
+          one = { ...made, page: made.page }
           if (key !== undefined) more?.reuse?.set(key, one)
         }
       } catch (e) {
