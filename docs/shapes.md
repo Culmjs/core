@@ -118,16 +118,16 @@ The values, the ends of the axis and `format` are the same in both. In the narro
 
 ### Numbers and languages
 
-The numbers of the axis, and the shares of a donut, are written as the page's language writes them: `21,000` in English, `21.000` in German, `۲۱٬۰۰۰` in Persian. The thousands mark comes from five digits up. Your `labels` and names stay as you wrote them, so a year is never changed. The way of each language is a table in Culm, so a page is the same whichever machine builds it. It has some 145 languages. A page in another one gets English numbers, and `culm check` says so in a line of advice (`chart-language`). `ar` writes the digits 0 to 9; `ar-EG` and other countries that use them write the Arabic ones.
+The numbers of the axis, and the shares of a donut, are written as the page's language writes them: `21,000` in English, `21.000` in German, `۲۱٬۰۰۰` in Persian. The thousands mark comes from five digits up. Your `labels` and names stay as you wrote them, so a year is never changed. The way of each language is a table in Culm, so a page is the same whichever machine builds it. It has some 145 languages, and their countries where these write in another way: `es-MX`, `de-CH`, `pt-PT`. A page in another one gets English numbers, and `culm check` says so in a line of advice (`chart-language`). `ar` writes the digits 0 to 9; `ar-EG` and other countries that use them write the Arabic ones.
 
 On a right-to-left page a chart is turned round: the first value stands at the right, and so do the numbers of the axis and the start of the legend. Write your values and labels in their own order, first to last, in every language. `"dir": "ltr"` or `"dir": "rtl"` on a chart keeps one direction on every page.
 
 `format` on a bar, line or area chart adds a currency, a unit, or both:
 
-| Key        | Value                                                                                                                               |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `currency` | Three capital letters, such as `"GBP"`. The sign and its place follow the language: `£21,000`, `21.000 £`                           |
-| `unit`     | 1 to 12 characters, written after the number as they are. Write the space yourself: `" °C"`, `"%"`, `"k"`. With a currency: `"/kg"` |
+| Key        | Value                                                                                                                                                                                                                  |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `currency` | Three capital letters, such as `"GBP"`. The sign and its place follow the language: `£21,000`, `21.000 £`. Money of another country has a sign that is not taken for the reader's own: `US$` in `en-CA`, `JP¥` in `zh` |
+| `unit`     | 1 to 12 characters, written after the number as they are. Write the space yourself: `" °C"`, `"%"`, `"k"`. With a currency: `"/kg"`                                                                                    |
 
 ```json node
 {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   WAYS,
@@ -42,61 +42,162 @@ test('a number is written as its language writes it', () => {
 })
 
 /**
- * Where the table is not what `Intl` of CLDR 49 says. Punjabi in Arabic letters parts the digits by three, and the table by two after the
- * first three, as for the rest of Punjabi. Austria writes money with a point (€ 21.000) and Swiss English as other
- * English (€21,000), and the table has one thousands mark for a language.
+ * What CLDR 49 says, stored, so that a Node with other data holds the table to it too. `numbers`: five texts (`TEXTS`), then the locales that
+ * write them. `signs`: a currency and its sign, then the locales, for those where the short sign is the reader's own money.
+ * To write it again, for a newer CLDR: `CULM_WRITE_CLDR=1` and this file, on a Node that has it.
  */
-const DIFFER = ['pa-pk number', 'pa-arab number', 'en-ch money', 'de-at money']
+const FILE = new URL('./cldr-numbers.json', import.meta.url)
+type Stored = {
+  cldr: string
+  numbers: Record<string, string>
+  signs: Record<string, string>
+}
+const stored = JSON.parse(readFileSync(FILE, 'utf8')) as Stored
+// marks of direction are left out: Safari heeds none in a drawing
+const seen = (s: string) => s.replace(/[\u200e\u200f\u061c]/g, '')
+
+/** The five texts of a language, by the table and by `Intl`. */
+/** Where the table is as plain as CLDR, with another sign: one row says it for all Chinese, and one for all Arabic. */
+const SIGNS_DIFFER = [
+  'zh-HK JPY: JP¥, not ¥',
+  'zh-MO JPY: JP¥, not ¥',
+  'zh-Hant-HK JPY: JP¥, not ¥',
+  'zh-Hant-MO JPY: JP¥, not ¥',
+  'zh-Hant-MY JPY: JP¥, not ¥',
+  'ar-SS GBP: UK£, not GB£',
+]
+
+const TEXTS: {
+  v: number
+  decimals: number
+  form: NumberForm
+  options: Intl.NumberFormatOptions
+}[] = [
+  { v: 1234567.5, decimals: 1, form: {}, options: {} },
+  { v: -9999, decimals: 0, form: {}, options: {} },
+  {
+    v: 33.33,
+    decimals: 2,
+    form: { percent: true },
+    options: { style: 'percent', maximumFractionDigits: 2 },
+  },
+  // pounds: a sign that is no letter, and that no language has a way of its own for, as some have for the euro
+  ...[12345.5, -12345.5].map(v => ({
+    v,
+    decimals: 2,
+    form: { currency: 'GBP' },
+    options: {
+      style: 'currency',
+      currency: 'GBP',
+      currencyDisplay: 'narrowSymbol',
+    } as const,
+  })),
+]
+const byIntl = (lang: string) =>
+  TEXTS.map(({ v, form, options }) =>
+    seen(
+      new Intl.NumberFormat(lang, { useGrouping: 'min2', ...options }).format(
+        form.percent ? v / 100 : v,
+      ),
+    ),
+  ).join('|')
+const byTable = (lang: string) =>
+  TEXTS.map(({ v, decimals, form }) =>
+    numberText(v, decimals, { lang, ...form }),
+  ).join('|')
+const plain = (s: string) => s.replace(/(UK|GB)£|£GB|GBP/g, '£')
+const signByIntl = (lang: string, currency: string) =>
+  seen(
+    new Intl.NumberFormat(lang, { style: 'currency', currency })
+      .formatToParts(5)
+      .find(p => p.type === 'currency')!.value,
+  )
 
 const cldr = process.versions.cldr
-test(
-  'every row of the table is what CLDR 49 says',
-  { skip: cldr?.startsWith('49') ? false : `Intl has CLDR ${cldr} here` },
-  () => {
-    // marks of direction are left out: Safari heeds none in a drawing
-    const seen = (s: string) => s.replace(/[\u200e\u200f\u061c]/g, '')
-    const differ: string[] = []
-    for (const lang of WAYS.flatMap(([langs]) => langs.split(' '))) {
-      const same = (
-        what: string,
-        ours: string,
-        options: Intl.NumberFormatOptions,
-        v: number,
-      ) => {
-        const theirs = seen(
-          new Intl.NumberFormat(lang, {
-            useGrouping: 'min2',
-            ...options,
-          }).format(v),
-        )
-        if (ours !== theirs) differ.push(`${lang} ${what}`)
-      }
-      // `Intl` falls back to the machine's language for one it does not have, which would compare nothing
-      assert.deepEqual(Intl.NumberFormat.supportedLocalesOf(lang).length, 1)
-      const f = { lang }
-      same('number', numberText(1234567.5, 1, f), {}, 1234567.5)
-      same('minus', numberText(-9999, 0, f), {}, -9999)
-      same(
-        'percent',
-        numberText(33.33, 2, { lang, percent: true }),
-        { style: 'percent', maximumFractionDigits: 2 },
-        0.3333,
-      )
-      same(
-        'money',
-        numberText(21000, 0, { lang, currency: 'EUR' }),
-        {
-          style: 'currency',
-          currency: 'EUR',
-          currencyDisplay: 'narrowSymbol',
-          maximumFractionDigits: 0,
-        },
-        21000,
-      )
+const skip = cldr?.startsWith('49') ? false : `Intl has CLDR ${cldr} here`
+if (process.env.CULM_WRITE_CLDR && !skip) {
+  const group = (list: [string, string][]) => {
+    const by: Record<string, string> = {}
+    for (const [k, lang] of list) by[k] = by[k] ? `${by[k]} ${lang}` : lang
+    return by
+  }
+  const words = (o: Record<string, string>) =>
+    Object.values(o).flatMap(s => s.split(' '))
+  writeFileSync(
+    FILE,
+    `${JSON.stringify(
+      {
+        cldr: '49.0',
+        numbers: group(words(stored.numbers).map(l => [byIntl(l), l])),
+        signs: group(
+          Object.entries(stored.signs).flatMap(([k, langs]) => {
+            const currency = k.slice(0, 3)
+            return langs
+              .split(' ')
+              .map((l): [string, string] => [
+                `${currency} ${signByIntl(l, currency)}`,
+                l,
+              ])
+          }),
+        ),
+      } satisfies Stored,
+      null,
+      2,
+    )}\n`,
+  )
+}
+
+test('every language of the table, in every country CLDR 49 has for it, writes a number as CLDR does', () => {
+  const differ: string[] = []
+  const held = new Set<string>()
+  for (const [want, langs] of Object.entries(stored.numbers))
+    for (const lang of langs.split(' ')) {
+      held.add(lang.toLowerCase())
+      // the sign itself has its own test
+      if (plain(byTable(lang)) !== plain(want))
+        differ.push(`${lang}: ${byTable(lang)}, not ${want}`)
     }
-    assert.deepEqual(differ, DIFFER)
-  },
-)
+  // Sorani and Kurmanji have one code in Iraq, and the table cannot tell the Latin letters there
+  assert.deepEqual(
+    differ.map(d => d.split(':')[0]),
+    ['ku-Latn-IQ'],
+    differ.join('\n'),
+  )
+  assert.ok(held.size > 600)
+  // and no row is without a stored text
+  for (const lang of WAYS.flatMap(([langs]) => langs.split(' ')))
+    assert.ok(held.has(lang), lang)
+})
+
+test('money that is not the reader’s own is not written with the sign of their own', () => {
+  const sign = (lang: string, currency: string) =>
+    numberText(5, 0, { lang, currency })
+      .replace(/[\p{Nd}]|^\s|\s$/gu, '')
+      .trim()
+  const differ: string[] = []
+  for (const [k, langs] of Object.entries(stored.signs)) {
+    const [currency, want] = [k.slice(0, 3), k.slice(4)]
+    for (const lang of langs.split(' ')) {
+      const ours = sign(lang, currency)
+      if (ours !== want)
+        differ.push(`${lang} ${currency}: ${ours}, not ${want}`)
+    }
+  }
+  assert.deepEqual(differ, SIGNS_DIFFER)
+  assert.equal(sign('en-CA', 'CAD'), '$')
+  assert.equal(sign('zh', 'CNY'), '¥')
+  assert.equal(sign('ja', 'JPY'), '¥')
+  for (const lang of ['en', 'en-US', 'es-PR', 'de'])
+    assert.equal(sign(lang, 'USD'), '$', lang)
+})
+
+test('the stored texts are those of `Intl`', { skip }, () => {
+  for (const [want, langs] of Object.entries(stored.numbers))
+    for (const lang of langs.split(' ')) assert.equal(byIntl(lang), want, lang)
+  for (const [k, langs] of Object.entries(stored.signs))
+    for (const lang of langs.split(' '))
+      assert.equal(signByIntl(lang, k.slice(0, 3)), k.slice(4), `${lang} ${k}`)
+})
 
 test('a language is in the table by its own code or by that of its country', () => {
   for (const lang of ['en', 'pt-Latn-BR', 'zh-TW', 'ja', 'fa-AF', 'ur'])
@@ -125,6 +226,12 @@ test('right to left, a text comes in the order it is seen, and one with Arabic o
   assert.equal(said(5, { lang: 'he', currency: 'ILS', unit: '/kg' }), '₪/kg_5')
   assert.equal(said(5, { lang: 'fa', unit: ' درجه' }), '۵ درجه')
   assert.equal(said(5, { lang: 'ar-EG', currency: 'EGP' }), '٥_ج.م.')
+  // letters turn the text round, so the minus is said after the digits to be seen before them; with Arabic digits it stands at their right
+  assert.equal(said(-5, { lang: 'fa', unit: ' درجه' }), '۵\u2212 درجه')
+  assert.equal(said(-5, { lang: 'he', unit: ' ק״מ' }), '5- ק״מ')
+  assert.equal(said(-5, { lang: 'fa', currency: 'IRR' }), 'ریال_۵\u2212')
+  assert.equal(said(-5, { lang: 'ar-MA', currency: 'MAD' }), '5-_د.م.')
+  assert.equal(said(-5, { lang: 'ar-EG', currency: 'EGP' }), '-٥_ج.م.')
 })
 
 test('the machine that builds has no say in a number', () => {
