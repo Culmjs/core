@@ -82,8 +82,18 @@ export function hostSearch(d: Document, w: Window): void {
                 1e9,
               ),
             )
-            const from =
-              at > 40 && at < 1e9 ? e.x.lastIndexOf(' ', at - 40) + 1 : 0
+            // folding makes a text shorter or longer: the word is where the text before it folds to that length
+            let word = 0,
+              end = at < 1e9 ? e.x.length : 0
+            while (word < end) {
+              const mid = (word + end) >> 1
+              if (fold(e.x.slice(0, mid + 1)).length > at) end = mid
+              else word = mid + 1
+            }
+            // from the start of a word some way before it, or of a letter where the language puts no space between words
+            let from = word > 40 ? e.x.lastIndexOf(' ', word - 40) + 1 : 0
+            if (word - from > 80) from = word - 40
+            while (from && /[\p{M}\u200c\udc00-\udfff]/u.test(e.x[from])) from--
             const v: J = {
               t: e.t,
               p: e.p,
@@ -91,7 +101,7 @@ export function hostSearch(d: Document, w: Window): void {
               u: e.u,
               x:
                 (from ? '\u2026' : '') +
-                e.x.slice(from, from + 140) +
+                e.x.slice(from, from + 140).replace(/[\ud800-\udbff]$/, '') +
                 (e.x.length > from + 140 ? '\u2026' : ''),
             }
             const put = (s: string) =>

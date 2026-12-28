@@ -35,6 +35,27 @@ const heading = (id: string, words: string): Node => ({
   props: { level: 'h2', anchor: id, runs: [{ text: words }] },
 })
 
+/** Texts that folding makes longer or shorter, or that have no spaces: what is typed, the word as the page writes it, and the text with it at its end. */
+const EXCERPTS: [
+  id: string,
+  typed: string,
+  shown: string,
+  around: string,
+  end: string,
+][] = [
+  ['ko', '충돌', '충돌', '두 기기가 서로 맞춥니다. ', '여기서 충돌 해결.'],
+  ['pe', 'پایانه', 'پایانه', 'می‌خواهم نوشته‌ها را ببینم. ', 'این پایانه است.'],
+  ['ar', 'خاتمة', 'خَاتِمَةٌ', 'كَتَبَ الطَّالِبُ دَرْسًا. ', 'هُنَا خَاتِمَةٌ لَهُ.'],
+  [
+    'ja',
+    '衝突',
+    '衝突',
+    'データがプログラムで同期されます。',
+    'ここで衝突を直す。',
+  ],
+  ['th', 'ขัดแย้ง', 'ขัดแย้ง', 'อุปกรณ์สองเครื่องซิงค์กันที่นี่', 'แก้ข้อขัดแย้งตรงนี้'],
+]
+
 /** A site that swaps, with its search in a dialog of the header. */
 function site() {
   const doc = siteWith([text('home', 'Home page')], { navigation: 'swap' })
@@ -95,6 +116,9 @@ function site() {
     page('fa', 'راهنما', [text('f1', 'این یک كتاب فارسي است و می‌خواهم.')]),
     page('c', 'Third', [text('c1', 'conflict one')]),
     page('d', 'Fourth', [text('d1', 'conflict two <b>& more')]),
+    ...EXCERPTS.map(([id, , , around, end]) =>
+      page(id, id, [text(`${id}1`, around.repeat(80) + end)]),
+    ),
     { ...page('blog', 'Blog', [text('b1', 'a conflict')]), slug: '/blog' },
   ]
   return doc
@@ -273,3 +297,18 @@ test('an index that does not load says so, and the next word asks again', async 
     assert.equal(await js(p, said), 'Results: 1')
   }, broken)
 })
+
+test('the excerpt shows the word that was found, whatever folding does to the text', () =>
+  open(async p => {
+    await chord(p, '/')
+    const wrong: string[] = []
+    for (const [id, typed, shown] of EXCERPTS) {
+      await type(p, typed)
+      const [first] = await hits(p)
+      assert.equal(first?.[0], id)
+      if (!first[2]!.includes(shown)) wrong.push(`${id}: ${first[2]}`)
+      assert.ok(first[2]!.length < 145, id)
+      assert.doesNotMatch(first[2]!, /^…\p{M}/u)
+    }
+    assert.deepEqual(wrong, [])
+  }))

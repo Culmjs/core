@@ -73,6 +73,7 @@ function docs(
     },
     { ...page('old', '/docs/old', 'Old', [text('o1', 'gone')]), search: false },
     page('blog', '/blog', 'Blog', [text('b1', 'news')]),
+    { ...page('none', '/none', 'None', [text('n1', 'lost')]), notFound: true },
   ]
   return doc
 }
@@ -109,7 +110,7 @@ test('a site with a search list writes one index, a section for each heading wit
       },
     ],
   )
-  // the page that says `search: false` is out, and the list of hits is no text of its own page
+  // the page that says `search: false` and the one for a missing address are out, and the list of hits is no text of its own page
   assert.deepEqual(
     index.map(e => e.t),
     ['Home', 'Sync', 'Merge', 'Blog'],

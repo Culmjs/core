@@ -31,7 +31,7 @@ export const searchOf = (
 
 /** Whether a page is in the index of the search. */
 export const isSearched = (p: Page): boolean =>
-  hasAddress(p) && !p.notFound && p.search !== false
+  hasAddress(p) && p.search !== false
 
 /** The pages a search list shows before anything is typed. */
 export const searchPages = (doc: SiteDocument, s: Search): Page[] =>
