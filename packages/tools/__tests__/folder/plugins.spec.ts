@@ -11,7 +11,7 @@ import {
   rmSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { agentsMayTurnToolsOn, loadPlugins } from '../../src/folder/plugins.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -732,7 +732,7 @@ const listsX = files({ 'culm.json': '{\n "plugins": [\n  "x"\n ]\n}' })
 
 async function refusedInside(dir: string, root: string) {
   const r = await loadPlugins(dir, listsX)
-  const message = `Plug-in "x" is inside the project (${root}). A code plug-in is loaded only from node_modules.`
+  const message = `Plug-in "x" is inside the project (${root}). A code plug-in is loaded only from node_modules. While you write it, run: culm dev --plugin ./${relative(realpathSync(dir), root)}`
   assert.deepEqual(r.problems, [
     {
       code: 'POLICY_VIOLATION',
@@ -908,7 +908,7 @@ test('a package root above the project whose entry is inside the project is refu
     link(dir, base)
     const entry = join(at, 'index.js')
     const r = await loadPlugins(dir, listsX)
-    const message = `Plug-in "x" is inside the project (${entry}). A code plug-in is loaded only from node_modules.`
+    const message = `Plug-in "x" is inside the project (${entry}). A code plug-in is loaded only from node_modules. While you write it, run: culm dev --plugin ..`
     assert.deepEqual(
       r.problems.map(p => [p.code, p.message, p.line]),
       [['POLICY_VIOLATION', message, 3]],

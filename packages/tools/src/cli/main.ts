@@ -90,6 +90,9 @@ Commands:
                                (in a folder with culm-package.json: validate that
                                package of data; a code plug-in is checked by a
                                site that lists it)
+                               --plugin <folder> on dev, build and check runs the
+                               plug-in you are writing in that folder, with your
+                               rights; give it again for another
   add <spec>                   copy a package, name@1.2.3 or git+https://…#<commit>,
                                into packages/ and wait for approval
   add font <family> [--weights 400,700] [--italic]
@@ -333,6 +336,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         name: { type: 'string' },
         weights: { type: 'string' },
         italic: { type: 'boolean' },
+        plugin: { type: 'string', multiple: true },
       },
     })
   } catch (e) {
@@ -364,11 +368,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       classes?: true
       render?: true
       name?: true
+      plugin?: true
     }
   > = {
-    dev: { args: 0, port: true },
-    build: { args: 0 },
-    check: { args: 0, chrome: true, classes: true },
+    dev: { args: 0, port: true, plugin: true },
+    build: { args: 0, plugin: true },
+    check: { args: 0, chrome: true, classes: true, plugin: true },
     add: { args: held ? [1, Infinity] : 1 },
     approve: { args: 1 },
     agents: { args: 1, name: true },
@@ -406,6 +411,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return usage(`culm ${command} has no --from.`)
   if (values.classes !== undefined && !want.classes)
     return usage(`culm ${command} has no --classes.`)
+  if (values.plugin !== undefined && !want.plugin)
+    return usage(`culm ${command} has no --plugin.`)
   if (values.name !== undefined && !(want.name && args[0] === 'on'))
     return usage('--name is for culm agents on.')
   if ((values.weights !== undefined || values.italic) && held !== 'font')
@@ -651,8 +658,14 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       ])
       return 1
     }
+    const plugins = values.plugin ?? []
+    for (const folder of plugins)
+      err(`Running the plug-in in ${readable(folder)} with your rights.\n`)
     if (command === 'dev') {
-      const s = await startDev(cwd, port === undefined ? {} : { port })
+      const s = await startDev(cwd, {
+        ...(port !== undefined && { port }),
+        plugins,
+      })
       if (s.notice) err(`${s.notice}\n`)
       out(`Serving ${s.url}\n`)
       await untilStopped()
@@ -705,7 +718,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       return 0
     }
 
-    const project: Project = await openProject(cwd)
+    const project: Project = await openProject(cwd, { plugins })
     const { loaded } = project
     // a plug-in, a block file or a data field that fails leaves no registry to serve; any other problem is the agent's to see, located
     const registryProblem = (p: Located) =>

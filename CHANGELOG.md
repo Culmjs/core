@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- - `culm dev`, `culm build` and `culm check` take `--plugin <folder>`: the code plug-in you are writing runs from its folder, in TypeScript if you like, with no install, and `culm dev` loads it again on each save. Only a command line can name it ([folder-sites.md](docs/folder-sites.md#a-plug-in-you-are-writing)).
 - **`culm build`, `culm check` and a write reply say what a page asks for and leaves out.** An icon Culm does not have, a link to a page that is not there, a block hidden at every width, `textColumns` on a row, column or list, and `letters` motion on a joined script. Build and check also name a value from `site` that nobody supplies, and the build a live list that shows fewer rows than `repeat.max`. None of them fails the build. The list is `silentLosses(doc, data?)` in `@culmjs/core/measure`.
 - **`forms` in `culm.json` gives each static form the address it posts to**, by its `formId`: `"forms": { "Contact": "https://...", "Sign in": { "to": "/sign-in", "passwords": true } }`. A folder site had no way to say it, so its forms posted to their own page. The page's policy allows each address, and `culm build` and `culm check` name a form that has none.
 - **`links.form(id)` is asked for each form**, and `links.passwords` may be a function of the same id. One address was used for every form of a site.

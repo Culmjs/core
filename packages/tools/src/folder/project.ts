@@ -73,10 +73,15 @@ const linksOf = ({ forms }: ProjectConfig): Links => ({
  */
 export async function openProject(
   dir: string,
-  options?: { cache?: boolean },
+  options?: {
+    cache?: boolean
+    /** Folders of plug-ins being written: only from a person's command line. */
+    plugins?: readonly string[]
+  },
 ): Promise<Project> {
   const abs = resolve(dir)
-  const useCache = options?.cache !== false
+  const folders = options?.plugins ?? []
+  const useCache = options?.cache !== false && !folders.length
   const { files, refused, unreadable } = await readFolder(dir)
   // the packages are read from disk every time: the lock and every byte of each package are part of what the project is
   const packages = await readPackages(dir)
@@ -120,7 +125,7 @@ export async function openProject(
           notices: cached.pluginNotices,
           plugins: cached.plugins,
         }
-      : await loadPlugins(dir, files, packages)
+      : await loadPlugins(dir, files, packages, folders)
     const loaded = await loadFiles(
       files,
       plugins.registry,
@@ -163,6 +168,7 @@ export async function openProject(
     dir,
     files,
     packages,
+    folders,
   )
   const loaded = await loadFiles(
     files,

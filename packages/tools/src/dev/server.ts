@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
-import { createReadStream, watch } from 'node:fs'
+import { createReadStream, existsSync, watch } from 'node:fs'
 import type { FSWatcher } from 'node:fs'
 import {
   lstat,
@@ -56,7 +56,7 @@ const forDev = (policy: string) =>
  */
 export async function startDev(
   dir: string,
-  options: { port?: number } = {},
+  options: { port?: number; plugins?: readonly string[] } = {},
 ): Promise<{
   url: string
   port: number
@@ -114,6 +114,7 @@ export async function startDev(
     return JSON.stringify([
       project.loaded.files.map(f => [f.path, f.text]),
       pkgs,
+      project.plugins.loaded.map(p => p.hash),
       project.loaded.problems,
       media.sort(),
     ])
@@ -123,7 +124,7 @@ export async function startDev(
 
   async function reload(): Promise<void> {
     try {
-      const project = await openProject(root)
+      const project = await openProject(root, { plugins: options.plugins })
       const now = await stamp(project)
       // the file system may report one save in two bursts more than the pause apart; the second finds nothing new
       const same = now === last
@@ -250,6 +251,16 @@ export async function startDev(
     },
   )
   watcher.on('error', () => {})
+  // a plug-in being written may stand anywhere; inside the project the watcher above sees it too, and one save is one reload
+  const pluginWatchers = (options.plugins ?? [])
+    .map(folder => resolve(root, folder))
+    .filter(folder => existsSync(folder))
+    .map(folder =>
+      watch(folder, { recursive: true }, (_e, name) => {
+        if (!name || !/(^|[\\/])node_modules([\\/]|$)/.test(name.toString()))
+          schedule()
+      }).on('error', () => {}),
+    )
 
   const page = (html: string) => {
     const at = html.lastIndexOf('</body>')
@@ -403,6 +414,7 @@ export async function startDev(
   }).catch(e => {
     clearTimeout(timer)
     watcher?.close()
+    pluginWatchers.forEach(w => w.close())
     throw e
   })
   const { port, address } = server.address() as {
@@ -420,6 +432,7 @@ export async function startDev(
       clearTimeout(timer)
       watcher?.close()
       watcher = undefined
+      pluginWatchers.forEach(w => w.close())
       await chain
       clients.forEach(c => c.end())
       clients.clear()
