@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- **A file takes the short forms an MCP `write` takes**: `text`, a setting or a style layer on the block itself, a link as a text, `"width": 40`, a `style` without layers, `chart` on a shape and `"google:Overpass"` for a font the site holds. The document keeps the long form. A problem points at the word in the file, and a block nobody changed keeps its text.
 - **`culm build`, `culm check` and a write reply say what a page asks for and leaves out.** An icon Culm does not have, a link to a page that is not there, a block hidden at every width, `textColumns` on a row, column or list, and `letters` motion on a joined script. Build and check also name a value from `site` that nobody supplies, and the build a live list that shows fewer rows than `repeat.max`. None of them fails the build. The list is `silentLosses(doc, data?)` in `@culmjs/core/measure`.
 - **`forms` in `culm.json` gives each static form the address it posts to**, by its `formId`: `"forms": { "Contact": "https://...", "Sign in": { "to": "/sign-in", "passwords": true } }`. A folder site had no way to say it, so its forms posted to their own page. The page's policy allows each address, and `culm build` and `culm check` name a form that has none.
 - **`links.form(id)` is asked for each form**, and `links.passwords` may be a function of the same id. One address was used for every form of a site.

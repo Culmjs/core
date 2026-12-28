@@ -166,6 +166,10 @@ export function computeFacts(files: Files): Facts {
       if (typeof o.kind === 'string' && fixedNode(o)) facts.fixedOverlays++
       if (typeof o.url === 'string' && WEB_ADDRESS.test(o.url.trim()))
         facts.outsideLinks++
+      // the short form of a link: a kind's own setting is one word, at the node or in `props`
+      for (const k of ['link', 'viewAll'])
+        if (typeof o[k] === 'string' && WEB_ADDRESS.test(o[k].trim()))
+          facts.outsideLinks++
       if (isObj(o.live) && typeof o.live.source === 'string')
         sources.add(o.live.source)
     }

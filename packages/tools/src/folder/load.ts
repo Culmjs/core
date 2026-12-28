@@ -51,6 +51,13 @@ import {
   readShaderFiles,
   type ShaderFiles,
 } from './shaders.ts'
+import {
+  longForm,
+  longOverrides,
+  writtenAt,
+  type Long,
+  type Refused,
+} from './short.ts'
 import type { Origin, SourceMap } from './sourceMap.ts'
 
 export type { Origin, SourceMap } from './sourceMap.ts'
@@ -439,6 +446,8 @@ async function build(
       { nodeId: id },
     )
 
+  /** The fonts site.json lists, set once it is read. */
+  let siteFonts: ReadonlySet<string> = new Set()
   const pieces = new Map<string, Component>()
   const attemptedPieces = new Set<string>()
   const stack: string[] = []
@@ -590,6 +599,17 @@ async function build(
     return blocked.has(name) ? undefined : `packages/${name}/${c.file}`
   }
 
+  /** What a short form is refused for, at its place in the file. */
+  const refuseShort = (
+    refused: Refused[],
+    file: string,
+    path: JsonPath,
+    nodeId: string,
+  ) => {
+    for (const r of refused)
+      bad(r.message, file, [...path, ...r.path], 'INVALID_NODE', { nodeId })
+  }
+
   function useOf(
     file: string,
     path: JsonPath,
@@ -669,6 +689,7 @@ async function build(
     let useSlot: Slot | undefined
     let useChildren: Node[] | undefined
     const nodeExtra: Record<string, unknown> = {}
+    let short: Long['short'] = []
     for (const [k, v] of Object.entries(raw)) {
       if (k === 'use' || k === 'id') continue
       if (k === 'name' && !comp.props.some(p => p.key === 'name')) {
@@ -686,6 +707,11 @@ async function build(
               nodeOf(file, [...path, 'children', i], c, 'instance', tree),
             )
           else bad('"children" must be a list.', file, [...path, k])
+        } else if (k === 'overrides') {
+          const long = longOverrides(v)
+          nodeExtra[k] = long.overrides
+          short = long.short
+          refuseShort(long.refused, file, path, nodeId)
         } else {
           nodeExtra[k] = v
         }
@@ -712,7 +738,13 @@ async function build(
       }
       set[k] = v as PropValue
     }
-    record(tree, nodeId, { file, path, form: 'use', written: id !== undefined })
+    record(tree, nodeId, {
+      file,
+      path,
+      form: 'use',
+      written: id !== undefined,
+      ...(short.length && { short }),
+    })
     if (id === undefined) noted(nodeId, file, path)
     return {
       id: nodeId,
@@ -827,20 +859,20 @@ async function build(
     }
     const id = written(file, path, raw)
     const nodeId = id ?? derivedId(file, path)
+    const spec = kindSpec(raw.kind, registry.kinds())
+    const long = longForm(raw, raw.kind, spec, siteFonts)
+    refuseShort(long.refused, file, path, nodeId)
     const { name, slot, children } = raw
     if (name !== undefined && typeof name !== 'string')
       bad('"name" must be text.', file, [...path, 'name'])
     if (slot !== undefined && !isObj(slot))
       bad('"slot" must be an object.', file, [...path, 'slot'])
-    const rest = { ...raw }
+    const rest = { ...long.node }
     for (const k of ['id', 'kind', 'name', 'slot', 'children']) delete rest[k]
     const node: Node = {
       id: nodeId,
       kind: raw.kind,
-      name:
-        typeof name === 'string'
-          ? name
-          : (kindSpec(raw.kind, registry.kinds())?.label ?? raw.kind),
+      name: typeof name === 'string' ? name : (spec?.label ?? raw.kind),
       slot: (isObj(slot) ? slot : defaultSlot(parent)) as Slot,
       ...(rest as object),
     }
@@ -856,6 +888,7 @@ async function build(
       path,
       form: isPiece ? 'in-piece' : 'node',
       written: id !== undefined,
+      ...(long.short.length && { short: long.short }),
     })
     if (id === undefined) noted(nodeId, file, path)
     return node
@@ -872,6 +905,11 @@ async function build(
     bad('site.json must be an object.', 'site.json', [])
     return finish(undefined, data)
   }
+  siteFonts = new Set(
+    (Array.isArray(site.fonts) ? site.fonts : []).filter(
+      f => typeof f === 'string',
+    ),
+  )
   // A folder states its schema in site.json, and one that states none is at the current schema. No step brings a folder forward yet,
   // so only the current number loads; a newer one is refused here, before its pages are read as if they were of this schema.
   const stated = site.schemaVersion
@@ -1095,7 +1133,7 @@ async function build(
           bad(
             `${n.id} refers to ${target}, which has no written id; write an "id" on it.`,
             here.file,
-            [...here.path, ...rel],
+            [...here.path, ...writtenAt(here.short, rel)],
             'INVALID_NODE',
             { nodeId: n.id },
           )

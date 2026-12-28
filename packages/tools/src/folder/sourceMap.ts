@@ -1,6 +1,7 @@
 import type { Problem, TreeRef } from '@culmjs/core'
 import type { JsonPath, Place } from './jsonc.ts'
 import type { ShaderFiles } from './shaders.ts'
+import { writtenAt, type Long } from './short.ts'
 
 export type Origin = {
   file: string
@@ -10,6 +11,8 @@ export type Origin = {
   block?: string
   /** the id is in the file */
   written: boolean
+  /** The places the file spells short, each with its long form. */
+  short?: Long['short']
   /** The node is in a file of an approved package: which one, and the version approved. */
   package?: { name: string; version: string }
 }
@@ -115,7 +118,10 @@ export function makeSourceMap(r: Recorded): SourceMap {
       ...(o.form === 'short'
         ? [field]
         : // a use writes its values beside `use`, not in `set`
-          steps(o.form === 'use' ? field.replace(/^set\./, '') : field)),
+          writtenAt(
+            o.short,
+            steps(o.form === 'use' ? field.replace(/^set\./, '') : field),
+          )),
     ])
   }
   // Ids are expected unique across header, footer and pages, though duplicates are preserved to avoid clobbering.
