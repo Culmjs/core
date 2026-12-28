@@ -442,7 +442,9 @@ export function valueTriggerBad(
   if (!nameOk(d.from)) return 'A trigger copies from the key of a field.'
   for (let a: Entry | null = e; a; a = a.parent)
     if (a.w.kind === 'form') return null
-  return 'A trigger copies a field only inside a form.'
+  return e.w.kind === 'field' && e.w.props?.key === d.from
+    ? null
+    : 'A trigger copies a field only inside a form; a field outside one copies itself, by its own key.'
 }
 
 // ---- after expansion
@@ -580,14 +582,9 @@ export function checkComposedLive(
       if (Array.isArray(w.on))
         w.on.forEach((x, i) => {
           const d = isObj(x) ? x.do : undefined
-          if (
-            isObj(d) &&
-            'value' in d &&
-            'from' in d &&
-            nameOk(d.from) &&
-            form
-          ) {
-            const f = form.get(d.from)
+          if (isObj(d) && 'value' in d && 'from' in d && nameOk(d.from)) {
+            // outside a form a field copies itself
+            const f = form ? form.get(d.from) : w
             if (!f)
               say(
                 w,

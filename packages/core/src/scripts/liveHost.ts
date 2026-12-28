@@ -330,7 +330,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
                     ? decodeURIComponent(x!)
                     : h == 'by'
                       ? Math.max(0, +V.get(n) + +x!)
-                      : read(cm(el, 'closest', 'form'), x!, 1)
+                      : // a field outside a form reads itself
+                        read(cm(el, 'closest', 'form') || el, x!, 1)
                 // an emptied number is no number: the value starts again
                 if (v === null) clr(n)
                 else set(n, v)

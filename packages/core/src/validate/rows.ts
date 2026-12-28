@@ -111,6 +111,8 @@ const rowLayer = (source: unknown) =>
   `A live list copies its row, so a layer in it would repeat its id. Put one layer outside the list, give it "each": "${String(source).slice(0, 40)}", and open it from the row's button.`
 const ROW_SET =
   'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.'
+const ROW_RADIO =
+  "A live row repeats this group's name, so a choice in one row would clear the others: use a select, or put the radio in a form."
 const SHEET_LIST =
   'A sheet is filled when it opens, so it cannot repeat a list of its row. Set a site value from the row and load a live list with it.'
 const SHEET_IF =
@@ -425,12 +427,20 @@ export function checkComposedRows(
         else addComposed(c, t, authored, tree, w, message, path, UC)
       }
       // `row`: the source of the live list whose row this is in; `sheet`: inside a layer with `each`
-      const go = (w: Node, row?: unknown, sheet = w.each !== undefined) => {
+      const go = (
+        w: Node,
+        row?: unknown,
+        sheet = w.each !== undefined,
+        inForm = false,
+      ) => {
+        inForm ||= w.kind === 'form'
         for (const x of wrongs(c, w, row !== undefined))
           say(w, x.message, x.path, x.tag)
         if (row !== undefined) {
           if (w.props?.layer !== undefined)
             say(w, rowLayer(row), 'props.layer', 'row-layer')
+          if (w.kind === 'field' && w.props?.input === 'radio' && !inForm)
+            say(w, ROW_RADIO, 'props.input', 'row-radio')
           if (fromItem(w.showIf)) say(w, ROW_CONDITION, 'showIf', 'row-showIf')
           if (Array.isArray(w.showIfAny))
             w.showIfAny.forEach((x, i) => {
@@ -492,7 +502,12 @@ export function checkComposedRows(
         const list = w.live !== undefined && w.repeat !== undefined
         const tpl = list ? w.children?.[templateIndex(w)] : undefined
         for (const k of w.children ?? [])
-          go(k, k === tpl ? (w.repeat?.source ?? '') : row, sheet || undefined)
+          go(
+            k,
+            k === tpl ? (w.repeat?.source ?? '') : row,
+            sheet || undefined,
+            inForm,
+          )
       }
       go(tree)
     } finally {

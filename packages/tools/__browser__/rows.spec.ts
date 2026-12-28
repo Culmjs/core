@@ -409,3 +409,62 @@ test('a button in a sheet acts on the row it shows, a live list in it keeps its 
     false,
   )
 })
+
+test('a field outside a form sets its value and loads what sends it, and a radio in one row leaves the others alone', async t => {
+  const pick: Node = {
+    ...node('pick', 'field'),
+    props: {
+      label: 'Class',
+      key: 'pick',
+      input: 'radio',
+      options: [
+        { value: 'a', label: 'A' },
+        { value: 'b', label: 'B' },
+      ] as never,
+    },
+    on: [{ on: 'change', do: { value: 'train', from: 'pick' } }],
+  }
+  const { p, calls } = await open(t, [
+    {
+      ...node('find', 'field'),
+      props: { label: 'Find', key: 'q', input: 'search' },
+      on: [{ on: 'change', do: { value: 'train', from: 'q' } }],
+    },
+    trains(
+      [said('t', 'to')],
+      { id: 'liverow' },
+      {
+        id: 'live',
+        live: {
+          source: 'trains',
+          load: 'view',
+          send: { q: { value: 'train' } },
+        },
+      },
+    ),
+    trains([pick]),
+  ])
+  await until(
+    p,
+    `document.querySelectorAll('[data-s-live=ready] li').length == 3`,
+  )
+  await p.evaluate(
+    `(() => { const i = document.querySelector('input[type=search]'); i.value = 'wi'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`,
+  )
+  await until(
+    p,
+    `document.documentElement.getAttribute('data-v-train') == 'wi'`,
+  )
+  await new Promise(ok => setTimeout(ok, 600))
+  assert.deepEqual(
+    calls.map(c => c.path),
+    ['/trains?q=', '/trains?q=wi'],
+  )
+  await p.evaluate(
+    `document.querySelectorAll('input[type=radio]').forEach((e, i) => { if (i == 0 || i == 3) e.click() })`,
+  )
+  assert.deepEqual(await all(p, 'input[type=radio]:checked', 'e.value'), [
+    'a',
+    'b',
+  ])
+})

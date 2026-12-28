@@ -158,3 +158,18 @@ The button sits in a row of a list or table that repeats the same source, in the
 - An `anchor` needs one button, so a sheet that every row opens has none.
 
 The operation that sets it is `bindData`, with `each` beside `repeat`; in JSX it is `each="fleet"`.
+
+## A field outside a form
+
+A search box or a tick box that moves something on the page needs no form around it. Give it a `change` trigger:
+
+```json fragment
+{
+  "id": "find",
+  "kind": "field",
+  "props": { "input": "search", "label": "Search", "key": "q" },
+  "on": [{ "on": "change", "do": { "value": "q", "from": "q" } }]
+}
+```
+
+`from` then names the field's own `key`. Such a field posts nothing and has no `name` in the page. A radio group keeps one, `r-` and the field's id, so in a repeated row a choice in one row leaves the others alone. In the row of a live list a radio group needs a form, or is a select. A field that nothing uses is refused outside a form.

@@ -15,7 +15,12 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import { hasSignIn, itemStateOk, siteStateOk } from '../document/app.ts'
+import {
+  hasSignIn,
+  itemStateOk,
+  siteStateOk,
+  usedAlone,
+} from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
@@ -2376,6 +2381,8 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   const pspec = parent && specOf(c, parent.kind)
   // An instance sits where its master's top block would (following nested root instances, with a cycle guard).
   let as: Kind | undefined
+  /** The node a use stands for. */
+  let drawn = w
   if (w.kind === 'instance') {
     const visited = new Set<string>()
     let cur: Node | undefined = w
@@ -2385,6 +2392,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       cur = c.comps.get(cur.component)?.root
     }
     as = cur && cur !== w ? cur.kind : undefined
+    if (cur) drawn = cur
   }
   const aspec = (as && specOf(c, as)) || spec
   const akind = as && specOf(c, as) ? as : w.kind
@@ -2404,7 +2412,19 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     if (akind === 'field' && parent.kind !== 'form') {
       let x: Entry | null = e.parent
       while (x && x.w.kind !== 'form') x = x.parent
-      if (!x) say('A field has to be inside a form.')
+      if (!x) {
+        if (!usedAlone(w) && !usedAlone(drawn))
+          say(
+            c.site
+              ? 'Nothing uses this field: put it in a form, or give it a change trigger.'
+              : 'Nothing uses this field: put it in a form, or give it an action.',
+          )
+        if (isObj(drawn.props) && drawn.props.post !== undefined)
+          say(
+            'Nothing posts this field: remove post, or put it in a form.',
+            'props.post',
+          )
+      }
     }
     if (pspec.children?.kinds && !pspec.children.kinds.includes(akind)) {
       let form = akind === 'form' ? e.parent : null

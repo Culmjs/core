@@ -159,3 +159,8 @@ export function itemRefs(w: Node): Ref[] {
     ),
   ].filter((r): r is Ref => isObj(r) && r.from === 'item')
 }
+
+/** Whether a field does something with no form around it: a `change` trigger on a site, an `action` on a surface. */
+export const usedAlone = (w: Node): boolean =>
+  w.action !== undefined ||
+  (Array.isArray(w.on) && w.on.some(t => isObj(t) && t.on === 'change'))
