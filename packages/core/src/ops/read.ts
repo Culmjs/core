@@ -32,6 +32,8 @@ export type SiteOutline = {
   cache?: boolean | number
   dnsPrefetch?: boolean
   url?: string
+  /** How many old addresses lead to a new one. */
+  redirects?: number
   required: number
   header: number
   footer: number
@@ -287,6 +289,7 @@ const delivery = ({
   cache,
   dnsPrefetch,
   url,
+  redirects,
   description,
   lang,
   translationOf,
@@ -296,6 +299,7 @@ const delivery = ({
   ...(typeof cache === 'boolean' || typeof cache === 'number' ? { cache } : {}),
   ...(typeof dnsPrefetch === 'boolean' ? { dnsPrefetch } : {}),
   ...(typeof url === 'string' ? { url: cut(url, NAME) } : {}),
+  ...(isObj(redirects) ? { redirects: Object.keys(redirects).length } : {}),
   ...(typeof description === 'string' ? { description: true as const } : {}),
   ...(typeof lang === 'string' ? { lang: cut(lang, NAME) } : {}),
   ...(typeof translationOf === 'string'

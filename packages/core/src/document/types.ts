@@ -1131,5 +1131,7 @@ export type SiteDocument = {
   dnsPrefetch?: boolean
   /** Where the site is published, as `https://example.org`: with it each page names its full address and the build writes `sitemap.xml`. */
   url?: string
+  /** Old addresses of pages, each with its new one: `/guide/setup` to a page of the site, with or without a section (`/api/storage#limits`), or to an `https:` address. */
+  redirects?: Record<string, string>
   agents?: Agents
 }

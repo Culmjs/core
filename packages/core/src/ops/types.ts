@@ -169,6 +169,7 @@ export type Op =
       cache?: boolean | number | null
       dnsPrefetch?: boolean | null
       url?: string | null
+      redirects?: Record<string, string> | null
     }
   | { op: 'setLook'; look: Look }
   | { op: 'setSiteStyles'; styles: Nullable<SiteStyles> }

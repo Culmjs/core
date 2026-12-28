@@ -66,6 +66,7 @@ export const TOP_KEYS = fieldsOf<SiteDocument>({
   grants: true,
   navigation: true,
   cache: true,
+  redirects: true,
   dnsPrefetch: true,
   url: true,
   agents: true,

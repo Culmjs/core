@@ -1091,6 +1091,13 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
           description:
             'Where the site is published, as "https://example.org". With it each page names its full address and the build writes sitemap.xml.',
         },
+        redirects: {
+          type: 'object',
+          maxProperties: 1000,
+          additionalProperties: { type: 'string', pattern: '^(/|https://)' },
+          description:
+            'Old addresses, each with its new one: "/guide/setup": "/guide/install". The new one is a page, with or without a #section, or an https: address.',
+        },
         agents: {
           type: 'object',
           properties: { tools: { const: true } },

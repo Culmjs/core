@@ -293,6 +293,12 @@ const rows: Row[] = [
     undefined,
   ],
   [
+    'redirects',
+    withDoc({ redirects: { '/a': '/' } }),
+    'surface.document',
+    undefined,
+  ],
+  [
     'page dnsPrefetch',
     edited(d => void (d.pages[0]!.dnsPrefetch = true)),
     'surface.document',

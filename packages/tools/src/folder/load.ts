@@ -1088,6 +1088,9 @@ async function build(
       ? { dnsPrefetch: site.dnsPrefetch as SiteDocument['dnsPrefetch'] }
       : {}),
     ...(site.url !== undefined ? { url: site.url as SiteDocument['url'] } : {}),
+    ...(site.redirects !== undefined
+      ? { redirects: site.redirects as SiteDocument['redirects'] }
+      : {}),
   }
   const treeOf = new Map<Node, TreeRef>([
     [doc.header, 'header'],

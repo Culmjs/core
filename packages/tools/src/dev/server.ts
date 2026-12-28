@@ -15,7 +15,12 @@ import { extname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { compileSite, policyHeader, policyMeta } from '@culmjs/core'
 import { shown } from '@culmjs/core/internal/projection'
-import { cacheProblems, fontProblems, slugProblems } from '../build/bundle.ts'
+import {
+  cacheProblems,
+  fontProblems,
+  redirectFileProblems,
+  slugProblems,
+} from '../build/bundle.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
@@ -68,6 +73,7 @@ export async function startDev(
   const root = resolve(dir)
   let pages = new Map<string, string>() // `/` or `/slug` -> html
   let assets = new Map<string, string>()
+  let moved = new Map<string, string>() // old address, decoded -> new one
   let policy = `script-src ${clientHash}; worker-src 'none'`
   let assetPolicy = NO_SCRIPTS
   let problems: Located[] = []
@@ -166,6 +172,7 @@ export async function startDev(
         found = [
           ...slugProblems(loaded.doc, loaded),
           ...cacheProblems(loaded.doc, loaded, project.config.host),
+          ...redirectFileProblems(loaded.doc, loaded, project.config.host),
           ...site.problems.map(p => loaded.map.locateProblem(p)),
           ...[...files.refused].map(([rel, why]) => refusal(rel, why)),
           ...fontProblems(site.files, files.hashes, loaded, project.held.fonts),
@@ -196,6 +203,9 @@ export async function startDev(
           policy = devPolicy
           assetPolicy = basePolicy
           assets = content
+          moved = new Map(
+            site.redirects?.map(r => [decodeURIComponent(r.from), r.to]),
+          )
         }
       }
       if (!found.length && !loaded.doc)
@@ -371,6 +381,12 @@ export async function startDev(
       if (path.startsWith(prefix))
         return void file(res, base, path.slice(prefix.length))
     const slug = path.length > 1 ? path.replace(/\/+$/, '') : path
+    const to = moved.get(slug)
+    // not a permanent one: a browser would remember it after the site has changed
+    if (to !== undefined)
+      return void res
+        .writeHead(302, { location: to, 'cache-control': 'no-store' })
+        .end()
     const html = pages.get(slug)
     if (html !== undefined)
       return void res

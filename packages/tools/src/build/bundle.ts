@@ -229,27 +229,28 @@ export function usedPackages(
   return used
 }
 
+/** The first part of the paths build writes for itself. */
+const WRITTEN = [
+  'assets',
+  '_fonts',
+  '_culm',
+  '_headers',
+  '_redirects',
+  'sitemap.xml',
+  'feed.xml',
+  '404.html',
+  'vercel.json',
+  'firebase.json',
+  '.nojekyll',
+  MANIFEST_FILE,
+]
+
 /** A page that is on may not take a path build writes. Shared with the dev server. */
 export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
   const problems: Located[] = []
   for (const p of rowPages(doc, loaded.data?.rows).doc.pages) {
     const top = p.slug.split('/')[1]
-    if (
-      p.on &&
-      [
-        'assets',
-        '_fonts',
-        '_culm',
-        '_headers',
-        'sitemap.xml',
-        'feed.xml',
-        '404.html',
-        'vercel.json',
-        'firebase.json',
-        '.nojekyll',
-        MANIFEST_FILE,
-      ].includes(top)
-    )
+    if (p.on && WRITTEN.includes(top!))
       problems.push(
         loaded.map.locateProblem(
           bad(`The slug "${p.slug}" is a path the build writes ("${top}").`, {
@@ -259,6 +260,69 @@ export function slugProblems(doc: SiteDocument, loaded: Loaded): Located[] {
       )
   }
   return problems
+}
+
+/** The file that stands at an old address where the host is told of no redirect. */
+const oldFile = (from: string) => {
+  const path = decodeURIComponent(from.slice(1))
+  return /\.html?$/i.test(path) ? path : `${path}/index.html`
+}
+/** The hosts that read redirects from a file of their own; any other gets a page at each old address. */
+const TOLD: Project['config']['host'][] = [
+  'vercel',
+  'firebase',
+  'netlify',
+  'cloudflare',
+]
+
+/** An old address may not be a path build writes, nor its file another file of the site. Shared with the dev server. */
+export function redirectFileProblems(
+  doc: SiteDocument,
+  loaded: Loaded,
+  host: Project['config']['host'],
+): Located[] {
+  const olds = Object.keys(doc.redirects ?? {})
+  if (!olds.length) return []
+  // a disk may ignore case, and then two names are one file
+  const files = new Map(
+    rowPages(doc, loaded.data?.rows).doc.pages.flatMap(p =>
+      p.on && !p.notFound
+        ? [[`${p.slug.slice(1)}/index.html`.toLowerCase(), p.slug] as const]
+        : [],
+    ),
+  )
+  return olds.flatMap(from => {
+    const say = (message: string) => [
+      loaded.map.locateProblem(bad(message, { path: `redirects.${from}` })),
+    ]
+    const top = from.split('/')[1]!
+    if (WRITTEN.includes(top) || (doc.pages.length && top === 'llms.txt'))
+      return say(
+        `The redirect "${from}" starts at a path the build writes ("${top}").`,
+      )
+    if (TOLD.includes(host)) return []
+    const file = oldFile(from).toLowerCase()
+    const other =
+      files.get(file) ??
+      [...files].find(
+        ([f]) => f.startsWith(`${file}/`) || file.startsWith(`${f}/`),
+      )?.[1]
+    files.set(file, from)
+    return other === undefined
+      ? []
+      : say(
+          `"${from}" and "${other}" would be one file, and this site has no host that reads redirects from a list. Remove one, or name the host under "host" in culm.json (vercel, firebase, netlify or cloudflare).`,
+        )
+  })
+}
+
+const escaped = (s: string) =>
+  s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+/** A page at an old address: it leads on at once, tells a search engine where the page is, and holds a link for a browser that stays. */
+const oldPage = (to: string, url = '') => {
+  const at = escaped(to)
+  const full = escaped(to.startsWith('/') ? url + to : to)
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${at}</title><meta name="robots" content="noindex"><link rel="canonical" href="${full}"><meta http-equiv="refresh" content="0;url=${at}"><meta name="viewport" content="width=device-width"></head><body><a href="${at}">${at}</a></body></html>\n`
 }
 
 /** How the policy reaches the visitor on a host: in a response header, or only in the `<meta>` of each page (which cannot carry `frame-ancestors` or `report-uri`). */
@@ -303,11 +367,14 @@ export function cacheProblems(
     : []
 }
 
-/** The files a host needs besides `_headers` (which Netlify and Cloudflare Pages read): its own file for the policy header, or what makes it serve the output as it is. */
+/** The files a host needs besides `_headers` (which Netlify and Cloudflare Pages read): its own file for the policy header and the redirects, or what makes it serve the output as it is. */
 export function hostFiles(
   host: Project['config']['host'],
   site: CompiledSite,
+  /** Where the site is published, for the canonical link of a page at an old address. */
+  url?: string,
 ): { path: string; content: string }[] {
+  const redirects = site.redirects ?? []
   const header = { key: 'Content-Security-Policy', value: policyHeader(site) }
   const cached = (source: (path: string) => string) =>
     (site.cache ?? []).map(c => ({
@@ -325,6 +392,17 @@ export function hostFiles(
             { source: '/(.*)', headers: [header] },
             ...cached(path => path.replace(/(?<=.)\/$/, '{/}?')),
           ],
+          ...(redirects.length && {
+            redirects: redirects.map(({ from, to }) => ({
+              source: `${from}{/}?`,
+              // Vercel reads these as a pattern
+              destination: to.replace(
+                /[(){}*]|:(?=\w*[A-Za-z_])/g,
+                c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+              ),
+              permanent: true,
+            })),
+          }),
         }),
       },
     ]
@@ -340,13 +418,40 @@ export function hostFiles(
               { source: '**', headers: [header] },
               ...cached(path => path),
             ],
+            ...(redirects.length && {
+              redirects: redirects.map(({ from, to }) => ({
+                source: `${from}{,/}`,
+                destination: to,
+                type: 301,
+              })),
+            }),
           },
         }),
       },
     ]
+  if (host === 'netlify' || host === 'cloudflare')
+    return redirects.length
+      ? [
+          {
+            path: '_redirects',
+            // Netlify reads an address with and without its last slash as one; Cloudflare Pages does not
+            content: redirects
+              .flatMap(({ from, to }) => [
+                `${from} ${to} 301\n`,
+                ...(host === 'cloudflare' ? [`${from}/ ${to} 301\n`] : []),
+              ])
+              .join(''),
+          },
+        ]
+      : []
+  const pages = redirects.map(({ from, to }) => ({
+    path: oldFile(from),
+    content: oldPage(to, url),
+  }))
   // GitHub Pages' branch deploy runs Jekyll, which leaves out `_culm/` and `_fonts/` unless this file is there
-  if (host === 'github-pages') return [{ path: '.nojekyll', content: '' }]
-  return []
+  return host === 'github-pages'
+    ? [{ path: '.nojekyll', content: '' }, ...pages]
+    : pages
 }
 
 /** The font files the compiled pages ask for, relative to fonts/ (the @font-face rules of the fonts actually used). */
@@ -573,6 +678,7 @@ export async function buildPreflight(
 
   problems.push(...slugProblems(doc, loaded))
   problems.push(...cacheProblems(doc, loaded, project.config.host))
+  problems.push(...redirectFileProblems(doc, loaded, project.config.host))
 
   // The package files are read again, now: what is built is what was loaded, and it is what a person approved. A package that
   // differs on disk from the approval fails the build whether or not the site uses it.
@@ -685,7 +791,10 @@ export async function buildSite(
       },
     ),
   }
-  const written = [...site.files, ...hostFiles(project.config.host, site)]
+  const written = [
+    ...site.files,
+    ...hostFiles(project.config.host, site, doc.url),
+  ]
   // Under the folder lock: a staging folder exists only while its build holds it, so one marked for this output found here was
   // left by a build that stopped, and two builds of one project replace the output one after the other.
   // shortcut: a holder keeps its lock fresh while it lives, so only one that died or hung past LOCK_STALE_MS (60 s) loses it; two

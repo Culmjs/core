@@ -1006,6 +1006,7 @@ export const OPERATIONS: readonly Entry[] = [
       cache: ['boolean|number|null', true],
       dnsPrefetch: ['boolean|null', true],
       url: ['string|null', true],
+      redirects: ['object|null', true],
     },
     { op: 'setSite', name: 'My site' },
   ),

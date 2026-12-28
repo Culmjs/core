@@ -184,6 +184,18 @@ test('setSite, addPage and setPage set cache, false included, and null removes i
   })
 })
 
+test('setSite sets the redirects as a whole, and null removes them', () => {
+  const redirects = { '/old': '/about' }
+  const site = ok(run('setSite', base(), { redirects })).doc!
+  assert.deepEqual(site.redirects, redirects)
+  const next = ok(run('setSite', site, { redirects: { '/b': '/' } })).doc!
+  assert.deepEqual(next.redirects, { '/b': '/' })
+  assert.ok(
+    !('redirects' in ok(run('setSite', next, { redirects: null })).doc!),
+  )
+  invalid(run('setSite', base(), { redirects: [] }), { path: 'redirects' })
+})
+
 test('setSite, addPage and setPage set dnsPrefetch, false included, and null removes it', () => {
   for (const dnsPrefetch of [true, false]) {
     const site = ok(run('setSite', base(), { dnsPrefetch })).doc!

@@ -355,6 +355,7 @@ Operations for live data and islands (stage 5). Each takes the whole new list an
 - `setSite { navigation: "swap" | null }` turns in-place page changes on or off. It is open to an agent.
 - `setSite { url: "https://example.org" | null }` says where the site is published.
 - `setSite { cache: true | false | <seconds> | null, dnsPrefetch: true | false | null }` sets the two for the pages that set none of their own; `null` removes one. It is open to an agent on a server that takes core operations; the compact `write` sets them for a page (`setPage`), and its `site` op takes the name alone.
+- `setSite { redirects: { "/old": "/new" } | null }` sets the old addresses as a whole; `null` removes them ([folder-sites.md](folder-sites.md#sitejson)). The site outline says how many there are.
 - The node kind `island` (`props.island`, `props.settings`, `props.run`) is added like any other with `add`, and its children are the fallback. An agent can draw an island that the registry knows; it cannot write one (`islands/` is not reachable) or install a package (below).
 
 Refusals an agent should expect:

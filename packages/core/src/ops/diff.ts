@@ -295,6 +295,7 @@ export function diffAll(
     'cache',
     'dnsPrefetch',
     'url',
+    'redirects',
     'agents',
   ])
     if (!same(da[k], db[k])) site.push(k)

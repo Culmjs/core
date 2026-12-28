@@ -1,6 +1,7 @@
 import { pageSource } from '../data/index.ts'
 import { feedXml, FEED_PATH, type Feed } from './feed.ts'
 import { pageUrl, sitemap } from './pageHead.ts'
+import { redirectProblems } from '../validate/redirects.ts'
 import { sectionsAsked } from '../document/sections.ts'
 import { walk, type Problem, type SiteDocument } from '../document/index.ts'
 import { llmsIndex, twinPath } from './llms.ts'
@@ -61,6 +62,8 @@ export type CompiledSite = {
   cache?: { path: string; value: string }[]
   /** What a page draws less of than it asks for; the site is still built. */
   notices?: Problem[]
+  /** Each old address with its new one, written as the site links to it: what a host is told, in its own file. */
+  redirects?: { from: string; to: string }[]
   problems: Problem[]
 }
 
@@ -96,7 +99,9 @@ export function compileSite(
     const checked = checkedInput(doc, options)
     doc = checked.doc
     effects = checked.effects
-    invalid = checked.problems
+    invalid = checked.problems.length
+      ? checked.problems
+      : redirectProblems(doc, true)
   } catch (e) {
     invalid = failed('site', e)
   }
@@ -295,6 +300,17 @@ export function compileSite(
       swap: { pages: manifest.pages.length, full },
     }),
     ...(cache.length && { cache }),
+    ...(doc.redirects && {
+      redirects: Object.entries(doc.redirects).map(([from, to]) => {
+        const at = to.startsWith('/') ? to.search(/#|$/) : 0
+        const next = at ? links.page(to.slice(0, at)) + to.slice(at) : to
+        return {
+          from,
+          // it goes into a header and a list of plain lines
+          to: next.replace(/[^\x21-\x7e]+/gu, encodeURIComponent),
+        }
+      }),
+    }),
     ...(notices.length && { notices }),
     problems,
   }

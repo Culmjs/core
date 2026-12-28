@@ -210,10 +210,11 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     o.navigation === undefined &&
     o.cache === undefined &&
     o.dnsPrefetch === undefined &&
-    o.url === undefined
+    o.url === undefined &&
+    o.redirects === undefined
   )
     return bad(
-      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, url, or any of them.',
+      'Give a name, languages, centreMaxWidth, navigation, cache, dnsPrefetch, url, redirects, or any of them.',
     )
   const wrong = checkTypes(o, {
     name: isStr,
@@ -223,9 +224,10 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
     cache: v => v === null || isCache(v),
     dnsPrefetch: v => v === null || isBool(v),
     url: v => v === null || isStr(v),
+    redirects: v => v === null || isObj(v),
   })
   if (wrong) return wrong
-  const unsafe = checkSafe(o, undefined, ['languages'])
+  const unsafe = checkSafe(o, undefined, ['languages', 'redirects'])
   if (unsafe) return unsafe
   const next = { ...doc } as Fields
   if (o.name !== undefined) next.name = o.name
@@ -235,7 +237,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   else if (o.centreMaxWidth !== undefined) next.centreMaxWidth = true
   if (o.navigation === null) delete next.navigation
   else if (o.navigation !== undefined) next.navigation = o.navigation
-  for (const k of ['cache', 'dnsPrefetch', 'url'])
+  for (const k of ['cache', 'dnsPrefetch', 'url', 'redirects'])
     if (o[k] === null) delete next[k]
     else if (o[k] !== undefined) next[k] = o[k]
   return done(next as SiteDocument)

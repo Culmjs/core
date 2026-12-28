@@ -57,6 +57,7 @@ const SITE_KEYS = [
   'cache',
   'dnsPrefetch',
   'url',
+  'redirects',
 ]
 
 /** What the loader recorded, as the lookups of {@link SourceMap}. `at` finds a place in a parsed file. */
@@ -222,7 +223,16 @@ export function makeSourceMap(r: Recorded): SourceMap {
         }
       }
       if (SITE_KEYS.includes(segs[0] ?? ''))
-        return { ...p, ...spot('site.json', steps(p.path!)) }
+        return {
+          ...p,
+          ...spot(
+            'site.json',
+            // an old address is one key, whatever dots it has
+            segs[0] === 'redirects' && segs.length > 1
+              ? ['redirects', p.path!.slice('redirects.'.length)]
+              : steps(p.path!),
+          ),
+        }
       // the feed is asked for in culm.json
       if (segs[0] === 'features') return { ...p, ...spot('culm.json', segs) }
       if (segs[0] === 'pages' && segs[1] !== undefined) {
