@@ -2,7 +2,7 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { createRegistry, emptySite } from '@culmjs/core'
+import { createRegistry, emptySite, type Node } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
@@ -13,9 +13,11 @@ after(async () => {
   for (const c of closers) await c()
 })
 
-async function connect(jsonOps = false) {
+async function connect(jsonOps = false, kids?: Obj[]) {
+  const site = { ...emptySite('Ada', LOOK), styles: STYLES }
+  if (kids) site.pages[0]!.root.children = kids as Node[]
   const server = createMcpServer({
-    store: memoryStore({ s: { ...emptySite('Ada', LOOK), styles: STYLES } }),
+    store: memoryStore({ s: site }),
     registry: createRegistry(),
     site: 's',
     data: { rows: {} },
@@ -332,4 +334,26 @@ test('an agreement does not become optional without a word, and a block inside t
     ),
     'Blocks inside "box" were written again without settings they had, so those are gone: "cta" (motion, on, style, style.hover). Write them again if they should stay.',
   )
+})
+
+test('a child that stays in a replaced block is not said to be gone with what it accepts', async () => {
+  const accept = { contrast: 'On purpose.' }
+  const t1 = { kind: 'text', id: 't1', text: 'In' }
+  const slot = { grow: 0, align: 'stretch' }
+  const kept = { id: 't1', kind: 'text', name: 't1', slot, accept }
+  const say = /"(\w+)" is gone, and with it/g
+  const lost = async (node: Obj) => {
+    const children = [{ ...kept, props: { runs: [{ text: 'In' }] } }]
+    const box = { kind: 'column', id: 'box', name: 'box', slot, accept }
+    const send = await connect(true, [{ ...box, children }])
+    const said = await send('write', {
+      page: 'home',
+      ops: [{ op: 'replace', id: 'box', node }],
+    })
+    return [...said.matchAll(say)].map(m => m[1])
+  }
+  assert.deepEqual(await lost({ kind: 'row' }), ['box'])
+  // written again, it is a new block, and that is said
+  assert.deepEqual(await lost({ kind: 'row', children: [t1] }), ['box', 't1'])
+  assert.deepEqual(await lost({ kind: 'row', children: [] }), ['box', 't1'])
 })
