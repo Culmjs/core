@@ -181,6 +181,8 @@ export function valueChoices(
     for (const [name, group] of groups) {
       const words = new Set(group.map(g => g.to))
       if (words.size < 2 || words.size < group.length) continue
+      // one is the open page, whatever is pressed: a second mark beside it would name two chosen ones
+      if (group.some(g => g.w.props?.current === true)) continue
       const around = group.map(g => g.w)
       for (let a: Node | null | undefined = w; a; a = parents.get(a))
         around.push(a)
