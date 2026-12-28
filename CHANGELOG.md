@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- Over MCP, `describe {kind}` and `describe {style}` look up one kind of block, or one style key, layer, `when`, `state` or `on`: what it takes and an example that can be written as it is ([mcp.md](docs/mcp.md#looking-up-a-kind-or-a-key)). `describe {example:"state"}` is new, and the guide says how a block changes by a state.
 - `culm check --plugin .` in the folder of a code plug-in checks it with no site: each block is tried on an empty page with its default settings, its sample rows are checked, and the pages are measured ([folder-sites.md](docs/folder-sites.md#a-plug-in-you-are-writing)). Its code runs only with that option.
 - A page of [what Culm does, and what it does not](docs/not-supported.md): lazy loading, srcset, carousels, server rendering, payments and other words people look for, each with yes or no and where it is or what to use instead. The longest paragraphs of [Nodes](docs/overview.md#nodes) are lists now, with the same text.
 - `culm build` and `culm check` say when a site is still called "My site", the name `culm init` gives it, and an agent reads it as `nameHint` in `describe`.

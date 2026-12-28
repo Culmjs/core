@@ -60,6 +60,7 @@ import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
 import { checkNotices } from '../folder/load.ts'
+import { lookUp } from './lookup.ts'
 import { nameHint } from '../cli/blank.ts'
 import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
@@ -333,8 +334,10 @@ const READ_ONLY = ['describe', 'read', 'find', 'catalogue', 'measure', 'diff']
 const TOOLS = [
   [
     'describe',
-    'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied.',
+    'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied. kind or style looks one up.',
     schema({
+      kind: str,
+      style: str,
       example: { enum: Object.keys(examples) },
       look: str,
       languages: { type: ['boolean', 'string'] },
@@ -815,7 +818,7 @@ export function createMcpServer(o: McpOptions): Server {
                 ? {
                     ...t,
                     description:
-                      'Authoring guide, revision, pages, display range and the section outline (as find with no filters). Optional example: figure, group, phone-row, display, motion, tabs, dialog, chart, diagram or poster.',
+                      'Authoring guide, revision, pages, display range and the section outline (as find with no filters). Optional, one of: kind or style (a kind of block, or a style key, looked up), example (state, figure, group, phone-row, display, motion, tabs, dialog, chart, diagram or poster).',
                   }
                 : t.name === 'find'
                   ? {
@@ -1102,6 +1105,23 @@ export function createMcpServer(o: McpOptions): Server {
     async describe(a) {
       const h = await headOf(true)
       if ('content' in h) return h
+      const asked = (['kind', 'style', 'example', 'look'] as const).filter(
+        k => a[k] !== undefined,
+      )
+      if (asked.length > 1)
+        return fail([
+          bad('Give one of kind, style, example or look.', asked[1]),
+        ])
+      const what = asked[0]
+      if (what === 'kind' || what === 'style') {
+        const r =
+          typeof a[what] === 'string'
+            ? lookUp(registry, what, a[what])
+            : { ok: false as const, message: `${what} must be a name.` }
+        return r.ok
+          ? reply({ revision: h.revision, ...r.found })
+          : fail([bad(r.message, what)])
+      }
       if (a.example !== undefined) {
         if (
           typeof a.example !== 'string' ||
