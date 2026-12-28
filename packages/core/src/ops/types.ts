@@ -17,7 +17,7 @@ import type {
   Look,
   Motion,
   Node,
-  Override,
+  UseOverride,
   Placement,
   Problem,
   PropValue,
@@ -118,7 +118,7 @@ export type Op =
   | ({
       op: 'setInstance'
       set?: Record<string, PropValue | null>
-      overrides?: Record<string, Override | null>
+      overrides?: Record<string, UseOverride | null>
     } & At)
   | ({ op: 'detach' } & At)
   | { op: 'removeComponent'; component: string }

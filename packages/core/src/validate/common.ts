@@ -99,6 +99,7 @@ export type SiteChecks = {
   checkBarOff?: typeof checkBarOff
   checkHeadingAnchors?: typeof checkHeadingAnchors
 }
+export const MAX_TRIGGERS = 8
 export type Ctx = {
   reg: Registry
   site?: SiteChecks
@@ -198,6 +199,24 @@ export function givesOpens(
     : undefined
 }
 
+/** A path in the `on` or `tool` of a part as the use wrote it, when the use's overrides gave the part that. */
+function givesOwn(
+  c: Ctx,
+  use: Node | undefined,
+  part: string,
+  path = '',
+): string | undefined {
+  const field = path.split('.')[0]
+  if (use?.kind !== 'instance' || (field !== 'on' && field !== 'tool'))
+    return undefined
+  const top = c.comps.get(use.component as string)?.root.id
+  const own = Object.entries(use.overrides ?? {}).filter(([, o]) => o?.[field])
+  const key = (own.find(([k]) => k === (part || top)) ??
+    // the top part of a use inside goes by the id of that use
+    own.find(([k]) => k.startsWith(`${part || top}.`)))?.[0]
+  return key && `overrides.${key}.${path}`
+}
+
 /** Map a problem found on a composed unrolled node back to the authored node (or enclosing component instance) that contributed it. */
 export function addComposed(
   c: Ctx,
@@ -225,6 +244,7 @@ export function addComposed(
     authored.get(id) ?? w,
     message,
     (path === 'props.opens' && givesOpens(c, t, authored, tree, w)) ||
+      givesOwn(c, authored.get(id), localId.slice(id.length + 1), path) ||
       resolvedPath,
     code,
   )

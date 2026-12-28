@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { compilePage } from '@culmjs/core/compile'
 import { plan } from '@culmjs/core/ops'
+import { toolPlans } from '../../../core/src/validate/index.ts'
 import { hasSignIn } from '../../../core/src/document/app.ts'
 import { BLANK_SITE } from '../../src/cli/blank.ts'
 import { formatLocated } from '../../src/cli/print.ts'
@@ -637,4 +638,146 @@ test('an agent puts a block in a slot by name, and moves it to another', async (
     find(doc!.pages[0]!.root, 'say')!.slot as Obj
   assert.equal(at(one as never).into, 'actions')
   assert.equal(at(two as never).into, 'body')
+})
+
+/** A button with a click of its own beside a panel, in a piece. */
+const flip = {
+  root: {
+    kind: 'column',
+    id: 'c',
+    state: [{ name: 'more', values: 'on-off', initial: 'off' }],
+    children: [
+      {
+        kind: 'button',
+        id: 'b',
+        props: { label: 'More' },
+        on: [{ on: 'click', do: { toggle: 'more' } }],
+      },
+      text('words'),
+    ],
+  },
+}
+const flipUse = (id: string, overrides?: Obj) => ({
+  use: '../pieces/flip.json',
+  id,
+  ...(overrides && { overrides }),
+})
+const click = (d: Obj) => [{ on: 'click', do: d }]
+const tool = (name: string) => ({ name, description: `Shows ${name}.` })
+
+test("a use gives a part its own triggers, which name a part first and then a block of the page, or takes the part's away", async () => {
+  const button = (out: string, id: string) =>
+    new RegExp(`<button[^>]*id="${id}\\.b"[^>]*>`).exec(out)?.[0] ??
+    out.match(/<button[^>]*>/g)!.join('\n')
+  const own = await html([flipUse('u')], { flip })
+  assert.match(own, /toggle:more/)
+  const out = await html(
+    [
+      flipUse('u', { b: { on: click({ scrollTo: 'words' }) } }),
+      flipUse('v', { b: { on: click({ scrollTo: 'end' }) } }),
+      flipUse('w', { b: { on: [] } }),
+      text('end'),
+    ],
+    { flip },
+  )
+  assert.doesNotMatch(out, /toggle:more/)
+  assert.match(button(out, 'u'), /u\.words/)
+  assert.match(out, /scrollTo:w-end/)
+})
+
+test('a trigger a use gives is judged where it lands, and told at the word that gives it', async () => {
+  for (const [part, on, words] of [
+    ['words', click({ toggle: 'more' }), 'overrides.words.on.0'],
+    ['b', click({ toggle: 'shut' }), 'overrides.b.on.0'],
+    ['b', click({ scrollTo: 'nobody' }), 'overrides.b.on.0'],
+    ['c', 'click', 'at most 8 triggers'],
+  ] as const) {
+    const l = await load([flipUse('u', { [part]: { on } })], { flip })
+    assert.equal(l.problems.length, 1, l.problems.map(formatLocated).join('\n'))
+    const [p] = l.problems
+    assert.match(formatLocated(p!), /^pages\/home\.json:\d+/)
+    assert.ok(
+      `${JSON.stringify(p)} ${formatLocated(p!)}`.includes(words),
+      JSON.stringify(p),
+    )
+  }
+  const look = {
+    ...flip,
+    settings: [
+      {
+        key: 'tone',
+        label: 'Tone',
+        type: 'choice',
+        options: ['a', 'b'],
+        default: 'a',
+      },
+    ],
+    variants: [{ when: { tone: 'b' }, patch: { b: { on: [] } } }],
+  }
+  await refused(
+    [
+      `A look changes style, settings and hide. Put "on" on the part or in a use's "overrides".`,
+    ],
+    [flipUse('u')],
+    { flip: look },
+  )
+})
+
+test('each use of a piece can offer a tool of its own, and one in a list cannot', async () => {
+  const uses = (a: string, b: string) => [
+    flipUse('u', { b: { tool: tool(a) } }),
+    flipUse('v', { b: { tool: tool(b) } }),
+  ]
+  const l = await load(uses('one', 'two'), { flip })
+  assert.deepEqual(l.problems.map(formatLocated), [])
+  assert.deepEqual(
+    toolPlans(l.doc!, l.registry, 'home').map(p => [p.name, p.node]),
+    [
+      ['one', 'u.b'],
+      ['two', 'v.b'],
+    ],
+  )
+  await refused(['"one" is already used'], uses('one', 'one'), { flip })
+  const bad = await load([flipUse('u', { b: { tool: { name: '' } } })], {
+    flip,
+  })
+  assert.deepEqual(
+    bad.problems.map(p => p.path),
+    ['overrides.b.tool.name'],
+  )
+  await refused(
+    [
+      'A piece use cannot carry a tool itself. Write it in "overrides", under the id of the part that runs it.',
+    ],
+    [{ ...flipUse('u'), tool: tool('one') }],
+    { flip },
+  )
+  await refused(
+    ['It is inside a repeating node, so its name would repeat.'],
+    [
+      {
+        kind: 'list',
+        id: 'list',
+        repeat: { source: 'things' },
+        children: uses('one', 'two').slice(0, 1),
+      },
+    ],
+    { flip },
+    {
+      'data/things.json': { fields: { title: 'text' }, rows: [{ title: 'a' }] },
+    },
+  )
+  const given = {
+    root: {
+      ...flip.root,
+      children: [{ ...flip.root.children[0], tool: tool('own') }],
+    },
+  }
+  const none = await load([flipUse('u', { b: { tool: null } }), flipUse('v')], {
+    flip: given,
+  })
+  assert.match(
+    none.problems.map(formatLocated).join('\n'),
+    /used more than once/,
+  )
 })

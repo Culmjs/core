@@ -120,6 +120,11 @@ function placedBad(f: Found & { origin?: unknown }): [string, string?] | null {
   return null
 }
 
+/** Whether a use's overrides give a part a tool. */
+export const givesTool = (overrides: unknown): boolean =>
+  isObj(overrides) &&
+  Object.values(overrides).some(o => isObj(o) && isObj(o.tool))
+
 /** Whether anything declares a tool or acts: `originsOf` unrolls every page, which a site without them should not pay for. */
 function declared(doc: SiteDocument) {
   let any = false
@@ -130,7 +135,8 @@ function declared(doc: SiteDocument) {
     ...doc.components.map(c => c.root),
   ])
     walk(root, w => {
-      any ||= w.tool !== undefined || w.acts !== undefined
+      any ||=
+        w.tool !== undefined || w.acts !== undefined || givesTool(w.overrides)
     })
   return any
 }

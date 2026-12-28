@@ -172,13 +172,19 @@ function pageLinks(n: unknown): string[] {
   }
   if (!isObj(n)) return out
   propLinks(n.props, take)
-  if (Array.isArray(n.on))
-    for (const t of n.on) if (isObj(t) && isObj(t.do)) take(t.do.goTo)
+  const goes = (on: unknown) => {
+    if (Array.isArray(on))
+      for (const t of on) if (isObj(t) && isObj(t.do)) take(t.do.goTo)
+  }
+  goes(n.on)
   if (n.kind === 'instance') {
     if (isObj(n.set)) for (const v of Object.values(n.set)) valueLinks(v, take)
     if (isObj(n.overrides))
       for (const o of Object.values(n.overrides))
-        if (isObj(o)) propLinks(o.props, take)
+        if (isObj(o)) {
+          propLinks(o.props, take)
+          goes(o.on)
+        }
   }
   return out
 }

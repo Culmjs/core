@@ -113,6 +113,7 @@ export type {
   LookFamily,
   Node,
   Override,
+  UseOverride,
   Page,
   Pattern,
   Placement,

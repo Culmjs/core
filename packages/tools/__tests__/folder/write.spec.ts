@@ -1117,7 +1117,7 @@ test('a tool on a component use is refused by the writer, never dropped', async 
     assert.deepEqual(e.write, {})
     assert.match(
       e.problems[0]?.message ?? '',
-      /component use cannot carry a tool/,
+      /piece use cannot carry a tool itself\. Write it in "overrides"/,
     )
   }
   // on a use the file already holds

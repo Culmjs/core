@@ -612,13 +612,17 @@ export function fileEdits(
       })
     walk(root, n => {
       const targets: string[] = []
-      if (typeof n.props?.opens === 'string') targets.push(n.props.opens)
-      if (typeof n.props?.labelledBy === 'string')
-        targets.push(n.props.labelledBy)
-      for (const t of Array.isArray(n.on) ? n.on : []) {
-        const id = targetOf(t?.do)
-        if (id) targets.push(id)
+      for (const o of [n, ...Object.values(n.overrides ?? {})]) {
+        for (const k of ['opens', 'labelledBy'])
+          if (typeof o?.props?.[k] === 'string')
+            targets.push(o.props[k] as string)
+        for (const t of Array.isArray(o?.on) ? o.on : []) {
+          const id = targetOf(t?.do)
+          if (id) targets.push(id)
+        }
       }
+      for (const v of Object.values(n.set ?? {}))
+        if (typeof v === 'string') targets.push(v)
       if (n.motion && 'steps' in n.motion)
         for (const s of n.motion.steps)
           if (

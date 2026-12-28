@@ -742,7 +742,10 @@ test('a tool on a component use is refused: it belongs on the component', async 
   const p = l.problems[0]
   assert.ok(p, 'refused')
   assert.equal(p.file, 'pages/menu.json')
-  assert.match(p.message, /component use cannot carry a tool/)
+  assert.match(
+    p.message,
+    /piece use cannot carry a tool itself\. Write it in "overrides"/,
+  )
 })
 
 test('a site.json whose "name" is not text, or whose "look" is not an object, is a problem at the key', async () => {

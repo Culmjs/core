@@ -98,9 +98,12 @@ import {
   checkTabs,
   claimProblems,
   heldBad,
+  listRead,
+  listReadSaid,
   stateIn,
   stateWordProblems,
   tagProblems,
+  triggerBad,
   type StateScope,
 } from './states.ts'
 import { checkData, refsFor, rowOf, RUN_BIND } from './data.ts'
@@ -695,6 +698,23 @@ function checkComposedTrees(
       ? [tree]
       : [tree, hdr, ftr].filter((x): x is Node => !!x))
       walk(r, x => void targets.set(x.id, x))
+    // the parts a use of this tree gives an `on`: a trigger is judged with what is around it, which only the composed tree has
+    const given = new Set<string>()
+    const ids = new Set<string>()
+    walk(tree, x => void ids.add(x.id))
+    for (const { w } of t.entries)
+      for (const [part, o] of Object.entries(
+        w.kind === 'instance' ? (w.overrides ?? {}) : {},
+      )) {
+        if (!Array.isArray(o?.on)) continue
+        const use = t.comp && w !== t.root ? `${tree.id}.${w.id}` : w.id
+        let at = `${use}.${part}`
+        while (!ids.has(at) && at.length > use.length)
+          at = at.slice(0, at.lastIndexOf('.'))
+        given.add(at)
+      }
+    const here = new Map<string, Node>()
+    if (given.size) walk(tree, x => void here.set(x.id, x))
     const parentMap = new Map<Node, Node | null>()
     const scopes = new Map<Node, StateScope>()
     walk(tree, (w, parent) => {
@@ -814,6 +834,17 @@ function checkComposedTrees(
       }
       const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
       scopes.set(w, scope)
+      if (given.has(w.id)) {
+        const at = { ...t, targets, here, closers: new Set<unknown>() }
+        w.on?.forEach((trig, i) => {
+          const m = triggerBad(c, at, scope as Entry, trig)
+          const read = m ? undefined : listRead(c, at, trig)
+          if (read) say(listReadSaid(read), `on.${i}.do`)
+          else if (typeof m === 'string') say(m, `on.${i}`)
+          else if (m)
+            say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
+        })
+      }
       // a use can bring a setting under a state, or a state under a setting, on blocks the page wrote too
       stateWordProblems(
         c,

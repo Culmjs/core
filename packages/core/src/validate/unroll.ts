@@ -66,6 +66,8 @@ type Env = {
   kinds?: ReadonlyMap<string, KindSpec>
   /** Detach needs checked local references before this master's ids change. */
   masterRoot?: (root: Node) => Node
+  /** Told of each part a use gives a tool: the tool is that use's, and not the component's. */
+  toolOf?: (part: Node, use: Node) => void
 }
 export { DEPTH_GUARD }
 /** How much has been added so far, against `MAX_NODES`. */
@@ -272,8 +274,13 @@ export function unrollInstances(
       while (!all.has(at) && at.includes('.'))
         at = at.slice(0, at.lastIndexOf('.'))
       const target = all.get(at)
-      if (master && target && !overrideProblem(o, master.kind, env, target)) {
+      if (
+        master &&
+        target &&
+        !overrideProblem(o, master.kind, env, target, true)
+      ) {
         applyOverride(target, o)
+        if (o.tool) env.toolOf?.(target, inst)
         if (target === nested) topHide = { ...topHide, ...o.hide }
       }
     }

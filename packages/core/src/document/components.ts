@@ -6,7 +6,7 @@ import type {
   ComponentProp,
   ControlField,
   Node,
-  Override,
+  UseOverride,
   PropValue,
 } from './types.ts'
 
@@ -88,7 +88,7 @@ export function runChange(
 }
 
 /** Lays an override (an instance's, or a look's patch) onto a part: props merge, `hide` merges, style layers merge by layer and the `when`, `atWidth` and `has` lists are appended. Words set by it are the owner's. */
-export function applyOverride(w: Node, o: Override) {
+export function applyOverride(w: Node, o: UseOverride) {
   if (o.props) w.props = { ...w.props, ...structuredClone(o.props) }
   // Words the owner set on a use are the owner's, whatever the master's text was.
   if (
@@ -98,6 +98,13 @@ export function applyOverride(w: Node, o: Override) {
   )
     w.props = touched(w.props)
   if (o.hide) w.hide = { ...w.hide, ...o.hide }
+  // a list or a tool is one thing, so it takes the place of the part's
+  if (o.on) {
+    if (o.on.length) w.on = structuredClone(o.on)
+    else delete w.on
+  }
+  if (o.tool) w.tool = structuredClone(o.tool)
+  else if (o.tool === null) delete w.tool
   if (o.style) {
     const style = (w.style ??= {}) as Record<string, object>
     for (const [layer, decl] of Object.entries(structuredClone(o.style))) {

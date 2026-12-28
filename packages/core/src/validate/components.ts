@@ -17,6 +17,8 @@ import {
 import { resolvePart } from '../document/tree.ts'
 import { type ControlField } from '../document/types.ts'
 import { isObj } from '../document/rules.ts'
+import { tabsOf } from '../document/tabs.ts'
+import { MAX_TRIGGERS } from './common.ts'
 import {
   bad,
   choices,
@@ -126,11 +128,23 @@ export function overrideBad(
   refs: Refs,
   /** The part the change is for: it is linked when it, or the change, carries a `link`, and then takes a focus style. */
   part?: Node,
+  /** The change is a use's own, which may also carry `on` and `tool`; a look's may not. */
+  ofUse = false,
 ): string | null {
   const spec = specOf(c, kind)
   if (!spec) return 'is for a part this site does not know.'
-  if (!isObj(o) || !only(o, ['style', 'props', 'hide']))
-    return 'has a change that is not a style, setting or hide.'
+  const keys = ['style', 'props', 'hide', ...(ofUse ? ['on', 'tool'] : [])]
+  if (!isObj(o) || !only(o, keys))
+    return `has a change that is not a ${ofUse ? 'style, setting, hide, on or tool' : 'style, setting or hide'}.`
+  if (o.on !== undefined) {
+    if (!Array.isArray(o.on) || o.on.length > MAX_TRIGGERS)
+      return `has an "on" that is not a list of at most ${MAX_TRIGGERS} triggers.`
+    if (part && tabsOf(part) === 'tab')
+      return 'has an "on", and a tab only switches its panel. Remove it.'
+  }
+  // what a tool says is judged on the composed tree, with what it runs
+  if (o.tool !== undefined && o.tool !== null && !isObj(o.tool))
+    return 'has a tool that is not { "name", "description" } or null.'
   if (o.props !== undefined) {
     if (!isObj(o.props)) return 'has settings that are not an object.'
     for (const [k, v] of Object.entries(o.props)) {
@@ -178,6 +192,7 @@ export function overrideProblem(
   },
   /** The part the change is for, as `overrideBad` takes it: without it, a change for a linked part that has a focus style is refused. */
   part?: Node,
+  ofUse = false,
 ): string | null {
   return overrideBad(
     {
@@ -189,6 +204,7 @@ export function overrideProblem(
     kind,
     r => (lookup(r, []) === 'shape' ? 'shape' : 'ok'),
     part,
+    ofUse,
   )
 }
 
@@ -379,7 +395,7 @@ export function instanceBad(
       // A part the master has lost is dropped when the page renders, so only the shape is checked.
       const part = resolvePart(c.comps, comp, id)
       const m = part
-        ? overrideBad(c, o, part.kind, refs, part)
+        ? overrideBad(c, o, part.kind, refs, part, true)
         : `names a part the component does not have: ${choices(parts.keys())}.`
       if (m)
         return bad(
@@ -673,6 +689,14 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
     }
     for (const [id, o] of Object.entries(v.patch)) {
       const part = parts.get(id)
+      const own = isObj(o) && ['on', 'tool'].find(k => k in o)
+      if (own) {
+        push(
+          `A look changes style, settings and hide. Put "${own}" on the part or in a use's "overrides".`,
+          `variants.${i}`,
+        )
+        continue
+      }
       const m = part
         ? overrideBad(c, o, part.kind, refs, part)
         : `is not a part of the component: ${choices(parts.keys())}.`

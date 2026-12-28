@@ -137,7 +137,10 @@ export function silentLosses(
       const lost =
         (w.kind === 'icon' || w.kind === 'button') && iconLost(p[at], icons)
       if (lost) say(`props.${at}`, lost)
-      for (const [path, o] of objects({ props: p, on: w.on }, '')) {
+      for (const [path, o] of objects(
+        { props: p, on: w.on, overrides: w.overrides },
+        '',
+      )) {
         const url = 'url' in o ? o.url : undefined
         const here = plain.get(root)
         const s =

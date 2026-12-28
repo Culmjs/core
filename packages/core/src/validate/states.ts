@@ -18,6 +18,7 @@ import {
 } from '../document/listTools.ts'
 import { RESERVED, STATE_NAME, stateNameOk } from '../style/decl.ts'
 import {
+  MAX_TRIGGERS,
   add,
   isInt,
   oneOf,
@@ -41,7 +42,6 @@ export const EVENTS = [
   'change',
 ]
 export const MAX_STATES = 8
-export const MAX_TRIGGERS = 8
 export const MAX_STATE_VALUES = 16
 
 export const declIn = (list: unknown, name: unknown): StateDecl | undefined =>
@@ -356,11 +356,7 @@ export function checkStates(
         const off = readBad(c, w, trig)
         if (off) say(off, `on.${i}.do`)
         const read = listRead(c, t, trig)
-        if (read)
-          say(
-            `This action reads data-s-${read} on the list, which the state "${read}" held there also writes; rename the state.`,
-            `on.${i}.do`,
-          )
+        if (read) say(listReadSaid(read), `on.${i}.do`)
         if (typeof m === 'string') say(m, `on.${i}`)
         else if (m)
           say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
@@ -409,8 +405,10 @@ function ownRead(c: Ctx, w: Node, trig: unknown): string | undefined {
   return READS[verb]!.find(name => set[name] === undefined && holds(c, w, name))
 }
 
+export const listReadSaid = (read: string) =>
+  `This action reads data-s-${read} on the list, which the state "${read}" held there also writes; rename the state.`
 /** The same for what an action reads off another node: a filtered list's rows (`tag`) and a turned list's own `chunk`. */
-function listRead(c: Ctx, t: TCtx, trig: unknown): string | undefined {
+export function listRead(c: Ctx, t: TCtx, trig: unknown): string | undefined {
   const d = isObj(trig) && isObj(trig.do) ? trig.do : {}
   const list = (id: unknown) =>
     typeof id === 'string' ? t.targets.get(id) : undefined

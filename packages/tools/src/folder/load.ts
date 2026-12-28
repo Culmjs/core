@@ -147,7 +147,7 @@ export const defaultSlot = (parent: string | undefined): Slot =>
 
 /** Said by the loader and the writer alike. */
 export const USE_TOOL =
-  'A component use cannot carry a tool; declare it on a part inside the component.'
+  'A piece use cannot carry a tool itself. Write it in "overrides", under the id of the part that runs it.'
 
 export const INSTANCE_FIELDS = new Set([
   'slot',
@@ -992,17 +992,29 @@ async function build(
   for (const [tree, root] of docTrees)
     walk(root, n => {
       const here = origins.get(`${treeKey(tree)}|${n.id}`)
-      if (!here || (here.form !== 'node' && here.form !== 'in-piece')) return
+      if (!here) return
+      const use = here.form === 'use'
+      if (!use && here.form !== 'node' && here.form !== 'in-piece') return
       const refs: [string, JsonPath][] = []
-      if (typeof n.props?.opens === 'string')
-        refs.push([n.props.opens, ['props', 'opens']])
-      if (typeof n.props?.labelledBy === 'string')
-        refs.push([n.props.labelledBy, ['props', 'labelledBy']])
-      for (const [i, t] of (Array.isArray(n.on) ? n.on : []).entries()) {
-        const d = (t?.do ?? {}) as Record<string, unknown>
-        const k = TARGET_KEYS.find(x => targetOf({ [x]: d[x] }))
-        if (k) refs.push([d[k] as string, ['on', i, 'do', k]])
+      const take = (o: Pick<Node, 'props' | 'on'>, at: JsonPath) => {
+        for (const k of ['opens', 'labelledBy'])
+          if (typeof o.props?.[k] === 'string')
+            refs.push([o.props[k] as string, [...at, 'props', k]])
+        for (const [i, t] of (Array.isArray(o.on) ? o.on : []).entries()) {
+          const d = (t?.do ?? {}) as Record<string, unknown>
+          const k = TARGET_KEYS.find(x => targetOf({ [x]: d[x] }))
+          if (k) refs.push([d[k] as string, [...at, 'on', i, 'do', k]])
+        }
       }
+      if (use) {
+        // a value may name a block as well: what the setting it is for sets is not asked, since a derived id is no word of a text
+        for (const [k, v] of Object.entries(n.set ?? {}))
+          if (typeof v === 'string') refs.push([v, [k]])
+        for (const [k, o] of Object.entries(
+          isObj(n.overrides) ? n.overrides : {},
+        ))
+          if (isObj(o)) take(o, ['overrides', k])
+      } else take(n, [])
       if (n.motion && 'steps' in n.motion)
         for (const [i, s] of n.motion.steps.entries())
           if (
@@ -1015,7 +1027,7 @@ async function build(
         // only the list tools are held to the header and footer too: a folder may already name those otherwise
         const there =
           origins.get(`${treeKey(tree)}|${target}`) ??
-          (rel[0] === 'on' && TOOL_KEYS.has(rel[3] as string)
+          (rel.at(-4) === 'on' && TOOL_KEYS.has(rel.at(-1) as string)
             ? (origins.get(`${treeKey('header')}|${target}`) ??
               origins.get(`${treeKey('footer')}|${target}`))
             : undefined)

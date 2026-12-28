@@ -275,6 +275,23 @@ A page's `root`, and every child, is one of three things.
 - **A short form** is `{ "block": id, "look"?: id, "id"?: id, ...settings }`. Every other key is a setting of that block. The loader expands it with the registered block, so a short form can use only what the block declares. An unknown setting is a problem at the key.
 - **A use** is `{ "use": path, "id"?: id, "name"?: text, ...values }`. The path is relative to the file. Beside the piece's own settings, a use may also carry node-level fields (`slot`, `placement`, `hide`, `showIf`, `showIfAny`, `locked`, `overrides`, `bind`, `children`) when not declared as piece settings. `name` is the name of the node; a piece that declares a setting called `name` keeps that key for the setting, and a differing node name on such a use is a problem.
 
+  `overrides` changes single parts of the piece in this one place, by the part's id. A change is `props`, `style`, `hide`, `on` or `tool`. `on` takes the place of the part's whole list of triggers and `tool` of its tool, so `"on": []` and `"tool": null` remove them. An id in `on` names a part of the piece first, and then a block of the page:
+
+  ```json fragment
+  {
+    "use": "../pieces/card.json",
+    "id": "pro",
+    "overrides": {
+      "more": {
+        "on": [{ "on": "click", "do": { "scrollTo": "prices" } }],
+        "tool": { "name": "show_prices", "description": "Shows the prices." }
+      }
+    }
+  }
+  ```
+
+  A tool is given this way, and not on the use itself, and a use in a repeated block cannot give one, since its name would repeat. A look of the piece changes `props`, `style` and `hide` only.
+
 A use whose path is `package/component`, with no dot (`{ "use": "shop/price-table", … }`), names a component of an approved package instead of a file. It is a problem until a person has approved the package ([app/packages.md](app/packages.md)).
 
 `culm expand <file> <id>` rewrites one short form in a file as its nodes, so you can then edit the parts inside it.

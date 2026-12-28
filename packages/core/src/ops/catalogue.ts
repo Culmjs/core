@@ -1176,7 +1176,11 @@ const LIVE_OPS = new Set([
 ])
 
 const hasTool = (n: unknown): boolean =>
-  isObj(n) && (n.tool !== undefined || arr(n.children).some(hasTool))
+  isObj(n) &&
+  (n.tool !== undefined ||
+    (isObj(n.overrides) &&
+      Object.values(n.overrides).some(o => isObj(o) && isObj(o.tool))) ||
+    arr(n.children).some(hasTool))
 
 /** Whether the site has `agents` or any tool: only then do the guide and the operations list name the tool operations. */
 const usesTools = (site: Head | undefined) => {

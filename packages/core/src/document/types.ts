@@ -988,7 +988,7 @@ export type Node = {
   /** Instance only: the Component it follows, the values it sets, and its changes to single parts. `bind` maps component props to data; `children` fill the slot. */
   component?: string
   set?: Record<string, PropValue>
-  overrides?: Record<string, Override>
+  overrides?: Record<string, UseOverride>
   state?: StateDecl[]
   on?: Trigger[]
   motion?: Motion
@@ -1010,6 +1010,8 @@ export type Node = {
 
 /** A change to one part of a component: used by looks, and by an instance for its own overrides. */
 export type Override = Pick<Node, 'style' | 'props' | 'hide'>
+/** What an instance changes of one part: its `on` takes the place of the part's list, and its `tool` of the part's tool. An empty list, or null, removes it. */
+export type UseOverride = Override & { on?: Trigger[]; tool?: Tool | null }
 export type ComponentProp = {
   key: string
   label: string
