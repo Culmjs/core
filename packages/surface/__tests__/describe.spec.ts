@@ -862,6 +862,9 @@ test('the topic of a kind has every setting a surface takes, with its values', (
   assert.match(of('details'), /\n- open: true or false/)
   assert.doesNotMatch(of('field'), /password|\n- post/)
   assert.doesNotMatch(of('box'), /\n- (layer|open|track|keys|tag):/)
+  // a list that searches the pages of a site, and a menu under some of them
+  assert.doesNotMatch(of('list'), /\n- search:/)
+  assert.doesNotMatch(of('menu'), /\n- (under|levels):/)
   assert.match(of('table-row'), /\n- none$/)
 })
 

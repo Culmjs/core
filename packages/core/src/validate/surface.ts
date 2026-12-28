@@ -684,18 +684,6 @@ export function surfaceProblems(
         if (i >= 0) return `${at}.${i}.${key}`
       }
     }
-    if (kind === 'field' && p.required === true)
-      for (const [path, set] of [
-        ['props.checked', p.checked === true],
-        ['bind.checked', isObj(w.bind) && present(w.bind.checked)],
-      ] as const)
-        if (set)
-          refuse(
-            'action',
-            'Only the person ticks a box that must be ticked: remove checked, or required.',
-            id,
-            { path },
-          )
     if (kind === 'field' && p.input === 'password')
       no(
         'password',

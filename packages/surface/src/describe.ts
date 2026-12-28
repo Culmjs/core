@@ -104,7 +104,7 @@ const MAIN: Readonly<Record<string, string>> = {
 }
 /** The settings of the built-in kinds a surface refuses or does nothing with, or no line can set (`sample`, `chrome`): no text names them. A plug-in kind keeps its own of these names, but for those of `NOT_PLUGIN`. */
 const NOT_HERE = new Set(
-  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce anchor lang sample chrome'.split(
+  'track tag keys layer closedBy opens command openOn done busy chunk showFirst src post autocomplete dir days calendar visuallyHidden language announce under levels search anchor lang sample chrome'.split(
     ' ',
   ),
 )
@@ -126,6 +126,12 @@ const inMain = (kind: string, key: string, keys: string[]) =>
     : taken(kind, key, keys)
 /** The `field.input` choices the texts leave out: a surface refuses a password (`surface.password`), and takes `tel`. */
 const NO_INPUT = new Set(['password', 'tel'])
+/** The `which` choices of a menu the texts leave out: a surface has no set of pages (`surface.menu`). */
+const NO_MENU = new Set(['groups', 'next', 'page'])
+/** Whether a text names a choice of a setting. */
+const named = (kind: string, key: string, o: string) =>
+  !(kind === 'field' && key === 'input' && NO_INPUT.has(o)) &&
+  !(kind === 'menu' && key === 'which' && NO_MENU.has(o))
 /** The kinds a surface refuses wherever they are (`surface.kind`). */
 const NO_KIND = new Set(['island', 'embed'])
 
@@ -475,9 +481,7 @@ const TAKES: Record<string, string> = {
   scalar: 'a text or a number',
 }
 const settingLine = (kind: string, r: Row) => {
-  const values = r.options
-    ?.filter(o => !(kind === 'field' && r.key === 'input' && NO_INPUT.has(o)))
-    .join(', ')
+  const values = r.options?.filter(o => named(kind, r.key, o)).join(', ')
   const range =
     r.min !== undefined && r.max !== undefined ? `, ${r.min} to ${r.max}` : ''
   const long = r.maxLength ? `, at most ${r.maxLength} characters` : ''
@@ -647,9 +651,7 @@ export function describeSurface(
     const rows = d.ok ? (d.rows ?? []) : []
     const keys = rows.map(r => r.key)
     for (const r of rows) {
-      const options = r.options?.filter(
-        o => !(k === 'field' && r.key === 'input' && NO_INPUT.has(o)),
-      )
+      const options = r.options?.filter(o => named(k, r.key, o))
       if (
         r.type === 'select' &&
         options &&

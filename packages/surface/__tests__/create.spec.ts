@@ -1527,11 +1527,11 @@ test('a box that must be ticked is ticked by the person alone', () => {
       action: act('yes'),
     })
   const only =
-    'Only the person ticks a box that must be ticked: remove checked, or required.'
+    'Only the visitor ticks a required box: remove checked, or make the box not required.'
   const p = refusal(surface, [box({ checked: true })])
   assert.deepEqual(
     [p.rule, p.path, p.message],
-    ['surface.action', 'props.checked', only],
+    ['surface.consent', 'props.checked', only],
   )
   assert.equal(
     refusal(surface, [box({ input: 'switch', checked: true })]).message,
