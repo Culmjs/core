@@ -2036,6 +2036,158 @@ test('a form that waits and does not show a site value it sends is refused', asy
   )
 })
 
+/** A tall block, then `low`, which does `on` as it comes into sight, on the page of `puttable`. */
+const below =
+  (on: object[], ...more: object[]) =>
+  async (dir: string) => {
+    await puttable(true)(dir)
+    for (const node of [
+      {
+        id: 'tall',
+        kind: 'column',
+        style: { base: { height: { n: 2000, unit: 'px' } } },
+        children: [],
+      },
+      {
+        id: 'low',
+        kind: 'column',
+        on: on.map(d => ({ on: 'enter-view', do: d })),
+        children: [
+          {
+            id: 'lowt',
+            kind: 'text',
+            props: { level: 'p', runs: [{ text: 'low' }] },
+          },
+        ],
+      },
+      ...more,
+    ])
+      await edit(dir, 'pages/account.json', ['root', 'children', 99], node)
+  }
+const scrollDown = `[...document.querySelectorAll('p')].find(e => e.textContent === 'low').scrollIntoView({ behavior: 'instant' })`
+/** A search with no trigger of its own. */
+const plainSearch = {
+  id: 'plain',
+  kind: 'form',
+  required: false,
+  tool: { name: 'plain', description: 'Searches.' },
+  live: { source: 'items', load: 'trigger', send: { q: { field: 'pq' } } },
+  children: [
+    {
+      id: 'plainq',
+      kind: 'field',
+      required: false,
+      props: { key: 'pq', label: 'PQ', required: false },
+    },
+    {
+      id: 'plaingo',
+      kind: 'button',
+      props: { label: 'Plain', type: 'button' },
+      on: [{ on: 'click', do: { load: 'plain' } }],
+    },
+  ],
+}
+
+test('a block that scrolls into sight while a form waits: what it sets stands in the form, no tool can move the page to it, and nothing is sent without a press', async t => {
+  const site = await serveSite(t, {
+    prepare: below([{ value: 'chosen', to: 'SCROLLED' }], plainSearch),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const told = () =>
+    p.evaluate(`document.querySelector('[data-t=book] p').textContent`)
+  assert.deepEqual(await call(p, 'book', { password: 'R' }), {
+    pending: 'visitor',
+  })
+  assert.equal(await told(), 'first')
+  // its rows could move the page
+  assert.deepEqual(await call(p, 'plain', { q: 'x' }), BUSY)
+  await p.evaluate(scrollDown)
+  await until(async () => (await told()) === 'SCROLLED', 'nothing was set')
+  // longer than a node that asks again for a new value waits
+  await sleep(600)
+  assert.deepEqual(saves(site), [], 'sent without a press')
+  await p.evaluate(send)
+  await until(() => saves(site).length, 'the press sent nothing')
+  assert.equal((saves(site)[0] as { code: string }).code, 'SCROLLED')
+})
+
+/** `book` with a trigger on its first field that keeps its words, and a form that sends them. */
+const keeps = (low: object[]) => async (dir: string) => {
+  await edit(dir, 'site.json', ['values', 99], {
+    name: 'kept',
+    type: 'text',
+    initial: '',
+    keep: 'view',
+  })
+  await below(low, {
+    id: 'second',
+    kind: 'form',
+    required: false,
+    live: {
+      source: 'save',
+      load: 'submit',
+      send: { kept: { value: 'kept' } },
+    },
+    children: [{ id: 'secondgo', kind: 'button', props: { label: 'Second' } }],
+  })(dir)
+  const file = join(dir, 'pages/account.json')
+  const page = getNodeValue(parseTree(await readFile(file, 'utf8'))!)
+  const find = (n: {
+    id?: string
+    props?: { key?: string }
+    children?: never[]
+    on?: object[]
+  }): void => {
+    if (n.props?.key === 'table')
+      n.on = [{ on: 'change', do: { value: 'kept', from: 'table' } }]
+    n.children?.forEach(find)
+  }
+  find(page.root)
+  await writeFile(file, JSON.stringify(page))
+}
+
+test('a call that fills a waiting form sends nothing through a trigger of its field, and a page where it could is refused', async t => {
+  const site = await serveSite(t, { prepare: keeps([]) })
+  const p = await openPage(t, site.origin + '/account/')
+  assert.deepEqual(await call(p, 'book', { table: 'bar' }), {
+    pending: 'visitor',
+    unseen: ['table'],
+  })
+  await p.evaluate(scrollDown)
+  await sleep(600)
+  assert.deepEqual(saves(site), [], 'sent without a press')
+  // the visitor's own press on the second form sends what the trigger kept
+  await p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent === 'Second').click()`,
+  )
+  await until(() => saves(site).length, 'the second form sent nothing')
+  assert.deepEqual(saves(site), [{ kept: 'bar' }])
+
+  await assert.rejects(
+    serveSite(t, { prepare: keeps([{ load: 'second' }]) }),
+    /a call that fills this field would already send/,
+  )
+})
+
+test('a form that a trigger loads is sent by scrolling alone', async t => {
+  const site = await serveSite(t, {
+    prepare: below([{ load: 'second' }], {
+      id: 'second',
+      kind: 'form',
+      required: false,
+      live: { source: 'save', load: 'submit', send: { x: { text: 'x' } } },
+      children: [
+        { id: 'secondgo', kind: 'button', props: { label: 'Second' } },
+      ],
+    }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  assert.deepEqual(saves(site), [])
+  await p.evaluate(scrollDown)
+  await until(() => saves(site).length, 'scrolling sent nothing')
+  assert.deepEqual(saves(site), [{ x: 'x' }])
+})
+
 test('neither a text in the last step nor the field that set a value shows what the press sends', async t => {
   const site = await serveSite(t, { prepare: puttable(true) })
   const p = await openPage(t, site.origin + '/account/')
