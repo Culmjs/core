@@ -428,6 +428,8 @@ The lines between the two lines of dashes hold `key: value`, one each: the keys 
 
 A setting of the layout with the name of a page key, such as `title`, gets the page's value. Any other setting of it is a key of the page file too: with a setting `lead`, write `lead: Most edits merge.`
 
+A `culm` fence is plain Culm JSON: it may show whatever a JSON page may, a picture from an `https:` address included, and is checked the same way.
+
 Refused, with the file and the line: HTML, comments included (`HTML is not read in a Markdown page: "<details>". Use a culm block for it.`), a link to a `.md` file that is no page or to an address such as `javascript:`, a picture that is not in `assets/`, a key that neither the page nor its layout has, and front matter that is not closed. A `.md` file under `pages/` that `site.json` does not list is refused as a `.json` file is. The hover title of a link or picture is not read, nor are other words on the first line of a fence.
 
 An agent reads, searches and measures such a page as any other. `setPage` writes the lines at its top, and `movePage` and `removePage` work; an operation on its blocks is refused, because the words belong to the file: `This page is written in pages/guide/install.md. Edit that file; its blocks cannot be changed here.` Surfaces and JSX sites have no Markdown pages.
