@@ -97,6 +97,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **The outline spelling writes a block with its settings, and a style that is on in one word.** `&note.b1 default heading="Cash"` inserts the block with that setting, and `row.r | wrap gap=8` is `wrap: true`.
 - `describeSurface` takes a `topic`: a text of its own, of at most 6,000 characters, on actions, charts, forms, layout, lists, states or styles, or on every setting of one kind. The result lists them in `topics`. With `document` the text names the colours and text styles of the site. The main text has a chart line and a field's `value`, and a new setting of a built-in kind no longer makes it longer. `DESCRIBE_VERSION` and `OUTLINE_VERSION` are 3.
 - `bind.tip` takes the tooltip and the description of a block from a field of its row, on a site, on a surface and in a live list, and `bind.label` names a chart from one.
+- `culm build` and `culm check` print the size of the surface script and its ceiling for a site with a surface in a page, and the `measure` tool returns it as `surface`.
 
 ### Changed
 

@@ -663,6 +663,7 @@ export async function buildSite(
       /** What the build says without failing: a package that is waiting for approval and is not used, and, where the host is not named, more cache rules than Cloudflare Pages reads. */
       notices: Located[]
       tools: ShippedTools
+      surface?: CompiledSite['surface']
     }
   | { ok: false; problems: Located[] }
 > {
@@ -843,6 +844,7 @@ export async function buildSite(
         : []),
     ],
     tools: shippedTools(doc, project, site),
+    ...(site.surface && { surface: site.surface }),
     files: [
       ...written.map(f => f.path),
       ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

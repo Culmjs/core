@@ -8,7 +8,7 @@ import { writeMarkdown } from './markdown.ts'
 import type { HtmlNode } from './html.ts'
 import { GPU_HOST_PATH } from '../scripts/index.ts'
 import { SCHEME_SCRIPT } from '../scripts/scriptsMin.ts'
-import { byteLength, type PageStats } from './budgets.ts'
+import { BUDGETS, byteLength, type PageStats } from './budgets.ts'
 import { beaconOf } from './beacon.ts'
 import { vendorsOf } from './vendors.ts'
 import { withPolicy } from './gpuPolicy.ts'
@@ -55,6 +55,8 @@ export type CompiledSite = {
   manifest: Manifest
   /** The pages that carry a tool table, with its bytes. Not written to the manifest. */
   toolPages: { id: string; tableBytes: number }[]
+  /** The page module of `@culmjs/surface`: its bytes, its ceiling and the pages that load it; absent when none does. Not written to the manifest. */
+  surface?: { bytes: number; limit: number; pages: string[] }
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
   cache?: { path: string; value: string }[]
   /** What a page draws less of than it asks for; the site is still built. */
@@ -122,6 +124,7 @@ export function compileSite(
   >()
   const assets = new Map<string, string>()
   const toolPages: CompiledSite['toolPages'] = []
+  let surface: CompiledSite['surface']
   const cache: NonNullable<CompiledSite['cache']> = []
   function price(name: string, bytes: number, page: string) {
     const known = manifest.scripts.find(s => s.name === name)
@@ -196,6 +199,13 @@ export function compileSite(
       })
     if (r.stats.toolTableBytes !== undefined)
       toolPages.push({ id: page.id, tableBytes: r.stats.toolTableBytes })
+    if (r.stats.scriptBytes.surface)
+      // one module for the whole site, so each page has the same bytes
+      (surface ??= {
+        bytes: r.stats.scriptBytes.surface,
+        limit: BUDGETS.surface,
+        pages: [],
+      }).pages.push(page.id)
     if (r.stats.gpuData)
       (manifest.gpuData ??= []).push({ page: page.id, ...r.stats.gpuData })
     manifest.styles.push({
@@ -287,6 +297,7 @@ export function compileSite(
     ...(reportUri && { reportUri }),
     manifest,
     toolPages,
+    ...(surface && { surface }),
     ...(cache.length && { cache }),
     ...(notices.length && { notices }),
     problems,

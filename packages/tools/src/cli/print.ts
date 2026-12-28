@@ -1,5 +1,6 @@
 import {
   toolsOf,
+  type CompiledSite,
   type Problem,
   type Registry,
   type SiteDocument,
@@ -180,6 +181,12 @@ export function toolNotices(
     ? [supplies, 'Every page has a tool, so every page loads in full.']
     : [supplies]
 }
+
+/** The size of the page module of `@culmjs/surface`, on a site with a surface; empty on any other. */
+export const surfaceText = (s: CompiledSite['surface']): string =>
+  s
+    ? `surface script: ${s.bytes} of ${s.limit} bytes, apart from appScripts, on ${s.pages.length} ${s.pages.length === 1 ? 'page' : 'pages'}\n`
+    : ''
 
 /** What a build says of the tools it shipped, or that it could ship none; empty when there is nothing to say. */
 export function shippedText({

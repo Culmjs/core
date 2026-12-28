@@ -149,7 +149,7 @@ The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a
 
 ## Size
 
-The module is 25,299 bytes (10,258 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+The module is 26,172 bytes (10,648 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
 
 ## Not possible
 

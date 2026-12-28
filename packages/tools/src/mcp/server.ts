@@ -2079,6 +2079,7 @@ export function createMcpServer(o: McpOptions): Server {
             ...(x.allowed ? { allowed: x.allowed } : {}),
             ...(x.accepted ? { accepted: x.accepted } : {}),
             ...(x.notCompared ? { notCompared: x.notCompared } : {}),
+            ...(x.surface ? { surface: x.surface } : {}),
             ...(left.length ? { warning: warningText(left) } : {}),
           },
           rows: [

@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net'
 import { extname, join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { copyFixture } from '../../tools/__tests__/fixtures.ts'
+import { serve } from '../../tools/__tests__/mcp/serve.ts'
 import { buildSite } from '../../tools/src/build/bundle.ts'
 import { openProject } from '../../tools/src/folder/project.ts'
 import { openBrowser, type Page } from '../../tools/src/measure/browser.ts'
@@ -174,7 +175,7 @@ async function start(t: TestContext, islands = 1) {
   await p.setViewport(1280, 900)
   const go = async () =>
     assert.ok((await p.goto(`http://127.0.0.1:${site}/about/`, 10000)).ok)
-  return { api, p, go, built, loads: () => loads }
+  return { api, p, go, built, dir, loads: () => loads }
 }
 async function until(p: Page, expression: string) {
   for (let n = 0; n < 250; n++) {
@@ -307,4 +308,14 @@ test('two surfaces of a page share one file of the module', async t => {
   await until(p, words('Lesson fractions'))
   await until(p, words('Lesson fractions').replace('=practice', '=progress'))
   assert.deepEqual(p.errors, [])
+})
+
+test('the measure tool names the bytes of the surface script', async t => {
+  const { dir, built } = await start(t)
+  const { call } = await serve(dir)
+  const { json } = await call('measure', { widths: [1280] })
+  assert.equal(built.surface?.pages.length, 1)
+  assert.deepEqual((json as { surface?: unknown }).surface, built.surface)
+  const home = await call('measure', { widths: [1280], pages: ['home'] })
+  assert.ok(!('surface' in (home.json as object)))
 })

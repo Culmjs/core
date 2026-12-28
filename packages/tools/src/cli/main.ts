@@ -43,6 +43,7 @@ import {
   pluginLines,
   printTools,
   shippedText,
+  surfaceText,
   toolNotices,
   toolsCount,
   toolsText,
@@ -769,6 +770,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
             : 'This host cannot send headers: the site policy reaches visitors only in the <meta> of each page, which leaves out frame-ancestors and report-uri.\n',
       )
       out(shippedText(r.tools))
+      out(surfaceText(r.surface))
       return 0
     }
 
@@ -839,6 +841,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         project.plugins,
       ))
         out(`${n}\n`)
+      out(surfaceText(site.surface))
       const files = await buildFiles(project, loaded.doc!, loaded.data)
       const report = await interruptible(() =>
         (io.measure ?? runMeasure)({

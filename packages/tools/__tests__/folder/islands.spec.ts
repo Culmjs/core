@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildIdentity } from '@culmjs/core'
+import { BUDGETS, buildIdentity } from '@culmjs/core'
 import { buildSite } from '../../src/build/bundle.ts'
+import { main } from '../../src/cli/main.ts'
 import { RESERVED } from '../../src/folder/plugins.ts'
 import { islandHashes, minifyModule } from '../../src/folder/islands.ts'
 import { checkNotices } from '../../src/folder/load.ts'
@@ -566,4 +567,48 @@ test('each wrong descriptor of a surface says what to do', async () => {
       '"@culmjs/surface/page" is not installed. Run npm install @culmjs/surface@beta.',
     ],
   )
+})
+
+test('culm build and culm check name the bytes of the surface script, apart from the app scripts', async () => {
+  const said = async (dir: string, command: string) => {
+    let out = ''
+    let err = ''
+    const code = await main([command], {
+      cwd: dir,
+      out: s => void (out += s),
+      err: s => void (err += s),
+      measure: (async () => ({
+        findings: [],
+        measured: [],
+        incomplete: [],
+      })) as never,
+    })
+    assert.equal(code, 0, err)
+    return out.split('\n').filter(l => l.startsWith('surface script'))
+  }
+  const dir = await withIsland(null, SURFACE)
+  await install(dir)
+  const site = join(dir, 'site.json')
+  await writeFile(
+    site,
+    (await readFile(site, 'utf8')).replace(
+      '"pages"',
+      `"backends": [{ "name": "api", "url": "https://api.example.com" }],
+      "liveSources": [{ "name": "practice", "backend": "api", "path": "/practice", "method": "POST" }], "pages"`,
+    ),
+  )
+  // no page has a surface yet
+  assert.deepEqual(await said(dir, 'build'), [])
+  await useOnAbout(dir)
+  await writeFile(
+    join(dir, 'pages/about.json'),
+    (await readFile(join(dir, 'pages/about.json'), 'utf8')).replace(
+      '"settings": { "label": "Hi" }',
+      '"settings": {}',
+    ),
+  )
+  const { module } = (await openProject(dir)).registry.island('counter')!
+  const line = `surface script: ${Buffer.byteLength(module)} of ${BUDGETS.surface} bytes, apart from appScripts, on 1 page`
+  assert.deepEqual(await said(dir, 'build'), [line])
+  assert.deepEqual(await said(dir, 'check'), [line])
 })

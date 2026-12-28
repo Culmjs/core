@@ -135,6 +135,8 @@ export type Report = {
   skipped: string[]
   /** the measure plug-ins the run used, by name and version, whether or not a probe ran; absent when there are none */
   plugins?: { name: string; version: number }[]
+  /** the page module of `@culmjs/surface`: its bytes, its ceiling and the measured pages that load it; absent when none does */
+  surface?: { bytes: number; limit: number; pages: string[] }
 }
 
 export type FindingStatus = 'fixed' | 'present' | 'unobservable' | 'unchecked'
