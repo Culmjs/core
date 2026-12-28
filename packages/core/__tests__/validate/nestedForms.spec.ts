@@ -143,6 +143,14 @@ test('what is given to a slot is where the piece draws it', () => {
     said(site([use('u', 'on', [form('g')])], on, wrap)),
     refused('g', 'the form "g"', w, 'out of "u"'),
   )
+  // and handed on twice
+  const far = piece('far', col('ar', use('j', 'on')), [
+    { key: 'main', label: 'Main', type: 'slot', part: 'j', setting: 'text' },
+  ])
+  assert.deepEqual(
+    said(site([use('u', 'far', [form('g')])], far, on, wrap)),
+    refused('g', 'the form "g"', w, 'out of "u"'),
+  )
   // a piece that gives a use inside a form of its own
   const gives = piece('gives', col('vr', use('i', 'shell', [form('g')])))
   assert.deepEqual(
