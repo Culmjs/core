@@ -105,8 +105,8 @@ export type ElementCtx = {
 export type RowMarks = {
   /** A row's `data-r`, by its node. */
   data: ReadonlyMap<Node, string>
-  /** The layers a row's button fills. */
-  sheets: ReadonlySet<string>
+  /** The layers a row's button fills, each with the key of its source, where that has one. */
+  sheets: ReadonlyMap<string, string | undefined>
   /** The lists something sorts. */
   sorted: ReadonlySet<string>
   /** The lists that a field or button filters and a text counts: the count is what is read out. */

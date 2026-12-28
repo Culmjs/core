@@ -14,7 +14,7 @@ type J = any
  * - `data-s-_<i>`: on a part whose layer `i` hides a question, whether the layer holds; `data-s-scope`: `none` where such a button has no value to send.
  *   The follow part of the base script reads them beside the states, and it alone then switches the question or the button.
  * - `data-r-to`: the site values that a click on a button of a row in the page sets from it, whose words `data-l-on` holds.
- * - `data-r-open`: the browser's own command that opens a sheet, a layer with an empty `data-r`. The button gets it here, so with no script an
+ * - `data-r-open`: the browser's own command that opens a sheet, a layer with an empty `data-r` (and in `data-r-key` the key of its source). The button gets it here, so with no script an
  *   empty sheet never opens; the press fills the sheet from the button's row first.
  * - `data-r-do`: `[verb, list, settings]` for each filter by the data of the rows and each sort. `draw` marks the rows left out (`_N`) and moves
  *   the rest; the list tools, where the list has them, then draw (`_V`), so there is one writer of which rows show.
@@ -378,6 +378,47 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
   )
   const PRESSED = '[data-r-set],[data-r-to],[data-r-open]',
     nodes = () => [...d.querySelectorAll('[data-l]')] as J[]
+  /** Whether a live node sends the site value that `a`, an action, changes. */
+  const carries = (x: J, a: string) =>
+    Object.values(x._c?.send || {}).some((s: J) => s.value == a.split(':')[2])
+  const reset = (r: Element) =>
+    r
+      .querySelectorAll('form')
+      // a form may have a field named `reset`
+      .forEach((f: J) => w.HTMLFormElement.prototype.reset.call(f))
+  /** The fields in the forms of a sheet that a visitor changed and that set a site value, each with that action. The follow script knows them (`_fu`) and fills others itself; without it a copy of the form says what was built. */
+  const spoken = (sheet: Element) =>
+    [...sheet.querySelectorAll('form')].flatMap(f => {
+      const box = d.createElement('i'),
+        q = '[data-l-on]',
+        parts = (e: Element): J[] => [
+          ...e.querySelectorAll('input,select,textarea'),
+        ],
+        says = (e: Element) =>
+          JSON.stringify(parts(e).map(i => [i.value, i.checked]))
+      box.append(f.cloneNode(true))
+      reset(box)
+      const built = box.querySelectorAll(q)
+      return [...f.querySelectorAll(q)].flatMap((e, i) =>
+        ((d as J)._W ? parts(e).some(i => i._fu) : says(e) != says(built[i]!))
+          ? ga(e, 'data-l-on')!
+              .split(' ')
+              .filter(a => /^(input|change):value:/.test(a))
+              .map(a => [e, a] as const)
+          : [],
+      )
+    })
+  /** Does an action as the live script reads it, beside `b` for the sake of its form. */
+  const act = (b: Element, a: string) => {
+    const box = d.createElement('i'),
+      i = d.createElement('i')
+    i.setAttribute('data-l-on', a)
+    box.append(i)
+    b.before(box)
+    ;(w as J).__culm.scan(box)
+    i.dispatchEvent(new MouseEvent('click'))
+    box.remove()
+  }
   /** What a press of `b` does with the words of its row: its actions, the values it sets, the sheet it opens, the live nodes it empties, and whether a write on its way stops it. */
   const plan = (b: Element) => {
     const o = row(b),
@@ -399,11 +440,16 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           to.set(n!, decodeURIComponent(x!))
       }
     // What a live node shows, or still waits for, is of the row before when this press changes what it sends, and so is a form or a write in a sheet that another row opens.
-    // Two rows of the page may say the same; a live row is drawn anew by each answer, and is then known by what it says.
-    const other =
+    // A live row is drawn anew by each answer and is known by its key; without one by all it says. Two rows of the page may say the same.
+    const r = b.closest('[data-r]'),
+      k = sheet && ga(sheet, 'data-r-key'),
+      id = k && !r?.getAttribute('data-r') ? own(o, k) : null,
+      other =
         sheet &&
-        (JSON.stringify(sheet._R) != JSON.stringify(o) ||
-          (sheet._from?.isConnected && sheet._from != b.closest('[data-r]'))),
+        (id != null
+          ? id !== own(sheet._R, k)
+          : JSON.stringify(sheet._R) != JSON.stringify(o) ||
+            (sheet._from?.isConnected && sheet._from != r)),
       old = nodes().filter(
         x =>
           Object.values(x._c?.send || {}).some(
@@ -427,7 +473,11 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       old,
       // the page goes on naming the row that was sent
       busy: nodes().some(
-        x => x._L && (old.includes(x) || acts.includes('click:load:' + x.id)),
+        x =>
+          x._L &&
+          (old.includes(x) ||
+            acts.includes('click:load:' + x.id) ||
+            (other && live && spoken(sheet).some(([, a]) => carries(x, a)))),
       ),
     }
   }
@@ -461,7 +511,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       e.preventDefault()
       return e.stopImmediatePropagation()
     }
-    for (const x of old)
+    const empty = (x: J) => {
       // a list that holds the button is only read again
       if (!x.contains(b)) {
         // as built, until its own answer
@@ -472,25 +522,34 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         if (x._a) x._a = new AbortController()
         x.setAttribute('data-s-live', 'loading')
       }
+    }
+    old.forEach(empty)
+    // What was typed for one row is not sent with another: neither from its field nor from the site value that the field set.
+    if (other) {
+      const back = live ? spoken(sheet) : [],
+        first = new Map<string, J>()
+      reset(sheet)
+      for (const [e, a] of back) {
+        const n = a.split(':')[2]!,
+          was = live.get(n)
+        act(e, 'click:clear:' + n)
+        first.set(n, live.get(n))
+        if (was !== live.get(n)) nodes().forEach(x => carries(x, a) && empty(x))
+      }
+      // once the follow script has filled the fields again, a value says what its field shows, unless this press set it
+      w.setTimeout(() =>
+        back.forEach(([e, a]) => {
+          const [, , n, how] = a.split(':')
+          if (how == 'from' && live.get(n) === first.get(n!))
+            act(e, a.replace(/^\w+/, 'click'))
+        }),
+      )
+    }
     // the live script hears a click of a row of the page itself
     if (live && (set || e.type != 'click'))
       for (const a of acts)
-        if (typeof a == 'string') {
-          // an action as the live script reads it, beside the button for the sake of its form
-          const box = d.createElement('i'),
-            i = d.createElement('i')
-          i.setAttribute('data-l-on', a)
-          box.append(i)
-          b.before(box)
-          live.scan(box)
-          i.dispatchEvent(new MouseEvent('click'))
-          box.remove()
-        } else live.set(a[0], to.get(a[0]))
-    // what was typed for one row is not sent with another; a form may have a field named `reset`
-    if (other)
-      sheet
-        .querySelectorAll('form')
-        .forEach((f: J) => w.HTMLFormElement.prototype.reset.call(f))
+        if (typeof a == 'string') act(b, a)
+        else live.set(a[0], to.get(a[0]))
     if (sheet) fill(sheet, o, b.closest('[data-r]'))
   }
   for (const k of ['click', 'auxclick']) d.addEventListener(k, press, true)
