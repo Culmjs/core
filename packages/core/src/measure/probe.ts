@@ -353,9 +353,9 @@ export function measureNodes(
             x1 > b.left &&
             x0 < b.right &&
             ['auto', 'scroll'].includes(s.overflowX) &&
-            // a picture alone is one a visitor moves about in, enlarged
+            // a photo alone is one a visitor moves about in, enlarged
             ((el.textContent || '').trim() ||
-              !(el.matches(MEDIA) || el.querySelector(MEDIA)))
+              !(el.matches('img') || el.querySelector('img')))
           ) {
             if (by > (wideBy.get(id)?.by ?? 0))
               wideBy.set(id, { by, in: at.replace(/~[^.~]+/g, '') })

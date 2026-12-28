@@ -1,6 +1,6 @@
 import type { Data, Node, SiteDocument } from '@culmjs/core'
 import type { StateDecl } from '@culmjs/core/document'
-import { openedBy } from '@culmjs/core/internal/projection'
+import { openedBy, searchOf } from '@culmjs/core/internal/projection'
 import { LIVE_SCRIPT, ROWS_SCRIPT } from '@culmjs/core/measure'
 
 /** The most states of one page a measure looks at. */
@@ -43,8 +43,8 @@ export type PageStates = {
   parent: Map<string, string>
   /** The blocks that open each layer, a `details` by itself. */
   openers: Map<string, string[]>
-  /** Those of them that a state, a value or a live list shows, so that they may be hidden as the page opens. */
-  shownLater: Set<string>
+  /** The states, values and live lists that show some of them, each as the steps to it: a block may be hidden as the page opens. */
+  shownLater: Step[][]
 }
 
 const tokenOf = (s: Step) =>
@@ -96,7 +96,9 @@ export function pageStates(
   const chrome = new Set<string>()
   const parent = new Map<string, string>()
   const openers = new Map<string, string[]>()
-  const shownLater = new Set<string>()
+  const shownLater = new Map<string, Step[]>()
+  /** The search fields a key goes to, which opens the layer they are in at any width. */
+  const keyed: string[] = []
   const values = new Map((doc.values ?? []).map(v => [v.name, v]))
   const startOf = (name: string) => {
     const v = values.get(name)
@@ -258,10 +260,13 @@ export function pageStates(
     }
     if (n.kind === 'island') skipped.add(`island:${String(n.props?.island)}`)
 
+    const search = searchOf(n)
+    if (search?.keys?.length) keyed.push(search.field)
     const folds = isLayer(n) && !LAYERS.includes(n.props?.layer as string)
     for (const id of [...openedBy(n), ...(folds ? [n.id] : [])]) {
       openers.set(id, [...(openers.get(id) ?? []), n.id])
-      if (own.needs.some(s => s.do !== 'open')) shownLater.add(n.id)
+      const steps = own.needs.filter(s => s.do !== 'open')
+      if (steps.length) shownLater.set(JSON.stringify(steps), steps)
     }
     if (isLayer(n) && n.props?.open !== true) {
       const sheet = n.each !== undefined
@@ -299,6 +304,11 @@ export function pageStates(
   }
   for (const t of trees)
     visit(t, { needs: [], states: new Map(), live: false }, t)
+  for (const field of keyed) {
+    let at: string | undefined = field
+    while (at !== undefined && !openers.has(at)) at = parent.get(at)
+    if (at !== undefined) openers.delete(at)
+  }
 
   // the layers and the lists first: a page over the most loses a value of a state before a whole dialog, and before both the copies of one
   // component's layer
@@ -321,7 +331,7 @@ export function pageStates(
     chrome,
     parent,
     openers,
-    shownLater,
+    shownLater: [...shownLater.values()],
   }
 }
 
@@ -394,6 +404,10 @@ const hold=()=>{
   }}
 }
 let now,rows
+/** The pictures of rows the page did not open with: a text is judged over them. */
+const pictures=()=>Promise.race([
+  Promise.all([...D.images].filter(i=>!i.complete).map(i=>new Promise(r=>{i.addEventListener('load',r);i.addEventListener('error',r)}))).then(()=>true),
+  new Promise(r=>setTimeout(()=>r(false),5000))])
 const open=(h,s)=>{
   const e=find(s.id)
   if(!e)throw Error('it is not on the page')
@@ -411,9 +425,26 @@ const open=(h,s)=>{
   else e.open=true
   return e
 }
+/** Sets states, values and what a live list shows. */
+const set=steps=>{
+  for(const s of steps)
+    if(s.do==='state'){
+      const k='data-s-'+s.name,hs=all('['+k+']')
+      if(!hs.length)throw Error('no block on the page holds it')
+      hs.forEach(e=>D._P?D._P(e,k,s.value):e.setAttribute(k,s.value))
+    }else if(s.do==='value'){
+      D.documentElement.setAttribute('data-v-'+s.name,s.value)
+      if(!s.secret)all('[data-v-text="'+s.name+'"]').forEach(e=>{e.textContent=s.value})
+    }else if(!rows)all('[data-l]').forEach(e=>e.setAttribute('data-s-live',s.value))
+}
 return {
   /** The layers that no block a visitor can press opens now. */
   shut:openers=>Object.keys(openers).filter(id=>!pressable(id,openers)),
+  /** Those of \`openers\` still shut in the state the steps lead to. */
+  shutIn(steps,openers){
+    const h=hold()
+    try{set(steps);return this.shut(openers)}catch{return Object.keys(openers)}finally{h.undo()}
+  },
   /** Puts the page in a state. The ids inside the innermost layer it opened, or why it could not. */
   async set(steps){
     now=hold()
@@ -421,17 +452,11 @@ return {
     try{
       for(const s of steps){
         if(s.do==='open')layer=open(now,s)
-        else if(s.do==='state'){
-          const k='data-s-'+s.name,hs=all('['+k+']')
-          if(!hs.length)throw Error('no block on the page holds it')
-          hs.forEach(e=>D._P?D._P(e,k,s.value):e.setAttribute(k,s.value))
-        }else if(s.do==='value'){
-          D.documentElement.setAttribute('data-v-'+s.name,s.value)
-          if(!s.secret)all('[data-v-text="'+s.name+'"]').forEach(e=>{e.textContent=s.value})
-        }else if(!rows)all('[data-l]').forEach(e=>e.setAttribute('data-s-live',s.value))
+        else set([s])
       }
     }catch(e){return {why:e.message}}
     D.activeElement?.blur()
+    if(!await pictures())return {why:'its pictures did not load within 5 s'}
     return {inside:layer?[layer.closest('[data-id]'),...all('[data-id]',layer)].map(idOf):[]}
   },
   undo(){now.undo()},

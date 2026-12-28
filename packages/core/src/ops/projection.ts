@@ -1,5 +1,6 @@
 /** Internal authoring-adapter entry. Never treat a working projection as a checked plan. */
 export { openedBy } from '../document/kinds.ts'
+export { searchOf } from '../document/search.ts'
 export {
   projectOps,
   planSurface,

@@ -383,21 +383,20 @@ async function lookAtStates(
     await page.setViewport(width, HEIGHT)
     for (const theme of themes) {
       await page.setScheme(theme)
-      shut.set(
-        at(width, theme),
-        new Set(
-          await page.evaluate<string[]>(
-            `__culmStates.shut(${JSON.stringify(Object.fromEntries(openers))})`,
-          ),
-        ),
+      let closed = await page.evaluate<string[]>(
+        `__culmStates.shut(${JSON.stringify(Object.fromEntries(openers))})`,
       )
+      // a block that a state shows opens its layer too, at the widths where it shows then
+      for (const steps of shownLater) {
+        if (!closed.length || performance.now() > until) break
+        const still = await page.evaluate<string[]>(
+          `__culmStates.shutIn(${JSON.stringify(steps)}, ${JSON.stringify(Object.fromEntries(openers))})`,
+        )
+        closed = closed.filter(id => still.includes(id))
+      }
+      shut.set(at(width, theme), new Set(closed))
     }
   }
-  for (const [id, by] of openers)
-    if ([...shut.values()].every(x => x.has(id))) {
-      // hidden everywhere as the page opens, since only a state shows it: that says nothing of the width
-      if (by.some(b => shownLater.has(b))) shut.forEach(x => x.delete(id))
-    }
   for (const s of scenarios)
     if (!cells.some(c => opens(s, c)))
       failed.set(s, 'every button that opens it is hidden at these widths')
@@ -679,10 +678,20 @@ async function measurePage(
         const old = (s: Scenario) =>
           [...s.chrome].every(id => chromeDone.has(chromeKey(s, id)))
         const chromeNew = !states.scenarios.some(s => s.chrome.size && old(s))
-        const wanted = states.scenarios.filter(s => s.page || !old(s))
+        /** A layer of the header that a block of this page opens too, perhaps at a width where the header's own button is hidden. */
+        const again = (s: Scenario) =>
+          s.steps.some(
+            x =>
+              x.do === 'open' &&
+              states.openers.get(x.id)?.some(b => !states.chrome.has(b)),
+          )
+        const before = new Set(chromeDone)
+        const wanted = states.scenarios.filter(
+          s => s.page || !old(s) || again(s),
+        )
         const run = wanted.slice(0, MAX_STATES)
         const sawChrome = new Map(
-          run.map(s => [s, s.chrome.size > 0 && old(s)]),
+          run.map(s => [s, s.chrome.size > 0 && old(s) && !again(s)]),
         )
         const { looks, failed } = await lookAtStates(
           page,
@@ -732,17 +741,21 @@ async function measurePage(
               f.nodes.every(n => states.chrome.has(n))
             )
               shared = findingKey({ ...f, page: '' })
+            if (shared !== f.key) {
+              const said = `${lang} ${shared}`
+              if (before.has(said)) continue
+              chromeDone.add(said)
+            }
             if (!known.has(f.key)) f.key = shared
             const had = known.get(f.key)
             if (had) {
-              // a text or a target that is worse here than what is said already is said too: what is accepted, or mild, there hides nothing here
+              // a text or a target that is worse here than what is said already is said too, and is accepted down to the floor of `accept` only
               if (!FLOORED.includes(f.check) || worse(had, f) === had) continue
               const stays =
                 had.state === 'default' || had.accepted !== undefined
               const key = stays ? `${f.key}|worse` : f.key
               const last = known.get(key)
               if (last && worse(last, f) === last) continue
-              if (had.accepted !== undefined) delete f.accepted
               if (last) findings.splice(findings.indexOf(last), 1)
               f.key = key
             }

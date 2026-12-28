@@ -471,12 +471,143 @@ test('a layer is opened only where a visitor can press what opens it', async () 
   assert.ok(
     (await measure([menu, tab])).measured.some(c => c.state === 'open:m'),
   )
+  // in tab b, and there on a phone only
+  const both = structuredClone(tab)
+  both.children![1]!.children![0] = hidden({
+    base: { hidden: true },
+    phone: { hidden: false, minHeight: px(48) },
+  })
+  assert.deepEqual(
+    cells(await measure([menu, both], {}, over)).filter(c => c !== '390 light'),
+    ['1280 light'],
+    'the tab at 1280, and the menu on a phone only',
+  )
+  // one button on a phone, another in tab b at every width
+  const two = await measure(
+    [
+      menu,
+      styled(opener('o2', 'm'), {
+        base: { hidden: true },
+        phone: { hidden: false, minHeight: px(48) },
+      }),
+      tab,
+    ],
+    {},
+    over,
+  )
+  assert.deepEqual(
+    two.measured.filter(c => c.state === 'open:m').map(c => c.width),
+    [1280, 390],
+  )
   const shut = await measure([
     menu,
     opener('p', 'outer'),
     dialog('outer', [opener('o', 'm')]),
   ])
   assert.ok(shut.measured.some(c => c.state === 'open:m'))
+})
+
+/** White words in a dialog at 1280, dark ones on a phone. */
+const pale = (id: string, more: Node[] = []) =>
+  dialog(id, [
+    ...more,
+    styled(words('pale', 'Pale words'), {
+      base: { ...WHITE },
+      phone: { color: '#111111' },
+    }),
+  ])
+const onPhone = (id: string, opens: string) =>
+  styled(opener(id, opens), {
+    base: { hidden: true },
+    phone: { hidden: false, minHeight: px(48) },
+  })
+
+test('a search dialog a key opens is looked at where its button is hidden', async () => {
+  const find = (search: object) => [
+    onPhone('o', 'd'),
+    pale('d', [
+      {
+        ...node('q', 'field'),
+        props: { input: 'search', label: 'Find' },
+        style: { base: { minHeight: px(48) } },
+      } as Node,
+      {
+        ...node('hits', 'list', [
+          node('hit', 'column', [said('hitt', 'title')]),
+        ]),
+        props: { search: { field: 'q', ...search } },
+      },
+    ]),
+  ]
+  const over = { widths: [1280, 390] }
+  const at = async (search: object) =>
+    others(await measure(find(search), {}, over)).filter(x => / pale$/.test(x))
+  assert.deepEqual(await at({ keys: ['mod+k'] }), ['contrast open:d pale'])
+  assert.deepEqual(await at({}), [])
+})
+
+test('a dialog of the header is looked at again on a page that opens it at a width where the header does not', async () => {
+  const doc = input([words('t', 'Home')]).doc
+  doc.header = node('head', 'row', [
+    onPhone('go', 'cmd'),
+    pale('cmd', [low('c1')]),
+  ])
+  doc.pages.push({
+    ...structuredClone(doc.pages[0]!),
+    id: 'more',
+    slug: '/more',
+    root: node('moreroot', 'column', [opener('po', 'cmd')]),
+  })
+  assert.deepEqual(validateSite(doc, registry), [])
+  const r = await runMeasure(input([], {}, { doc, widths: [1280, 390] }))
+  assert.deepEqual(
+    r.findings
+      .filter(f => f.state === 'open:cmd')
+      .map(f => `${f.page} ${f.check} ${f.nodes.join()}`),
+    ['home tap-target c1', 'more contrast pale'],
+  )
+})
+
+test('words over a picture of a live row are judged when the picture is there', async () => {
+  const card = (color: string) =>
+    styled(
+      node('card', 'column', [
+        {
+          ...styled(node('pic', 'image'), {
+            base: {
+              position: 'absolute',
+              inset: { top: px(0), left: px(0) },
+              width: px(300),
+              height: px(200),
+            },
+          }),
+          props: { assetId: 'dark.svg', alt: 'A train at night' },
+          bind: { src: item('photo') },
+        } as Node,
+        said('to', 'to', {
+          style: { base: { color, position: 'relative', z: 2 } } as never,
+        }),
+      ]),
+      { base: { position: 'relative', minHeight: px(200) } },
+    )
+  const at = async (color: string) =>
+    others(
+      await measure([trains([card(color)], {}, LIVE)], LIVE_SITE, {
+        data: {
+          rows: {
+            trains: TRAINS.map(t => ({ ...t, photo: '/assets/dark.svg' })),
+          },
+        } as never,
+        assets: async () => {
+          await new Promise(r => setTimeout(r, 400))
+          return Buffer.from(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#111"/></svg>',
+          )
+        },
+      }),
+    ).filter(x => x.startsWith('contrast'))
+  assert.deepEqual(await at('#ffffff'), [])
+  assert.deepEqual(await at('#222222'), ['contrast live:ready to'])
 })
 
 test('a dialog wider than the phone is found, and so is what is cut off in one; a row made to scroll in it is not', async () => {
@@ -503,6 +634,13 @@ test('a dialog wider than the phone is found, and so is what is cut off in one; 
     base: { overflow: 'scroll-x' },
   })
   assert.deepEqual(await found(dialog('d', [rail])), [])
+  // a drawing of the page's own is no photo
+  const shape = styled(
+    node('sh', 'shape'),
+    { base: { width: px(700), maxWidth: px(900), height: px(100) } },
+    { props: { geometry: { type: 'ellipse' }, fill: '#335566' } },
+  )
+  assert.equal((await found(dialog('d', [shape]))).length, 1)
   const enlarged = styled(
     node('zoom', 'image'),
     { base: { width: px(700), maxWidth: px(900), height: px(500) } },
@@ -511,7 +649,7 @@ test('a dialog wider than the phone is found, and so is what is cut off in one; 
   assert.deepEqual(await found(dialog('d', [enlarged])), [])
 })
 
-test('an accepted contrast covers no worse one of another state, and of several states the worst is said', async () => {
+test('an accepted contrast covers another state down to 3:1 and not below, and of several states the worst is said', async () => {
   const text = (accept: object, colours: string[]) =>
     styled(
       words('x', 'Words'),
@@ -545,6 +683,15 @@ test('an accepted contrast covers no worse one of another state, and of several 
   ])
   assert.deepEqual(await rows(text(kept, ['#888888', '#808080'])), [
     ['default', 3.5, true],
+  ])
+  // a little worse and over the floor: covered, and named with its state
+  assert.deepEqual(await rows(text(kept, ['#888888', '#8c8c8c'])), [
+    ['default', 3.5, true],
+    ['state:tab=b', 3.3, true],
+  ])
+  assert.deepEqual(await rows(text(kept, ['#888888', '#999999'])), [
+    ['default', 3.5, true],
+    ['state:tab=b', 2.8, false],
   ])
   assert.deepEqual(await rows(text({}, ['#111111', '#888888', '#fafafa'])), [
     ['state:tab=c', 1, false],
