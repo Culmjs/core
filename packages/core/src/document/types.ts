@@ -801,6 +801,8 @@ export type ShapeGeometry =
       format?: { currency?: string; unit?: string }
       /** Which side the first value stands at. Absent: the page's direction. */
       dir?: 'ltr' | 'rtl'
+      /** The chart drawn again in a narrower view, shown up to 600 px in place of the first. */
+      phone?: { view: [number, number] }
     }
   | {
       type: 'diagram'

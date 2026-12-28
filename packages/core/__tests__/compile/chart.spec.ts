@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  compileFrame,
   compilePage,
+  compileSurface,
   type Language,
   type Node,
   type ShapeGeometry,
 } from '../../src/index.ts'
-import { node, sampleRegistry, siteWith } from '../kit.ts'
+import { LOOK, node, sampleRegistry, siteWith } from '../kit.ts'
+import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
+import { writeHtml } from '../../src/compile/html.ts'
 
 type Chart = Extract<ShapeGeometry, { type: 'chart' }>
 const chart = (g: Partial<Chart> = {}, more: Partial<Node> = {}): Node => ({
@@ -60,4 +64,92 @@ test('a chart is written in the language of its page, also where the site has se
   const both: Language[] = [{ code: 'de' }, { code: 'en' }]
   assert.ok(words(html(chart(), both)).includes('10.000'))
   assert.ok(words(html(chart(), both, 'en')).includes('10,000'))
+})
+
+const months = [
+  ...['January', 'February', 'March', 'April', 'May', 'June', 'July'],
+  ...['August', 'September', 'October', 'November', 'December'],
+]
+const twelve: Partial<Chart> = {
+  chart: 'line',
+  view: [760, 280],
+  labels: months,
+  series: [{ values: months.map((_, i) => i) }],
+}
+const named = (s: string) => months.filter(m => s.includes(`>${m}<`))
+
+test('phone draws a second view, and the page shows the one that fits', () => {
+  const page = html(chart({ ...twelve, phone: { view: [360, 240] } }))
+  const [svg] =
+    /<svg[^>]*aria-label="Loaves".*?<\/svg><svg.*?<\/svg><\/svg>/.exec(page)!
+  const [outer, wide, phone] = svg.split(/(?=<svg)/)
+  assert.match(outer!, /class="[^"]*\bs-two"/)
+  assert.match(outer!, /style="--s-ar-w:760\/280;--s-ar-p:360\/240"/)
+  assert.doesNotMatch(outer!, /viewbox/i)
+  assert.match(wide!, /^<svg viewbox="0 0 760 280"/i)
+  assert.match(phone!, /^<svg viewbox="0 0 360 240"/i)
+  assert.match(
+    page,
+    /@media \(max-width:600px\)\{:where\(\.s-two\)\{--s-ar:var\(--s-ar-p\)\}/,
+  )
+  // the wide one has every name; the narrow one leaves out those that would touch
+  assert.deepEqual(named(wide!), months)
+  assert.deepEqual(named(phone!), ['January', 'April', 'July', 'October'])
+  // one name for a screen reader
+  assert.equal(svg.match(/aria-label|role=/g)!.length, 2)
+  // a chart without a phone view writes none of it
+  assert.doesNotMatch(html(chart(twelve)), /s-two|--s-ar-/)
+})
+
+test('a gradient of the chart is written once, for both views', () => {
+  const two = chart({ phone: { view: [360, 240] } })
+  const fill = { from: 'brand', to: 'ink', angle: 90 }
+  const page = html({ ...two, props: { ...two.props, fill } })
+  assert.equal(page.match(/<lineargradient/gi)?.length, 1)
+})
+
+test('in a group, a chart with a phone view draws both in its slot', () => {
+  const group: Node = {
+    ...node('g', 'shape', [
+      chart(
+        { phone: { view: [360, 240] } },
+        { slot: { x: 5, y: 5, w: 90, h: 90 } },
+      ),
+    ]),
+    props: { geometry: { type: 'group', view: [100, 100] } },
+  }
+  assert.match(
+    html(group),
+    /<svg x="5" y="5" width="90" height="90" class="s-two"[^>]*><svg viewbox/i,
+  )
+})
+
+test('a surface and an svg file draw one view of a chart', () => {
+  const two = chart({ ...twelve, phone: { view: [360, 240] } })
+  const on = (layout: 'desktop' | 'phone') => {
+    const doc = surfaceDoc()
+    doc.pages[0]!.root.children = [two]
+    const r = compileSurface(doc, {
+      registry: surfaceRegistry(),
+      profile: { ...PROFILE, layout },
+      links: { page: s => s, file: id => id },
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return writeHtml(r.tree) + r.css
+  }
+  assert.match(on('desktop'), /viewbox="0 0 760 280"/i)
+  assert.deepEqual(named(on('desktop')), months)
+  assert.match(on('phone'), /viewbox="0 0 360 240"/i)
+  assert.equal(named(on('phone')).length, 4)
+  for (const s of [on('desktop'), on('phone')]) {
+    assert.equal(s.match(/<svg/g)!.length, 1)
+    assert.doesNotMatch(s, /s-two/)
+  }
+  const file = compileFrame(
+    { node: two, width: 760, height: 280, look: LOOK, format: 'svg' },
+    { registry: sampleRegistry() },
+  )
+  assert.ok(file.ok, JSON.stringify(!file.ok && file.problems))
+  assert.match(file.svg!, /viewBox="0 0 760 280"/)
+  assert.equal(file.svg!.match(/<svg/g)!.length, 1)
 })

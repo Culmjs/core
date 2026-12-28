@@ -416,7 +416,12 @@ function chartAxis(
 }
 
 /** What a drawing takes from the page it is on. */
-export type ScenePage = { lang?: string; rtl?: boolean }
+export type ScenePage = {
+  lang?: string
+  rtl?: boolean
+  /** The phone view of a chart: a name that would touch the next one is left out. */
+  phone?: boolean
+}
 
 function lowerChart(
   g: Chart,
@@ -658,7 +663,16 @@ function lowerChart(
 
   if (g.labels?.length && g.chart !== 'spark') {
     const slotW = pw / count
-    g.labels.slice(0, count).forEach((lbl, idx) => {
+    const names = g.labels.slice(0, count)
+    // the longest name (an estimate, 0.6 em a character) and 6 px between two
+    const apart = Math.max(...names.map(t => t.length)) * 11 * 0.6 + 6
+    const every = page.phone
+      ? Math.ceil(
+          apart / (g.chart === 'bar' ? slotW : pw / Math.max(1, count - 1)),
+        )
+      : 1
+    names.forEach((lbl, idx) => {
+      if (idx % every) return
       const x =
         g.chart === 'bar'
           ? pad.l + (idx + 0.5) * slotW

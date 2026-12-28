@@ -6,6 +6,7 @@ import {
   type Node,
   type Problem,
   type SiteDocument,
+  type SurfaceProfile,
 } from '../document/index.ts'
 import { LAYERS } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
@@ -63,6 +64,8 @@ export type ElementCtx = {
   mail?: { used: boolean }
   /** A runtime surface: nothing posts, and a button carries its action's name. */
   surface?: boolean
+  /** The one layout a runtime surface is drawn for. */
+  layout?: SurfaceProfile['layout']
   /** Below a form that has an `action`. */
   inActionForm?: boolean
   /** The id of the page being shown, so its menu link gets aria-current. */

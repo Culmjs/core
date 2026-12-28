@@ -206,8 +206,11 @@ export const examples = {
       legend: true,
       labels: ['Q1', 'Q2', 'Q3', 'Q4'],
       series: [{ name: 'Output', values: [28, 46, 62, 91], color: 'brand' }],
+      format: { unit: ' t' },
+      view: [760, 280],
+      phone: { view: [360, 240] },
     },
-    style: { width: 'fill', height: 260 },
+    style: { width: 'fill' },
   },
   diagram: {
     kind: 'shape',

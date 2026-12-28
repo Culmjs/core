@@ -264,7 +264,7 @@ export const FIX: Partial<Record<CheckId, string>> = {
   fonts:
     'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs, replacing its files. If a held file already has the script, give its entry in font.json a `range` that holds it instead.',
   'small-label':
-    'Give the label a larger size, hold the drawing in a box with overflow scroll-x and a min width on phone, or show a second drawing with a narrower view on phone.',
+    'Give the label a larger size, hold the drawing in a box with overflow scroll-x and a min width on phone, or show a second drawing with a narrower view on phone (a chart takes phone: {"view": [360, 240]}).',
   'cut-label':
     'Move the label inward, set its anchor to the side it is near, or make the view wider.',
   'cut-layer':

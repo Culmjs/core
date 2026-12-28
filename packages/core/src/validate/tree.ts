@@ -1128,7 +1128,7 @@ const GEOMETRY: Record<string, string> = {
   arc: 'start and end (-720 to 720), cx?, cy?, r? (0.5 to 10000), inner? (0 to 10000), view?',
   wave: 'amp (0 to 5000), freq (0.1 to 64), phase? (-100 to 100), y?, closeBottom? (true or false), view?',
   chart:
-    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), format? ({"currency"?: three capital letters, "unit"?: 1 to 12 characters}), dir? ("ltr" or "rtl"), view?',
+    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), format? ({"currency"?: three capital letters, "unit"?: 1 to 12 characters}), dir? ("ltr" or "rtl"), phone? ({"view": [width, height]}), view?',
   diagram:
     'nodes (1 to 32 of {"id", "label", "sub"?, "col"?, "row"?, "fill"?}), edges (at most 64 of [from id, to id, label?]), dir? ("LR" or "TB"), view?',
   contours:
@@ -1248,6 +1248,7 @@ export function geometryBad(v: unknown): string | null {
           'max',
           'format',
           'dir',
+          'phone',
         ) &&
         oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
         Array.isArray(v.series) &&
@@ -1283,6 +1284,15 @@ export function geometryBad(v: unknown): string | null {
         viewOk(v.view)
       ))
         return wrongGeometry(v.type)
+      if (
+        v.phone !== undefined &&
+        !(
+          isObj(v.phone) &&
+          only(v.phone, ['view']) &&
+          pair(v.phone.view, 1, 10000)
+        )
+      )
+        return 'has a phone that is not { "view": [width, height] }.'
       if (v.chart === 'donut' && v.series.length > 1)
         return 'is a donut with more than one series, and a donut draws one: put every value in the first series, and its name in labels.'
       if (v.colors !== undefined) {

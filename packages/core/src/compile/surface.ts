@@ -134,7 +134,10 @@ export function compileSurface(
       given,
       undefined,
       // what makes the elements a surface's: keyed row ids, and no addresses or names on forms
-      { sources: new Map(registry.sources().map(s => [s.name, s])) },
+      {
+        sources: new Map(registry.sources().map(s => [s.name, s])),
+        layout: profile.layout,
+      },
     )
     if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
     if (p.lostTags.length) return refused(lostTagProblems(p.lostTags))

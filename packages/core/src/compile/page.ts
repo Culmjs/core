@@ -578,7 +578,10 @@ export function prepare(
   roots: Node[],
   o: CompileOptions,
   prefix?: string,
-  surface?: { sources: ReadonlyMap<string, DataSource> },
+  surface?: {
+    sources: ReadonlyMap<string, DataSource>
+    layout?: SurfaceProfile['layout']
+  },
   /** The row the page, the first of the roots, is made from. */
   row?: Row,
 ) {
@@ -628,6 +631,7 @@ export function prepare(
   return {
     ...r,
     surface: !!surface,
+    layout: surface?.layout,
     shell,
     trees: shell.children!,
     ...stylesForPage,
@@ -747,7 +751,7 @@ export function siteElement(
     kinds: p.kinds,
     islands: p.islands,
     look: doc.look,
-    ...(p.surface ? { surface: true } : {}),
+    ...(p.surface ? { surface: true, layout: p.layout } : {}),
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
@@ -1214,7 +1218,7 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code`, `label` or `picture`: only what the page itself writes carries their classes)
+  // (not `skip`, `code`, `label`, `picture` or `two`: only what the page itself writes carries their classes)
   const base = (every: boolean) =>
     baseCss(
       new Set([
@@ -1224,7 +1228,8 @@ export function build(
                 g !== 'skip' &&
                 g !== 'code' &&
                 g !== 'label' &&
-                g !== 'picture',
+                g !== 'picture' &&
+                g !== 'two',
             )
           : []),
         ...baseGroups(site),

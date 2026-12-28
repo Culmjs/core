@@ -325,3 +325,20 @@ test('a spark, a donut and a chart with no grid are drawn as they were in beta.1
       `${g.chart} ${g.grid}`,
     )
 })
+
+test('a phone view that is not one is refused in words', () => {
+  const g = { type: 'chart', chart: 'bar', series: [{ values: [1] }] }
+  assert.equal(geometryBad({ ...g, phone: { view: [360, 240] } }), null)
+  for (const phone of [
+    {},
+    { view: [360] },
+    { view: [0, 240] },
+    { view: [360, 240], labels: ['A'] },
+    [360, 240],
+  ])
+    assert.equal(
+      geometryBad({ ...g, phone }),
+      'has a phone that is not { "view": [width, height] }.',
+      JSON.stringify(phone),
+    )
+})

@@ -350,6 +350,9 @@ const geometry: Schema = {
       minProperties: 1,
     },
     dir: { enum: ['ltr', 'rtl', 'LR', 'TB'] },
+    phone: declaration({
+      view: { type: 'array', minItems: 2, maxItems: 2, items: num },
+    }),
   },
   required: ['type'],
 }

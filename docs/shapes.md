@@ -44,6 +44,7 @@ A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a pat
 | `format`     | How the numbers of the axis are written, see [below](#numbers-and-languages)                                                         |
 | `dir`        | `"ltr"` or `"rtl"`, when a chart must not follow [the direction of its page](#numbers-and-languages)                                 |
 | `view`       | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
+| `phone`      | `{ "view": [width, height] }`, a second view for screens up to 600 px wide, see [below](#a-chart-on-a-phone)                         |
 
 The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. A low chart has fewer lines, so that the numbers do not touch.
 
@@ -89,6 +90,31 @@ A value outside the ends is refused. So is a bar chart whose axis leaves out 0, 
 ```
 
 Give a chart a `label` that says what it shows: it is what a screen reader reads. The values are fixed in the page. A chart cannot be bound to a data source, so put its numbers in when you write the page.
+
+### A chart on a phone
+
+A drawing shrinks with its space, and its words with it: a chart of 760 by 280 has words of 5 px on a phone. `phone` draws the chart a second time in a narrower view, and the page shows that one on screens up to 600 px wide:
+
+```json node
+{
+  "id": "visitors",
+  "kind": "shape",
+  "props": {
+    "label": "Visitors rose from 4 in January to 11 in June",
+    "geometry": {
+      "type": "chart",
+      "chart": "line",
+      "view": [760, 280],
+      "phone": { "view": [360, 240] },
+      "labels": ["January", "February", "March", "April", "May", "June"],
+      "series": [{ "values": [4, 5, 5, 8, 7, 11] }]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+The values, the ends of the axis and `format` are the same in both. In the narrow one a label that would touch the next is left out: every second or third stays. Leave `height` and `aspect` out of the style, so that each view keeps its own shape. An exported SVG file and a live surface hold one view.
 
 ### Numbers and languages
 
