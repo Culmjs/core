@@ -155,6 +155,15 @@ Only the compact write (`culm mcp`, the default profile) converts these values; 
 
 An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). A look refused for contrast (`In light, the brand colour is too faint on the background: #cf4e2f on #f5f2e9 is 3.92 to 1, and it needs 4.5.`) gets one more sentence in the compact write, with a colour that passes; the other profiles keep the core text. Conversion warnings are listed once each (an op word is compared in lower case; a font-role note is one per role for the write). CSS names read as style keys (`background` as `bg`, `border-radius` as `radius`) are one warning for the write, with a count for each (`CSS names were read as style keys: background as bg (12), border-radius as radius (9). Write the style keys to skip this warning.`), at the first one's place and cut at 220 characters. A JSX element of a kind with no `name` or `required` setting that is given `name="..."` or `required={true|false}` has them read as `nodeName` and `keep`, with a warning each; a `<Field>` or `<Form>` keeps its own. Conversions that expand an op count after expansion against the 32-op cap: a list of nodes is one insert each, and an `insert` with `parent` or `index` is an insert and a move; a write over the cap is refused with `A write takes at most 32 ops, and ops[i] reads as N`. An op-level `id` beside a list of nodes is refused (the same id would go to every node). A write reply shows `warningCount` and the warnings, each whole, up to about 2,000 characters, then how many more there are. A setting or a style the block does not take, and a value Culm cannot read, are never left out of a write: it is refused, and the refusal names every one. Pasted `html` is the exception, since it was written for a browser: what Culm cannot hold is left out with a warning. The `pages` field of the receipt is added by every ordered write that runs an `addPage`, on the `--full` profile too.
 
+#### Text presets
+
+`{op:"theme", value:{text:[{id:"lead", name:"Lead", decl:{size:22, lineHeight:1.4}}]}}` writes the site's text styles (`styles.text`), merged by `id`; the `theme` of a JSX write takes the same `text`.
+
+- A preset not named stays. In one that is, the `decl` keys given replace, and `null` clears a key. A new preset needs `name` and `decl`.
+- `decl` takes `font`, `size`, `fluidSize`, `weight`, `lineHeight`, `letterSpacing`, `upper` and `color`. `font` is a font the site has (`up:inter`, `sys:serif`); `headingFont` and `bodyFont` bring a Google family in.
+- `decl: null` removes the preset. While a block uses it that is refused: `Text style "lead" is used by 3 blocks (intro, p2, p3). Change them first.` A batch can change the blocks first.
+- A text uses a preset with `props: {textStyle: "lead"}`.
+
 #### The `limits` op
 
 `{op:"limits", css: 60000}` moves the CSS ceiling of a folder site by writing `limits.css` into `culm.json`. It is not a document edit: it changes the project file, so the site's pages stay as they were, and `culm.json`'s comments and other keys are kept. The compact `write` lists it only when the server can write `culm.json` (a folder server run by `culm mcp`; a hosted server answers `UNSUPPORTED_CAPABILITY` and does not list it). `--full` has no such op.
@@ -170,7 +179,7 @@ A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json
 
 #### What the default profile does not write
 
-Text presets, data files, assets and the favicon are not part of the compact `write`. A `theme` with `text`, an operation only `--full` has and a tool of another profile are refused with the name of the profile that serves them. `setBackends`, `setOrigins`, `setGrants` and `setAgents` are a person's change, and the refusal says so. Files under `data/` and `assets/`, and `favicon` in `culm.json`, are written in the folder; fonts and icons are also fetched by `culm add font` and `culm add icon` ([folder-sites.md](folder-sites.md)). After a hand edit, call `describe` before the next write.
+Data files, assets and the favicon are not part of the compact `write`. An operation only `--full` has and a tool of another profile are refused with the name of the profile that serves them. `setBackends`, `setOrigins`, `setGrants` and `setAgents` are a person's change, and the refusal says so. Files under `data/` and `assets/`, and `favicon` in `culm.json`, are written in the folder; fonts and icons are also fetched by `culm add font` and `culm add icon` ([folder-sites.md](folder-sites.md)). After a hand edit, call `describe` before the next write.
 
 #### Measure and read on a write
 

@@ -539,6 +539,72 @@ test('converted theme keys reach the site colours and text presets, not only the
   assert.equal(font('h1'), 'sys:serif')
 })
 
+test('theme.text merges the text presets by id, and removes one no block uses', async () => {
+  const { write, doc } = await connect()
+  const theme = (text: unknown, more = {}) => ({
+    op: 'theme',
+    value: { ...more, text },
+  })
+  const presets = async () => (await doc()).styles!.text
+  const before = (await presets()).map(t => t.id)
+  const made = await write([
+    theme(
+      [
+        { id: 'deck', name: 'Deck', decl: { size: 22, lineHeight: 1.4 } },
+        { id: before[0], decl: { size: 51 } },
+      ],
+      { bodyFont: 'sys:serif' },
+    ),
+    { op: 'insert', node: { kind: 'text', id: 'p2', text: 'A' } },
+    { op: 'insert', node: { kind: 'text', id: 'p3', text: 'B' } },
+    { op: 'update', id: 'p2', props: { textStyle: 'deck' } },
+    { op: 'update', id: 'p3', props: { textStyle: 'deck' } },
+  ])
+  assert.equal(made.error, false, made.text)
+  let now = await presets()
+  assert.deepEqual(
+    now.map(t => t.id),
+    [...before, 'deck'],
+  )
+  assert.equal(now[0]!.decl.size, 51)
+  assert.equal((await doc()).look.bodyFont, 'sys:serif')
+
+  const cleared = await write([
+    theme([{ id: 'deck', decl: { lineHeight: null, weight: 600 } }]),
+  ])
+  assert.equal(cleared.error, false, cleared.text)
+  now = await presets()
+  assert.deepEqual(now.at(-1), {
+    id: 'deck',
+    name: 'Deck',
+    decl: { size: 22, weight: 600 },
+  })
+
+  const refused = async (text: unknown) =>
+    messages(await write([theme(text)]))[0]
+  assert.equal(
+    await refused([{ id: 'deck', decl: null }]),
+    'Text style "deck" is used by 2 blocks (p2, p3). Change them first.',
+  )
+  assert.equal(
+    await refused([{ id: 'other', decl: { size: 20 } }]),
+    '"other" is a new text style: give it a name and a decl.',
+  )
+  assert.match((await refused([{ id: 'deck', decl: { bg: 'ink' } }]))!, /deck/)
+  assert.match((await refused([]))!, /^theme\.text takes a list/)
+
+  const gone = await write([
+    { op: 'update', id: 'p2', props: { textStyle: null } },
+    { op: 'update', id: 'p3', props: { textStyle: null } },
+    theme([{ id: 'deck', decl: null }]),
+  ])
+  assert.equal(gone.error, false, gone.text)
+  assert.deepEqual(
+    (await presets()).map(t => t.id),
+    before,
+  )
+})
+
 test('each conversion says what it did', async () => {
   const { write } = await connect()
   await write([{ op: 'addPage', page: 'kit', slug: '/kit', title: 'Kit' }])

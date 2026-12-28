@@ -109,12 +109,6 @@ test('what a profile does not do is refused with the name of the one that does i
   assert.match(await said(sections, 'write', { ops: [] }), /without --sections/)
   assert.match(
     await said(compact, 'write', {
-      ops: [{ op: 'theme', value: { text: [] } }],
-    }),
-    /"styles" in site\.json.*setSiteStyles.*--full/,
-  )
-  assert.match(
-    await said(compact, 'write', {
       ops: [{ op: 'setSiteStyles', styles: {} }],
     }),
     /^Use insert.*setSiteStyles is an operation of apply.*--full/,
