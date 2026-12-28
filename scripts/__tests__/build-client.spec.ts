@@ -37,6 +37,8 @@ import {
   clientParts,
   renderClient,
   renderClientIcons,
+  renderReads,
+  SURFACE_IS,
 } from '../build-client.ts'
 
 test('client.js is self-contained and deterministic', async t => {
@@ -46,7 +48,7 @@ test('client.js is self-contained and deterministic', async t => {
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  // provisional: 173,774 with forms, lists, surfaces, text and motion together, set again at the last merge
+  // provisional: 173,785 with forms, lists, surfaces, text and motion together, set again at the last merge
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
@@ -217,11 +219,11 @@ type ClientModule = {
   createRegistry: typeof createRegistry
 }
 /** Runs `f` with the bundle, loaded as a page loads it. */
-async function withClient(f: (m: ClientModule) => void) {
+async function withClient(f: (m: ClientModule) => void, text = renderClient()) {
   const dir = mkdtempSync(join(tmpdir(), 'culm-client-'))
   try {
     const file = join(dir, 'client.js')
-    writeFileSync(file, await renderClient())
+    writeFileSync(file, await text)
     f((await import(pathToFileURL(file).href)) as ClientModule)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -299,6 +301,56 @@ test('client.js refuses every setting of a site, and takes those of forms and li
       if ('taken' in what) assert.equal(said.ok, true, name)
     }
   })
+})
+
+test('what the client takes for granted of a surface is what each surface has there', async () => {
+  // a page, a frame, an MCP app and an editor each make theirs with `createSurface`, so its options and calls are every way in
+  const read = new Set<string>()
+  const wrong = new Set<string>()
+  const g = globalThis as {
+    surfaceRead?: (name: string, v: unknown) => unknown
+  }
+  g.surfaceRead = (name, v) => {
+    read.add(name)
+    if (v !== SURFACE_IS[name]) wrong.add(`${name} is ${String(v)}`)
+    return v
+  }
+  try {
+    await withClient(m => {
+      for (const p of PROBES) ask(m, p)
+      for (const what of Object.values(WHOLE)) askWhole(m, what)
+      const { doc, options } = everything()
+      const [page] = doc.pages
+      let drawn = 0
+      for (const child of page!.root.children!) {
+        const made = m.createSurface({
+          ...options,
+          profile: { ...options.profile, elements: 1500, depth: 8 },
+          document: {
+            ...doc,
+            pages: [{ ...page!, root: { ...page!.root, children: [child] } }],
+          },
+        } as never)
+        if (!made.ok) continue
+        for (const layout of ['desktop', 'tablet', 'phone'] as const)
+          made.surface.setLayout(layout)
+        // made again from its state
+        const { document } = made.surface.state()
+        const again = m.createSurface({
+          ...options,
+          profile: { ...options.profile, elements: 1500, depth: 8 },
+          document,
+        } as never)
+        assert.equal(again.ok, true, child.id)
+        drawn++
+      }
+      assert.ok(drawn > 100, `${drawn} drawn`)
+    }, renderReads())
+  } finally {
+    delete g.surfaceRead
+  }
+  assert.deepEqual([...wrong], [])
+  assert.deepEqual([...read].sort(), Object.keys(SURFACE_IS).sort())
 })
 
 test('client.js draws every icon it is passed, and every kind, as the source does', async () => {

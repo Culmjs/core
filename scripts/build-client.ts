@@ -59,54 +59,51 @@ const LEFT_OUT: Record<string, (source: string) => string> = {
     export const pictureAttrs = () => undefined`,
 }
 /**
- * What `ctx` always is where a surface is drawn (`compileSurface`), and the `site` of its checks: written into the code as constants, so
- * esbuild drops the branches of a page and of the editor. `build-client.spec.ts` holds the answers to those of the source.
+ * What a surface always is where it is checked and drawn (`compileSurface`), by how core's code reads it. The client has the value in place of the
+ * read, so esbuild drops the branches of a page and of the editor. `build-client.spec.ts` compares each with what a surface really has there.
  */
-const SURFACE_CTX: Record<string, string> = {
-  mode: "'live'",
-  surface: 'true',
-  ...Object.fromEntries(
-    [
-      'parts',
-      'print',
-      'moved',
-      'exactFit',
-      'still',
-      'follow',
-      'mail',
-      'tools',
-      'fires',
-      'rows',
-      'pictures',
-      'picturePlans',
-      'rendered',
-      'fits',
-      'prefix',
-    ].map(k => [k, 'undefined']),
-  ),
+export const SURFACE_IS: Record<string, string | boolean | undefined> = {
+  'ctx.mode': 'live',
+  'ctx.surface': true,
+  'ctx.parts': undefined,
+  'ctx.follow': undefined,
+  'ctx.mail': undefined,
+  'ctx.tools': undefined,
+  'ctx.fires': undefined,
+  'ctx.rows': undefined,
+  'ctx.pictures': undefined,
+  'ctx.picturePlans': undefined,
+  'c.site': undefined,
 }
-const asSurface = (file: string, source: string) =>
-  file.startsWith('compile/')
-    ? source.replace(/(?<![\w.])(?:b\.)?ctx\.(\w+)/g, (all, key: string) =>
-        Object.hasOwn(SURFACE_CTX, key) ? SURFACE_CTX[key]! : all,
-      )
+/** What is written in place of `read`, which is `name`, with a `b.` before it where a kind is built. */
+type Swap = (name: string, read: string) => string
+const constant: Swap = name => String(JSON.stringify(SURFACE_IS[name]))
+const asSurface = (file: string, source: string, swap: Swap) => {
+  const reads = file.startsWith('compile/')
+    ? /(?<![\w.])(?:b\.)?(ctx\.\w+)/g
     : file.startsWith('validate/')
-      ? source.replace(/(?<![\w.])c\.site\b/g, 'undefined')
-      : source
+      ? /(?<![\w.])(c\.site)\b/g
+      : undefined
+  return reads
+    ? source.replace(reads, (read, name: string) =>
+        Object.hasOwn(SURFACE_IS, name) ? swap(name, read) : read,
+      )
+    : source
+}
 
-const surfaceOnly: Plugin = {
+const surfaceOnly = (swap = constant): Plugin => ({
   name: 'surface-only',
   setup(b) {
     b.onLoad({ filter: /[\\/]core[\\/]src[\\/]/ }, a => {
       const file = a.path.replaceAll('\\', '/').split('/core/src/').pop()!
       const source = readFileSync(a.path, 'utf8')
       return {
-        contents: asSurface(file, LEFT_OUT[file]?.(source) ?? source),
+        contents: asSurface(file, LEFT_OUT[file]?.(source) ?? source, swap),
         loader: 'ts',
       }
     })
   },
-}
+})
 
 const bundle = (entry: string, plugins: Plugin[] = [], minify = true) =>
   build({
@@ -133,13 +130,20 @@ const bundle = (entry: string, plugins: Plugin[] = [], minify = true) =>
   })
 const textOf = (r: Awaited<ReturnType<typeof bundle>>) => r.outputFiles[0]!.text
 export const renderClient = async () =>
-  textOf(await bundle('client.ts', [surfaceOnly]))
+  textOf(await bundle('client.ts', [surfaceOnly()]))
+/** The client with each read of `SURFACE_IS` left in place and passed to a global `surfaceRead(name, value)`, for the test. */
+export const renderReads = async () =>
+  textOf(
+    await bundle('client.ts', [
+      surfaceOnly((name, read) => `globalThis.surfaceRead('${name}', ${read})`),
+    ]),
+  )
 export const renderClientIcons = async () =>
   textOf(await bundle('clientIcons.ts'))
 
 /** What the client is made of: each file with code in it, the files in it that import that one, the files that hold what only a site needs, and the bundle with its names kept. */
 export async function clientParts() {
-  const r = await bundle('client.ts', [surfaceOnly], false)
+  const r = await bundle('client.ts', [surfaceOnly()], false)
   const inputs = Object.values(r.metafile.outputs)[0]!.inputs
   const used = Object.keys(inputs).filter(f => inputs[f]!.bytesInOutput > 0)
   const files = new Map(
