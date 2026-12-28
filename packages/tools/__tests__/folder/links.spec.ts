@@ -132,7 +132,7 @@ const cases: {
     files: FULL,
     plant: (d, t) => link(t, d, '.culm'),
     acts: [...OPENERS, 'schema'],
-    says: /\.culm is a symbolic link or is not a folder.*: delete it/,
+    says: /\.culm is a symbolic link, .*Remove only the link: \\?"rm \.culm\\?", with no slash at the end\. The edit history/,
   },
   ...['revisions', 'blobs', 'tmp', 'replaced'].map(n => ({
     what: `.culm/${n} is a link`,
@@ -142,7 +142,7 @@ const cases: {
       link(t, d, '.culm', n)
     },
     acts: OPENERS,
-    says: new RegExp(`\\.culm/${n} is a symbolic link or is not a folder`),
+    says: new RegExp(`\\.culm/${n} is a symbolic link, .*rm \\.culm/${n}`),
   })),
   ...['head', 'journal.json', 'lock', 'lock.takeover'].map(n => ({
     what: `.culm/${n} is a link`,
@@ -152,7 +152,7 @@ const cases: {
       link(join(t, 'tax.txt'), d, '.culm', n)
     },
     acts: ['edit', 'build'] as Act[],
-    says: new RegExp(`\\.culm/${n} is a symbolic link or is not a file`),
+    says: new RegExp(`\\.culm/${n} is a symbolic link, .*rm \\.culm/${n}`),
   })),
   {
     what: 'culm.schema.json is a link',
@@ -236,7 +236,10 @@ test('a restore takes no text from a stored file that is a link or was changed',
     const call = await open(dir, false)
     const r = await call('restore', { baseRevision: one + 1, to: one, key: 'r' }) // prettier-ignore
     assert.ok(r.error, kind)
-    assert.match(JSON.stringify(r.json), /does not hold revision/)
+    assert.match(
+      JSON.stringify(r.json),
+      /\.culm\/blobs\/\w+ is (not a plain file|damaged)\. Nothing was changed/,
+    )
     assert.doesNotMatch(JSON.stringify(r.json), /SECRET/)
     assert.equal(readFileSync(join(dir, 'site.json'), 'utf8'), two, kind)
   }
@@ -249,10 +252,26 @@ test('an edit writes a stored text again when the file with its name holds anoth
   put('GARBAGE', dir, '.culm/blobs', sha(first))
   await edit(dir)
   assert.notEqual(readFileSync(join(dir, 'site.json'), 'utf8'), first)
-  assert.equal(
-    readFileSync(join(dir, '.culm/blobs', sha(first)), 'utf8'),
-    first,
-  )
+  const now = Number(readFileSync(join(dir, '.culm/head'), 'utf8'))
+  const call = await open(dir, false)
+  const r = await call('restore', {
+    baseRevision: now,
+    to: now - 1,
+    key: 'r',
+  })
+  assert.ok(!r.error, JSON.stringify(r.json))
+  assert.equal(readFileSync(join(dir, 'site.json'), 'utf8'), first)
+})
+
+test('a folder with the name of a stored text is said in words, with no path outside the site', async () => {
+  const dir = await copyFixture('site-basic')
+  history(dir)
+  const first = readFileSync(join(dir, 'site.json'), 'utf8')
+  put('MINE', dir, '.culm/blobs', sha(first), 'a.txt')
+  const said = await edit(dir).catch(String)
+  assert.match(said, /\.culm\/blobs\/\w+ is a folder.*Move it out/)
+  assert.ok(!said.includes('EISDIR') && !said.includes(tmpdir()), said)
+  assert.equal(readFileSync(join(dir, 'site.json'), 'utf8'), first)
 })
 
 test('a link with the name of a staging folder is removed, never what it leads to', async t => {

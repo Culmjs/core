@@ -693,6 +693,21 @@ export async function fileStore(
       : bad(file, 'is missing or unreadable')
   }
 
+  /** Why the stored text `h` cannot be used; its content is looked at only with `read`. */
+  async function badBlob(h: string, read: boolean) {
+    const file = `.culm/blobs/${h}`
+    if (!(await isPlain(join(dir, file))))
+      return bad(
+        file,
+        (await lstat(join(dir, file)).catch(() => undefined))
+          ? 'is not a plain file'
+          : 'is missing',
+      )
+    if (read && (await blobText(h).catch(() => undefined)) === undefined)
+      return bad(file, 'is damaged')
+    return undefined
+  }
+
   async function state(): Promise<State> {
     const linked = await linkedHistory(dir)
     if (linked) return { kind: 'bad', problem: linked }
@@ -719,16 +734,8 @@ export async function fileStore(
     // a journal means these texts may go back into the site's files now, so they are read as well: all are whole, or none is used
     const undoing = await exists(journalPath)
     for (const h of Object.values(rec.files)) {
-      const file = `.culm/blobs/${h}`
-      if (!(await isPlain(join(dir, file))))
-        return bad(
-          file,
-          (await lstat(join(dir, file)).catch(() => undefined))
-            ? 'is not a plain file'
-            : 'is missing',
-        )
-      if (undoing && (await blobText(h).catch(() => undefined)) === undefined)
-        return bad(file, 'is damaged')
+      const wrong = await badBlob(h, undoing)
+      if (wrong) return wrong
     }
     for (const n of await numbers())
       if (n < revision && !(await readRec(n))) return refused(n)
@@ -746,7 +753,13 @@ export async function fileStore(
       const h = sha(t)
       // a file that has the name and holds another text is written again
       const held = await blobText(h).catch(() => undefined)
-      if (held === undefined) await put(join(culm, 'blobs', h), t)
+      if (held !== undefined) continue
+      const file = join(culm, 'blobs', h)
+      if ((await lstat(file).catch(() => undefined))?.isDirectory())
+        throw new Error(
+          `.culm/blobs/${h} is a folder, and Culm keeps a text under that name. Move it out of the site.`,
+        )
+      await put(file, t)
     }
   }
   async function record(n: number, texts: Map<string, string>, by: Rec['by']) {
@@ -1012,6 +1025,15 @@ export async function fileStore(
       } catch {
         return undefined
       }
+    },
+
+    async damaged(_site, revision) {
+      const rec = await readRec(revision)
+      for (const h of Object.values(rec?.files ?? {})) {
+        const wrong = await badBlob(h, true)
+        if (wrong?.kind === 'bad') return wrong.problem
+      }
+      return undefined
     },
 
     async limitsAt(_site, revision) {

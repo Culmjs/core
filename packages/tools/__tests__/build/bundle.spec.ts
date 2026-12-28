@@ -421,7 +421,10 @@ test('a build that cannot take the folder lock says so and writes nothing', asyn
   await writeFile(join(dir, '.culm'), 'not a folder')
   const file = await buildSite(await openProject(dir))
   assert.ok(!file.ok)
-  assert.match(file.problems[0]!.message, /^\.culm is .* not a folder/)
+  assert.match(
+    file.problems[0]!.message,
+    /^\.culm is not a folder, .* Move it out/,
+  )
   await rm(join(dir, '.culm'))
   if (process.platform === 'win32' || process.getuid?.() === 0)
     return t.skip('a folder is always writable here')

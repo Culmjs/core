@@ -152,7 +152,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
-- **Breaking: a `.culm` that is a symbolic link is refused**, as are `revisions`, `blobs`, `tmp` and `replaced` in it, by every command that uses the history. If you linked it yourself, put a real folder in its place (move the linked one there to keep the history). The site folder may still be reached through a link ([folder-sites.md](docs/folder-sites.md#culm-culms-own-record)).
+- **Breaking: a `.culm` that is a symbolic link is refused**, as are `revisions`, `blobs`, `tmp` and `replaced` in it, by every command that uses the history. If you linked it yourself: remove only the link, with no slash at the end: `rm .culm`. With a slash, a recursive removal can empty the folder the link leads to. Then move that folder there to keep the edit history; without it a new history starts. The site folder may still be reached through a link ([folder-sites.md](docs/folder-sites.md#culm-culms-own-record)).
 - **Pictures in a block that scrolls, a dialog or a popover wait until a visitor comes near them**, where their room is known. They loaded with the page. A page with such a picture gets a script of 1.4 kB, which fetches them one block ahead, and the ones a button opens as the pointer or the focus reaches it. A product page of 13 picture files that opened with 1.47 MB on a phone opens with 0.53 MB.
 - **A rule of the page for the element of a surface takes effect.** `mountSurface` wrote `display: block !important` on it, so `hidden`, `display: none` and `display: flex` did nothing. A page that has such a rule and saw no effect changes; so does one with `div:empty { display: none }`, as the element has no child of its own.
 - **One run tells every problem of a site.** `culm check`, `culm build`, `culm dev` and a refused `plan` or write over MCP stopped at the first stage that found one, so a site with faults of three kinds took three runs. They now come together, by file and line, without what is wrong only because of another. A syntax error in a page, a piece or a data file no longer hides the problems of the other files.
@@ -350,6 +350,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Compatibility
 
+- **New optional member `SiteStore.damaged(site, revision)`.** `restore` asks it when `get` gives nothing, and says what is damaged in place of "does not hold revision". A store without it answers as before.
 - **An app in client mode passes its icons.** `@culmjs/surface/client` knows the names of Culm's icons and no longer holds their drawings. Without them an icon's place is empty, and a link or a button shows its words. Server mode needs nothing.
 
 ```ts
