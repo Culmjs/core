@@ -1467,3 +1467,33 @@ test('an entry of setValues that is not an object, and an op name that is not te
   assert.equal(r.problems[0].path, 'op')
   assert.equal(r.problems[0].op, 0)
 })
+
+test('another first language is told with the number of pages it changes, once for the batch', () => {
+  const two = (...codes: string[]) => codes.map(code => ({ code }))
+  const said = (was: string[], now: string[], more: unknown[] = []) =>
+    ok(
+      run([{ op: 'setSite', languages: two(...now) }, ...more], {
+        ...base(),
+        languages: two(...was),
+      }),
+    ).notes.map(n => n.text)
+  const moved = (now: string, pages: string) =>
+    `The first language is now "${now}", not "fa", and that changes the language of ${pages} without "lang".`
+  const keep = ' To keep a page as it was, send setPage with lang "fa".'
+  assert.deepEqual(said(['fa', 'en'], ['en', 'fa']), [
+    moved('en', '2 pages') + keep,
+  ])
+  // dropped, there is no way to keep it
+  assert.deepEqual(said(['fa', 'en'], ['en']), [moved('en', '2 pages')])
+  assert.deepEqual(said(['fa'], []), [moved('en', '2 pages')])
+  // a page with a language of its own is not counted, also when the batch gives it one
+  const own = { op: 'setPage', page: 'home', lang: 'fa' }
+  assert.deepEqual(said(['fa', 'en'], ['en', 'fa'], [own]), [
+    moved('en', '1 page') + keep,
+  ])
+  const about = { ...own, page: 'about' }
+  assert.deepEqual(said(['fa', 'en'], ['en', 'fa'], [own, about]), [])
+  // the first one stays, or there was none to change
+  assert.deepEqual(said(['fa', 'en'], ['fa', 'de', 'en']), [])
+  assert.deepEqual(said([], ['fa', 'en']), [])
+})

@@ -245,6 +245,33 @@ function brokenLinks(before: SiteDocument, after: SiteDocument): Note[] {
     : []
 }
 
+/** A page without `lang` is in the first language of the site, so another first one changes it. Read of the whole batch: a page that got its own `lang` in it stays. */
+function movedPages(before: SiteDocument, after: SiteDocument): Note[] {
+  const [was, now] = [before, after].map(d => d.languages?.[0]?.code)
+  if (was === undefined || was === (now ?? 'en')) return []
+  const had = new Set(
+    before.pages.filter(p => p.lang === undefined).map(p => p.id),
+  )
+  const n = after.pages.filter(
+    p => p.lang === undefined && had.has(p.id),
+  ).length
+  const keep = after.languages?.some(l => l.code === was)
+  return n
+    ? [
+        {
+          kind: 'info',
+          ids: [],
+          text: `The first language is now "${now ?? 'en'}", not "${was}", and that changes the language of ${n} ${n === 1 ? 'page' : 'pages'} without "lang".${keep ? ` To keep a page as it was, send setPage with lang "${was}".` : ''}`,
+        },
+      ]
+    : []
+}
+/** What the batch as a whole did that no operation says of itself. */
+const siteNotes = (before: SiteDocument, after: SiteDocument) => [
+  ...movedPages(before, after),
+  ...brokenLinks(before, after),
+]
+
 const refKey = (tree: TreeRef, id: string) =>
   `${typeof tree === 'string' ? tree : 'page' in tree ? `p:${tree.page}` : `c:${tree.component}`}:${id}`
 
@@ -437,7 +464,7 @@ export function plan(
     surface ? SURFACE_TABLE : TABLE,
     SITE,
     site.droppedValue,
-    brokenLinks,
+    siteNotes,
     doc,
     registry,
     request,
@@ -471,7 +498,7 @@ function planWith(
   table: Partial<typeof TABLE>,
   checks: SiteChecks | undefined,
   droppedValue: typeof site.droppedValue | undefined,
-  findBroken: typeof brokenLinks | undefined,
+  notesOf: typeof siteNotes | undefined,
   doc: SiteDocument,
   registry: Registry,
   request: ChangeRequest | SurfaceRequest,
@@ -552,7 +579,7 @@ function planWith(
       doc: work,
       ...affected(d),
       pages: d.pages,
-      notes: [...notes, ...(findBroken?.(doc, work) ?? [])],
+      notes: [...notes, ...(notesOf?.(doc, work) ?? [])],
     }
   } catch (e) {
     return fail(refuse('INVALID_OPERATION', why(e)).problems)

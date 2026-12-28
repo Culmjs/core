@@ -118,6 +118,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **`setSite` says when another language becomes the first.** A page without `lang` is in the first language of the site, so a list in another order, or without the first one, changed the language of those pages without a word. The reply gives the old and the new language and the number of pages.
 - **Only the right empty value removes what a language has**: `""` for `name` and `dir`, `{}` for `labels` and `overrides`. `overrides: ""` took all changes of a language away, and `name: {}` its name, without a word; they are refused now, and the reply names a `name` or `dir` that was removed.
 - **A `replace` that writes a block again as the same kind names the switches, numbers and choices it leaves out**, such as `as` of a column or `level` of a text, for the block and for those in it. Only its other settings were named.
 - **`replace` keeps an accepted finding (`accept`) where the new block can have it**, and the reply names the others, also of `apply` (`--full`), which said nothing. A block inside that is written again under its id keeps its own, and is no longer said to be gone. In a page write a block of another kind still accepts none.
