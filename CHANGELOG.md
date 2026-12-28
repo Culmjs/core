@@ -141,6 +141,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check` prints one line for a finding seen in many cells, and what it did not look at.
 - An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
 - `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
+- **A surface sends the base rules of what it draws only.** An empty one sent those of a whole page, `body`, a sticky header and a form's thank-you among them: 1,111 characters of CSS now, from 2,640.
 
 ### Fixed
 

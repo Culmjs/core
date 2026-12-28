@@ -277,7 +277,7 @@ test('a surface compiles to a wrapper around one div, no main, and its CSS', () 
   )
   assert.ok(r.css.startsWith(':where(.s-site){all:initial'))
   assert.ok(r.css.includes('box-sizing:border-box'))
-  assert.ok(r.css.endsWith('.s-site{min-height:0}'))
+  assert.ok(/\.s-site\{--s-muted[^}]*;min-height:0;/.test(r.css))
   noRaw(r.tree)
   assert.equal(r.fonts, '')
 
@@ -286,6 +286,37 @@ test('a surface compiles to a wrapper around one div, no main, and its CSS', () 
   assert.ok(f.fonts.includes('@font-face') && f.fonts.includes('url(/x/'))
   assert.ok(!f.css.includes('@font-face'))
   assert.equal(okay(compile(doc)).fonts, '')
+})
+
+test('a surface has the base rules of what it draws, and none of a page', () => {
+  const css = (...nodes: Node[]) => okay(compile(surfaceDoc(...nodes))).css
+  const empty = css()
+  for (const none of [
+    /where\((html|body)/,
+    /s-header|s-sent|iframe|main|100d?vh/,
+    /:where\((a|button|input|h1)\b/,
+    /s-vh|aria-current|nav a|figure|anywhere/,
+  ])
+    assert.doesNotMatch(empty, none)
+  // the host may ask for dark later
+  assert.match(empty, /s-scheme-dark\{color-scheme:dark/)
+  assert.ok(empty.length < 1200, String(empty.length))
+  assert.match(css(text('t')), /figure\)\{margin:0.*anywhere/)
+  assert.match(css(button('b')), /:where\(button\)\{border:0/)
+  assert.match(css(button('b')), /:where\(button\):focus-visible/)
+  assert.match(css(text('h', 'h', { props: { level: 'h2' } })), /:where\(h1,/)
+  assert.match(
+    css(button('b', {}, { link: { url: 'https://example.com/' } })),
+    /:where\(a\)\{color/,
+  )
+  assert.match(
+    css(n('i', 'image', { props: { assetId: 'pic', alt: 'x' } })),
+    /:where\(img,video,iframe\)/,
+  )
+  assert.match(
+    css(actionForm(field('f'), button('send'))),
+    /:where\(input,select,textarea\)/,
+  )
 })
 
 // without the sources `prepare` would draw all of this as a site, with no error
@@ -577,7 +608,7 @@ test('a surface writes no style attribute: each style is a class with one rule',
   })
   assert.ok(
     r.css.endsWith(
-      '.s-at4{stop-color:var(--s-accent,var(--s-brand))!important}.s-site{min-height:0}',
+      '.s-at4{stop-color:var(--s-accent,var(--s-brand))!important}',
     ),
   )
   // the reset still reads the fallbacks of the styles

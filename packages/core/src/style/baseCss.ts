@@ -29,10 +29,27 @@ export type BaseGroup = (typeof BASE_GROUPS)[number]
 export const SKIP_CSS =
   ':where(.s-skip){position:absolute;inset-inline-start:8px;top:8px;z-index:50;padding:8px 12px;background:var(--s-bg);color:var(--s-ink);transform:translateY(-200%)}:where(.s-skip):focus{transform:none}'
 
-const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
+/** What a rule that every page writes dresses. A surface writes it only when it draws that, and one of `page` never. */
+export type BasePart =
+  | 'page'
+  | 'link'
+  | 'heading'
+  | 'text'
+  | 'media'
+  | 'nav'
+  | 'current'
+  | 'hidden-text'
+  | 'button'
+  | 'input'
+
+const RULES: readonly (readonly [
+  rule: string,
+  group?: BaseGroup,
+  part?: BasePart,
+])[] = [
   [':where(*,*::before,*::after){box-sizing:border-box}'],
-  [':where(html,body){margin:0}'],
-  [':where(body){min-height:100vh;min-height:100dvh}'],
+  [':where(html,body){margin:0}', undefined, 'page'],
+  [':where(body){min-height:100vh;min-height:100dvh}', undefined, 'page'],
   [
     '.s-site{--s-brand:var(--s-brand-l);--s-ink:var(--s-ink-l);--s-bg:var(--s-bg-l)}',
   ],
@@ -44,22 +61,34 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
     '.s-site{--s-muted:color-mix(in srgb,var(--s-ink) var(--s-muted-ink,66%),var(--s-bg));--s-line:color-mix(in srgb,var(--s-ink) 14%,var(--s-bg));background:var(--s-bg);color:var(--s-ink);font:calc(15px*var(--s-scale,1))/1.6 var(--s-body);min-height:100vh;min-height:100dvh;position:relative;overflow-x:clip;display:flex;flex-direction:column}',
   ],
   // The header stays at the top while the page scrolls (not on a short window, where it would eat the page) and the footer sits at the foot of the window when the page is short.
-  [':where(.s-site)>:where(main){flex:1 0 auto}'],
+  [':where(.s-site)>:where(main){flex:1 0 auto}', undefined, 'page'],
   [
     '.s-site>.s-header{position:sticky;top:0;z-index:40;background:var(--s-bg)}',
+    undefined,
+    'page',
   ],
-  ['@media (max-height:520px){.s-site>.s-header{position:static}}'],
+  [
+    '@media (max-height:520px){.s-site>.s-header{position:static}}',
+    undefined,
+    'page',
+  ],
   // main repeats the page background so the crawl's measuring code, which reads main, body and html, sees it.
-  [':where(.s-site) :where(main){background:var(--s-bg)}'],
-  [':where(.s-site) :where(a){color:var(--s-brand)}'],
+  [':where(.s-site) :where(main){background:var(--s-bg)}', undefined, 'page'],
+  [':where(.s-site) :where(a){color:var(--s-brand)}', undefined, 'link'],
   [
     ':where(.s-site) :where(h1,h2,h3,h4,h5,h6){font-family:var(--s-head);margin:0}',
+    undefined,
+    'heading',
   ],
-  [':where(.s-site) :where(p,figure){margin:0}'],
+  [':where(.s-site) :where(p,figure){margin:0}', undefined, 'text'],
   [':where(.s-site) :where(blockquote){margin:0}', 'quote'],
   // the browser centres both; they follow the table, as the cells under them do
   [':where(.s-site) :where(th,caption){text-align:inherit}', 'table'],
-  [':where(.s-site) :where(img,video,iframe){max-width:100%}'],
+  [
+    ':where(.s-site) :where(img,video,iframe){max-width:100%}',
+    undefined,
+    'media',
+  ],
   // A size read from the file holds a picture's place: its height still follows its width, and a column still stretches it.
   [
     ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}',
@@ -67,11 +96,19 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   [
     ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:anywhere}',
+    undefined,
+    'text',
   ],
   // Header and menu links are plain (the browser underline is for running text); only the open page is marked.
-  [':where(.s-site) :where(header a,nav a){text-decoration:none}'],
+  [
+    ':where(.s-site) :where(header a,nav a){text-decoration:none}',
+    undefined,
+    'nav',
+  ],
   [
     ':where(.s-site) :where([aria-current=page]){text-decoration:underline;text-underline-offset:4px}',
+    undefined,
+    'current',
   ],
   [
     ':where(.s-pattern){position:absolute;inset:0;pointer-events:none}',
@@ -124,15 +161,23 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   [
     ':where(.s-vh){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}',
+    undefined,
+    'hidden-text',
   ],
   [
     ':where(.s-site) :where(button){border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer}',
+    undefined,
+    'button',
   ],
   // Label tokens: the fallbacks equal what the button inherited before.
-  [`:where(.s-site) :where(button){${LABEL_TYPE}}`],
+  [`:where(.s-site) :where(button){${LABEL_TYPE}}`, undefined, 'button'],
   // a linked button is an `a`
   [`:where(.s-site) :where(.s-lb){${LABEL_TYPE}}`, 'label'],
-  [':where(.s-site) :where(input,select,textarea){font:inherit}'],
+  [
+    ':where(.s-site) :where(input,select,textarea){font:inherit}',
+    undefined,
+    'input',
+  ],
   // A form's own button reads as a button: a line round it, room inside and a faint fill, all from the text colour so any look keeps its own.
   [
     ':where(.s-site) :where(form button[type=submit]){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.6em 1.2em;border:1px solid currentColor;border-radius:var(--s-radius,6px);background:color-mix(in srgb,currentColor 8%,transparent);font-weight:600}',
@@ -150,6 +195,8 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   [
     ':where(.s-site) :where(button):focus-visible{outline:2px solid var(--s-brand);outline-offset:2px}',
+    undefined,
+    'button',
   ],
   // Details markers: fixed glyph, no author text in CSS.
   ['.s-mk-none>summary,.s-mk-end>summary{list-style:none}', 'marker'],
@@ -173,6 +220,8 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   [
     ':where(.s-sent){margin:0;padding:12px 16px;text-align:center;background:#e8f5e9;color:#14532d;font:500 14px/1.4 system-ui,sans-serif}',
+    undefined,
+    'page',
   ],
   // Off the top of the page until it has focus; above the header (z-index 40), whose own background would hide it.
   [SKIP_CSS, 'skip'],
@@ -182,6 +231,20 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
 export const baseCss = (used: ReadonlySet<BaseGroup>): string =>
   RULES.filter(([, group]) => !group || used.has(group))
     .map(([rule]) => rule)
+    .join('')
+
+/** The base rules of a surface: those of `baseCss` for what it draws (`parts`), with none of a page's height. */
+export const surfaceBaseCss = (
+  used: ReadonlySet<BaseGroup>,
+  parts: ReadonlySet<BasePart>,
+): string =>
+  RULES.filter(
+    ([, group, part]) =>
+      (!group || used.has(group)) && (!part || parts.has(part)),
+  )
+    .map(([rule]) =>
+      rule.replace('min-height:100vh;min-height:100dvh', 'min-height:0'),
+    )
     .join('')
 
 /** Every rule: the base rules of a page that uses every group. */

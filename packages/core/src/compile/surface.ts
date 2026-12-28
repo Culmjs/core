@@ -6,9 +6,9 @@ import type {
 import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
-import { baseCss } from '../style/baseCss.ts'
+import { surfaceBaseCss } from '../style/baseCss.ts'
 import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
-import { baseGroups } from './baseGroups.ts'
+import { baseGroups, baseParts } from './baseGroups.ts'
 import { surfaceActions, type SurfaceActionInfo } from '../validate/origins.ts'
 import type { HtmlNode } from './html.ts'
 import type { Links } from './links.ts'
@@ -148,7 +148,10 @@ export function compileSurface(
     const styles = new Map<string, string>()
     finish(tree, width, styles)
     const css = vwToPx(
-      forLayout(baseCss(baseGroups(tree)) + p.sheet().css, profile.layout),
+      forLayout(
+        surfaceBaseCss(baseGroups(tree), baseParts(tree)) + p.sheet().css,
+        profile.layout,
+      ),
       width,
     )
     // `!important` keeps the cascade a style attribute had: it beat every other author rule
@@ -164,7 +167,7 @@ export function compileSurface(
       ok: true,
       tree,
       // the reset first: the surface's own rules, some of no more weight, follow it
-      css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}.s-site{min-height:0}`,
+      css: `${surfaceReset([css, ...styles.keys()], p.rtl)}${css}${atRules}`,
       fonts:
         fontBase === undefined
           ? ''
