@@ -225,8 +225,9 @@ export function hostTools(
             el.addEventListener('click', () => {
               const g = ga(el, 'data-s-tag')
               pick(t, g)
+              // the entry keeps what other scripts wrote in it (the fields a visitor changed)
               w.history.replaceState(
-                null,
+                w.history.state,
                 '',
                 g ? '#tag=' + g : w.location.pathname + w.location.search,
               )
