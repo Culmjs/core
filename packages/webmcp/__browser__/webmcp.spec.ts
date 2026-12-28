@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import nodeTest, { type TestContext } from 'node:test'
+import { findNodeAtLocation, getNodeValue, parseTree } from 'jsonc-parser'
 import { edit } from '../../tools/__tests__/cuj/kit.ts'
 import type { Page } from '../../tools/src/measure/browser.ts'
 import {
@@ -146,7 +147,7 @@ test('CUJ 1: saveAccount saves as the visitor’s press does', async t => {
   assert.deepEqual(calls, [{ path: '/save', body: { title: 'Hello', n: 3 } }])
 })
 
-test('CUJ 2: sendContact fills the form, focuses its button and waits for the visitor', async t => {
+test('CUJ 2: sendContact fills the form, leaves the focus where it is and waits for the visitor', async t => {
   const site = await serveSite(t)
   const p = await openPage(t, site.origin + '/about/')
   const q = await openPage(t, site.origin + '/about/')
@@ -163,8 +164,6 @@ test('CUJ 2: sendContact fills the form, focuses its button and waits for the vi
     async () => {
       await q.evaluate(set('[name=email]', input.email))
       await q.evaluate(set('[name=message]', 'one\ntwo'))
-      await q.evaluate(`document.querySelector('[name=message]').focus()`)
-      await q.tab()
     },
     `document.querySelector('[name=message]').value !== ''`,
   )
@@ -176,7 +175,6 @@ test('CUJ 2: sendContact fills the form, focuses its button and waits for the vi
     ['a@b.test', 'one\ntwo'],
   )
   assert.equal(await p.evaluate(FOCUS), await q.evaluate(FOCUS))
-  assert.ok(await p.evaluate(`document.activeElement.matches('[type=submit]')`))
   assert.deepEqual(site.posts, [])
 })
 
@@ -1750,6 +1748,312 @@ test('a press that starts nothing, or whose answer is an error, leaves the form 
   assert.notDeepEqual(await other(), BUSY)
 })
 
+const stroke = async (p: Page, key: 'Enter' | ' ') => {
+  await p.key(key, true)
+  await p.key(key, false)
+  await sleep(300)
+}
+const focusOn = (key: string) =>
+  `document.querySelector('[data-t=book] [data-key=${key}]').focus()`
+
+test('a call leaves the focus where the visitor has it, so their next key sends nothing', async t => {
+  const site = await serveSite(t, {
+    prepare: booking({
+      tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
+    }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  await p.evaluate(
+    `document.body.append(Object.assign(document.createElement('input'), { id: 'aside' })); 0`,
+  )
+  for (const start of [
+    `document.getElementById('aside').focus()`,
+    `document.activeElement.blur()`,
+  ])
+    for (const key of [' ', 'Enter'] as const) {
+      await p.evaluate(start)
+      const was = await p.evaluate(FOCUS)
+      const { pending } = (await call(p, 'book', { password: 'R' })) as {
+        pending?: string
+      }
+      assert.equal(pending, 'visitor')
+      assert.equal(await p.evaluate(FOCUS), was)
+      await stroke(p, key)
+      assert.deepEqual(
+        saves(site),
+        [],
+        'a key for something else sent the form',
+      )
+    }
+})
+
+test('a form that waits is brought into sight and named to a screen reader, with the focus left where it was', async t => {
+  const site = await serveSite(t, { prepare: inSteps })
+  const p = await openPage(t, site.origin + '/account/')
+  await p.evaluate(
+    `document.body.prepend(Object.assign(document.createElement('div'), { style: 'height:3000px' })); scrollTo(0, 0)`,
+  )
+  const sight = () =>
+    p.evaluate(
+      `{const r = document.querySelector('[data-key=password]').getBoundingClientRect(); r.top >= 0 && r.bottom <= innerHeight}`,
+    )
+  assert.equal(await sight(), false)
+  await p.evaluate(
+    `window.said = []; Element.prototype.ariaNotify = function (words) { said.push([this.type, words]) }; 0`,
+  )
+  await call(p, 'book', { password: 'R' })
+  assert.deepEqual(await p.evaluate(`said`), [['submit', 'Book']])
+  assert.equal(await sight(), true)
+  assert.equal(
+    await p.evaluate(`document.activeElement === document.body`),
+    true,
+  )
+})
+
+test('a form the visitor put away holds no other tool, and its unseen words still wait', async t => {
+  const site = await serveSite(t, { prepare: inSteps })
+  const p = await openPage(t, site.origin + '/account/')
+  const show = async (v: string) => {
+    await p.evaluate(
+      `document.querySelector('[data-t=book]').style.display = '${v}'; 0`,
+    )
+    await sleep(250)
+  }
+  await call(p, 'book', { password: 'R', guests: 2 })
+  assert.deepEqual(await call(p, 'saveAccount', { title: 'x' }), BUSY)
+  await show('none')
+  assert.deepEqual(await call(p, 'saveAccount', { title: 'x' }), {
+    state: 'ready',
+  })
+  await show('')
+  assert.deepEqual(await call(p, 'next'), BUSY)
+  const before = saves(site).length
+  await p.evaluate(focusOn('password'))
+  await stroke(p, 'Enter')
+  assert.equal(saves(site).length, before, 'sent with words nobody saw')
+})
+
+/**
+ * The steps of `inSteps` in a block that `away` hides and `again` shows, each a tool whose reply does it, with `choose`, which sets a value
+ * the form sends; `told`: the page shows that value. `other` is a second form that waits.
+ */
+const puttable = (told: boolean) => async (dir: string) => {
+  await inSteps(dir)
+  await edit(dir, 'site.json', ['values', 99], {
+    name: 'chosen',
+    type: 'text',
+    initial: 'first',
+    keep: 'view',
+  })
+  await writeFile(
+    join(dir, 'data/pg.json'),
+    JSON.stringify({ fields: { title: 'text' }, rows: [{ title: 'B' }] }),
+  )
+  const file = 'pages/account.json'
+  const text = await readFile(join(dir, file), 'utf8')
+  const kids = parseTree(text)!
+  const at = findNodeAtLocation(kids, ['root', 'children'])!.children!
+  const n = at.findIndex(c => getNodeValue(c).id === 'bookform')
+  const book = getNodeValue(at[n]!)
+  book.live.send.code = { value: 'chosen' }
+  const mover = (id: string, is: string) => [
+    {
+      id,
+      kind: 'column',
+      tool: { name: id, description: 'Moves it.' },
+      live: {
+        source: 'items',
+        load: 'trigger',
+        then: [{ show: 'view', is }],
+        else: [{ show: 'view', is }],
+      },
+      children: [
+        {
+          id: `${id}t`,
+          kind: 'text',
+          props: { level: 'p', runs: [{ text: 'x' }] },
+        },
+      ],
+    },
+    {
+      id: `${id}go`,
+      kind: 'button',
+      props: { label: id },
+      on: [{ on: 'click', do: { load: id } }],
+    },
+  ]
+  await edit(dir, file, ['root', 'children', n], {
+    id: 'holder',
+    kind: 'column',
+    state: [{ name: 'view', values: ['on', 'off'], initial: 'on' }],
+    children: [
+      {
+        id: 'inner',
+        kind: 'column',
+        style: { when: [{ state: 'view', is: 'off', decl: { hidden: true } }] },
+        children: [book],
+      },
+      ...mover('away', 'off'),
+      ...mover('again', 'on'),
+      {
+        id: 'picks',
+        kind: 'list',
+        repeat: { source: 'pg', max: 5 },
+        children: [
+          {
+            id: 'pick',
+            kind: 'column',
+            children: [
+              {
+                id: 'pickgo',
+                kind: 'button',
+                props: { label: 'Choose' },
+                tool: { name: 'choose', description: 'Chooses one.' },
+                on: [
+                  {
+                    on: 'click',
+                    do: {
+                      value: 'chosen',
+                      to: { from: 'item', field: 'title' },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      ...(told
+        ? [
+            {
+              id: 'told',
+              kind: 'text',
+              props: {
+                level: 'p',
+                runs: [{ text: '', bind: { from: 'value', field: 'chosen' } }],
+              },
+            },
+          ]
+        : []),
+    ],
+  })
+  await edit(dir, file, ['root', 'children', 99], {
+    id: 'other',
+    kind: 'form',
+    tool: { name: 'other', description: 'Another.', confirm: 'visitor' },
+    live: { source: 'save', load: 'submit', send: { note: { field: 'note' } } },
+    children: [
+      { id: 'note', kind: 'field', props: { key: 'note', label: 'Note' } },
+      { id: 'othergo', kind: 'button', props: { label: 'Send it' } },
+    ],
+  })
+}
+
+for (const told of [true, false])
+  test(`an agent alone cannot put a waiting form away, change what it sends and bring it back: a value the page ${told ? 'shows' : 'does not show'}`, async t => {
+    const site = await serveSite(t, { prepare: puttable(told) })
+    const p = await openPage(t, site.origin + '/account/')
+    // with no form that waits, the tools do what they did
+    for (const [name, view] of [
+      ['away', 'off'],
+      ['again', 'on'],
+    ] as const) {
+      await call(p, name)
+      assert.equal(await p.evaluate(attr('[data-s-view]', 'data-s-view')), view)
+    }
+    await call(p, 'next')
+    await call(p, 'next')
+    assert.deepEqual(await call(p, 'book', { guests: 2 }), {
+      pending: 'visitor',
+    })
+    for (const [name, input] of [
+      ['away', {}],
+      ['choose', { title: 'B' }],
+      ['again', {}],
+    ] as const)
+      assert.deepEqual(await call(p, name, input), BUSY, name)
+    await p.evaluate(send)
+    await until(() => saves(site).length, 'the press sent nothing')
+    assert.equal((saves(site)[0] as { code: string }).code, 'first')
+  })
+
+test('an agent alone cannot bring unseen words past the visitor by putting the form away and back', async t => {
+  const site = await serveSite(t, { prepare: puttable(true) })
+  const p = await openPage(t, site.origin + '/account/')
+  const view = async (v: string) => {
+    await p.evaluate(
+      `document.querySelector('[data-s-view]').setAttribute('data-s-view', '${v}')`,
+    )
+    await sleep(250)
+  }
+  await call(p, 'book', { password: 'R', guests: 2 })
+  assert.deepEqual(await call(p, 'away'), BUSY)
+  // the visitor puts it away: the tools are free, but for one that would wait in its place
+  await view('off')
+  assert.deepEqual(await call(p, 'other', { note: 'n' }), BUSY)
+  assert.deepEqual(await call(p, 'choose', { title: 'B' }), {})
+  await call(p, 'again')
+  assert.equal(await p.evaluate(attr('[data-s-view]', 'data-s-view')), 'on')
+  await p.evaluate(focusOn('password'))
+  await stroke(p, 'Enter')
+  assert.deepEqual(saves(site), [], 'sent with words nobody saw')
+  assert.equal(await p.evaluate(attr('[data-t=book]', 'data-s-step')), 'three')
+})
+
+test('unseen words of a question that goes off and on again are still unseen, and hold nothing while it is off', async t => {
+  const site = await serveSite(t, {
+    delay: { '/save': 1500 },
+    prepare: inSteps,
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const off = async (v: boolean) => {
+    await p.evaluate(
+      `document.querySelector('[data-key=guests]').disabled = ${v}; document.querySelector('[data-t=book]').setAttribute('data-s-step', 'one')`,
+    )
+    await sleep(250)
+    await p.evaluate(focusOn('password'))
+  }
+  await call(p, 'book', { password: 'R', guests: 2 })
+  await off(true)
+  await off(false)
+  await stroke(p, 'Enter')
+  assert.deepEqual(saves(site), [], 'sent with words nobody saw')
+  await call(p, 'book', { password: 'R' })
+  await off(true)
+  await stroke(p, 'Enter')
+  // nor does it let a second press through while the first is on its way
+  assert.equal(
+    await p.evaluate(attr('[data-t=book]', 'data-s-live')),
+    'sending',
+  )
+  await stroke(p, 'Enter')
+  assert.equal(saves(site).length, 1, 'held while it is off, or sent twice')
+})
+
+test('a browser that comes back to the page does not bring back words the visitor has yet to see', async t => {
+  const site = await serveSite(t, { prepare: inSteps })
+  const p = await openPage(t, site.origin + '/account/')
+  const held = () =>
+    p.evaluate(
+      `['password', 'table', 'guests'].map(k => document.querySelector('[data-t=book] [data-key=' + k + ']').value)`,
+    )
+  const empty = (await held()) as string[]
+  // also a field with a word of its own
+  await p.evaluate(
+    `document.querySelector('[data-key=guests]').autocomplete = 'tel'; 0`,
+  )
+  assert.deepEqual(
+    await call(p, 'book', { password: 'R', table: 'bar', guests: 2 }),
+    { pending: 'visitor', unseen: ['table', 'guests'] },
+  )
+  assert.deepEqual(await held(), ['R', 'bar', '2'])
+  await go(p, site.origin + '/about/')
+  await p.evaluate(`setTimeout(() => history.back()); 0`)
+  await untilTrue(p, `location.pathname.startsWith('/account')`)
+  await sleep(800)
+  assert.deepEqual(((await held()) as string[]).slice(1), empty.slice(1))
+})
+
 test('words for the step before one that shows none of the tool’s fields: the press leads back to them', async t => {
   const site = await serveSite(t, {
     prepare: stepped(['password', 'guests']),
@@ -1980,8 +2284,7 @@ test('a form that waits answers what came back after the visitor’s press, and 
   assert.deepEqual(await got('first'), { pending: 'visitor' })
   await sleep(200)
   assert.equal(await got('second'), null)
-  // the focus is on the button, so the visitor's Enter sends the form
-  await p.evaluate(`document.activeElement.click()`)
+  await p.evaluate(send)
   await untilTrue(p, `window.second !== null`)
   assert.deepEqual(await got('second'), {
     state: 'ready',
@@ -2000,7 +2303,7 @@ test('a form that waits answers what came back after the visitor’s press, and 
 
 test('an open call ends when its page goes or its time is over, and says that a form was sent once the visitor has sent it', async t => {
   const site = await serveSite(t, {
-    delay: { '/save': 1500 },
+    delay: { '/save': 6000 },
     prepare: returning({ confirm: 'visitor' }),
   })
   const p = await openPage(t, site.origin + '/account/', MINUTES)
@@ -2016,13 +2319,14 @@ test('an open call ends when its page goes or its time is over, and says that a 
     p.evaluate(
       `[...document.querySelectorAll('a')].find(a => a.pathname.replace(/\\/$/, '') === '${path}').click()`,
     )
-  const press = `document.activeElement.click()`
   // a page that has just come in fades, and the form waits once its fields can be seen
-  const waits = () =>
-    untilTrue(
+  const waits = async () => {
+    await untilTrue(
       p,
-      `document.activeElement.matches('[data-t=book] [type=submit]')`,
+      `document.querySelector('[data-key=password]').value === 'R-1'`,
     )
+    await sleep(1200)
+  }
   const listed = () =>
     within(async () => (await names(p)).includes('book'), 'book is not listed')
   const unknown = { ok: false, reason: 'timeout', sent: true }
@@ -2037,17 +2341,17 @@ test('an open call ends when its page goes or its time is over, and says that a 
   await listed()
   await start()
   await waits()
-  await p.evaluate(press)
+  await p.evaluate(send)
   await to('/about')
   assert.deepEqual(await answer(), unknown)
   assert.equal(saves(site).length, 1)
 
   await p.evaluate(`history.back()`)
   await listed()
-  await p.evaluate(`window.minutes = 600`)
+  await p.evaluate(`window.minutes = 3000`)
   await start()
   await waits()
-  await p.evaluate(press)
+  await p.evaluate(send)
   assert.deepEqual(await answer(), unknown)
   assert.equal(saves(site).length, 2)
 })

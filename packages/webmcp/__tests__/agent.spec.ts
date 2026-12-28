@@ -603,14 +603,14 @@ test('a visible field is preferred, one that is not is still filled', async () =
   assert.equal(f.hidden.value, '')
 })
 
-test('a confirm form: fields set, the submit button focused, nothing sent', async () => {
+test('a confirm form: fields set, the focus left where it is, nothing sent', async () => {
   const f = formPage('name')
   const page = boot([save({ w: 1 })], [f.form])
   assert.deepEqual(await page.call('save', { title: 'Hello' }), {
     pending: 'visitor',
   })
   assert.equal(f.field.value, 'Hello')
-  assert.equal(f.submit.focused, true)
+  assert.equal(f.submit.focused, false)
   assert.deepEqual(page.log, [])
 })
 
@@ -1668,7 +1668,7 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
   // Click tool inside a clobbered <form> state holder still reads data-s-*
   assert.deepEqual(await page.call('peek'), { state: 'on' })
 
-  // Confirm form with clobbered querySelector still focuses submit button
+  // Confirm form with clobbered querySelector still waits
   const confirmForm = new FormEl('form', { id: 'cf', 'data-t': 'confirm' }, [
     h('input', { name: 'title' }),
     h('button', { type: 'submit' }),
@@ -1688,7 +1688,7 @@ test('named controls clobbering HTMLFormElement methods and getters do not break
   assert.deepEqual(await page2.call('confirm', { title: 'Hi' }), {
     pending: 'visitor',
   })
-  assert.equal(confirmForm.kids[1]!.focused, true)
+  assert.equal(confirmForm.kids[0]!.value, 'Hi')
 })
 
 /** A form with a tick box, a radio group of two and a text, `w` for one that waits. */
