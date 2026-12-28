@@ -10,18 +10,24 @@ const OWN_ICONS = ['check', 'menu']
 const ICON_TABLE =
   /Object\.freeze\(\{\n[\s\S]*?\n\} satisfies Record<string, string>\)/
 
+/** `source` with a piece swapped, which must be there: a renamed one would come back into the client unseen. */
+const replaced = (source: string, what: string | RegExp, by: () => string) => {
+  const out = source.replace(what, by)
+  if (out === source) throw new Error(`build-client: ${what} is not found.`)
+  return out
+}
+
 /**
  * What a surface never reaches, by file of core: a picture's size set is planned for a published page alone, and no surface runs a GPU
  * effect, so the shader of a plug-in is judged in Node, where the site is built. The icons keep their names, which validation reads.
  */
 const LEFT_OUT: Record<string, (source: string) => string> = {
   'document/icons.ts': source => {
-    if (!ICON_TABLE.test(source)) throw new Error('No icon table found.')
     const names = Object.entries(ICONS).map(([k, v]) => [
       k,
       OWN_ICONS.includes(k) ? v : '',
     ])
-    return source.replace(ICON_TABLE, () =>
+    return replaced(source, ICON_TABLE, () =>
       JSON.stringify(Object.fromEntries(names)),
     )
   },
@@ -29,19 +35,62 @@ const LEFT_OUT: Record<string, (source: string) => string> = {
     const ok = () => ({ ok: true, cost: { passes: 0, reads: 0, ops: 0, bytes: 0 } })
     export { ok as checkEffectShader, ok as checkShader }
     export const refusal = () => ''`,
+  // the module and the two shaders Culm ships: a browser's registry names them, with no program
+  'registry/rippleModule.ts': () => "export const RIPPLE_WASM_BASE64 = ''",
+  'registry/gpuBuiltins.ts': source =>
+    replaced(source, /`vec4 [^`]*`/g, () => "''"),
+  // the hash of a plug-in's tool script is for the tag of a page, which no browser writes: empty here, and SHA-256 stays out
+  'registry/registry.ts': source =>
+    replaced(source, 'integrityOf(data)', () => "''"),
   'compile/pictures.ts': () => `
     export const planPictures = () => new Map()
     export const pictureAttrs = () => undefined`,
 }
+/**
+ * What `ctx` always is where a surface is drawn (`compileSurface`), and the `site` of its checks: written into the code as constants, so
+ * esbuild drops the branches of a page and of the editor. `build-client.spec.ts` holds the answers to those of the source.
+ */
+const SURFACE_CTX: Record<string, string> = {
+  mode: "'live'",
+  surface: 'true',
+  ...Object.fromEntries(
+    [
+      'parts',
+      'print',
+      'moved',
+      'exactFit',
+      'still',
+      'follow',
+      'mail',
+      'tools',
+      'fires',
+      'rows',
+      'pictures',
+      'picturePlans',
+      'rendered',
+      'fits',
+    ].map(k => [k, 'undefined']),
+  ),
+}
+const asSurface = (file: string, source: string) =>
+  file.startsWith('compile/')
+    ? source.replace(/(?<![\w.])(?:b\.)?ctx\.(\w+)/g, (all, key: string) =>
+        Object.hasOwn(SURFACE_CTX, key) ? SURFACE_CTX[key]! : all,
+      )
+    : file.startsWith('validate/')
+      ? source.replace(/(?<![\w.])c\.site\b/g, 'undefined')
+      : source
+
 const surfaceOnly: Plugin = {
   name: 'surface-only',
   setup(b) {
     b.onLoad({ filter: /[\\/]core[\\/]src[\\/]/ }, a => {
       const file = a.path.replaceAll('\\', '/').split('/core/src/').pop()!
-      const swap = LEFT_OUT[file]
-      return swap
-        ? { contents: swap(readFileSync(a.path, 'utf8')), loader: 'ts' }
-        : undefined
+      const source = readFileSync(a.path, 'utf8')
+      return {
+        contents: asSurface(file, LEFT_OUT[file]?.(source) ?? source),
+        loader: 'ts',
+      }
     })
   },
 }

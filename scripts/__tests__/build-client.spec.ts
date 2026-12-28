@@ -46,7 +46,7 @@ test('client.js is self-contained and deterministic', async t => {
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  // provisional: 173,329 with forms, lists and surfaces together, set again when text and motion are in
+  // provisional: 174,177 with forms, lists, surfaces, text and motion together, set again at the last merge
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
@@ -156,18 +156,24 @@ test('the checks only a site needs stay out of the client', async () => {
 /** Files of core that only a site needs, whole. A file that a surface needs a part of is not here: the names below hold what is in it. */
 const SITE_FILES = [
   'compile/codeColours.ts',
+  'compile/fitExact.ts',
   'compile/frame.ts',
   'compile/islands.ts',
   'compile/math.ts',
   'compile/motion.ts',
+  'compile/motionTracks.ts',
   'compile/pageHead.ts',
   'compile/pageMenus.ts',
   'compile/printInk.ts',
   'compile/search.ts',
   'compile/siteElements.ts',
   'compile/siteParts.ts',
+  'compile/sitePrint.ts',
   'compile/siteStyleRules.ts',
   'data/rowPages.ts',
+  'document/shader/cost.ts',
+  'document/shader/parse.ts',
+  'registry/sha256.ts',
   'validate/app.ts',
   'validate/conditioned.ts',
   'validate/dialogs.ts',
@@ -472,5 +478,12 @@ test('a plug-in with a GPU effect is registered by the client too', async () => 
       ],
     } as never)
     assert.ok(r.effect('fog'))
+    // and a surface is drawn with it, though the client has no program of Culm's own effects
+    const made = m.createSurface({
+      registry: r,
+      look: LOOK,
+      profile: { ...P, blocks: [], kinds },
+    })
+    assert.equal(made.ok, true, JSON.stringify(made))
   })
 })
