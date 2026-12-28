@@ -2180,17 +2180,41 @@ test('a question that the data of a row hides is not asked: in a row of the page
       ),
     ]),
   ])
-  const at = async (row: number) => {
+  const at = async (row: number, tick = true) => {
     await p.evaluate(`document.querySelector('dialog').close()`)
     await click(p, inRow(row, 'Details'))
+    // the tick made for another row is gone
+    if (tick)
+      await p.evaluate(`document.querySelector('dialog [name=gift]').click()`)
     return sendable(p, 'dialog form')
   }
-  assert.deepEqual(await at(1), [HIDDEN])
-  await p.evaluate(`document.querySelector('dialog [name=gift]').click()`)
+  assert.deepEqual(await at(1, false), [HIDDEN])
   assert.deepEqual(await at(1), [ASKED])
   assert.deepEqual(await at(0), [HIDDEN])
   assert.deepEqual(await at(2), [ASKED])
+  assert.deepEqual(await at(1, false), [HIDDEN])
   assert.deepEqual(p.errors, [])
+})
+
+test('what was typed in the form of a sheet for one row is gone when another row opens it, and stays for its own', async t => {
+  for (const live of [LIVE, {}]) {
+    const { p } = await open(t, [
+      trains([details()], {}, live),
+      sheet([heading, asks({})]),
+    ])
+    await three(p)
+    const typed = async (row: number) => {
+      await p.evaluate(`document.querySelector('dialog').close()`)
+      await click(p, inRow(row, 'Details'))
+      return p.evaluate(`document.querySelector('dialog [name=why]').value`)
+    }
+    assert.equal(await typed(0), '')
+    await write(p, 'dialog [name=why]', 'Berlin')
+    assert.equal(await typed(0), 'Berlin')
+    assert.equal(await typed(2), '')
+    assert.equal(await typed(0), '')
+    assert.deepEqual(p.errors, [])
+  }
 })
 
 test('a button of a row with no value to send stays off whatever a when entry says, and the others follow it', async t => {

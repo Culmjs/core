@@ -413,6 +413,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     return {
       o,
       sheet,
+      other,
       live,
       set,
       acts,
@@ -448,7 +449,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     const b = e.target.closest(PRESSED)
     // of the other mouse buttons only the middle one acts, and only on a link, which it opens in a new tab
     if (!b || (e.type != 'click' && (e.button != 1 || !b.matches('a')))) return
-    const { o, sheet, live, set, acts, to, old, busy } = plan(b)
+    const { o, sheet, other, live, set, acts, to, old, busy } = plan(b)
     // with no live script the value stays that of the row before, and a link would open a page that names it
     if ((to.size && !live) || lacks(b, o) || busy) {
       e.preventDefault()
@@ -479,6 +480,11 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           i.dispatchEvent(new MouseEvent('click'))
           box.remove()
         } else live.set(a[0], to.get(a[0]))
+    // what was typed for one row is not sent with another; a form may have a field named `reset`
+    if (other)
+      sheet
+        .querySelectorAll('form')
+        .forEach((f: J) => w.HTMLFormElement.prototype.reset.call(f))
     if (sheet) fill(sheet, o, !!b.closest('[data-r]')?.getAttribute('data-r'))
   }
   for (const k of ['click', 'auxclick']) d.addEventListener(k, press, true)
