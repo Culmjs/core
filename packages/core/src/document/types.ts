@@ -529,7 +529,8 @@ export type TriggerDo =
   | { close: string }
   | { play: string }
   | { pause: string }
-  | { value: string; to: string | number | boolean }
+  // `to` may be a field of the row the button is in
+  | { value: string; to: string | number | boolean | Ref }
   | { value: string; from: string }
   | { value: string; by: 1 | -1 }
   | { clear: string }

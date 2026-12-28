@@ -15,7 +15,7 @@ import {
   type TCtx,
   type Tree,
 } from './common.ts'
-import { rowWhenBad } from './data.ts'
+import { lookup, rowWhenBad } from './data.ts'
 import { stateIn } from './states.ts'
 
 const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
@@ -414,6 +414,19 @@ export function valueTriggerBad(
         message: 'A secret value is never written into a page.',
         code: 'POLICY_VIOLATION',
       }
+    if (isObj(d.to)) {
+      const type = d.to.from === 'item' ? lookup(d.to, e.items) : 'shape'
+      const field = String(d.to.field).slice(0, 40)
+      if (type === 'shape')
+        return 'A trigger takes a value from a field of the row: write "to": { "from": "item", "field": "…" }.'
+      if (!e.items.length)
+        return 'A trigger sets a value from a field of a row, and this block is in no row: put it inside a list that repeats a source.'
+      return !type
+        ? `A trigger sets a value from "${field}", a field the row does not have. The row has ${choices(Object.keys(e.items[(d.to.outer as number) ?? 0] ?? {}))}.`
+        : type === v.type
+          ? null
+          : `The value "${v.name}" is a ${v.type} and the field "${field}" is a ${typeof type === 'string' ? type : 'list of rows'}.`
+    }
     return (v.type === 'text' &&
       typeof d.to === 'string' &&
       d.to.length <= 200) ||

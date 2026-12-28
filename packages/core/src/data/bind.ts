@@ -106,7 +106,17 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   delete out.showIfAny
   if (w.props) out.props = structuredClone(w.props)
   // Internal targets are renamed per copy, so each copy owns its programs.
-  if (w.on) out.on = structuredClone(w.on)
+  if (w.on) {
+    out.on = structuredClone(w.on)
+    // a site value set from the row: written as this row's own word, and kept as a reference in a template
+    for (const t of Array.isArray(out.on) ? out.on : []) {
+      const d = isObj(t) ? (t.do as { value?: unknown; to?: unknown }) : null
+      if (isObj(d) && 'value' in d && isObj(d.to)) {
+        const r = d.to as Ref
+        if (!fromLiveRow(c, r)) d.to = scalar(readRef(held(c, r), scope))
+      }
+    }
+  }
   if (w.motion) out.motion = structuredClone(w.motion)
   if (isObj(w.bind) || Array.isArray(w.bind))
     for (const [k, ref] of Object.entries(w.bind)) {

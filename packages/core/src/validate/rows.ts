@@ -108,6 +108,8 @@ const WIRED_ONCE = [
 ]
 const ROW_LAYER =
   'Its style reacts to a field of the row, but a live list does not dress its rows by data yet: remove the entry.'
+const ROW_SET =
+  'A live list does not hand its rows to a trigger yet: write a fixed value in to, or move the list to a data file.'
 const ROW_OPENING =
   'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
 /** Whether a block of a row would play its opening again with each load. */
@@ -448,6 +450,8 @@ export function checkComposedRows(
               // what the states script wires once at load; value, clear and load go to the live script, which scans each copy
               const verb = isObj(d) ? WIRED_ONCE.find(v => v in d) : undefined
               if (verb) say(w, rowTrigger(verb), `on.${i}`, `row-on.${i}`)
+              if (isObj(d) && 'to' in d && fromItem(d.to))
+                say(w, ROW_SET, `on.${i}`, 'row-set')
             })
         }
         const list = w.live !== undefined && w.repeat !== undefined
