@@ -17,7 +17,15 @@ import {
   renderMount,
   renderPage,
   renderFrame,
+  SURFACE_WITHOUT,
 } from '../gen-scripts.ts'
+import { compileSurface } from '../../packages/core/src/compile/surface.ts'
+import {
+  n,
+  surfaceDoc,
+  surfaceRegistry,
+  PROFILE,
+} from '../../packages/core/__tests__/surfaceKit.ts'
 import { renderWasmModule } from '../gen-gpu-wasm.ts'
 import { WASM_LIMITS } from '../../packages/core/src/registry/gpu.ts'
 import { BUDGETS, byteLength } from '../../packages/core/src/compile/budgets.ts'
@@ -603,12 +611,12 @@ test('probeMin.ts is current', () => {
 test('PROBE_SCRIPT is one function expression', () =>
   assert.equal(typeof new Function(`return (${PROBE_SCRIPT})`)(), 'function'))
 
-test('mount.js is up to date, self-contained, parses no markup', t => {
+test('mount.js is up to date, self-contained, parses no markup', async t => {
   const text = readFileSync(
     new URL('../../packages/surface/src/mount.js', import.meta.url),
     'utf8',
   )
-  assert.equal(text, renderMount(), 'run `npm run gen:scripts`')
+  assert.equal(text, await renderMount(), 'run `npm run gen:scripts`')
   const bytes = Buffer.byteLength(text)
   t.diagnostic(`mount.js: ${bytes} bytes`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
@@ -626,7 +634,7 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
       new URL('../../packages/surface/src/frameSource.ts', import.meta.url),
       'utf8',
     ),
-    renderFrame(),
+    await renderFrame(),
     'run `npm run gen:scripts`',
   )
   const { FRAME_SOURCE } =
@@ -655,14 +663,55 @@ test('frameSource.ts is up to date, one self-contained document, parses no marku
   assert.doesNotMatch(js, /ui\/open-link|clientInfo/)
 })
 
-test('the module of a surface in a page is generated, self-contained and under its ceiling', t => {
+test('the module of a surface in a page is generated, self-contained and under its ceiling', async t => {
   const text = readFileSync(
     new URL('../../packages/surface/src/page.js', import.meta.url),
     'utf8',
   )
-  assert.equal(text, renderPage(), 'run `npm run gen:scripts`')
+  assert.equal(text, await renderPage(), 'run `npm run gen:scripts`')
   t.diagnostic(`page.js: ${byteLength(text)} bytes`)
   assert.ok(byteLength(text) <= BUDGETS.surface)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/)
   assert.match(text, /export\s*\{[^}]*\bas default\s*\}/)
+})
+
+test('a surface refuses each trigger whose code its scripts go without', () => {
+  const problems = (on: object[]) => {
+    const c = compileSurface(
+      surfaceDoc(
+        n('holder', 'column', {
+          state: [{ name: 'pick', values: ['a', 'b'], initial: 'a' }],
+          children: [n('x', 'button', { props: { label: 'Go' }, on } as never)],
+        }),
+      ),
+      { registry: surfaceRegistry(), profile: PROFILE },
+    )
+    return c.ok ? [] : c.problems
+  }
+  assert.deepEqual(
+    problems([{ on: 'click', do: { set: 'pick', to: 'b' } }]),
+    [],
+  )
+  for (const { triggers, code } of SURFACE_WITHOUT)
+    for (const t of triggers)
+      assert.ok(
+        problems([t]).some(
+          p =>
+            p.rule === 'surface.trigger' &&
+            p.path === (t.on === 'click' ? 'on.0.do.value' : 'on.0.on'),
+        ),
+        `a surface takes ${JSON.stringify(t)}, but its scripts go without \`${code}\`: take that part out of SURFACE_WITHOUT`,
+      )
+})
+
+test('the scripts of a surface go without the code of those triggers, and a page keeps it', () => {
+  const file = (name: string) =>
+    readFileSync(
+      new URL(`../../packages/surface/src/${name}`, import.meta.url),
+      'utf8',
+    )
+  const parts = [/mouseenter/, /IntersectionObserver/, /-view\$/]
+  for (const name of ['mount.js', 'page.js', 'frameSource.ts'])
+    for (const part of parts) assert.doesNotMatch(file(name), part, name)
+  for (const part of [...parts, /data-v-/]) assert.match(STATES_SCRIPT, part)
 })

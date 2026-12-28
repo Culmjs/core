@@ -11,9 +11,13 @@ const ICON_TABLE =
   /Object\.freeze\(\{\n[\s\S]*?\n\} satisfies Record<string, string>\)/
 
 /** `source` with a piece swapped, which must be there: a renamed one would come back into the client unseen. */
-const replaced = (source: string, what: string | RegExp, by: () => string) => {
+export const replaced = (
+  source: string,
+  what: string | RegExp,
+  by: () => string,
+) => {
   const out = source.replace(what, by)
-  if (out === source) throw new Error(`build-client: ${what} is not found.`)
+  if (out === source) throw new Error(`${what} is not found.`)
   return out
 }
 
