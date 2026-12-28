@@ -31,6 +31,8 @@ export type NodeRaw = {
     rects?: [number, number, number, number][]
     size: number
     weight: number
+    /** the first 40 characters it shows; of a repeated row, those of the first */
+    said?: string
   }
   /** a shape's label drawn smallest, in px after the drawing is scaled */
   smallLabel?: { size: number; said: string }

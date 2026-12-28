@@ -218,6 +218,12 @@ export function measureNodes(
           ]),
           size: parseFloat(cs.fontSize),
           weight: parseInt(cs.fontWeight, 10) || 400,
+          said: items
+            .map(t => (t ? t.nodeValue : ' '))
+            .join('')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 40),
         }
       // The words of a layer (a block placed by position) that a block around it cuts. A layer cut whole is put away on purpose.
       if (chars) {

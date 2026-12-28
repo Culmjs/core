@@ -1942,6 +1942,48 @@ test('stretched-button: 1120 px for a 12-character label at 1280 fires; at 390 n
   )
 })
 
+test('a button whose words come from data is named by the words it shows, with its id; a crowded row names its blocks as every finding does', () => {
+  const small = { tap: { w: 57, h: 27 } }
+  const pick = w('button', 'pick', undefined, {
+    name: 'Button',
+    props: { label: '' },
+    bind: { label: { from: 'item', field: 'id' } },
+  } as Partial<Node>)
+  const shown = tx('pick', b(16, 0, 57, 27), small)
+  shown.text!.said = 'HLY-4801'
+  const tap = run([layout('phone', 390, [shown])], page(pick))
+  assert.match(
+    one(tap, 'tap-target').message,
+    /^Button "HLY-4801" \(id "pick"\) is 57 x 27 px/,
+  )
+  const row = w(
+    'row',
+    'r1',
+    [
+      w('button', 'go', undefined, {
+        name: 'Button',
+        props: { label: 'Plan a visit' },
+      }),
+      w('button', 'no', undefined, { props: { label: 'No' } }),
+    ],
+    { name: 'Visit actions' },
+  )
+  const crowded = run(
+    [
+      layout('phone', 390, [
+        nr('r1', b(0, 0, 390, 100)),
+        tx('go', b(0, 0, 90, 100), {}, 3),
+        tx('no', b(100, 0, 280, 48)),
+      ]),
+    ],
+    page(row),
+  )
+  assert.equal(
+    one(crowded, 'crowded-phone-row').message,
+    'At 390px Button "Plan a visit" is 90px wide and wraps to 3 lines beside another item in Row "Visit actions".',
+  )
+})
+
 test('stretched-button: a menu button of a side header that folded to a bar is meant to fill it; one of a header with no side is judged', () => {
   const header = (side?: number) =>
     w(

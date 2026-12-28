@@ -487,6 +487,10 @@ export function runChecks(input: Input): Finding[] {
       (rowOn(parent, l) ? p.justify : p.align) === 'center'
     )
   }
+  /** The words a block shows, for one whose words come from data. */
+  const shows = (id: string) =>
+    input.layouts.flatMap(l => l.nodes).find(n => n.id === id && n.text?.said)
+      ?.text?.said
   const label = (id: string) => {
     const n = info.get(id)
     if (!n) return `"${id}"`
@@ -503,7 +507,7 @@ export function runChecks(input: Input): Finding[] {
       : (p?.label ?? p?.alt)
     return typeof words === 'string' && words.trim()
       ? `${kind} "${words.trim().slice(0, 40)}"`
-      : `${kind} "${n.name}" (id "${id}")`
+      : `${kind} "${shows(id) ?? n.name}" (id "${id}")`
   }
   const ancestors = (id: string) => {
     const a: string[] = []
@@ -1385,7 +1389,7 @@ export function runChecks(input: Input): Finding[] {
               [n.id, parent],
               px(n.box.w),
               'enough room for the phone label or heading',
-              `At ${L.width}px "${n.id}" is ${px(n.box.w)}px wide and wraps to ${n.text.lines} lines beside another item in "${parent}".`,
+              `At ${L.width}px ${label(n.id)} is ${px(n.box.w)}px wide and wraps to ${n.text.lines} lines beside another item in ${label(parent)}.`,
               parent,
               `Stack the constraining parent on phone: ${JSON.stringify({ op: 'update', id: parent, ...edit })}`,
             )
