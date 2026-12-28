@@ -73,6 +73,7 @@ const places = `(() => {
   for (let n; (n = w.nextNode()); ) {
     const words = n.data.trim()
     if (!words || n.parentElement.closest('button,script,style')) continue
+    if (!n.parentElement.checkVisibility({ opacityProperty: true })) continue
     const r = document.createRange()
     r.selectNodeContents(n)
     const b = r.getBoundingClientRect()
@@ -386,4 +387,87 @@ test('a page that is dark, and one whose button the visitor pressed', async () =
     })
   await prints(nodes('dark'), words, { look: { dark: 'light' }, act: press })
   await prints(nodes('dark'), words, { look: { dark: 'auto' }, act: press })
+})
+
+test('covers that a motion opens: what they cover is on the sheet', () => {
+  const zero = { n: 0, unit: 'px' } as const
+  const full = { top: zero, right: zero, bottom: zero, left: zero }
+  const over = { position: 'absolute', inset: full, bg: NAVY } as const
+  const opened = (
+    id: string,
+    words: string,
+    cover: Node,
+    to: [Step['from'], Step['to']],
+  ) =>
+    block(
+      id,
+      'box',
+      { base: { position: 'relative', overflow: 'clip' } },
+      [say(`${id}t`, words), cover],
+      scroll([step({ id: cover.id }, ...to)]),
+    )
+  const cover = (id: string) => block(id, 'box', { base: over }, [])
+  return prints(
+    [
+      opened('a', 'Under a wipe', cover('ca'), [{ scaleX: 1 }, { scaleX: 0 }]),
+      opened('b', 'Under a fade', cover('cb'), [
+        { opacity: 1 },
+        { opacity: 0 },
+      ]),
+      opened('c', 'Under a slide', cover('cc'), [
+        { xPercent: 0 },
+        { xPercent: 100 },
+      ]),
+      opened(
+        'd',
+        'Under a cover in front',
+        block(
+          'cd',
+          'box',
+          { base: { bg: NAVY, width: 'fill', height: 'fill' } },
+          [],
+          { placement: { mode: 'front', x: 0, y: 0 } },
+        ),
+        [{ scaleX: 1 }, { scaleX: 0 }],
+      ),
+      block(
+        'e',
+        'box',
+        {},
+        [
+          block('es', 'box', { base: { position: 'relative' } }, [
+            say('et', 'Under a cover in a pinned scene'),
+            cover('ce'),
+          ]),
+        ],
+        scroll([step({ id: 'ce' }, { opacity: 1 }, { opacity: 0 })], {
+          pinPx: 900,
+        }),
+      ),
+      // a ground under its words is no cover, though it goes too
+      block(
+        'f',
+        'box',
+        { base: { position: 'relative' } },
+        [
+          cover('cf'),
+          say('ft', 'Over a ground that goes', {
+            color: WHITE,
+            position: 'relative',
+          }),
+        ],
+        scroll([step({ id: 'cf' }, { opacity: 1 }, { opacity: 0 })]),
+      ),
+      say('end', 'The end'),
+    ],
+    [
+      'Under a wipe',
+      'Under a fade',
+      'Under a slide',
+      'Under a cover in front',
+      'Under a cover in a pinned scene',
+      'Over a ground that goes',
+      'The end',
+    ],
+  )
 })

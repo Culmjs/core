@@ -304,3 +304,129 @@ test('a pinned row is laid out again only where its scene moves it sideways', ()
   assert.deepEqual(strip({ xPercent: -50 }), ['pin'])
   assert.equal(strip({ yPx: -40 }), undefined)
 })
+
+test('a cover prints opened, and words that leave print', () => {
+  const zero = { n: 0, unit: 'px' } as const
+  const inset = { top: zero, right: zero, bottom: zero, left: zero }
+  const over: Style = { base: { position: 'absolute', inset, bg: '#112233' } }
+  const words = (id: string, says = 'Some words under it', style?: Style) => ({
+    ...text(id, says),
+    ...(style && { style }),
+  })
+  const box = (style: Style, children: Node[] = [], id = 'c') =>
+    styled(node(id, 'box', children), style)
+  const FADE: [Frame, Frame] = [{ opacity: 1 }, { opacity: 0 }]
+  /** Whether the target `c` prints as its motion leaves it. */
+  const opened = (
+    kids: Node[],
+    [from, to]: [Frame, Frame] = FADE,
+    o: { loops?: boolean; target?: Step['target'] } = {},
+  ) => {
+    const root = node('root', 'box', kids)
+    const [held] = startsUnseen(root, w =>
+      w === root
+        ? {
+            steps: [
+              { target: o.target ?? { id: 'c' }, from, to, durationMs: 300 },
+            ],
+            loops: o.loops,
+          }
+        : { steps: [] },
+    )
+    return Object.entries(to).every(
+      ([k, v]) => held!.end[k as keyof Frame] === v,
+    )
+  }
+  const slide: [Frame, Frame] = [{ yPx: 0 }, { yPx: -26 }]
+  const cases: [string, boolean, boolean][] = [
+    ['a fill over words', true, opened([words('t'), box(over)])],
+    ['a fill over a picture', true, opened([node('p', 'shape'), box(over)])],
+    [
+      'a fill drawn up over words by a margin',
+      true,
+      opened([
+        words('t'),
+        box({ base: { margin: [-40, 0, 0, 0], bg: '#112233' } }),
+      ]),
+    ],
+    [
+      'slats in a layer',
+      true,
+      opened(
+        [
+          words('t'),
+          box({ base: { ...over.base, bg: undefined } }, [
+            box({ base: { bg: '#112233' } }, [], 's1'),
+          ]),
+        ],
+        FADE,
+        { target: { id: 's1' } },
+      ),
+    ],
+    [
+      'a filled layer with fewer words than are under it',
+      true,
+      opened([words('t'), box(over, [words('in', 'Hello')])]),
+    ],
+    [
+      'a filled layer with more words than are under it',
+      false,
+      opened([words('t', 'Hi'), box(over, [words('in', 'A long title')])]),
+    ],
+    [
+      'words with no fill',
+      false,
+      opened([
+        words('t'),
+        box({ base: { position: 'absolute', inset } }, [words('in', 'Hello')]),
+      ]),
+    ],
+    [
+      'a filled label over a part',
+      false,
+      opened([
+        words('t'),
+        box(
+          {
+            base: {
+              position: 'absolute',
+              inset: { top: zero, left: zero },
+              bg: '#112233',
+            },
+          },
+          [words('in', 'New')],
+        ),
+      ]),
+    ],
+    [
+      'a ground under its words',
+      false,
+      opened([
+        box(over),
+        words('t', 'Over it', { base: { position: 'relative' } }),
+      ]),
+    ],
+    ['a fill over nothing', false, opened([box(over)])],
+    [
+      'a small thing that drifts',
+      false,
+      opened(
+        [words('t'), box({ base: { position: 'absolute', bg: '#112233' } })],
+        slide,
+      ),
+    ],
+    [
+      'a mark that pulses',
+      false,
+      opened(
+        [words('t'), box({ base: { position: 'absolute', bg: '#112233' } })],
+        FADE,
+        { loops: true },
+      ),
+    ],
+  ]
+  assert.deepEqual(
+    cases.filter(([, want, got]) => want !== got).map(([name]) => name),
+    [],
+  )
+})

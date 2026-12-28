@@ -1,4 +1,5 @@
 import type {
+  Decl,
   Frame,
   Look,
   Motion,
@@ -26,7 +27,9 @@ import { heldAside, isRow, neg } from './stylesRules.ts'
 import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
-import { floating } from '../layout/placement.ts'
+import { effectivePlacement, floating } from '../layout/placement.ts'
+import { textOf } from '../style/scripts.ts'
+import { NOT_PRINTED, hasFill } from './printInk.ts'
 import {
   APPEAR_SUPPORT,
   appearFrames,
@@ -676,11 +679,92 @@ const lies = (w: Node) =>
   [w.style?.base, w.style?.tablet].some(
     d => d?.position === 'absolute' || d?.position === 'fixed',
   )
+/** Whether a block is drawn up over the one before it by a margin. */
+const drawnUp = (w: Node) => {
+  const m = w.style?.base?.margin
+  const top = Array.isArray(m) ? m[0] : m
+  return typeof top === 'number' && top < 0
+}
+/** How many letters a printed page has of a block. */
+const letters = (w: Node): number =>
+  NOT_PRINTED.has(w.kind) || w.style?.print?.hidden
+    ? 0
+    : (w.children ?? []).reduce((n, c) => n + letters(c), textOf(w).length)
+const pictured = (w: Node): boolean =>
+  !w.style?.print?.hidden &&
+  (['image', 'shape', 'icon'].includes(w.kind) ||
+    !!w.style?.base?.bgImage ||
+    (w.children ?? []).some(pictured))
+/** Whether a block that lies over its parent fills it. */
+const spans = (w: Node) => {
+  const d = { ...w.style?.base, ...w.style?.tablet }
+  const i = d.inset ?? {}
+  const whole = (x: Decl['width']) =>
+    x === 'fill' || (typeof x === 'object' && x.unit !== 'px' && x.n >= 100)
+  return (
+    (whole(d.width) || ((i.left ?? i.start) && (i.right ?? i.end))) &&
+    (whole(d.height) || whole(d.minHeight) || (i.top && i.bottom))
+  )
+}
+/** How far forward a block is drawn among those beside it. */
+const forward = (w: Node) => {
+  const { mode } = effectivePlacement(w)
+  const d = w.style?.base
+  const z = d?.z ?? (d?.position ? 0 : -0.5)
+  return z + (mode === 'front' ? 20000 : mode === 'behind' ? -20000 : 0)
+}
+
+/**
+ * Whether a target that its motion takes away is a cover, which prints opened, as the motion leaves it. The rule is that a printed page shows the most:
+ * words that leave are printed (they start seen), but what only covers would hide what is under it, and nobody can open it on paper.
+ * So: it lies over something with words or a picture. With neither in it, it is a cover. With words of its own it is one only if it is filled, spans what it
+ * lies in, and has no more words than are under it. A block under the words it goes from is their ground, and no cover.
+ * `round` is the target and the blocks round it, the nearest first. What takes a target away is for `unseen` and `away` to say.
+ * shortcut: sizes are not known here, so a filled label with words that covers a part, and a picture over a picture that does not say it fills, print as they
+ * start; measure them if a site hides something so.
+ */
+function isCover(
+  round: Node[],
+  { end, start, loops }: { end: Frame; start: Frame; loops?: boolean },
+): boolean {
+  const node = round[0]!
+  const empty = (w: Node) => !letters(w) && !pictured(w)
+  for (const [i, w] of round.slice(0, -1).entries()) {
+    // slats in a layer: the layer lies over, and has nothing else in it
+    if (i && !empty(w)) return false
+    if (!lies(w) && !drawnUp(w)) continue
+    const beside = round[i + 1]!.children ?? []
+    const under = beside.filter(
+      (x, j) =>
+        x !== w &&
+        (forward(x) < forward(w) ||
+          (forward(x) === forward(w) && j < beside.indexOf(w))),
+    )
+    if (under.every(empty)) continue
+    const whole = !!spans(w)
+    // a small move is a drift, and not an opening, but for what spans
+    const opens =
+      unseen(end) ||
+      Math.abs(end.xPercent ?? 0) >= 100 ||
+      (whole && away(end) && !away(start))
+    if (!opens || (loops && !whole)) return false
+    if (empty(node)) return true
+    const filled = [node, ...(node.children ?? []).filter(spans)].some(x =>
+      hasFill(x.style?.base ?? {}),
+    )
+    return (
+      whole &&
+      (filled || !letters(node)) &&
+      under.reduce((n, x) => n + letters(x), 0) >= letters(node)
+    )
+  }
+  return false
+}
 
 /**
  * What the motions of a composed tree that play by themselves or by scrolling move, each with the frame a printed page shows of it (`endCss`). That is where
  * the motion leaves it, but in its own place and no larger than it is, or it would lie over what is beside it or be cut. A target that the motion takes away
- * prints as it starts, unless another one comes in its place; so does a loop, which has no end. `read` gives the lowered steps of a node's motions.
+ * prints as it starts, unless another one comes in its place or it is a cover (`isCover`); so does a loop, which has no end. `read` gives the lowered steps of a node's motions.
  */
 export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
   type Seen = Held & { owner: Node; start: Frame; loops?: boolean }
@@ -737,6 +821,7 @@ export function startsUnseen(tree: Node, read: (w: Node) => Read): Held[] {
   const all = [...out.values()]
   return all.map(h => {
     const start = { ...h.end, ...h.start }
+    if (isCover(chain(h.node), { ...h, start })) return h
     const goes = unseen(h.end) || (away(h.end) && !away(h.start))
     if (!h.loops && goes && all.some(g => replaces(g, h))) return h
     const seen = (h.loops ? [start, h.end] : [h.end, start]).find(
