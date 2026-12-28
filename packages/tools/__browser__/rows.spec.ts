@@ -268,6 +268,7 @@ test('a key that a late answer brings after a sign-out is not stored, on the pag
       source: 'book',
       load: 'trigger',
       then: [
+        { clear: 'token' },
         { store: 'token', field: 'token' },
         { store: 'who', field: 'name' },
       ],
@@ -278,37 +279,48 @@ test('a key that a late answer brings after a sign-out is not stored, on the pag
     props: { label: 'Refresh' },
     on: [{ on: 'click', do: { load: 'book' } }],
   }
-  const { p, calls, ended } = await open(t, [refresh, go], {
-    site: {
-      values: [
-        ...LIVE_SITE.values!,
-        {
-          name: 'token',
-          type: 'text',
-          initial: '',
-          keep: 'tab',
-          secret: { backend: 'api' },
-        },
-        { name: 'who', type: 'text', initial: '', keep: 'visits' },
-      ],
+  const { p, calls, ended } = await open(
+    t,
+    [trains([choose], {}, LIVE), refresh, go],
+    {
+      site: {
+        values: [
+          ...LIVE_SITE.values!,
+          {
+            name: 'token',
+            type: 'text',
+            initial: '',
+            keep: 'tab',
+            secret: { backend: 'api' },
+          },
+          { name: 'who', type: 'text', initial: '', keep: 'visits' },
+        ],
+      },
+      answers: { '/book': { token: 'T2', name: 'Ada' } },
+      wait: { '/book': 400 },
     },
-    answers: { '/book': { token: 'T2', name: 'Ada' } },
-    wait: { '/book': 400 },
-  })
+  )
   // until the server has answered so many requests, and the page has read the last
   const late = async (n: number) => {
-    for (let i = 0; i < 200 && ended.length < n; i++)
+    const got = () => ended.filter(x => x === '/book').length
+    for (let i = 0; i < 200 && got() < n; i++)
       await new Promise(ok => setTimeout(ok, 50))
-    assert.equal(ended.length, n)
+    assert.equal(got(), n)
     await new Promise(ok => setTimeout(ok, 300))
   }
   const kept = () =>
     p.evaluate(
       `[__culm.get('token'), sessionStorage.getItem('culm-v-token'), localStorage.getItem('culm-v-who')]`,
     )
-  const press = `__culm.set('token', 'T1'), document.querySelector('main button').click()`
+  const press = `__culm.set('token', 'T1'), [...document.querySelectorAll('main button')].at(-1).click()`
   const out = `__culm.set('token', '')`
+  const drawn = () => all(p, 'main li', '1')
+  const list = `document.querySelector('[data-l*=trains]').dataset.sLive == 'ready'`
+  await until(p, list)
+  assert.equal((await drawn()).length, 3)
   await p.evaluate(`(${press}, ${out})`)
+  // the list asks with the same key: its rows are gone at once
+  assert.deepEqual(await drawn(), [])
   await late(1)
   assert.deepEqual(await kept(), ['unset', null, null])
   // the write goes on when the page is left, and its answer finds no page
@@ -317,11 +329,11 @@ test('a key that a late answer brings after a sign-out is not stored, on the pag
   await p.evaluate(out)
   await late(2)
   assert.deepEqual(await kept(), ['unset', null, null])
-  // an ordinary refresh
+  // undisturbed it stores, though its own `clear` comes first, as in a sign-in over another person's key
   await p.evaluate(press)
   await late(3)
   assert.deepEqual(await kept(), ['set', '"T2"', '"Ada"'])
-  assert.equal(calls.length, 3)
+  assert.equal(calls.filter(c => c.path === '/book').length, 3)
 })
 
 test('an island sends a large object, and many texts at once', async t => {

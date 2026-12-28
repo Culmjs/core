@@ -43,12 +43,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     // nothing that can be shown or kept: null, undefined or an object
     none = (x: J) => /^[ou]/.test(typeof x),
     vd = (n: string): J[] | undefined => own(C.v, n),
-    init = (v: J[]) => (v[3] ? '' : v[1]),
     pub = (v: J[], x: J) => (v[3] ? (x ? 'set' : 'unset') : x),
-    clr = (n: string, by?: J) => {
-      const v = vd(n)
-      if (v) set(n, init(v), by)
-    },
+    // back to its start: a secret has the empty text there
+    clr = (n: string, by?: J) => set(n, vd(n)?.[1], by),
     st = (v: J[]): Storage | undefined =>
       (w as J)[({ tab: 'session', visits: 'local' } as J)[v[2]] + 'Storage']
 
@@ -73,7 +70,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     if (x != x || x == V.get(n)) return
     V.set(n, x)
     try {
-      st(v)?.[x == init(v) ? 'removeItem' : 'setItem'](
+      st(v)?.[x == v[1] ? 'removeItem' : 'setItem'](
         'culm-v-' + n,
         JSON.stringify(x),
       )
@@ -89,11 +86,18 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         // an answer to before this change does not store over it
         e._a[n + 0] = 1
         if (v[3]) {
-          // a key that is gone is a sign-out: a good answer to before it stores nothing else either, for it may hold the person's name
-          if (!x) e._c.then?.forEach((r: J) => (e._a[r.store + 0] = 1))
+          // a key that is gone is a sign-out: a good answer to before it stores nothing else either, for it may hold the person's name.
+          // The rows of a block that asks with the key go, and that answer draws none; it does not ask by itself
+          if (!x) {
+            e._c.then?.forEach((r: J) => (e._a[r.store + 0] = r.store))
+            if (C.s[e._c.source]?.[0] == v[3]) {
+              wipe(e)
+              e._t = e._t || -1
+            }
+          }
         } else {
           // back at its start, as at a sign-out: the rows go at once, for the next request may fail; those that the same answer brought stay
-          if (x == init(v) && e != by) wipe(e)
+          if (x == v[1] && e != by) wipe(e)
           // it asks again, once, 300 ms after the last change (a form waits for its own submit, and a write for a press)
           w.clearTimeout(e._t as number)
           e._t =
@@ -247,17 +251,14 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         set(r.store, own(j, r.field), by)
         clr(r.clear, by)
         to = r.goTo || to
-        if (r.close) {
-          const h = cm(e, 'closest', 'dialog,[popover]')
-          if (h) h[h.close ? 'close' : 'hidePopover']()
-        } else if (r.show) {
-          const k = 'data-s-' + r.show,
-            h = cm(e, 'closest', '[' + k + ']')
+        const k = 'data-s-' + r.show,
+          h = cm(e, 'closest', r.close ? 'dialog,[popover]' : '[' + k + ']')
+        if (h)
+          if (r.close) h[h.close ? 'close' : 'hidePopover']()
           // the states script's own write, when the page has it, keeps every control of the holder in step
-          if (h)
+          else if (r.show)
             if ((d as J)._P) (d as J)._P(h, k, r.is)
             else cm(h, 'setAttribute', k, r.is)
-        }
       })
       if ((to = own(C.pages, to))) {
         // a click on a link, not an address set: the navigation script, where the site has it, changes the page in place and the values stay
@@ -302,7 +303,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       for (const n in j.v)
         if (!vd(n)) {
           const v = (C.v[n] = j.v[n])
-          let x = init(v)
+          let x = v[1]
           try {
             // a value kept for the view has no storage, and throws here
             const q = JSON.parse(st(v)!.getItem('culm-v-' + n)!)
