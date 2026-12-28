@@ -226,7 +226,7 @@ What the view does not do:
 - No theme or display mode: `host-context-changed` is not handled.
 - No recovery from a missed patch. The view draws each patch on arrival and ignores the mount's `false`, so the product sends full state: return `surface.snapshot()` as `structuredContent` of every result the view draws. A snapshot has `from: 0`, so the mount always applies it, and ignores an older one from the same surface. A patch the mount refuses throws inside the view and is logged in the frame's console; the host is not told.
 - A failed `tools/call` is silent: the view drops an error answer, and the person sees nothing change.
-- Forms need `allow-forms`. A host must grant `allow-forms` to the view frame and to the sandbox proxy frame for a form submit to reach the product: a nested frame keeps the restrictions of the frame around it. The reference host grants it to both. A press and a link do not need it.
+- Forms need `allow-forms`. A host must grant `allow-forms` to the view frame and to the sandbox proxy frame for a form submit to reach the product: a nested frame keeps the restrictions of the frame around it. The reference host grants it to both. A press and a link do not need it. Without it Chrome sends no submit and WebKit does. Do not use the flag to keep a form from being sent: refuse the call in the host or on the server.
 
 A button outside a form is drawn without a border or padding: the base style gives only a form's own submit button a button look, so a product styles other buttons with `setStyle`.
 

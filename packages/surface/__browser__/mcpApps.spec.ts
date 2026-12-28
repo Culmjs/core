@@ -534,7 +534,11 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
   )
 })
 
-test('the known limit: under the l.475 flags alone (no allow-forms), a submit does not reach the host', async () => {
+test('the known limit, in Chrome only: under the l.475 flags alone (no allow-forms), a submit does not reach the host', async t => {
+  if (!(await page.evaluate<boolean>(`navigator.userAgent.includes('Chrome')`)))
+    return t.skip(
+      'WebKit fires submit without allow-forms, so the form reaches the host',
+    )
   await open()
   await fillAndSend()
   // two of the view's animation frames, then a ping round trip that queues behind anything the view sent
