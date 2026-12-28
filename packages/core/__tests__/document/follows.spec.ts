@@ -193,6 +193,125 @@ test('a state that cannot follow its node is refused, in words that say what to 
   )
 })
 
+test('a state that changes what it waits for is refused, by itself or through others', () => {
+  const block = (...kids: Node[]) => node('one', 'column', kids)
+  const ready = (follows = 'one', name = 'ready') => ({
+    name,
+    values: 'on-off',
+    initial: 'off',
+    follows,
+  })
+  const more = (state: string, style: object = shownAt(state, 'on')) =>
+    field('more', { required: true }, style)
+  const at = (states: object[], ...kids: Node[]) =>
+    said([{ ...form(undefined, ...kids), state: states } as Node])
+  const itself =
+    'The state "ready" waits for "one", and hides or disables "more" in it, so it would switch for ever: move "more" out of "one", or show it by another state.'
+  assert.deepEqual(at([ready()], block(field('who'), more('ready'))), [itself])
+  // switched off, or shown when it is off, is the same
+  assert.deepEqual(
+    at(
+      [ready()],
+      block(
+        field('who'),
+        more('ready', {
+          when: [{ state: 'ready', is: 'off', props: { disabled: true } }],
+        }),
+      ),
+    ),
+    [itself],
+  )
+  // a block between them hides it
+  assert.deepEqual(
+    at(
+      [ready()],
+      block(field('who'), {
+        ...node('in', 'column', [
+          { ...field('more'), required: false } as Node,
+        ]),
+        style: shownAt('ready', 'on'),
+      } as Node),
+    ),
+    [itself],
+  )
+  // the block it waits for is itself hidden by it
+  assert.deepEqual(
+    at([ready()], {
+      ...block(field('more')),
+      style: shownAt('ready', 'on'),
+    } as Node),
+    [itself],
+  )
+  // through a second state
+  assert.deepEqual(
+    at(
+      [ready(), ready('late', 'next')],
+      block(field('who'), more('next')),
+      field('late', {}, shownAt('ready', 'on')),
+    ),
+    [
+      'The state "ready" waits for "one", and hides or disables "more" in it through the state "next", so it would switch for ever: move "more" out of "one", or show it by another state.',
+      'The state "next" waits for "late", and hides or disables it through the state "ready", so it would switch for ever: show "late" by another state.',
+    ],
+  )
+  // a question that its own answer hides
+  assert.deepEqual(
+    at(
+      [CLOSED],
+      field(
+        'fclose',
+        { input: 'radio', options },
+        { when: [{ state: 'closed', is: 'yes', decl: { hidden: true } }] },
+      ),
+    ),
+    [
+      'The state "closed" waits for "fclose", and hides or disables it, so it would switch for ever: show "fclose" by another state.',
+    ],
+  )
+  // what may wait: a button in the block, a field outside it, a field in it that another answer shows, and a choice that is only disabled
+  const wait = {
+    ...node('next', 'button'),
+    props: { label: 'Next', disabled: true },
+    style: { when: [{ state: 'ready', is: 'on', props: { disabled: false } }] },
+  } as Node
+  assert.deepEqual(at([ready()], block(field('who'), wait), more('ready')), [])
+  assert.deepEqual(at([ready(), CLOSED], block(close(), hours())), [])
+  assert.deepEqual(
+    at([CLOSED], close({})).concat(
+      at(
+        [CLOSED],
+        field(
+          'fclose',
+          { input: 'radio', options },
+          { when: [{ state: 'closed', is: 'yes', props: { disabled: true } }] },
+        ),
+      ),
+    ),
+    [],
+  )
+})
+
+test('a circle in a component is refused where the component is used', () => {
+  const root = form(
+    { name: 'ready', values: 'on-off', initial: 'off', follows: 'one' },
+    node('one', 'column', [
+      field('who'),
+      field('more', {}, shownAt('ready', 'on')),
+    ]),
+  )
+  const told = validateSite(
+    siteWith([{ ...node('use', 'instance'), component: 'cm' } as Node], {
+      components: [{ id: 'cm', name: 'Part', root, props: [], variants: [] }],
+    } as Partial<SiteDocument>),
+    registry,
+  )
+  assert.deepEqual(
+    told.map(p => p.nodeId),
+    ['use'],
+  )
+  assert.match(told[0]!.message, /waits for "use\.one", and hides/)
+})
+
 test('disabled and current are refused where they cannot work', () => {
   const state = [{ name: 's', values: 'on-off' as const, initial: 'off' }]
   const at = (w: Node, props: object) =>

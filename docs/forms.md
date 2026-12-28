@@ -303,6 +303,10 @@ A [state](states.md) with `follows` takes its value from a field inside its bloc
 
 The values of the state are values of the field's options, and one more for "none chosen". For the last three they are `"on-off"`. Nothing else can set such a state.
 
+A question that hides gives no answer, so a third question that waits for it hides too, wherever the three stand in the form.
+
+A state may not hide or disable what it waits for, itself or through another state: it would switch for ever, and validation refuses it. A field that shows when a block is right stands outside that block.
+
 While the question is hidden its answer is not sent and not checked, even one that was typed before, and `required` counts only while it shows. A field that a button's state hides, such as one in another step, is sent as before. A form keeps its fields on the page, so write `"required": false` beside the `kind` of a form, or of a field, that a state may hide.
 
 **With scripts off** the question still shows and hides by CSS after a radio, a select, a checkbox or a switch. The browser then sends the hidden field too: empty, or with what was typed before it was hidden. So the server decides by the first answer whether to read the second, and checks that a required one is there. A state that follows a text field or a block stays at `initial`.

@@ -18,6 +18,7 @@ import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
+import type { checkFollows } from './follows.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
 import type {
   checkComposedDialogs,
@@ -97,6 +98,7 @@ export type SiteChecks = {
   linkedHover?: typeof linkedHover
   checkBarOff?: typeof checkBarOff
   checkHeadingAnchors?: typeof checkHeadingAnchors
+  checkFollows?: typeof checkFollows
 }
 export type Ctx = {
   reg: Registry
