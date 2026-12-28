@@ -524,7 +524,7 @@ test('the picture script is reported by its own name, outside `appScripts`', () 
   assert.ok(r.ok)
   assert.deepEqual(
     r.scripts.map(s => s.name),
-    ['base', 'pictures'],
+    ['pictures'],
   )
   assert.equal(r.stats.scriptBytes.pictures, Buffer.byteLength(PICTURES_SCRIPT))
 })
