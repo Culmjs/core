@@ -743,8 +743,10 @@ export async function fileStore(
     Object.fromEntries([...texts].map(([p, t]) => [p, sha(t)]))
   async function blobs(texts: Map<string, string>) {
     for (const t of texts.values()) {
-      const p = join(culm, 'blobs', sha(t))
-      if (!(await isPlain(p))) await put(p, t)
+      const h = sha(t)
+      // a file that has the name and holds another text is written again
+      const held = await blobText(h).catch(() => undefined)
+      if (held === undefined) await put(join(culm, 'blobs', h), t)
     }
   }
   async function record(n: number, texts: Map<string, string>, by: Rec['by']) {

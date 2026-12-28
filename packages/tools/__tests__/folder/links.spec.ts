@@ -242,6 +242,19 @@ test('a restore takes no text from a stored file that is a link or was changed',
   }
 })
 
+test('an edit writes a stored text again when the file with its name holds another', async () => {
+  const dir = await copyFixture('site-basic')
+  history(dir)
+  const first = readFileSync(join(dir, 'site.json'), 'utf8')
+  put('GARBAGE', dir, '.culm/blobs', sha(first))
+  await edit(dir)
+  assert.notEqual(readFileSync(join(dir, 'site.json'), 'utf8'), first)
+  assert.equal(
+    readFileSync(join(dir, '.culm/blobs', sha(first)), 'utf8'),
+    first,
+  )
+})
+
 test('a link with the name of a staging folder is removed, never what it leads to', async t => {
   const dir = await copyFixture('site-basic')
   const out = standIn(t, 'tax.txt', 'previous/a.txt')
