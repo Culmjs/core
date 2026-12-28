@@ -216,6 +216,11 @@ const LANGUAGE_PARTS = [
 type LanguagePart = (typeof LANGUAGE_PARTS)[number][0]
 const holds = (v: unknown) =>
   v !== undefined && v !== '' && !(isObj(v) && !Object.keys(v).length)
+/** Exactly the empty value of the part: any other type is for the checks of the document to refuse. */
+const empties = (l: Fields, k: string) =>
+  LANGUAGE_PARTS.some(
+    ([part, none]) => part === k && JSON.stringify(l[k]) === none,
+  )
 /** At most five of them, then how many more there are. */
 const some = (keys: string[], more = '') =>
   `${keys.slice(0, 5).join(', ')}${keys.length > 5 ? ` and ${keys.length - 5} more${more}` : ''}`
@@ -305,8 +310,7 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
       isObj(l)
         ? Object.fromEntries(
             Object.entries(l).filter(
-              ([k, v]) =>
-                holds(v) || !LANGUAGE_PARTS.some(([part]) => part === k),
+              ([k, v]) => v !== undefined && !empties(l, k),
             ),
           )
         : l,
@@ -315,22 +319,24 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
       const now = list.find(x => isObj(x) && x.code === l.code) as
         Fields | undefined
       if (now) {
-        const less = (['labels', 'overrides'] as const).flatMap(k => {
+        const less = (['name', 'dir'] as const).flatMap(k =>
+          holds(l[k]) && empties(now, k) ? [partSaid(l, k)] : [],
+        )
+        for (const k of ['labels', 'overrides'] as const) {
           const given = now[k]
           const gone = Object.entries(l[k] ?? {}).filter(
             ([key]) => isObj(given) && given[key] === undefined,
           )
-          return gone.length
-            ? [partSaid({ ...l, [k]: Object.fromEntries(gone) }, k)]
-            : []
-        })
+          if (gone.length)
+            less.push(partSaid({ ...l, [k]: Object.fromEntries(gone) }, k))
+        }
         if (isObj(now.overrides))
           less.push(...lessChanged({ ...l.overrides }, now.overrides))
         if (less.length)
           notes.push({
             kind: 'info',
             ids: [],
-            text: `The language "${l.code}" no longer has these, which the list leaves out: ${less.join(', ')}.`,
+            text: `The language "${l.code}" no longer has these, which the list leaves out or empties: ${less.join(', ')}.`,
           })
         continue
       }

@@ -529,7 +529,12 @@ test('setSite treats the name, direction and labels of a language as its overrid
     delete less[k]
     invalid(set(less), { path: `languages.0.${k}` })
     const none = { ...fa, [k]: k === 'labels' ? {} : '' }
-    assert.deepEqual(ok(set(none)).doc!.languages, [less])
+    const gone = ok(set(none))
+    assert.deepEqual(gone.doc!.languages, [less])
+    assert.match(
+      gone.notes!.map(n => n.text).join('\n'),
+      new RegExp(`"fa" no longer has these, .*: ${k} \\(`),
+    )
   }
   const kept = ok(set({ code: 'en' }, fa))
   assert.deepEqual(kept.doc!.languages, site.languages)
@@ -554,7 +559,7 @@ test('setSite treats the name, direction and labels of a language as its overrid
   assert.deepEqual(
     less.notes!.map(n => n.text),
     [
-      'The language "fa" no longer has these, which the list leaves out: labels (skip), overrides (h1).',
+      'The language "fa" no longer has these, which the list leaves out or empties: labels (skip), overrides (h1).',
     ],
   )
   // one that held nothing goes without a word

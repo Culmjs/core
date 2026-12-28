@@ -16,7 +16,11 @@ after(async () => {
 const HI = { text: 'Hi', style: { base: { color: '#111111' } } }
 
 /** A site in two languages; the English one changes the text `logo` of the header. */
-async function connect(jsonOps: boolean, en: Obj = { logo: HI }) {
+async function connect(
+  jsonOps: boolean,
+  en: Obj = { logo: HI },
+  more: (doc: SiteDocument) => object = () => ({}),
+) {
   const doc = {
     ...emptySite('Ada', LOOK),
     styles: STYLES,
@@ -33,6 +37,7 @@ async function connect(jsonOps: boolean, en: Obj = { logo: HI }) {
     props: { runs: [{ text: 'Salam' }] },
   })
   doc.header.children = [text('logo'), text('tag')]
+  const options = more(doc)
   const store = memoryStore({ s: doc })
   const server = createMcpServer({
     store,
@@ -42,6 +47,7 @@ async function connect(jsonOps: boolean, en: Obj = { logo: HI }) {
     jsonOps,
     // as `culm mcp` has it
     allow: protect,
+    ...options,
   })
   const [a, b] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'test', version: '0' })
@@ -148,7 +154,7 @@ test('the op site takes what one language changes, or the whole list, and a bloc
   assert.equal(less.warningCount, 1)
   assert.match(
     JSON.stringify(less.warning),
-    /The language \\"en\\" no longer has these, which the list leaves out: overrides \(logo\)\./,
+    /The language \\"en\\" no longer has these, which the list leaves out or empties: overrides \(logo\)\./,
   )
   assert.deepEqual(await languages(), [list[0], { ...bare, overrides: tag }])
   await write(1, [small({})])
@@ -170,8 +176,9 @@ test('with apply, a header block a language changes goes with setSite in the sam
   const fa = { code: 'fa', name: '', dir: '' }
   const languages = [fa, { code: 'en', labels: {}, overrides: {} }]
   const r = await apply([remove, { op: 'setSite', languages }], false)
+  assert.match(r.notes[0].text, /"fa" no longer has these, .*: name .*, dir /)
   assert.match(
-    r.notes[0].text,
+    r.notes[1].text,
     /"en" no longer has these, .*: labels \(menu\), overrides \(logo\)/,
   )
 })
@@ -288,7 +295,7 @@ test('what a shorter list takes out of one block is named by block and key, in o
       assert.equal(
         jsonOps ? r.warning : r.notes?.map((n: Obj) => n.text).join(),
         gone &&
-          `The language "en" no longer has these, which the list leaves out: ${gone}.`,
+          `The language "en" no longer has these, which the list leaves out or empties: ${gone}.`,
       )
     }
   // a long list is cut to a count
@@ -305,4 +312,53 @@ test('what a shorter list takes out of one block is named by block and key, in o
     r.warning,
     /: logo \(style\.base\.minWidth, (style\.base\.\w+, ){3}style\.base\.weight and 1 more\)\.$/,
   )
+})
+
+test('only the empty value of the right type removes what a language has', async () => {
+  const fa = { code: 'fa', name: 'فارسی', dir: 'rtl' }
+  const en = { code: 'en', labels: { menu: 'Menu' }, overrides: { logo: HI } }
+  for (const jsonOps of [true, false]) {
+    const { send, languages } = await connect(jsonOps)
+    const before = await languages()
+    const set = (list: Obj[], refused: boolean) =>
+      jsonOps
+        ? send(
+            'write',
+            {
+              baseRevision: 0,
+              page: 'header',
+              ops: [{ op: 'site', languages: list }],
+            },
+            refused,
+          )
+        : send(
+            'apply',
+            {
+              baseRevision: 0,
+              key: 'k',
+              ops: [{ op: 'setSite', languages: list }],
+            },
+            refused,
+          )
+    const wrong = async (list: Obj[], path: RegExp) => {
+      const { problems } = await set(list, true)
+      assert.match(problems[0].path, path, JSON.stringify(problems))
+      assert.deepEqual(await languages(), before)
+    }
+    for (const overrides of ['', null, 0, []])
+      await wrong([fa, { ...en, overrides }], /languages/)
+    if (!jsonOps) {
+      for (const labels of ['', null, []])
+        await wrong([fa, { ...en, labels }], /languages/)
+      for (const none of [{}, null, [], 0]) {
+        await wrong([{ ...fa, name: none }, en], /languages/)
+        await wrong([{ ...fa, dir: none }, en], /languages/)
+      }
+    }
+    const r = await set([fa, { ...en, overrides: {} }], false)
+    assert.match(
+      jsonOps ? r.warning : r.notes[0].text,
+      /"en" no longer has these, .*: overrides \(logo\)\.$/,
+    )
+  }
 })
