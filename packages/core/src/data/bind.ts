@@ -135,7 +135,11 @@ function node(w: Node, c: Pass, depth: number): Node | null {
         const type = c.types.get(String(d.value)) ?? 'text'
         const v = rowValue(type, readRef(held(c, r), scope))
         d.to = v
-        if (v !== undefined && String(v).length <= VALUE_WORD_MAX) continue
+        if (v !== undefined && String(v).length <= VALUE_WORD_MAX) {
+          if (c.lower && t.on === 'click')
+            (out.rowSets ??= []).push(String(d.value))
+          continue
+        }
         const id = w.id.split('~')[0]!
         const key = `${id} ${v === undefined}`
         c.unset.set(key, {
@@ -180,7 +184,13 @@ function node(w: Node, c: Pass, depth: number): Node | null {
         out.props.sample = false
     }
   // after the bound settings: one that is false does not switch it on again
-  if (off) (out.props ??= {}).disabled = true
+  if (off) {
+    ;(out.props ??= {}).disabled = true
+    // a link has no disabled state: followed without the value, it would open a page that names the row pressed before
+    delete out.props.link
+    delete out.bind?.link
+    delete out.rowSets
+  }
   // which `when` layers on a field of the row hold; in a template the page's script says it for each row
   const when = Array.isArray(w.style?.when) ? w.style.when : []
   if (!c.row && when.some(x => itemStateOk(x?.state)))

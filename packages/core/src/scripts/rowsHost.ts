@@ -7,8 +7,10 @@ type J = any
  * a row drawn before this one starts would never be dressed. It is not one of the scripts `appScripts` counts.
  * - `data-r` on a row: its data, or empty on a live row, which the live script keeps in memory (`_R`).
  * - `data-r-when`, `data-r-prop`, `data-r-tip`: the layers, the button settings and the tooltip a part takes from the row.
- * - `data-r-set`: `[site value, field, type]` for each site value a click sets from the row. Where a field holds nothing of its type the button is
- *   switched off: a click without that value would load what the row pressed before chose.
+ * - `data-r-set`: what a click does that sets a site value from the row: `[site value, field, type]` for each such value, and each other action as
+ *   `data-l-on` has it. The live script does not know of them: a press runs them here with the words of its row, so none is sent with those of
+ *   another. Where a field holds nothing of its type the button is switched off.
+ * - `data-r-to`: the site values that a click on a button of a row in the page sets from it, whose words `data-l-on` holds.
  * - `data-r-open`: the browser's own command that opens a sheet, a layer with an empty `data-r`. The button gets it here, so with no script an
  *   empty sheet never opens; the press fills the sheet from the button's row first.
  * - `data-r-do`: `[verb, list, settings]` for each filter by the data of the rows and each sort. `draw` marks the rows left out (`_N`) and moves
@@ -73,6 +75,12 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       if (e.closest('[data-r]') == r) f(e, ga(e, k)!)
     })
 
+  /** The first value a click on `b` takes from the row `o` that the row does not have. */
+  const lacks = (b: Element, o: J): J =>
+    (js(b, 'data-r-set') || []).find(
+      (a: J) => typeof a != 'string' && !can(own(o, a[1]), a[2]),
+    )
+
   /** Makes the parts of a row that follow its data do so. */
   const dress = (r: Element, o: J) => {
     at(r, 'data-r-when', (e, v) =>
@@ -88,9 +96,12 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       put(e, 'data-tip', !!t, t)
       put(e, 'aria-description', !!t, t)
     })
-    const lame = (e: Element) =>
-      (js(e, 'data-r-set') || []).some((s: J) => !can(own(o, s[1]), s[2]))
-    at(r, 'data-r-set', e => put(e, 'disabled', lame(e)))
+    at(r, 'data-r-set', e =>
+      // a link has no disabled state: its press is stopped
+      e.matches('a')
+        ? put(e, 'aria-disabled', lacks(e, o), 'true')
+        : put(e, 'disabled', lacks(e, o)),
+    )
     at(r, 'data-r-prop', (e, s) => {
       const p = JSON.parse(s)
       for (const k in p) {
@@ -99,7 +110,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         if (k == 'pressed') put(e, 'aria-pressed', true, '' + v)
         else if (k == 'current') put(e, 'aria-current', v, 'page')
         else if (k == 'alt') put(e, k, true, txt(x))
-        else put(e, k, v || (k == 'disabled' && lame(e)))
+        else put(e, k, v || (k == 'disabled' && lacks(e, o)))
       }
     })
   }
@@ -340,50 +351,82 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       wired.get(e)?.forEach(f => f()),
     ),
   )
-  // before the button's own listeners: what the click then loads sends this row
-  d.addEventListener(
-    'click',
-    e => {
-      const b = (e.target as Element).closest('button')
-      if (!b) return
-      const s = js(b, 'data-r-open'),
-        sheet = s && d.getElementById(s.commandfor),
-        live = (w as J).__culm,
-        to = new Map<string, J>()
-      for (const [n, f, type] of js(b, 'data-r-set') || []) {
-        const v = txt(own(row(b), f))
-        to.set(n, type == 'number' ? +v : v)
+  // before the listeners of the button itself: a press goes on with the words of its own row or not at all
+  const press = (e: J) => {
+    const b = e.target.closest('[data-r-set],[data-r-to],[data-r-open]')
+    // of the other mouse buttons only the middle one acts, and only on a link, which it opens in a new tab
+    if (!b || (e.type != 'click' && (e.button != 1 || !b.matches('a')))) return
+    const o = row(b),
+      s = js(b, 'data-r-open'),
+      sheet = s && d.getElementById(s.commandfor),
+      live = (w as J).__culm,
+      set: J[] | null = js(b, 'data-r-set'),
+      acts: J[] =
+        set ||
+        (ga(b, 'data-l-on') || '').split(' ').filter(a => /^click/.test(a)),
+      to = new Map<string, J>()
+    for (const a of acts)
+      if (typeof a != 'string') {
+        const v = txt(own(o, a[1]))
+        to.set(a[0], a[2] == 'number' ? +v : v)
+      } else {
+        const [, , n, how, x] = a.split(':')
+        if (how == 'to' && ga(b, 'data-r-to')?.split(' ').includes(n!))
+          to.set(n!, decodeURIComponent(x!))
       }
-      // a row in the page has its own words, which the live script sets after this
-      for (const m of (ga(b, 'data-l-on') || '').matchAll(
-        /click:value:([^:]+):to:(\S*)/g,
-      ))
-        to.set(m[1]!, decodeURIComponent(m[2]!))
-      if (sheet && live)
-        // What a live node in the sheet has, or still waits for, is of the row before when what it sends changes: it is as built until its own answer.
-        each(sheet, '[data-l]', e => {
-          if (
-            !e._L &&
-            Object.values(e._c?.send || {}).some(
-              (x: J) =>
-                to.has(x.value) &&
-                '' + to.get(x.value) != '' + live.get(x.value),
-            )
-          ) {
-            e._d?.forEach((x: Element) => x.remove())
-            e._d = []
-            e._a?.abort()
-            // only a node that asked before asks again when a value changes
-            if (e._a) e._a = new AbortController()
-            e.setAttribute('data-s-live', 'loading')
-          }
-        })
-      for (const [n] of js(b, 'data-r-set') || []) live?.set(n, to.get(n))
-      if (sheet)
-        fill(sheet, row(b), !!b.closest('[data-r]')?.getAttribute('data-r'))
-    },
-    true,
-  )
+    // What a live node shows, or still waits for, is of the row before when this press changes what it sends, and so is a form or a write in a sheet that another row opens.
+    const nodes = [...d.querySelectorAll('[data-l]')] as J[],
+      other = sheet && JSON.stringify(sheet._R) != JSON.stringify(o),
+      old = nodes.filter(
+        x =>
+          Object.values(x._c?.send || {}).some(
+            (x: J) =>
+              to.has(x.value) && '' + to.get(x.value) != '' + live.get(x.value),
+          ) ||
+          (other &&
+            sheet.contains(x) &&
+            // rows that answer the same question stay
+            !x._d?.length &&
+            /^[st]/.test(x._c?.load)),
+      )
+    if (
+      lacks(b, o) ||
+      // a write on its way: the page goes on naming the row that was sent
+      nodes.some(
+        x => x._L && (old.includes(x) || acts.includes('click:load:' + x.id)),
+      )
+    ) {
+      e.preventDefault()
+      return e.stopImmediatePropagation()
+    }
+    for (const x of old)
+      // a list that holds the button is only read again
+      if (!x.contains(b)) {
+        // as built, until its own answer
+        x._d?.forEach((x: Element) => x.remove())
+        x._d = []
+        x._a?.abort()
+        // only a node that asked before asks again when a value changes
+        if (x._a) x._a = new AbortController()
+        x.setAttribute('data-s-live', 'loading')
+      }
+    // the live script hears a click of a row of the page itself
+    if (live && (set || e.type != 'click'))
+      for (const a of acts)
+        if (typeof a == 'string') {
+          // an action as the live script reads it, beside the button for the sake of its form
+          const box = d.createElement('i'),
+            i = d.createElement('i')
+          i.setAttribute('data-l-on', a)
+          box.append(i)
+          b.before(box)
+          live.scan(box)
+          i.dispatchEvent(new MouseEvent('click'))
+          box.remove()
+        } else live.set(a[0], to.get(a[0]))
+    if (sheet) fill(sheet, o, !!b.closest('[data-r]')?.getAttribute('data-r'))
+  }
+  for (const k of ['click', 'auxclick']) d.addEventListener(k, press, true)
   new MutationObserver(ms =>
     ms.forEach(m =>
       m.addedNodes.forEach((x: J) => {

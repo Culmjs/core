@@ -91,11 +91,15 @@ A click may set a [site value](app/live-data.md#site-values) from the row the bu
 }
 ```
 
-`order` is a block outside the list with a `live` setting that sends the value: `"live": { "source": "order", "load": "trigger", "send": { "loaf": { "value": "loaf" } } }`. The two triggers run in order, so what is sent is the row that was pressed. The field has the type of the value; in a list inside a row, `"outer": 1` reads the row around it. In a live list it works on a click.
+`order` is a block outside the list with a `live` setting that sends the value: `"live": { "source": "order", "load": "trigger", "send": { "loaf": { "value": "loaf" } } }`. The two triggers run in order, so what is sent is the row that was pressed. The field has the type of the value; in a list inside a row, `"outer": 1` reads the row around it. In a live list and in a [sheet](#one-sheet-for-every-row) it works on a click.
+
+A button with a `link` takes its row too: by a click, by Enter, and by a middle click, which opens the link in a new tab. The browser's own menu ("Open in new tab") presses nothing, so the page it opens has the value of an earlier press; put the row in the address where that matters. A live row's button is off until `rows.js` has given it its row, and with no script there are no live rows. If that file does not arrive the button stays off, and a link is followed without its actions.
+
+A press that sets a value from a row empties, at once, each live list that sends this value, and it stays empty if the answer fails: the rows of one row never stand under the name of another. A value set in any other way leaves the old rows until the answer. This takes `rows.js`, which a page has for one of the settings on this page of the guide; a page whose only use of a row is a button's fixed value does not load it. While a `POST` that sends the value is on its way, a press that would change the value does nothing.
 
 In a row whose field holds nothing of that type (it is missing, `null`, or a word where the value is a number) the button is switched off and that click does nothing: with the value left out, what the click loads would be sent for the row pressed before. An empty text is a text. For rows that are in the page the build says in how many rows.
 
-In a row that is in the page the field may hold 200 characters, as a fixed value may. A longer one is never cut, since a cut id could name another row: that row's button is switched off in the same way.
+In a row that is in the page the field may hold 200 characters, as a fixed value may. A longer one is never cut, since a cut id could name another row: that row's button is switched off in the same way. A link in such a row becomes a button that is off; in a live row it stays a link, is said to be off (`aria-disabled`) and is not followed.
 
 On a site that changes its pages in place, the first step to a page with `rows.js` loads that page in full, and the build says so.
 
@@ -163,7 +167,8 @@ The button sits in a row of a list or table that repeats the same source, in the
 
 - **What follows the row:** the words and link of a text run, a button's `label` and `link`, an image's `src`, `alt` and `link`, the `link` of a row, column or box, `when` layers on `item.<field>`, and a button's `disabled`, `current` and `pressed`. A button in the sheet may set a site value from the row too.
 - **What a row carries:** each row of the page holds the fields the sheet reads, and no others, in a `data-r` attribute. Anyone can read them there, as they can in the sheet; a mail address among them is written so that a program that collects addresses from pages does not find it, as in a link.
-- **A list in the sheet:** the sheet cannot repeat a list of its row. Let the row's button set a site value and `load` a live list inside the sheet that sends it. When that value changes, the list is empty and `loading` until the answer for the new row comes, and stays empty if it fails, so give it words for `loading` and `error` ([states of a live node](app/live-data.md)).
+- **A list in the sheet:** the sheet cannot repeat a list of its row. Let the row's button set a site value and `load` a live list inside the sheet that sends it. When that value changes, the list is empty and `loading` until the answer for the new row comes, and stays empty if it fails, so give it words for `loading` and `error` ([states of a live node](app/live-data.md)). A live list beside the sheet that sends the value does the same.
+- **A form or a `POST` in the sheet:** opened from another row it is as at first (`loading`), so "Booked" is said of the row that was booked. While a `POST` of the sheet is on its way, no other row opens the sheet. What a reply stored in a site value stays: `clear` it in the click that opens the sheet.
 - **On hover** a sheet does not open: `openOn` goes with a popover of the row's own.
 - **With scripts off** the button does nothing. A page that must work without scripts puts a layer in each row.
 - An `anchor` needs one button, so a sheet that every row opens has none.

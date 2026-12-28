@@ -140,12 +140,24 @@ export function lowerRows(site: HtmlNode): boolean {
     if (typeof e === 'string') return false
     // a sheet is a row once it is filled, and a live list in it has rows of its own
     sheet ||= e.attrs?.['data-r'] === '' && e.tag !== 'template'
-    let used = MARKS.some(k => e.attrs?.[k] !== undefined)
+    let used =
+      MARKS.some(k => e.attrs?.[k] !== undefined) ||
+      // the live script does not hear a middle click, which opens a link in a new tab
+      (e.tag === 'a' && e.attrs?.['data-r-to'] !== undefined)
     for (const c of e.children ?? []) used = visit(c, sheet) || used
     const row = e.tag === 'template' && e.children?.[0]
     if ((used || sheet) && row && typeof row !== 'string')
       row.attrs = { ...row.attrs, 'data-r': '' }
     return used
   }
-  return visit(site)
+  const used = visit(site)
+  if (!used) bare(site)
+  return used
+}
+
+/** A page with no rows script carries no mark for it. */
+const bare = (e: HtmlNode | string): void => {
+  if (typeof e === 'string') return
+  if (e.attrs?.['data-r-to'] !== undefined) delete e.attrs['data-r-to']
+  e.children?.forEach(bare)
 }

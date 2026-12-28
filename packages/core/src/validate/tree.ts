@@ -128,9 +128,9 @@ import {
   slotPart,
 } from './components.ts'
 
-// `rowLayers`, `repeated` and `rowOf` are `expand`'s own, so a stored node may not hold them
+// `rowLayers`, `rowSets`, `repeated` and `rowOf` are `expand`'s own, so a stored node may not hold them
 export const NODE_KEYS = fieldsOf<
-  Omit<Node, 'rowLayers' | 'repeated' | 'rowOf'>
+  Omit<Node, 'rowLayers' | 'rowSets' | 'repeated' | 'rowOf'>
 >({
   id: true,
   kind: true,

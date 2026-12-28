@@ -3,7 +3,15 @@ import test from 'node:test'
 import type { Node, SiteDocument, TriggerDo } from '../../src/index.ts'
 import { rowValue } from '../../src/document/rules.ts'
 import { node } from '../kit.ts'
-import { item, LIVE_SITE, page, problems, trains, TRAINS } from '../rowsKit.ts'
+import {
+  item,
+  LIVE,
+  LIVE_SITE,
+  page,
+  problems,
+  trains,
+  TRAINS,
+} from '../rowsKit.ts'
 
 const press = (to: unknown, value = 'train'): Node => ({
   ...node('b', 'button'),
@@ -199,4 +207,75 @@ test('what a field gives a site value, by the type of the value', () => {
       want,
       type,
     )
+})
+
+test('a click that takes its row carries all its actions for the rows script, in order, and its other triggers stay', () => {
+  const on: Node['on'] = [
+    { on: 'click', do: { clear: 'train' } },
+    { on: 'click', do: { value: 'train', to: item('code') } },
+    { on: 'click', do: { value: 'seats', to: 7 } },
+    { on: 'click', do: { load: 'one' } },
+    { on: 'hover', do: { load: 'one' } },
+  ]
+  const one: Node = {
+    ...node('one', 'column', [node('sp', 'divider')]),
+    live: { source: 'trains', load: 'trigger' },
+  }
+  const { html } = page([trains([{ ...press(''), on }], {}, LIVE), one], site)
+  assert.deepEqual(
+    JSON.parse(
+      /data-r-set="([^"]*)"/.exec(html)![1]!.replaceAll('&quot;', '"'),
+    ),
+    [
+      'click:clear:train',
+      ['train', 'code', 'text'],
+      'click:value:seats:to:7',
+      'click:load:w-one',
+    ],
+  )
+  assert.deepEqual(arms(html), ['hover:load:w-one'])
+})
+
+test('a link in a row of the page brings the rows script, which hears a middle click, and a button does not', () => {
+  const link = { bind: { link: item('link') } }
+  const rows = [{ code: 'N1', link: '/a' }]
+  const built = (more: Partial<Node>) =>
+    page([trains([{ ...press(item('code')), ...more }])], site, rows).html
+  assert.match(built(link), /<a [^>]*data-r-to="train"/)
+  assert.match(built(link), /_culm\/rows\.js/)
+  assert.doesNotMatch(built({}), /data-r-|rows\.js/)
+})
+
+test('a link whose row has no value for its click is a button that is off', () => {
+  const { html } = page(
+    [
+      trains([
+        { ...press(item('code')), bind: { link: item('link') } },
+        {
+          ...press(item('code')),
+          id: 'c',
+          props: { label: 'Fixed', link: { url: '/c' } },
+        },
+      ]),
+    ],
+    site,
+    [
+      { code: 'N1', link: '/a' },
+      { code: null, link: '/b' },
+    ],
+  )
+  const main = html.slice(html.indexOf('<main'))
+  assert.deepEqual(
+    [...main.matchAll(/<(a|button)\b[^>]*>/g)].map(([t, tag]) => [
+      tag,
+      / href="([^"]*)"/.exec(t)?.[1],
+      / disabled/.test(t),
+    ]),
+    [
+      ['a', '/a', false],
+      ['a', '/c', false],
+      ['button', undefined, true],
+      ['button', undefined, true],
+    ],
+  )
 })

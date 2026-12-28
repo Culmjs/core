@@ -42,7 +42,10 @@ test('the row of a live list carries what the rows script judges for each answer
   assert.deepEqual(at('data-r-when'), ['[0,["status","Delayed"],["seats",0]]'])
   assert.deepEqual(at('data-r-prop'), ['{"disabled":"full"}'])
   assert.deepEqual(at('data-r-set'), ['[["train","code","text"]]'])
-  assert.ok(!/ data-row=| disabled/.test(tpl))
+  assert.ok(!/ data-row=/.test(tpl))
+  // off until the rows script has given it its row, and the live script hears nothing of its click
+  assert.match(tpl, /<button[^>]* disabled/)
+  assert.ok(!tpl.includes('data-l-on'))
   const files = [...r.html.matchAll(/src="\/(_culm\/[^"]+)"/g)].map(m => m[1])
   assert.deepEqual(files, ['_culm/rows.js', '_culm/live.js'])
   // in that order: `defer` keeps it, and `async` would not

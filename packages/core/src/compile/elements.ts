@@ -229,8 +229,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       if (v !== undefined && out[k] === undefined) out[k] = v
   const entries: string[] = []
   const own: string[] = []
-  // the values a click sets from a live row, which the rows script reads
-  const fromRow: string[][] = []
+  // a click that sets a value from a live row: all its actions, which the rows script runs with the words of the row
+  const click: (string | string[])[] = []
   const id = (v: unknown) =>
     typeof v === 'string' && SAFE_ID.test(v) ? domId(v) : undefined
   for (const t of Array.isArray(w.on) ? w.on : []) {
@@ -252,8 +252,13 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     // the arms the states script does not know go to `data-l-on`, which only the live script reads
     if ('value' in d || 'clear' in d || 'load' in d) {
       // the rows script switches a button that has such a value on and off, so one that is always off has none
-      if (isObj(d.to) && nameOk(d.value) && (!isOff(w) || w.bind?.disabled))
-        fromRow.push([
+      if (
+        t.on === 'click' &&
+        isObj(d.to) &&
+        nameOk(d.value) &&
+        (!isOff(w) || w.bind?.disabled)
+      )
+        click.push([
           d.value,
           String(d.to.field),
           ctx.doc.values?.find(v => v.name === d.value)?.type ?? 'text',
@@ -262,6 +267,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       // a value follows a field as the visitor types or drags; a load waits until they are done
       const event = t.on === 'change' && !('load' in d) ? 'input' : t.on
       if (arm) own.push(`${event}:${arm}`)
+      if (arm && t.on === 'click') click.push(`click:${arm}`)
       continue
     }
     let rest: string | undefined
@@ -324,8 +330,12 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     }
   }
   if (entries.length) out['data-s-on'] = entries.join(' ')
-  if (own.length) out['data-l-on'] = own.join(' ')
-  if (fromRow.length) out['data-r-set'] = JSON.stringify(fromRow)
+  // none of that click is left to the live script, so nothing is sent by a press that the rows script has not given its row
+  const rowed = click.some(Array.isArray)
+  const rest = rowed ? own.filter(x => !x.startsWith('click:')) : own
+  if (rest.length) out['data-l-on'] = rest.join(' ')
+  if (rowed) out['data-r-set'] = JSON.stringify(click)
+  if (w.rowSets && !ctx.surface) out['data-r-to'] = w.rowSets.join(' ')
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
   if (isObj(w.live)) {
     out['data-l'] = JSON.stringify(w.live)

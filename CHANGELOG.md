@@ -122,7 +122,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
-- **A second row pressed while the first is being sent no longer changes what the page says was sent.** The press was dropped, but its value was set: "You booked N2" stood over a booking of N1. Such a click is now refused whole.
+- **A button that loads a block which is still being sent does nothing until the answer.** The second `POST` was dropped, but the other actions of the click ran: a value it set was shown ("You booked N2" over a booking of N1), a dialog opened, a page changed. Such a click is now refused whole, on any button and any page.
 - **A live list that loads again no longer writes a shown value that did not change**, so a screen reader does not read it again.
 - **An address or a row's word that holds half of a character (a lone surrogate) no longer stops the build.** That half is written as U+FFFD, as a file writes it.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
