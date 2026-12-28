@@ -409,6 +409,35 @@ test('a cover prints opened, and words that leave print', () => {
       ]),
     ],
     [
+      'a fill of a size in px that slides by that size',
+      true,
+      opened(
+        [
+          words('t'),
+          box({
+            base: {
+              position: 'absolute',
+              bg: '#112233',
+              width: { n: 400, unit: 'px' },
+              height: { n: 60, unit: 'px' },
+            },
+          }),
+        ],
+        [{ xPx: 0 }, { xPx: 400 }],
+      ),
+    ],
+    [
+      'a fill over a formula',
+      true,
+      opened([
+        {
+          ...node('t', 'text'),
+          props: { runs: [{ math: '<math><mi>E</mi></math>' }] },
+        } as Node,
+        box(over),
+      ]),
+    ],
+    [
       'a fill nudged up a little',
       false,
       opened([

@@ -5,6 +5,7 @@ import type {
   Motion,
   Node,
   Problem,
+  Run,
   SiteStyles,
   Step,
   StepMotion,
@@ -713,10 +714,12 @@ const letters = (w: Node, both = false): number =>
         textOf(w).length,
       )
     : 0
-/** Whether a block has a picture in it. */
+/** Whether a block has a picture in it, or what is as good as one: a formula, a chart. */
 const pictured = (w: Node): boolean =>
   printed(w, false) &&
-  (['image', 'shape', 'icon'].includes(w.kind) ||
+  (['image', 'shape', 'icon', 'island'].includes(w.kind) ||
+    (Array.isArray(w.props?.runs) &&
+      (w.props.runs as Run[]).some(r => r?.math)) ||
     !!w.style?.base?.bgImage ||
     (w.children ?? []).some(pictured))
 /** Whether a block that lies over its parent fills it. */
@@ -730,6 +733,9 @@ const spans = (w: Node) => {
     (whole(d.height) || whole(d.minHeight) || (i.top && i.bottom))
   )
 }
+/** Whether a block is moved by its own size in px. */
+const movedOff = (by: number | undefined, size: Decl['width']) =>
+  typeof size === 'object' && size.unit === 'px' && Math.abs(by ?? 0) >= size.n
 /** How far forward a block is drawn among those beside it. */
 const forward = (w: Node) => {
   const { mode } = effectivePlacement(w)
@@ -771,6 +777,8 @@ function isCover(
     const opens =
       unseen(end) ||
       Math.abs(end.xPercent ?? 0) >= 100 ||
+      movedOff(end.xPx, node.style?.base?.width) ||
+      movedOff(end.yPx, node.style?.base?.height) ||
       (whole && away(end) && !away(start))
     if (!opens || (loops && !whole)) return false
     if (empty(node)) return true
