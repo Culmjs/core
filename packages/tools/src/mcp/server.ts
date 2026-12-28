@@ -54,7 +54,7 @@ import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
 import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
-import { replacedLosses } from './replaced.ts'
+import { lostLists, replacedLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
@@ -970,6 +970,8 @@ export function createMcpServer(o: McpOptions): Server {
     key: a.key as string,
     ops: ops as never,
   })
+  const entriesOf = (a: Obj) =>
+    Array.isArray(a.ops) ? a.ops.map((op: unknown) => ({ op })) : []
   /** baseRevision is required and a non-negative integer; anything else is refused before any fetch. */
   const badBase = (a: Obj): Result | undefined =>
     Number.isInteger(a.baseRevision) && (a.baseRevision as number) >= 0
@@ -1027,7 +1029,13 @@ export function createMcpServer(o: McpOptions): Server {
 
   const tools: Record<
     string,
-    (a: Obj, snapshot?: Head, ordered?: OrderedWrite) => Promise<Result>
+    (
+      a: Obj,
+      snapshot?: Head,
+      ordered?: OrderedWrite,
+      /** The operations come from a write that has checked them itself. */
+      checked?: boolean,
+    ) => Promise<Result>
   > = {
     async describe(a) {
       const h = await headOf(true)
@@ -1274,6 +1282,8 @@ export function createMcpServer(o: McpOptions): Server {
         if (!m.ok) return fail([m.problem])
         head = m.doc
       }
+      const lists = lostLists(entriesOf(a), head)
+      if (lists.length) return fail(lists)
       const f = await fetched(a, head)
       if (f.refusal) return f.refusal
       const r = plan(
@@ -1292,7 +1302,7 @@ export function createMcpServer(o: McpOptions): Server {
         : reply(summary(r, r.doc, { revision: h.revision }))
     },
 
-    async apply(a, snapshot, ordered) {
+    async apply(a, snapshot, ordered, checked) {
       const badRev = badBase(a)
       if (badRev) return badRev
       const h = snapshot ?? (await headOf())
@@ -1325,6 +1335,8 @@ export function createMcpServer(o: McpOptions): Server {
             path: 'baseRevision',
           },
         ])
+      const lists = seen || checked ? [] : lostLists(entriesOf(a), h.doc)
+      if (lists.length) return fail(lists)
       const f = offline && !offline.refusal ? offline : await fetched(a, h.doc)
       if (f.refusal) return f.refusal
       // Keep the same optimistic source read through fetch, compact projection
@@ -1625,7 +1637,14 @@ export function createMcpServer(o: McpOptions): Server {
         : undefined
       // every problem in the JSX at once, before anything is saved or fetched
       if (!seen) {
-        const found = diagnose(b, doc, registry, allow)
+        // a page write has said it already, at the element
+        const lists = lostLists(b.plan.entries, doc).filter(
+          p => !b.errors.some(e => e.message === p.message),
+        )
+        const found = [
+          ...lists.map(p => locateJsx(b, p)),
+          ...diagnose(b, doc, registry, allow),
+        ]
         if (found.length) return rejected(found)
       }
       let sum: Obj
@@ -1643,6 +1662,7 @@ export function createMcpServer(o: McpOptions): Server {
           { baseRevision: base, key, ops: b.ops },
           h.readStamp === undefined ? undefined : h,
           ordered,
+          true,
         )
         const j = JSON.parse(res.content[0]!.text) as Obj
         if (res.isError) {

@@ -26,14 +26,19 @@ async function connect(jsonOps = false) {
   await Promise.all([server.connect(b), client.connect(a)])
   closers.push(() => client.close())
   let revision = 0
-  /** Sends one change and gives its warnings, as one text. */
-  return async (name: 'write' | 'apply', args: Obj): Promise<string> => {
+  /** Sends one change and gives its warnings, as one text; with `refused`, the sentences of its refusal. */
+  return async (
+    name: 'write' | 'apply' | 'plan',
+    args: Obj,
+    refused = false,
+  ): Promise<string> => {
     const r = await client.callTool({
       name,
       arguments: { baseRevision: revision, ...args },
     })
     const json = JSON.parse((r.content as { text: string }[])[0]!.text) as Obj
-    assert.notEqual(r.isError, true, JSON.stringify(json))
+    assert.equal(r.isError === true, refused, JSON.stringify(json))
+    if (refused) return (json.problems as Obj[]).map(p => p.message).join('\n')
     revision = json.revision
     return (
       json.warning ??
@@ -174,16 +179,12 @@ test('no warning when nothing is lost: given again, given another way, taken awa
   assert.equal(later, '')
 })
 
-test('the ordered op and the core operation name a label and a width rule that go', async () => {
-  const node = {
-    ...BUTTON,
-    style: { base: { gap: 4 }, atWidth: [{ min: 448, decl: { gap: 8 } }] },
-  }
-  const top = page(node).json
+test('the ordered op and the core operation name a label that goes', async () => {
+  const top = page(BUTTON).json
   const send = await connect(true)
   await send('write', { page: 'home', ops: [{ op: 'insert', node: top }] })
   const op = { op: 'replace', id: 'cta', node: { kind: 'row' } }
-  const names = [...GONE, 'label', 'style.atWidth'].sort()
+  const names = [...GONE, 'label'].sort()
   assert.deepEqual(gone(await send('write', { page: 'home', ops: [op] })), [
     'button to row',
     names,
@@ -198,5 +199,78 @@ test('the ordered op and the core operation name a label and a width rule that g
       }),
     ),
     ['button to row', names],
+  )
+})
+
+test('no way to write loses a width rule or a has list by leaving it out, and an empty list takes it away', async () => {
+  const atWidth = [{ min: 448, decl: { gap: 8 } }]
+  const has = [{ child: 'text', decl: { gap: 8 } }]
+  const was = {
+    kind: 'column',
+    id: 'cta',
+    style: { base: { gap: 4 }, atWidth, has },
+    children: [
+      { kind: 'column', id: 'in', style: { base: { gap: 4 }, atWidth } },
+    ],
+  }
+  const T = { page: 'home' }
+  const said = ['atWidth', 'has'].map(
+    k =>
+      `"cta" has ${k} and this write leaves it out. Write the list again to keep it, or ${k}: [] to remove it.`,
+  )
+  const op = (node: Obj) => ({ op: 'replace', id: 'cta', node })
+  const base = { base: { gap: 4 } }
+  const none = { style: { ...base, atWidth: [], has: [] } }
+  const ways: [string, boolean, 'write' | 'apply', (node: Obj) => Obj][] = [
+    ['op', true, 'write', n => ({ page: 'home', ops: [op(n)] })],
+    ['core', false, 'apply', n => ({ key: 'k', ops: [{ ...op(n), tree: T }] })],
+    ['page', false, 'write', n => page({ id: 'cta', ...n })],
+  ]
+  for (const [way, jsonOps, name, change] of ways) {
+    const send = await connect(jsonOps)
+    await send(
+      'write',
+      jsonOps
+        ? { page: 'home', ops: [{ op: 'insert', node: page(was).json }] }
+        : page(was),
+    )
+    const kids = way === 'page' ? { children: was.children } : {}
+    const row = { kind: 'row', style: base, ...kids }
+    assert.deepEqual(
+      (await send(name, change(row), true)).split('\n'),
+      said,
+      way,
+    )
+    if (name === 'apply')
+      assert.deepEqual(
+        (await send('plan', change(row), true)).split('\n'),
+        said,
+      )
+    // a block inside that is written again keeps to the rule too
+    const inner = {
+      kind: 'row',
+      ...none,
+      children: [{ kind: 'column', id: 'in' }],
+    }
+    assert.match(
+      await send(name, change(inner), true),
+      /^"in" has atWidth/,
+      way,
+    )
+    assert.equal(await send(name, change({ ...row, ...none })), '', way)
+  }
+  // another op of the same write may take the list away
+  const send = await connect(true)
+  await send('write', {
+    page: 'home',
+    ops: [{ op: 'insert', node: page(was).json }],
+  })
+  const clear = { op: 'update', id: 'cta', atWidth: null, has: null }
+  assert.equal(
+    await send('write', {
+      page: 'home',
+      ops: [clear, op({ kind: 'row', style: base })],
+    }),
+    '',
   )
 })

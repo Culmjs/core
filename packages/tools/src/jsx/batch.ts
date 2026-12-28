@@ -873,7 +873,17 @@ export function buildRequest(
         // a use of a piece: only what it holds is written as other blocks are
         fields(
           node,
-          ['use', 'id', 'name', 'slot', 'set', 'overrides', 'children'],
+          [
+            'use',
+            'id',
+            'name',
+            'slot',
+            'set',
+            'overrides',
+            'children',
+            'atWidth',
+            'has',
+          ],
           `${path}.node`,
         )
         const { use, set, overrides, ...json } = node

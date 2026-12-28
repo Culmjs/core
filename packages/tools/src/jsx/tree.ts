@@ -34,7 +34,7 @@ export const STYLE_LISTS = ['when', 'atWidth', 'has']
 export const WHEN_PARTS = ['decl', 'hover', 'dark', 'darkHover'] as const
 /** The lists an operation writes whole, and what a page write that leaves one out is told: a person's width rules are not lost by saying nothing. */
 export const WHOLE_LISTS = ['atWidth', 'has'] as const
-const listSaid = (k: string, id: string) =>
+export const listSaid = (k: string, id: string) =>
   `"${id}" has ${k} and this write leaves it out. Write the list again to keep it, or ${k}: [] to remove it.`
 const EXTRAS = [
   'slot',

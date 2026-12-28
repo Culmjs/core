@@ -279,7 +279,8 @@ test('the ordered op replace puts another kind of block in the place of one', ()
   )
   const use = run({
     id: 'c',
-    node: { use: 'card', set: { words: 'Hi' }, children: [] },
+    // a use has no style, but an empty list is how a write takes the old block's away
+    node: { use: 'card', set: { words: 'Hi' }, children: [], atWidth: [] },
   }).node
   assert.deepEqual(
     [use.kind, use.component, use.set, use.children, use.name],

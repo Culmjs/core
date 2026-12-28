@@ -3,10 +3,11 @@ import {
   kindSpec,
   walk,
   type Node,
+  type Problem,
   type Registry,
   type SiteDocument,
 } from '@culmjs/core'
-import type { Entry } from '../jsx/tree.ts'
+import { listSaid, WHOLE_LISTS, type Entry } from '../jsx/tree.ts'
 import { isObj } from '../shared.ts'
 import { rootOf } from './protect.ts'
 
@@ -48,6 +49,48 @@ const said = (n: Part): string[] => [
     k === 'base' ? 'style' : `style.${k}`,
   ),
 ]
+
+type Obj = Record<string, unknown>
+const isReplace = (op: unknown): op is Obj => isObj(op) && op.op === 'replace'
+
+/** The refusals for the width rules and `has` lists a `replace` would lose by leaving them out: what a page write is refused with. An operation of the same batch that sets the list has said what becomes of it. */
+export function lostLists(
+  entries: { op: unknown; want?: Entry['want'] }[],
+  before: SiteDocument,
+): Problem[] {
+  const out: Problem[] = []
+  for (const [i, { op, want }] of entries.entries()) {
+    if (!isReplace(op)) continue
+    const root = rootOf(before, op.tree)
+    const was = root && find(root, String(op.id))
+    if (!was) continue
+    const check = (n: unknown, id: unknown) => {
+      if (!isObj(n)) return
+      const old = typeof id === 'string' ? find(was, id) : undefined
+      // what was written still holds an empty list, which the operation made of it does not
+      const style = n.layers ?? n.style
+      for (const k of WHOLE_LISTS)
+        if (
+          old?.style?.[k]?.length &&
+          !(isObj(style) && style[k]) &&
+          !entries.some(
+            ({ op: o }) =>
+              isObj(o) && o.op === 'setStyle' && o.id === id && o.layer === k,
+          )
+        )
+          out.push({
+            code: 'INVALID_OPERATION',
+            message: listSaid(k, old.id),
+            nodeId: old.id,
+            op: i,
+          })
+      if (Array.isArray(n.children))
+        for (const c of n.children) check(c, isObj(c) && c.id)
+    }
+    check(want ?? op.node, was.id)
+  }
+  return out
+}
 
 /** One warning for each block these operations replaced, naming the settings it had that the new block does not give. */
 export function replacedLosses(
@@ -98,7 +141,8 @@ export function replacedLosses(
     const gone = said({
       ...full(was),
       props: full(Object.fromEntries(content)) as Node['props'],
-      style: full(was.style),
+      // `lostLists` refuses to lose these: one that is gone was taken away on purpose
+      style: full({ ...was.style, atWidth: undefined, has: undefined }),
     }).filter(k => !given.has(same(k)))
     if (gone.length)
       out.set(
