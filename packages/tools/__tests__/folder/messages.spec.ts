@@ -245,6 +245,50 @@ test('a state, a motion, a font, a text size and a data field name what they tak
   has(range, 'site.json', '"eyebrow"', '11', 'styles.textRange')
 })
 
+test('a motion of a list, and the line a step follows, name only blocks with a written id', async () => {
+  const line = {
+    kind: 'shape',
+    props: {
+      geometry: { type: 'path', view: [9, 9], d: 'M0 0L9 9' },
+      fill: 'none',
+    },
+  }
+  const card = (kid: Obj) => [
+    {
+      id: 'c',
+      kind: 'column',
+      motion: [
+        {
+          trigger: 'hover',
+          steps: [
+            {
+              target: 'self',
+              from: { opacity: 1 },
+              to: { opacity: 0.5 },
+              durationMs: 9,
+            },
+          ],
+        },
+        {
+          trigger: 'load',
+          steps: [
+            {
+              target: { id: 'dot' },
+              path: 'swash',
+              from: { along: 0 },
+              to: { along: 1 },
+              durationMs: 9,
+            },
+          ],
+        },
+      ],
+      children: [kid, text('dot')],
+    },
+  ]
+  assert.deepEqual(await said(card({ ...line, id: 'swash' })), [])
+  has(await said(card(line)), 'path', '"swash"')
+})
+
 test('a form that is hidden says how to allow it, and one in a layer that fades in is not hidden', async () => {
   const email = field('q')
   const hidden = await said([

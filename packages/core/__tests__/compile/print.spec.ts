@@ -225,11 +225,9 @@ test('a target that goes prints as it starts, unless another one comes in its pl
   const ends = (style: Style, steps: Step[]) => {
     const kids = ['a', 'b'].map(id => ({ ...text(id, id), style }))
     const root = node('set', 'box', kids)
-    return startsUnseen(
-      root,
-      w => ({ steps: w === root ? steps : [] }),
-      [],
-    ).map(h => h.end)
+    return startsUnseen(root, w => (w === root ? [{ steps }] : []), []).map(
+      h => h.end,
+    )
   }
   const over: Style = { base: { position: 'absolute' } }
   const fades = [
@@ -244,33 +242,127 @@ test('a target that goes prints as it starts, unless another one comes in its pl
   ]
   assert.deepEqual(ends(over, slides), [{ xPercent: -100 }, { xPercent: 0 }])
   assert.deepEqual(ends({}, slides), [{ xPercent: 0 }, { xPercent: 0 }])
+  const wipes = [
+    go('a', { clipTop: 0 }, { clipTop: 100 }),
+    go('b', { clipTop: 100 }, { clipTop: 0 }),
+  ]
+  assert.deepEqual(ends(over, wipes), [{ clipTop: 100 }, { clipTop: 0 }])
+})
+
+test('what a frame cuts, moves by its height or makes flat prints whole and in its place', () => {
+  const end = (from: Frame, to: Frame, more: Step[] = [], kid?: Node) => {
+    const root = node('set', 'box', [kid ?? text('a', 'Words')])
+    const step = { target: { id: 'a' }, from, to, durationMs: 300 }
+    return startsUnseen(
+      root,
+      w => (w === root ? [{ steps: [step, ...more] }] : []),
+      [],
+    )[0]!.end
+  }
+  const flat: Step = {
+    target: { id: 'a' },
+    from: { scaleX: 1 },
+    to: { scaleX: 0.5 },
+    durationMs: 300,
+  }
+  assert.deepEqual(
+    [
+      end({ clipRight: 100 }, { clipRight: 0 }),
+      end({ clipLeft: 0, clipRight: 0 }, { clipLeft: 50, clipRight: 50 }),
+      end({ clipTop: 0 }, { clipTop: 60 }),
+      end({ yPercent: 100 }, { yPercent: 0 }),
+      end({ yPercent: 0 }, { yPercent: -100 }),
+      end({ scaleY: 0 }, { scaleY: 1 }),
+      end({ scaleY: 1 }, { scaleY: 0 }),
+      end({ scaleY: 1 }, { scaleY: 2 }),
+      end({ along: 0 }, { along: 1 }),
+      // the height that the first step gives stays
+      end({ scale: 0 }, { scale: 1 }, [flat]),
+    ],
+    [
+      { clipRight: 0 },
+      { clipLeft: 0, clipRight: 0 },
+      { clipTop: 0 },
+      { yPercent: 0 },
+      { yPercent: 0 },
+      { scaleY: 1 },
+      { scaleY: 1 },
+      { scaleY: 1 },
+      { along: 0 },
+      { scaleX: 0.5, scaleY: 1 },
+    ],
+  )
+  // no words are lost with a part of a picture
+  assert.deepEqual(
+    end({ clipRight: 0 }, { clipRight: 50 }, [], node('a', 'image')),
+    { clipRight: 50 },
+  )
+})
+
+test('a motion that repeats and one that ends, on one block, print each by its own rule', () => {
+  const root = text('a', 'Words')
+  const step = (from: Frame, to: Frame): Step => ({
+    target: 'self',
+    from,
+    to,
+    durationMs: 300,
+  })
+  assert.deepEqual(
+    startsUnseen(
+      root,
+      () => [
+        { steps: [step({ rotateDeg: 0 }, { rotateDeg: 9 })], loops: true },
+        { steps: [step({ opacity: 0.2 }, { opacity: 1 })] },
+      ],
+      [],
+    ).map(h => h.end),
+    [{ rotateDeg: 0 }, { opacity: 1 }],
+  )
 })
 
 test('a pinned block says its own padding again, which WebKit does not work out by itself', () => {
-  const pinned = (padding?: number) =>
+  const pinned = (padding?: number, more: Motion[] = []) =>
     paper(
       [
         {
           ...node('pin', 'box', [text('t', 'Held')]),
           ...(padding && { style: { base: { padding } } }),
-          motion: {
-            trigger: 'scroll',
-            pinPx: 900,
-            steps: [
-              {
-                target: { id: 't' },
-                from: { opacity: 0 },
-                to: { opacity: 1 },
-                durationMs: 300,
-              },
-            ],
-          },
+          motion: [
+            ...more,
+            {
+              trigger: 'scroll',
+              pinPx: 900,
+              steps: [
+                {
+                  target: { id: 't' },
+                  from: { opacity: 0 },
+                  to: { opacity: 1 },
+                  durationMs: 300,
+                },
+              ],
+            },
+          ],
         } as Node,
       ],
       { print: true },
     )
   assert.match(pinned(), /min-height:auto!important;padding-bottom:0!important/)
   assert.match(pinned(12), /min-height:auto!important;padding:12px!important/)
+  const fade: Motion = {
+    trigger: 'load',
+    steps: [
+      {
+        target: 'self',
+        from: { opacity: 0 },
+        to: { opacity: 1 },
+        durationMs: 9,
+      },
+    ],
+  }
+  assert.match(
+    pinned(12, [fade]),
+    /min-height:auto!important;padding:12px!important/,
+  )
 })
 
 test('the drawing of a shader is not printed', () => {
@@ -299,13 +391,15 @@ test('a pinned row is laid out again only where its scene moves it sideways', ()
       root,
       w =>
         w === root
-          ? {
-              pinned: true,
-              steps: [
-                { target: { id: 'strip' }, from: {}, to, durationMs: 300 },
-              ],
-            }
-          : { steps: [] },
+          ? [
+              {
+                pinned: true,
+                steps: [
+                  { target: { id: 'strip' }, from: {}, to, durationMs: 300 },
+                ],
+              },
+            ]
+          : [],
       [],
     )[0]!.strip?.map(w => w.id)
   assert.deepEqual(strip({ xPx: -900 }), ['pin'])
@@ -335,13 +429,20 @@ test('a cover prints opened, and words that leave print', () => {
       root,
       w =>
         w === root
-          ? {
-              steps: [
-                { target: o.target ?? { id: 'c' }, from, to, durationMs: 300 },
-              ],
-              loops: o.loops,
-            }
-          : { steps: [] },
+          ? [
+              {
+                steps: [
+                  {
+                    target: o.target ?? { id: 'c' },
+                    from,
+                    to,
+                    durationMs: 300,
+                  },
+                ],
+                loops: o.loops,
+              },
+            ]
+          : [],
       [],
     )
     return Object.entries(to).every(
@@ -435,6 +536,24 @@ test('a cover prints opened, and words that leave print', () => {
         ],
         [{ xPx: 0 }, { xPx: 400 }],
       ),
+    ],
+    [
+      'a fill that goes up by its own height',
+      true,
+      opened(
+        [words('t'), box({ base: { position: 'absolute', bg: '#112233' } })],
+        [{ yPercent: 0 }, { yPercent: -100 }],
+      ),
+    ],
+    [
+      'a fill that is wiped away',
+      true,
+      opened([words('t'), box(over)], [{ clipBottom: 0 }, { clipBottom: 100 }]),
+    ],
+    [
+      'a fill whose height goes',
+      true,
+      opened([words('t'), box(over)], [{ scaleY: 1 }, { scaleY: 0 }]),
     ],
     ['a fill over a chart', true, opened([node('t', 'island'), box(over)])],
     [
@@ -635,7 +754,7 @@ test('a caption drawn up by less than a line of its own does not take the place 
     })
     return startsUnseen(
       root,
-      w => ({ steps: w === root ? [step('a', 1, 0), step('b', 0, 1)] : [] }),
+      w => (w === root ? [{ steps: [step('a', 1, 0), step('b', 0, 1)] }] : []),
       texts,
     )[0]!.end.opacity
   }

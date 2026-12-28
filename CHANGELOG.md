@@ -76,6 +76,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - MCP: `describe` takes the examples `tabs` and `dialog`.
 - `culm check` reports `motion-refused` as advice: a shader region or a split text that stays static, with the reason.
 - A scroll motion takes `startPercent` and `endPercent`; a step takes `with: "previous"` to start with the one before it.
+- **A shader may call `fract`, `floor`, `mod`, `pow`, `sqrt`, `step` and `atan`, and write `+=`, `-=`, `*=` and `/=`.** A call of a function that does not exist now lists the ones that do.
+- **`motion` takes a list of 1 to 4 motions, each with its own trigger**, so a card can enter and also lift under the pointer, and a shader block can have letters that rise. Two of them may not move the same thing of one target. `Node.motion` is `Motion | Motion[]` for code that reads a document; `motionsOf(node)` gives the list.
+- **`target: { "id": "lamps", "part": "children" }`** moves the blocks inside an inner block, one after the other with `staggerMs`.
+- **A motion frame takes `yPercent`, `scaleY`, `clipTop`, `clipRight`, `clipBottom`, `clipLeft`, `color` and `bg`.** A wipe, a line that grows up and a change of colour needed a script. A wipe that ends open leaves no clip, so a shadow or a focus ring shows again.
+- **`ease` in a motion takes the words of `style.transition`** (`smooth`, `out`, `in-out`, `spring`, `sine`, `ease`) **and a curve of four numbers**, `[0.76, 0, 0.24, 1]`.
+- **A block goes along a line.** A motion step takes `path`, the id of a path shape, and its frames `along`, 0 to 1. The middle of the block stays on the line, also after a resize.
+- New check, as advice: `pinned-clip`, a pinned row in a block with `overflow: clip`, which nobody can reach past its side when motion is off.
+- A video can play by itself: `autoplay`, with `muted`. It plays while it is in view, stops when it leaves or the tab is hidden, does not start under reduced motion or Save-Data, and stays stopped once the visitor stopped it. `playing` names an on-off state that says whether it plays, for a pause and a play button. A film with no controls and no pause button is refused ([docs/nodes.md](docs/nodes.md)).
 
 ### Changed
 
@@ -124,6 +132,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `culm check` prints one line for a finding seen in many cells, and what it did not look at.
 - An island that imports by a bare name is refused when the folder loads, unless it catches the failure. A `require()` it may never run is a warning.
 - `culm.schema.json` describes a text run, a link, a state, a slot, a placement, `hide`, a motion step, a geometry and the settings of a piece, refuses a weight such as 450, and accepts `place: "end"`.
+- With `features.gpu` off, a shader is refused with what to ask the person who owns the site. It said only that GPU support is needed.
+- A motion, and an effect of a plug-in, may have 64 steps. It was 16.
+- The timeline script has a third text for a page with neither a pin nor an `along`: 8,192 bytes, where such a page had 8,754. A page with a pin gets 9,871.
 
 ### Fixed
 
@@ -200,6 +211,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A shader comes back after the back button, keeps its drawing while its region is scrolled away, and rests after slow frames instead of ending for good. Its quality rises on a 60 Hz display.
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
+- The keyboard focus takes a pinned scene to what it is on. Before, the focus could go to a link in a room outside the window, or to one still at opacity 0, and a row in `overflow: scroll-x` moved twice.
 
 ## [0.0.1-beta.10] - 2026-12-20
 

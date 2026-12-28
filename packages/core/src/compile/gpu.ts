@@ -1,4 +1,5 @@
 import type { GpuMotion, Look, Node } from '../document/index.ts'
+import { gpuMotion } from '../document/tree.ts'
 import { renderedFacts } from './scrollScene.ts'
 import { NO, StateAnalysisLimit, StateConditions } from './stateConditions.ts'
 import { moduleBytes, reviewedSnapshot } from '../registry/gpu.ts'
@@ -66,8 +67,8 @@ export function lowerGpu(
   ): number {
     if (typeof el === 'string') return visibleText(el) ? parent : 0
     const w = source.get(el)
-    const motion = w?.motion
-    inside ||= !!motion && 'gpu' in motion
+    const motion = w && gpuMotion(w)
+    inside ||= !!motion
     // facts intersect the CSS predicates of all actual holders along this path
     // before reducing each layout/scheme to "has a reachable assignment".
     const mask =
@@ -79,7 +80,7 @@ export function lowerGpu(
           )
         : parent
     if (!mask) return 0
-    if (motion && 'gpu' in motion) owners.set(el, motion)
+    if (motion) owners.set(el, motion)
     let found = inside && mediaWitness(el, w, availableMedia) ? mask : 0
     if (found) {
       const glyph =

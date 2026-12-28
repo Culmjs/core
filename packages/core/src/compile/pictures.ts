@@ -2,7 +2,7 @@ import type { Decl, FlowSlot, Node, SiteDocument } from '../document/index.ts'
 import { declsOf, scrollsBy, WIDTH_LAYERS } from '../document/layers.ts'
 import type { Frame, Step } from '../document/motion.ts'
 import { hiddenEverywhere } from '../document/names.ts'
-import { find, orderedChildren, walk } from '../document/tree.ts'
+import { find, orderedChildren, stepMotions, walk } from '../document/tree.ts'
 import { WIDTHS } from '../layout/display.ts'
 
 /** What is known of a picture file: its size, and the `srcset` of the file with the smaller copies kept beside it. */
@@ -117,7 +117,8 @@ function nearTop(root: Node, header: Node, view: View, site: Opening): Node[] {
   ]
 }
 
-const shifts = (f: Frame) => !!(f.xPx || f.xPercent || f.yPx)
+const shifts = (f: Frame) =>
+  !!(f.xPx || f.xPercent || f.yPx || f.yPercent || f.along)
 
 /** The blocks a motion or a state moves, by the block it targets. */
 function movedIn(trees: Node[]): Set<Node> {
@@ -125,22 +126,21 @@ function movedIn(trees: Node[]): Set<Node> {
   for (const tree of trees)
     walk(tree, w => {
       if (w.style?.when?.some(x => x.decl.move)) moved.add(w)
-      const m = w.motion
-      if (!m || 'gpu' in m) return
-      const targets: Step['target'][] =
+      const targets = stepMotions(w).flatMap((m): Step['target'][] =>
         'steps' in m
           ? m.steps
               .filter(s => shifts(s.from) || shifts(s.to))
               .map(s => s.target)
           : // what an effect moves is known only to its plug-in
-            ['self', 'children']
-      for (const t of targets)
-        for (const n of typeof t === 'object'
-          ? [find(w, t.id)]
-          : t === 'children'
-            ? (w.children ?? [])
-            : [w])
+            ['self', 'children'],
+      )
+      for (const t of targets) {
+        const at = typeof t === 'object' ? find(w, t.id) : w
+        for (const n of (typeof t === 'object' ? t.part : t) === 'children'
+          ? (at?.children ?? [])
+          : [at])
           if (n) moved.add(n)
+      }
     })
   return moved
 }

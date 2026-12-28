@@ -92,7 +92,7 @@ export type Op =
       state?: StateDecl[] | null
       on?: Trigger[] | null
     } & At)
-  | ({ op: 'setMotion'; motion: Motion | null } & At)
+  | ({ op: 'setMotion'; motion: Motion | Motion[] | null } & At)
   | ({ op: 'setLive'; live: Live | null } & At)
   | {
       op: 'insertBlock'

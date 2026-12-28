@@ -1,7 +1,7 @@
 import type { Component, Decl, Node } from '../document/index.ts'
 import { declsOf, WIDTH_LAYERS } from '../document/layers.ts'
-import { split } from '../document/motionSteps.ts'
-import { isObj, oneOf } from '../document/rules.ts'
+import { splitsText } from '../document/tree.ts'
+import { isObj } from '../document/rules.ts'
 import { judge } from './opening.ts'
 import type { Ctx, Tree } from './common.ts'
 
@@ -20,11 +20,6 @@ const atWidths = (s: Node['style']): [string, Decl][] => {
     (d = { ...d, ...s?.[l] }),
   ])
 }
-
-const splits = (w: Node) =>
-  !!w.motion &&
-  'steps' in w.motion &&
-  w.motion.steps.some(s => oneOf(s.target, split))
 
 /** Whether the live script writes the first words of a text, in a live row (`live`) or from a site value. */
 const written = (w: Node, live: boolean) => {
@@ -54,7 +49,7 @@ export function checkLettering(
       const no =
         level === 'span' || level === 'code'
           ? `level "${level}"`
-          : splits(w)
+          : splitsText(w)
             ? 'the motion that splits its words'
             : ['clampLines', 'fitWidth'].find(k =>
                 all.some(d => d[k as keyof Decl]),

@@ -716,8 +716,7 @@ const TREE = "'header' | 'footer' | { page: id } | { component: id }"
 const NODE =
   'a node: { kind, id?, name?, slot?, props?, style?, children? ... }'
 const UNSET = 'object: key -> value | null (null unsets)'
-const VALUE_T =
-  'string | number | boolean | list | object (as the setting takes)'
+const VALUE_T = 'string|number|boolean|list|object (as the setting takes)'
 const T = { page: 'home' }
 const ROOT = 'homeroot'
 const tree: [string, false] = [TREE, false]
@@ -867,7 +866,7 @@ export const OPERATIONS: readonly Entry[] = [
   ),
   entry(
     'setMotion',
-    { tree, id, motion: ['Motion|null', false] },
+    { tree, id, motion: ['Motion|Motion[]|null', false] },
     {
       op: 'setMotion',
       tree: T,

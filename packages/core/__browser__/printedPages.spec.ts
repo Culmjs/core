@@ -690,3 +690,133 @@ test('cards and captions in one place, which their author lays out for a printed
     ],
   )
 })
+
+test('words that a motion wipes in, lifts by their height, unfolds, takes along a line or keeps moving', () => {
+  const plays = (steps: Step[], more: object = {}) => ({
+    trigger: 'enter-view',
+    // over before the sheet is read, and on the script: the sheet itself stops what plays in CSS
+    steps: steps.map(s => ({ ...s, durationMs: 1 })),
+    ...more,
+  })
+  const line: Node = {
+    ...node('way', 'shape'),
+    props: {
+      geometry: { type: 'path', view: [300, 40], d: 'M0 0L300 40' },
+      fill: 'none',
+      stroke: { color: 'brand', width: 2 },
+    },
+    style: { base: { width: px(300), height: px(40) } },
+  } as Node
+  const moved = (id: string, words: string, motion: unknown): Node =>
+    ({ ...say(id, words), motion }) as Node
+  return prints(
+    [
+      moved(
+        'm1',
+        'Wiped in',
+        plays([step('self', { clipRight: 100 }, { clipRight: 0 })]),
+      ),
+      moved(
+        'm2',
+        'Wiped away',
+        plays([step('self', { clipTop: 0 }, { clipTop: 100 })]),
+      ),
+      moved(
+        'm3',
+        'Lifted',
+        plays([step('self', { yPercent: 100 }, { yPercent: -150 })]),
+      ),
+      moved(
+        'm4',
+        'Unfolded',
+        plays([step('self', { scaleY: 0 }, { scaleY: 1 })]),
+      ),
+      moved(
+        'm5',
+        'Folded',
+        plays([step('self', { scaleY: 1 }, { scaleY: 0 })]),
+      ),
+      moved('m6', 'Fades in and floats', [
+        plays([step('self', { opacity: 0 }, { opacity: 1 })]),
+        plays([step('self', { yPx: 0 }, { yPx: -60 })], {
+          repeat: 'loop',
+        }),
+      ]),
+      block('road', 'column', {}, [line, say('car', 'On its way')], {
+        motion: plays([
+          { ...step({ id: 'car' }, { along: 0 }, { along: 1 }), path: 'way' },
+        ]),
+      } as Partial<Node>),
+    ],
+    [
+      'Wiped in',
+      'Wiped away',
+      'Lifted',
+      'Unfolded',
+      'Folded',
+      'Fades in and floats',
+      'On its way',
+    ],
+  )
+})
+
+test('words and grounds whose colour a motion changes', () => {
+  const turns = (steps: Step[]) =>
+    ({
+      motion: {
+        trigger: 'enter-view',
+        steps: steps.map(s => ({ ...s, durationMs: 1 })),
+      },
+    }) as Partial<Node>
+  return prints(
+    [
+      // both change: the words read on the new ground only
+      block(
+        'c1',
+        'box',
+        { base: { padding: 20 } },
+        [say('c1t', 'Light on dark')],
+        turns([
+          step('self', { bg: WHITE }, { bg: NAVY }),
+          {
+            ...step({ id: 'c1t' }, { color: NAVY }, { color: WHITE }),
+            with: 'previous',
+          },
+        ]),
+      ),
+      // the film behind them is not printed
+      block('c2', 'box', { base: { position: 'relative', padding: 20 } }, [
+        video,
+        {
+          ...say('c2t', 'White on a film', { color: NAVY }),
+          ...turns([step('self', { color: NAVY }, { color: WHITE })]),
+        },
+      ]),
+      block('c3', 'box', { base: { position: 'relative', padding: 20 } }, [
+        { ...video, id: 'vid2' },
+        {
+          ...say('c3t', 'Words by words', { color: WHITE }),
+          ...turns([step('words', { color: NAVY }, { color: WHITE })]),
+        },
+      ]),
+      // played in CSS, which the sheet stops
+      block('c4', 'box', { base: { bg: NAVY, padding: 20 } }, [
+        {
+          ...say('c4t', 'Turned white'),
+          motion: {
+            trigger: 'load',
+            steps: [step('self', { color: 'ink' }, { color: WHITE })],
+          },
+        },
+      ]),
+    ],
+    [
+      'Light on dark',
+      'White on a film',
+      'Words',
+      'by',
+      'words',
+      'Turned white',
+    ],
+  )
+})

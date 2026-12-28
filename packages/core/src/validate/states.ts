@@ -339,6 +339,7 @@ export function checkStates(
   }
   claimProblems(c, t, e, say)
   tagProblems(w, say)
+  if (w.kind === 'video') filmProblems(c, t, e, say)
   if (w.on !== undefined) {
     if (!Array.isArray(w.on) || w.on.length > MAX_TRIGGERS)
       say(`Its triggers are not a list of at most ${MAX_TRIGGERS}.`, 'on')
@@ -358,6 +359,49 @@ export function checkStates(
           say(m.message, m.path ? `on.${i}.${m.path}` : `on.${i}`, m.code)
       })
   }
+}
+
+/** A film that starts by itself is silent, and a visitor can stop it. */
+function filmProblems(
+  c: Ctx,
+  t: TCtx,
+  e: Entry,
+  say: (message: string, path: string) => void,
+) {
+  const p = isObj(e.w.props) ? e.w.props : {}
+  if (p.autoplay !== true) {
+    if (p.playing !== undefined)
+      say(
+        'playing says whether a film with autoplay plays: add autoplay, or remove playing.',
+        'props.playing',
+      )
+    return
+  }
+  if (p.muted !== true)
+    say('A browser starts only a silent video: add muted.', 'props.autoplay')
+  const stops = (x: Entry) =>
+    Array.isArray(x.w.on) &&
+    x.w.on.some(
+      k => k?.on === 'click' && isObj(k.do) && (k.do as Obj).pause === e.w.id,
+    )
+  if (
+    p.controls === false &&
+    ![t, ...(t.comp ? [] : [c.header, c.footer])].some(x =>
+      x?.entries.some(stops),
+    )
+  )
+    say(
+      `A film that plays by itself needs a way to stop it: leave its controls on, or add a button with do: { "pause": ${JSON.stringify(e.w.id)} }.`,
+      'props.controls',
+    )
+  if (
+    p.playing !== undefined &&
+    stateIn(c, t, e, p.playing)?.s.values !== 'on-off'
+  )
+    say(
+      'playing names an on or off state that this node or the nodes around it hold.',
+      'props.playing',
+    )
 }
 
 const tagKinds = ['box', 'row', 'column', 'grid', 'button']

@@ -20,7 +20,7 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 | `icon`                 |                                                                   | `name`, `label`, `link`                                                              |
 | `button`               | Up to 4 `shape`                                                   | `label`, `link`, `icon`, `iconAfter`, `iconOnly`, `opens`, `command`, `type`, `tabs` |
 | `divider`              |                                                                   |                                                                                      |
-| `video`                |                                                                   | `assetId`, `poster`, `controls`, `loop`, `muted`                                     |
+| `video`                |                                                                   | `assetId`, `poster`, `controls`, `loop`, `muted`, `autoplay`, `playing`              |
 | `embed`                |                                                                   | `provider`, `id`                                                                     |
 | `menu`                 |                                                                   | `which` (`menu`, `footer`, `languages`), `as`, `foldOn`, `currentMark`, `links`      |
 | `form`                 | `field`, `button`, `text`, `row`, `column`, `grid`, `box`, `free` | `formId`, `validate`. See [forms.md](forms.md)                                       |
@@ -158,6 +158,60 @@ The mark is `aria-current`, which a screen reader says, and it underlines the li
 **A mail address is not in the page as you wrote it.** The link has no address until the visitor presses it, moves the focus to it or types on it, and a link whose words are the address is `hello [at] example.org` in the file; the words are put right as the page loads. This keeps the address from programs that collect them. With scripts off the link leads nowhere and its words stay as they are in the file. `"hideEmails": false` in `site.json` writes every address as it is, in the page and in its Markdown twin. Only an address with a subject, `{ "url": "mailto:hello@example.org?subject=Order" }`, stands in the page as written.
 
 A `list` numbers or marks its items with `marker`: `none`, `disc`, `circle`, `square`, `decimal` (1.), `decimal-leading-zero` (01), `lower-roman`, `upper-roman`, `lower-alpha`, `persian` (۱.) or `arabic-indic` (١.). The digits do not follow the page's language by themselves.
+
+## A film that plays by itself
+
+```json node
+{
+  "id": "reelbox",
+  "kind": "box",
+  "state": [{ "name": "reelon", "values": "on-off", "initial": "off" }],
+  "children": [
+    {
+      "id": "reel",
+      "kind": "video",
+      "props": {
+        "assetId": "walk.mp4",
+        "poster": "walk.jpg",
+        "muted": true,
+        "loop": true,
+        "autoplay": true,
+        "controls": false,
+        "playing": "reelon"
+      }
+    },
+    {
+      "id": "stop",
+      "kind": "button",
+      "props": { "label": "Pause the film" },
+      "on": [{ "on": "click", "do": { "pause": "reel" } }],
+      "style": {
+        "when": [{ "state": "reelon", "is": "off", "decl": { "hidden": true } }]
+      }
+    },
+    {
+      "id": "start",
+      "kind": "button",
+      "props": { "label": "Play the film" },
+      "on": [{ "on": "click", "do": { "play": "reel" } }],
+      "style": {
+        "when": [{ "state": "reelon", "is": "on", "decl": { "hidden": true } }]
+      }
+    }
+  ]
+}
+```
+
+- `autoplay` starts the film when it comes into view. It stops when it leaves the view or the tab is hidden, and goes on when it is back. A film that the visitor stopped stays stopped.
+- It never starts by itself for a visitor who asks for less motion or to save data. They can still play it. Without scripts the poster stays, so give one.
+- `muted` is needed: a browser starts only a silent film.
+- A visitor must be able to stop it. Leave the controls on, or add a button with `{ "pause": "<video id>" }`.
+- `playing` may be left out. It names an on-off state on the video or a block around it, and the film writes that state, so the right button shows.
+- A film in a row of a live list, or on a surface, cannot start by itself.
+- To put a film behind a title, give it `"placement": { "mode": "behind", "x": 0, "y": 0 }`.
+- Culm does not look into a film. Do not use one that flashes more than three times in a second: it can cause a seizure.
+
+A page with such a film carries 884 more bytes of script.
 
 ## Values from a data source
 
@@ -320,7 +374,7 @@ A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A lay
 - A `button`, a `menu`, a `video`, an `embed`, the drawing of a shader, a block with `pin` or `position: "fixed"`, the skip link and the cookie prompt are left out. `"print": { "hidden": false }` on the block brings it back.
 - An open dialog or popover is left out too: a person who prints from inside a dialog gets the page without it. Put what must be printed, such as a receipt, on the page.
 - Every panel of a set of [tabs](states.md) prints, each under the name of its tab and in the look of the `when` entry that shows it, with what is inside it, and the bar of tabs does not. `"print": { "hidden": true }` on a panel leaves it out. A form in steps prints the step that is open and no other.
-- A closed `details` prints open, a block that scrolls prints whole (a row wraps), so does a text cut by `clampLines` (one cut by a `height` and `overflow: "clip"` stays cut), a sticky block stays in its place, and what a motion moves prints as the motion leaves it, but in its own place and no larger than it is: a dim, moved or hidden block, a text split into letters and a drawn line are all there. A block that its motion takes away prints as it starts, unless another block comes in its place, and so does one whose motion repeats. A cover is printed opened: a block with a fill and nothing in it that lies over words or a picture until its motion takes it away, or one with words of its own that fills the block it is in and has no more words than are under it. A filled label with words that covers only a part prints as it starts, over that part, and so does a picture over another one unless it fills the block they are in; `"print": { "hidden": true }` leaves it out. Things that lie in one place, such as a deck of cards or captions that take turns, print as one: a card that is taken away gives way to the one below it. `"print": { "position": "relative" }` on each of them, or `"print": { "margin": 0 }` on one that a negative margin draws up over the one before it, lays them out one after the other, and all print.
+- A closed `details` prints open, a block that scrolls prints whole (a row wraps), so does a text cut by `clampLines` (one cut by a `height` and `overflow: "clip"` stays cut), a sticky block stays in its place, and what a motion moves prints as the motion leaves it, but in its own place and no larger than it is: a dim, moved or hidden block, a text split into letters and a drawn line are all there. A block that its motion takes away prints as it starts, unless another block comes in its place, and so does one whose motion repeats. Words that a motion wipes in or away print whole, a block that goes along a line prints where it stands without the motion, and one whose colours a motion changes prints in the colours it ends with. A cover is printed opened: a block with a fill and nothing in it that lies over words or a picture until its motion takes it away, or one with words of its own that fills the block it is in and has no more words than are under it. A filled label with words that covers only a part prints as it starts, over that part, and so does a picture over another one unless it fills the block they are in; `"print": { "hidden": true }` leaves it out. Things that lie in one place, such as a deck of cards or captions that take turns, print as one: a card that is taken away gives way to the one below it. `"print": { "position": "relative" }` on each of them, or `"print": { "margin": 0 }` on one that a negative margin draws up over the one before it, lays them out one after the other, and all print.
 - A scene that is pinned while it plays (`pinPx`) prints once, without the room its pin takes on the screen, and stays on one page where it fits. A `row` that the scene moves sideways wraps, so all of it is there. Only a row does: for another block that moves its content sideways, give the parts a width that fits in its `print` layer, or print a copy of its own (`"print": { "hidden": false }`).
 - No page ends right after a heading, or inside a picture or a table row.
 

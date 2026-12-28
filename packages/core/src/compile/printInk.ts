@@ -11,7 +11,7 @@ import type {
   When,
 } from '../document/index.ts'
 import { panelLooks, tabsOf } from '../document/tabs.ts'
-import { walk } from '../document/tree.ts'
+import { gpuMotion, walk } from '../document/tree.ts'
 import { effectivePlacement } from '../layout/placement.ts'
 import { contrast, mix, siteColors } from '../style/colors.ts'
 import { withTextStyle } from './stylesRules.ts'
@@ -88,6 +88,8 @@ export function printInk(
   look: Look,
   styles: Pick<SiteStyles, 'colors' | 'text' | 'links'>,
   scheme: 'light' | 'dark' = look.dark === 'dark' ? 'dark' : 'light',
+  /** The colours motions leave blocks in, by node id. */
+  moved?: ReadonlyMap<string, Decl>,
 ): { rules: Map<string, InkRules>; bare: ReadonlySet<string> } {
   const out = new Map<string, InkRules>()
   const pal = siteColors(look)[scheme]
@@ -331,7 +333,7 @@ export function printInk(
   const visit = (w: Node, held: Held[]) => {
     const st = withTextStyle(w, styles.text)
     if (st.print?.hidden ?? (NOT_PRINTED.has(w.kind) || place(w).floats)) return
-    const shader = !!w.motion && 'gpu' in w.motion
+    const shader = !!gpuMotion(w)
     // a panel of tabs prints whatever hides it
     const shown = st.print?.hidden === false || !!tabsOf(w)
     const views = new Map<string, View>()
@@ -339,7 +341,7 @@ export function printInk(
     for (const h of held)
       for (const [on, at] of looks(w, st, h)) {
         if (on.hidden && !shown) continue
-        const printed: Decl = { ...on, ...st.print }
+        const printed: Decl = { ...on, ...moved?.get(w.id), ...st.print }
         const now: View = { ...at, printed }
         if (hasFill(on) || hasFill(printed)) {
           now.screen = over(h.screen, on)

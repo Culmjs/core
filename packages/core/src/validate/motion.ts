@@ -2,11 +2,13 @@ import type {
   Code,
   FontRef,
   Frame,
+  GpuMotion,
   Look,
   Motion,
   MotionTrigger,
   Node,
   Step,
+  StepMotion,
 } from '../document/index.ts'
 import {
   checkKeys,
@@ -20,8 +22,15 @@ import { resolveEffect } from '../registry/effect.ts'
 import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
-import { find, templateIndex, walk } from '../document/tree.ts'
+import {
+  find,
+  motionsOf,
+  stepMotions,
+  templateIndex,
+  walk,
+} from '../document/tree.ts'
 import { declsOf } from '../document/layers.ts'
+import { checkColor, colorStyles, hint } from '../style/decl.ts'
 import { visualChild } from '../layout/display.ts'
 import {
   add,
@@ -36,7 +45,7 @@ import {
 } from './common.ts'
 import { stateIn, type StateScope } from './states.ts'
 import { unrollInstances } from './unroll.ts'
-import { checkTargets, paintedStrokes, presetTarget } from './motionTargets.ts'
+import { checkTargets, paintedStrokes, presetStep } from './motionTargets.ts'
 import { checkGpuMotion, gpuOwnerProblems } from './gpu.ts'
 
 type Lookup = (
@@ -96,11 +105,43 @@ function canPin(
 
 /** Check the stored program and its authored IDs. State scope and visual children require the composed tree. The style that needs its split is `tree.ts`'s, which a surface runs too. */
 export function checkMotion(c: Ctx, e: Entry): void {
-  const m: unknown = e.w.motion
-  if (m === undefined) return
-  const say: Say = (message, path) => add(c, e.w, message, path)
-  if (!isObj(m)) return say('Motion must be an object.', 'motion')
-  if (Object.hasOwn(m, 'gpu')) return checkGpuMotion(c, e.w, m)
+  const raw: unknown = e.w.motion
+  if (raw === undefined) return
+  const list = Array.isArray(raw)
+  if (list && (raw.length < 1 || raw.length > 4))
+    return add(c, e.w, 'A list of motions has 1 to 4.', 'motion')
+  const before = c.out.length
+  const shown = (list ? raw : [raw]).map((m: unknown, i) =>
+    checkOne(c, e, m, (message, path, code) =>
+      add(c, e.w, message, list ? inList(path, i) : path, code),
+    ),
+  )
+  if (list && c.out.length === before)
+    checkBeside(e.w, shown as Motion[], (message, path) =>
+      add(c, e.w, message, path),
+    )
+  // Internal composition copy: retain the preset name (its declared tier is a floor)
+  // alongside the exact checked steps, so the ordinary ID maps retarget them.
+  if (shown.some(m => m && 'effect' in m))
+    c.effects.set(e.w, list ? (shown as Motion[]) : (shown[0] as Motion))
+}
+
+/** The checks below name a motion `motion`; in a list it is `motion.1`. */
+const inList = (path: string, i: number) =>
+  path.replace(/^motion/, `motion.${i}`)
+
+/** One motion, alone or of a list. Returns it with the steps of its preset. */
+function checkOne(
+  c: Ctx,
+  e: Entry,
+  m: unknown,
+  say: (message: string, path: string, code?: Code) => void,
+): Motion | undefined {
+  if (!isObj(m)) return void say('Motion must be an object.', 'motion')
+  if (Object.hasOwn(m, 'gpu')) {
+    checkGpuMotion(c, m, say)
+    return m as GpuMotion
+  }
   const effect = !Object.hasOwn(m, 'steps') && Object.hasOwn(m, 'effect')
   checkKeys(m, effect ? effectKeys : sequenceKeys, 'motion', say)
   const tr = m.trigger
@@ -158,16 +199,11 @@ export function checkMotion(c: Ctx, e: Entry): void {
     if (steps) {
       // insertBlock has already applied blockIds to the stored look. Reconstruct
       // only that exact namespace mapping, then apply the ordinary owner/template check.
-      for (const step of steps)
-        step.target = presetTarget(e.w, step.target, e.ns)
-      checkTargets(e.w, steps, say)
-      checkTogether(e.w, steps, say)
-      checkBlur(e.w, steps, say)
-      checkFollowMotion(e.w, steps, say)
-      checkLoopMotion(e.w, steps, say)
-      // Internal composition copy: retain the preset name (its declared tier is a floor)
-      // alongside the exact checked steps, so the ordinary ID maps retarget them.
-      c.effects.set(e.w, { ...e.w.motion!, steps })
+      const own = steps.map(s => presetStep(e.w, s, e.ns))
+      checkTargets(e.w, own, say)
+      checkColours(c, own, say)
+      checkPlayed(e.w, own, say)
+      return { ...(m as StepMotion), steps: own }
     }
     return
   }
@@ -177,12 +213,51 @@ export function checkMotion(c: Ctx, e: Entry): void {
   checkSteps(m.steps, say)
   if (c.out.length === before) {
     checkTargets(e.w, m.steps as Step[], say)
-    checkTogether(e.w, m.steps as Step[], say)
-    checkBlur(e.w, m.steps as Step[], say)
-    checkFollowMotion(e.w, m.steps as Step[], say)
-    checkLoopMotion(e.w, m.steps as Step[], say)
+    checkColours(c, m.steps as Step[], say)
+    checkPlayed(e.w, m.steps as Step[], say)
   }
+  return m as StepMotion
 }
+
+/** The motions of one block run by their own triggers, but each holds its first or last frame at rest: so no two may move the same thing of a target, and a block has one pin, one shader and one split text. */
+function checkBeside(owner: Node, motions: Motion[], say: Say) {
+  const taken: [Node | undefined, string][] = []
+  const have = new Set<string>()
+  motions.forEach((m, i) => {
+    const one = (what: string) => {
+      if (have.has(what))
+        say(
+          `Only one motion of a block may have ${what}: the block has one.`,
+          `motion.${i}`,
+        )
+      have.add(what)
+    }
+    if ('gpu' in m) return one('gpu')
+    if (m.pinPx !== undefined) one('pinPx')
+    if (!('steps' in m)) return
+    if (m.steps.some(s => oneOf(s.target, split))) one('split text')
+    const mine = m.steps.map(s =>
+      moved(owner, s).map(([n, unit, k]): [Node | undefined, string] => [
+        n,
+        `${unit} ${WHOLE(k)}`,
+      ]),
+    )
+    mine.forEach((of, j) => {
+      const hit = of.find(([n, k]) =>
+        taken.some(([o, l]) => o === n && l === k),
+      )
+      if (hit)
+        say(
+          `Two motions of this block move the ${hit[1].split(' ')[1]} of ${hit[0] === owner ? 'the block itself' : `"${hit[0]?.id}"`}, and each holds it at rest. Put the steps in one motion, or one of them on a block around it.`,
+          `motion.${i}.steps.${j}.target`,
+        )
+    })
+    taken.push(...mine.flat())
+  })
+}
+/** Frame fields that write one property together. */
+const WHOLE = (k: string) =>
+  /^([xy]P|along)/.test(k) ? 'position' : k.replace(/^(scale|clip).*/, '$1')
 
 /** A filter of the node's own: its `filter` style, a flip's blur, or a shape's shadow, blur or grain. */
 function ownFilter(n: Node | undefined): boolean {
@@ -221,16 +296,107 @@ function checkBlur(owner: Node, steps: Step[], say: Say) {
   })
 }
 
+/** Each colour of a step is one that `style` takes, of the site's own. */
+function checkColours(c: Ctx, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    for (const side of ['from', 'to'] as const)
+      for (const k of ['color', 'bg'] as const) {
+        const v: unknown = s[side][k]
+        if (v === undefined) continue
+        const colour = checkColor(v)
+        const gone =
+          colour === undefined
+            ? undefined
+            : colorStyles(colour).find(
+                id => !c.styles.colors.some(x => x.id === id),
+              )
+        const at = `motion.steps.${i}.${side}.${k}`
+        if (colour === undefined)
+          say(`${k} has a value that is not allowed; it takes ${hint(k)}.`, at)
+        else if (gone !== undefined)
+          say(`${k} uses a colour style "${gone}" the site does not have.`, at)
+      }
+  })
+}
+
+/** A wipe writes `clip-path`, so it would undo a shape that the target's style cuts with it; and a colour that a gradient or a picture covers changes unseen. */
+function checkCovered(owner: Node, steps: Step[], say: Say) {
+  steps.forEach((s, i) => {
+    const keys = Object.keys(s.from)
+    const wipes = keys.some(k => k.startsWith('clip'))
+    if (!wipes && !keys.includes('bg') && !keys.includes('color')) return
+    const t = s.target
+    if (t === 'path' || (typeof t === 'object' && t.part === 'path')) return
+    for (const n of stepTargets(owner, s)) {
+      const ds = declsOf(n?.style)
+      const name = n === owner ? 'the block itself' : `"${n?.id}"`
+      const cut = ds.some(d => d.clip === 'circle' || d.clip === 'blob')
+        ? 'clip'
+        : ds.some(d => d.cut)
+          ? 'cut'
+          : undefined
+      if (wipes && cut)
+        say(
+          `This wipe would replace the shape that ${cut} gives ${name}. Put the wipe on a block around it.`,
+          `motion.steps.${i}`,
+        )
+      const over = ds.some(d => d.gradient)
+        ? 'gradient'
+        : ds.some(d => d.bgImage)
+          ? 'picture'
+          : undefined
+      if (keys.includes('bg') && over)
+        say(
+          `The ${over} of ${name} covers the colour, so nobody would see bg change.`,
+          `motion.steps.${i}`,
+        )
+      if (keys.includes('color') && ds.some(d => d.textFill))
+        say(
+          `The textFill of ${name} covers the colour, so nobody would see color change.`,
+          `motion.steps.${i}`,
+        )
+    }
+  })
+}
+
+/** What a step may not do to its target, on the stored tree and again on the composed one. */
+function checkPlayed(owner: Node, steps: Step[], say: Say) {
+  checkTogether(owner, steps, say)
+  checkAlong(owner, steps, say)
+  checkBlur(owner, steps, say)
+  checkCovered(owner, steps, say)
+  checkFollowMotion(owner, steps, say)
+  checkLoopMotion(owner, steps, say)
+}
+
 /** The nodes a step moves. Split units are spans of their own. */
 const stepTargets = (owner: Node, s: Step): (Node | undefined)[] => {
   const t = s.target
   return t === 'children'
     ? (owner.children ?? [])
     : typeof t === 'object'
-      ? [find(owner, t.id)]
+      ? t.part === 'children'
+        ? (find(owner, t.id)?.children ?? [])
+        : [find(owner, t.id)]
       : t === 'self' || t === 'path'
         ? [owner]
         : []
+}
+
+/** What a step moves: the node, its path or the kind of split member, and the frame field. */
+function moved(owner: Node, s: Step): [Node | undefined, string, string][] {
+  const t = s.target
+  const part = typeof t === 'object' ? t.part : t
+  const unit = part === 'path' || oneOf(part, split) ? part : ''
+  return (
+    unit && typeof t !== 'object' ? [owner] : stepTargets(owner, s)
+  ).flatMap(n =>
+    Object.keys(s.from).map((k): [Node | undefined, string, string] => [
+      n,
+      unit,
+      k,
+    ]),
+  )
 }
 
 /** Steps that run together may not animate one property of one target: each writes the whole value. */
@@ -238,16 +404,11 @@ function checkTogether(owner: Node, steps: Step[], say: Say) {
   let taken: [Node | undefined, string][] = []
   steps.forEach((s, i) => {
     if (!s.with) taken = []
-    const t = s.target
-    const part = typeof t === 'object' ? t.part : t
-    const unit = part === 'path' || oneOf(part, split) ? part : ''
-    const mine = (
-      unit && typeof t !== 'object' ? [owner] : stepTargets(owner, s)
-    ).flatMap(n =>
-      Object.keys(s.from).map((k): [Node | undefined, string] => [
+    const mine = moved(owner, s).map(
+      ([n, unit, k]): [Node | undefined, string] => [
         n,
-        `${unit} ${k.replace(/^(x|scale).*/, '$1')}`,
-      ]),
+        `${unit} ${k.replace(/^(x|y|scale|clip).*/, '$1')}`,
+      ],
     )
     if (mine.some(([n, k]) => taken.some(([m, j]) => m === n && j === k)))
       say(
@@ -258,6 +419,23 @@ function checkTogether(owner: Node, steps: Step[], say: Say) {
   })
 }
 
+/** `along` writes the whole place of its target, so no other step of the motion may move it. */
+function checkAlong(owner: Node, steps: Step[], say: Say) {
+  const goers = steps.flatMap(s =>
+    'along' in s.from ? stepTargets(owner, s) : [],
+  )
+  if (!goers.length) return
+  steps.forEach((s, i) => {
+    if (!Object.keys(s.from).some(k => /^[xy]P/.test(k))) return
+    const n = stepTargets(owner, s).find(n => goers.includes(n))
+    if (n)
+      say(
+        `along already sets where ${n === owner ? 'the block itself' : `"${n.id}"`} is. Leave the x and y fields out, or put them on a block around it.`,
+        `motion.steps.${i}`,
+      )
+  })
+}
+
 /** The individual transform property each frame field animates. */
 const FRAME_PROPS: Partial<
   Record<keyof Frame, 'translate' | 'rotate' | 'scale'>
@@ -265,9 +443,12 @@ const FRAME_PROPS: Partial<
   xPx: 'translate',
   yPx: 'translate',
   xPercent: 'translate',
+  yPercent: 'translate',
+  along: 'translate',
   rotateDeg: 'rotate',
   scale: 'scale',
   scaleX: 'scale',
+  scaleY: 'scale',
 }
 
 /** A motion's fill keeps its last frame after it ends, so a step that animates a translate, rotate or scale a `follow` of its target
@@ -425,69 +606,78 @@ export function checkComposedMotions(
     let gpuProblems: Map<Node, string> | undefined
     walk(tree, (w, _parent, depth) => {
       const scope = (scopes[depth] = { w, parent: scopes[depth - 1] ?? null })
-      const m = w.motion
-      if (!m) return
-      const say = (message: string, path: string, code?: Code) =>
+      const motions = motionsOf(w)
+      const put = (message: string, path: string, code?: Code) =>
         addComposed(c, t, authored, tree, w, message, path, code)
-      if ('gpu' in m) {
-        const issue = (gpuProblems ??= gpuOwnerProblems(tree, scheme)).get(w)
-        if (issue) say(issue, 'motion.gpu')
-        return
-      }
-      const cutHeader = (path: string) =>
-        say(
-          'The header is too large or deep to establish this motion state.',
-          path,
-          'RESOURCE_LIMIT_EXCEEDED',
+      // a use's override or own motion can bring together what no stored node holds; a stored clash is reported once
+      const unique = (say: Say) => (message: string, path: string) => {
+        const n = c.out.length
+        say(message, path)
+        const p = c.out[n]!
+        if (
+          c.out.findIndex(
+            x =>
+              x.nodeId === p.nodeId &&
+              x.path === p.path &&
+              x.message === p.message,
+          ) < n
         )
-      if (typeof m.trigger === 'object') {
-        const st = lookup(scope, m.trigger.state)
-        if (st === 'cut') cutHeader('motion.trigger.state')
-        else if (!st)
-          say(
-            'This node does not have a state with that name in scope.',
-            'motion.trigger.state',
-          )
-        else if (!st.values.includes(m.trigger.is))
-          say('This is not a value of the declared state.', 'motion.trigger.is')
+          c.out.pop()
       }
-      if (m.pinPx !== undefined) {
-        // The live compiler infers order/wrapping after it drops samples. Keep the
-        // authored scopes and repeat indices, but read layout from the possible live nodes.
-        if (!pinView) {
-          const live = new Map<string, Node>()
-          walk(dropSamples(tree, 'before-data'), n => void live.set(n.id, n))
-          pinView = live
+      if (motions.length > 1) checkBeside(w, motions, unique(put))
+      for (const [i, m] of motions.entries()) {
+        const say = (message: string, path: string, code?: Code) =>
+          put(message, Array.isArray(w.motion) ? inList(path, i) : path, code)
+        if ('gpu' in m) {
+          const issue = (gpuProblems ??= gpuOwnerProblems(tree, scheme)).get(w)
+          if (issue) say(issue, 'motion.gpu')
+          continue
         }
-        const pin = canPin(c, scope, lookup, scheme, pinView.get(w.id) ?? w)
-        if (pin === 'cut') cutHeader('motion.pinPx')
-        else if (!pin)
+        const cutHeader = (path: string) =>
           say(
-            'Pinning needs a container with one visual child.',
-            'motion.pinPx',
+            'The header is too large or deep to establish this motion state.',
+            path,
+            'RESOURCE_LIMIT_EXCEEDED',
           )
-      }
-      if ('steps' in m) {
-        checkTargets(w, m.steps, say, () => (painted ??= paintedStrokes(tree)))
-        // a use's override or own motion can bring together what no stored node holds; a stored clash is reported once
-        const once = (message: string, path = 'motion') => {
-          const n = c.out.length
-          say(message, path)
-          const p = c.out[n]!
-          if (
-            c.out.findIndex(
-              x =>
-                x.nodeId === p.nodeId &&
-                x.path === p.path &&
-                x.message === p.message,
-            ) < n
-          )
-            c.out.pop()
+        if (typeof m.trigger === 'object') {
+          const st = lookup(scope, m.trigger.state)
+          if (st === 'cut') cutHeader('motion.trigger.state')
+          else if (!st)
+            say(
+              'This node does not have a state with that name in scope.',
+              'motion.trigger.state',
+            )
+          else if (!st.values.includes(m.trigger.is))
+            say(
+              'This is not a value of the declared state.',
+              'motion.trigger.is',
+            )
         }
-        checkTogether(w, m.steps, once)
-        checkBlur(w, m.steps, once)
-        checkFollowMotion(w, m.steps, once)
-        checkLoopMotion(w, m.steps, once)
+        if (m.pinPx !== undefined) {
+          // The live compiler infers order/wrapping after it drops samples. Keep the
+          // authored scopes and repeat indices, but read layout from the possible live nodes.
+          if (!pinView) {
+            const live = new Map<string, Node>()
+            walk(dropSamples(tree, 'before-data'), n => void live.set(n.id, n))
+            pinView = live
+          }
+          const pin = canPin(c, scope, lookup, scheme, pinView.get(w.id) ?? w)
+          if (pin === 'cut') cutHeader('motion.pinPx')
+          else if (!pin)
+            say(
+              'Pinning needs a container with one visual child.',
+              'motion.pinPx',
+            )
+        }
+        if ('steps' in m) {
+          checkTargets(
+            w,
+            m.steps,
+            say,
+            () => (painted ??= paintedStrokes(tree)),
+          )
+          checkPlayed(w, m.steps, unique(say))
+        }
       }
     })
     c.site?.own?.(c.out, before, t.origRoot ?? t.root)
@@ -498,21 +688,21 @@ export function checkComposedMotions(
 export function linkedHover(c: Ctx, w: Node, say: Say): void {
   const first = (n: Node): Node | undefined => {
     for (const k of n.children ?? []) {
-      const m = k.motion
       if (
-        m &&
-        !('gpu' in m) &&
-        m.trigger === 'hover' &&
-        'steps' in m &&
-        Array.isArray(m.steps) &&
-        m.steps.length &&
-        motionTier(
-          m,
-          'effect' in m && typeof m.effect === 'string'
-            ? c.reg.effect(m.effect)?.tier
-            : undefined,
-          m.steps,
-        ) === 2
+        stepMotions(k).some(
+          m =>
+            m.trigger === 'hover' &&
+            'steps' in m &&
+            Array.isArray(m.steps) &&
+            m.steps.length &&
+            motionTier(
+              m,
+              'effect' in m && typeof m.effect === 'string'
+                ? c.reg.effect(m.effect)?.tier
+                : undefined,
+              m.steps,
+            ) === 2,
+        )
       )
         return k
       const deeper = first(k)

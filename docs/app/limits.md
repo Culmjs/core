@@ -565,6 +565,14 @@ A split text keeps its kerning, so the timeline host grew by 320 bytes: `TIMELIN
 
 A scroll range, steps that run together, a resize that keeps the visitor's place in a pinned scene, split letters on a scaled text and the mark of a refused split: `TIMELINE_SCRIPT` from 8,375 to 8,754 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,848 to 5,963. Neither counts in `appScripts`.
 
+Later in the same release a block took several motions, a block could go along a line (`along`), and the keyboard focus took a pinned scene to what it is on. A third text, `TRIGGERS_TIMELINE_SCRIPT`, goes to a page with neither a pin nor an `along`, so such a page got smaller:
+
+| Text                       | Pages                        | Before | After |
+| -------------------------- | ---------------------------- | -----: | ----: |
+| `PLAYBACK_TIMELINE_SCRIPT` | `load` and `enter-view` only |  5,963 | 6,074 |
+| `TRIGGERS_TIMELINE_SCRIPT` | the other triggers           |  8,754 | 8,192 |
+| `TIMELINE_SCRIPT`          | a pin or an `along`          |  8,754 | 9,871 |
+
 ## 0.0.1-beta.10: the timeline script
 
 A split text with a `textFill` paints each piece with its own part of the gradient, so the timeline host grew: `TIMELINE_SCRIPT` from 7,655 to 8,375 bytes and `PLAYBACK_TIMELINE_SCRIPT` from 5,121 to 5,848. Neither counts in `appScripts`.

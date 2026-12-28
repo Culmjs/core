@@ -178,3 +178,29 @@ var m=e.key=="Escape"&&!e.isComposing&&[...d.querySelectorAll(menus)].pop();
 if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").focus()}
 })
 })())`
+
+/**
+ * Added only when the page has a video with `autoplay` (`data-auto`, which names the attribute of the state it writes). It plays while it is in view and the tab is shown, never by itself under reduced motion or Save-Data, and not again once the visitor has stopped it.
+ * A pause button that its own state hides hands the focus to the button that takes its place. A swap runs this text again: a video already wired is left alone, and one that the swap's parser made, with no address of its own to load from, is loaded again.
+ */
+export const FILM_SOURCE = `;document.querySelectorAll("video[data-auto]").forEach(v=>{
+if(v._film)return;
+v._film=1;
+if(v.error)v.load();
+var d=document,k=v.getAttribute("data-auto"),h=k&&v.closest("["+k+"]"),still=matchMedia("(prefers-reduced-motion:reduce)"),net=navigator.connection||{},seen,off,own,
+go=()=>{
+if(!seen||d.hidden||still.matches){if(!v.paused)own=1,v.pause()}
+else if(!off&&!net.saveData&&v.paused)v.muted=true,v.play().catch(()=>{})
+},
+say=()=>{
+var s=v.paused?"off":"on",b=d.activeElement,q='[data-s-on~="click:play:'+v.id+'"],[data-s-on~="click:pause:'+v.id+'"]',x=e=>e.getClientRects().length;
+if(!h)return;
+d._P?d._P(h,k,s):h.setAttribute(k,s);
+if(b&&b.matches(q)&&!x(b)&&(b=[...d.querySelectorAll(q)].find(x)))b.focus()
+};
+v.addEventListener("pause",()=>{if(!own)off=1;own=0;say()});
+v.addEventListener("play",()=>{off=0;say()});
+new IntersectionObserver(e=>{seen=e.pop().isIntersecting;go()}).observe(v);
+d.addEventListener("visibilitychange",go);
+still.addEventListener("change",go)
+})`

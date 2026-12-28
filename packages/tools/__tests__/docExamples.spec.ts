@@ -164,7 +164,7 @@ async function buildWith(
       : f.text
     await writeFile(join(dir, f.path), text)
     // a picture an example names and cannot show
-    for (const [, name] of f.text.matchAll(/: "([\w-]+\.jpg)"/g)) {
+    for (const [, name] of f.text.matchAll(/: "([\w-]+\.(?:jpg|mp4))"/g)) {
       await mkdir(join(dir, 'assets'), { recursive: true })
       await writeFile(join(dir, 'assets', name!), '')
     }

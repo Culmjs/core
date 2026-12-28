@@ -8,7 +8,7 @@ import {
   type Pattern,
 } from '../document/index.ts'
 import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
-import { orderedChildren, targetOf } from '../document/tree.ts'
+import { gpuMotion, orderedChildren, targetOf } from '../document/tree.ts'
 import { nameOk } from '../document/app.ts'
 import {
   dialogName,
@@ -362,7 +362,7 @@ function build(
     ctx.rendered?.set(w, element)
     // The poster is authored content, including in edit/fragment output and
     // when no GPU program is delivered. Leave other background properties alone.
-    const id = w.motion && 'poster' in w.motion && w.motion.poster
+    const id = gpuMotion(w)?.poster
     const url = id && ctx.links.file(id)
     if (
       url &&

@@ -17,6 +17,7 @@ import { split } from '../../src/compile/subtree.ts'
 import type { Scene } from '../../src/scripts/motionHost.ts'
 import {
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   TIMELINE_SCRIPT,
 } from '../../src/scripts/scriptsMin.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
@@ -602,10 +603,10 @@ test('stationary entrances ship only playback; one interactive shared-root scene
     }),
   ]
   const mixed = page(doc)
-  assert.equal(mixed.scripts.at(-1)?.code, TIMELINE_SCRIPT)
+  assert.equal(mixed.scripts.at(-1)?.code, TRIGGERS_TIMELINE_SCRIPT)
   assert.equal(
     mixed.stats.scriptBytes.timeline,
-    Buffer.byteLength(TIMELINE_SCRIPT),
+    Buffer.byteLength(TRIGGERS_TIMELINE_SCRIPT),
   )
 })
 

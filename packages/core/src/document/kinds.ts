@@ -811,6 +811,12 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       controls: { type: 'switch' },
       loop: { type: 'switch' },
       muted: { type: 'switch' },
+      autoplay: { type: 'switch' },
+      playing: {
+        type: 'text',
+        maxLength: 32,
+        hint: 'With autoplay: the name of an on-off state around the video, which says whether it plays.',
+      },
     },
     styles: [...BOX, ...PAINT, ...FX, 'fit', 'focus'],
     bindable: [],

@@ -1014,7 +1014,8 @@ export type Node = {
   overrides?: Record<string, Override>
   state?: StateDecl[]
   on?: Trigger[]
-  motion?: Motion
+  /** One motion, or a list of 1 to 4 that each run by their own trigger. */
+  motion?: Motion | Motion[]
   /** Fetches from a live source in the browser and shows the answer. Holds the state `live`: loading, sending (a form's POST), ready, empty or error. */
   live?: Live
   tool?: Tool

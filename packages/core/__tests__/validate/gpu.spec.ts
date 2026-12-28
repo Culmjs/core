@@ -609,3 +609,35 @@ test('customEffects reads getter-backed settings once so a second read cannot sm
   assert.equal(page.ok, true)
   assert.equal(reads, 1)
 })
+
+test('a refused shader names what exists, and a site with shaders off names what to ask a person', () => {
+  const said = (source: string) =>
+    validateSite(
+      siteWith([owner()], { customEffects: [{ ...mist(), source }] }),
+      enabled(),
+    )[0]?.message
+  assert.equal(
+    said('vec4 shade(vec2 uv){return vec4(noise(uv));}'),
+    'There is no function "noise" (line 1). A shader may call its own helpers and: abs, atan, clamp, cos, dot, floor, fract, length, max, min, mix, mod, pow, sin, smoothstep, sqrt, step, texture.',
+  )
+  assert.equal(
+    said('vec4 shade(vec2 uv){int v=1;v%=2;return vec4(1.0);}'),
+    'A shader has no %= (line 1). Write v = v % 2: only +=, -=, *= and /= exist.',
+  )
+  const off = createRegistry()
+  const ask =
+    'Shaders are off for this site. Only a person can turn them on: ask them to set "features": { "gpu": true } in culm.json and to start this session again.'
+  assert.ok(
+    validateSite(site(), off).some(
+      p => p.path === 'motion.gpu' && p.message === ask,
+    ),
+  )
+  const added = plan(siteWith([owner()]), off, {
+    site: 's',
+    key: 'k',
+    baseRevision: 0,
+    ops: [{ op: 'addCustomEffect', effect: mist() }],
+  })
+  assert.ok(!added.ok)
+  assert.equal(added.problems[0]!.message, ask)
+})

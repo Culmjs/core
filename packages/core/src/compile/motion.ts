@@ -10,22 +10,30 @@ import type {
   Step,
   StepMotion,
 } from '../document/index.ts'
-import { find, orderedChildren, walk } from '../document/tree.ts'
-import { cssEase } from '../scripts/motionEase.ts'
+import { find, orderedChildren, stepMotions, walk } from '../document/tree.ts'
 import { LINKABLE, isOff } from '../document/kinds.ts'
 import { hoverOnScript, motionTier } from '../document/motionSteps.ts'
 import { scrollScene } from './scrollScene.ts'
 import { sharing } from './shareRules.ts'
 import { StateConditions, StateAnalysisLimit } from './stateConditions.ts'
 import { resolveEffect } from '../registry/effect.ts'
-import { presetTarget } from '../validate/motionTargets.ts'
+import { presetStep } from '../validate/motionTargets.ts'
 import type { Registry } from '../registry/index.ts'
 import type { HtmlNode } from './html.ts'
 import type { Scene } from '../scripts/motionHost.ts'
 import { textRules } from '../scripts/motionText.ts'
-import { prepareTracks, type BoundStep } from './motionTracks.ts'
+import {
+  clipFrames,
+  clipOf,
+  easing,
+  keep,
+  prepareTracks,
+  scaleOf,
+  type BoundStep,
+} from './motionTracks.ts'
+import { colorCss } from '../style/decl.ts'
 import { directPath } from './elementsShape.ts'
-import { heldAside, isRow, neg, withTextStyle } from './stylesRules.ts'
+import { heldAside, isRow, neg, pick, withTextStyle } from './stylesRules.ts'
 import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
@@ -59,10 +67,7 @@ export function lowerMotion(
         })!
   const steps =
     'effect' in m && owner
-      ? rawSteps.map(step => ({
-          ...step,
-          target: presetTarget(owner, step.target, ns),
-        }))
+      ? rawSteps.map(step => presetStep(owner, step, ns))
       : rawSteps
   return { tier: motionTier(m, def?.tier, steps), steps }
 }
@@ -82,31 +87,35 @@ function frame(f: Frame, last: Frame, axes: boolean, alpha: boolean): string {
     if (f.xPercent !== undefined) css.push(`--cm-x:${f.xPercent}%`)
     if (f.xPx !== undefined) css.push(`--cm-x:${f.xPx}px`)
     if (f.yPx !== undefined) css.push(`--cm-y:${f.yPx}px`)
+    if (f.yPercent !== undefined) css.push(`--cm-y:${f.yPercent}%`)
   } else if (
     f.xPercent !== undefined ||
     f.xPx !== undefined ||
-    f.yPx !== undefined
+    f.yPx !== undefined ||
+    f.yPercent !== undefined
   ) {
     if (f.xPx !== undefined) delete last.xPercent
     if (f.xPercent !== undefined) delete last.xPx
+    if (f.yPx !== undefined) delete last.yPercent
+    if (f.yPercent !== undefined) delete last.yPx
     Object.assign(last, f)
     css.push(
-      `translate:${last.xPercent !== undefined ? `${last.xPercent}%` : `${last.xPx ?? 0}px`} ${last.yPx ?? 0}px`,
+      `translate:${last.xPercent !== undefined ? `${last.xPercent}%` : `${last.xPx ?? 0}px`} ${last.yPercent !== undefined ? `${last.yPercent}%` : `${last.yPx ?? 0}px`}`,
     )
   }
   if (f.rotateDeg !== undefined) css.push(`rotate:${f.rotateDeg}deg`)
-  if (f.scale !== undefined) {
-    last.scale = f.scale
-    css.push(`scale:${f.scale}`)
-  }
-  if (f.scaleX !== undefined) css.push(`scale:${f.scaleX} ${last.scale ?? 1}`)
+  const scale = scaleOf(f, last)
+  if (scale) css.push(`scale:${scale}`)
   if (f.blur !== undefined) css.push(`filter:blur(${f.blur}px)`)
+  if (f.color !== undefined) css.push(`color:${colorCss(f.color)}`)
+  if (f.bg !== undefined) css.push(`background-color:${colorCss(f.bg)}`)
+  keep(last, f)
   return css.join(';')
 }
 
-/** A transform needs an atomic box on an inline target; opacity and a filter do not. */
+/** A transform or a clip needs an atomic box on an inline target; opacity, a filter and a colour do not. */
 const moves = (f: Frame) =>
-  Object.keys(f).some(k => k !== 'opacity' && k !== 'blur')
+  Object.keys(f).some(k => !['opacity', 'blur', 'color', 'bg'].includes(k))
 
 function classOn(e: HtmlNode, name: string) {
   const attrs = (e.attrs ??= {})
@@ -199,6 +208,8 @@ type Pending = {
   steps: Step[]
   state?: Binding
   pinChild?: Node
+  /** CSS plays it where the browser can: the host then leaves it alone. */
+  native?: true
 }
 
 /** A neutral clock can move when a sibling resizes or a declared state changes
@@ -226,7 +237,6 @@ function timelines(
   programs: Pending[],
   site: HtmlNode,
   rendered: ReadonlyMap<Node, HtmlNode>,
-  native: ReadonlySet<Node>,
   style: InlineStyles & { print?: boolean },
   inlineClasses: Set<string>,
   appear: ReadonlyMap<HtmlNode, number>,
@@ -251,10 +261,20 @@ function timelines(
   const layoutOwners = new Set<HtmlNode>()
   const splitRules = new Set<string>()
   let pinned = ''
+  const byOwner = new Map<HtmlNode, Scene[]>()
   let timeline = false
   let playbackOnly = true
+  let pinOrLine = false
   let alpha = false
-  for (const { w, motion: m, owner, steps, state, pinChild } of programs) {
+  for (const {
+    w,
+    motion: m,
+    owner,
+    steps,
+    state,
+    pinChild,
+    native,
+  } of programs) {
     const bound: BoundStep[] = []
     const draw = new Set<number>(),
       reveals = new Set<number>()
@@ -270,16 +290,11 @@ function timelines(
     }
     for (const step of steps) {
       const t = step.target
-      const part =
-        typeof t === 'object'
-          ? t.part
-          : t === 'self' || t === 'children'
-            ? undefined
-            : t
+      const inner = typeof t === 'object' ? t.part : t
+      const part = inner === 'self' || inner === 'children' ? undefined : inner
+      const from = typeof t === 'object' ? find(w, t.id) : w
       const nodes =
-        t === 'children'
-          ? orderedChildren(w)
-          : [typeof t === 'object' ? find(w, t.id) : w]
+        inner === 'children' ? (from ? orderedChildren(from) : []) : [from]
       const targets: number[] = []
       for (const n of nodes) {
         if (!n) continue
@@ -308,7 +323,18 @@ function timelines(
         if (part || !moves(step.from)) continue
         transformBox(n, el, id)
       }
-      if (targets.length) bound.push({ step, targets, part })
+      if (!targets.length) continue
+      const line = step.path && find(w, step.path)
+      const drawn = line && rendered.get(line)
+      const at = drawn && (geometry.get(drawn) ?? directPath(drawn))
+      // its line is not on this page: the target stays where the layout puts it
+      if (step.path && !at) continue
+      bound.push({
+        step,
+        targets,
+        part,
+        ...(at && { line: token(at) }),
+      })
     }
     if (!bound.length) continue
     let trigger: Scene['trigger']
@@ -323,7 +349,7 @@ function timelines(
     const scene: Scene = {
       trigger,
       ...prepareTracks(bound, reveals),
-      ...(native.has(w) && { native: true }),
+      ...(native && { native: true }),
       ...(m.repeat && { loop: true }),
       ...(range && { range: [range[0] / 100, range[1] / 100] }),
       ...(draw.size && { draw: [...draw] }),
@@ -361,8 +387,11 @@ function timelines(
       if (style.print)
         pinned += `.cm-e${token(owner)}{--p${scene.child}:0px 0px!important;--p${scene.child}y:0px!important}.cm-e${scene.child}{break-inside:avoid}`
     }
-    ;(owner.attrs ??= {})['data-culm-motion'] = JSON.stringify(scene)
+    const scenes = byOwner.get(owner)
+    if (scenes) scenes.push(scene)
+    else byOwner.set(owner, [scene])
     timeline = true
+    pinOrLine ||= !!scene.pin || steps.some(s => s.path)
     playbackOnly &&=
       (trigger === 'enter-view' || trigger === 'load') &&
       !scene.layout &&
@@ -374,6 +403,11 @@ function timelines(
     alpha ||=
       usesReveal(scene.tracks) || !!scene.parts?.some(p => usesReveal(p.tracks))
   }
+  // one motion is written as it is, two or more as a list
+  for (const [owner, scenes] of byOwner)
+    (owner.attrs ??= {})['data-culm-motion'] = JSON.stringify(
+      scenes.length > 1 ? scenes : scenes[0],
+    )
   if (layoutOwners.size) markFlowInputs(site, layoutOwners)
   const css =
     [...splitRules].join('') +
@@ -385,7 +419,12 @@ function timelines(
     (pinned && `@media print{${pinned}}`)
   return {
     timeline,
-    playbackOnly,
+    // which text of the timeline script the page needs: `scenes` has the pin and the line
+    profile: pinOrLine
+      ? ('scenes' as const)
+      : playbackOnly
+        ? ('playback' as const)
+        : ('triggers' as const),
     alpha,
     css: css ? `@media (prefers-reduced-motion:no-preference){${css}}` : '',
   }
@@ -428,13 +467,23 @@ function sequence(
   let end = 0,
     frames = ''
   for (const [j, s] of steps.entries()) {
-    const body = `{0%{${frame(s.from, last, axes, alpha)}}100%{${frame(s.to, last, axes, alpha)}}}`,
+    const head = frame(s.from, last, axes, alpha),
+      open = clipOf(s.from, last),
+      tail = frame(s.to, last, axes, alpha),
+      shut = clipOf(s.to, last)
+    const stop = (at: number, css: string, clip?: string) =>
+      `${at}%{${css}${css && clip ? ';' : ''}${clip ? `clip-path:${clip}` : ''}}`
+    // a clip has a frame of its own beside an open end
+    const beside = open && shut ? clipFrames(open, shut).slice(1, -1) : []
+    const body = `{${stop(0, head, open)}${beside
+        .map(([clip, at]) => stop(+(at * 100).toFixed(2), '', clip))
+        .join('')}${stop(100, tail, shut)}}`,
       { key, first } = nameOf(j, body),
       start = end + (s.delayMs ?? 0)
     end = start + s.durationMs
     if (first) frames += `@keyframes ${key}${body}`
     animations.push(
-      `${key} ${scroll ? 'auto' : `${s.durationMs}ms`} ${cssEase(s.ease)} ${scroll ? 0 : start}ms ${j ? 'forwards' : 'both'}`,
+      `${key} ${scroll ? 'auto' : `${s.durationMs}ms`} ${easing(s.ease)} ${scroll ? 0 : start}ms ${j ? 'forwards' : 'both'}`,
     )
     const at = (ms: number) => `${from + ((to - from) * ms) / total}%`
     ranges.push(`${at(start)} ${at(end)}`)
@@ -474,12 +523,17 @@ function writeTracks(
         ({ from: f }) =>
           f.xPx !== undefined ||
           f.xPercent !== undefined ||
-          f.yPx !== undefined,
+          f.yPx !== undefined ||
+          f.yPercent !== undefined,
       ),
     )
     if (
       translating.length > 1 &&
-      translating.some(t => t.steps.some(s => s.from.yPx !== undefined)) &&
+      translating.some(t =>
+        t.steps.some(
+          s => s.from.yPx !== undefined || s.from.yPercent !== undefined,
+        ),
+      ) &&
       translating.some(t =>
         t.steps.some(
           s => s.from.xPx !== undefined || s.from.xPercent !== undefined,
@@ -619,7 +673,13 @@ function writeTracks(
       : '') +
     (axes.size
       ? property('x', 'length-percentage', '0px') +
-        property('y', 'length', '0px')
+        property(
+          'y',
+          [...axes].some(t => t.steps.some(s => s.from.yPercent !== undefined))
+            ? 'length-percentage'
+            : 'length',
+          '0px',
+        )
       : '')
   const opacity =
     (alpha.size || hostAlpha ? property('alpha', 'number', '1') : '') +
@@ -631,10 +691,11 @@ function writeTracks(
 function aside(steps: Step[], w: Node): Step[] {
   const held = steps.some(({ target: t, from, to }) => {
     if (![from, to].some(f => f.xPx ?? f.xPercent)) return false
+    const at = typeof t === 'object' ? find(w, t.id) : w
     const on =
-      t === 'children'
-        ? (w.children ?? [])
-        : [typeof t === 'object' ? find(w, t.id) : w]
+      (typeof t === 'object' ? t.part : t) === 'children'
+        ? (at?.children ?? [])
+        : [at]
     return on.some(n => heldAside(n?.style))
   })
   if (held) return steps
@@ -642,6 +703,10 @@ function aside(steps: Step[], w: Node): Step[] {
     ...f,
     ...(f.xPx !== undefined && { xPx: neg(f.xPx) }),
     ...(f.xPercent !== undefined && { xPercent: neg(f.xPercent) }),
+    ...((f.clipLeft ?? f.clipRight) !== undefined && {
+      clipLeft: f.clipRight,
+      clipRight: f.clipLeft,
+    }),
   })
   return steps.map(s => ({ ...s, from: flip(s.from), to: flip(s.to) }))
 }
@@ -654,28 +719,58 @@ type Held = {
   /** A row that its pinned scene moves sideways: the blocks round it, the scene's own first. */
   strip?: Node[]
 }
-/** A block's motions as they are read for a printed page. */
+/** One of a block's motions as it is read for a printed page. */
 type Read = {
   steps: Step[]
   loops?: boolean
   pinned?: boolean
 }
 
-/** The value of a frame's key where nothing is moved. Every key is here: one that rests elsewhere than at 0 would print a block unseen. */
-const REST: Record<keyof Frame, number> = {
+/** The value of a frame's key where nothing is moved. Every key is here but those with no value at rest: one that rests elsewhere than at 0 would print a block unseen. */
+const REST: Record<Exclude<keyof Frame, 'color' | 'bg'>, number> = {
   opacity: 1,
   xPx: 0,
   yPx: 0,
   xPercent: 0,
+  yPercent: 0,
   scale: 1,
   scaleX: 1,
+  scaleY: 1,
   rotateDeg: 0,
   draw: 1,
   blur: 0,
+  clipTop: 0,
+  clipRight: 0,
+  clipBottom: 0,
+  clipLeft: 0,
+  along: 0,
 }
+const SHIFTS = ['xPx', 'yPx', 'xPercent', 'yPercent'] as const
+const isClip = (k: string) => k.startsWith('clip')
+/** Whether a frame leaves nothing of its target to see. */
 const unseen = (f: Frame) =>
-  [f.opacity, f.scale, f.scaleX, f.draw].some(x => x === 0)
-const away = (f: Frame) => !!(f.xPx || f.yPx || f.xPercent)
+  [f.opacity, f.scale, f.scaleX, f.scaleY, f.draw].some(x => x === 0) ||
+  (f.clipLeft ?? 0) + (f.clipRight ?? 0) >= 100 ||
+  (f.clipTop ?? 0) + (f.clipBottom ?? 0) >= 100
+const away = (f: Frame) => SHIFTS.some(k => f[k])
+/** Keys that set one thing: a later one takes the place of the others. */
+const ONE = [
+  ['xPx', 'xPercent'],
+  ['yPx', 'yPercent'],
+  ['scale', 'scaleX'],
+  ['scale', 'scaleY'],
+]
+/** A frame after another one: what it does not name stays. */
+function after(last: Frame, f: Frame): Frame {
+  const out = { ...last }
+  // a scale stays on the axis that the next frame does not name
+  if (out.scale !== undefined && (f.scaleX ?? f.scaleY) !== undefined)
+    out.scaleX = out.scaleY = out.scale
+  for (const k of Object.keys(f))
+    for (const set of ONE)
+      if (set.includes(k)) for (const x of set) delete out[x as keyof Frame]
+  return Object.assign(out, f)
+}
 /** Whether a block lies over what is beside it, and not after it. */
 const lies = (w: Node) => {
   const over = (d?: Decl) =>
@@ -780,6 +875,7 @@ function isCover(
     const opens =
       unseen(end) ||
       Math.abs(end.xPercent ?? 0) >= 100 ||
+      Math.abs(end.yPercent ?? 0) >= 100 ||
       movedOff(end.xPx, node.style?.base?.width) ||
       movedOff(end.yPx, node.style?.base?.height) ||
       (whole && away(end) && !away(start))
@@ -800,11 +896,11 @@ function isCover(
 /**
  * What the motions of a composed tree that play by themselves or by scrolling move, each with the frame a printed page shows of it (`endCss`). That is where
  * the motion leaves it, but in its own place and no larger than it is, or it would lie over what is beside it or be cut. A target that the motion takes away
- * prints as it starts, unless another one comes in its place or it is a cover (`isCover`); so does a loop, which has no end. `read` gives the lowered steps of a node's motions.
+ * prints as it starts, unless another one comes in its place or it is a cover (`isCover`); so does a loop, which has no end. A block that goes along a line prints where it stands without it, and a block with words is not cut. `read` gives a node's motions, their steps lowered.
  */
 export function startsUnseen(
   tree: Node,
-  read: (w: Node) => Read,
+  read: (w: Node) => Read[],
   texts: SiteStyles['text'],
 ): Held[] {
   type Seen = Held & { owner: Node; start: Frame; loops?: boolean }
@@ -812,34 +908,35 @@ export function startsUnseen(
   const above = new Map<Node, Node | null>()
   walk(tree, (w, parent) => {
     above.set(w, parent)
-    const { steps, loops, pinned } = read(w)
-    for (const { target: t, from, to } of steps) {
-      const inner = typeof t === 'object' ? (t.part ?? 'self') : t
-      const part =
-        inner === 'path'
-          ? 'path'
-          : inner === 'self' || inner === 'children'
-            ? 'block'
-            : 'units'
-      const on = typeof t === 'object' ? find(w, t.id) : w
-      for (const node of inner === 'children' ? (on?.children ?? []) : [on]) {
-        if (!node) continue
-        const key = `${node.id} ${part}`
-        const held = out.get(key) ?? {
-          node,
-          part,
-          end: {},
-          start: {},
-          owner: w,
+    for (const { steps, loops, pinned } of read(w))
+      for (const { target: t, from, to } of steps) {
+        const inner = typeof t === 'object' ? (t.part ?? 'self') : t
+        const part =
+          inner === 'path'
+            ? 'path'
+            : inner === 'self' || inner === 'children'
+              ? 'block'
+              : 'units'
+        const on = typeof t === 'object' ? find(w, t.id) : w
+        for (const node of inner === 'children' ? (on?.children ?? []) : [on]) {
+          if (!node) continue
+          // a loop beside a motion that ends: each moves things of its own
+          const key = `${node.id} ${part} ${!!loops}`
+          const held = out.get(key) ?? {
+            node,
+            part,
+            end: {},
+            start: {},
+            owner: w,
+          }
+          held.start = after(from, held.start)
+          held.end = after(held.end, to)
+          held.loops ||= loops
+          if (pinned && node !== w && isRow(node) && (to.xPx || to.xPercent))
+            held.strip = []
+          out.set(key, held)
         }
-        held.start = { ...from, ...held.start }
-        Object.assign(held.end, to)
-        held.loops ||= loops
-        if (pinned && node !== w && isRow(node) && (to.xPx || to.xPercent))
-          held.strip = []
-        out.set(key, held)
       }
-    }
   })
   const chain = (w: Node, to?: Node | null) => {
     const list: Node[] = []
@@ -870,7 +967,7 @@ export function startsUnseen(
   }
   const all = [...out.values()]
   return all.map(h => {
-    const start = { ...h.end, ...h.start }
+    const start = after(h.end, h.start)
     if (isCover(chain(h.node), { ...h, start })) return h
     const goes = unseen(h.end) || (away(h.end) && !away(h.start))
     if (!h.loops && goes && all.some(g => replaces(g, h))) return h
@@ -879,9 +976,15 @@ export function startsUnseen(
     )
     const end = { ...(seen ?? h.end) }
     for (const k of Object.keys(end) as (keyof Frame)[])
-      if (!seen || k === 'xPx' || k === 'yPx' || k === 'xPercent')
+      if (k === 'color' || k === 'bg') continue
+      else if (
+        !seen ||
+        k === 'along' ||
+        (SHIFTS as readonly string[]).includes(k) ||
+        (isClip(k) && letters(h.node))
+      )
         end[k] = REST[k]
-      else if (k === 'scale' || k === 'scaleX') end[k] = Math.min(end[k]!, 1)
+      else if (k.startsWith('scale')) end[k] = Math.min(end[k]!, 1)
     return {
       ...h,
       end,
@@ -893,12 +996,21 @@ export function startsUnseen(
 }
 
 /** The frame as print writes it: a running animation wins over all but `!important`. */
-const endCss = (f: Frame) =>
-  frame(f, { scale: f.scale }, false, false)
+const endCss = ({ along, ...f }: Frame) => {
+  // the colours are in the block's own print rule (`printedColours`)
+  delete f.color
+  delete f.bg
+  return [
+    // the script puts a block on its line with a shift
+    frame(along === undefined ? f : { ...f, xPx: 0 }, {}, false, false),
+    clipOf(f, {}) && `clip-path:${clipOf(f, {})}`,
+  ]
+    .join(';')
     .split(';')
     .filter(Boolean)
     .map(d => `${d}!important`)
     .join(';')
+}
 
 /** The rules that show each block of a tree on a printed page as its motions leave it; it puts their classes on the elements. */
 function printEnds(
@@ -936,8 +1048,20 @@ function printEnds(
     }
     if (part === 'units') {
       const rest: Frame = {}
-      for (const k of Object.keys(end) as (keyof Frame)[]) rest[k] = REST[k]
-      put(drawn, ' .cm-frag', endCss(rest))
+      for (const k of Object.keys(end) as (keyof Frame)[])
+        if (k !== 'color' && k !== 'bg') rest[k] = REST[k]
+      put(
+        drawn,
+        ' .cm-frag',
+        [
+          endCss(rest),
+          // the colour that the whole text prints in, which reads (`printInk`)
+          end.color !== undefined && 'color:inherit!important',
+          end.bg !== undefined && 'background-color:transparent!important',
+        ]
+          .filter(Boolean)
+          .join(';'),
+      )
       // words in lines and letters in words: the end is on the smallest, or it would count twice
       if (endCss(end) !== endCss(rest))
         put(drawn, ' .cm-frag:not(:has(.cm-frag))', endCss(end))
@@ -955,6 +1079,61 @@ function printEnds(
     put(el, '', [endCss(more), line].filter(Boolean).join(';'))
   }
 }
+
+function lowered(w: Node, m: StepMotion, registry: Registry, rtl?: boolean) {
+  // The fallback buys a host even when native CSS is available. Defer only
+  // its execution to the host; a host-only program has no CSS branch.
+  const { tier, steps } = lowerMotion(
+    m.scrollFallback ? { ...m, scrollFallback: undefined } : m,
+    registry,
+  )
+  // `pointer-x` follows the pointer across the glass, whichever way the page reads
+  const turned = rtl && !m.physical && m.trigger !== 'pointer-x'
+  return { tier, steps: turned ? aside(steps, w) : steps }
+}
+
+/** `startsUnseen` of the motions of a composed tree. */
+const endsOf = (
+  tree: Node,
+  registry: Registry,
+  o: { rtl?: boolean; texts: SiteStyles['text'] | undefined },
+) =>
+  startsUnseen(
+    tree,
+    w =>
+      stepMotions(w)
+        // a hover, press, pointer or state motion holds nothing at rest
+        .filter(m =>
+          ['load', 'enter-view', 'scroll'].includes(m.trigger as string),
+        )
+        .map(m => ({
+          steps: lowered(w, m, registry, o.rtl).steps,
+          loops: !!m.repeat,
+          pinned: !!m.pinPx,
+        })),
+    o.texts ?? [],
+  )
+
+/** The colours that motions leave blocks in on a printed page, by node id, or those that the block's `print` gives instead. */
+export const printedColours = (
+  ...[tree, registry, o]: Parameters<typeof endsOf>
+): Map<string, Decl> =>
+  new Map(
+    endsOf(tree, registry, o).flatMap(({ node, part, end }) => {
+      const d = pick(end as Decl, ['color', 'bg'])
+      return part === 'block' && Object.keys(d).length
+        ? [
+            [
+              node.id,
+              {
+                ...d,
+                ...pick(node.style?.print, Object.keys(d) as (keyof Decl)[]),
+              },
+            ],
+          ]
+        : []
+    }),
+  )
 
 /** Emit only after the real builders have chosen their elements. A table's tbody, a
  * button's glyph, or a group's mask are not authored children and never match by accident. */
@@ -983,8 +1162,6 @@ export function motionCss(
   const tracks: Track[] = [],
     problems: Problem[] = []
   const pending: Pending[] = []
-  // Task 4 skips fallback playback on a capable browser ONLY for owners in this set.
-  const nativeScroll = new Set<Node>()
   const appear = new Map<HtmlNode, number>(),
     pulse = new Set<HtmlNode>(),
     inline = new Set<HtmlNode>(),
@@ -1000,40 +1177,9 @@ export function motionCss(
         if (style.pulseClasses.has(cls)) pulse.add(el)
       }
   }
-  const lowered = (w: Node, m: StepMotion) => {
-    // The fallback buys a host even when native CSS is available. Defer only
-    // its execution to the host; a host-only program has no CSS branch.
-    const { tier, steps } = lowerMotion(
-      m.scrollFallback ? { ...m, scrollFallback: undefined } : m,
-      registry,
-    )
-    // `pointer-x` follows the pointer across the glass, whichever way the page reads
-    const turned = style.rtl && !m.physical && m.trigger !== 'pointer-x'
-    return { tier, steps: turned ? aside(steps, w) : steps }
-  }
   if (style.print)
     for (const root of trees)
-      printEnds(
-        startsUnseen(
-          root,
-          w => {
-            const m = w.motion
-            // a hover, press, pointer or state motion holds nothing at rest
-            return m &&
-              !('gpu' in m) &&
-              ['load', 'enter-view', 'scroll'].includes(m.trigger as string)
-              ? {
-                  steps: lowered(w, m).steps,
-                  loops: !!m.repeat,
-                  pinned: !!m.pinPx,
-                }
-              : { steps: [] }
-          },
-          style.texts ?? [],
-        ),
-        rendered,
-        ends,
-      )
+      printEnds(endsOf(root, registry, style), rendered, ends)
   const header = trees[1]
   let conditions: StateConditions | undefined
   for (const root of trees) {
@@ -1041,15 +1187,16 @@ export function motionCss(
     let blocker: ReturnType<typeof scrollScene> | undefined
     walk(root, (w, _p, depth) => {
       chain[depth] = w
-      const m = w.motion,
-        owner = rendered.get(w)
-      if (!m || 'gpu' in m || !owner) return
+      const owner = rendered.get(w)
+      if (owner) for (const m of stepMotions(w)) one(w, m, owner, depth)
+    })
+    function one(w: Node, m: StepMotion, owner: HtmlNode, depth: number) {
       // a disabled block answers no visitor: its hover or press motion is not written, and adds no tab stop
       if ((m.trigger === 'hover' || m.trigger === 'press') && isOff(w)) return
       // A hover owner inside a link adds no tab stop: the link's focus plays the motion.
       const lk =
         m.trigger === 'hover' ? linkAbove(chain, depth, rendered) : undefined
-      const { tier, steps } = lowered(w, m)
+      const { tier, steps } = lowered(w, m, registry, style.rtl)
       const state = bindState(m, chain, depth, header, site, rendered)
       const hostOnly = tier === 2 || (m.trigger === 'press' && !cssPress(owner))
       if (lk && (hostOnly || m.scrollFallback)) {
@@ -1061,6 +1208,7 @@ export function motionCss(
         })
         return
       }
+      let host: Pending | undefined
       if (hostOnly || m.scrollFallback) {
         let pinChild: Node | undefined
         if (m.pinPx) {
@@ -1087,7 +1235,8 @@ export function motionCss(
           }
           if (!pinChild) return
         }
-        pending.push({ w, motion: m, owner, steps, state, pinChild })
+        host = { w, motion: m, owner, steps, state, pinChild }
+        pending.push(host)
       }
       if (hostOnly) return
       const t = steps[0].target
@@ -1137,7 +1286,7 @@ export function motionCss(
             })
           return
         }
-        nativeScroll.add(w)
+        if (host) host.native = true
       }
       const i = tracks.length + 1,
         name = `cm-t${i}`,
@@ -1202,17 +1351,9 @@ export function motionCss(
         inlineBox,
         inlineRestore,
       })
-    })
+    }
   }
-  const host = timelines(
-    pending,
-    site,
-    rendered,
-    nativeScroll,
-    style,
-    inlineClasses,
-    appear,
-  )
+  const host = timelines(pending, site, rendered, style, inlineClasses, appear)
   return {
     css:
       (tracks.length || host.alpha
@@ -1224,9 +1365,9 @@ export function motionCss(
         : ''),
     hostAlpha: host.alpha,
     timeline: host.timeline,
-    playbackOnly: host.playbackOnly,
+    profile: host.profile,
     problems,
-    nativeScroll,
+    nativeScroll: pending.filter(p => p.native).map(p => p.w),
     inlineClasses,
   }
 }

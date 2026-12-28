@@ -2,6 +2,7 @@ import { translations } from '../document/languages.ts'
 import { pageTags, shareImage } from './pageHead.ts'
 import { SAFE_ID, domId } from './elementsBase.ts'
 import { idsOn, sectionsAsked } from '../document/sections.ts'
+import { gpuMotion, stepMotions } from '../document/tree.ts'
 import {
   walk,
   type Node,
@@ -60,6 +61,7 @@ import {
   KEYS_SCRIPT,
   LAYER_SCRIPT,
   READ_SCRIPT,
+  FILM_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
@@ -101,6 +103,7 @@ import {
   VENDORS_PATH,
   VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   HOVER_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
@@ -120,7 +123,7 @@ import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { TOOLS_CSS } from './stylesRules.ts'
-import { motionCss } from './motion.ts'
+import { motionCss, printedColours } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import { printsWhite } from './printInk.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -623,6 +626,13 @@ export function prepare(
     centre: doc.centreMaxWidth,
     exactFit: !surface,
     print: doc.print,
+    moved:
+      doc.print && r.mode === 'live'
+        ? printedColours(shell, o.registry, {
+            rtl: r.rtl,
+            texts: doc.styles?.text,
+          })
+        : undefined,
     mode: r.mode,
     still: r.ids && !surface,
     styles: doc.styles,
@@ -879,10 +889,8 @@ export function build(
           if (siteStateOk(x.state)) readValues.add(x.state.slice(5))
         if (w.kind === 'embed' && typeof w.props?.provider === 'string')
           embeds.add(w.props.provider)
-        if (w.motion) {
-          if ('gpu' in w.motion) hasGpu = page.on
-          else hasSteps = true
-        }
+        if (gpuMotion(w)) hasGpu = page.on
+        if (stepMotions(w).length) hasSteps = true
       })
   const rendered = hasGpu || hasSteps ? new Map<Node, HtmlNode>() : undefined
   // tools ship on a published page of a site that turns them on, when a plug-in supplies the script
@@ -962,9 +970,12 @@ export function build(
     plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
   if (keep) keep.tree = site
   const scripts: PageScript[] = []
-  const timeline = motion?.playbackOnly
-    ? PLAYBACK_TIMELINE_SCRIPT
-    : TIMELINE_SCRIPT
+  const timeline =
+    motion?.profile === 'playback'
+      ? PLAYBACK_TIMELINE_SCRIPT
+      : motion?.profile === 'triggers'
+        ? TRIGGERS_TIMELINE_SCRIPT
+        : TIMELINE_SCRIPT
   if (mode === 'live') {
     const open = anyElement(site, e => e.attrs?.['data-s-open'] !== undefined)
     // a container with `keys` (not `data-s-`: that prefix is a state's and loads the states script)
@@ -1038,6 +1049,7 @@ export function build(
             anyElement(e, x => x.attrs?.command === 'show-modal')) ||
           e.attrs?.class === 's-dd',
       ) || swaps
+    const films = anyElement(site, e => e.attrs?.['data-auto'] !== undefined)
     scripts.push({
       name: 'base',
       code:
@@ -1050,7 +1062,8 @@ export function build(
         (layers ? LAYER_SCRIPT : '') +
         (anyElement(site, e => e.attrs?.['data-read'] !== undefined)
           ? READ_SCRIPT
-          : ''),
+          : '') +
+        (films ? FILM_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

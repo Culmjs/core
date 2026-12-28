@@ -76,6 +76,8 @@ export {
   replace,
   TARGET_KEYS,
   targetOf,
+  motionsOf,
+  stepRefs,
   walk,
 } from './tree.ts'
 export type {

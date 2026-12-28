@@ -97,7 +97,8 @@ test('the five list replies guide, kinds, operations, recipes and blocks on the 
     total += (await call('catalogue', { what })).length
   assert.ok(total <= 11500, `${total}`)
   // beta.11: setSite names hideEmails, print and the word all, setSiteStyles names links
-  assert.equal(total, 10486)
+  // and setMotion takes a list, a video `autoplay` and `playing`: 28 more; the legend's V lost 8 spaces
+  assert.equal(total, 10506)
 })
 
 test('the tools README states the real tool counts', async () => {

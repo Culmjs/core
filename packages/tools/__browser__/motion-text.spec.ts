@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { buildSync } from 'esbuild'
-import { compilePage, type Node, type Step } from '@culmjs/core'
+import { compilePage, type Motion, type Node, type Step } from '@culmjs/core'
 import {
   node,
   sampleRegistry,
@@ -112,7 +112,7 @@ const near = (a: number, b: number, tolerance: number) =>
 
 const byState = (words: string, steps: Step[]) => {
   const h = heading(words, steps)
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   return h
 }
@@ -221,7 +221,7 @@ test('reflow retains fixed effect order and retimes its onset after changing lin
         durationMs: 1000,
       },
     ])
-    child.motion!.trigger = 'load'
+    ;(child.motion as Motion).trigger = 'load'
     const box = node('box', 'box', [child])
     box.state = child.state
     delete child.state
@@ -495,7 +495,7 @@ for (const width of [1280, 390])
 
 test('public groups/restore and preview abort keep the original nodes even with queued reflow', async () => {
   const h = heading('Cafe\u0301 👩‍🚀')
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   await fixture(
     [h],
@@ -531,7 +531,7 @@ test('rich text keeps native names, links, whitespace, visual lines and original
     fade,
     { ...reveal, from: { opacity: 0.5 }, to: { opacity: 1 } },
   ])
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   h.props = {
     level: 'h2',
@@ -660,7 +660,7 @@ test('each mask clips only its requested block; releasing and reacquiring rebuil
       to: { xPx: 40 },
     },
   ])
-  h.motion!.trigger = 'press'
+  ;(h.motion as Motion).trigger = 'press'
   await fixture([h], async p => {
     const sample = () =>
       p.evaluate(`(async()=>{
@@ -675,7 +675,7 @@ test('each mask clips only its requested block; releasing and reacquiring rebuil
 
 test('two owners compete for the actual page cap, including stationary masks; exact fit is accepted', async t => {
   const h = heading('Reed Ledger')
-  h.motion!.trigger = { state: 'mode', is: 'on' }
+  ;(h.motion as Motion).trigger = { state: 'mode', is: 'on' }
   h.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   const other = { ...h, id: 'second' }
   await fixture([h, other], async p => {
@@ -699,7 +699,7 @@ test('a scoped fixed target and an independently split heading retain their effe
     reveal,
     { ...fade, target: 'self', from: { scale: 1 }, to: { scale: 2 } },
   ])
-  h.motion!.trigger = 'load'
+  ;(h.motion as Motion).trigger = 'load'
   const box = node('box', 'box', [h, text('still', 'Still')])
   box.state = [{ name: 'mode', values: 'on-off', initial: 'off' }]
   box.motion = {
@@ -742,7 +742,7 @@ test('mixed word/letter/fixed blocks share a reversible full clock without doubl
     x('self', 0, 30),
     { ...x('letters', 20, 40), delayMs: 50 },
   ])
-  h.motion!.trigger = 'pointer-x'
+  ;(h.motion as Motion).trigger = 'pointer-x'
   await fixture(
     [h],
     async p => {
@@ -774,7 +774,7 @@ for (const mode of ['long', 'page', 'segmenter', 'reduced', 'js-off'])
   test(`static split fallback: ${mode}`, async () => {
     const s = mode === 'long' ? 'a'.repeat(2001) : 'Reed Ledger'
     const h = heading(s)
-    h.motion!.trigger = 'load'
+    ;(h.motion as Motion).trigger = 'load'
     await fixture(
       [h],
       async p => {
@@ -807,7 +807,7 @@ test('letter boxes cannot break contextual shaping or bisect a grapheme across s
   ]) {
     const h = heading('')
     h.props = { level: 'h2', runs }
-    h.motion!.trigger = 'load'
+    ;(h.motion as Motion).trigger = 'load'
     await fixture([h], async p => {
       await p.evaluate('tick()')
       assert.deepEqual(await p.evaluate(`[h().textContent,tracks().length]`), [

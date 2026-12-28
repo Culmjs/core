@@ -42,29 +42,48 @@ test('dropCap goes on a paragraph or heading that is not cut, split or fitted, i
   assert.deepEqual(said(t('a', { base: CAP }, { level: 'span' })), [
     goes('level "span"'),
   ])
-  assert.deepEqual(
-    said(
-      t(
-        'a b',
-        { base: CAP },
-        {},
-        {
-          motion: {
-            trigger: 'enter-view',
-            steps: [
-              {
-                target: 'words',
-                from: { opacity: 0 },
-                to: { opacity: 1 },
-                durationMs: 300,
-              },
-            ],
+  const splits = {
+    trigger: 'enter-view',
+    steps: [
+      {
+        target: 'words',
+        from: { opacity: 0 },
+        to: { opacity: 1 },
+        durationMs: 300,
+      },
+    ],
+  } as const
+  // alone, and in a list after another motion
+  for (const motion of [
+    splits,
+    [
+      {
+        trigger: 'hover',
+        steps: [
+          {
+            target: 'self',
+            from: { opacity: 1 },
+            to: { opacity: 0.5 },
+            durationMs: 300,
           },
-        },
-      ),
-    ).filter(x => x.includes('dropCap')),
-    [goes('the motion that splits its words')],
-  )
+        ],
+      },
+      splits,
+    ],
+  ])
+    assert.deepEqual(
+      said(
+        t(
+          'a b',
+          { base: CAP },
+          {},
+          {
+            motion,
+          },
+        ),
+      ).filter(x => x.includes('dropCap')),
+      [goes('the motion that splits its words')],
+    )
   assert.match(
     said(t('a', { hover: CAP })).join(),
     /style\.hover\.dropCap applies in the base, tablet, md, sm, phone, dark and print layers only/,

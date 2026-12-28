@@ -1,5 +1,4 @@
 import { LASTING, NOT_PRINTED, hasFill, printInk } from './printInk.ts'
-import { split } from '../document/motionSteps.ts'
 import {
   KINDS,
   walk,
@@ -18,6 +17,7 @@ import {
 import { siteStateOk } from '../document/app.ts'
 import { joinsFirst } from '../document/names.ts'
 import { panelLooks, panelShows, tabsOf } from '../document/tabs.ts'
+import { gpuMotion, splitsText, stepMotions } from '../document/tree.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
@@ -78,6 +78,7 @@ import { SAFE_ID, domId } from './elementsBase.ts'
 import { markColours } from './tickMark.ts'
 import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
+import { motionColours } from './motionTracks.ts'
 import { ANCHORED, anchorRules, type Fit } from './anchor.ts'
 import {
   OPEN,
@@ -359,6 +360,8 @@ export function prepareStyles(
     exactFit?: boolean
     /** The site's `print`: what a printed page cannot use is left out, unless the block's own `print` layer says so. */
     print?: boolean
+    /** The colours motions leave blocks in on a printed page, by node id. */
+    moved?: ReadonlyMap<string, Decl>
     mode: 'edit' | 'live'
     /** Live output that holds still: a measured site page (a surface plays its own). */
     still?: boolean
@@ -424,22 +427,30 @@ export function prepareStyles(
     ? [
         {
           at: turns ? '.s-scheme-dark ' : '',
-          ...printInk(t, ctx.look, siteStyles),
+          ...printInk(t, ctx.look, siteStyles, undefined, ctx.moved),
         },
         ...(turns
           ? [
               {
                 at: '.s-site:not(.s-scheme-dark) ',
-                ...printInk(t, ctx.look, siteStyles, 'light'),
+                ...printInk(t, ctx.look, siteStyles, 'light', ctx.moved),
               },
             ]
           : []),
       ]
     : []
-  const inkRules = (id: string) =>
-    inks.flatMap(({ at, rules }) =>
-      (rules.get(id) ?? []).map(([tail, css]) => [at, tail, css] as const),
-    )
+  const inkRules = (id: string) => {
+    const moved = ctx.moved?.get(id)
+    return [
+      // `!important`, or the motion that is still running wins; first, as what reads on the sheet comes over it
+      ...(moved
+        ? [['', '', important(declCss(moved, declStyle))] as const]
+        : []),
+      ...inks.flatMap(({ at, rules }) =>
+        (rules.get(id) ?? []).map(([tail, css]) => [at, tail, css] as const),
+      ),
+    ]
+  }
   const inkExtra = (ink: ReturnType<typeof inkRules>) =>
     ink.length
       ? {
@@ -588,7 +599,7 @@ export function prepareStyles(
     const r = noRules()
     linkStyle ||= declsOf(w.style).some(d => d?.links)
     // the editor draws no shader
-    shader ||= ctx.mode !== 'edit' && !!w.motion && 'gpu' in w.motion
+    shader ||= ctx.mode !== 'edit' && !!gpuMotion(w)
     const props = w.props ?? {}
     const checked =
       checkStyle(
@@ -1117,15 +1128,7 @@ export function prepareStyles(
       fitted.push(w.id)
       if (exact) {
         // split letters read an element's words as part of the line, and a shader refuses them in any case
-        fits.set(
-          w.id,
-          shader &&
-            !(
-              w.motion &&
-              'steps' in w.motion &&
-              w.motion.steps.some(s => split.some(unit => unit === s.target))
-            ),
-        )
+        fits.set(w.id, shader && !splitsText(w))
         const level = String(props.level)
         const loose =
           ctx.styles?.textRange?.displayMax === undefined
@@ -1292,7 +1295,7 @@ export function prepareStyles(
         r.print.push('position:relative!important;inset:auto!important')
       // the script holds the way of a pin as a least height and a padding, which only `!important` beats: the block's own are said again
       // (the padding for WebKit, which does not work it out again when `motion.ts` takes the way out of it)
-      if (w.motion && 'pinPx' in w.motion) {
+      if (stepMotions(w).some(m => m.pinPx)) {
         const { minHeight, padding } = Object.assign(
           {},
           ...printed,
@@ -3145,14 +3148,16 @@ export function prepareStyles(
       css +=
         '@media (prefers-reduced-motion: reduce){:where(.s-site) *{transition:none!important}}'
     const own = escapeCss(css)
-    // A shape writes its paint inline, so the site colours and shadows it points at are named here for the look's variables.
-    let shapeRefsOf = ''
+    // A shape writes its paint inline and a motion its colours in its keyframes, so the site colours and shadows they point at are named here for the look's variables.
+    let inlineRefs = ''
     walk(t, w => {
-      if (w.kind === 'shape' && w.props) shapeRefsOf += shapeRefs(w.props)
+      if (w.kind === 'shape' && w.props) inlineRefs += shapeRefs(w.props)
+      for (const m of stepMotions(w))
+        if ('steps' in m) inlineRefs += motionColours(m.steps)
     })
     return {
       css:
-        lookCss(ctx.look, siteStyles, css + shapeRefsOf, ctx.style.fontFamily) +
+        lookCss(ctx.look, siteStyles, css + inlineRefs, ctx.style.fontFamily) +
         own,
       rules: own,
     }

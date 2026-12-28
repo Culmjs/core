@@ -356,13 +356,19 @@ export function textElement(b: Build): HtmlNode | null {
     case 'video': {
       const f = fileOf(b, p.assetId)
       if (!f) return b.plate('video')
+      const poster = fileOf(b, p.poster, 'poster')
       return {
         tag: 'video',
         attrs: {
           ...attrs,
           src: f,
-          poster: fileOf(b, p.poster, 'poster'),
-          // no autoplay, so without controls a visitor could not start it: only an explicit `false` takes them off
+          poster,
+          // the film script starts it, and writes this state: the browser's own autoplay would ignore reduced motion
+          ...(p.autoplay === true && {
+            'data-auto': p.playing ? `data-s-${str(p.playing)}` : '',
+            preload: poster ? 'none' : 'metadata',
+          }),
+          // the browser is told of no autoplay, so without controls a visitor could not start it: only an explicit `false` takes them off
           controls: p.controls === false ? undefined : '',
           loop: p.loop ? '' : undefined,
           muted: p.muted ? '' : undefined,

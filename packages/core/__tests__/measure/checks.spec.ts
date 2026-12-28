@@ -3973,6 +3973,39 @@ test('bleed-gutter: words only, a band that reaches the window, a gutter the hea
   ])
 })
 
+test('pinned-clip: a pinned row that motion alone can show whole is said, and a scrolling one is not', () => {
+  const row = w('row', 'track', [text('r1', 'x'), text('r2', 'y')])
+  const at = (
+    motion: Record<string, unknown>,
+    more: Partial<NodeRaw> = { clip: true },
+  ) =>
+    run(
+      [
+        desk([
+          nr('run', b(0, 0, 1280, 800)),
+          nr('win', b(0, 0, 1280, 800), more),
+          nr('track', b(0, 0, 2560, 800)),
+          tx('r1', b(0, 0, 1280, 40)),
+          tx('r2', b(1280, 0, 1280, 40)),
+        ]),
+      ],
+      page({ ...w('box', 'run', [w('box', 'win', [row])]), motion } as Node),
+    ).filter(f => f.check === 'pinned-clip')
+  const slide = (from: object, to: object) => ({
+    trigger: 'scroll',
+    pinPx: 900,
+    steps: [{ target: { id: 'track' }, from, to, durationMs: 9 }],
+  })
+  const sideways = slide({ xPercent: 0 }, { xPercent: -50 })
+  const [hit, ...rest] = at(sideways)
+  assert.deepEqual([hit?.nodes, rest.length, hit?.advice], [['win'], 0, true])
+  assert.match(hit!.message, /^Without motion, what .* its overflow is clip\.$/)
+  assert.match(hit!.fix!, /scroll-x/)
+  assert.deepEqual(at(sideways, { clip: true, scroll: true }), [])
+  assert.deepEqual(at(slide({ opacity: 0 }, { opacity: 1 })), [])
+  assert.deepEqual(at({ ...sideways, pinPx: undefined }), [])
+})
+
 test('all-stacked: a sticky block beside an article is beside it', () => {
   const at = (x: number) =>
     ids(

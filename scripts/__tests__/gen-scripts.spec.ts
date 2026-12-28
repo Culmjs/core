@@ -37,6 +37,7 @@ import {
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  TRIGGERS_TIMELINE_SCRIPT,
   LIVE_SCRIPT,
   LIVE_INTEGRITY,
   NAV_SCRIPT,
@@ -203,6 +204,7 @@ test('every selection of inline scripts authorizes exactly the executable bytes 
             '',
             TIMELINE_SCRIPT,
             PLAYBACK_TIMELINE_SCRIPT,
+            TRIGGERS_TIMELINE_SCRIPT,
           ])
             for (const gpu of [false, true]) {
               const scripts: PageScript[] = [
@@ -256,6 +258,7 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
   ]) {
     // esbuild lowers newer syntax instead of throwing: if es2017 output differs from esnext output, something was lowered
     const out = (target: string) =>
@@ -413,6 +416,7 @@ test('the premises of the nav script hold: no other shipped script has the email
     STATES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
+    TRIGGERS_TIMELINE_SCRIPT,
     GPU_LOADER_SCRIPT,
     LIVE_SCRIPT,
     SCHEME_SCRIPT,
