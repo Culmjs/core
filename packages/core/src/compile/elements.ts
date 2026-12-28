@@ -743,6 +743,24 @@ function builtOrder(w: Node, ctx: Inner): string | undefined {
   return ctx.mode === 'live' && !ctx.surface ? order : undefined
 }
 
+/** What a header cell says of the order of its column: fixed, or as a site value has it, which the rows script follows. */
+function sortedAttrs(w: Node, ctx: Inner): Attrs {
+  const say = (way: unknown) =>
+    way === 'asc' ? 'ascending' : way === 'desc' ? 'descending' : undefined
+  const by = w.props?.sorted as
+    string | { value: string; asc?: string; desc?: string } | undefined
+  if (!isObj(by)) return { 'aria-sort': say(by) ?? builtOrder(w, ctx) }
+  const { value, asc, desc } = by
+  const at = ctx.doc.values?.find(v => v.name === value)?.initial
+  return {
+    'aria-sort': say(at === asc ? 'asc' : at === desc ? 'desc' : ''),
+    'data-r-sort':
+      ctx.mode === 'live' && !ctx.surface
+        ? JSON.stringify([value, asc ?? null, desc ?? null])
+        : undefined,
+  }
+}
+
 function container(b: Build, spec: KindSpec): HtmlNode {
   const { w, p, ctx, head, attrs } = b
   const pattern = p.pattern as Pattern | undefined
@@ -828,7 +846,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       ...(w.kind === 'grid' && firstRows(b, rows)),
       ...lp,
       scope: tag === 'th' ? head : undefined,
-      'aria-sort': head === 'col' ? builtOrder(w, ctx) : undefined,
+      ...(head === 'col' && sortedAttrs(w, ctx)),
       colspan:
         w.kind === 'table-cell' && typeof p.span === 'number'
           ? p.span

@@ -794,15 +794,25 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                     required: ['value', 'label'],
                   },
                 }
-              : f.type === 'bound' || f.type === 'scalar'
-                ? { anyOf: [num, str] }
-                : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
-                      f.type,
-                    )
-                  ? str
-                  : f.type === 'link' || f.type === 'geometry'
-                    ? ref(f.type)
-                    : {}
+              : f.type === 'order'
+                ? {
+                    anyOf: [
+                      { enum: ['asc', 'desc'] },
+                      {
+                        ...declaration({ value: str, asc: str, desc: str }),
+                        required: ['value'],
+                      },
+                    ],
+                  }
+                : f.type === 'bound' || f.type === 'scalar'
+                  ? { anyOf: [num, str] }
+                  : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
+                        f.type,
+                      )
+                    ? str
+                    : f.type === 'link' || f.type === 'geometry'
+                      ? ref(f.type)
+                      : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({

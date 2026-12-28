@@ -12,6 +12,7 @@ type J = any
  *   empty sheet never opens; the press fills the sheet from the button's row first.
  * - `data-r-do`: `[verb, list, settings]` for each filter by the data of the rows and each sort. `draw` marks the rows left out (`_N`) and moves
  *   the rest; the list tools, where the list has them, then draw (`_V`), so there is one writer of which rows show.
+ * - `data-r-sort`: `[site value, its text sorted up, its text sorted down]`, for the `aria-sort` of a header cell.
  * - `data-r-by`: the order a list is built in. `data-r-n`: a count of the rows of a list, kept by watching the list.
  * No text of a row is written as markup. The listeners are on the document, once, so a page changed in place is wired as its elements arrive.
  */
@@ -222,6 +223,26 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       }
     })
     now.forEach(draw)
+    each(r, '[data-r-sort]', e => {
+      const [name, up, down] = js(e, 'data-r-sort'),
+        root = d.documentElement,
+        see = () => {
+          // the page it was on is gone
+          if (!e.isConnected) return watch.disconnect()
+          const v = ga(root, 'data-v-' + name)
+          // before the live script has said the value, the page is as built
+          if (v != null)
+            put(
+              e,
+              'aria-sort',
+              v == up || v == down,
+              v == up ? 'ascending' : 'descending',
+            )
+        },
+        watch = new MutationObserver(see)
+      watch.observe(root, { attributeFilter: ['data-v-' + name] })
+      see()
+    })
     each(r, '[data-r-n]', e => {
       const t = d.getElementById(ga(e, 'data-r-n')!.split(':')[0]) as J
       if (!t) return

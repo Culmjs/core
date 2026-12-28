@@ -627,7 +627,7 @@ export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected checked class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-row data-tip disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-row data-tip disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
@@ -709,6 +709,7 @@ function checkElement(e: unknown): void {
       (name === 'name' && e.tag === 'input' && !GROUP.test(v as string)) ||
       (name === 'type' && e.tag === 'input' && !INPUT.test(v as string)) ||
       (name === 'aria-pressed' && !/^(true|false)$/.test(v as string)) ||
+      (name === 'aria-sort' && !/^(a|de)scending$/.test(v as string)) ||
       (/^(min|max|step)$/.test(name) && !BOUND.test(v as string)) ||
       (own(ONLY, name) && v !== ONLY[name])
     )

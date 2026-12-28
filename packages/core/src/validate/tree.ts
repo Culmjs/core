@@ -1777,6 +1777,18 @@ export function propBad(
       return marksBad(c, v)
     case 'track':
       return v === true || v === 'page' ? null : bad('is not true or "page".')
+    case 'order':
+      return v === 'asc' ||
+        v === 'desc' ||
+        (isObj(v) &&
+          only(v, ['value', 'asc', 'desc']) &&
+          isStr(v.value) &&
+          (v.asc !== undefined || v.desc !== undefined) &&
+          [v.asc, v.desc].every(x => x === undefined || isStr(x)))
+        ? null
+        : bad(
+            'is "asc", "desc", or { "value", "asc", "desc" }: a site value, and the text it has when this column is sorted that way, at least one of the two.',
+          )
     case 'record':
       return isObj(v) &&
         Object.keys(v).length <= 32 &&
@@ -2523,6 +2535,32 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
           'props.runs',
         )
     }
+  const sorted: unknown = isObj(w.props) ? w.props.sorted : undefined
+  if (w.kind === 'table-cell' && sorted !== undefined) {
+    const row = parent
+    const table = e.parent?.parent?.w
+    if (t.which !== 'component' || table)
+      if (table?.props?.header !== true || table.children?.[0] !== row)
+        say(
+          'Only a cell of the header row of a table says how the table is sorted: remove sorted, or give the table header.',
+          'props.sorted',
+        )
+    walk(w, k => {
+      if (Array.isArray(k.on) && k.on.some(x => isObj(x?.do) && 'sort' in x.do))
+        say(
+          "This cell's own sort button already says the order: remove sorted.",
+          'props.sorted',
+        )
+    })
+    if (isObj(sorted) && typeof sorted.value === 'string') {
+      const v = c.app.values.get(sorted.value)
+      if (v?.type !== 'text' || v.secret)
+        say(
+          `Its sorted follows "${sorted.value.slice(0, 40)}", which is not a text value of the site that a page may show.`,
+          'props.sorted',
+        )
+    }
+  }
   if (w.kind === 'list' && w.repeat !== undefined && count > 1)
     say('A repeating list must hold exactly 1 node.', 'children')
   if (w.kind === 'grid' && w.repeat !== undefined) {

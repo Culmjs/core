@@ -134,6 +134,7 @@ export type PropField = {
     | 'options'
     | 'bound'
     | 'scalar'
+    | 'order'
   min?: number
   max?: number
   int?: boolean
@@ -584,7 +585,15 @@ export const KINDS: Record<CoreKind, KindSpec> = {
     // `th` in a header row needs the table and row index, which the renderer decides.
     tag: () => 'td',
     display: () => 'table-cell',
-    props: { span: { type: 'number', min: 1, max: 12 } },
+    props: {
+      span: { type: 'number', min: 1, max: 12 },
+      // the order a server put the rows in, said by the header cell of the column (`aria-sort`)
+      sorted: {
+        type: 'order',
+        unlisted: true,
+        hint: 'a header cell only: "asc" or "desc", or {"value":"<site value>","asc":"<its text>","desc":"<its text>"} with at least one of the two',
+      },
+    },
     styles: [...BOX, ...PAINT, ...TYPE, ...TYPE_MORE, 'cursor'],
     bindable: [],
     label: 'Table cell',

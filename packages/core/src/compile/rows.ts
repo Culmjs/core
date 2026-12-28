@@ -117,6 +117,7 @@ const MARKS = [
   'data-r-open',
   'data-r-do',
   'data-r-n',
+  'data-r-sort',
 ]
 
 /**

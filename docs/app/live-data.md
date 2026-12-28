@@ -115,8 +115,11 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 | `page.js`: copy, progress, scheme                         | 1,480 |
 | `list-tools.js`: filter, more, turn                       | 2,521 |
 | `tools.js`: a page with some of both, in place of the two | 3,641 |
+| `rows.js`: rows and lists by their data                   | 4,187 |
 | the scheme's restore, on a page with a scheme button      |   275 |
 | a frame's runtime                                         |   714 |
+
+`rows.js` ([lists and rows](../lists.md)) is outside `appScripts`, as the states script is.
 
 The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,133 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,828 with navigation (5,089 + 2,478 + 2,852 + 409 for its chart module). With a `more` list button it is 10,871 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,105.
 

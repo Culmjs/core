@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A grid may repeat**, as a list does, in the page, live and on a surface. It is written as `ul` and `li` with the grid's layout. `chunk` and `showFirst` go on a grid and a table too.
 - **`filter` compares the data of the rows.** On a button with a `field` and `is`, or on the `change` of a search, text, number, range, date, select, radio, checkbox or switch. A search reads up to 8 fields; `bound` makes a number or a date the least or the most. It works on a list, a table and a grid, with `more` and `turn`.
 - **`sort`** puts the rows of a list, a table or a grid in the order of a field, from a button (`dir` for one fixed way) or a select whose options name the fields. A sort button in a header cell gives it `aria-sort`.
+- **`sorted` on a header cell** says the order a server put a table in: `"asc"`, `"desc"`, or a site value and its texts. It writes `aria-sort`.
 - **A text counts the rows of a list**: `{ "from": "list", "list": "buses", "field": "shown" }`, or `total`. The build writes the number, and a screen reader hears each new one.
 - `more` and `turn` work on a table and a grid.
 - **`_culm/rows.js`**, loaded before `live.js` on a page whose live rows follow their data. It is reported as `scriptBytes.rows` and is not one of the scripts `appScripts` counts.
