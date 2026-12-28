@@ -54,6 +54,7 @@ import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
 import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
+import { replacedLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
@@ -890,12 +891,29 @@ export function createMcpServer(o: McpOptions): Server {
   ): Promise<Result> => {
     const doc = await store.get(site, r.revision)
     const over = await overLimits(doc, r.revision, ops)
+    const replaced = (Array.isArray(ops) ? (ops as Obj[]) : []).filter(
+      op => op.op === 'replace',
+    )
+    const before = replaced.length
+      ? await store.get(site, from as number)
+      : undefined
+    const warns = [
+      ...over,
+      ...(before && doc
+        ? replacedLosses(
+            replaced.map(op => ({ op })),
+            before,
+            doc,
+            registry,
+          )
+        : []),
+    ]
     const out = reply(
       summary(r, doc, {
         revision: r.revision,
         from,
         hint: HINT,
-        ...(over.length ? { warning: warningText(over) } : {}),
+        ...(warns.length ? { warning: warningText(warns) } : {}),
       }),
     )
     overOf.set(out, over)
@@ -1548,6 +1566,9 @@ export function createMcpServer(o: McpOptions): Server {
         const before = new Set(lost(doc).map(key))
         return [
           ...over,
+          ...(committed
+            ? replacedLosses(b.plan.entries, doc, committed, registry)
+            : []),
           ...b.warnings,
           ...(committed ? lost(committed) : [])
             .filter(p => !before.has(key(p)))
