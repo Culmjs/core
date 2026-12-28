@@ -163,11 +163,17 @@ test('a page with the mount of beta.10 keeps drawing and reporting on patches of
 
 test('everything a surface draws but the new controls is drawn by the mount of beta.10', async () => {
   const { doc, options } = everything()
-  const drop = new Set('f7 f8 f9 f10 f11 g202 g204 g205'.split(' '))
+  const drop = new Set('f7 f8 f9 f10 f11'.split(' '))
+  // the generated ones are numbered, and a new setting anywhere moves the numbers
+  const isNew = (w: Node) =>
+    drop.has(w.id) ||
+    (/^g\d+$/.test(w.id) &&
+      w.kind === 'field' &&
+      /^(checkbox|switch|range)$/.test(String(w.props?.input)))
   const strip = (w: Node) => {
     // a handle is a control that mount could not work
     if (w.action?.moves) delete w.action.moves
-    w.children = w.children?.filter(c => !drop.has(c.id))
+    w.children = w.children?.filter(c => !isNew(c))
     w.children?.forEach(strip)
   }
   strip(doc.pages[0]!.root)

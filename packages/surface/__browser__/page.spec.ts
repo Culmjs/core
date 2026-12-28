@@ -609,12 +609,17 @@ test('a page the browser kept whole and shows again on Back loads again when the
   await go()
   await p.evaluate(sign('alice'))
   await until(p, words('Lesson fractions'))
-  const back = `dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`
-  await p.evaluate(back)
+  // the browser says both, and a page that was never told it was hidden loads again to be sure
+  const event = (type: string) =>
+    `dispatchEvent(new PageTransitionEvent('${type}', { persisted: true }))`
+  const [away, back] = [event('pagehide'), event('pageshow')]
+  await p.evaluate(`{ ${away}; ${back} }`)
   await rest()
   assert.equal(loads(), 1, 'the same person')
   // as the page after it left the tab's storage
-  await p.evaluate(`{ sessionStorage.removeItem('culm-v-token'); ${back} }`)
+  await p.evaluate(
+    `{ ${away}; sessionStorage.removeItem('culm-v-token'); ${back} }`,
+  )
   for (let n = 0; n < 200 && loads() < 2; n++) await rest(20)
   assert.equal(loads(), 2)
 })
