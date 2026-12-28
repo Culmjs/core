@@ -1,4 +1,5 @@
 export const MAX_MARKS = 256
+import { moneyDecimals, numberText, seen } from './numbers.ts'
 import type {
   Color,
   FontRef,
@@ -412,7 +413,13 @@ function chartAxis(
     }
 }
 
-function lowerChart(g: Chart): {
+/** What a drawing takes from the page it is on. */
+export type ScenePage = { lang?: string }
+
+function lowerChart(
+  g: Chart,
+  { lang }: ScenePage,
+): {
   view: [number, number]
   primitives: LoweredPrimitive[]
 } {
@@ -442,7 +449,15 @@ function lowerChart(g: Chart): {
       : chartAxis(g, rawMin, rawMax, ph)
   const { lo } = axis
   const span = axis.hi - lo || 1
-  const ticks = axis.ticks.map(v => (v ? v.toFixed(axis.decimals) : '0'))
+  const { currency } = g.format ?? {}
+  // half a pound is £0.50, and not £0.5
+  const decimals =
+    axis.decimals && currency
+      ? Math.max(axis.decimals, moneyDecimals(currency))
+      : axis.decimals
+  const ticks = axis.ticks.map(v =>
+    numberText(v, v ? decimals : 0, { ...g.format, lang }),
+  )
   const pad =
     g.chart === 'spark'
       ? { l: 8, r: 8, t: 10, b: 10 }
@@ -451,7 +466,7 @@ function lowerChart(g: Chart): {
           l: Math.min(
             Math.max(
               46,
-              ...ticks.map(t => Math.ceil(t.length * 11 * 0.6) + 12),
+              ...ticks.map(t => Math.ceil(seen(t).length * 11 * 0.6) + 12),
             ),
             vw / 2,
           ),
@@ -464,15 +479,19 @@ function lowerChart(g: Chart): {
     const [only] = g.series
     const vals = only?.values ?? []
     const total = vals.reduce((a, b) => a + Math.max(0, b), 0) || 1
+    const share = (v: number) => {
+      const n = r2((Math.max(0, v) / total) * 100)
+      const { length } = String(n).split('.')[1] ?? ''
+      return numberText(n, length, { lang, percent: true })
+    }
     const texts = vals.map((v, i) =>
-      g.labels?.[i]
-        ? `${g.labels[i]} (${r2((Math.max(0, v) / total) * 100)}%)`
-        : '',
+      g.labels?.[i] ? `${g.labels[i]} (${share(v)})` : '',
     )
     // the ring keeps its left edge and shrinks until the longest legend line (an estimate, 0.6 em a character) ends inside the view, down to a 20 px radius but never past r0, which already fits a small view
     const r0 = Math.min(vw * 0.34, vh * 0.42)
     const left = vw * 0.42 - r0
-    const labelW = 16 + Math.max(0, ...texts.map(t => t.length)) * 12 * 0.6
+    const labelW =
+      16 + Math.max(0, ...texts.map(t => seen(t).length)) * 12 * 0.6
     const r = Math.min(Math.max(20, (vw - 26 - labelW - left) / 2), r0)
     // the full radius keeps 0.0.1-beta.5's centre to the last digit; left + r drifts in the last bit
     const cx = r === r0 ? vw * 0.42 : left + r
@@ -1050,6 +1069,7 @@ export function lowerSceneGeometry(
   marksProp?: unknown,
   shapeId = 's',
   paint?: { fill?: unknown; stroke?: unknown },
+  page: ScenePage = {},
 ): { view: [number, number]; primitives: LoweredPrimitive[] } | null {
   switch (g.type) {
     case 'scene': {
@@ -1097,7 +1117,7 @@ export function lowerSceneGeometry(
       }
     }
     case 'chart':
-      return lowerChart(g)
+      return lowerChart(g, page)
     case 'diagram':
       return lowerDiagram(g)
     case 'contours':

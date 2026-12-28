@@ -515,7 +515,7 @@ function geometry(
     style: string[] = [],
     kids: HtmlNode[] = [],
     defs: HtmlNode[] = []
-  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p, ctx)
   if (['rect', 'ellipse', 'line'].includes(g.type)) {
     if (!size)
       style.push(`--s-ar:${(('view' in g && g.view) || [1, 1]).join('/')}`)
@@ -706,7 +706,7 @@ function groupKids(
 export function shapeElement(b: Build): HtmlNode {
   const { w, p, attrs } = b
   const g = validGeometry(p)
-  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p, b.ctx)
   const pt = paint(
     w.id,
     scene ? { ...p, fill: p.fill ?? 'none' } : p,

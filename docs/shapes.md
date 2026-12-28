@@ -41,6 +41,7 @@ A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a pat
 | `grid`       | `false` leaves out the lines and the numbers of the axis                                                                             |
 | `colors`     | For a donut only: a colour for each slice, as many as there are values                                                               |
 | `min`, `max` | The ends of the axis, for every chart but a donut                                                                                    |
+| `format`     | How the numbers of the axis are written, see [below](#numbers-and-languages)                                                         |
 | `view`       | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
 
 The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. A low chart has fewer lines, so that the numbers do not touch.
@@ -87,6 +88,35 @@ A value outside the ends is refused. So is a bar chart whose axis leaves out 0, 
 ```
 
 Give a chart a `label` that says what it shows: it is what a screen reader reads. The values are fixed in the page. A chart cannot be bound to a data source, so put its numbers in when you write the page.
+
+### Numbers and languages
+
+The numbers of the axis, and the shares of a donut, are written as the page's language writes them: `21,000` in English, `21.000` in German, `۲۱٬۰۰۰` in Persian. The thousands mark comes from five digits up. Your `labels` and names stay as you wrote them, so a year is never changed. The way of each language is a table in Culm, so a page is the same whichever machine builds it. A language that is not in it is written as English is. `ar` writes the digits 0 to 9; `ar-EG` and other countries that use them write the Arabic ones.
+
+`format` on a bar, line or area chart adds a currency, a unit, or both:
+
+| Key        | Value                                                                                                                               |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `currency` | Three capital letters, such as `"GBP"`. The sign and its place follow the language: `£21,000`, `21.000 £`                           |
+| `unit`     | 1 to 12 characters, written after the number as they are. Write the space yourself: `" °C"`, `"%"`, `"k"`. With a currency: `"/kg"` |
+
+```json node
+{
+  "id": "price",
+  "kind": "shape",
+  "props": {
+    "label": "Rye flour rose from £1.10 to £1.40 a kilo",
+    "geometry": {
+      "type": "chart",
+      "chart": "line",
+      "format": { "currency": "GBP", "unit": "/kg" },
+      "labels": ["2024", "2025", "2026"],
+      "series": [{ "values": [1.1, 1.25, 1.4] }]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
 
 ## Diagrams
 

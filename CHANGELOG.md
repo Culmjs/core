@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A run of a text takes `code: true`**, for code among words: `<code>` in the page, backticks in the Markdown copy, and `<code>` in written JSX and HTML.
 - **A donut takes `colors`**, one for each slice.
 - **A chart takes `min` and `max`**, the ends of its axis, so a line between 20,900 and 21,300 shows its shape. A `spark` takes them too. A value outside them is refused, and so is a bar chart whose axis leaves out 0.
+- **`format` on a chart**: `{ "currency": "GBP" }`, `{ "unit": " °C" }` or both, for the numbers of the axis of a bar, line or area chart.
 - **A page takes `description`, `image` and `jsonLd`**, written in its head as a description, a share card and structured data. A folder site could only put the same tags on every page.
 - **`url` in `site.json`** says where the site is published. Each page then names its full address, and the build writes `sitemap.xml`.
 - **`notFound: true` on a page** writes it to `404.html`, which hosts serve for an address the site does not have. `culm dev` serves it too.
@@ -78,6 +79,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A button with a link takes the look's label font, letter case and tracking**, as a button without one did. On a site whose `labelFont` differs from its body font every link button changes its look and its width, and a full row of buttons may wrap. Give the button a `font` to keep the old one.
 - **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells follow the alignment of the table, as the cells under them do; the browser centred them.
 - **A donut with more than one series is refused.** Only the first was drawn.
+- **The numbers of a chart follow the page's language**: `2,5` and `21.000` in German, Persian digits in Persian, and `10,000` for 10000 in English. This is the axis of a bar, line or area chart and the shares of a donut. Labels and names stay as written. A donut on an English page is drawn as before.
 - **The axis of a chart has round steps**: 1, 2 or 5 times a power of ten, up to six of them, and fewer on a low chart. It divided the range by four, so a chart of 0 to 11 tickets counted 2.8, 5.5, 8.3. The axis now ends at the first step past the values, so the bars and lines of every bar, line and area chart with a grid move a little. A `spark`, a `donut` and a chart with `grid: false` are drawn as before.
 - **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
 - **List markers sit inside the list's own box**, unless the list sets a padding. They hung outside it and were cut off at the edge of a phone.

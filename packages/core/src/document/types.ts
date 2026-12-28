@@ -797,6 +797,8 @@ export type ShapeGeometry =
       /** The ends of the axis. One left out follows from the values. Not on a donut. */
       min?: number
       max?: number
+      /** How the figures of the axis are written. The digits and the marks follow the page's language. A bar, line or area chart. */
+      format?: { currency?: string; unit?: string }
     }
   | {
       type: 'diagram'

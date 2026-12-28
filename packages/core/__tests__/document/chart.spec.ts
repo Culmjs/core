@@ -30,7 +30,7 @@ test('an axis has steps of 1, 2 or 5 times a power of ten and ends on one', () =
     [[0.004, 0], '0 0.001 0.002 0.003 0.004'],
     [[0.3], '0 0.05 0.10 0.15 0.20 0.25 0.30'],
     [[-2.04, 1.38], '-3 -2 -1 0 1 2'],
-    [[1e9], '0 200000000 400000000 600000000 800000000 1000000000'],
+    [[1e9], '0 200,000,000 400,000,000 600,000,000 800,000,000 1,000,000,000'],
     [[0, 0], '0 0.2 0.4 0.6 0.8 1.0'],
     [[-7], '-8 -6 -4 -2 0'],
   ]
@@ -65,11 +65,11 @@ test('an end the author gives is exact, and the lines stand on whole steps insid
   const balance = of(21265, 20878, 21040)
   assert.equal(
     figures({ ...balance, min: 20600 }).join(' '),
-    '20600 20800 21000 21200 21400',
+    '20,600 20,800 21,000 21,200 21,400',
   )
   assert.equal(
     figures({ ...balance, min: 20650, max: 21300 }).join(' '),
-    '20800 21000 21200',
+    '20,800 21,000 21,200',
   )
   assert.equal(figures({ ...of(3, 4), max: 10 }).join(' '), '0 2 4 6 8 10')
   // a min equal to every value: the axis runs to 1 above it
@@ -85,7 +85,7 @@ test('an end the author gives is exact, and the lines stand on whole steps insid
   const l = draw({ ...of(20600, 21000), chart: 'area', min: 20600 })
   const area = l.primitives.find(p => p.kind === 'path' && p.fill === 'brand')
   assert.ok(area?.kind === 'path')
-  assert.match(area.d, /^M46 240C.*L460 240L46 240Z$/)
+  assert.match(area.d, /^M52 240C.*L460 240L52 240Z$/)
 })
 
 test('a spark takes both ends, so a flat balance shows its shape', () => {
@@ -131,6 +131,95 @@ test('a range that is wrong, or that leaves a value or a bar’s 0 out, is refus
   ]
   for (const [g, want] of cases)
     assert.match(String(bad(g)), want, JSON.stringify(g))
+})
+
+const pageFigures = (g: Partial<Chart>, lang?: string) =>
+  lowerSceneGeometry(
+    { type: 'chart', chart: 'line', series: [{ values: [0, 21000] }], ...g },
+    undefined,
+    's',
+    undefined,
+    { lang },
+  )!.primitives.flatMap(p =>
+    p.kind === 'text' && p.font === 'sys:mono' ? [p.text] : [],
+  )
+
+test('the figures follow the language of the page', () => {
+  assert.equal(pageFigures({}).join(' '), '0 5000 10,000 15,000 20,000 25,000')
+  assert.equal(
+    pageFigures({}, 'fa').join(' '),
+    '۰ ۵۰۰۰ ۱۰٬۰۰۰ ۱۵٬۰۰۰ ۲۰٬۰۰۰ ۲۵٬۰۰۰',
+  )
+  assert.equal(pageFigures(of(0, 2.4), 'de').join(' '), '0 0,5 1,0 1,5 2,0 2,5')
+})
+
+test('a format adds a currency, a unit or both', () => {
+  const f = (format: Chart['format'], values: number[], lang?: string) =>
+    pageFigures({ ...of(...values), format }, lang)
+  assert.equal(f({ currency: 'GBP' }, [21000]).at(-1), '£25,000')
+  assert.equal(f({ currency: 'GBP' }, [21000], 'de').at(-1), '25.000\u00a0£')
+  // a step below 1 has the pence
+  assert.deepEqual(f({ currency: 'GBP' }, [1.4]), [
+    '£0',
+    '£0.50',
+    '£1.00',
+    '£1.50',
+  ])
+  assert.deepEqual(f({ unit: ' °C' }, [40]).slice(0, 2), ['0 °C', '10 °C'])
+  assert.equal(f({ currency: 'GBP', unit: '/kg' }, [3]).at(-1), '£3.00/kg')
+  // the plot leaves room for the longer figures
+  const grid = (g: Partial<Chart>) =>
+    draw({ ...of(21000), ...g }).primitives.find(p => p.kind === 'line')
+  const left = (g: Partial<Chart>) => {
+    const l = grid(g)
+    return l?.kind === 'line' ? l.x1 : 0
+  }
+  assert.ok(left({ format: { unit: ' passengers' } }) > left({}) + 60)
+})
+
+test('a donut’s shares follow the language too', () => {
+  const l = lowerSceneGeometry(
+    {
+      type: 'chart',
+      chart: 'donut',
+      labels: ['نان', 'کیک'],
+      series: [{ values: [2, 1] }],
+    },
+    undefined,
+    's',
+    undefined,
+    { lang: 'fa' },
+  )!
+  assert.deepEqual(
+    l.primitives.flatMap(p => (p.kind === 'text' ? [p.text] : [])),
+    ['نان (۶۶٫۶۷٪)', 'کیک (۳۳٫۳۳٪)'],
+  )
+})
+
+test('a format that is empty, or on a chart with no axis, is refused in words', () => {
+  assert.equal(bad({ format: { currency: 'EUR' } }), null)
+  assert.equal(bad({ format: { unit: '%' } }), null)
+  for (const format of [
+    { currency: 'eur' },
+    { currency: ['EUR'] },
+    { unit: '' },
+    { unit: 'x'.repeat(13) },
+    { style: 'percent' },
+    'EUR',
+  ])
+    assert.match(
+      String(bad({ format })),
+      /^is not valid for its type\. .*format\?/,
+    )
+  assert.equal(
+    bad({ format: {} }),
+    'has an empty format: give it a currency, a unit or both.',
+  )
+  for (const chart of ['spark', 'donut'])
+    assert.equal(
+      bad({ chart, format: { unit: '%' } }),
+      'has a format, which only the axis of a bar, line or area chart uses.',
+    )
 })
 
 test('a spark, a donut and a chart with no grid are drawn as they were in beta.10', () => {

@@ -1128,7 +1128,7 @@ const GEOMETRY: Record<string, string> = {
   arc: 'start and end (-720 to 720), cx?, cy?, r? (0.5 to 10000), inner? (0 to 10000), view?',
   wave: 'amp (0 to 5000), freq (0.1 to 64), phase? (-100 to 100), y?, closeBottom? (true or false), view?',
   chart:
-    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), view?',
+    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), format? ({"currency"?: three capital letters, "unit"?: 1 to 12 characters}), view?',
   diagram:
     'nodes (1 to 32 of {"id", "label", "sub"?, "col"?, "row"?, "fill"?}), edges (at most 64 of [from id, to id, label?]), dir? ("LR" or "TB"), view?',
   contours:
@@ -1246,6 +1246,7 @@ export function geometryBad(v: unknown): string | null {
           'colors',
           'min',
           'max',
+          'format',
         ) &&
         oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
         Array.isArray(v.series) &&
@@ -1269,6 +1270,14 @@ export function geometryBad(v: unknown): string | null {
         (v.legend === undefined || typeof v.legend === 'boolean') &&
         (v.min === undefined || isNum(v.min, -1e9, 1e9)) &&
         (v.max === undefined || isNum(v.max, -1e9, 1e9)) &&
+        (v.format === undefined ||
+          (isObj(v.format) &&
+            only(v.format, ['currency', 'unit']) &&
+            (v.format.currency === undefined ||
+              (isStr(v.format.currency) &&
+                /^[A-Z]{3}$/.test(v.format.currency))) &&
+            (v.format.unit === undefined ||
+              (isStr(v.format.unit, 12) && v.format.unit !== '')))) &&
         viewOk(v.view)
       ))
         return wrongGeometry(v.type)
@@ -1295,6 +1304,13 @@ export function geometryBad(v: unknown): string | null {
           checkColor(s.color) === undefined
         )
           return 'names a chart series colour that is not allowed.'
+      if (v.format !== undefined) {
+        if (v.chart === 'donut' || v.chart === 'spark')
+          return 'has a format, which only the axis of a bar, line or area chart uses.'
+        const { currency, unit } = v.format as Record<string, unknown>
+        if (currency === undefined && unit === undefined)
+          return 'has an empty format: give it a currency, a unit or both.'
+      }
       if (v.min !== undefined || v.max !== undefined) {
         const { min = -Infinity, max = Infinity } = v as {
           min?: number
