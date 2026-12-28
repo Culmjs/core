@@ -8,7 +8,7 @@ import {
   type TokensList,
 } from 'marked'
 import { CODE_NAMES, type ComponentProp } from '@culmjs/core'
-import { ANCHOR_RE, PAGE_KEYS } from '@culmjs/core/internal/projection'
+import { ANCHOR_RE, PAGE_KEYS, SLUG_RE } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import {
   MAX_NESTING,
@@ -32,19 +32,25 @@ const linesOf = (text: string) =>
 /**
  * What a Markdown page may hold. The time to read a text grows with its length times its marks, so both have an end; a page of the
  * longest text is read in seconds. The longest text of this repo's docs has 11,177 characters, the longest file 311,000, the most marks
- * in one text are 36, and the pages of the example sites are far below that.
+ * in one text are 36, the longest list item 37,689 characters, the most lines of a quote 201 and the deepest nest 3.
  */
 export const MD_LIMITS = {
   /** characters of the file */
   file: 500_000,
   /** characters of a paragraph, a heading or a cell */
   text: 20_000,
+  /** characters of a list item or a quote, all that is in it included: each level reads them again */
+  inside: 50_000,
+  /** lines of one */
+  lines: 1000,
+  /** times a quote goes on after a line with no `>` */
+  broken: 50,
   /** groups of `*`, `_` and `~` in one that could start or end a style */
-  marks: 200,
+  marks: 100,
   /** cells of a table: a page holds as many blocks */
   cells: 2000,
   /** lists, quotes and styles inside each other */
-  depth: 32,
+  depth: 10,
 }
 /** The runs a text holds (`runs` of the text block), where each change of style starts one, and their characters. */
 const MAX_RUNS = 50
@@ -229,9 +235,24 @@ const linesIn = (s: string) => s.split('\n').length - 1
 const px = (n: number) => ({ n, unit: 'px' })
 const CALLOUT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)(?:\n|$)/i
 
+/** Why a list item or a quote is not read, or nothing. */
+const tooMuch = (chars: number, lines: number) => {
+  const [has, most, of] =
+    chars > MD_LIMITS.inside
+      ? [chars, MD_LIMITS.inside, 'characters']
+      : [lines, MD_LIMITS.lines, 'lines']
+  return has > most
+    ? `This list item or quote has ${count(has)} ${of}; one holds ${count(most)} at most. Make several of it, or put a part of it outside.`
+    : undefined
+}
+/** The first line of a list item and of a quote, and another line at the margin that ends both. */
+const ITEM = /^ {0,3}(?:[*+-]|\d{1,9}[.)])(?:[ \t]|$)/
+const QUOTE = /^ {0,3}>/
+const ENDS = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|```|~~~|<(?:[a-z].*>|!--))/i
+
 /** What the reader leaves unread, in place of its tokens: `runsOf` and `blocks` refuse it at its line. */
-const unread = (raw: string, why: string): Token =>
-  ({ type: 'unread', raw, text: why }) as Tokens.Generic
+const unread = (raw: string, why: string, below = 0): Token =>
+  ({ type: 'unread', raw, text: why, below }) as Tokens.Generic
 
 /** `*`, `_` and `~` where they may start or end a style: a `_` inside a word cannot. */
 const marksIn = (s: string) =>
@@ -243,7 +264,7 @@ const marksIn = (s: string) =>
 class Reader extends Lexer {
   constructor(
     /** how deep the text it reads already is */
-    private level: number,
+    public level: number,
     links?: TokensList['links'],
   ) {
     // `marked.use` elsewhere in this process changes its shared defaults, not these
@@ -255,6 +276,11 @@ class Reader extends Lexer {
     tokens = [] as unknown as TokensList,
     clipped?: boolean,
   ) {
+    const why = this.level ? tooMuch(src.length, linesIn(src)) : undefined
+    if (why) {
+      tokens.push(unread(src, why))
+      return tokens
+    }
     return this.deeper(
       src,
       tokens,
@@ -324,22 +350,81 @@ class Plain extends Tokenizer {
     return undefined
   }
 }
-/** A row of a table is filled up to the cells of its head, so a wide head over many rows is counted before a cell is made. */
+/**
+ * A row of a table is filled up to the cells of its head, so a wide head over many rows is counted before a cell is made. It is counted
+ * where a heading is looked for, just before a table: `marked` reads a long list item in a line with its length only while `table` is
+ * its own, and keeps the tabs of code in a list only while no extension reads blocks.
+ */
 class Tables extends Tokenizer {
-  override table(src: string) {
+  override heading(src: string) {
+    return super.heading(src) ?? this.wide(src) ?? this.long(src)
+  }
+  /** What was left of the file after the list or quote looked at last: its lines are not gone through again. */
+  private left = Infinity
+  /**
+   * A list item or a quote that `marked` would take long over before anything is asked of it: it puts the lines of an item together one by
+   * one, and reads all that is above once more each time a quote goes on after a line with no `>`.
+   */
+  private long(src: string) {
+    const quote = QUOTE.test(src)
+    // a list further in was looked at with the item it is in
+    const top = (this.lexer as Reader).level === 1
+    if (top ? src.length > this.left || !(quote || ITEM.test(src)) : !quote)
+      return undefined
+    let item = 0
+    let end = 0
+    let blank = false
+    let bare = false
+    let times = 0
+    let lines = 0
+    let above = 0
+    while (end < src.length) {
+      const next = src.indexOf('\n', end) + 1 || src.length
+      const line = src.slice(end, next).trimEnd()
+      const marked = QUOTE.test(line)
+      const starts = ITEM.test(line)
+      if (quote) {
+        if (!line || (!marked && (starts || ENDS.test(line)))) break
+        if (marked && bare) times++
+        bare = !marked
+      } else if (starts) {
+        if (tooMuch(end - item, lines - above)) break
+        item = end
+        above = lines
+      } else if (marked || ENDS.test(line) || (blank && /^\S/.test(line))) break
+      blank = !line
+      end = next
+      lines++
+    }
+    if (top) this.left = src.length - end
+    const why =
+      tooMuch(end - item, lines - above) ??
+      (times > MD_LIMITS.broken
+        ? `This quote goes on ${count(times)} times after a line with no ">". Put ">" before each of its lines.`
+        : undefined)
+    return why === undefined
+      ? undefined
+      : (unread(src.slice(0, end), why, above) as Tokens.Heading)
+  }
+  private wide(src: string) {
     // the line of dashes, which is cheap to look for
     if (!/^.*\n[ \t|:-]+(?:\n|$)/.test(src)) return undefined
-    const raw = this.rules.block.table.exec(src)?.[0]
-    const cells =
-      raw === undefined
-        ? 0
-        : raw.split('\n', 1)[0]!.split('|').length * linesIn(raw)
-    return cells > MD_LIMITS.cells
-      ? (unread(
-          raw!,
-          `This table has about ${count(cells)} cells; one holds ${count(MD_LIMITS.cells)} at most. Make smaller tables of it.`,
-        ) as Tokens.Table)
-      : super.table(src)
+    const { block } = this.rules
+    const raw = block.table.exec(src)?.[0]
+    if (raw === undefined) return undefined
+    const cells = raw.split('\n', 1)[0]!.split('|').length * linesIn(raw)
+    if (
+      cells <= MD_LIMITS.cells ||
+      // these are looked for before a table
+      [block.hr, block.blockquote, block.list, block.html, block.def].some(r =>
+        r.test(src),
+      )
+    )
+      return undefined
+    return unread(
+      raw,
+      `This table has about ${count(cells)} cells; one holds ${count(MD_LIMITS.cells)} at most. Make smaller tables of it.`,
+    ) as Tokens.Heading
   }
 }
 
@@ -349,6 +434,8 @@ class Tables extends Tokenizer {
  */
 export function readMarkdown(file: string, front: Front, site: MdSite) {
   const problems: Refusal[] = [...front.problems]
+  /** What is said and does not stop a build. */
+  const notes: Refusal[] = []
   const no = (message: string, line: number) =>
     void problems.push({ message, line })
   const places = new Map<string, number>()
@@ -395,11 +482,19 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     }
     const href = decoded(typed)
     if (/^(https?:|mailto:|#)/i.test(href)) return { url: href }
-    if (/^\/(?!\/)/.test(href))
-      // one that is no page is written as one, so that it is said as in a JSON page
-      return site.hasPage(href) || !site.answers(href)
-        ? { page: href.split(/[?#]/)[0]! }
-        : { url: href }
+    // a browser reads a backslash as a slash, so it may name another host
+    if (/^\/(?!\/)[^\\\p{Cc}]*$/u.test(href)) {
+      if (site.hasPage(href)) return { page: href }
+      if (site.answers(href)) return { url: href }
+      const page = href.split(/[?#]/)[0]!.replace(/(?<=.)\/$/, '')
+      // written as a page, so that it is said as in a JSON page
+      if (SLUG_RE.test(page)) return { page }
+      notes.push({
+        message: `It links to "${href.slice(0, 80)}", which no page of the site can have as its address, so its words are drawn with no link. If another app answers there, write its full address (https:).`,
+        line,
+      })
+      return undefined
+    }
     const to = pathOf(href)
     if (to?.path.endsWith('.md')) {
       const slug = site.slugOf(to.path)
@@ -1019,7 +1114,10 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
           html(t.raw, start)
           break
         case 'unread':
-          no((t as Tokens.Generic).text as string, start)
+          no(
+            (t as Tokens.Generic).text as string,
+            start + ((t as Tokens.Generic).below as number),
+          )
           break
         default:
           no(`"${t.type}" is not read in a Markdown page.`, start)
@@ -1088,6 +1186,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
 
   return {
     problems,
+    notes,
     parsed: {
       value: page as unknown,
       errors: [],

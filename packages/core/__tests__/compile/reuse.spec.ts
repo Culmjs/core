@@ -10,6 +10,7 @@ import {
   type SiteDocument,
 } from '../../src/index.ts'
 import { pageKeys } from '../../src/compile/reuse.ts'
+import { compileOne } from '../../src/compile/site.ts'
 import { idsOn } from '../../src/document/sections.ts'
 import { examplesFixture } from '../islandKit.ts'
 import {
@@ -514,6 +515,11 @@ test('a link finds a part that only the language of its page gives the header', 
     f => f.path === 'index.html',
   )!.content
   assert.match(String(html), /href="\/fr#haut"/)
+})
+
+test('a page is compiled from six things, each in its key', () => {
+  // the guard cannot see a new one: put it in the key first (`pageKeys` in compile/reuse.ts), or an old page is published
+  assert.equal(compileOne.length, 6)
 })
 
 test('the guard notices a read of another page, of rows and of the registry that is not in the key', () => {

@@ -95,7 +95,7 @@ const cacheControl = (c: boolean | number) =>
  * One page and what the site takes of it, all of which is kept for the next build. It stands outside `compileSite`, so that it reads
  * nothing but what it is given: each argument is in the key of the page (`pageKeys`), and a new one belongs there too.
  */
-function compileOne(
+export function compileOne(
   doc: SiteDocument,
   page: BuiltPage,
   options: CompileOptions,
