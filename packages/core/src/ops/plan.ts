@@ -427,6 +427,12 @@ export function projectOps(
   return r.ok ? { ok: true, doc: r.doc } : r
 }
 
+/** What a batch made and changed, as the diff reports it, so the two cannot disagree. */
+const changesOf = (doc: SiteDocument, work: SiteDocument) => {
+  const d = diffAll(doc, work)
+  return { ...affected(d), pages: d.pages }
+}
+
 /** Validate the actual final projection, then diff it. Touches no store. With `surface`, the batch is for a runtime surface; the site's own checks still run. */
 export function plan(
   doc: SiteDocument,
@@ -440,6 +446,7 @@ export function plan(
     SITE,
     site.droppedValue,
     brokenLinks,
+    changesOf,
     doc,
     registry,
     request,
@@ -448,16 +455,17 @@ export function plan(
   )
 }
 
-/** `plan` for a runtime surface, without the site's operations and checks, so the surface client leaves them out. */
+/** `plan` for a runtime surface, without the site's operations and checks and the diff, so the surface client leaves them out: a surface compares what it draws. */
 export function planSurface(
   doc: SiteDocument,
   registry: Registry,
   request: SurfaceRequest,
   allow: Allow | undefined,
   profile: SurfaceProfile,
-): PlanResult {
+): { ok: true; doc: SiteDocument } | Extract<PlanResult, { ok: false }> {
   return planWith(
     SURFACE_TABLE,
+    undefined,
     undefined,
     undefined,
     undefined,
@@ -474,6 +482,7 @@ function planWith(
   checks: SiteChecks | undefined,
   droppedValue: typeof site.droppedValue | undefined,
   findBroken: typeof brokenLinks | undefined,
+  changes: typeof changesOf | undefined,
   doc: SiteDocument,
   registry: Registry,
   request: ChangeRequest | SurfaceRequest,
@@ -547,13 +556,10 @@ function planWith(
       }
     }
 
-    // What the batch made and changed is what the diff reports, so the two cannot disagree.
-    const d = diffAll(doc, work)
     return {
       ok: true,
       doc: work,
-      ...affected(d),
-      pages: d.pages,
+      ...(changes?.(doc, work) ?? { created: [], changed: [], pages: [] }),
       notes: [...notes, ...(findBroken?.(doc, work) ?? [])],
     }
   } catch (e) {

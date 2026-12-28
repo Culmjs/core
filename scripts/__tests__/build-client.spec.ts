@@ -1,21 +1,37 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { SCHEMA_VERSION } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  ICONS,
+  KINDS,
+  SCHEMA_VERSION,
+} from '@culmjs/core'
 import { test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
-import { renderClient } from '../build-client.ts'
+import { P } from '../../packages/surface/__tests__/kit.ts'
+import { createSurface } from '../../packages/surface/src/index.ts'
+import { renderClient, renderClientIcons } from '../build-client.ts'
 
-test('client.js is self-contained and deterministic', t => {
-  const text = renderClient()
-  assert.equal(text, renderClient())
+test('client.js is self-contained and deterministic', async t => {
+  const text = await renderClient()
+  assert.equal(text, await renderClient())
   const brotli = brotliCompressSync(text).length
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
+  // provisional: 170,958 with this lane's cuts, set again when the lanes of beta.11 are together
+  assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
   // site-only pieces stay out of a surface's client: the page-view beacon (its file, its settings and its validation), the vendor table
@@ -48,7 +64,7 @@ test('client.js exports emptySite and the core SCHEMA_VERSION, and a surface see
   const dir = mkdtempSync(join(tmpdir(), 'culm-client-'))
   try {
     const file = join(dir, 'client.js')
-    writeFileSync(file, renderClient())
+    writeFileSync(file, await renderClient())
     const m = await import(pathToFileURL(file).href)
     assert.equal(typeof m.emptySite, 'function')
     assert.equal(m.SCHEMA_VERSION, SCHEMA_VERSION)
@@ -69,13 +85,17 @@ test('client.js exports emptySite and the core SCHEMA_VERSION, and a surface see
   }
 })
 
-test('client.js carries the Lucide shapes, so it and the THIRD_PARTY_NOTICES of core and surface carry the Lucide and Feather notices', () => {
-  const text = renderClient()
-  assert.ok(text.includes('m22 7-8.991 5.727'), 'the mail icon is bundled')
-  assert.match(
-    text.slice(0, 300),
-    /^\/\*! [^\n]*Lucide[^\n]*ISC[^\n]*Feather[^\n]*MIT[^\n]*THIRD_PARTY_NOTICES/,
-  )
+test('client.js and client-icons.js carry Lucide shapes, so they and the THIRD_PARTY_NOTICES of core and surface carry the Lucide and Feather notices', async () => {
+  const [client, icons] = [await renderClient(), await renderClientIcons()]
+  assert.ok(!client.includes('m22 7-8.991 5.727'), 'the mail icon is left out')
+  assert.ok(icons.includes('m22 7-8.991 5.727'), 'the mail icon is in its file')
+  // the client keeps the two it draws itself
+  assert.ok(client.includes('M20 6 9 17l-5-5'), 'the tick is bundled')
+  for (const text of [client, icons])
+    assert.match(
+      text.slice(0, 300),
+      /^\/\*! [^\n]*Lucide[^\n]*ISC[^\n]*Feather[^\n]*MIT[^\n]*THIRD_PARTY_NOTICES/,
+    )
   for (const pkg of ['core', 'surface']) {
     const licence = readFileSync(
       new URL(`../../packages/${pkg}/THIRD_PARTY_NOTICES`, import.meta.url),
@@ -96,7 +116,110 @@ test('client.js carries the Lucide shapes, so it and the THIRD_PARTY_NOTICES of 
   }
 })
 
-test('the checks only a site needs stay out of the client', () => {
+test('the checks only a site needs stay out of the client', async () => {
   // one sentence of the site's checks: they come together, about 60 KB of them
-  assert.ok(!renderClient().includes('is no block of the header'))
+  const text = await renderClient()
+  for (const [what, words] of Object.entries({
+    'a check of a site': 'is no block of the header',
+    'the shader parser': 'host declarations only',
+    'the size sets of a picture': 'srcset',
+    'the diff of two sites': '"moved"',
+  }))
+    assert.ok(!text.includes(words), what)
+})
+
+type ClientModule = {
+  createSurface: typeof createSurface
+  createRegistry: typeof createRegistry
+}
+/** Runs `f` with the bundle, loaded as a page loads it. */
+async function withClient(f: (m: ClientModule) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'culm-client-'))
+  try {
+    const file = join(dir, 'client.js')
+    writeFileSync(file, await renderClient())
+    f((await import(pathToFileURL(file).href)) as ClientModule)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+const kinds = Object.keys(KINDS).filter(
+  k => !['embed', 'island', 'instance'].includes(k),
+)
+
+test('client.js answers every line of the recorded streams, and draws them, as the source does', async () => {
+  const streams = new URL(
+    '../../packages/surface/__tests__/streams/',
+    import.meta.url,
+  )
+  const run = (m: ClientModule, file: string) => {
+    const made = m.createSurface({
+      registry: m.createRegistry(),
+      look: LOOK,
+      profile: { ...P, blocks: [], kinds, elements: 1500 },
+      icons: ICONS,
+      id: 's',
+    })
+    assert.ok(made.ok)
+    const { lines } = made.surface
+      .stream()
+      .write(readFileSync(new URL(file, streams), 'utf8') + '\n')
+    return { lines, snapshot: made.surface.snapshot() }
+  }
+  const files = readdirSync(streams).filter(f => f.endsWith('.jsonl'))
+  assert.ok(files.length > 5)
+  await withClient(m => {
+    for (const f of files)
+      assert.deepEqual(run(m, f), run({ createSurface, createRegistry }, f), f)
+  })
+})
+
+test('an app that passes two icons draws two, and a third is a notice', async () => {
+  await withClient(m => {
+    const made = m.createSurface({
+      registry: m.createRegistry(),
+      look: LOOK,
+      profile: { ...P, blocks: [], kinds },
+      icons: { mail: ICONS.mail, github: ICONS.github },
+    })
+    assert.ok(made.ok)
+    const r = made.surface.apply(
+      ['mail', 'github', 'copy'].map(name => ({
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: { id: name, kind: 'icon', props: { name } },
+      })) as never,
+    )
+    assert.ok(r.ok, JSON.stringify(r))
+    assert.deepEqual(
+      r.notices?.map(n => [n.nodeId, n.path]),
+      [['copy', 'props.name']],
+    )
+    const drawn = JSON.stringify(r.patch.nodes)
+    assert.equal(drawn.split('"svg"').length - 1, 2)
+    assert.ok(drawn.includes('m22 7-8.991 5.727'))
+  })
+})
+
+test('a plug-in with a GPU effect is registered by the client too', async () => {
+  await withClient(m => {
+    const r = m.createRegistry({ gpu: { enabled: true } } as never)
+    r.use({
+      name: 'mist',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'declarative',
+      effects: [
+        {
+          name: 'fog',
+          tier: 3,
+          source: 'vec4 shade(vec2 uv){return vec4(u_set_tint,1.0);}',
+          settings: { tint: { type: 'color', default: '#112233' } },
+        },
+      ],
+    } as never)
+    assert.ok(r.effect('fog'))
+  })
 })

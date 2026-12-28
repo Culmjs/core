@@ -29,7 +29,7 @@ const withPage = (client: Client, ...children: Node[]) => {
 test('the surface client takes queryWidth, atWidth and has, and refuses their shapes and the two checks of a placed tree as a site does, in the same words', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'culm-query-'))
   try {
-    const source = renderClient()
+    const source = await renderClient()
     const file = join(dir, 'client.js')
     writeFileSync(file, source)
     const client = (await import(pathToFileURL(file).href)) as Client & {

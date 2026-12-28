@@ -20,7 +20,7 @@ A profile that breaks the `column`, `layout`, `elements` and `depth` rules is re
 
 Every drawn element counts, the parts of a `shape` and of an icon included: a stroked path shape is 2 elements. The answer of `apply`, `setData`, `setLayout` and `setScheme`, and `state()`, have the count and the depth of what is drawn, as `elements` and `depth`. The whole surface is compiled again for each batch, so the time of one grows with the count: at 1,400 elements it is about eight times what it is at 160.
 
-An `icon` takes the same names on a surface as on a site, the five of `thumbs-up`, `thumbs-down`, `refresh-cw`, `chevrons-up-down` and `loader-circle` included. A name outside core's icon table (and outside the `icons` the host passes) validates and draws nothing on a surface: the name is left for the host to resolve, and a [notice](#notices) names it.
+An `icon` takes the same names on a surface as on a site, the five of `thumbs-up`, `thumbs-down`, `refresh-cw`, `chevrons-up-down` and `loader-circle` included. In client mode the names are known and the drawings are not: the host passes them from `@culmjs/surface/client-icons`. A name outside core's icon table (and outside the `icons` the host passes) validates and draws nothing on a surface: the name is left for the host to resolve, and a [notice](#notices) names it.
 
 A batch holds at most 200 operations. `data` and `setData` hold at most 1,000,000 characters of JSON. Past either, the call is refused with `RESOURCE_LIMIT_EXCEEDED`. Every such refusal for a ceiling (`elements`, `depth`, `data`, `ops`) carries `measured` and `limit`. The measured figures are in [limits.md](limits.md#culmjssurface).
 

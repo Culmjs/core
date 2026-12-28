@@ -216,6 +216,8 @@ test('pack:all installs core, tools, webmcp, surface and culmjs; packed CLI and 
       'package/dist/page.d.ts',
       'package/dist/client.js',
       'package/dist/client.d.ts',
+      'package/dist/clientIcons.js',
+      'package/dist/clientIcons.d.ts',
       'package/dist/mcpApps.js',
       'package/dist/mcpApps.d.ts',
       'package/dist/frameSource.js',

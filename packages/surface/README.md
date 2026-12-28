@@ -25,12 +25,13 @@ A surface is a one-page Culm document that a product draws in part of its own pa
 
 Install the beta: `npm install @culmjs/surface@beta @culmjs/core@beta`. `@culmjs/core` is a peer dependency of the same version. Node 22.18 or later.
 
-| Entry                      | Where   | What it holds                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@culmjs/surface`          | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `OUTLINE_VERSION`, `ORDER_RULES`, the same `createRegistry`, `emptySite`, `LOOK_FAMILIES`, `SCHEMA_VERSION` and `API_VERSION` as the client entry (from your `@culmjs/core`), and the types `DescribeOptions`, `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
-| `@culmjs/surface/mount`    | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                                                                                                                                                                                                    |
-| `@culmjs/surface/client`   | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `LOOK_FAMILIES`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                                                                                                                                                                                        |
-| `@culmjs/surface/mcp-apps` | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)                                                                                                                                                                                                 |
+| Entry                          | Where   | What it holds                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@culmjs/surface`              | Node    | `createSurface`, `describeSurface`, `DESCRIBE_VERSION`, `OUTLINE_VERSION`, `ORDER_RULES`, the same `createRegistry`, `emptySite`, `LOOK_FAMILIES`, `SCHEMA_VERSION` and `API_VERSION` as the client entry (from your `@culmjs/core`), and the types `DescribeOptions`, `Changed`, `Surface`, `SurfaceOptions`, `Content`, `Patch`, `PatchElement`, `SurfaceEvent`, `LineResult`, `StreamStep` and `SurfaceStream` |
+| `@culmjs/surface/mount`        | Browser | One ES module. Its only runtime export is `mountSurface`. Types: `MountOptions`, `SurfaceView`                                                                                                                                                                                                                                                                                                                    |
+| `@culmjs/surface/client`       | Browser | One self-contained ES module exporting `createSurface`, `createRegistry`, `emptySite`, `LOOK_FAMILIES`, `SCHEMA_VERSION` and `API_VERSION`                                                                                                                                                                                                                                                                        |
+| `@culmjs/surface/client-icons` | Browser | `ICONS`, the drawings of Culm's own icons for the client entry                                                                                                                                                                                                                                                                                                                                                    |
+| `@culmjs/surface/mcp-apps`     | Node    | `mcpAppsResource`, `mcpAppsActionTool` and `MCP_APPS_ACTION_TOOL`: a surface served as an MCP Apps view. See [generative-ui.md](https://github.com/Culmjs/core/blob/main/docs/app/generative-ui.md#mcp-apps-view)                                                                                                                                                                                                 |
 
 ## Server mode
 
@@ -89,7 +90,7 @@ Options of `createSurface`:
 - `revision`: the saved document's revision. Only with `document`.
 - `data`: the rows for lists and other sources.
 - `links`: the `Links` that turn a file id into an address.
-- `icons`: the site's icons.
+- `icons`: the site's icons, by their `<set>:<name>`. In client mode also the drawings of Culm's own icons, by their plain names (see [Client mode](#client-mode)).
 - `fonts`: the site's fonts, by slug: what each `fonts/<slug>/font.json` holds. An `up:` font that is used and not here, or whose entry cannot be read, draws as the system's, and `notices` says which and why.
 - `fontBase`: the address that font files load from. No package holds a font file: you put them there. A font of your own (`up:literata`) loads from `<fontBase>/literata/<file>`, with the file name in its `fonts` entry. A font of Culm's catalogue (`cat:inter`) loads from `<fontBase>/inter.woff2`.
 
@@ -203,6 +204,22 @@ List an island in `profile.islands`, register it with `drawn: 'host'`, and give 
 
 ## Client mode
 
+Prefer server mode when you have a server: the page then loads the mount alone, about 10 KB with Brotli, where the client entry is about 170 KB, since it holds the checks and the compiler. Client mode is for a page that has to make a surface with no server to ask.
+
+The client entry has the names of Culm's own icons and not their drawings, which are about 11 KB more. Pass those your surfaces use, or all of them; an icon with no drawing leaves its place empty and is named in `notices`:
+
+```ts
+import { ICONS } from '@culmjs/surface/client-icons'
+import { createSurface } from '@culmjs/surface/client'
+
+const made = createSurface({
+  registry,
+  profile,
+  look,
+  icons: { mail: ICONS.mail, copy: ICONS.copy },
+})
+```
+
 Load the module when it is first needed (the path is wherever your product serves `client.js`):
 
 ```ts
@@ -245,7 +262,7 @@ Set `rows` before you call `surface.setData(rows)`, as `save` runs inside that c
 
 ## Package pieces
 
-`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is reported, not capped: 163,968 B Brotli at 0.0.1-beta.10.
+`createSurface({ ..., pieces })` takes the components of an approved package the product offers, and `profile.pieces` names (by component id) the ones this surface may hold. The agent may place an `instance` of one and set its settings, never edit its tree. A piece with an island is refused. Pass the same `pieces` again on restore. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#package-pieces). The client bundle is held under 175,000 B Brotli by a test; its size is in [limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md).
 
 ## Streaming
 

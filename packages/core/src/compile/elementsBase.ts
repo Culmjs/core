@@ -202,6 +202,15 @@ export function glyph(
     }
   }
   if (typeof name !== 'string' || !Object.hasOwn(ICONS, name)) return null
+  // the browser bundle of a surface has the names alone: the app passes the drawings it needs, checked as those of a file are
+  const content =
+    ICONS[name as keyof typeof ICONS] ||
+    (icons && Object.hasOwn(icons, name)
+      ? siteIcon(
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${icons[name]}</svg>`,
+        )?.body
+      : undefined)
+  if (!content) return null
   return {
     tag: 'svg',
     attrs: {
@@ -216,7 +225,7 @@ export function glyph(
       'stroke-linejoin': 'round',
       ...attrs,
     },
-    raw: { kind: 'icon', content: ICONS[name as keyof typeof ICONS] },
+    raw: { kind: 'icon', content },
   }
 }
 

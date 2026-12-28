@@ -89,7 +89,10 @@ export async function openProduct(): Promise<Product> {
       return { type: 'text/javascript', body }
     }
     if (path === '/client.js')
-      return { type: 'text/javascript', body: (client ??= renderClient()) }
+      return {
+        type: 'text/javascript',
+        body: (client ??= await renderClient()),
+      }
     if (path.startsWith('/f/')) return { type: 'image/png', body: PNG }
     if (path.startsWith('/fonts/'))
       return { type: 'font/woff2', body: new Uint8Array([119, 79, 70, 50]) }

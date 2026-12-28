@@ -114,7 +114,7 @@ test('client.js refuses what it refused at d2ebe8d3, with the same problems', as
   const dir = mkdtempSync(join(tmpdir(), 'culm-parity-'))
   try {
     const file = join(dir, 'client.js')
-    writeFileSync(file, renderClient())
+    writeFileSync(file, await renderClient())
     const got = runProbes((await import(pathToFileURL(file).href)) as Client)
     assert.deepEqual(Object.keys(BASELINE.probes), Object.keys(PROBES))
     for (const [name, was] of Object.entries(BASELINE.probes)) {
