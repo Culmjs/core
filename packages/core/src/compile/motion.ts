@@ -811,20 +811,21 @@ const printed = (w: Node, both: boolean) => {
   )
   return both ? on.every(Boolean) : on.some(Boolean)
 }
-/** How many letters a printed page has of a block. */
+const hasMath = (w: Node) =>
+  Array.isArray(w.props?.runs) && (w.props.runs as Run[]).some(r => r?.math)
+/** How many letters a printed page has of a block. A formula and a chart have words that the document does not hold: one each. */
 const letters = (w: Node, both = false): number =>
   printed(w, both)
     ? (w.children ?? []).reduce(
         (n, c) => n + letters(c, both),
-        textOf(w).length,
+        textOf(w).length + +(w.kind === 'island' || hasMath(w)),
       )
     : 0
 /** Whether a block has a picture in it, or what is as good as one: a formula, a chart. */
 const pictured = (w: Node): boolean =>
   printed(w, false) &&
   (['image', 'shape', 'icon', 'island'].includes(w.kind) ||
-    (Array.isArray(w.props?.runs) &&
-      (w.props.runs as Run[]).some(r => r?.math)) ||
+    hasMath(w) ||
     !!w.style?.base?.bgImage ||
     (w.children ?? []).some(pictured))
 /** Whether a block that lies over its parent fills it. */

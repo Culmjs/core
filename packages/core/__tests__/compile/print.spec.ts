@@ -292,6 +292,15 @@ test('what a frame cuts, moves by its height or makes flat prints whole and in i
       { scaleX: 0.5, scaleY: 1 },
     ],
   )
+  // a formula and a chart have words too, which are not in the document
+  const formula: Node = {
+    ...node('a', 'text'),
+    props: { runs: [{ math: '<math><mi>E</mi></math>' }] },
+  }
+  for (const kid of [formula, node('a', 'island')])
+    assert.deepEqual(end({ clipRight: 100 }, { clipRight: 50 }, [], kid), {
+      clipRight: 0,
+    })
   // no words are lost with a part of a picture
   assert.deepEqual(
     end({ clipRight: 0 }, { clipRight: 50 }, [], node('a', 'image')),
