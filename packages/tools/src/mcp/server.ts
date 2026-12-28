@@ -24,9 +24,11 @@ import {
   type Data,
   type Look,
   type Manifest,
+  type Node,
   type Problem,
   type Registry,
   type SiteDocument,
+  walk,
 } from '@culmjs/core'
 import {
   READ_CAP,
@@ -65,9 +67,11 @@ import { nameHint } from '../cli/blank.ts'
 import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
 import {
+  clip,
   findNodes,
   indexOf,
   pathIndex,
+  textOf,
   treesOf,
   type Hit,
 } from '../jsx/find.ts'
@@ -2590,13 +2594,7 @@ export function createMcpServer(o: McpOptions): Server {
           view && findNodes(view, registry, { id: w.id, tree: w.tree })
         const h = hit && 'hits' in hit ? hit.hits[0] : undefined
         if (!h) continue
-        const one = compactHit(view!, h, w.full)
-        // a subtree too large to share the reply is left to find
-        nodes.push(
-          json(one).length > 2500
-            ? { ...compactHit(view!, h, false), cut: true }
-            : one,
-        )
+        nodes.push(compactHit(view!, h, w.full))
       }
     }
     // The reply as it will be sent is what is sized: the lists that can be cut are `read`, the measurement's lists and the section ids.
@@ -2635,6 +2633,38 @@ export function createMcpServer(o: McpOptions): Server {
         ...(kept.read ? { read: kept.read } : {}),
         ...(r && gone ? { read: { error: gone } } : {}),
       }
+    }
+    // What does not fit whole is listed: the largest block first, each as its ids, then with fewer rows.
+    const over = () => json(shape()).length > READ_CAP
+    while (nodes && over()) {
+      const size = (n: Obj) => ('node' in n ? json(n).length : 0)
+      const at = nodes.reduce<number>(
+        (big, n, i) => (size(n) > size(nodes[big]!) ? i : big),
+        0,
+      )
+      if (!nodes[at] || !size(nodes[at])) break
+      const { node, ...hit } = nodes[at]
+      const list: unknown[] = []
+      walk(node as Node, n => {
+        const words = textOf(n).trim()
+        list.push([n.id, n.kind, ...(words ? [clip(words, 24)] : [])])
+      })
+      nodes[at] = {
+        ...hit,
+        cut: true,
+        nodes: list,
+        more: `find {id: "${hit.id as string}", full: true}`,
+      }
+    }
+    while (over()) {
+      const n = (nodes ?? [])
+        .filter(x => (x.nodes as unknown[] | undefined)?.length)
+        .sort((x, y) => json(y.nodes).length - json(x.nodes).length)[0]
+      if (!n) break
+      const list = n.nodes as unknown[]
+      const keep = Math.floor(list.length * 0.8)
+      n.left = ((n.left as number | undefined) ?? 0) + list.length - keep
+      n.nodes = list.slice(0, keep)
     }
     for (;;) {
       if (json(shape()).length <= READ_CAP) break

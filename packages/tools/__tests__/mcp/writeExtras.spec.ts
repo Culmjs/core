@@ -329,19 +329,62 @@ test('with findings for 90 nodes and a read of 30 sections the reply stays under
   assert.ok(alone.text.length > READ_CAP / 2)
 })
 
+test('read gives a block whole while the reply has room, and its ids in order when it has none', async () => {
+  const wrap = async (n: number, words: string) => {
+    const { call } = await connect()
+    const r = await call('write', {
+      baseRevision: 0,
+      page: 'home',
+      ops: insert({
+        kind: 'column',
+        id: 'wrap',
+        children: Array.from({ length: n }, (_, i) => ({
+          kind: 'text',
+          id: `n${i + 1}`,
+          text: words,
+        })),
+      }),
+      read: true,
+    })
+    assert.equal(r.error, false, r.text)
+    assert.ok(r.text.length <= READ_CAP)
+    return r.json
+  }
+  const whole = await wrap(8, 'x'.repeat(300))
+  assert.ok(JSON.stringify(whole.read[0].node).length > 3000)
+  assert.equal(whole.read[0].node.children.length, 8)
+  assert.equal(whole.cut, false)
+
+  const ids = await wrap(60, `Lamps from old rock ${'x'.repeat(300)}`)
+  const [entry] = ids.read
+  assert.equal(entry.cut, true)
+  assert.ok(!('node' in entry))
+  assert.equal(entry.more, 'find {id: "wrap", full: true}')
+  assert.deepEqual(entry.nodes[0], ['wrap', 'column'])
+  assert.equal(entry.nodes.length, 61)
+  assert.equal(entry.nodes[60][0], 'n60')
+  assert.match(entry.nodes[60][2], /^Lamps from old rock/)
+  assert.ok(entry.nodes[60][2].length <= 24)
+  assert.equal('left' in entry, false)
+
+  const many = (await wrap(900, 'Lamps from old rock and more')).read[0]
+  assert.ok(many.nodes.length > 200)
+  assert.equal(many.nodes.length + many.left, 901)
+})
+
 test('a read entry whose subtree is too large to share the reply has no node and says so', async () => {
   const { call } = await connect()
   const r = await call('write', {
     baseRevision: 0,
     page: 'home',
-    ops: insert({ kind: 'column', id: 'wrap', children: rows(90) }),
+    ops: insert({ kind: 'column', id: 'wrap', children: rows(190) }),
     read: true,
   })
   assert.equal(r.error, false, r.text)
   assert.equal(r.json.read[0].id, 'wrap')
   assert.equal(r.json.read[0].cut, true)
   assert.ok(!('node' in r.json.read[0]))
-  assert.equal(r.json.read[0].children, 90)
+  assert.equal(r.json.read[0].children, 190)
   assert.equal(r.json.cut, true)
 })
 
