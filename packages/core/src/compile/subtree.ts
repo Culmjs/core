@@ -1,4 +1,4 @@
-import { inLanguage, langOf } from '../document/languages.ts'
+import { asDrawn, inLanguage, langOf } from '../document/languages.ts'
 import { builtPage } from '../data/index.ts'
 import { choices } from '../document/rules.ts'
 import { find, type Problem, type SiteDocument } from '../document/index.ts'
@@ -171,6 +171,9 @@ export function compileSubtree(
       undefined,
       undefined,
       barred,
+      undefined,
+      undefined,
+      asDrawn,
     )
     const found = elementsFor(site, nodeId)
     const used = new Set<string>()

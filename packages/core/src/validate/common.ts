@@ -17,6 +17,7 @@ import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
+import type { hasSignIn } from '../document/app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
@@ -87,6 +88,7 @@ export type SiteChecks = {
   checkComposedMotions?: typeof checkComposedMotions
   checkComposedRows?: typeof checkComposedRows
   own?: typeof own
+  hasSignIn?: typeof hasSignIn
   ownerOf?: typeof ownerOf
   toolProblems?: typeof toolProblems
   postNameProblems?: typeof postNameProblems

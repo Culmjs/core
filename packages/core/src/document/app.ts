@@ -79,11 +79,18 @@ export type Live = {
  * `input: 'password'`. With no page, any page counts. A component a tree uses counts as part of it.
  */
 export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
-  if (doc.values?.some(v => v.secret !== undefined)) return true
   const drawn = page && asDrawn(doc, page)
-  const roots = drawn
-    ? [page.root, drawn.header, drawn.footer]
-    : [...doc.pages.map(p => p.root), ...chromeRoots(doc)]
+  return holdsSignIn(
+    doc,
+    drawn
+      ? [page.root, drawn.header, drawn.footer]
+      : [...doc.pages.map(p => p.root), ...chromeRoots(doc)],
+  )
+}
+
+/** `hasSignIn` of the trees given. A surface asks this one: its header and footer are empty, so its client leaves the languages out. */
+export function holdsSignIn(doc: SiteDocument, roots: Node[]): boolean {
+  if (doc.values?.some(v => v.secret !== undefined)) return true
   const seen = new Set<string>()
   const setsPassword = (patches: unknown): boolean =>
     isObj(patches) &&

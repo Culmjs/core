@@ -1,3 +1,4 @@
+import { hasSignIn } from '../document/app.ts'
 import { languageProblems } from './languages.ts'
 import { checkAnchor } from './anchors.ts'
 import { checkApp, imageOriginProblems } from './app.ts'
@@ -22,6 +23,7 @@ export const SITE: SiteChecks = {
   checkComposedRows,
   own,
   ownerOf,
+  hasSignIn,
   toolProblems,
   postNameProblems,
   allProblems,

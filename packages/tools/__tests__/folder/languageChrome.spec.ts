@@ -252,8 +252,8 @@ test('a link in one language gives the block it names an id, and an address of t
   )
   assert.ok(sectionsAsked(l.doc).get('/')?.has('deep'))
   assert.match(html(l, 'home').html, /id="w-deep"/)
-  assert.equal(idsOn(l.doc, '/en').get('prices'), 'anchor')
-  assert.equal(idsOn(l.doc, '/').get('prices'), undefined)
+  assert.equal(idsOn(l.doc, '/en', asDrawn).get('prices'), 'anchor')
+  assert.equal(idsOn(l.doc, '/', asDrawn).get('prices'), undefined)
 })
 
 test('a form in the footer is in the language of its page, and its fields are judged in it', async () => {

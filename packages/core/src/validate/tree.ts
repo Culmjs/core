@@ -15,7 +15,7 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import { hasSignIn, siteStateOk } from '../document/app.ts'
+import { holdsSignIn, siteStateOk } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
@@ -369,11 +369,14 @@ export function checkTrees(
     compTrees: new Map(),
     cyclic: new Set(),
     layerMemo: new Map(),
-    signIn: root =>
-      hasSignIn(
-        doc,
-        doc.pages.find(p => isObj(p) && isObj(p.root) && p.root.id === root.id),
-      ),
+    signIn: root => {
+      const page = doc.pages.find(
+        p => isObj(p) && isObj(p.root) && p.root.id === root.id,
+      )
+      return site?.hasSignIn
+        ? site.hasSignIn(doc, page)
+        : holdsSignIn(doc, page ? [page.root] : doc.pages.map(p => p.root))
+    },
     stateMemo: new Map(),
     partMemo: new Map(),
   }

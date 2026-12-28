@@ -1,4 +1,8 @@
-import { changedLanguages, languageProblem } from '../document/languages.ts'
+import {
+  asDrawn,
+  changedLanguages,
+  languageProblem,
+} from '../document/languages.ts'
 import type { Links } from '../compile/links.ts'
 import { ICON_NAME_RE } from '../compile/siteIcon.ts'
 import { pageSource, rowPages, type Data } from '../data/index.ts'
@@ -160,7 +164,7 @@ function losses(doc: SiteDocument, ...[data, links, icons]: Asked): Problem[] {
         if (
           s &&
           !s.id.includes('.') &&
-          !idsOn({ ...doc, pages: built }, s.slug).has(s.id)
+          !idsOn({ ...doc, pages: built }, s.slug, asDrawn).has(s.id)
         )
           say(
             path,

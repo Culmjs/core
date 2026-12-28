@@ -1,4 +1,5 @@
 import {
+  asDrawn,
   chromeRoots,
   inLanguage,
   langOf,
@@ -712,12 +713,14 @@ export function siteElement(
   formTo?: Set<string>,
   /** The parts of each page that links from other pages name (`sectionsAsked`). */
   asked?: ReadonlyMap<string, ReadonlySet<string>>,
+  /** The header and the footer of a page in its language: a surface has neither, and passes nothing. */
+  draws?: typeof asDrawn,
 ): HtmlNode {
   const [root, header, footer] = p.trees
   const { mode } = p
   const known = new Map<string, ReturnType<typeof idsOn>>()
   const idsAt = (slug: string) => {
-    const ids = known.get(slug) ?? idsOn(doc, slug)
+    const ids = known.get(slug) ?? idsOn(doc, slug, draws)
     known.set(slug, ids)
     return ids
   }
@@ -897,6 +900,7 @@ export function build(
     barred,
     formTo,
     parts,
+    asDrawn,
   )
   nameAnchors(site, p.anchors)
   // the editor still opens the page: it is told, and the form has no address
