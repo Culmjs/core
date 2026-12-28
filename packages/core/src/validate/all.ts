@@ -153,6 +153,12 @@ function every(
   const emptied = new Set<Node>()
   /** Those that lost their `live`. */
   const liveless = new Set<Node>()
+  /** Those whose `opens` or `command` was refused. */
+  const openless = new Set<Node>()
+  /** Those whose `state` was refused. */
+  const stateless = new Set<Node>()
+  /** Those told to be hidden. */
+  const hidden = new Set<Node>()
   /** The blocks of a kind there is not. */
   const kindless = new Set<Node>()
   /** Where each entry of a shortened list was. */
@@ -221,10 +227,68 @@ function every(
       if (path !== 'props' && taken.has(placeOf(p, at, 'props'))) return true
       if ([at.node, ...at.up].some(n => liveless.has(n))) {
         // a live form reads its fields by id; a form that is not live posts them by name
-        if (at.node.kind === 'field' && /^props(\.name)?$/.test(path))
+        if (
+          ['field', 'instance'].includes(at.node.kind) &&
+          /^props(\.name)?$/.test(path)
+        )
           return true
         if (p.message.includes('"live"')) return true
       }
+      const lost = (n: Node, ...keys: string[]) =>
+        keys.some(k => taken.has(placeOf(p, { ...at, node: n }, k)))
+      // a form sends a field that is there, under a key the site gives it
+      const sent = /^live\.send\..+\.field$/.test(path)
+        ? valueAt(at.node, resolve(at.node, path) ?? [])
+        : undefined
+      if (typeof sent === 'string') {
+        let form: Node | undefined
+        walkAll(at.tree.was, n => (form ??= n.id === at.node.id ? n : form))
+        if (JSON.stringify(form)?.includes(`"key":${JSON.stringify(sent)}`))
+          return true
+      }
+      // a field lost its `input`, and the rest of it is for that input
+      if (
+        /^props\.|\.(appearance|mark)$/.test(path) &&
+        (lost(at.node, 'props.input') ||
+          (at.node.kind === 'instance' &&
+            trees.some(
+              (t, i) =>
+                t.component?.id === at.node.component &&
+                [...taken].some(
+                  x => x.startsWith(`${i}|`) && x.endsWith('|props.input'),
+                ),
+            )))
+      )
+        return true
+      // a button that opens nothing now, and a layer nothing opens now
+      if (
+        openless.has(at.node) &&
+        /^props\.openOn$|^style\.expanded/.test(path)
+      )
+        return true
+      if (
+        /\.anchor$|^props\.closedBy$/.test(path) &&
+        [...taken].some(t => /\|props\.(opens|command)$/.test(t))
+      )
+        return true
+      // what sets a state, or is shown by one, in a block whose `state` was refused
+      if (
+        /^(on|style)\b/.test(path) &&
+        /\bstate\b/.test(p.message) &&
+        [at.node, ...at.up].some(n => stateless.has(n))
+      )
+        return true
+      if (path === '' && at.up.some(n => hidden.has(n) || kindless.has(n)))
+        return true
+      if (/^(tool|style\.when)$/.test(path) && at.up.some(n => broken.has(n)))
+        return true
+      // what shows a tool's block, or loads it, went with a block
+      if (
+        path === 'tool' &&
+        /hidden on every|No trigger loads/.test(p.message) &&
+        (liveless.size || broken.size)
+      )
+        return true
       // a use lost a setting, so what that setting feeds is empty
       if (halfRead.has(at.node) && /^(set|parts\b.*)?$/.test(path)) return true
       const bare = /^(children|kind|slot|$)/.test(path)
@@ -254,13 +318,40 @@ function every(
       )
         return true
     }
-    if (at && path === 'props.tabs') {
-      let lost = false
-      walkAll(at.node, n => {
-        const block = placeOf(p, { ...at, node: n }, 'on')
-        lost ||= [...taken].some(t => t.startsWith(block))
-      })
-      if (lost) return true
+    if (at) {
+      /** Something of this tree was taken out, of any block or of `id`. */
+      const lost = (keys: RegExp, id?: string) =>
+        [...taken].some(t => {
+          const [tree, node, key] = t.split('|')
+          return (
+            trees[+tree!] === at.tree &&
+            (id === undefined || node === id) &&
+            keys.test(key!)
+          )
+        })
+      // a tab list and its panels lean on every tab
+      if (
+        (path === 'props.tabs' || p.message.startsWith('Each panel needs')) &&
+        lost(/^(on\b|props\.(tabs|opens|command)$)/)
+      )
+        return true
+      // a field that lost its name posts under the common one
+      if (
+        path === 'props.name' &&
+        p.message.startsWith('Another field') &&
+        lost(/^props(\.(name|post))?$/)
+      )
+        return true
+      // a setting of a piece points at a part that lost what it fills
+      const setting: unknown = /^props\.\d+$/.test(path)
+        ? valueAt(baseOf(p, at), resolve(baseOf(p, at), path) ?? [])
+        : undefined
+      if (
+        isObj(setting) &&
+        typeof setting.part === 'string' &&
+        lost(/^props\b/, setting.part)
+      )
+        return true
     }
     for (const t of taken)
       if (
@@ -274,6 +365,7 @@ function every(
     // what makes a form static can be what was refused
     if (
       path === 'props.post' &&
+      p.message.includes('static form') &&
       at &&
       [at.node, ...at.up].some(n => leaning.has(n))
     )
@@ -309,6 +401,9 @@ function every(
     }
     broken.add(node)
     names.set(node.id, '')
+    // what reacts to a state of the block has none now
+    if (Array.isArray(node.state))
+      for (const s of node.state) if (isObj(s)) define(s, '')
     const { id, children } = node
     for (const k of Object.keys(node)) delete (node as unknown as Obj)[k]
     Object.assign(node, {
@@ -331,6 +426,7 @@ function every(
     p: Problem,
     holes: Set<unknown[]>,
     now: Set<string>,
+    cut: Set<Node>,
   ): boolean => {
     const at = locate(p)
     // the tree and the page built from it may both have refused one value
@@ -370,6 +466,9 @@ function every(
       const holder = valueAt(base, keys.slice(0, -1)) as Obj | unknown[]
       const value = (holder as Obj)[key]
       if (value === GONE) return true
+      // what a block lacks may be only what the value just taken out of it asked for: the next run tells
+      if (at && n < segs.length && cut.has(at.node)) return true
+      if (at) cut.add(at.node)
       const place = placeOf(p, at, said({ ...p, path: part }, at))
       taken.add(place)
       if (Array.isArray(holder)) {
@@ -388,6 +487,11 @@ function every(
         if (holder[key] === NEEDED[key] + taken.size) return false
         holder[key] = NEEDED[key] + taken.size
       } else delete holder[key]
+      // the two go together
+      if (at && /^props\.(opens|command)$/.test(part)) {
+        delete (holder as Obj).opens
+        delete (holder as Obj).command
+      }
       if (at && HOLDS.includes(segs[0]!)) leaning.add(at.node)
       if (at && segs[0] === 'live') {
         liveless.add(at.node)
@@ -412,7 +516,8 @@ function every(
     const plain = `${p.nodeId}|${path}|${p.message}`
     if (told.has(key) || (!at?.exact && told.has(plain))) return
     fresh.push(key, plain)
-    problems.push(path === p.path ? p : { ...p, path })
+    // a copy: `p` still has to be found in the copy of the site, and what is told is about the site itself
+    problems.push({ ...p, ...(path !== undefined && { path }) })
     if (at) own(problems, problems.length - 1, at.tree.was)
   }
   let found = first
@@ -444,6 +549,10 @@ function every(
             define(d, placeOf(p, at))
       const field = pathOf(p).split('.')[0]!
       if (at && field === 'kind') kindless.add(at.node)
+      if (at && field === 'hide') hidden.add(at.node)
+      if (at && field === 'state') stateless.add(at.node)
+      if (at && /^props\.(opens|command)$/.test(pathOf(p)))
+        openless.add(at.node)
       if (at && HOLDS.includes(field)) {
         leaning.add(at.node)
         names.set(at.node.id, placeOf(p, at))
@@ -454,8 +563,9 @@ function every(
     fresh = []
     const holes = new Set<unknown[]>()
     const now = new Set<string>()
+    const cut = new Set<Node>()
     let moved = false
-    for (const p of found) moved = take(p, holes, now) || moved
+    for (const p of found) moved = take(p, holes, now, cut) || moved
     for (const l of holes) {
       const where = places.get(l)!
       places.set(

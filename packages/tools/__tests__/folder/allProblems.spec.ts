@@ -250,3 +250,143 @@ test('a document that is no document is told at least what one run tells', async
       assert.ok(said.includes(p.message), `${f}: ${p.message}`)
   }
 })
+
+/** A sound site of blocks that lean on each other. */
+const leaning = () => {
+  const field = (id: string, props: Obj) => ({
+    id,
+    kind: 'field',
+    props: { label: id, ...props },
+  })
+  const piece = (id: string, props: Obj) => ({
+    id,
+    root: field('f', props),
+  })
+  const tab = (id: string) => ({
+    id: `t${id}`,
+    kind: 'button',
+    props: { label: id, tabs: 'tab' },
+    on: [{ on: 'click', do: { set: 'day', to: id } }],
+  })
+  return {
+    'site.json': site({
+      backends: [{ name: 'api', url: 'https://api.example.org' }],
+      liveSources: [
+        { name: 'book', backend: 'api', path: '/book', method: 'POST' },
+      ],
+    }),
+    'pieces/pick.json': piece('pick', {
+      input: 'select',
+      options: [{ label: 'A', value: 'a' }],
+    }),
+    'pieces/words.json': piece('words', {}),
+    'pages/home.json': page('home', '/', [
+      {
+        id: 'open',
+        kind: 'button',
+        props: { label: 'Open', command: 'toggle-popover', opens: 'pop' },
+        style: { expanded: { opacity: 0.5 } },
+      },
+      {
+        id: 'pop',
+        kind: 'column',
+        props: { layer: 'popover-auto' },
+        style: { base: { anchor: { side: 'bottom' } } },
+        children: [text('p')],
+      },
+      {
+        id: 'days',
+        kind: 'column',
+        state: [{ name: 'day', values: ['mon', 'tue'], initial: 'mon' }],
+        children: [
+          {
+            id: 'list',
+            kind: 'row',
+            props: { tabs: 'list' },
+            children: [tab('mon'), tab('tue')],
+          },
+          ...['mon', 'tue'].map(d => ({
+            id: `p${d}`,
+            kind: 'column',
+            props: { tabs: 'panel' },
+            style: {
+              base: {
+                hidden: true,
+                opacity: 0,
+                transition: {
+                  what: 'all',
+                  ms: 200,
+                  ease: 'smooth',
+                  opening: true,
+                },
+              },
+              when: [
+                { state: 'day', is: d, decl: { hidden: false, opacity: 1 } },
+              ],
+            },
+            children: [text(`w${d}`)],
+          })),
+        ],
+      },
+      {
+        id: 'form',
+        kind: 'form',
+        live: {
+          source: 'book',
+          load: 'submit',
+          send: { who: { field: 'who' }, room: { field: 'room' } },
+        },
+        children: [
+          field('who', { key: 'who', name: 'name' }),
+          {
+            id: 'room',
+            use: '../pieces/pick.json',
+            overrides: { f: { props: { key: 'room' } } },
+          },
+        ],
+      },
+      {
+        id: 'post',
+        kind: 'form',
+        children: [field('mail', { name: 'email' }), field('note', {})],
+      },
+    ]),
+  }
+}
+
+/** Each fault put into that site alone, and the one block and place it is told at. */
+const ONE: [string, (n: Obj) => void, string][] = [
+  ['open', n => ((n.props as Obj).opens = 'gone'), 'props.opens'],
+  ['open', n => ((n.props as Obj).opens = 5), 'props.opens'],
+  ['open', n => ((n.props as Obj).command = 'explode'), 'props.command'],
+  ['tmon', n => ((n.props as Obj).layer = 'balloon'), 'props.layer'],
+  ['days', n => (n.state = 5), 'state'],
+  ['days', n => ((n.state as Obj[])[0]!.name = 'Bad name'), 'state'],
+  ['form', n => ((n.live as Obj).source = 'gone'), 'live.source'],
+  ['form', n => (n.live = 5), 'live'],
+  ['who', n => (n.kind = 'feild'), 'kind'],
+  ['who', n => ((n.props as Obj).layer = 'balloon'), 'props.layer'],
+  ['who', n => ((n.props as Obj).name = 5), 'props.name'],
+  ['mail', n => ((n.props as Obj).name = 5), 'props.name'],
+  // `f` is the block of two pieces: the fault is in the second
+  ['f', n => ((n.props as Obj).layer = 'balloon'), 'props.layer'],
+]
+test('one fault is told once, without what it leads to', async () => {
+  const { loaded, registry } = await open(leaning())
+  assert.deepEqual(loaded.problems.map(formatLocated), [])
+  for (const [id, fault, path] of ONE) {
+    const d = structuredClone(loaded.doc!)
+    let hit: Obj | undefined
+    const look = (n: Obj) => {
+      if (n.id === id) hit = n
+      for (const c of (n.children ?? []) as Obj[]) look(c)
+    }
+    for (const x of [...d.pages, ...d.components]) look(x.root as never)
+    fault(hit!)
+    assert.deepEqual(
+      allProblems(d, registry).problems.map(p => [p.nodeId, p.path]),
+      [[id, path]],
+      String(fault),
+    )
+  }
+})
