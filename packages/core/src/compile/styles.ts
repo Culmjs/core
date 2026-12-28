@@ -1,3 +1,4 @@
+import { drawsItems } from '../document/tree.ts'
 import {
   KINDS,
   walk,
@@ -609,6 +610,8 @@ export function prepareStyles(
     )
       r.base.push(`object-fit:${props.fit}`)
     // room for the markers inside the list's own box; a padding of the author's is written after
+    if (w.kind === 'grid' && drawsItems(w))
+      r.base.push('margin:0;padding:0;list-style:none')
     if (w.kind === 'list' && MARKERS.has(marker))
       r.base.push('padding-inline-start:1.5em')
     // a linked block is an `a`: it keeps the text colour, takes no underline, and a box is block as a div is (a row and a column are flex already)

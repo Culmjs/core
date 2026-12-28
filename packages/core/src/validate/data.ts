@@ -267,11 +267,20 @@ export function checkRepeat(
 ) {
   const { w } = e
   const r = w.repeat as unknown
-  if (!canRepeat(spec, w.kind))
+  if (!canRepeat(spec, w.kind)) {
+    const can = [
+      'a list',
+      'a table',
+      'a grid',
+      ...[...c.kinds.values()]
+        .filter(k => k.repeatable && k.role === 'container')
+        .map(k => `a ${k.label.toLowerCase()}`),
+    ]
     return say(
-      `Only ${['a list', 'a table', ...[...c.kinds.values()].filter(k => k.repeatable && k.role === 'container').map(k => `a ${k.label.toLowerCase()}`)].join(' or ')} can repeat: put this block in ${KINDS.list.children!.kinds!.includes(w.kind) ? '' : 'a box, the box in '}a list, and write the repeat on the list.`,
+      `Only ${can.slice(0, -1).join(', ')} or ${can.at(-1)} can repeat: put this block in ${KINDS.list.children!.kinds!.includes(w.kind) ? '' : 'a box, the box in '}a list, and write the repeat on the list.`,
       'repeat',
     )
+  }
   if (
     !isObj(r) ||
     !only(r, [

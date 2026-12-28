@@ -1005,6 +1005,8 @@ export type Node = {
   action?: SurfaceAction
   /** Set by `expand` on a block of a row: the places in `style.when` of the layers that hold for that row. Never stored. */
   rowLayers?: number[]
+  /** Set by `expand` on a block that repeats: how many rows it has. Never stored. */
+  repeated?: { count: number }
   /** Set by `expand` on a published copy of a row: the row, and the name of its source. Never stored. */
   rowOf?: { row: Record<string, unknown>; source?: string }
 }

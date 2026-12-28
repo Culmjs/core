@@ -159,6 +159,11 @@ export function slotFor(parentKind: Kind, w: Node, at?: At): Slot {
 export const templateIndex = (w: Node): number =>
   w.kind === 'table' ? (w.children?.length ?? 0) - 1 : 0
 
+/** Whether a block's children are drawn as list items: a list's, and those of a grid that repeats. */
+export const drawsItems = (w: Node): boolean =>
+  w.kind === 'list' ||
+  (w.kind === 'grid' && (w.repeat !== undefined || w.repeated !== undefined))
+
 /** Names every descendant `<rootId>.<localId>`, gives the root `rootId`, and rewrites internal references. */
 export function blockIds(rootId: string, w: Node): Node {
   // A JSON copy, not structuredClone: structuredClone keeps a style object that several nodes share as one object,

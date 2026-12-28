@@ -199,6 +199,8 @@ function node(w: Node, c: Pass, depth: number): Node | null {
   // A table repeats its last row and keeps earlier rows as headers; otherwise the first child repeats.
   const at = templateIndex(w)
   const tpl = kids[at]
+  const all = { count: 0 }
+  out.repeated = all
   out.children = build(kids.slice(0, at))
   if (tpl && c.lower && w.live) {
     // A live list: the script fetches the rows, so the page keeps one template (the last child) and no row.
@@ -233,6 +235,7 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       }
       const copy = node(tpl, { ...c, items: [rows[n], ...c.items] }, depth + 1)
       if (!copy) continue
+      all.count++
       const row = rows[n]
       if (c.lower)
         copy.rowOf = {

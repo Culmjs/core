@@ -95,6 +95,12 @@ A click may set a [site value](app/live-data.md#site-values) from the row the bu
 
 On a site that changes its pages in place, the first step to a page with `rows.js` loads that page in full, and the build says so.
 
+## What repeats
+
+`repeat` goes on a `list`, a `table` or a `grid`. A list and a grid hold one block, which is drawn once for each row; a table repeats its last row. A grid that repeats is written as a list (`ul` and `li`) laid out as the grid, so a screen reader hears how many items it has. What it holds is a box, a row, a column or a grid.
+
+`chunk` on any of the three is how many rows a `more` button shows at a time, and `showFirst` draws only those at first.
+
 ## A menu or a dialog in each row
 
 A block with a `layer` may sit in a row, beside the button that opens it. Each row then has its own, and the browser opens it with no script. An `anchor` places it against the button of its row.

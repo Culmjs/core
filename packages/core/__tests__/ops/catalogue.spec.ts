@@ -1104,11 +1104,11 @@ test('a kind detail lists focusWithin among the states of every container and of
   assert.deepEqual(details.states, ['open', 'focus', 'focusWithin'])
 })
 
-test('only a list and a table of the kinds of Culm are listed as repeatable, as the check takes them', () => {
+test('only a list, a table and a grid of the kinds of Culm are listed as repeatable, as the check takes them', () => {
   const repeatable = Object.keys(KINDS).filter(
     id =>
       ok(catalogue(createRegistry(), { what: 'kinds', id, site: liveSite() }))
         .repeatable,
   )
-  assert.deepEqual(repeatable.sort(), ['list', 'table'])
+  assert.deepEqual(repeatable.sort(), ['grid', 'list', 'table'])
 })

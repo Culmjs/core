@@ -468,3 +468,23 @@ test('a field outside a form sets its value and loads what sends it, and a radio
     'b',
   ])
 })
+
+test('a grid that repeats lays its rows out as before and is read as a list, with no marker or indent', async t => {
+  const { p } = await open(
+    t,
+    [
+      {
+        ...node('g', 'grid', [node('row', 'box', [said('t', 'code')])]),
+        props: { cols: 3 },
+        repeat: { source: 'trains' },
+      },
+    ],
+    { scripts: false },
+  )
+  assert.deepEqual(
+    await p.evaluate(
+      `(() => { const g = document.querySelector('main ul'), s = getComputedStyle(g), at = [...g.children].map(e => e.getBoundingClientRect()); return [s.display, s.paddingLeft, s.marginTop, s.listStyleType, g.children.length, new Set(at.map(r => r.top)).size, at[0].left < at[1].left] })()`,
+    ),
+    ['grid', '0px', '0px', 'none', 3, 1, true],
+  )
+})

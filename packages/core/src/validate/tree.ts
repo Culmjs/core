@@ -26,7 +26,7 @@ import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
 import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
-import { templateIndex, walk } from '../document/tree.ts'
+import { drawsItems, templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
 import {
   isObj,
@@ -127,8 +127,10 @@ import {
   slotPart,
 } from './components.ts'
 
-// `rowLayers` and `rowOf` are `expand`'s own, so a stored node may not hold them
-export const NODE_KEYS = fieldsOf<Omit<Node, 'rowLayers' | 'rowOf'>>({
+// `rowLayers`, `repeated` and `rowOf` are `expand`'s own, so a stored node may not hold them
+export const NODE_KEYS = fieldsOf<
+  Omit<Node, 'rowLayers' | 'repeated' | 'rowOf'>
+>({
   id: true,
   kind: true,
   name: true,
@@ -2494,6 +2496,25 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
   }
   if (w.kind === 'list' && w.repeat !== undefined && count > 1)
     say('A repeating list must hold exactly 1 node.', 'children')
+  if (w.kind === 'grid' && w.repeat !== undefined) {
+    const item = KINDS.list.children!.kinds!
+    const kid = w.children?.[0]
+    // a use is judged by what its component draws
+    const drawn =
+      kid?.kind === 'instance'
+        ? c.comps.get(kid.component as string)?.root.kind
+        : kid?.kind
+    if (count !== 1 || (drawn !== 'instance' && !item.includes(drawn!)))
+      say(
+        `A repeating grid holds exactly 1 node, ${choices(item)}: put what it repeats in one.`,
+        'children',
+      )
+    if (parent && drawsItems(parent))
+      say(
+        'A grid that repeats is a list of its own, so it cannot be the item of another: put it in a box.',
+        'repeat',
+      )
+  }
   if (spec.children && (count < spec.children.min || count > spec.children.max))
     say(
       spec.children.min === spec.children.max
@@ -2811,7 +2832,7 @@ export function checkSettings(
   // a part of a component may be given its layer by an instance; the composed pass judges it there
   const spec = t.which === 'component' ? undefined : specOf(c, w.kind)
   if (spec) checkLayerOnly(w, spec, say)
-  if (pr.layer === 'dialog' && parent?.kind === 'list')
+  if (pr.layer === 'dialog' && parent && drawsItems(parent))
     say(
       'Nest the dialog inside the list item; a direct list child must render as li.',
       'props.layer',

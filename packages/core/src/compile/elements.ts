@@ -14,7 +14,7 @@ import {
   isLinked,
   isOff,
 } from '../document/kinds.ts'
-import { orderedChildren, targetOf } from '../document/tree.ts'
+import { drawsItems, orderedChildren, targetOf } from '../document/tree.ts'
 import { itemStateOk, nameOk } from '../document/app.ts'
 import {
   dialogName,
@@ -188,8 +188,7 @@ function toolAttrs(w: Node): Attrs {
     // as the tools script draws it on a list with no filter chosen: the button with no tag is the pressed one
     'aria-pressed': filter ? String(!tag) : undefined,
     'data-s-tag': tag || undefined,
-    'data-s-chunk':
-      w.kind === 'list' && isInt(p.chunk, 1, 50) ? String(p.chunk) : undefined,
+    'data-s-chunk': isInt(p.chunk, 1, 50) ? String(p.chunk) : undefined,
     'data-s-done': said(p.done),
     'data-s-busy': said(p.busy),
   }
@@ -545,7 +544,8 @@ function draw(
         const e = build(
           c,
           inner,
-          w.kind,
+          // the items of a grid that repeats are drawn as a list's are
+          drawsItems(w) ? 'list' : w.kind,
           parent,
           w.kind === 'table'
             ? p.header && c === children[0]
@@ -608,47 +608,27 @@ function draw(
           typeof first === 'object' && first.attrs?.scope === 'col'
             ? rows.splice(0, 1)
             : []
-        return el('table', attrs, [
+        // what the list tools and the rows script work on is the body, which holds the rows and not the header
+        const { 'data-s-chunk': chunk, ...own } = attrs
+        const id = ctx.targets?.has(w.id) && w.repeated && own.id
+        const body = {
+          ...(id ? { id: `${id}-rows` } : {}),
+          'data-s-chunk': chunk,
+          ...firstRows(b, rows),
+        }
+        return el('table', own, [
           typeof p.caption === 'string' && p.caption
             ? el('caption', {}, [p.caption])
             : null,
           top.length ? el('thead', {}, top) : null,
-          rows.length ? el('tbody', {}, rows) : null,
+          rows.length ? el('tbody', body, rows) : null,
         ])
       }
     case 'list': {
       if (!children.length)
         return w.id.includes('~') ? null : b.note('Nothing to show yet.')
-      // `showFirst` with a `chunk`: only the first rows are drawn until the tools script turns the list, so with no script it is an ordinary
-      // list of those rows. A hidden row carries the attribute and the display, as a row's own display would win over `hidden`; the rows that
-      // change are announced. A live list's rows come later, and a surface runs no page script.
-      const first =
-        p.showFirst === true &&
-        isInt(p.chunk, 1, 50) &&
-        !rowTemplate &&
-        mode !== 'edit' &&
-        !ctx.surface
-          ? (p.chunk as number)
-          : 0
       const rows = kids()
-      if (first)
-        rows
-          .filter(r => !String(r.attrs?.class ?? '').includes('s-ghost'))
-          .slice(first)
-          .forEach(r => {
-            const a = (r.attrs ??= {})
-            a.hidden = true
-            // the twin keeps the row: `more` shows it
-            a['data-tw-more'] = true
-            a.style = `${a.style ? a.style + ';' : ''}display:none`
-          })
-      return el(
-        tagOf(spec, b),
-        first
-          ? { ...attrs, 'aria-live': 'polite', 'aria-atomic': 'true' }
-          : attrs,
-        rows,
-      )
+      return el(tagOf(spec, b), { ...attrs, ...firstRows(b, rows) }, rows)
     }
     case 'free':
     case 'box':
@@ -667,6 +647,36 @@ function draw(
       return { tag: fit ? tag : 'div', attrs, children }
     }
   }
+}
+
+/**
+ * `showFirst` with a `chunk`: only the first rows are drawn until the tools script turns the list, so with no script it is an ordinary list of
+ * those rows. A hidden row carries the attribute and the display, as a row's own display would win over `hidden`; the rows that change are
+ * announced, by the attributes this gives for what holds them. A live list's rows come later, and a surface runs no page script.
+ */
+function firstRows(
+  { w, p, ctx }: Build,
+  rows: (HtmlNode | string)[],
+): Attrs | undefined {
+  if (
+    p.showFirst !== true ||
+    !isInt(p.chunk, 1, 50) ||
+    w.live !== undefined ||
+    ctx.mode === 'edit' ||
+    ctx.surface
+  )
+    return undefined
+  rows
+    .filter((r): r is HtmlNode => typeof r !== 'string')
+    .slice(p.chunk as number)
+    .forEach(r => {
+      const a = (r.attrs ??= {})
+      a.hidden = true
+      // the twin keeps the row: `more` shows it
+      a['data-tw-more'] = true
+      a.style = `${a.style ? a.style + ';' : ''}display:none`
+    })
+  return { 'aria-live': 'polite', 'aria-atomic': 'true' }
 }
 
 const tagOf = (spec: KindSpec, b: Build) => {
@@ -751,10 +761,12 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           role === 'group' || role === 'tablist' ? 'true' : undefined,
       }
     : {}
+  const rows = b.kids()
   return el(
     tag,
     {
       ...attrs,
+      ...(w.kind === 'grid' && firstRows(b, rows)),
       ...lp,
       scope: tag === 'th' ? head : undefined,
       colspan:
@@ -778,7 +790,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
             ? true
             : undefined,
     },
-    [fill, ...b.kids()],
+    [fill, ...rows],
   )
 }
 
