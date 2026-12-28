@@ -617,7 +617,11 @@ export type GridSlot = { cols?: number; rows?: number }
 /** A shape inside a group: its box in the group's `view` units. */
 export type ShapeSlot = { x: number; y: number; w: number; h: number }
 export type Slot =
-  FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never>
+  FreeSlot | FlowSlot | GridSlot | ShapeSlot | Record<string, never> | IntoSlot
+/** On a child of a component use: the key of the slot property it goes in, the first one when left out, beside what the part it lands in takes. */
+export type IntoSlot = (FlowSlot | GridSlot | Record<never, never>) & {
+  into: string
+}
 
 /** `outer: 0` (or omitted) is the current item; 1 is its enclosing item. `site` reads from the values the caller supplies, by dotted field name. */
 /** `value` reads a site value by name. */

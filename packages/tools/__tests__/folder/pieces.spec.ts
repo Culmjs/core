@@ -2,11 +2,14 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { compilePage } from '@culmjs/core/compile'
+import { plan } from '@culmjs/core/ops'
 import { hasSignIn } from '../../../core/src/document/app.ts'
 import { BLANK_SITE } from '../../src/cli/blank.ts'
 import { formatLocated } from '../../src/cli/print.ts'
 import { loadFiles } from '../../src/folder/load.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
+import { buildRequest } from '../../src/jsx/batch.ts'
+import { find } from '../../../core/src/document/tree.ts'
 
 type Obj = Record<string, unknown>
 const J = (v: unknown) => JSON.stringify(v, null, 1)
@@ -436,4 +439,202 @@ test('a page takes a sign-in when the choice handed to a piece inside makes its 
   }
   assert.equal(await signIn({}), false)
   assert.equal(await signIn({ was: 'secret' }), true)
+})
+
+// ---- more than one slot
+
+const card = {
+  name: 'Split card',
+  settings: [set('body', 'slot', 'main'), set('actions', 'slot', 'foot')],
+  root: {
+    kind: 'column',
+    id: 'card',
+    children: [
+      { kind: 'column', id: 'main', children: [text('first', 'Own')] },
+      {
+        kind: 'grid',
+        id: 'foot',
+        props: { cols: 3 },
+        state: [{ name: 'step', values: ['one', 'two'], initial: 'one' }],
+        children: [],
+      },
+    ],
+  },
+}
+const inSlot = (id: string, into?: string, o: Obj = {}) => ({
+  ...text(id, id),
+  ...(into ? { slot: { into, ...o } } : {}),
+})
+const texts = (out: string) =>
+  [...out.matchAll(/>([a-zA-Z]+)<\/p>/g)].map(m => m[1])
+
+test('each child of a use goes in the slot it names, and the first when it names none', async () => {
+  const kids = [
+    inSlot('ka', 'actions', { cols: 2 }),
+    inSlot('kb'),
+    inSlot('kc', 'body'),
+    inSlot('kd', 'actions'),
+  ]
+  const l = await load(
+    [{ use: '../pieces/card.json', id: 'c', children: kids }],
+    { card },
+  )
+  assert.deepEqual(l.problems.map(formatLocated), [])
+  const page = (doc: typeof l.doc) => {
+    const r = compilePage(doc!, 'home', { registry: l.registry })
+    assert.ok(r.ok)
+    assert.doesNotMatch(r.html, /into/)
+    assert.match(r.css, /span 2/)
+    return texts(
+      r.html.slice(r.html.indexOf('<main'), r.html.indexOf('</main')),
+    )
+  }
+  assert.deepEqual(page(l.doc), ['Own', 'kb', 'kc', 'ka', 'kd'])
+  // written out, the use is the same page
+  const r = plan(l.doc!, l.registry, {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [{ op: 'detach', tree: { page: 'home' }, id: 'c' }],
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.deepEqual(page(r.doc as typeof l.doc), ['Own', 'kb', 'kc', 'ka', 'kd'])
+  // moved out of the use, a child leaves the slot behind
+  const m = plan(l.doc!, l.registry, {
+    site: 's',
+    baseRevision: 0,
+    key: 'k',
+    ops: [
+      {
+        op: 'move',
+        tree: { page: 'home' },
+        id: 'ka',
+        parent: 'homer',
+        index: 0,
+      },
+    ],
+  })
+  assert.ok(m.ok, JSON.stringify(!m.ok && m.problems))
+})
+
+test('a child of a use sees the states around its own slot, and no other', async () => {
+  const step = (into: string) => ({
+    kind: 'button',
+    id: 'next',
+    props: { label: 'Next' },
+    slot: { into },
+    on: [{ on: 'click', do: { set: 'step', to: 'two' } }],
+  })
+  await html(
+    [{ use: '../pieces/card.json', id: 'c', children: [step('actions')] }],
+    { card },
+  )
+  await refused(
+    ['do not hold'],
+    [{ use: '../pieces/card.json', id: 'c', children: [step('body')] }],
+    { card },
+  )
+})
+
+test('a slot is handed to a piece inside, as any setting is', async () => {
+  const outer = {
+    settings: [
+      set('top', 'slot', 'head'),
+      set('buttons', 'slot', 'in', { setting: 'actions' }),
+    ],
+    root: {
+      kind: 'column',
+      id: 'o',
+      children: [
+        { kind: 'row', id: 'head', children: [] },
+        { use: 'card.json', id: 'in', children: [inSlot('kept')] },
+      ],
+    },
+  }
+  assert.deepEqual(
+    texts(
+      await html(
+        [
+          {
+            use: '../pieces/outer.json',
+            id: 'c',
+            children: [inSlot('kb', 'buttons'), inSlot('ka')],
+          },
+        ],
+        { card, outer },
+      ),
+    ),
+    ['ka', 'Own', 'kept', 'kb'],
+  )
+})
+
+test('a slot that is not there, not a use, or used twice is refused', async () => {
+  const use = (kid: unknown) => ({
+    use: '../pieces/card.json',
+    id: 'c',
+    children: [kid],
+  })
+  await refused(
+    [
+      '"into": "action", which is no slot of "Split card". Its slots are "body", "actions".',
+    ],
+    [use(inSlot('ka', 'action'))],
+    { card },
+  )
+  await refused(
+    ['which only a child of a piece use takes. Remove it.'],
+    [inSlot('ka', 'body')],
+    { card },
+  )
+  // the rest of the slot is judged against the part it lands in
+  await refused(
+    ['a column does not take', '"cols"'],
+    [use(inSlot('ka', 'body', { cols: 2 }))],
+    { card },
+  )
+  await refused(
+    [
+      'pieces/card.json:',
+      'The slots "body" and "actions" point at the same part. Give each its own.',
+    ],
+    [text('t')],
+    {
+      card: {
+        ...card,
+        settings: [set('body', 'slot', 'main'), set('actions', 'slot', 'main')],
+      },
+    },
+  )
+})
+
+test('an agent puts a block in a slot by name, and moves it to another', async () => {
+  const l = await load([{ use: '../pieces/card.json', id: 'c' }], { card })
+  const write = (doc: unknown, op: Obj) => {
+    const b = buildRequest(
+      doc as never,
+      l.registry,
+      { page: 'home', ops: [op] },
+      { convert: true },
+    )
+    assert.ok(b.ok)
+    assert.deepEqual(b.errors, [])
+    const r = plan(doc as never, l.registry, {
+      site: 's',
+      baseRevision: 0,
+      key: 'k',
+      ops: b.ops as never[],
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.doc
+  }
+  const one = write(l.doc, {
+    op: 'insert',
+    parent: 'c',
+    node: { kind: 'text', id: 'say', text: 'Hi', slot: { into: 'actions' } },
+  })
+  const two = write(one, { op: 'update', id: 'say', slot: { into: 'body' } })
+  const at = (doc: typeof l.doc) =>
+    find(doc!.pages[0]!.root, 'say')!.slot as Obj
+  assert.equal(at(one as never).into, 'actions')
+  assert.equal(at(two as never).into, 'body')
 })

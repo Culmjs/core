@@ -22,6 +22,7 @@ import { isTextarea } from '../document/tools.ts'
 import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
+import { intoOf, landed } from '../document/components.ts'
 import { unrollInstances } from './unroll.ts'
 import {
   isObj,
@@ -960,7 +961,7 @@ export function placedIn(c: Ctx, e: Entry): Node | null {
   const p = e.parent?.w
   if (p?.kind !== 'instance') return p ?? null
   const comp = c.comps.get(p.component as string)
-  return (comp && slotPart(c, comp)) || p
+  return (comp && slotPart(c, comp, e.w)) || p
 }
 export const hideOk = (h: unknown) =>
   isObj(h) &&
@@ -2418,7 +2419,29 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       c.out.at(-1)!.allowed = [...pspec.children.kinds]
     }
   }
-  const sp = slotBad(w, parent && (pspec ? parent : { ...parent, kind: 'box' }))
+  const into = intoOf(w)
+  if (into !== undefined) {
+    const use = e.parent?.w
+    const comp =
+      use?.kind === 'instance'
+        ? c.comps.get(use.component as string)
+        : undefined
+    const slots = (comp?.props ?? []).filter(p => p.type === 'slot')
+    if (use?.kind !== 'instance')
+      say(
+        'Its slot has "into", which only a child of a piece use takes. Remove it.',
+        'slot.into',
+      )
+    else if (slots.length && !slots.some(p => p.key === into))
+      say(
+        `Its slot has "into": ${choices([into])}, which is no slot of "${comp!.name.slice(0, 40)}". Its slots are ${choices(slots.map(p => p.key))}.`,
+        'slot.into',
+      )
+  }
+  const sp = slotBad(
+    landed(w),
+    parent && (pspec ? parent : { ...parent, kind: 'box' }),
+  )
   if (sp) say(`It ${sp}`, 'slot')
 
   // Children.

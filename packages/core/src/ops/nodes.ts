@@ -1,3 +1,4 @@
+import { landed } from '../document/components.ts'
 import { STATES, WHEN_PARTS, whenDecls } from '../document/layers.ts'
 import { ID_RE, MAX_DEPTH, kindSpec } from '../document/kinds.ts'
 import { requiredRefs } from '../document/required.ts'
@@ -434,7 +435,11 @@ export const replace: OpFn<'replace'> = (doc, registry, op, ctx) => {
     // a row and a column place their children alike; under any other kind a child starts with the slot of a new one
     const slots = [was, node].map(p => Object.keys(slotFor(p.kind, was)).join())
     node.children = kids.map(c =>
-      slots[0] === slots[1] ? c : { ...c, slot: slotFor(node.kind, c) },
+      slots[0] !== slots[1]
+        ? { ...c, slot: slotFor(node.kind, c) }
+        : node.kind === 'instance'
+          ? c
+          : landed(c),
     )
   }
   const result = withRoot(doc, t.tree, replaceNode(t.root, id, node))

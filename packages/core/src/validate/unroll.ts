@@ -21,8 +21,10 @@ import {
   changeFor,
   applyOverride,
   handDown,
+  landed,
   looksOn,
   settingEnd,
+  slotOf,
   runChange,
 } from '../document/components.ts'
 import { blockIds, resolvePart } from '../document/tree.ts'
@@ -252,9 +254,6 @@ export function unrollInstances(
       else if (BIND_KEY[p.field])
         part.bind = { ...part.bind, [BIND_KEY[p.field]!]: ref }
     }
-    const slots = props
-      .filter(p => p.type === 'slot' && p.part && parts.has(p.part))
-      .map(p => p.part!)
     const nested = go(tree, [...stack, c.id], depth + 1)
     if (!nested) return null
     // Overrides go on last, so one can reach a part inside a nested component by its unrolled id (`<nestedInstanceId>.<partId>`).
@@ -309,14 +308,15 @@ export function unrollInstances(
       hidden.set(out, topHide)
     }
     // Slot children belong to the page, so they keep their own ids and go in after the parts are named.
-    const kids = (inst.children ?? []).flatMap(
-      k => go(k, stack, depth + 1) ?? [],
-    )
-    for (const id of slots) {
-      const want = id === c.root.id ? inst.id : `${inst.id}.${id}`
-      let hit: Node | undefined
-      walk(out, x => void (x.id === want && (hit ??= x)))
-      if (hit && kids.length) hit.children = [...(hit.children ?? []), ...kids]
+    const named = new Map<string, Node>()
+    if (inst.children?.length) walk(out, x => void named.set(x.id, x))
+    for (const k of inst.children ?? []) {
+      const kid = go(k, stack, depth + 1)
+      const p = slotOf(c, k)
+      const id = p && settingEnd(byId, c, p)?.id
+      const hit =
+        id && named.get(id === c.root.id ? inst.id : `${inst.id}.${id}`)
+      if (kid && hit) hit.children = [...(hit.children ?? []), landed(kid)]
     }
     return out
   }

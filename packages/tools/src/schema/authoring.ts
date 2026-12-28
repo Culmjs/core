@@ -201,7 +201,7 @@ const freeBox: Schema = {
 const slot: Schema = {
   type: 'object',
   description:
-    'Its place in the parent: { grow, basis, align } in a row or column, { cols, rows } in a grid, { x, y, w, h, z, tablet, phone } in a free layout, { x, y, w, h } in a group of shapes.',
+    'Its place in the parent: { grow, basis, align } in a row or column, { cols, rows } in a grid, { x, y, w, h, z, tablet, phone } in a free layout, { x, y, w, h } in a group of shapes. A child of a piece use may add into, the key of the slot setting it goes in.',
   properties: {
     grow: { type: 'number', minimum: 0, maximum: 12 },
     basis: ref('style.width'),
@@ -212,6 +212,7 @@ const slot: Schema = {
     z: num,
     tablet: freeBox,
     phone: freeBox,
+    into: str,
   },
   additionalProperties: false,
 }

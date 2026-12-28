@@ -12,6 +12,7 @@ import {
   changeFor,
   runChange,
   settingEnd,
+  slotOf,
 } from '../document/components.ts'
 import { resolvePart } from '../document/tree.ts'
 import { type ControlField } from '../document/types.ts'
@@ -107,12 +108,14 @@ const propsOf = (comp: Component): ComponentProp[] =>
   (comp.props as unknown[]).filter(isObj) as unknown as ComponentProp[]
 
 /** The container that takes an instance's children, as the component's slot property names it. */
-export function slotPart(c: Ctx, comp: Component): Node | undefined {
-  const parts = partsOf(c, comp)
-  for (const p of propsOf(comp)) {
-    const x = p.type === 'slot' && p.part ? parts.get(p.part) : undefined
-    if (x && specOf(c, x.kind)?.role === 'container') return x
-  }
+export function slotPart(
+  c: Ctx,
+  comp: Component,
+  child?: Node,
+): Node | undefined {
+  const p = slotOf(comp, child)
+  const x = p && settingEnd(c.comps, comp, p)?.part
+  return x && specOf(c, x.kind)?.role === 'container' ? x : undefined
 }
 
 /** A change to one part, as a look or an instance holds it. */
@@ -536,8 +539,7 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
   const push = (message: string, path: string) =>
     void out.push(bad(message, undefined, path))
   const props = comp.props as unknown[]
-  if (props.filter(p => isObj(p) && p.type === 'slot').length > 1)
-    push('A component can have only one slot.', 'props')
+  const taken = new Map<string, string>()
   const keys = new Set<string>()
   for (const [i, raw] of props.entries()) {
     const p = raw as Obj
@@ -585,6 +587,16 @@ export function componentBad(c: Ctx, t: Tree): Bad[] {
         (p.default !== undefined && !o.includes(p.default))
       )
         push(`The look choice "${p.key}" is not valid.`, `props.${i}`)
+    }
+    if (p.type === 'slot') {
+      const end = settingEnd(c.comps, comp, cp)?.id
+      const other = end === undefined ? undefined : taken.get(end)
+      if (other !== undefined)
+        push(
+          `The slots "${other}" and "${p.key}" point at the same part. Give each its own.`,
+          `props.${i}`,
+        )
+      else if (end !== undefined) taken.set(end, p.key)
     }
     if (p.setting !== undefined) {
       const m = handBad(c, comp, cp, part, refs)

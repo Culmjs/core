@@ -766,9 +766,11 @@ export function buildRequest(
         isObj(node) &&
         typeof node.id === 'string'
       ) {
+        // its place in the parent is what the parent takes, so it is written after the move, which gives the usual one
+        const { slot, ...placed } = node
         if (!grow(1, path)) return
         const before = out.errors.length
-        orderedItem({ ...rest, node }, path)
+        orderedItem({ ...rest, node: placed }, path)
         if (out.errors.length > before) return
         say('insert had parent/index; applied as insert then move.', path)
         const home = root()
@@ -781,10 +783,10 @@ export function buildRequest(
                 find(home, into)?.children?.filter(c => c.id !== node.id)
                   .length) ||
               0
-        return void orderedItem(
-          { op: 'move', id: node.id, parent: into, index: at },
-          path,
-        )
+        orderedItem({ op: 'move', id: node.id, parent: into, index: at }, path)
+        if (slot !== undefined)
+          orderedItem({ op: 'update', id: node.id, slot }, path)
+        return
       }
     }
     switch (edit.op) {

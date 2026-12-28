@@ -1354,7 +1354,7 @@ test('m2: one problem per required node under a hidden ancestor, each at its own
   assert.equal(new Set(p.map(x => JSON.stringify(x))).size, p.length)
 })
 
-test('m4: slot content is judged in the host the unroll puts it in; a second slot host cannot be written', () => {
+test('m4: slot content is judged in the host the unroll puts it in, which its slot names when there are two', () => {
   const build = (two: boolean) => {
     const d = siteWith([
       ninst('u0', 'aa', { children: [kt('s', 'Hi', { required: true })] }),
@@ -1375,11 +1375,27 @@ test('m4: slot content is judged in the host the unroll puts it in; a second slo
     ] as never
     return d
   }
-  // the case m4 describes is not a valid document, so the required checks never meet it
-  assert.deepEqual(
-    validateSite(build(true), reg).map(x => [x.code, x.nodeId, x.path]),
-    [['INVALID_NODE', 'aroot', 'props']],
-  )
+  // with two hosts, the hidden one matters only to what names it
+  for (const [into, hidden, refused] of [
+    [undefined, 1, false],
+    [undefined, 0, true],
+    ['two', 0, false],
+    ['two', 1, true],
+  ] as const) {
+    const d = build(true)
+    if (into) {
+      const page = d.pages[0]!.root
+      const use = findIn(page, 'u0')!
+      use.children![0]!.slot = { into } as never
+    }
+    const hosts = (d.components[0] as { root: Node }).root.children!
+    hosts[hidden]!.hide = { phone: true }
+    assert.deepEqual(
+      validateSite(d, reg).map(x => [x.rule, x.nodeId]),
+      refused ? [['required', 's']] : [],
+      `${into} ${hidden}`,
+    )
+  }
   const d = build(false)
   const host = (d.components[0] as { root: Node }).root.children![0]
   assert.equal(

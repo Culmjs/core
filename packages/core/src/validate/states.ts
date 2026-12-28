@@ -4,6 +4,7 @@ import {
   type Node,
   type StateDecl,
 } from '../document/index.ts'
+import { slotOf } from '../document/components.ts'
 import { LAYERS } from '../document/kinds.ts'
 import { panelShows, tabSets, tabsOf } from '../document/tabs.ts'
 import { isObj } from '../document/rules.ts'
@@ -77,24 +78,29 @@ export function masterStates(
 export function slotStates(
   c: Ctx,
   comp: Component | undefined,
+  /** The child that sits in the slot, which may name one. */
+  child?: Node,
   seen = new Set<string>(),
 ): StateDecl[] {
   if (!comp || seen.has(comp.id)) return []
   seen.add(comp.id)
   const tree = c.compTrees.get(comp.id)
   if (!tree) return []
-  const props = Array.isArray(comp.props) ? comp.props : []
-  const slotId = props.find(
-    p => isObj(p) && p.type === 'slot' && typeof p.part === 'string',
-  )?.part as string | undefined
-  const entry = slotId ? tree.entries.find(e => e.w.id === slotId) : undefined
+  const slot = slotOf(comp, child)
+  const entry = slot && tree.entries.find(e => e.w.id === slot.part)
   if (!entry) return []
   const list: StateDecl[] = []
+  // a slot handed to a use inside: what goes in it goes in that setting of the use
+  let below: Node | undefined =
+    slot.setting === undefined
+      ? undefined
+      : ({ slot: { into: slot.setting } } as unknown as Node)
   for (let a: Entry | null = entry; a; a = a.parent) {
     if (Array.isArray(a.w.state))
       for (const s of a.w.state) if (isObj(s)) list.push(s as StateDecl)
     if (a.w.kind === 'instance' && typeof a.w.component === 'string')
-      list.push(...slotStates(c, c.comps.get(a.w.component), seen))
+      list.push(...slotStates(c, c.comps.get(a.w.component), below, seen))
+    below = a.w
   }
   return list
 }
@@ -143,15 +149,17 @@ export function stateIn(
           ? s.values
           : [],
   })
+  let below: Node | undefined
   for (let a = e; a; a = a.parent) {
     const s =
       declIn(a.w.state, name) ??
       (a.w.kind === 'instance'
-        ? slotStates(c, c.comps.get(a.w.component as string)).find(
+        ? slotStates(c, c.comps.get(a.w.component as string), below).find(
             x => x.name === name,
           )
         : undefined)
     if (s) return found(s)
+    below = a.w
   }
   const site =
     t.which === 'page' || t.which === 'footer'

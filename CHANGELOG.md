@@ -64,6 +64,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`atWidth` and `has` can be written on a block that is on the page**, by `setStyle` with `list`, a compact `update`, or a page write. The block had to be removed and added again. A page write that leaves out a list the block has is still refused; an empty list removes it.
 - **A setting of a piece can set the `summary` of a `details`, and the `icon` and the `opens` of a button**, so one piece makes every item of an accordion, and one button piece opens a different popover in each place.
 - **A setting of a piece can hand its value to a piece used inside it**, with `setting` in place of `field`. A piece made of pieces had to repeat their blocks, or each use had to reach in with `overrides`.
+- **A piece can have more than one slot**: a child of a use says which with `"slot": { "into": "actions" }`. "A component can have only one slot." is no longer said.
 
 ### Changed
 
@@ -113,6 +114,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A compact `insert` with a `parent` keeps the `slot` it was given.** The move that follows it put the usual one in its place, without a word.
 - **A text size range that a built-in text style breaks says so**, at the range in `site.json`, and what to write. It named a text style the author had not written, at a place that is not in the file.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
 - **Two outline streams open at once on a surface, or a stream and an `apply`, no longer give two nodes one name.** The second was refused. A node without an id takes the next free name.

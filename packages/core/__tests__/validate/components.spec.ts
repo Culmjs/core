@@ -344,7 +344,7 @@ test('slot children are checked against the slot part', () => {
   )
 })
 
-test('component properties: one slot, nothing inside a repeat, binds only to bindable parts', () => {
+test('component properties: a part for each slot, nothing inside a repeat, binds only to bindable parts', () => {
   const slotProp = (key: string, part: string) => ({
     key,
     label: key,
@@ -359,11 +359,11 @@ test('component properties: one slot, nothing inside a repeat, binds only to bin
     ]),
     { props: [slotProp('one', 'a'), slotProp('two', 'b')] },
   )
-  assert.ok(
-    messages({ ...put(), components: [two] }).some(m =>
-      /only one slot/.test(m),
-    ),
-  )
+  assert.deepEqual(messages({ ...put(), components: [two] }), [])
+  two.props = [slotProp('one', 'a'), slotProp('two', 'a')]
+  assert.deepEqual(messages({ ...put(), components: [two] }), [
+    'The slots "one" and "two" point at the same part. Give each its own.',
+  ])
   const list = n({
     id: 'l',
     kind: 'list',

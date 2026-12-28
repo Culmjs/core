@@ -147,6 +147,24 @@ export function settingEnd(
   )
 }
 
+/** The slot property a child of a use goes in: the one its `slot.into` names, else the first. */
+export function slotOf(c: Component, child?: Node): ComponentProp | undefined {
+  const slots = (Array.isArray(c.props) ? c.props : []).filter(
+    p => isObj(p) && p.type === 'slot' && typeof p.part === 'string',
+  )
+  const into = intoOf(child)
+  return slots.find(p => p.key === into) ?? slots[0]
+}
+export const intoOf = (w: Node | undefined): unknown =>
+  isObj(w?.slot) ? (w.slot as { into?: unknown }).into : undefined
+/** A child of a use as the part it lands in holds it. */
+export function landed(w: Node): Node {
+  if (intoOf(w) === undefined) return w
+  const slot = { ...w.slot } as Record<string, unknown>
+  delete slot.into
+  return { ...w, slot: slot as Node['slot'] }
+}
+
 /** What a use hands to the uses inside its component, by their ids: its value, else the default. A choice always hands one. */
 export function handDown(
   c: Component,
