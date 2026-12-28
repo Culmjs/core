@@ -1,7 +1,12 @@
 // `fitWidth` fills its line in Chrome, whatever the face, the tracking, the width or the motion.
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import type { Motion, Node, Style } from '../src/index.ts'
+import {
+  createRegistry,
+  type Motion,
+  type Node,
+  type Style,
+} from '../src/index.ts'
 import { LOOK, node, text } from '../__tests__/kit.ts'
 import {
   openBrowser,
@@ -138,5 +143,29 @@ test('letters that rise one by one still fill the line', () =>
         ),
         true,
       )
+    },
+  ))
+
+test('a browser without relative colours shows the words once, below a shader too', () =>
+  openDoc(
+    browser,
+    [
+      {
+        ...node('sh', 'box', [fit('t', 'Illicit lilt', {})]),
+        motion: { trigger: 'enter-view', gpu: 'contours' },
+      } as Node,
+    ],
+    { width: 1000, registry: createRegistry({ gpu: { enabled: true } }) },
+    async p => {
+      const copies = () =>
+        p.evaluate<string[]>(
+          `[...document.querySelectorAll('h1 [aria-hidden]')].map(e => { const s = getComputedStyle(e); return s.display === 'none' || s.visibility === 'hidden' ? 'unseen' : 'seen' })`,
+        )
+      assert.deepEqual(await copies(), ['unseen'])
+      const cut = await p.evaluate<number>(
+        `(() => { let n = 0; for (const sheet of document.styleSheets) for (let i = sheet.cssRules.length; i--; ) if (sheet.cssRules[i].cssText.startsWith('@supports') && sheet.cssRules[i].conditionText.includes('from red')) { sheet.deleteRule(i); n++ } return n })()`,
+      )
+      assert.equal(cut, 1)
+      assert.deepEqual(await copies(), ['unseen'])
     },
   ))
