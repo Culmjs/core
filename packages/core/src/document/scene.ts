@@ -368,31 +368,60 @@ export function expandMarks(
 
 type Chart = Extract<ShapeGeometry, { type: 'chart' }>
 
+/** The px between two figures of an axis. */
+const APART = 16
+
+/** A range too narrow for figures: they would need more than 14 digits, or 12 decimals. */
+export const tooNarrow = (lo: number, hi: number): boolean =>
+  hi - lo < Math.max(1e-11, Math.max(Math.abs(lo), Math.abs(hi)) / 1e13)
+
+/** The decimals an end the author gave is written with: as many as tell it from its neighbours on an axis `span` long. */
+const decimalsOf = (v: number, span: number): number => {
+  let d = 0
+  while (Math.abs(Number(v.toFixed(d)) - v) > span * 1e-6) d++
+  return d
+}
+
+type Axis = {
+  lo: number
+  hi: number
+  ticks: number[]
+  said: number[]
+  decimals: number
+}
+
 /**
- * The ends of a chart's axis and the values its lines stand at. A step is 1, 2 or 5 times a power of ten: the smallest that leaves 16 px
- * between two figures on a plot `height` px high, and at most 6 of them. An end that is not at a line moves out to the next one, unless
- * the author gave it (`min`, `max`).
+ * The ends of a chart's axis, the values its lines stand at and those of them that have a figure. A step is 1, 2 or 5 times a power of ten:
+ * the smallest that leaves 16 px between two lines on a plot `height` px high, and at most 6 of them, or 8 where 6 would leave over a
+ * fifth of the plot empty. An end that is not at a line moves
+ * out to the next one, unless the author gave it (`min`, `max`). There are always two figures: a given end has one where the lines do not.
  */
-function chartAxis(
+function chartAxis(g: Chart, lo: number, hi: number, height: number): Axis {
+  if (tooNarrow(lo, hi)) {
+    if (g.max === undefined) hi = lo + 1
+    else lo = hi - 1
+  }
+  const room = clamp(Math.floor(height / APART), 1, 6)
+  // a range with no end at 0 can lie across a line at any step, so one step may never hold it: a low plot then has up to three, closer
+  // together, and not each has a figure
+  const inside = g.min !== undefined || g.max !== undefined || lo * hi < 0
+  const scale = stepsOf(g, lo, hi, height, inside ? Math.max(3, room) : room)
+  const full = (s: Axis) => (hi - lo) / (s.hi - s.lo)
+  const more = Math.min(8, Math.floor(height / APART))
+  if (more <= 6 || full(scale) >= 0.8) return scale
+  const finer = stepsOf(g, lo, hi, height, more)
+  return full(finer) > full(scale) ? finer : scale
+}
+
+/** The axis with the smallest step that makes at most `most` of them. */
+function stepsOf(
   g: Chart,
   lo: number,
   hi: number,
   height: number,
-): { lo: number; hi: number; ticks: number[]; decimals: number } {
-  if (lo === hi && g.max === undefined) hi = lo + 1
-  else if (lo === hi) lo = hi - 1
-  const most = clamp(Math.floor(height / 16), 1, 6)
-  // no finer than 14 digits of the largest value: a step below that is lost in the number itself
-  const least = Math.max(1e-12, Math.max(Math.abs(lo), Math.abs(hi)) / 1e14)
-  for (
-    let e = Number(
-      Math.max(least, (hi - lo) / most)
-        .toExponential()
-        .split('e')[1],
-    );
-    ;
-    e++
-  )
+  most: number,
+): Axis {
+  for (let e = Number(((hi - lo) / most).toExponential().split('e')[1]); ; e++)
     for (const m of [1, 2, 5]) {
       const step = Number(`${m}e${e}`)
       // from decimal text, so a line is at 0.3 and not at 0.30000000000000004
@@ -404,14 +433,31 @@ function chartAxis(
       if ((to - from) / step > most + 1e-9) continue
       const first = Math.ceil(from / step - 1e-9)
       const last = Math.floor(to / step + 1e-9)
-      return {
-        lo: from,
-        hi: to,
-        ticks: Array.from({ length: last - first + 1 }, (_, i) =>
-          at(first + i),
-        ),
-        decimals: Math.max(0, -e),
+      const ticks = Array.from({ length: last - first + 1 }, (_, i) =>
+        at(first + i),
+      )
+      const near = (a: number, b: number) =>
+        (Math.abs(a - b) / (to - from)) * height < APART - 1e-6
+      let decimals = Math.max(0, -e)
+      if (ticks.length < 2 || near(ticks[0]!, ticks.at(-1)!)) {
+        const within = ticks.filter(v => !near(v, from) && !near(v, to))
+        ticks.splice(0, ticks.length, from, ...within, to)
+        decimals = Math.max(
+          within.length ? decimals : 0,
+          decimalsOf(from, to - from),
+          decimalsOf(to, to - from),
+        )
       }
+      // the two ends have a figure, and those between that have room
+      const said: number[] = []
+      for (const [i, v] of ticks.entries())
+        if (
+          !i ||
+          i === ticks.length - 1 ||
+          (!near(v, said.at(-1)!) && !near(v, ticks.at(-1)!))
+        )
+          said.push(v)
+      return { lo: from, hi: to, ticks, said, decimals }
     }
 }
 
@@ -456,7 +502,7 @@ function lowerChart(
   const rawMin = g.min ?? Math.min(0, ...allVals)
   const axis =
     g.grid === false || g.chart === 'spark' || g.chart === 'donut'
-      ? { lo: rawMin, hi: rawMax, ticks: [], decimals: 0 }
+      ? { lo: rawMin, hi: rawMax, ticks: [], said: [], decimals: 0 }
       : chartAxis(g, rawMin, rawMax, ph)
   const { lo } = axis
   const span = axis.hi - lo || 1
@@ -466,7 +512,7 @@ function lowerChart(
     axis.decimals && currency
       ? Math.max(axis.decimals, moneyDecimals(currency))
       : axis.decimals
-  const ticks = axis.ticks.map(v =>
+  const figures = axis.said.map(v =>
     numberText(v, v ? decimals : 0, { ...g.format, lang, rtl }),
   )
   const pad =
@@ -477,7 +523,7 @@ function lowerChart(
           l: Math.min(
             Math.max(
               46,
-              ...ticks.map(t => Math.ceil(t.length * 11 * 0.6) + 12),
+              ...figures.map(t => Math.ceil(t.length * 11 * 0.6) + 12),
             ),
             vw / 2,
           ),
@@ -576,9 +622,8 @@ function lowerChart(
   const pw = Math.max(20, vw - pad.l - pad.r)
   const yOf = (val: number) => pad.t + ph - ((val - lo) / span) * ph
 
-  axis.ticks.forEach((v, i) => {
+  for (const v of axis.ticks) {
     const y = r2(yOf(v))
-    const ltr = rtl && !runsLeft(ticks[i]!)
     primitives.push({
       kind: 'line',
       x1: X(pad.l),
@@ -587,19 +632,23 @@ function lowerChart(
       y2: y,
       stroke: { color: 'line', width: 1 },
     })
+    const text = figures[axis.said.indexOf(v)]
+    if (text === undefined) continue
+    const ltr = rtl && !runsLeft(text)
     primitives.push({
       kind: 'text',
-      text: ticks[i]!,
+      text,
       x: X(pad.l - 8),
       y: y + 4,
       // it ends at the plot: with its right edge, or with its left one
       ...(ltr ? { anchor: 'start' as const, ltr } : { anchor: 'end' as const }),
       size: 11,
-      // a monospace font has the digits 0 to 9 only, and what stands in for the others is too small to read
-      ...(!/[^\P{Nd}0-9]/u.test(ticks[i]!) && { font: 'sys:mono' as const }),
+      // a monospace font has the digits 0 to 9 and no Hebrew or Arabic letters, and what stands in for the others is too small to read
+      ...(!/[^\P{Nd}0-9]/u.test(text) &&
+        !runsLeft(text) && { font: 'sys:mono' as const }),
       fill: 'muted',
     })
-  })
+  }
 
   if (g.chart === 'bar') {
     const slotW = pw / count

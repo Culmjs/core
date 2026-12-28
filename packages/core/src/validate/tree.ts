@@ -20,7 +20,7 @@ import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
 import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
-import { expandMarks, MAX_MARKS } from '../document/scene.ts'
+import { expandMarks, MAX_MARKS, tooNarrow } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
 import {
@@ -1331,6 +1331,8 @@ export function geometryBad(v: unknown): string | null {
         if (v.chart === 'donut')
           return 'has a min or a max, which a donut does not draw.'
         if (min >= max) return 'has a min that is not below its max.'
+        if (tooNarrow(min, max))
+          return 'has a min and a max too close to tell apart on an axis: leave one of them out, or give the values in a smaller unit.'
         if (v.chart === 'bar' && (min > 0 || max < 0))
           return 'is a bar chart whose axis leaves out 0, so its bars would lie about their size: use a line, or a min of 0 or less and a max of 0 or more.'
         const out = (v.series as { values: number[] }[])

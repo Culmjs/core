@@ -46,7 +46,7 @@ A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a pat
 | `view`       | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
 | `phone`      | `{ "view": [width, height] }`, a second view for screens up to 600 px wide, see [below](#a-chart-on-a-phone)                         |
 
-The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. A low chart has fewer lines, so that the numbers do not touch.
+The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. There are up to six steps, or eight where six would leave over a fifth of the plot empty. A low chart has fewer lines, so that the numbers do not touch, but always two numbers. An end you give with `min` or `max` gets its number where fewer than two round ones have room.
 
 `min` and `max` set the ends. An end you give is exact, and the other still follows from the values. A line that moves between 20,900 and 21,300 is flat on an axis from 0, and shows its shape with a `min`:
 

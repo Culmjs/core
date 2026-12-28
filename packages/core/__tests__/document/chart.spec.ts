@@ -26,10 +26,10 @@ test('an axis has steps of 1, 2 or 5 times a power of ten and ends on one', () =
   const cases: [number[], string][] = [
     [[0, 11], '0 2 4 6 8 10 12'],
     [[91, 28], '0 20 40 60 80 100'],
-    [[-3, 11], '-5 0 5 10 15'],
+    [[-3, 11], '-4 -2 0 2 4 6 8 10 12'],
     [[0.004, 0], '0 0.001 0.002 0.003 0.004'],
     [[0.3], '0 0.05 0.10 0.15 0.20 0.25 0.30'],
-    [[-2.04, 1.38], '-3 -2 -1 0 1 2'],
+    [[-2.04, 1.38], '-2.5 -2.0 -1.5 -1.0 -0.5 0 0.5 1.0 1.5'],
     [[1e9], '0 200,000,000 400,000,000 600,000,000 800,000,000 1,000,000,000'],
     [[0, 0], '0 0.2 0.4 0.6 0.8 1.0'],
     [[-7], '-8 -6 -4 -2 0'],
@@ -53,6 +53,157 @@ test('a low chart has fewer steps, so its figures do not touch', () => {
       for (const [i, y] of ys.slice(1).entries())
         assert.ok(ys[i]! - y >= 15.9, `${h} ${top}: ${ys.join()}`)
     }
+})
+
+test('a low chart with values on both sides of 0, or a given end, is drawn on its own scale', () => {
+  const low = (values: number[], h: number, g: Partial<Chart> = {}) =>
+    figures({ ...of(...values), chart: 'bar', view: [300, h], ...g }).join(' ')
+  assert.equal(low([-3, 11], 60), '-10 20')
+  assert.equal(low([-3, 11], 96), '-10 0 10 20')
+  // an end the author gave has a figure where the lines have none
+  const line = { chart: 'line' } as const
+  assert.equal(low([-2, 3], 80, { ...line, min: -3, max: 4 }), '-3 0 4')
+  assert.equal(low([3.3], 60, { ...line, min: 3.2, max: 3.9 }), '3.2 3.9')
+  assert.equal(low([3.3], 60, { ...line, min: 3.25, max: 3.9 }), '3.25 3.90')
+})
+
+test('an axis takes up to eight steps where six would leave over a fifth of the plot empty', () => {
+  const at = (values: number[], h: number) =>
+    figures({ ...of(...values), chart: 'bar', view: [420, h] }).join(' ')
+  assert.equal(at([44, 61], 180), '0 10 20 30 40 50 60 70')
+  assert.equal(at([-2.04, 1.38], 220), '-2.5 -2.0 -1.5 -1.0 -0.5 0 0.5 1.0 1.5')
+  // full enough with fewer
+  assert.equal(at([40], 330), '0 10 20 30 40')
+  // no room for more
+  assert.equal(at([44, 61], 140), '0 20 40 60 80')
+})
+
+/** What a drawing says a value is, against the value: every mark, on the scale its own figures give. */
+test('over many charts of all kinds, every mark is at its value and the scale is that of the data', () => {
+  let seed = 7
+  const rnd = () => {
+    seed = (seed * 48271) % 2147483647
+    return seed / 2147483647
+  }
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rnd() * list.length)]!
+  const digits = (v: number) => Number(v.toPrecision(pick([1, 2, 3, 6, 12])))
+  for (let n = 0; n < 20000; n++) {
+    const chart = pick(['bar', 'line', 'area', 'spark'] as const)
+    const size = 10 ** (rnd() * 17 - 8)
+    const base = pick([0, 0, 0, 1, -1, 100]) * size
+    const same = rnd() < 0.1
+    const sign = pick([1, -1, 0])
+    const one = () =>
+      Math.max(
+        -1e9,
+        Math.min(
+          1e9,
+          digits(base + (sign || pick([1, -1])) * rnd() * size) || 0,
+        ),
+      )
+    const first = one()
+    const values = Array.from({ length: 1 + Math.floor(rnd() * 8) }, () =>
+      same ? first : one(),
+    )
+    const [least, most] = [Math.min(...values), Math.max(...values)]
+    const reach = most - least || size
+    const g: Partial<Chart> = {
+      chart,
+      ...of(...values),
+      view: [
+        pick([1, 40, 300, 480]),
+        pick([1, 20, 41, 56, 60, 72, 80, 88, 102, 140, 260, 700]),
+      ],
+      ...(rnd() < 0.3 && { labels: values.map((_, i) => `n${i}`) }),
+      ...(rnd() < 0.3 && { legend: true }),
+      ...(rnd() < 0.3 && {
+        min: Math.max(-1e9, least - pick([0, 0.3, 2]) * reach),
+      }),
+      ...(rnd() < 0.3 && {
+        max: Math.min(1e9, most + pick([0, 0.3, 2]) * reach),
+      }),
+    }
+    const why = JSON.stringify(g)
+    if (bad(g as never)) {
+      assert.match(bad(g as never)!, /leaves out 0|not below|too close/, why)
+      continue
+    }
+    const { primitives } = draw(g)
+    assert.doesNotMatch(JSON.stringify(primitives), /null|NaN|Infinity/, why)
+    const lo = g.min ?? Math.min(0, least)
+    const hi = g.max ?? Math.max(0, most)
+    let at: (v: number) => number
+    let slack = 0.02
+    if (chart === 'spark') {
+      const h = Math.max(20, g.view![1] - 20)
+      at = v => 10 + h - ((v - lo) / (hi - lo || 1)) * h
+    } else {
+      const said = primitives.flatMap(p =>
+        p.kind === 'text' && p.size === 11 && p.font === 'sys:mono'
+          ? [{ v: Number(p.text.replaceAll(',', '')), y: p.y - 4 }]
+          : [],
+      )
+      assert.ok(said.length >= 2, why)
+      for (const [i, s] of said.slice(1).entries())
+        assert.ok(said[i]!.y - s.y >= 15.98 && s.v > said[i]!.v, why)
+      const [a, z] = [said[0]!, said.at(-1)!]
+      const px = (a.y - z.y) / (z.v - a.v)
+      at = v => a.y - (v - a.v) * px
+      // a figure is rounded to a hundredth of a pixel, and so is what is read off two of them
+      const height = Math.max(
+        20,
+        g.view![1] - (g.legend ? 34 : 20) - (g.labels ? 36 : 20),
+      )
+      slack = 0.03 * Math.max(1, height / (a.y - z.y)) + 1e-5 * height
+      for (const s of said) assert.ok(Math.abs(at(s.v) - s.y) < slack, why)
+      // the plot holds the data, and is at most four times as long
+      const top = g.legend ? 34 : 20
+      assert.ok(at(hi) >= top - slack && at(lo) <= top + height + slack, why)
+      if (hi - lo > 1e-10 && hi - lo > Math.max(-lo, hi) / 1e12)
+        assert.ok(at(lo) - at(hi) > height / 4, why)
+    }
+    if (chart === 'bar') {
+      const bars = primitives.flatMap(p =>
+        p.kind === 'rect' && p.r === 4 ? [p] : [],
+      )
+      for (const [i, v] of values.entries()) {
+        const { y, h } = bars[i]!
+        assert.ok(Math.abs(y - Math.min(at(v), at(0))) < slack, why)
+        const want = Math.max(1, Math.abs(at(v) - at(0)))
+        assert.ok(Math.abs(h - want) < 2 * slack, why)
+      }
+    } else {
+      const line = primitives.find(p => p.kind === 'path' && p.fill === 'none')
+      // the points of the curve: where it starts, and the end of each piece
+      const ys =
+        line?.kind === 'path'
+          ? line.d
+              .split('C')
+              .map(c => Number(c.replace('M', '').trim().split(/[ ,]+/).at(-1)))
+          : []
+      if (values.length > 1) assert.equal(ys.length, values.length, why)
+      const dots = primitives.flatMap(p => (p.kind === 'ellipse' ? [p.cy] : []))
+      if (chart !== 'spark') assert.equal(dots.length, values.length, why)
+      for (const list of [ys, dots])
+        for (const [i, y] of list.entries())
+          assert.ok(Math.abs(y - at(values[i]!)) < slack, `${why} ${i} ${y}`)
+    }
+  }
+})
+
+test('over many donuts, each share is its part of the whole', () => {
+  for (let n = 1; n < 300; n++) {
+    const values = [n, (n * 7) % 13, 1e-3 * n, (n % 5) * 1e6]
+    const all = values.reduce((a, b) => a + b)
+    const shares = texts({
+      chart: 'donut',
+      ...of(...values),
+      labels: ['a', 'b', 'c', 'd'],
+      view: [1 + n, 1 + n],
+    }).map(t => Number(/\(([\d.]+)%\)/.exec(t.text)![1]))
+    for (const [i, s] of shares.entries())
+      assert.ok(Math.abs(s - (values[i]! / all) * 100) <= 0.00501)
+  }
 })
 
 test('values too small or too close for a step still draw', () => {
