@@ -101,7 +101,9 @@ In a row whose field holds nothing of that type (it is missing, `null`, or a wor
 
 **Send ids as text.** A number past 9007199254740991 (2^53 - 1) loses its last digits in a browser, so it would name another row: a row with such a number has its button switched off, whether the site value is a number or a text. `"id": "9007199254740993"` with a value of type `text` is sent as it is.
 
-In a row that is in the page the field may hold 200 characters, as a fixed value may. A longer one is never cut, since a cut id could name another row: that row's button is switched off in the same way. A link in such a row becomes a button that is off; in a live row it stays a link, is said to be off (`aria-disabled`) and is not followed.
+In a row that is in the page the field may hold 200 characters, as a fixed value may. A longer one is never cut, since a cut id could name another row: that row's button is switched off in the same way. A mail address that a button sets as a site value stands in the page with `%40` for its `@`, which a program that decodes addresses can find: set an id instead.
+
+A link in a row whose value cannot be sent becomes a button that is off; in a live row it stays a link, is said to be off (`aria-disabled`) and is not followed.
 
 On a site that changes its pages in place, the first step to a page with `rows.js` loads that page in full, and the build says so.
 
