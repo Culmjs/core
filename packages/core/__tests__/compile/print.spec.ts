@@ -351,6 +351,64 @@ test('a cover prints opened, and words that leave print', () => {
       ]),
     ],
     [
+      'a filled section with words, drawn up over the end of the one before',
+      false,
+      opened([
+        words('t'),
+        box(
+          {
+            base: {
+              bg: '#112233',
+              width: 'fill',
+              minHeight: { n: 100, unit: 'vh' },
+              margin: [-24, 0, 0, 0],
+            },
+          },
+          [words('in', 'Hello')],
+        ),
+      ]),
+    ],
+    [
+      'a filled layer over a picture and a title for phones',
+      false,
+      opened([
+        node('p', 'image'),
+        box(
+          {},
+          [
+            words('t', 'Title for phones', {
+              base: { hidden: true },
+              phone: { hidden: false },
+            }),
+          ],
+          'x',
+        ),
+        box(over, [words('in', 'Title')]),
+      ]),
+    ],
+    [
+      'a filled layer over a title that a sheet on its side does not have',
+      false,
+      opened([
+        words('t', 'Title when narrow', {
+          base: { hidden: true },
+          tablet: { hidden: false },
+        }),
+        box(over, [words('in', 'Title')]),
+      ]),
+    ],
+    [
+      'a fill over words that a state shows',
+      true,
+      opened([
+        words('t', 'Shown by a state', {
+          base: { hidden: true },
+          when: [{ state: 'v', is: 'on', decl: { hidden: false } }],
+        }),
+        box(over),
+      ]),
+    ],
+    [
       'a fill nudged up a little',
       false,
       opened([

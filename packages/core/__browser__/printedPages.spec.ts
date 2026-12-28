@@ -544,3 +544,83 @@ test('a panel whose entry and width layer set the same colour', () =>
     ],
     ['Tab one', 'Tab two', 'Panel one', 'Panel two'],
   ))
+
+test('words that leave are on the sheet where what they lie over is not all covered', () => {
+  const zero = { n: 0, unit: 'px' } as const
+  return prints(
+    [
+      // a section drawn up over the end of the one before it
+      block('s1', 'column', { base: { padding: 40 } }, [
+        say('s1t', 'A first section with a good many words'),
+      ]),
+      block(
+        's2',
+        'column',
+        {
+          base: {
+            bg: NAVY,
+            padding: 40,
+            width: 'fill',
+            minHeight: { n: 100, unit: 'vh' },
+            margin: [-24, 0, 0, 0],
+          },
+        },
+        [say('s2t', 'A second section', { color: WHITE })],
+        scroll([step('self', { opacity: 1 }, { opacity: 0 })]),
+      ),
+      // two captions that do not touch
+      block(
+        'pin',
+        'box',
+        {},
+        [
+          block('stage', 'column', {}, [
+            say('c1', 'Above', { padding: [0, 0, 40, 0] }),
+            say('c2', 'Below', { margin: [-24, 0, 0, 0] }),
+          ]),
+        ],
+        scroll(
+          [
+            step({ id: 'c1' }, { opacity: 1 }, { opacity: 0 }),
+            step({ id: 'c2' }, { opacity: 0 }, { opacity: 1 }),
+          ],
+          { pinPx: 900 },
+        ),
+      ),
+      // a title over a title for phones
+      block(
+        'hero',
+        'box',
+        { base: { position: 'relative', minHeight: px(120) } },
+        [
+          say(
+            'h1',
+            'The title for phones',
+            { hidden: true },
+            { phone: { hidden: false } },
+          ),
+          block(
+            'h2',
+            'column',
+            {
+              base: {
+                position: 'absolute',
+                inset: { top: zero, right: zero, bottom: zero, left: zero },
+                bg: NAVY,
+              },
+            },
+            [say('h2t', 'The title', { color: WHITE })],
+          ),
+        ],
+        scroll([step({ id: 'h2' }, { opacity: 1 }, { opacity: 0 })]),
+      ),
+    ],
+    [
+      'A first section with a good many words',
+      'A second section',
+      'Above',
+      'Below',
+      'The title',
+    ],
+  )
+})

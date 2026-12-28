@@ -28,6 +28,7 @@ import { heldAside, isRow, neg, withTextStyle } from './stylesRules.ts'
 import { prepareCompound, drawTracks, subpaths } from './pathStrokes.ts'
 import { pinGeometry } from './pinGeometry.ts'
 import { visualChild } from '../layout/display.ts'
+import { shownAtLayout } from '../document/visibility.ts'
 import { effectivePlacement, floating } from '../layout/placement.ts'
 import { textOf } from '../style/scripts.ts'
 import { NOT_PRINTED, hasFill } from './printInk.ts'
@@ -695,13 +696,26 @@ const textSize = (w: Node, texts: SiteStyles['text']): number => {
     ...(w.children ?? []).map(c => textSize(c, texts)),
   )
 }
+/** Whether a printed page has a block: on a sheet stood up or on its side, or on `both`. What a phone alone shows is on neither. */
+const printed = (w: Node, both: boolean) => {
+  const hidden = w.style?.print?.hidden
+  if (hidden !== undefined || NOT_PRINTED.has(w.kind)) return hidden === false
+  const on = (['tablet', 'desktop'] as const).map(x =>
+    shownAtLayout({ ...w, style: { ...w.style, sm: undefined } }, x),
+  )
+  return both ? on.every(Boolean) : on.some(Boolean)
+}
 /** How many letters a printed page has of a block. */
-const letters = (w: Node): number =>
-  NOT_PRINTED.has(w.kind) || w.style?.print?.hidden
-    ? 0
-    : (w.children ?? []).reduce((n, c) => n + letters(c), textOf(w).length)
+const letters = (w: Node, both = false): number =>
+  printed(w, both)
+    ? (w.children ?? []).reduce(
+        (n, c) => n + letters(c, both),
+        textOf(w).length,
+      )
+    : 0
+/** Whether a block has a picture in it. */
 const pictured = (w: Node): boolean =>
-  !w.style?.print?.hidden &&
+  printed(w, false) &&
   (['image', 'shape', 'icon'].includes(w.kind) ||
     !!w.style?.base?.bgImage ||
     (w.children ?? []).some(pictured))
@@ -751,7 +765,8 @@ function isCover(
           (forward(x) === forward(w) && j < beside.indexOf(w))),
     )
     if (under.every(empty) && !round[i + 1]!.style?.base?.bgImage) continue
-    const whole = !!spans(w)
+    // a section in the flow that is drawn up covers the end of the one before it, and not the whole
+    const whole = lies(w) && !!spans(w)
     // a small move is a drift, and not an opening, but for what spans
     const opens =
       unseen(end) ||
@@ -765,7 +780,7 @@ function isCover(
     return (
       whole &&
       (filled || !letters(node)) &&
-      under.reduce((n, x) => n + letters(x), 0) >= letters(node)
+      under.reduce((n, x) => n + letters(x, true), 0) >= letters(node)
     )
   }
   return false
