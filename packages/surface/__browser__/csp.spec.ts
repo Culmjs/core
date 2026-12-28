@@ -179,6 +179,14 @@ test("style-src 'self' alone: no violation, and the shapes paint", async () => {
     strokes.some(s => s !== 'none'),
     strokes.join(),
   )
+  // the line that reads changes out is hidden through `style.cssText`, which the policy lets a script set
+  assert.deepEqual(
+    await page.evaluate(`(() => {
+      const c = getComputedStyle(document.getElementById('host').shadowRoot.querySelector('[role=status]'))
+      return ['position', 'top', 'left', 'width', 'height', 'overflow', 'clip-path'].map(p => c.getPropertyValue(p))
+    })()`),
+    ['absolute', '0px', '0px', '1px', '1px', 'hidden', 'inset(50%)'],
+  )
   // the control: with the policy in force, a style attribute is refused
   const blocked = await page.evaluate<string[]>(`(() => {
     const seen = []

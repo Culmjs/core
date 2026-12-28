@@ -398,6 +398,86 @@ test('a question folded away in a closed details still holds the form back, its 
   assert.equal(await p.page.evaluate(`${at('d')}.open`), false)
 })
 
+test('a box that starts ticked in a closed details is sent only where the person sees it or ticked it', async () => {
+  const q = (id: string, props: object) =>
+    n(id, 'field', { props: { label: id, key: id, ...props } })
+  const options = ['a', 'b'].map(value => ({ value, label: value }))
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('fm', 'form', {
+        action: { name: 'save', description: 'Save it' },
+        children: [
+          n('wrap', 'box', {
+            children: [
+              n('d', 'details', {
+                props: { summary: 'More' },
+                children: [
+                  n('in', 'box', {
+                    children: [
+                      q('news', {
+                        name: 'message',
+                        input: 'checkbox',
+                        checked: true,
+                      }),
+                      q('sw', { name: 'name', input: 'switch', checked: true }),
+                      q('off', { name: 'subject', input: 'checkbox' }),
+                      q('rad', { input: 'radio', options, value: 'b' }),
+                      q('sel', { input: 'select', options, value: 'b' }),
+                    ],
+                  }),
+                ],
+              }),
+            ],
+          }),
+          n('b', 'button', { props: { label: 'Send' } }),
+        ],
+      }),
+    ),
+  })
+  const at = (id: string) => `window.root.querySelector('[data-id="${id}"]')`
+  const click = (id: string) =>
+    p.page.evaluate(`${at(id)}.querySelector('input').click()`)
+  const open = (on: boolean) => p.page.evaluate(`${at('d')}.open = ${on}`)
+  const sent = async () => {
+    await p.page.evaluate(`${at('b')}.click()`)
+    return (await p.events())
+      .map(e => (e as { input?: object }).input)
+      .filter(Boolean)
+      .at(-1)
+  }
+  const rest = { off: false, rad: 'b', sel: 'b' }
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  assert.deepEqual(await sent(), rest, 'never opened')
+  await open(true)
+  assert.deepEqual(await sent(), { ...rest, news: true, sw: true }, 'open')
+  await open(false)
+  assert.deepEqual(await sent(), rest, 'opened and left')
+  await open(true)
+  for (const id of ['news', 'sw']) await click(id)
+  await open(false)
+  assert.deepEqual(
+    await sent(),
+    { ...rest, news: false, sw: false },
+    'unticked',
+  )
+  await open(true)
+  for (const id of ['news', 'sw', 'off']) await click(id)
+  await open(false)
+  assert.deepEqual(
+    await sent(),
+    { news: true, sw: true, off: true, rad: 'b', sel: 'b' },
+    'ticked by hand',
+  )
+  // a reset puts the first tick back, which is not the person's
+  const r = s.apply([{ op: 'reset', id: 'fm' }])
+  assert.ok(r.ok, JSON.stringify(r))
+  await p.send(r.patch)
+  assert.deepEqual(await sent(), rest, 'after a reset')
+})
+
 test('a box ticked while it showed holds the form back once a state, a width or the scheme hides it', async () => {
   const wide = (px: number) =>
     p.page.evaluate(`document.querySelector('#host').style.width = '${px}px'`)
