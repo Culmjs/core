@@ -356,7 +356,7 @@ export function prepareStyles(
     look: Look
     /** The site's `centreMaxWidth`: a block with a max width and no slot align of its own centres in its parent. */
     centre?: Centre
-    /** The site's `print`: what paper cannot use is left out of it, unless the block's own `print` layer says so. */
+    /** The site's `print`: what a printed page cannot use is left out, unless the block's own `print` layer says so. */
     print?: boolean
     mode: 'edit' | 'live'
     /** Live output that holds still: a measured site page (a surface plays its own). */
@@ -1024,7 +1024,7 @@ export function prepareStyles(
       if (v === 'dark' || v === 'print') delete d.hidden
       // A transform is one declaration, so a layer that sets any part restates the parts it inherits (state layers and dark take base; a width layer takes base then each wider width layer).
       if (v !== 'base' && TF.some(k => d[k] !== undefined)) {
-        // paper is as wide as a tablet, and narrower than `md` ends
+        // a printed page is as wide as a tablet, and narrower than `md` ends
         const wide =
           v === 'print' ? 2 : (WIDTH_LAYERS as readonly string[]).indexOf(v)
         const from = [
@@ -1200,12 +1200,12 @@ export function prepareStyles(
         prev = total
       }
     }
-    // Paper shows or hides whatever another layer, a state or the kind says, so its display is `!important`.
-    const onPaper = [st.base, st.tablet, st.md]
-    const floats = onPaper.some(d => d?.pin || d?.position === 'fixed')
+    // Print shows or hides whatever another layer, a state or the kind says, so its display is `!important`.
+    const printed = [st.base, st.tablet, st.md]
+    const floats = printed.some(d => d?.pin || d?.position === 'fixed')
     if (ctx.print && ctx.mode === 'live') {
       // `!important`, as a state or a width written with more weight may be on when the page is printed
-      if (floats || onPaper.some(d => d?.sticky || d?.position === 'sticky'))
+      if (floats || printed.some(d => d?.sticky || d?.position === 'sticky'))
         r.print.push('position:relative!important;inset:auto!important')
       if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
         r.print.push(
@@ -2858,12 +2858,12 @@ export function prepareStyles(
       }),
       nodes,
     )
-    const paper = rules(
+    const onPrint = rules(
       'print',
       c => `.${c}`,
       c => summaryOf('base', c),
     )
-    if (paper) css += `@media print{${paper}}`
+    if (onPrint) css += `@media print{${onPrint}}`
     // textFill: the gradient (--s-tf, set by the block's layers) is painted into the letters only where the browser can clip a background to text and forced colours are off; elsewhere the plain colour shows. Last, so a colour set by any layer, state or width does not undo the transparent fill. Only a fill set on the base layer paints (a layer alone would leave the letters with nothing to show).
     if (filled.length)
       css += `@supports ((-webkit-background-clip:text) or (background-clip:text)){@media (forced-colors:none){${clsOf(

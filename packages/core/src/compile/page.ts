@@ -36,7 +36,7 @@ import {
 import { integrityOf } from '../registry/island.ts'
 import {
   BASE_GROUPS,
-  PAPER_CSS,
+  PRINT_LIGHT_CSS,
   PRINT_CSS,
   SKIP_CSS,
   baseCss,
@@ -1268,7 +1268,7 @@ export function build(
   const css =
     (light ? darkOnScreen(screen) : screen) +
     (doc.print ? PRINT_CSS : '') +
-    (light ? PAPER_CSS : '')
+    (light ? PRINT_LIGHT_CSS : '')
   const body: HtmlNode[] = [site]
   if (scheme)
     body.push({
@@ -1453,7 +1453,7 @@ export function build(
   // the live build failed where the measured one did not: its problems (the live page's) are what culm build would refuse
   if (twin && !twin.ok) return twin
   // what Culm adds for the visitor (the skip link, the cookie prompt) and the page's `css` limit does not count
-  const exempt = [SKIP_CSS, CONSENT_CSS, PRINT_CSS, PAPER_CSS].reduce(
+  const exempt = [SKIP_CSS, CONSENT_CSS, PRINT_CSS, PRINT_LIGHT_CSS].reduce(
     (n, r) => n + (css.includes(r) ? byteLength(r) : 0),
     0,
   )

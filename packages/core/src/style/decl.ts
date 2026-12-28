@@ -2179,8 +2179,8 @@ const UNIVERSAL: readonly StyleLayer[] = [
   'darkHover',
   'print',
 ]
-/** What paper has no use for: nothing moves on it and nobody points at it. */
-const NOT_ON_PAPER: readonly string[] = [
+/** What a printed page has no use for: nothing moves on it and nobody points at it. */
+const NOT_PRINTED: readonly string[] = [
   'transition',
   'animate',
   'cursor',
@@ -2326,8 +2326,8 @@ export function checkStyle(
         )
       else if (label !== 'style.base' && BASE_ONLY.has(k))
         problems.push(`${label}.${k} applies on the base layer only`)
-      else if (label === 'style.print' && NOT_ON_PAPER.includes(k))
-        problems.push(`${label}.${k} has no use on paper: remove it`)
+      else if (label === 'style.print' && NOT_PRINTED.includes(k))
+        problems.push(`${label}.${k} has no use in print: remove it`)
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
         problems.push(
           `${label}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`,

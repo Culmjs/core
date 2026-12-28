@@ -85,7 +85,7 @@ test('a key with no use on paper is refused in the print layer', () => {
       said(
         siteWith([styled(node('x', 'box'), { print: { [k]: v } } as Style)]),
       ).some(m =>
-        m.includes(`style.print.${k} has no use on paper: remove it`),
+        m.includes(`style.print.${k} has no use in print: remove it`),
       ),
       k,
     )

@@ -437,7 +437,7 @@ export type Decl = Partial<{
   fluidSize: { min: number; max: number; vw?: number }
   // A number keeps the gap and the rule of an earlier layer.
   textColumns: number | { count: number; gap?: Space; rule?: SideBorder }
-  // A block inside text columns that is not split between two of them (or two sheets of paper).
+  // A block inside text columns that is not split between two of them (or two printed sheets).
   keepWhole: true
   // A block inside text columns that goes across all of them.
   spanColumns: true
@@ -625,7 +625,7 @@ export type Style = {
   focusWithin?: Decl
   /** While `disabled` is on (a field's control, a button, a text, a row, column, box or grid): paint and `opacity` only (`DISABLED_STYLES`), written after every state layer and both dark ones, so it wins for what it sets in either scheme. */
   disabled?: Decl
-  /** On paper (`@media print`), written after every other layer. What paper has no use for (a transition, a pin) is refused. */
+  /** The printed page (`@media print`), written after every other layer. What it has no use for (a transition, a pin) is refused. */
   print?: Decl
 }
 

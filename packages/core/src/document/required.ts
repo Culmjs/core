@@ -65,7 +65,7 @@ const hiddenIn = (
     if (field === 'opacity' && x.motion) continue
     // every layer, `when`, `atWidth` and `has` entry, in the order `declPaths` lists them: `style.hover` or `style.when[2].decl`
     for (const [path, d] of declPaths(x.style)) {
-      // what must stay is about the screen: paper may leave it out
+      // what must stay is about the screen: a printed page may leave it out
       if (path === 'style.print') continue
       if (!off(d, field)) continue
       if (field === 'opacity' && path === 'style.base' && fadesIn(x)) continue
