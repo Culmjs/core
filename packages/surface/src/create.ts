@@ -39,6 +39,8 @@ export type SurfaceOptions = {
   fontBase?: string
   /** The components the profile's `pieces` name, by id. A stored document never holds them: pass them again on restore. */
   pieces?: Component[]
+  /** Called with the answer of every change that was accepted, after it is kept: not for a refusal, nor for a retry with the same key. */
+  onChange?: (change: Extract<Changed, { ok: true }>) => void
   /** For tests only. */
   id?: string
 } & (
@@ -281,7 +283,9 @@ export function createSurface(
   options: SurfaceOptions,
 ): { ok: true; surface: Surface } | { ok: false; problems: Problem[] } {
   try {
-    const { registry, links, fontBase, look, id } = options
+    const { registry, links, fontBase, look, id, onChange } = options
+    if (onChange !== undefined && typeof onChange !== 'function')
+      return refused([invalid('onChange must be a function.', 'onChange')])
     const icons =
       options.icons === undefined ? undefined : structuredClone(options.icons)
     let fonts: SiteFonts | undefined
@@ -423,6 +427,8 @@ export function createSurface(
       drawn,
       v: 1,
       resets: {} as Record<string, number>,
+      /** One more for each change that was kept: a retry keeps none. */
+      told: 0,
     }
     /** What the `reset`s of a batch put back in the state it drew, or why one cannot. */
     const toReset = (
@@ -479,13 +485,25 @@ export function createSurface(
           },
         ])
       busy = true
+      const last = held.told
+      let made: Changed
       try {
-        return change()
+        made = change()
       } catch (e) {
         return thrown(e)
       } finally {
         busy = false
       }
+      // after `busy`: it may make a change of its own
+      if (made.ok && held.told !== last)
+        try {
+          onChange?.(made)
+        } catch (e) {
+          queueMicrotask(() => {
+            throw e
+          })
+        }
+      return made
     }
 
     /** What takes the drawn state to `next`. */
@@ -631,6 +649,7 @@ export function createSurface(
             : { key, request, result: JSON.stringify(result) }
         // every check passed: keep it
         Object.assign(held, {
+          told: held.told + 1,
           document: doc,
           revision: result.revision,
           drawn: next,
@@ -649,7 +668,12 @@ export function createSurface(
         const next = draw(held.document, read.data)
         if (!next.ok) return next
         const patch = patchTo(next)
-        Object.assign(held, { rows: read.data, drawn: next, v: patch.v })
+        Object.assign(held, {
+          told: held.told + 1,
+          rows: read.data,
+          drawn: next,
+          v: patch.v,
+        })
         // the stored result's patch is of the rows before: a replay of it would draw them again
         latest = undefined
         return { ok: true, revision: held.revision, patch }
@@ -667,7 +691,11 @@ export function createSurface(
         if (!drawnNext.ok) return drawnNext
         const patch = patchTo(drawnNext)
         profile = next
-        Object.assign(held, { drawn: drawnNext, v: patch.v })
+        Object.assign(held, {
+          told: held.told + 1,
+          drawn: drawnNext,
+          v: patch.v,
+        })
         // the stored result's patch is of the layout before
         latest = undefined
         return { ok: true, revision: held.revision, patch }
@@ -684,7 +712,7 @@ export function createSurface(
         if (!next.ok) return next
         const patch = patchTo(next)
         scheme = to
-        Object.assign(held, { drawn: next, v: patch.v })
+        Object.assign(held, { told: held.told + 1, drawn: next, v: patch.v })
         // the stored result's patch is of the scheme before
         latest = undefined
         return { ok: true, revision: held.revision, patch }

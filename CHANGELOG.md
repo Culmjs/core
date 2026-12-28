@@ -63,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A surface takes `replace`, `setStates` and `bindData`**, as a site does. `apply([{ op: 'replace', id: 'homeroot', node }])` makes it look like one tree and sends only what differs.
 - **A field, a details and a block with a state on a surface may have an `action`.** A field then tells each change (`change`), alone or in a form, so a list of boxes to tick needs no form; a details and a state tell what the person opened or chose (`state`). A button's action takes a `value` that its press carries. A box that must be ticked is never ticked in advance on a surface.
 - **`surface.actions()`, `patch.actions` and `view.actions()`** list what a surface can report, with a JSON Schema of what each event carries.
+- **`createSurface({ onChange })`** hears every change that was accepted, in one place to send patches and to save.
 - **`reset` on a surface** puts a field, a form, a state or a details back to what the document says, in one row or in all. No other patch takes away what a person typed or chose.
 - **`mountSurface(el, { fill: true })`** makes a surface at least as high as its element.
 - `@culmjs/surface` exports `createRegistry`, `emptySite`, `API_VERSION` and `SCHEMA_VERSION`, as `@culmjs/surface/client` does, so shared code takes them from either.

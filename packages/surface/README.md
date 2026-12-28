@@ -202,6 +202,30 @@ Then make the surface with the same calls as in server mode, and send each patch
 - Use the `createRegistry` this module exports, not a second copy of `@culmjs/core`.
 - To start from a document, for example to seed one with a `required` node, build it from `emptySite(name, look)` (this module exports it, with `SCHEMA_VERSION`) and pass it as `document`.
 - The module is large ([limits.md](https://github.com/Culmjs/core/blob/main/docs/app/limits.md#culmjssurface)), so load it only when needed. To show the panel before it has loaded, draw a snapshot first with the small mount: `surface.snapshot()` is JSON, so keep the last one, or make one on your server, and pass it to `view.patch`. Hold what `onAction` reports until the module is there. The surface you then make has another id, and the mount changes only what differs in its first snapshot.
+- To keep a surface between visits, save its document and the rows you gave it, and make it again from them:
+
+```ts
+const kept = JSON.parse(localStorage.getItem('panel') ?? 'null')
+let rows = kept?.rows ?? { rows: {} }
+const made = createSurface({
+  registry,
+  profile,
+  data: rows,
+  ...(kept ? { document: kept.document, revision: kept.revision } : { look }),
+  onChange({ patch }) {
+    view.patch(patch)
+    save()
+  },
+})
+if (!made.ok) throw new Error(made.problems[0].message)
+const { surface } = made
+const save = () =>
+  localStorage.setItem('panel', JSON.stringify({ ...surface.state(), rows }))
+view.patch(surface.snapshot())
+```
+
+Set `rows` before you call `surface.setData(rows)`, as `save` runs inside that call. What the person typed, and the tab they chose, are in neither. Give the block with the tabs an `action`, and set the state's `initial` from its `state` event.
+
 - It contains no `eval`, so it runs under a policy without `'unsafe-eval'`.
 - Values from `onAction` must still be checked by your server.
 

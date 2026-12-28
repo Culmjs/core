@@ -1647,3 +1647,70 @@ test('reset goes through a stream', () => {
   assert.ok(lines[0]!.ok)
   assert.ok(patches[0]!.reset)
 })
+
+test('onChange hears every change that was kept, once, and what it does or throws undoes none', () => {
+  const heard: unknown[] = []
+  let act: (() => void) | undefined
+  const surface = make({
+    onChange: c => {
+      heard.push(c)
+      act?.()
+    },
+  })
+  const said = (c: { ok: boolean }) => {
+    assert.ok(c.ok)
+    assert.equal(heard.length, 1)
+    assert.equal(heard.pop(), c)
+  }
+  const one = surface.apply([text('t', 'x')], { key: 'k' })
+  said(one)
+  assert.ok(surface.apply([text('t', 'x')], { key: 'k' }).ok)
+  assert.ok(!surface.apply([remove('nope')] as never).ok)
+  assert.ok(!surface.setLayout('wide' as never).ok)
+  assert.deepEqual(heard, [])
+  said(surface.setData({ rows: {} }))
+  said(surface.setLayout('phone'))
+  said(surface.setScheme('dark'))
+  const { patches } = surface
+    .stream()
+    .write(`${JSON.stringify({ op: 'remove', id: 't' })}\n`)
+  assert.equal(heard.length, 1)
+  assert.deepEqual(
+    (heard.pop() as unknown as { patch: unknown }).patch,
+    patches[0],
+  )
+  // it reads the new state, and may make a change of its own
+  act = () => {
+    act = undefined
+    assert.equal(surface.state().revision, 3)
+    assert.ok(surface.apply([text('b', 'y')]).ok)
+  }
+  assert.ok(surface.apply([text('a', 'x')]).ok)
+  assert.deepEqual([surface.revision, heard.length], [4, 2])
+  // a throw is the product's to see; the change stands
+  act = () => {
+    throw new Error('mine')
+  }
+  const later: (() => void)[] = []
+  const real = globalThis.queueMicrotask
+  globalThis.queueMicrotask = f => void later.push(f)
+  try {
+    assert.ok(surface.apply([remove('a')] as never).ok)
+  } finally {
+    globalThis.queueMicrotask = real
+  }
+  assert.equal(later.length, 1)
+  assert.throws(later[0]!, /^Error: mine$/)
+  assert.equal(surface.revision, 5)
+  const bad = createSurface({
+    registry: registry(),
+    profile: P,
+    look: LOOK,
+    onChange: 'x' as never,
+  })
+  assert.ok(!bad.ok)
+  assert.deepEqual(
+    [bad.problems[0]!.message, bad.problems[0]!.path],
+    ['onChange must be a function.', 'onChange'],
+  )
+})
