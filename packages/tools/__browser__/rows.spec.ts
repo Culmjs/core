@@ -2394,5 +2394,85 @@ test('on a page with no rows a button that loads what is being sent does nothing
   await until(p, `document.querySelector('#w-book').dataset.sLive == 'ready'`)
   await go('Three')
   assert.deepEqual(await now(), ['three', '#three'])
+  // the request is made at the press and reaches the server a little later
+  await until(p, `document.querySelector('#w-book').dataset.sLive == 'ready'`)
   assert.deepEqual(sentTo(calls), [{ code: 'one' }, { code: 'three' }])
+})
+
+test('whatever a live row holds, a press sends its own value or nothing, never that of the row before', async t => {
+  const odd = [true, false, null, '', [7], { a: 7 }]
+  const types = {
+    number: { field: 'seats', good: 41, own: [] },
+    text: {
+      field: 'code',
+      good: 'N1',
+      own: [
+        [true, 'true'],
+        [false, 'false'],
+        ['', ''],
+      ],
+    },
+    boolean: {
+      field: 'full',
+      good: true,
+      own: [
+        [true, true],
+        [false, false],
+      ],
+    },
+  } as const
+  for (const [type, { field, good, own }] of Object.entries(types)) {
+    const { p, calls } = await open(
+      t,
+      [
+        trains(
+          [
+            pressable('Book', [
+              { on: 'click', do: { value: 'train', to: item(field) } },
+              act[1]!,
+            ]),
+          ],
+          {},
+          LIVE,
+        ),
+        book,
+      ],
+      {
+        site: {
+          values: [
+            {
+              name: 'train',
+              type: type as 'text',
+              initial: (type === 'number'
+                ? 0
+                : type === 'text'
+                  ? ''
+                  : false) as '',
+              keep: 'view',
+            },
+          ],
+        },
+        answers: { '/trains': [good, ...odd].map(v => ({ [field]: v })) },
+      },
+    )
+    await until(p, `${ROW}.length == ${odd.length + 1}`)
+    const idle = `document.querySelector('#w-book').dataset.sLive != 'sending'`
+    for (const [i, v] of odd.entries()) {
+      calls.length = 0
+      await click(p, inRow(0, 'Book'))
+      await until(p, idle)
+      await click(p, inRow(i + 1, 'Book'))
+      await pause(60)
+      await until(p, idle)
+      const mine = (own as readonly (readonly unknown[])[]).find(
+        ([x]) => x === v,
+      )
+      assert.deepEqual(
+        sentTo(calls),
+        [{ code: good }, ...(mine ? [{ code: mine[1] }] : [])],
+        `${JSON.stringify(v)} for a ${type}`,
+      )
+    }
+    assert.deepEqual(p.errors, [])
+  }
 })

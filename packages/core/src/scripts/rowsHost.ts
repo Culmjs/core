@@ -33,7 +33,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       v != null &&
       typeof v != 'object' &&
       ((type != 'number' && typeof v != 'number') ||
-        (txt(v).trim() && !/[xob]/i.test(v) && Math.abs(v) < 2 ** 53)) &&
+        (txt(v).trim() && !/[xob]/i.test(v) && Math.abs(+txt(v)) < 2 ** 53)) &&
       (type != 'boolean' || /^(true|false)$/.test(v)),
     has = (v: J, x: J) => (Array.isArray(v) ? v.includes(x) : v === x),
     // a value a visitor picked is a text
