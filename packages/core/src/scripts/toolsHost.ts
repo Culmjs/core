@@ -77,11 +77,12 @@ export function hostTools(
           .forEach(s => {
             const [, v, a] = s.split(':')
             if (v == 'scheme' && a != 'toggle')
-              e.setAttribute('aria-pressed', '' + (a == c))
+              e.setAttribute('aria-pressed', (a == c) as unknown as string)
           }),
       )
     },
     lists = new Set<E>(),
+    // `setAttribute` and `style` write a boolean and a number as text: the script leaves that to them, for its bytes count
     // the one writer of which rows of a list show: the rows with the filter's tag, from the place, as many as the chunks shown allow
     draw = (t: E) => {
       const all = rows(t),
@@ -100,13 +101,16 @@ export function hostTools(
       t._E.forEach((r, i) => {
         sh(r, false)
         // the window that wraps round shows its rows in its own order
-        r.style.order = t._f ? '' + i : ''
+        r.style.order = (t._f ? i : '') as string
       })
       b.forEach(([e, v]) => {
         const l = label(e) as E & { _F?: string | null }
         if (l._F === undefined) l._F = l.textContent
         if (v == 'filter')
-          e.setAttribute('aria-pressed', '' + (ga(e, 'data-s-tag') == q))
+          e.setAttribute(
+            'aria-pressed',
+            (ga(e, 'data-s-tag') == q) as unknown as string,
+          )
         if (v == 'more') {
           const rest = size < m.length
           if (rest) e.removeAttribute('aria-disabled')

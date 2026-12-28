@@ -82,7 +82,10 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           // the way back finds this page where it was scrolled to
           if (push) {
             h.scrollRestoration = 'manual'
-            h.replaceState(Object.assign({}, h.state, { y: w.scrollY }), '')
+            // the entry keeps what other scripts wrote in it
+            a = h.state || {}
+            a.y = w.scrollY
+            h.replaceState(a, '')
           }
           // the title, then the address, then the new page: a listener on the history reads the new title, and what the new page
           // names by a relative address (an image, a link) resolves against the new address
