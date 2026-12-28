@@ -1191,6 +1191,153 @@ test('a refused call leaves the form as the visitor had it, so the next call sen
   assert.equal(sent!.room, 'bar')
 })
 
+/** The booking form that waits, its `children` changed and each of `binds` following a site value of its own, `v<key>`. */
+const followingForm =
+  (
+    form: Record<string, unknown>,
+    binds: Record<string, string | boolean>,
+    prepare = booking({
+      tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
+      required: false,
+      ...form,
+    }),
+  ) =>
+  async (dir: string) => {
+    await prepare(dir)
+    for (const [key, initial] of Object.entries(binds))
+      await edit(dir, 'site.json', ['values', 99], {
+        name: `v${key}`,
+        type: typeof initial === 'boolean' ? 'boolean' : 'text',
+        initial,
+        keep: 'view',
+      })
+    const file = 'pages/account.json'
+    const tree = parseTree(await readFile(join(dir, file), 'utf8'))!
+    const kids = findNodeAtLocation(tree, ['root', 'children'])!.children!
+    const n = kids.findIndex(c => getNodeValue(c).id === 'bookform')
+    const book = getNodeValue(kids[n]!)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- parsed JSON
+    const bind = (nodes: any[]) => {
+      for (const c of nodes) {
+        const key = c.kind === 'field' && c.props.key
+        if (key && Object.hasOwn(binds, key))
+          c.bind = {
+            [typeof binds[key] === 'boolean' ? 'checked' : 'value']: {
+              from: 'value',
+              field: `v${key}`,
+            },
+          }
+        bind(c.children ?? [])
+      }
+    }
+    bind(book.children)
+    for (const key of Object.keys(binds))
+      book.children.unshift({
+        id: `told${key}`,
+        kind: 'text',
+        props: {
+          level: 'p',
+          runs: [{ text: '', bind: { from: 'value', field: `v${key}` } }],
+        },
+      })
+    await edit(dir, file, ['root', 'children', n], book)
+  }
+const put = (p: Page, name: string, value: unknown) =>
+  p.evaluate(`__culm.set('v${name}', ${JSON.stringify(value)}); 0`)
+
+test('a refused call leaves a field that follows a site value following it, and what the visitor changed stays theirs', async t => {
+  const site = await serveSite(t, {
+    prepare: followingForm(
+      {},
+      { password: 'one', ok: false, room: 'bar', table: 'bar' },
+    ),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const form = () =>
+    p.evaluate(
+      `Object.fromEntries([...document.querySelectorAll('[data-t=book] [data-key]')].filter(c => c.type != 'radio' || c.checked).map(c => [c.dataset.key, c.type == 'checkbox' ? c.checked : c.value]))`,
+    )
+  const start = { password: 'one', ok: false, room: 'bar', table: 'bar' }
+  const is = async (want: object, what: string) =>
+    assert.deepEqual(await form(), { news: true, guests: '', ...want }, what)
+  await is(start, 'at the start')
+  // one field is given what it holds, which changes nothing in it
+  for (const input of [
+    { password: 'agent', ok: true, room: 'hall', table: 'hall' },
+    { password: 'one', room: 'bar' },
+  ]) {
+    assert.deepEqual(
+      await call(p, 'book', { ...input, guests: 1.5 }),
+      failed('invalid', 'guests'),
+    )
+    await is(start, 'after the refusal')
+  }
+  for (const [name, value] of Object.entries({
+    password: 'two',
+    ok: true,
+    room: 'hall',
+    table: 'hall',
+  }))
+    await put(p, name, value)
+  await sleep(100)
+  await is(
+    { password: 'two', ok: true, room: 'hall', table: 'hall' },
+    'it follows no more',
+  )
+  // the entry the page comes back to names none of them as the visitor's
+  assert.deepEqual(await p.evaluate(`history.state.f`), [])
+  // words the visitor typed
+  await p.evaluate(set('[data-t=book] [data-key=password]', 'mine'))
+  assert.deepEqual(
+    await call(p, 'book', { password: 'agent', guests: 1.5 }),
+    failed('invalid', 'guests'),
+  )
+  await put(p, 'password', 'three')
+  await sleep(100)
+  await is(
+    { password: 'mine', ok: true, room: 'hall', table: 'hall' },
+    'the visitor’s words are gone',
+  )
+  // words a call left there are the agent's, until the form is reset
+  assert.equal(
+    (
+      (await call(p, 'book', { table: 'bar', guests: 2 })) as {
+        pending: string
+      }
+    ).pending,
+    'visitor',
+  )
+  await put(p, 'table', 'bar')
+  await put(p, 'table', 'hall')
+  await sleep(100)
+  await is(
+    { password: 'mine', ok: true, room: 'hall', table: 'bar', guests: '2' },
+    'the words of the call are gone',
+  )
+})
+
+test('a field in a hidden step goes on following its site value after a refused call, and the press sends the value that shows', async t => {
+  const site = await serveSite(t, {
+    prepare: followingForm({}, { password: 'one', table: '' }, inSteps),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  assert.deepEqual(
+    await call(p, 'book', { password: 'agent', table: 'bar', guests: 1.5 }),
+    failed('invalid', 'guests'),
+  )
+  await put(p, 'password', 'two')
+  await put(p, 'table', 'bar')
+  await sleep(100)
+  // the refusal opened the step of the wrong field, as a visitor's press does
+  assert.equal(
+    ((await call(p, 'book', { guests: 2 })) as { pending: string }).pending,
+    'visitor',
+  )
+  await p.evaluate(send)
+  await until(() => saves(site).length, 'the press sent nothing')
+  assert.deepEqual(saves(site), [{ password: 'two', table: 'bar', guests: 2 }])
+})
+
 test('a tick or a choice in a step the visitor has not reached is not made for them', async t => {
   const site = await serveSite(t, { prepare: booking() })
   const p = await openPage(t, site.origin + '/account/')

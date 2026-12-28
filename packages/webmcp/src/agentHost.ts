@@ -14,8 +14,8 @@ export function hostAgent(d: Document, w: Window) {
     Pr = Promise,
     has = Object.hasOwn,
     // read through HTMLFormElement.prototype so named controls inside `<form>` cannot clobber DOM methods or getters
-    own = (x: any) => (x instanceof F ? F.prototype : x),
-    on = (x: any, k: string, a?: any) => own(x)[k].call(x, a),
+    on = (x: any, k: string, a?: any) =>
+      (x instanceof F ? F.prototype : x)[k].call(x, a),
     // `field`: the parameter to change; the result's JSON leaves it out when there is none
     fail = (reason: string, field?: string) => ({
       ok: false,
@@ -67,7 +67,8 @@ export function hostAgent(d: Document, w: Window) {
           !has(input, k) ||
           // an input with no property has no type
           typeof v != p.type ||
-          (p.type == 'number' && !isFinite(v)) ||
+          // of a string anything goes, and a boolean is finite
+          (p.type < 's' && !isFinite(v)) ||
           p.enum?.includes(v) == false ||
           v < p.minimum ||
           v > p.maximum ||
@@ -130,11 +131,12 @@ export function hostAgent(d: Document, w: Window) {
             ['input', 'change'].map(t =>
               f.dispatchEvent(new Event(t, { bubbles: true })),
             ),
-          // what is no control has neither, so it never differs
+          // what is no control has neither, so it never differs. `_fu`: the visitor changed it, so it follows no site value
           was = [...on(form, 'querySelectorAll', '*')].map(c => [
             c,
             c.value,
             c.checked,
+            c._fu,
           ]),
           // a refused call leaves every field as it was: no tick the visitor did not give, no value the next call would send
           refuse = (k?: string, why = 'invalid') => {
@@ -144,6 +146,8 @@ export function hostAgent(d: Document, w: Window) {
                 c.checked = checked
                 tell(c)
               }
+            // the script of `data-vf` takes the marks back: those events were not the visitor's
+            ;(d as any)._B?.(was)
             return fail(why, k)
           }
         // the table's selector passes over the spam trap and what is switched off, such as a question that does not show now

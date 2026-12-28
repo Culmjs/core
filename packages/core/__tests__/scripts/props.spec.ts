@@ -33,6 +33,7 @@ const hosts = [
  * - `_culmTool`: `window` hook of the second tool script, which the first one calls
  * - `_c` in `agentTools`: a list's tool asks its own questions through the setting; `_Q` keeps what it asked with before. `_Q` in `base` is
  *   on `document`; they never meet
+ * - `_B`: `document` hook of the script of `data-vf`: after a refused call `agentHost` gives it each control with the `_fu` it had
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
@@ -59,7 +60,8 @@ const shared: Record<string, string[]> = {
   _L: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
   _k: ['toolsHost.ts', 'base.ts'],
   _W: ['base.ts', 'rowsHost.ts'],
-  _fu: ['base.ts', 'rowsHost.ts'],
+  _fu: ['base.ts', 'rowsHost.ts', 'agentHost.ts'],
+  _B: ['base.ts', 'agentHost.ts'],
   _N: ['toolsHost.ts', 'rowsHost.ts'],
   _V: ['toolsHost.ts', 'rowsHost.ts'],
   _b: ['toolsHost.ts', 'rowsHost.ts'],

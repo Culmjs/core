@@ -11,7 +11,7 @@ import { isObj } from '../document/rules.ts'
 import { stepMotions } from '../document/tree.ts'
 import { resolveEffect } from '../registry/effect.ts'
 import type { Registry } from '../registry/index.ts'
-import { chain, type Spot } from './effects.ts'
+import { chain, followed, waits, type Spot } from './effects.ts'
 import { compose } from './origins.ts'
 
 /** How far a style or a motion may take the text from its place, at most, and still leave it to be seen. */
@@ -221,12 +221,23 @@ const faded = (up: Spot[], form: number, frames: ReturnType<typeof framesOf>) =>
         ) < least,
   )
 
+/** Whether a text or a field is there with the form, whole and in sight, in every state. */
+const inSight = (form: Spot, spots: Spot[], s: Spot, registry: Registry) => {
+  const up = chain(s)
+  const at = up.indexOf(form)
+  const frames = framesOf(up, at, spots, registry)
+  return (
+    at >= 0 &&
+    up.slice(0, at).every(a => drawn(a.node)) &&
+    !cutOff(up) &&
+    frames.every(f => rests(f.frame)) &&
+    !faded(up, at, frames)
+  )
+}
+
 const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
   spots.some(s => {
-    const up = chain(s)
-    const at = up.indexOf(form)
     const runs = s.node.props?.runs
-    const frames = framesOf(up, at, spots, registry)
     return (
       s.node.kind === 'text' &&
       Array.isArray(runs) &&
@@ -242,25 +253,46 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
           !(r.style as Decl | undefined)?.nowrap &&
           !displaced((r.style ?? {}) as Decl),
       ) &&
-      at >= 0 &&
-      up.slice(0, at).every(a => drawn(a.node)) &&
-      !cutOff(up) &&
-      frames.every(f => rests(f.frame)) &&
-      !faded(up, at, frames)
+      inSight(form, spots, s, registry)
     )
   })
+
+/** The fields that a waiting form sends and that follow a site value: they send it as long as the visitor has not changed them. */
+const following = (form: Spot, spots: Spot[]) => {
+  const send = form.node.live?.send
+  const sent = Object.values(send ?? {}).map(x => 'field' in x && x.field)
+  return spots.flatMap(s => {
+    const value = followed(s.node)
+    return value !== undefined &&
+      chain(s).includes(form) &&
+      // a static form posts every field it holds
+      (!form.node.live || sent.includes(s.node.props?.key as string))
+      ? [{ field: s, value }]
+      : []
+  })
+}
 
 /** Each site value that a waiting form sends and does not show, on the pages as composed. */
 export const unseenValues = (doc: SiteDocument, registry: Registry) =>
   doc.pages.flatMap(p => {
     const { spots } = compose(asDrawn(doc, p), registry, p.id)!
-    return spots
-      .filter(s => s.node.kind === 'form' && s.node.tool?.confirm === 'visitor')
-      .flatMap(s =>
-        Object.entries(s.node.live?.send ?? {}).flatMap(([sent, x]) =>
-          'value' in x && !shows(s, spots, x.value, registry)
-            ? [{ form: s.node, sent, value: x.value }]
-            : [],
-        ),
-      )
+    return spots.filter(waits).flatMap(s => [
+      ...Object.entries(s.node.live?.send ?? {}).flatMap(([sent, x]) =>
+        'value' in x && !shows(s, spots, x.value, registry)
+          ? [
+              {
+                form: s.node,
+                field: undefined,
+                value: x.value,
+                path: `live.send.${sent}`,
+              },
+            ]
+          : [],
+      ),
+      ...following(s, spots).flatMap(({ field, value }) =>
+        inSight(s, spots, field, registry) || shows(s, spots, value, registry)
+          ? []
+          : [{ form: s.node, value, field: field.node, path: 'bind' }],
+      ),
+    ])
   })

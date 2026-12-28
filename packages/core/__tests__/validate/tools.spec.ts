@@ -2038,6 +2038,12 @@ const POSTS = {
   values: [
     { name: 'code', type: 'text' as const, initial: '', keep: 'tab' as const },
     { name: 'other', type: 'text' as const, initial: '', keep: 'tab' as const },
+    {
+      name: 'flag',
+      type: 'boolean' as const,
+      initial: false,
+      keep: 'tab' as const,
+    },
   ],
 }
 /** A form that waits and sends its field `a` and, `sent`, the value `code`; `inside` it. */
@@ -2063,6 +2069,128 @@ const unseen = (doc: SiteDocument) => {
   )
   return all.length > 0
 }
+
+/** A field that follows the site value `code`. */
+const follower = (id = 'b', x: Partial<Node> = {}, prop = 'value') =>
+  ({
+    ...field(id, {
+      key: id,
+      label: id,
+      required: false,
+      ...(prop === 'checked' && { input: 'checkbox' }),
+    }),
+    required: false,
+    bind: {
+      [prop]: { from: 'value', field: prop === 'checked' ? 'flag' : 'code' },
+    },
+    ...x,
+  }) as never
+const B = { a: { field: 'a' }, b: { field: 'b' } }
+const sending = (send: object): Partial<Node> => ({
+  live: { source: 'save', load: 'submit', send } as never,
+})
+
+test('a field that follows a site value in a form that waits is itself the proof, unless something can hide it', () => {
+  const hidden = {
+    style: { when: [{ state: 's', is: 'one', decl: { hidden: true } }] },
+  } as Partial<Node>
+  const steps = {
+    state: [{ name: 's', values: ['one', 'two'], initial: 'one' }],
+  } as Partial<Node>
+  const inStep = (...kids: Node[]) => ({
+    ...node('p2', 'column', kids),
+    ...hidden,
+  })
+  const form_ = (kids: Node[], x: Partial<Node> = sending(B)) =>
+    problems(app([waiting(kids, false, { ...steps, ...x })]))
+  for (const prop of ['value', 'checked']) {
+    const b = follower('b', {}, prop)
+    const said = says(prop === 'checked' ? 'flag' : 'code')
+    assert.deepEqual(form_([b]), [], prop)
+    assert.equal(form_([inStep(b)]).length, 1, prop)
+    // a text outside the steps shows it as well
+    assert.deepEqual(form_([inStep(b), said]), [], prop)
+    assert.equal(form_([inStep(b, said)]).length, 1, prop)
+  }
+  assert.match(
+    form_([inStep(follower())])[0]!,
+    /^b bind The field .*follows the site value "code" in the form "f".*Move the field out of the steps.*or add a text/,
+  )
+  // by its own style
+  assert.equal(form_([follower('b', hidden)]).length, 1)
+  // a static form posts every field, a live one those it names
+  assert.match(
+    form_([inStep(follower())], { live: undefined }).at(-1)!,
+    /^b bind /,
+  )
+  assert.deepEqual(form_([inStep(follower())], sending({ a: B.a })), [])
+  // what no agent starts is the visitor's own form
+  assert.deepEqual(
+    form_([inStep(follower())], { ...sending(B), tool: undefined }),
+    [],
+  )
+})
+
+test('a tool that sets a value which a field of a waiting form follows is not a read one', () => {
+  const look = (d: object) =>
+    form(
+      'g',
+      [
+        {
+          ...field('q', { key: 'q', label: 'Q' }),
+          on: [{ on: 'change', do: d }] as never,
+        },
+        button('gb', {
+          props: { label: 'S', type: 'button' },
+          on: [{ on: 'click', do: { load: 'g' } }],
+        } as never),
+      ],
+      {
+        tool: tool('look'),
+        live: {
+          source: 'read',
+          load: 'trigger',
+          send: { q: { field: 'q' } },
+        } as never,
+      },
+    )
+  const cls = (doc: SiteDocument) => {
+    assert.deepEqual(problems(doc), [])
+    return plansOf(doc).find(p => p.name === 'look')!.class
+  }
+  const set = { value: 'code', from: 'q' }
+  const f = waiting([follower()], false, sending(B))
+  assert.equal(cls(app([f, look(set)])), 'send')
+  assert.equal(cls(app([f, look({ clear: 'code' })])), 'send')
+  // another value, and a form that does not wait
+  assert.equal(cls(app([f, look({ ...set, value: 'other' })])), 'read')
+  assert.equal(cls(app([{ ...f, tool: tool('book') }, look(set)])), 'read')
+  // the value fills a field outside the form, a state follows the field and hides the form
+  const holder = (when: boolean): Node => ({
+    ...node('hold', 'column', [
+      follower('b', {
+        on: [{ on: 'change', do: { value: 'other', from: 'b' } }],
+      } as never),
+      waiting(
+        [],
+        false,
+        when
+          ? ({
+              required: false,
+              style: {
+                when: [{ state: 'st', is: 'off', decl: { hidden: true } }],
+              },
+            } as never)
+          : {},
+      ),
+    ]),
+    state: [
+      { name: 'st', values: 'on-off', initial: 'on', follows: 'b' },
+    ] as never,
+  })
+  assert.equal(cls(app([holder(true), look(set)])), 'send')
+  assert.equal(cls(app([holder(false), look(set)])), 'read')
+})
 
 test('a form that waits shows each site value it sends, whoever sets it', () => {
   // nothing on the page sets it: another page, another tab or the visit before may have

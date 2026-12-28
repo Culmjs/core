@@ -188,6 +188,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
+ * `_B`: a tool's call was refused and its fields put back. It gives each control with its mark (`_fu`) from before the call, so a field follows again unless the visitor had changed it.
  * The history entry keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
  * or not ticked, and the script writes to none of them. Each change saves at once, and so does each step over a `#` link: its entry has a state of its own, empty or with an older list. A page nobody changed writes nothing, and a state that is no object is another script's and stays. As the page goes it saves again only where another script has taken the entry's state since: in WebKit a write at that time can fall on the entry the visitor steps to, always on `pagehide`, and on `beforeunload` when they step on at once. An iPhone fires no `beforeunload`, so there, and only where another script has replaced the state after the last change, the list is lost. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
  * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
@@ -282,6 +283,7 @@ if(i.localName&&!(i=first(i))._fu){i._fu=1;save()}
 run()
 }));
 on("reset",e=>setTimeout(()=>{all(C,i=>i._fu=i._fp=0,e.target);all("[data-vf]",x=>x._fv=null,e.target);save();run()}));
+d._B=l=>{l.forEach(x=>{var i=x[0],e=up(i,"[data-vf]");i._fu=x[3];if(e)e._fv=null});save();run()};
 var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward",soft=back,hard=()=>{if(soft){soft=0;run()}};
 on("click",hard);
 on("submit",hard);

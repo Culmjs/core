@@ -16,8 +16,13 @@ export const chain = (s: Spot | null): Spot[] => {
 export const triggers = (n: Node) =>
   Array.isArray(n.on) ? n.on.filter(isObj) : []
 export const isFormSpot = (s: Spot) => s.node.kind === 'form'
-const waits = ({ node }: Spot) =>
+export const waits = ({ node }: Spot) =>
   node.kind === 'form' && node.tool?.confirm === 'visitor'
+/** The site value a field follows until the visitor changes it (`bind`). */
+export const followed = ({ kind, bind }: Node) => {
+  const ref = kind === 'field' ? (bind?.value ?? bind?.checked) : undefined
+  return ref?.from === 'value' ? ref.field : undefined
+}
 
 const posts = (live: Live, doc: SiteDocument) =>
   doc.liveSources?.find(s => s.name === live.source)?.method === 'POST'
@@ -116,6 +121,12 @@ export function quiet(d: unknown, on: On): boolean {
       // an island hears of it, and may do anything
       !spots.some(s => s.node.kind === 'island') &&
       !dresses(`site.${value}`, on) &&
+      // a field that follows it is sent with its form, and a state may follow the field
+      !spots.some(
+        s =>
+          followed(s.node) === value &&
+          (chain(s).some(waits) || turns(s.node, on)),
+      ) &&
       // these ask again
       spots.every(
         s =>
