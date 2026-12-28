@@ -237,6 +237,9 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   const click: (string | string[])[] = []
   const id = (v: unknown) =>
     typeof v === 'string' && SAFE_ID.test(v) ? domId(v) : undefined
+  // one that a `when` entry switches is off only for now: the drawn tree holds what it is at the start
+  const off =
+    isOff(w) && !w.style?.when?.some(x => x.props?.disabled !== undefined)
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d =
       isObj(t) && typeof t.on === 'string' && EVENTS.has(t.on) && isObj(t.do)
@@ -244,7 +247,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
         : undefined
     if (!d) continue
     // the browser holds back a disabled button's click and nothing else: its other triggers are not written, nor the pointer's on a disabled text or block
-    if (isOff(w) && (w.kind === 'button' ? t.on !== 'click' : t.on === 'hover'))
+    if (off && (w.kind === 'button' ? t.on !== 'click' : t.on === 'hover'))
       continue
     if (
       t.on === 'click' &&
@@ -260,7 +263,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
         t.on === 'click' &&
         isObj(d.to) &&
         nameOk(d.value) &&
-        (!isOff(w) || w.bind?.disabled)
+        (!off || w.bind?.disabled)
       )
         click.push([
           d.value,
@@ -508,6 +511,11 @@ function draw(
     // an act is a tool, which a page has only when the site turns them on
     ...((ctx.tools?.has(w.id) && ctx.follow?.acts.get(w.id)) || []),
   ]
+  const data = dataAttrs(w, ctx)
+  // a button of a live row that has nothing to send stays off, whatever a `when` entry says; until the rows script knows the row it has nothing
+  const waits =
+    data['data-r-set'] !== undefined && followed.some(x => 'd' in x[2])
+  if (waits) followed.push(['s-scope', 'none', { d: 1 }])
   const attrs: Attrs = {
     class: classOf.get(w.id),
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
@@ -526,7 +534,8 @@ function draw(
       p.pressed !== undefined && {
         'aria-pressed': String(p.pressed === true),
       }),
-    ...dataAttrs(w, ctx),
+    ...data,
+    'data-s-scope': waits ? 'none' : undefined,
     // the order the list is built in, which a sort button turns round
     'data-r-by':
       ctx.rows?.sorted.has(w.id) && w.repeated?.sort

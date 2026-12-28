@@ -10,6 +10,9 @@ type J = any
  * - `data-r-set`: what a click does that sets a site value from the row: `[site value, field, type]` for each such value, and each other action as
  *   `data-l-on` has it. The live script does not know of them: a press runs them here with the words of its row, so none is sent with those of
  *   another. Where a field holds nothing of its type the button is switched off.
+ *   So the build leaves the button `disabled` and a link `inert`, until the row is known here.
+ * - `data-s-_<i>`: on a part whose layer `i` hides a question, whether the layer holds; `data-s-scope`: `none` where such a button has no value to send.
+ *   The follow part of the base script reads them beside the states, and it alone then switches the question or the button.
  * - `data-r-to`: the site values that a click on a button of a row in the page sets from it, whose words `data-l-on` holds.
  * - `data-r-open`: the browser's own command that opens a sheet, a layer with an empty `data-r`. The button gets it here, so with no script an
  *   empty sheet never opens; the press fills the sheet from the button's row first.
@@ -89,14 +92,19 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
 
   /** Makes the parts of a row that follow its data do so. */
   const dress = (r: Element, o: J) => {
-    at(r, 'data-r-when', (e, v) =>
+    at(r, 'data-r-when', (e, v) => {
       e.setAttribute(
         'data-row',
         JSON.parse(v)
           .map((c: J, i: number) => (c && has(own(o, c[0]), c[1]) ? i : ''))
           .join(' '),
-      ),
-    )
+      )
+      if (ga(e, 'data-w'))
+        JSON.parse(v).forEach(
+          (c: J, i: number) =>
+            c && put(e, 'data-s-_' + i, true, '' + has(own(o, c[0]), c[1])),
+        )
+    })
     at(r, 'data-r-tip', (e, v) => {
       const t = txt(own(o, v)).slice(0, 120)
       put(e, 'data-tip', !!t, t)
@@ -104,8 +112,11 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
     at(r, 'data-r-set', e => {
       const no = lacks(e, o)
+      e.removeAttribute('inert')
       // a link has no disabled state: its press is stopped
       if (e.matches('a')) put(e, 'aria-disabled', no, 'true')
+      else if (ga(e, 'data-s-scope'))
+        put(e, 'data-s-scope', true, no ? 'none' : 'row')
       else put(e, 'disabled', no)
       if (no && !told.has('' + no)) {
         told.add('' + no)
@@ -363,11 +374,10 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       wired.get(e)?.forEach(f => f()),
     ),
   )
-  // before the listeners of the button itself: a press goes on with the words of its own row or not at all
-  const press = (e: J) => {
-    const b = e.target.closest('[data-r-set],[data-r-to],[data-r-open]')
-    // of the other mouse buttons only the middle one acts, and only on a link, which it opens in a new tab
-    if (!b || (e.type != 'click' && (e.button != 1 || !b.matches('a')))) return
+  const PRESSED = '[data-r-set],[data-r-to],[data-r-open]',
+    nodes = () => [...d.querySelectorAll('[data-l]')] as J[]
+  /** What a press of `b` does with the words of its row: its actions, the values it sets, the sheet it opens, the live nodes it empties, and whether a write on its way stops it. */
+  const plan = (b: Element) => {
     const o = row(b),
       s = js(b, 'data-r-open'),
       sheet = s && d.getElementById(s.commandfor),
@@ -387,9 +397,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           to.set(n!, decodeURIComponent(x!))
       }
     // What a live node shows, or still waits for, is of the row before when this press changes what it sends, and so is a form or a write in a sheet that another row opens.
-    const nodes = [...d.querySelectorAll('[data-l]')] as J[],
-      other = sheet && JSON.stringify(sheet._R) != JSON.stringify(o),
-      old = nodes.filter(
+    const other = sheet && JSON.stringify(sheet._R) != JSON.stringify(o),
+      old = nodes().filter(
         x =>
           Object.values(x._c?.send || {}).some(
             (x: J) =>
@@ -401,13 +410,47 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
             !x._d?.length &&
             /^[st]/.test(x._c?.load)),
       )
-    if (
-      lacks(b, o) ||
-      // a write on its way: the page goes on naming the row that was sent
-      nodes.some(
+    return {
+      o,
+      sheet,
+      live,
+      set,
+      acts,
+      to,
+      old,
+      // the page goes on naming the row that was sent
+      busy: nodes().some(
         x => x._L && (old.includes(x) || acts.includes('click:load:' + x.id)),
-      )
-    ) {
+      ),
+    }
+  }
+  /** The buttons that say they do nothing for as long as a write is on its way. One that said so before is not among them. */
+  const held = new Set<Element>()
+  const hold = () => {
+    const sends = nodes().some(x => x._L)
+    for (const b of new Set([
+      ...held,
+      ...(sends ? d.querySelectorAll(PRESSED) : []),
+    ]))
+      if (sends && plan(b).busy) {
+        if (held.has(b) || !b.matches('[aria-disabled],:disabled')) {
+          held.add(b)
+          put(b, 'aria-disabled', true, 'true')
+        }
+      } else if (held.delete(b))
+        // a sheet may have been filled with a row that has no value for its link
+        put(b, 'aria-disabled', b.matches('a') && lacks(b, row(b)), 'true')
+  }
+  // before the listeners of the button itself: a press goes on with the words of its own row or not at all
+  const press = (e: J) => {
+    // a press of any button may set a value that a write was sent with
+    w.setTimeout(hold)
+    const b = e.target.closest(PRESSED)
+    // of the other mouse buttons only the middle one acts, and only on a link, which it opens in a new tab
+    if (!b || (e.type != 'click' && (e.button != 1 || !b.matches('a')))) return
+    const { o, sheet, live, set, acts, to, old, busy } = plan(b)
+    // with no live script the value stays that of the row before, and a link would open a page that names it
+    if ((to.size && !live) || lacks(b, o) || busy) {
       e.preventDefault()
       return e.stopImmediatePropagation()
     }
@@ -439,14 +482,19 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     if (sheet) fill(sheet, o, !!b.closest('[data-r]')?.getAttribute('data-r'))
   }
   for (const k of ['click', 'auxclick']) d.addEventListener(k, press, true)
-  new MutationObserver(ms =>
+  new MutationObserver(ms => {
     ms.forEach(m =>
       m.addedNodes.forEach((x: J) => {
         // a live row, as the live script put it in
         if ('_R' in x && ga(x, 'data-r') == '') dress(x, x._R)
         if (x.nodeType == 1) wire(x)
       }),
-    ),
-  ).observe(d.documentElement, { childList: true, subtree: true })
+    )
+    hold()
+  }).observe(d.documentElement, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['data-s-live'],
+  })
   wire(d.documentElement)
 }

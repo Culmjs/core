@@ -14,7 +14,7 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
-import { itemStateOk, siteStateOk } from '../document/app.ts'
+import { itemStateOk, setsFromRow, siteStateOk } from '../document/app.ts'
 import type { SiteParts } from './siteParts.ts'
 import { tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
@@ -438,12 +438,23 @@ export function prepareStyles(
   const offKinds = new Set<string>()
   const tails = new Map(STATE_SEL)
   const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
+  // a press that takes its row is stopped while a write is on its way, and always on a link whose row has no value: the rows script says so
+  let rowed = false
+  if (ctx.mode === 'live')
+    walk(t, w => {
+      rowed ||=
+        w.each !== undefined ||
+        w.rowSets !== undefined ||
+        (w.kind === 'button' && setsFromRow(w))
+    })
   const offSel = (k: CompileKind) =>
-    k === 'button' || ON_CONTROL.has(k)
-      ? off
-      : FIELD_WRAPS.has(k)
-        ? `:has(${off})`
-        : '[data-off]'
+    k === 'button' && rowed
+      ? ':is(:disabled,[aria-disabled=true])'
+      : k === 'button' || ON_CONTROL.has(k)
+        ? off
+        : FIELD_WRAPS.has(k)
+          ? `:has(${off})`
+          : '[data-off]'
   // a hover or press look, on a page that holds a disabled node of the kind, leaves that node out: the class may be an enabled one's too
   const answers = (v: Variant, k: CompileKind) => {
     const own = tails.get(v)!
