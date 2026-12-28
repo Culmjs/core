@@ -121,13 +121,20 @@ test('a printed page: a light page on white, blocks in their own colours, folds 
 test('a visitor who chose dark with a button prints light too', () =>
   openDoc(
     browser,
-    nodes(),
+    [
+      ...nodes(),
+      {
+        ...node('night', 'button'),
+        props: { label: 'Night' },
+        on: [{ on: 'click', do: { scheme: 'dark' } }],
+      } as Node,
+    ],
     { site: { ...site, look: { ...LOOK, dark: 'light' } } },
     async p => {
       const ink = async () => (await css(p, at('Plain'), ['color'])).color
       const light = await ink()
       await p.evaluate(
-        `(() => { const c = document.querySelector('.s-site').classList; c.remove('s-scheme-light'); c.add('s-scheme-dark') })()`,
+        `[...document.querySelectorAll('button')].find(b => b.textContent === 'Night').click()`,
       )
       assert.notEqual(await ink(), light)
       await p.setPrint(true)

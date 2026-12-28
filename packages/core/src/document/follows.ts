@@ -31,6 +31,23 @@ export const valuesOf = (s: StateDecl): string[] => {
   return [s.initial, ...all.filter(v => v !== s.initial)]
 }
 
+/** Whether a layer on a field of the row can hide a question of the block, or show it: in a copy of a row only what that row decides. */
+const rowHides = (w: Node): boolean => {
+  const at = (w.style?.when ?? []).flatMap((x, i) =>
+    itemStateOk(x.state) && x.decl?.hidden !== undefined ? [i] : [],
+  )
+  if (!at.length) return false
+  if (
+    w.rowLayers &&
+    w.style?.base?.hidden !== true &&
+    !at.some(i => w.rowLayers!.includes(i))
+  )
+    return false
+  let asks = false
+  walk(w, x => void (asks ||= x.kind === 'field'))
+  return asks
+}
+
 type Held = { s: StateDecl; field?: Node }
 type Row = [string, string, Record<string, 0 | 1>]
 /** What the page's forms part reads and what its styles select by, by node id. Every id is the drawn one. */
@@ -87,7 +104,8 @@ export function followIn(
       !!w.style?.when?.some(
         x => x.props && ('disabled' in x.props || 'current' in x.props),
       ) ||
-      offers(w).length > 0
+      offers(w).length > 0 ||
+      rowHides(w)
   })
   if (!any) return
   const follow: Follow = {
@@ -131,9 +149,9 @@ export function followIn(
     const sets = (k: 'disabled' | 'current') =>
       when.some(x => x.props?.[k] !== undefined)
     const [d, c] = [sets('disabled'), sets('current')]
-    const o = when.some(
-      x => x.decl?.hidden !== undefined && heldBy(x.state)?.field,
-    )
+    const o =
+      when.some(x => x.decl?.hidden !== undefined && heldBy(x.state)?.field) ||
+      rowHides(w)
     if (d || c || o)
       rows.push([
         '',
@@ -168,9 +186,9 @@ export function followIn(
     // `disabled` that waits for a field to be right is the script's alone to write, or with scripts off nothing would ever be sent
     let late = false
     for (const [i, x] of when.entries()) {
-      // a layer on a field of the row was decided as the row was built
+      // a layer on a field of the row was decided as the row was built; in a template the rows script says it, on the block itself
       const ofRow = itemStateOk(x.state)
-      if (ofRow && !w.rowLayers?.includes(i)) continue
+      if (ofRow && w.rowLayers && !w.rowLayers.includes(i)) continue
       const held = heldBy(x.state)
       if (held?.field && followedAs(held.field) !== 'right')
         at.set(
@@ -183,9 +201,11 @@ export function followIn(
         ...(o && x.decl?.hidden !== undefined && { o: x.decl.hidden ? 1 : 0 }),
       }
       if (!Object.keys(to).length) continue
-      const is = ofRow ? '' : String(x.is)
+      const is = ofRow ? (w.rowLayers ? '' : 'true') : String(x.is)
       // no name: it holds always
-      const [name, start] = ofRow ? ['', ''] : read(x.state)
+      const [name, start] = ofRow
+        ? [w.rowLayers ? '' : `s-_${i}`, '']
+        : read(x.state)
       rows.push([name, is, to])
       late ||= 'd' in to && !!held?.field && followedAs(held.field) === 'right'
       if (start === is) Object.assign(now, to)

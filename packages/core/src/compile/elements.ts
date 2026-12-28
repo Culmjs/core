@@ -213,6 +213,11 @@ function draw(
     // an act is a tool, which a page has only when the site turns them on
     ...((ctx.tools?.has(w.id) && ctx.follow?.acts.get(w.id)) || []),
   ]
+  const data = dataAttrs(w, ctx)
+  // a button of a live row that has nothing to send stays off, whatever a `when` entry says; until the rows script knows the row it has nothing
+  const waits =
+    data['data-r-set'] !== undefined && followed.some(x => 'd' in x[2])
+  if (waits) followed.push(['s-scope', 'none', { d: 1 }])
   const attrs: Attrs = {
     class: classOf.get(w.id),
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
@@ -231,7 +236,8 @@ function draw(
       (p.pressed !== undefined || w.action?.moves) && {
         'aria-pressed': String(p.pressed === true),
       }),
-    ...dataAttrs(w, ctx),
+    ...data,
+    'data-s-scope': waits ? 'none' : undefined,
     // the order the list is built in, which a sort button turns round
     'data-r-by':
       ctx.rows?.sorted.has(w.id) && w.repeated?.sort

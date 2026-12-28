@@ -266,6 +266,88 @@ test('a link in a row of the page brings the rows script, which hears a middle c
   assert.doesNotMatch(built({}), /data-r-|rows\.js/)
 })
 
+test('the link of a live row is inert, as its button is off, until the rows script knows the row', () => {
+  const both = [
+    { ...press(item('code')), bind: { link: item('link') } },
+    { ...press(item('code')), id: 'c' },
+  ]
+  const { html } = page([trains(both, {}, LIVE)], site)
+  assert.match(html, /<a [^>]*data-r-set=[^>]* inert/)
+  assert.match(html, /<button [^>]*data-r-set=[^>]* disabled/)
+  // a row of the page knows its own word
+  assert.doesNotMatch(
+    page([trains(both)], site, [{ code: 'N1', link: '/a' }]).html,
+    /<a [^>]* inert/,
+  )
+})
+
+test('a button that a when entry switches off at the start keeps the click of its row, and starts with none', () => {
+  const when = [
+    { state: 'site.full', is: 'false', props: { disabled: true } },
+  ] as NonNullable<Node['style']>['when']
+  const b = { ...press(item('code')), style: { when } }
+  const { html } = page([trains([b], {}, LIVE)], site)
+  assert.match(html, /<button [^>]*data-r-set="[^"]*code/)
+  assert.match(html, /<button [^>]* data-s-scope="none"/)
+  assert.ok(
+    html.includes('[&quot;s-scope&quot;,&quot;none&quot;,{&quot;d&quot;:1}]]'),
+  )
+  // a row of the page with no value is off whatever the entry says, and is no state of the page
+  const one = page([trains([b])], site, [{ code: null }])
+  assert.match(one.html, /<button [^>]* disabled/)
+  assert.doesNotMatch(one.html, /data-w=|data-s-|data-l-on/)
+})
+
+test('the follow part comes for a question that the data hides, and for no other row', () => {
+  const form = (style?: Node['style']): Node => ({
+    ...node('fm', 'form', [
+      {
+        ...node('why', 'field'),
+        props: { label: 'Why', post: 'why', required: true },
+        ...(style && { style }),
+      },
+    ]),
+    required: false,
+    props: { formId: 'F' },
+  })
+  const hides = {
+    when: [{ state: 'item.full', is: true, decl: { hidden: true } }],
+  }
+  const tables = (style: Node['style'] | undefined, rows = TRAINS, live = {}) =>
+    [
+      ...page([trains([form(style)], {}, live)], site, rows).html.matchAll(
+        /data-w="([^"]*)"/g,
+      ),
+    ].map(m => JSON.parse(m[1]!.replaceAll('&quot;', '"')) as unknown)
+  assert.deepEqual(tables(hides), [
+    [
+      ['', '', { o: 0 }],
+      ['', '', { o: 1 }],
+    ],
+  ])
+  assert.deepEqual(tables(hides, TRAINS.slice(1)), [])
+  assert.deepEqual(tables(undefined), [])
+  assert.deepEqual(tables(hides, TRAINS, LIVE), [
+    [
+      ['', '', { o: 0 }],
+      ['s-_0', 'true', { o: 1 }],
+    ],
+  ])
+})
+
+test('the disabled layer of a button that takes its row is worn while it says that it does nothing', () => {
+  const style = { disabled: { opacity: 0.5 } } as Node['style']
+  const css = (n: Node) => page([trains([n])], site).html
+  assert.match(
+    css({ ...press(item('code')), style }),
+    /:is\(:disabled,\[aria-disabled=true\]\)\)\{opacity:0?\.5/,
+  )
+  assert.doesNotMatch(
+    css({ ...press('one'), style }),
+    /\[aria-disabled=true\]\)\)/,
+  )
+})
+
 test('a link whose row has no value for its click is a button that is off', () => {
   const { html } = page(
     [

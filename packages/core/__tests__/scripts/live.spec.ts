@@ -136,6 +136,7 @@ type Call = {
     method?: string
     headers: Record<string, string>
     credentials: string
+    keepalive?: boolean
     body?: string
     signal: AbortSignal
   }
@@ -550,6 +551,9 @@ test('credentials follow the source, and a POST sends its JSON', async () => {
   assert.equal(post.init.method, 'POST')
   assert.equal(post.init.headers['Content-Type'], 'application/json')
   assert.deepEqual(JSON.parse(post.init.body!), { a: 'hello', k: 3, n: 0 })
+  // it outlives the page; a read does not
+  assert.equal(post.init.keepalive, true)
+  assert.equal(r.calls[0]!.init.keepalive, false)
 })
 
 test('by_never_below_zero', () => {
@@ -588,6 +592,90 @@ test('a value change never sends a write again', async () => {
   }
   assert.equal(await calls('save'), 1)
   assert.equal(await calls('items'), 2)
+})
+
+test('a reply that clears what its own block sent keeps the rows it brought; a refusal and a later change do not', async () => {
+  const press = async (source: string, answer: (c: Call) => void) => {
+    const ul = list({
+      source,
+      load: 'trigger',
+      rows: 'rows',
+      send: { q: { value: 'q' } },
+      then: [{ clear: 'q' }],
+      else: [{ clear: 'q' }],
+    })
+    const go = new El('button', { 'data-l-on': 'click:load:w-list' })
+    const r = rig({ config: cfg(), html: [ul, go] })
+    r.culm().set('q', 'a')
+    go.fire('click')
+    r.calls[0]!.ok({ rows: [{ title: 'one' }] })
+    await flush()
+    assert.equal(r.culm().get('q'), '')
+    assert.deepEqual(titles(ul), ['one'], source)
+    assert.equal(ul.getAttribute('data-s-live'), 'ready')
+    r.culm().set('q', 'b')
+    go.fire('click')
+    answer(r.calls[1]!)
+    await flush()
+    return { ul, r }
+  }
+  for (const source of ['save', 'items']) {
+    const { ul, r } = await press(source, c =>
+      c.ok({ rows: [{ title: 'two' }] }),
+    )
+    assert.deepEqual(titles(ul), ['two'])
+    // the visitor's own change, or a sign-out
+    r.culm().set('q', 'c')
+    r.culm().set('q', '')
+    assert.deepEqual(titles(ul), [])
+    // the rows of an earlier answer are not what this one brought
+    assert.deepEqual(titles((await press(source, c => c.bad(500))).ul), [])
+  }
+})
+
+test('an answer does not store over a value its block sent that has changed since', async () => {
+  const box = new El('div', {
+    id: 'w-box',
+    'data-l': JSON.stringify({
+      source: 'save',
+      load: 'trigger',
+      send: { who: { value: 'who' }, q: { value: 'q' } },
+      then: [
+        { store: 'who', field: 'name' },
+        { store: 'n', field: 'n' },
+      ],
+      else: [{ store: 'who', field: 'name' }],
+    }),
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-box' })
+  const r = rig({
+    config: cfg({ who: ['text', '', 'visits'] }),
+    html: [box, go],
+  })
+  let n = 0
+  const press = async (
+    meanwhile: () => void,
+    answer = (c: Call) => c.ok({ name: 'Ada L', n }),
+  ) => {
+    r.culm().set('who', 'Ada')
+    n++
+    go.fire('click')
+    meanwhile()
+    answer(r.calls.at(-1)!)
+    await flush()
+    return r.culm().get('who')
+  }
+  const who = (x: string) => () => r.culm().set('who', x)
+  assert.equal(await press(who('')), '')
+  assert.equal(r.store.local.m.get('culm-v-who'), undefined)
+  // the other replies run
+  assert.equal(r.culm().get('n'), 1)
+  assert.equal(await press(who('Grace')), 'Grace')
+  assert.equal(await press(who(''), c => c.bad(409, { name: 'Ada L' })), '')
+  // another value that it sends says nothing about this one, and the next press starts anew
+  assert.equal(await press(() => r.culm().set('q', 'x' + n)), 'Ada L')
+  assert.equal(await press(() => {}), 'Ada L')
+  assert.equal(r.culm().get('n'), 5)
 })
 
 test('value_change_reloads_once_after_300ms', async () => {

@@ -170,6 +170,13 @@ export function holdsSignIn(doc: SiteDocument, roots: Node[]): boolean {
   return roots.some(r => holds(r))
 }
 
+/** What the triggers of a node set from a field of the row. */
+const fromRow = (w: Node): Ref[] =>
+  (Array.isArray(w.on) ? w.on : []).flatMap(t =>
+    isObj(t?.do) && 'to' in t.do && isObj(t.do.to) ? [t.do.to as Ref] : [],
+  )
+export const setsFromRow = (w: Node): boolean => fromRow(w).length > 0
+
 /** Every reference of one node (not of its children) to a field of a row: its bindings, its runs, its `when` layers and what a click sets from the row. */
 export function itemRefs(w: Node): Ref[] {
   const runs = Array.isArray(w.props?.runs) ? (w.props.runs as Run[]) : []
@@ -181,9 +188,7 @@ export function itemRefs(w: Node): Ref[] {
         ? [{ from: 'item' as const, field: x.state.slice(5) }]
         : [],
     ),
-    ...(Array.isArray(w.on) ? w.on : []).flatMap(t =>
-      isObj(t?.do) && 'to' in t.do && isObj(t.do.to) ? [t.do.to as Ref] : [],
-    ),
+    ...fromRow(w),
   ].filter((r): r is Ref => isObj(r) && r.from === 'item')
 }
 

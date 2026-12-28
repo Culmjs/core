@@ -1882,7 +1882,7 @@ test('tabs: a sign-out always takes the rows off every tab, whoever signed in an
     await store('')
     await says('', [0, 'empty'])
   }
-  // a list that waits for a press does not ask, and loses its rows at a sign-out alone
+  // a list that waits for a press does not ask, and loses its rows: another person may be behind any change
   await pressNothing(other)
   await store('Ada')
   await says('Ada', [2, 'ready'])
@@ -1891,7 +1891,7 @@ test('tabs: a sign-out always takes the rows off every tab, whoever signed in an
   )
   await store('Bo')
   await until(other, `__culm.get('q') === 'Bo'`)
-  assert.deepEqual(await drawn(other), [2, 'ready'])
+  assert.deepEqual(await drawn(other), [0, 'loading'])
   await store('')
   await until(other, `__culm.get('q') === ''`)
   await sleep(500)
@@ -1914,6 +1914,106 @@ test('tabs: a sign-out always takes the rows off every tab, whoever signed in an
   await other.evaluate(`answer()`)
   await sleep(50)
   assert.deepEqual(await drawn(other), [0, 'loading'])
+})
+
+/** Answers each request when the test says so: `reply(status)`, or a list of rows; 0 is a network that is gone. */
+const held = (x: Page) =>
+  x.evaluate(
+    `void (window.asks = [], window.fetch = (u, o) => new Promise((ok, no) => asks.push({ o, reply: s => s ? ok(new Response(JSON.stringify({ rows: [{ title: 'a' }, { title: 'b' }] }), { status: s })) : no(TypeError('offline')) })))`,
+  )
+
+test('tabs: a list that a press loads through a POST draws no rows for a value that has changed since, and its write goes on', async t => {
+  const { doc, reg } = asking()
+  doc.liveSources![0]!.method = 'POST'
+  const list = doc.pages[0]!.root.children!.at(-1)!
+  list.live = { ...list.live!, load: 'trigger' }
+  doc.pages[0]!.root.children!.push({
+    ...node('find', 'button'),
+    props: { label: 'Find' },
+    on: [{ on: 'click', do: { load: 'steps' } }],
+  } as Node)
+  const { p, tab } = await open(t, doc, '/', reg)
+  const other = await tab('/')
+  await held(other)
+  const store = async (who: string) => {
+    await p.evaluate(`__culm.set('q', '${who}')`)
+    await until(other, `__culm.get('q') === '${who}'`)
+  }
+  const press = () =>
+    other.evaluate(
+      `[...document.querySelectorAll('button')].find(b => b.textContent === 'Find').click()`,
+    )
+  const answer = async (status = 200) => {
+    await other.evaluate(`asks.at(-1).reply(${status})`)
+    await sleep(50)
+    return drawn(other)
+  }
+  await store('Ada')
+  // the first answer, and one while the rows of the first stand there; a sign-out, and another person
+  for (const [rows, who] of [
+    [0, ''],
+    [2, ''],
+    [2, 'Grace'],
+  ] as const) {
+    await store('Ada')
+    if (rows) {
+      await press()
+      assert.deepEqual(await answer(), [2, 'ready'])
+    }
+    await press()
+    await store(who)
+    assert.deepEqual(await drawn(other), [0, 'sending'], who)
+    assert.equal(await other.evaluate(`asks.at(-1).o.signal.aborted`), false)
+    // the visitor learns how it ended
+    assert.deepEqual(await answer(), [0, 'ready'], who)
+  }
+  // and that it failed
+  await press()
+  await store('')
+  assert.deepEqual(await answer(500), [0, 'error'])
+  // with no request on its way the rows go too, for another person as well
+  await store('Ada')
+  await press()
+  assert.deepEqual(await answer(), [2, 'ready'])
+  await store('Grace')
+  assert.deepEqual(await drawn(other), [0, 'loading'])
+  // the next press draws as ever
+  await press()
+  assert.deepEqual(await answer(), [2, 'ready'])
+})
+
+test('a sign-out takes the rows off at once in its own tab, whatever the next request brings', async t => {
+  const { doc, reg } = asking()
+  const { p } = await open(t, doc, '/', reg)
+  await held(p)
+  const ask = async (who: string) => {
+    const n = await p.evaluate<number>(`asks.length`)
+    await p.evaluate(`__culm.set('q', '${who}')`)
+    const at = await drawn(p)
+    await until(p, `asks.length > ${n}`)
+    return at
+  }
+  for (const status of [400, 404, 500, 0]) {
+    await ask('Ada')
+    await p.evaluate(`asks.at(-1).reply(200)`)
+    await sleep(50)
+    assert.deepEqual(await drawn(p), [2, 'ready'])
+    assert.equal((await ask(''))[0], 0, 'before the request')
+    await p.evaluate(`asks.at(-1).reply(${status})`)
+    await sleep(50)
+    assert.deepEqual(await drawn(p), [0, 'error'], `${status}`)
+  }
+  // an answer to Ada that comes between the sign-out and the next request
+  await ask('Ada')
+  await p.evaluate(`__culm.set('q', ''); asks.at(-1).reply(200)`)
+  await sleep(100)
+  assert.equal((await drawn(p))[0], 0)
+  // another text keeps the rows until its own answer, so a list that is searched does not blink
+  await until(p, `asks.length === 10`)
+  await ask('Ada')
+  await p.evaluate(`asks.at(-1).reply(200)`)
+  await sleep(50)
+  assert.deepEqual(await ask('Bo'), [2, 'ready'])
 })
 
 test('tabs: a value that comes back too often leaves no rows of before, and a visitor brings them', async t => {
