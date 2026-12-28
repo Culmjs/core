@@ -200,7 +200,7 @@ One folder can hold pages in several languages:
 - `lang` on a page is a code of the list. The page is written in that language, its direction and its labels; a page with none is in the first language. `culm build` and `culm check` name a language no page is in.
 - Write a design once, for left to right. On a page in an `rtl` language Culm turns `padding`, `margin`, `radius`, the sides of a `border` and more around. [The overview](overview.md#shapes-and-placement) lists what is turned and what is not.
 - `translationOf` is the `id` of the page it is a translation of. The two then name each other in their heads (`hreflang`, with full addresses when `site.json` has a `url`), and a menu with `which: "languages"` lists them by the `name` of each language.
-- Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, so words written in them are not translated.
+- Once a page has a `lang`, a header or footer menu on a page lists the pages of that page's language. The header and the footer themselves are the same on every page, but for what a language's `overrides` change.
 - `lang` on a text or a button, or on a run of a text (`{ "text": "سلام", "lang": "fa" }`, or `<span lang="fa">` in written JSX and HTML), says that these words are in another language, so a screen reader reads them in it.
 
 The header and the footer are written once, in the site's first language. `overrides` in a language says what differs on its pages, by the `id` of a block there, or `<use>.<part>` for a part of a piece:
@@ -222,7 +222,7 @@ The header and the footer are written once, in the site's first language. `overr
 }
 ```
 
-A change is `props`, `style`, `hide`, `text` (short for one plain run) or, on a use of a piece, `set`; everything not named stays as written. A language takes up to 100. The header and the footer are checked once more in each language that changes them, so a language cannot hide a required block, and a problem is told at its line under `overrides`. An agent writes it with `setSite`.
+A change is `props`, `style`, `hide`, `text` (short for one plain run) or, on a use of a piece, `set`; everything not named stays as written. A language takes up to 100. The header and the footer are checked once more in each language that changes them, so a language cannot hide a required block, and a problem is told at its line under `overrides`. An agent writes it with `setSite`: a list of languages that leaves out the `overrides` a language has is refused, and `"overrides": {}` removes them.
 
 `"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
 

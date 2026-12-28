@@ -229,7 +229,27 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
   if (unsafe) return unsafe
   const next = { ...doc } as Fields
   if (o.name !== undefined) next.name = o.name
-  if (o.languages !== undefined) next.languages = o.languages
+  if (o.languages !== undefined) {
+    const list = o.languages as unknown[]
+    for (const [i, l] of list.entries()) {
+      if (!isObj(l) || l.overrides !== undefined) continue
+      const had = Object.keys(
+        doc.languages?.find(x => x.code === l.code)?.overrides ?? {},
+      )
+      if (had.length)
+        return bad(
+          `The language "${l.code as string}" has overrides (${had.slice(0, 5).join(', ')}${had.length > 5 ? ` and ${had.length - 5} more` : ''}) and this list leaves them out. Write them again to keep them, or overrides: {} to remove them.`,
+          { path: `languages.${i}.overrides` },
+        )
+    }
+    next.languages = list.map(l => {
+      if (!isObj(l) || !isObj(l.overrides) || Object.keys(l.overrides).length)
+        return l
+      const rest = { ...l }
+      delete rest.overrides
+      return rest
+    })
+  }
   // off is the key left out, as a folder or JSX site reads it back
   if (o.centreMaxWidth === false) delete next.centreMaxWidth
   else if (o.centreMaxWidth !== undefined) next.centreMaxWidth = true
