@@ -141,6 +141,9 @@ export function hostGpu(
     if (doc.hidden) pause()
     else if (!raf && !dead) raf = requestAnimationFrame(frame)
   }
+  /** Blocks that may change pixels of a drawing they do not hold: a blend, and a filter of what lies behind, other than a blur. */
+  let mixers: Element[]
+  const lens = (n: Element) => /[^r]\(/.test(getComputedStyle(n).backdropFilter)
   function backdrop(
     el: HTMLElement,
     vis: Box,
@@ -163,6 +166,19 @@ export function hostGpu(
             )),
       )
       if (!(vis = cut(vis, clip) as Box)) return
+    }
+    for (let n of mixers) {
+      if (REFUSALS) refusal = ['blend', n]
+      if (lens(n) && cut(vis, bounds(n))) return
+      if (plain('mixBlendMode', getComputedStyle(n))) continue
+      // A shadow, a child or a letter may paint far outside the box of a blend, and nothing tells where: only a layer that does not hold the region keeps it in. `display: contents` makes none, and is not visible.
+      let holds: boolean
+      do n = n.parentElement!
+      while (
+        !(holds = n.contains(el)) &&
+        (plain('isolation', getComputedStyle(n)) || !n.checkVisibility())
+      )
+      if (holds) return
     }
     if (REFUSALS) refusal = ['covered', el]
     const F = [0.01, 0.5, 0.99]
@@ -316,6 +332,12 @@ export function hostGpu(
           ...doc.querySelectorAll('form,form *,[form],input,select,textarea'),
         ].map(bounds),
         draws: Region[] = []
+      mixers = [...doc.querySelectorAll('*')].filter(
+        n =>
+          (!plain('mixBlendMode', getComputedStyle(n)) &&
+            n.checkVisibility()) ||
+          lens(n),
+      )
       let path = '',
         blocked = 0
       rows.map((row, i) => {

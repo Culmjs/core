@@ -57,9 +57,11 @@ For frame `n`, time is `n/30` seconds; `floor(n/3) % 2` requests black or white.
 The thresholds are those of [WCAG 2.2](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) (W3C, October 2023), "general flash and red flash thresholds". A flash is a pair of opposing changes, and more than three in one second fail.
 
 - **Light**: a change of 0.1 or more of relative luminance, where the darker side is under 0.8.
-- **Red**: a change to or from a saturated red, which is a red with `R / (R + G + B) >= 0.8` in linear light. WCAG 2.2 counts such a change when it is more than 0.2 in the CIE 1976 diagram. IRIS, and the count at single pixels here, use the older measure, `(R - G - B) x 320 > 20`, which small changes of a bright red reach sooner.
+- **Red**: a change to or from a saturated red, which is a red with `R / (R + G + B) >= 0.8` in linear light. WCAG 2.2 counts such a change when it is more than 0.2 in the CIE 1976 diagram. IRIS, and the count at single pixels here, use the older working definition, which stood in WCAG 2.0 (W3C, 2008) and 2.1 (2018): `(R - G - B) x 320 > 20`, which small changes of a bright red reach sooner.
 
 IRIS also sets every pixel that is not a saturated red to 0. So for IRIS a step of one code across that line is a full change of red.
+
+**Blends.** The limiter bounds the drawing, not what is mixed with it. A blend such as `color-dodge` can make a full change of light out of a few codes. What it holds may lie over the region while its own box does not: a child, a shadow, a box with no height, or a block of the footer. So since 0.0.1-beta.11 the host asks, at every frame, which blends can reach the region at all. A blend mixes with what is in its own stacking context, so it stops every region unless a block around it, which does not hold the region, has `isolation: isolate`. A backdrop filter other than a blur mixes only inside its own box, so it stops the regions that box covers. The host knows no other layer as one, and then stops a shader that could have gone on. [The captures](iris-analysis.md#pages-that-move-and-single-pixels).
 
 ## What the corrected limiter bounds
 

@@ -66,7 +66,17 @@ test('pages that move have reports for the shipped host, at single pixels too', 
   assert.equal(report.passed, true)
   assert.equal(report.hostSha256, host)
   const names = report.runs.map((r: { clip: string }) => r.clip)
-  for (const scene of ['scroll', 'pair', 'stop', 'stops'])
+  for (const scene of [
+    'scroll',
+    'pair',
+    'stop',
+    'stops',
+    'child',
+    'shadow',
+    'shadows',
+    'footer',
+    'layer',
+  ])
     for (const colour of ['grey', 'red'])
       for (const role of ['control', 'limited'])
         assert.ok(names.includes(`${scene}-${colour}-${role}`))

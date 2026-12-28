@@ -1,5 +1,7 @@
 import type { GpuMotion, Look, Node } from '../document/index.ts'
-import { gpuMotion } from '../document/tree.ts'
+import { gpuMotion, walk } from '../document/tree.ts'
+import { declPaths, declsOf } from '../document/layers.ts'
+import { floating } from '../layout/placement.ts'
 import { renderedFacts } from './scrollScene.ts'
 import { NO, StateAnalysisLimit, StateConditions } from './stateConditions.ts'
 import { moduleBytes, reviewedSnapshot } from '../registry/gpu.ts'
@@ -30,6 +32,41 @@ function mediaWitness(
       c => typeof c !== 'string' && c.tag === 'svg' && c.raw?.kind === 'icon',
     )
   )
+}
+
+/** The blocks with a blend that no layer keeps from a shader, each with the block of that shader. The host judges every frame what is drawn (`mixers` in gpuHost.ts); this says it at the build. */
+function blendsThatReach(trees: readonly Node[], regions: readonly Node[]) {
+  const holds = (n: Node, region: Node) => {
+    let found = false
+    walk(n, x => {
+      found ||= x === region
+    })
+    return found
+  }
+  // the blocks written with `isolation: isolate`
+  const layer = (n: Node) =>
+    n.kind === 'free' ||
+    n.props?.pattern !== undefined ||
+    declsOf(n.style).some(d => d.grain !== undefined) ||
+    !!n.children?.some(c => floating(c) || floating(c, true))
+  const out: { id: string; path: string; region: string }[] = []
+  for (const tree of trees) {
+    const chain: Node[] = []
+    walk(tree, (w, _parent, depth) => {
+      chain[depth] = w
+      // no shader runs in print
+      const path = declPaths(w.style).find(
+        ([k, d]) => d.blend !== undefined && k !== 'style.print',
+      )?.[0]
+      if (!path) return
+      const region = regions.find(
+        r => !chain.slice(0, depth).some(n => layer(n) && !holds(n, r)),
+      )
+      if (region)
+        out.push({ id: w.id, path: path + '.blend', region: region.id })
+    })
+  }
+  return out
 }
 
 /** Only HTML descendants of the emitted site can earn delivery. Structural wrappers, empty
@@ -222,5 +259,9 @@ export function lowerGpu(
     css,
     usesWasm: wasmModules.length > 0,
     wasmModules,
+    blends: blendsThatReach(
+      trees,
+      [...runnable].flatMap(el => source.get(el) ?? []),
+    ),
   }
 }

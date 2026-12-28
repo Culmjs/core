@@ -2,9 +2,9 @@
 
 [EA IRIS](https://github.com/electronicarts/IRIS/tree/d96978ac1107f3463b77f69a9c1b1ec5d45291a0) is the independent analyzer used for this release decision on macOS. PEAT did not run. The original achromatic checks are retained below.
 
-## Production host `355eb6a4ff76dbab` (beta.11)
+## Production host `7923950e0eca48eb` (beta.11)
 
-The beta.11 host `355eb6a4ff76dbab3af7f8054f7058990799422f587b0b41519d30e471f63f26` keeps the worker `38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348`, which holds the limiter. All four 180-frame captures were recorded and analyzed again. The two achromatic and the two red clips fail as controls and pass all 180 frames on both channels as shipped. IRIS was built from the same commit and settings with OpenCV 4.12.0, FFmpeg 7.1.1, spdlog 1.17.0 (its bundled fmt) and nlohmann/json 3.12.0; the executable SHA-256 is `f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7`. See [summary.json](evidence/iris/host-355eb6a4ff76dbab/summary.json) and [capture metadata](evidence/task-7/host-355eb6a4ff76dbab/).
+The beta.11 host `7923950e0eca48ebc7054ae7f22302ef051eeb657a1737d1fe4e1d242cafe62a` keeps the worker `38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348`, which holds the limiter. All four 180-frame captures were recorded and analyzed again. The two achromatic and the two red clips fail as controls and pass all 180 frames on both channels as shipped. IRIS was built from the same commit and settings with OpenCV 4.12.0, FFmpeg 7.1.1, spdlog 1.17.0 (its bundled fmt) and nlohmann/json 3.12.0; the executable SHA-256 is `f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7`. See [summary.json](evidence/iris/host-7923950e0eca48eb/summary.json) and [capture metadata](evidence/task-7/host-7923950e0eca48eb/).
 
 ### Pages that move, and single pixels
 
@@ -14,20 +14,30 @@ Each clip has 360 pictures at 60 a second (`scripts/gpu-flash-scenes.ts`, `scrip
 
 <!-- scenes -->
 
-| Scene          | What it shows                                             | Control                        | As shipped                                             | Largest step |
-| -------------- | --------------------------------------------------------- | ------------------------------ | ------------------------------------------------------ | ------------ |
-| `scroll`, grey | A region leaves by the top and comes back, over a picture | FAIL, 132 fail; 20 over 84.1%  | PASS; 14 over 0.1% (never started: PASS; 14 over 0.1%) | 3            |
-| `scroll`, red  | A region leaves by the top and comes back, over a picture | FAIL, 132 fail; 15 over 77.1%  | PASS; 0 (never started: PASS; 0)                       | 3            |
-| `pair`, grey   | Two regions, one above the other, in opposite phase       | PASS; 10 over 100.0%           | PASS; 0                                                | 1            |
-| `pair`, red    | Two regions, one above the other, in opposite phase       | PASS; 10 over 100.0%           | PASS; 0                                                | 1            |
-| `stop`, grey   | One light shader, stopped every 14 pictures               | PASS; 0                        | PASS; 0                                                | 6            |
-| `stop`, red    | One light shader, stopped every 14 pictures               | FAIL, 306 fail; 10 over 100.0% | PASS WITH WARNING, 119 warn; 4                         | 6            |
-| `stops`, grey  | The same beside a region that is not stopped              | PASS; 1                        | PASS; 1                                                | 6            |
-| `stops`, red   | The same beside a region that is not stopped              | PASS; 10 over 50.0%            | PASS; 4                                                | 6            |
+| Scene           | What it shows                                                 | Control                        | As shipped                                             | Largest step |
+| --------------- | ------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------ | ------------ |
+| `scroll`, grey  | A region leaves by the top and comes back, over a picture     | FAIL, 132 fail; 20 over 84.1%  | PASS; 14 over 0.1% (never started: PASS; 14 over 0.1%) | 3            |
+| `scroll`, red   | A region leaves by the top and comes back, over a picture     | FAIL, 132 fail; 15 over 77.1%  | PASS; 0 (never started: PASS; 0)                       | 3            |
+| `pair`, grey    | Two regions, one above the other, in opposite phase           | PASS; 10 over 100.0%           | PASS; 0                                                | 1            |
+| `pair`, red     | Two regions, one above the other, in opposite phase           | PASS; 10 over 100.0%           | PASS; 0                                                | 1            |
+| `stop`, grey    | One light shader, stopped every 14 pictures                   | PASS; 0                        | PASS; 0                                                | 6            |
+| `stop`, red     | One light shader, stopped every 14 pictures                   | FAIL, 306 fail; 10 over 100.0% | PASS WITH WARNING, 119 warn; 4                         | 6            |
+| `stops`, grey   | The same beside a region that is not stopped                  | PASS; 1                        | PASS; 1                                                | 6            |
+| `stops`, red    | The same beside a region that is not stopped                  | PASS; 10 over 50.0%            | PASS; 4                                                | 6            |
+| `child`, grey   | A blend whose box has no height, with a child over the region | PASS; 11 over 46.9%            | PASS; 0                                                | 0            |
+| `child`, red    | A blend whose box has no height, with a child over the region | FAIL, 290 fail; 11 over 46.9%  | PASS; 0                                                | 0            |
+| `shadow`, grey  | A blend below the region, whose shadow lies over it           | FAIL, 157 fail; 11 over 52.1%  | PASS; 0                                                | 0            |
+| `shadow`, red   | A blend below the region, whose shadow lies over it           | FAIL, 292 fail; 11 over 52.1%  | PASS; 0                                                | 0            |
+| `shadows`, grey | The same, over the second of two regions                      | FAIL, 157 fail; 11 over 51.9%  | PASS; 0                                                | 0            |
+| `shadows`, red  | The same, over the second of two regions                      | FAIL, 292 fail; 11 over 51.9%  | PASS; 0                                                | 0            |
+| `footer`, grey  | A blend in the footer, over the region                        | PASS; 11 over 46.8%            | PASS; 0                                                | 0            |
+| `footer`, red   | A blend in the footer, over the region                        | FAIL, 290 fail; 11 over 46.8%  | PASS; 0                                                | 0            |
+| `layer`, grey   | The same, held in a `free` block                              | FAIL, 319 fail; 10 over 100.0% | PASS; 0                                                | 1            |
+| `layer`, red    | The same, held in a `free` block                              | FAIL, 319 fail; 10 over 100.0% | PASS; 0                                                | 1            |
 
 <!-- /scenes -->
 
-IRIS warns, and does not fail, from four changes in a second: a region that is stopped again and again makes up to four. In light the same stops change too little to count, with or without the wait, so that control passes too. [All results](evidence/iris/host-355eb6a4ff76dbab/scenes/summary.json).
+IRIS warns, and does not fail, from four changes in a second: a region that is stopped again and again makes up to four. In light the same stops change too little to count, with or without the wait, so that control passes too. [All results](evidence/iris/host-7923950e0eca48eb/scenes/summary.json).
 
 In `scroll` a detailed picture moves under the window, which by itself changes a few pixels more than six times a second. So that page is captured a third time with a shader that never starts, and what ships must not be over the limit in more pixels than that; the control must.
 

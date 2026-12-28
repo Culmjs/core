@@ -1,11 +1,12 @@
 /**
  * Offline inputs for the flash analyzer beyond one still region: a page that scrolls, two regions in opposite phase, a block
- * that stops a region again and again. Every tick of the real host is one picture of a 60 fps clip of six seconds. `analyze-scenes.py` reads the clips and says which fail.
+ * that stops a region again and again, and blends that reach a region from outside their box. Every tick of the real host is
+ * one picture of a 60 fps clip of six seconds. `analyze-scenes.py` reads the clips and says which fail.
  *
  *   node --conditions=@culmjs/source --import tsx scripts/gpu-flash-scenes.ts <scene> <control|limited|still> [--red]
  *
  * `control` takes away what the scene is about, by one substitution: the limiter in the worker, or in the host the wait after a
- * stop; `still` never starts the shader. As in gpu-flash-capture.ts,
+ * stop or the rule that a blend stops the regions it can reach; `still` never starts the shader. As in gpu-flash-capture.ts,
  * no script is in the page on disk and nothing listens on a port.
  */
 import assert from 'node:assert/strict'
@@ -57,8 +58,10 @@ interface Scene {
   scale?: number
   /** what comes after the regions */
   after?: Node[]
+  /** beside `main`, and painted over it */
+  footer?: Node
   /** what the control goes without; the limiter, if it is not said */
-  without?: 'wait'
+  without?: 'wait' | 'rule'
   /** the script that moves the page before each picture; `n` is the picture */
   move?: string
 }
@@ -76,6 +79,27 @@ const cover = (id: string, style: object): Node => ({
     },
   },
 })
+const blend = 'color-dodge' as const
+// over the canvas, and clear of the points where the host looks whether a region is covered
+const lower = {
+  height: px(360),
+  inset: { top: px(400), left: px(0) },
+  z: 5,
+}
+/** under the last region; its shadow covers 200 of the 284 CSS pixels above it */
+const shadow: Node = {
+  ...node('mix', 'box', []),
+  style: {
+    base: {
+      position: 'relative',
+      z: 5,
+      height: px(100),
+      bg: '#e6e6e6',
+      blend,
+      shadow: { x: 0, y: -100, blur: 0, spread: 100, color: '#e6e6e6' },
+    },
+  },
+}
 /** A block that paints nothing lies over the first region for one picture of every 14, which stops it. */
 const stops: Pick<Scene, 'bg' | 'without' | 'after' | 'move'> = {
   bg: red ? '#f05c5c' : '#f0f0f0',
@@ -104,6 +128,76 @@ const SCENES: Record<string, Scene> = {
   stop: { on: ['1'], height: 768, ...stops },
   // beside a region that is never stopped
   stops: { on: ['1', '1'], height: 384, ...stops },
+  // the box of the blend has no height; its child covers the region
+  child: {
+    on: [`${phase}%2`],
+    height: 768,
+    bg: '#141414',
+    without: 'rule',
+    after: [
+      {
+        ...node('mix', 'box', [cover('light', { ...lower, z: undefined })]),
+        style: {
+          base: {
+            position: 'absolute',
+            inset: { top: px(0), left: px(0) },
+            width: { n: 100, unit: '%' },
+            z: 5,
+            blend,
+          },
+        },
+      },
+    ],
+  },
+  shadow: {
+    on: [`${phase}%2`],
+    height: 284,
+    scale: 2,
+    bg: '#141414',
+    without: 'rule',
+    after: [shadow],
+  },
+  // of two regions, the shadow lies over the second one
+  shadows: {
+    on: [`${phase}%2`, `${phase}%2`],
+    height: 142,
+    scale: 2,
+    bg: '#141414',
+    without: 'rule',
+    after: [shadow],
+  },
+  // a footer beside `main`, over the lower half of the region
+  footer: {
+    on: [`${phase}%2`],
+    height: 768,
+    bg: '#141414',
+    without: 'rule',
+    footer: {
+      ...cover('bar', { ...lower, blend }),
+      children: [text('bartext', 'A footer')],
+    },
+  },
+  // the same, held in a layer of its own: allowed
+  layer: {
+    on: [`${phase}%2`],
+    height: 768,
+    bg: '#141414',
+    footer: {
+      ...cover('bar', { ...lower, bg: undefined }),
+      children: [
+        {
+          ...node('held', 'free', [
+            {
+              ...node('light', 'box', []),
+              slot: { x: 0, y: 0, w: 24, h: 16, z: 0 },
+              style: { base: { bg: '#e6e6e6', blend, opacity: 0.4 } },
+            },
+          ]),
+          style: { base: { width: { n: 100, unit: '%' } } },
+        },
+      ],
+    },
+  },
 }
 const scene = SCENES[name]!
 assert.ok(scene, name)
@@ -144,6 +238,7 @@ const root =
     : [...regions, ...(scene.after ?? [])]
 const compiled = compilePage(
   siteWith(root, {
+    ...(scene.footer && { footer: scene.footer }),
     customEffects: scene.on.map((on, i) => ({
       name: 'strobe' + i,
       source: shade(on),
@@ -169,6 +264,8 @@ const code =
 const PARTS = {
   // `r[5] = Date.now() + 500`
   wait: [/Date\.now\(\)\+500/g, '0'],
+  // `if (holds) return`, after the loop that looks for the layer of a blend
+  rule: [/(?<=\["?\w+"?\]\(\)\)\);)if\(\w+\)return/g, ''],
 } as const
 let run = host
 if (scene.without) {
@@ -176,6 +273,8 @@ if (scene.without) {
   assert.equal(host.match(part)?.length, 1)
   if (role === 'control') run = host.replace(part, instead)
 }
+const drawn =
+  scene.without === 'rule' && role !== 'control' ? 0 : scene.on.length
 const out = join(
   '.superpowers/gpu-flash',
   'host-' + sha(host).slice(0, 16),
@@ -234,7 +333,7 @@ try {
       await p.evaluate(
         `document.querySelectorAll('[data-gpu-painted]').length`,
       ),
-      scene.on.length,
+      drawn,
     )
   }
   const clip = join(out, 'clip.avi')

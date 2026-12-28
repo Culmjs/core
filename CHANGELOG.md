@@ -347,6 +347,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Compatibility
 
+- **A page with a shader and a blend mode may now show the shader's fallback.** A blend stops every shader it can reach, also when its own box lies elsewhere, because a child, a shadow or a block of the footer could turn the shader's small changes into a flash. Before, it stopped only a shader that its own box covered. `culm build` and `culm check` (`motion-refused`) name the blend. Take it off, or put it in a block that is a layer of its own and does not hold the shader: one of kind `free` or with `grain` ([folder-sites.md](docs/folder-sites.md)).
 - **An app in client mode passes its icons.** `@culmjs/surface/client` knows the names of Culm's icons and no longer holds their drawings. Without them an icon's place is empty, and a link or a button shows its words. Server mode needs nothing.
 
 ```ts

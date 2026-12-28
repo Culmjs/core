@@ -881,3 +881,137 @@ for (const scheme of ['light', 'dark'] as const)
       }),
     )
   })
+
+// What a blend paints goes past its box, in ways no box tells. So here the pixels say it: with the drawing held still, a mix that changes one pixel of it must stop it.
+const BLEND = 'mix-blend-mode:color-dodge'
+const away = 'position:absolute;left:0;top:700px;width:320px;height:40px;'
+const light = 'background:#e6e6e6'
+const child = (style: string) => `<i style="display:block;${style}"></i>`
+for (const [name, holder, mixer, inner, mix, stops] of [
+  // the box has no height, its child covers the page
+  [
+    'a child outside a box of no height',
+    '',
+    'position:absolute;left:0;top:0;',
+    child(`position:absolute;width:320px;height:200px;${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'a shadow',
+    '',
+    away + 'box-shadow:0 -600px 0 100px #e6e6e6;',
+    '',
+    BLEND,
+    true,
+  ],
+  ['an outline', '', away + 'outline:600px solid #e6e6e6;', '', BLEND, true],
+  [
+    'a child moved by a transform',
+    '',
+    away,
+    child(`height:40px;transform:translateY(-600px);${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'a shadow made by a filter of a child',
+    '',
+    away,
+    child(`height:40px;filter:drop-shadow(0 -600px 0 #e6e6e6);${light}`),
+    BLEND,
+    true,
+  ],
+  [
+    'text that goes past its line',
+    '',
+    away + 'pointer-events:none;font:900 900px/40px Arial;color:#e6e6e6;',
+    'M',
+    BLEND,
+    true,
+  ],
+  [
+    'a block around it that is its own layer',
+    'position:relative;isolation:isolate;',
+    'position:absolute;left:0;top:-640px;width:320px;height:200px;' + light,
+    '',
+    BLEND,
+    false,
+  ],
+  [
+    'a layer that has no box',
+    'display:contents;isolation:isolate;',
+    'position:absolute;left:0;top:0;width:320px;height:200px;' + light,
+    '',
+    BLEND,
+    true,
+  ],
+  [
+    'a backdrop filter in a block that is its own layer',
+    'position:relative;isolation:isolate;',
+    'position:absolute;left:0;top:-640px;width:320px;height:200px;',
+    '',
+    'backdrop-filter:invert(1)',
+    true,
+  ],
+  [
+    'a child outside a backdrop filter',
+    '',
+    away,
+    child('height:40px;transform:translateY(-600px)'),
+    'backdrop-filter:invert(1)',
+    false,
+  ],
+  [
+    'a block that is not shown',
+    '',
+    'position:absolute;left:0;top:0;width:320px;height:200px;display:none;' +
+      light,
+    '',
+    BLEND,
+    false,
+  ],
+  [
+    'a block beside main',
+    'BESIDE',
+    'position:absolute;left:0;top:0;width:320px;height:60px;' + light,
+    '',
+    BLEND,
+    true,
+  ],
+  [
+    'a block beside main with a backdrop filter',
+    'BESIDE',
+    'position:absolute;left:0;top:0;width:320px;height:60px;',
+    '',
+    'backdrop-filter:invert(1)',
+    true,
+  ],
+] as const)
+  test(`a mix that reaches the drawing stops it: ${name}`, async t => {
+    const { p, start, tick } = await setup(t, middle)
+    await start()
+    await tick(60, 16)
+    await p.evaluate(
+      `window.over=Object.assign(document.createElement('div'),{innerHTML:${JSON.stringify(`<div style="${mixer}">${inner}</div>`)}});over.style.cssText=${JSON.stringify(holder)};document.querySelector(${JSON.stringify(holder)}==='BESIDE'?'.s-site':'main').append(over);window.mixer=over.firstChild`,
+    )
+    await tick(3, 16)
+    assert.deepEqual(await p.evaluate(marked), [true, true])
+    const shot = async () => {
+      await p.evaluate('paint()')
+      return Buffer.from(
+        await p.screenshot({ x: 0, y: 0, w: 320, h: 640 }),
+      ).toString('base64')
+    }
+    // held still: an answer of the last tick may show late
+    let plain = await shot()
+    for (let last = ''; last !== plain; plain = await shot()) last = plain
+    await p.evaluate(`mixer.style.cssText+=${JSON.stringify(';' + mix)}`)
+    assert.equal((await shot()) !== plain, stops, 'the fixture')
+    await tick(3, 16)
+    // a blend may reach every region; a filter of what lies behind stays in its box, which is over the first one
+    assert.deepEqual(await p.evaluate(marked), [
+      !stops,
+      !stops || mix !== BLEND,
+    ])
+  })

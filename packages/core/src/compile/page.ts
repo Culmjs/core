@@ -1886,8 +1886,15 @@ export function build(
     ...((live?.short.length ||
       (rows && swaps) ||
       p.unset.length ||
-      p.apart.length) && {
+      p.apart.length ||
+      gpu?.blends.length) && {
       notices: [
+        ...(gpu?.blends ?? []).map(({ id, path, region }) => ({
+          code: 'UNSUPPORTED_CAPABILITY' as const,
+          nodeId: id,
+          path,
+          message: `Its blend can reach the shader of "${region}", which shows its own background for as long: a blend could turn a small change of light into a flash. Take the blend off, or put it in a block that is a layer of its own and does not hold the shader: one of kind "free" or with "grain".`,
+        })),
         ...p.apart.map(({ id, path, list }) => ({
           code: 'INVALID_NODE' as const,
           nodeId: id,
