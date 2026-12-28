@@ -34,6 +34,10 @@ export function formatLocated(p: (Problem | Finding) & Where): string {
   )
 }
 
+/** A notice, which fails neither a build nor a check: printed as advice, without the code of a problem. */
+export const noticeLine = (n: Problem & Where): string =>
+  formatLocated({ ...n, code: undefined, advice: true } as never)
+
 /**
  * A line for each finding of a check, with the cells it was seen in. One block may be measured many times: at each width, in each scheme, on
  * each page that draws the header, and at each use of a piece. Findings at one place in the files that name the same parts are one line, with the words of the worst of them.

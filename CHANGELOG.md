@@ -71,6 +71,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- A note of `culm build` or `culm check` that fails neither is printed with `(advice)` and without the code of a problem.
 - The Markdown twins of `features.llms` hold the page and not the way round the site: the header, the footer, menus, dialogs, popovers and buttons that are no link are left out, and the title is written once when the first `h1` says the same. A backslash is written only where a character would act, so ordinary sentences come out as they were typed ([app/reading.md](docs/app/reading.md)).
 - A published page writes its CSS in fewer bytes: a transition of one time and curve in its short form, no rule for a colour scheme the site is never in, no `.s-site--live` before a width rule, and a font list used three times or more named once. Every element computes the same style. On 305 pages of 51 example sites the CSS is 8.5% smaller, with the base rules a page does not use left out. A page over `limits.css` is told which three blocks take the most.
 - **A page carries less that it does not use.** The script of a pattern that follows the pointer (304 bytes) is only on a page with one, so a plain page has no script at all. A page with an island, a host script or page tools gets the base rules of the elements that script's text makes (dialogs and popovers, forms, table headers, quotes), where it got all of them, about 2,500 bytes. An island says what its text does not show with `creates`.

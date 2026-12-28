@@ -147,6 +147,26 @@ async function checkErr(cwd: string) {
   return { code, err }
 }
 
+test('check and build: a note that fails neither is printed as advice, with no code of a problem', async () => {
+  const dir = await copyFixture('site-basic')
+  const f = join(dir, 'site.json')
+  await writeFile(
+    f,
+    (await readFile(f, 'utf8')).replace(
+      '"name"',
+      '"url": "https://e.org",\n  "redirects": { "/old": "https://e.org/abuot" },\n  "name"',
+    ),
+  )
+  const line =
+    /^site\.json:\d+:\d+ Culm knows no page or file at "https:\/\/e\.org\/abuot", .* \(advice\)$/m
+  const checked = await checkErr(dir)
+  assert.equal(checked.code, 0, checked.err)
+  assert.match(checked.err, line)
+  const made = await run(['build'], dir)
+  assert.equal(made.code, 0, made.err)
+  assert.match(made.err, line)
+})
+
 test('check: one line for each loaded code plug-in on standard error', async () => {
   const dir = await siteWithPlugins({ good: goodPlugin('good') })
   const r = await checkErr(dir)

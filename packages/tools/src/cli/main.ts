@@ -39,6 +39,7 @@ import {
   findingLines,
   foldLocated,
   formatLocated,
+  noticeLine,
   pluginLines,
   printTools,
   shippedText,
@@ -768,7 +769,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         fresh: values.fresh,
       })
       if (!r.ok) return (show(r.problems), 1)
-      for (const n of r.notices) err(`${formatLocated(n)}\n`)
+      for (const n of r.notices) err(`${noticeLine(n)}\n`)
       for (const n of sharedHostNotices(loaded.doc!)) err(`${n}\n`)
       const widened = widenedNotice(
         project.config.analytics,
@@ -851,7 +852,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         return 1
       }
       for (const n of [...lossNotices(project, site), ...checkNotices(loaded)])
-        err(`${formatLocated(n)}\n`)
+        err(`${noticeLine(n)}\n`)
       printTools(loaded.doc!, project.registry, out)
       for (const n of toolNotices(
         loaded.doc!,
