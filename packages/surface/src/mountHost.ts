@@ -930,6 +930,13 @@ export function mountSurface(
     drag = button ? undefined : grab(t)
     drag?.b.setPointerCapture(pointerId)
   })
+  // a browser that gives a pressed button no focus (Safari) would send Escape past the surface
+  on('mousedown', (e, t) => {
+    const h = grab(t)
+    if (!h) return
+    e.preventDefault()
+    h.b.focus({ preventScroll: true })
+  })
   on('pointermove', e => {
     if (!drag?.row.isConnected) return
     const { clientX: x, clientY: y } = e as PointerEvent
