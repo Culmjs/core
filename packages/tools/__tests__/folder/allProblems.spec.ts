@@ -11,7 +11,7 @@ import { everyProblem } from '../../src/build/bundle.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { allProblems } from '../../../core/src/validate/all.ts'
-import { validateSite } from '@culmjs/core'
+import { createRegistry, validateSite } from '@culmjs/core'
 
 type Obj = Record<string, unknown>
 const text = (id: string, o: Obj = {}) => ({
@@ -512,4 +512,38 @@ test('a part of the site that is refused whole is told alone, whatever uses it',
       ['styled', 'style.base'],
     ],
   )
+})
+
+test('the rest of a motion is not told of beside its refused effect', async () => {
+  const { loaded } = await open({
+    'site.json': site(),
+    'pages/home.json': page('home', '/', [
+      { id: 'hero', kind: 'column', children: [text('title')] },
+    ]),
+  })
+  const registry = createRegistry({ gpu: { enabled: true } })
+  const mist = {
+    name: 'mist',
+    source: 'vec4 shade(vec2 uv){return vec4(u_set_speed);}',
+    settings: { speed: { type: 'number', min: 0, max: 1, default: 0.5 } },
+  }
+  const told = (customEffects: unknown, more: Obj = {}) => {
+    const d = structuredClone(loaded.doc!)
+    d.customEffects = customEffects as never
+    d.pages[0]!.root.children![0]!.motion = {
+      trigger: 'enter-view',
+      gpu: 'mist',
+      settings: { speed: 1 },
+      ...more,
+    } as never
+    return allProblems(d, registry).problems.map(p => p.path)
+  }
+  assert.deepEqual(told([mist]), [])
+  // the effects are refused whole, or the name is no effect of the site
+  assert.deepEqual(told(5), ['customEffects'])
+  assert.deepEqual(told([mist], { gpu: 'fog' }), ['motion.gpu'])
+  // with its effect sound, a setting is a fault of its own
+  assert.deepEqual(told([mist], { settings: { speed: 9 } }), [
+    'motion.settings.speed',
+  ])
 })
