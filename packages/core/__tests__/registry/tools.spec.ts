@@ -383,7 +383,7 @@ test('filter, more, turn and scheme buttons are page tools; copy is not', () => 
       [
         [
           'b1',
-          'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, filter, more, turn or scheme), or a form that posts with no submit trigger or live part.',
+          'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, goTo, filter, more, turn or scheme), a link, a button that opens or closes a layer, or a form that posts with no submit trigger or live part.',
         ],
       ],
     )
@@ -514,7 +514,7 @@ test('each declaration with no single origin has its reason, is left out, and no
     text('plain', 'x', { tool: tool('a') }),
     button('away', {
       tool: tool('b'),
-      on: [{ on: 'click', do: { goTo: { page: '/' } } }],
+      on: [{ on: 'click', do: { goTo: { url: 'https://x.org/' } } }],
     }),
     button('twice', {
       tool: tool('c'),
@@ -571,7 +571,7 @@ test('each declaration with no single origin has its reason, is left out, and no
   ])
   assert.deepEqual(reasons(doc), [
     ['plain', 'noOrigin'],
-    ['away', 'notOffered'],
+    ['away', 'linkAway'],
     ['twice', 'secondTrigger'],
     ['both', 'manyOrigins'],
     ['nofire', 'noFire'],
