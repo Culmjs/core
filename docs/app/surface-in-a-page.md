@@ -181,7 +181,7 @@ Signing out in another tab changes nothing in this one, with a key or a cookie: 
 
 ## Size
 
-The module is 29,315 bytes (11,827 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+The module is 29,443 bytes (11,857 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
 
 ## Not possible
 

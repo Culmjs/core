@@ -729,6 +729,7 @@ export function mountSurface(
       if (shown?.surface !== p.surface) {
         letGo()
         pick()
+        note.remove()
       }
       const refocus = keepFocus()
       draw(next, p.from === 0)
@@ -930,7 +931,12 @@ export function mountSurface(
       if (hasBox(wrong)) return void wrong.reportValidity()
       // the browser says nothing at a control that is hidden
       unseen = wrong
-      note.textContent = `${attr(form, 'data-missing') ?? wrong.validationMessage} ${wrong.labels![0]!.textContent}`
+      // a box that is ticked or disabled has no message: a copy that is neither gives it
+      const copy = wrong.cloneNode() as HTMLInputElement
+      copy.checked = copy.disabled = false
+      const label = wrong.labels![0]!
+      // the label alone, without the hint and the error beside it
+      note.textContent = `${attr(form, 'data-missing') ?? copy.validationMessage} ${attr(wrong, 'aria-label') ?? (label.querySelector('.s-words>[id]') ?? label).textContent}`
       return form.append(note)
     }
     const input: [string, string | number | boolean][] = []

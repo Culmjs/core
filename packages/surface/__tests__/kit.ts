@@ -945,7 +945,7 @@ export function readStream(name: string): string[] {
 }
 
 /** A form held back by a required box that its state hides at first; `show` turns the state. */
-export const heldForm = (labels?: object): SiteDocument => ({
+export const heldForm = (labels?: object, box?: object): SiteDocument => ({
   ...surfaceDoc(
     n('fm', 'form', {
       state: [{ name: 'more', values: 'on-off', initial: 'on' }],
@@ -959,6 +959,7 @@ export const heldForm = (labels?: object): SiteDocument => ({
             key: 'agree',
             input: 'checkbox',
             required: true,
+            ...box,
           },
           style: {
             when: [{ state: 'more', is: 'on', decl: { hidden: true } }],

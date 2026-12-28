@@ -602,6 +602,75 @@ test("with no words of its own the message is the browser's with the name of the
   assert.deepEqual(p.page.errors.slice(before), [])
 })
 
+test('the message goes when another surface is drawn in its place', async () => {
+  const labels = { missing: 'Answer this:' }
+  const one = make({
+    look: undefined,
+    id: 'one',
+    document: heldForm(labels),
+  })
+  const two = make({
+    look: undefined,
+    id: 'two',
+    document: heldForm(labels, { label: 'I am Bob and agree' }),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(one.snapshot())
+  await by('b')
+  assert.equal(((await alert()) as unknown[]).length, 1)
+  await p.send(two.snapshot())
+  assert.deepEqual(await alert(), [])
+  await by('b')
+  assert.deepEqual(await alert(), [
+    ['Answer this: I am Bob and agree', true, 'rtl', 'fm'],
+  ])
+})
+
+test("a box that was ticked and then hidden, or is disabled, has the browser's message too", async () => {
+  for (const how of ['checked', 'disabled']) {
+    const s = make({ look: undefined, document: heldForm() })
+    await p.load()
+    await p.mount()
+    await p.send(s.snapshot())
+    await by('show')
+    await p.page.evaluate(
+      `window.root.querySelector('[type=checkbox]').${how} = true`,
+    )
+    await by('show')
+    await by('b')
+    const [[words]] = (await alert()) as [[string]]
+    assert.match(words, /^\S.+ I agree$/, how)
+    // the box itself is as the person left it
+    assert.equal(
+      await p.page.evaluate(
+        `window.root.querySelector('[type=checkbox]').${how}`,
+      ),
+      true,
+    )
+  }
+})
+
+test('the message names the box by its label alone, or by its placeholder', async () => {
+  const under = { hint: 'You can change it later', error: 'Please agree' }
+  for (const box of [
+    under,
+    { label: '', placeholder: 'I agree' },
+    { label: '', placeholder: 'I agree', ...under },
+  ]) {
+    const s = make({
+      look: undefined,
+      document: heldForm({ missing: 'Answer this:' }, box),
+    })
+    await p.load()
+    await p.mount()
+    await p.send(s.snapshot())
+    await by('b')
+    const [[words]] = (await alert()) as [[string]]
+    assert.equal(words, 'Answer this: I agree', JSON.stringify(box))
+  }
+})
+
 test('a question that the row hides inside a closed details does not hold the form back', async () => {
   const doc = asking({ name: 'subject' }, HIDDEN[0]![1], false)
   const fold = (w: Node): Node =>
