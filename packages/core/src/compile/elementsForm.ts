@@ -84,8 +84,8 @@ function menu(b: Build): HtmlNode | null {
       : el('nav', { ...attrs, 'aria-label': aria }, items)
   // the site's languages: every alternate the host passed, named in its own language; with none there is nothing to draw
   if (p.which === 'languages') return ctx.parts?.languageMenu(ctx, wrap) ?? null
-  if (oneOf(p.which, PAGE_MENUS)) {
-    const m = ctx.parts?.pageMenu(p, ctx)
+  if (ctx.parts && oneOf(p.which, PAGE_MENUS)) {
+    const m = ctx.parts.pageMenu(p, ctx)
     // the editor keeps the block in reach; a page has no landmark with nothing in it
     if (!m) return live ? null : el('nav', attrs)
     const word = labelOf(ctx, p.which === 'page' ? 'onThisPage' : 'menu')

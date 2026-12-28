@@ -248,7 +248,8 @@ export function textElement(b: Build): HtmlNode | null {
       const { 'data-l-href': liveHref, ...own } = attrs
       const plan = ctx.picturePlans?.get(w)
       // the script gives a live row's picture its own file, so nothing of this one's is written
-      const key = liveSrc ? undefined : mediaKey(src, ctx.pictures)
+      const key =
+        ctx.pictures && !liveSrc ? mediaKey(src, ctx.pictures) : undefined
       const file = key === undefined ? undefined : ctx.pictures!.get(key)
       const more = plan && pictureAttrs(w, plan, src, file)
       const img: HtmlNode = {
@@ -359,8 +360,10 @@ export const closesAlso = (
 
 const commandOf = (
   w: Node,
-  ctx: Pick<Inner, 'targets' | 'inForm' | 'surface' | 'rows'>,
+  ctx: Pick<Inner, 'targets' | 'inForm' | 'surface' | 'rows' | 'parts'>,
 ): Attrs | undefined => {
+  // a surface opens no layer
+  if (!ctx.parts) return undefined
   const cmd = ownCommand(w, ctx)
   // a sheet is filled before it opens, so the rows script gives the button its command: with no script it opens nothing
   return cmd &&
@@ -563,7 +566,7 @@ function button(b: Build): HtmlNode {
         here && to === ctx.links.page(here.slug) ? 'page' : current,
       ...(to === undefined ? {} : ctx.parts?.currentAttrs(b, to)),
     },
-    mail.text !== undefined && mail.text !== name && !worded.length
+    ctx.mail && mail.text !== undefined && mail.text !== name && !worded.length
       ? [
           ...shapes,
           innerText !== undefined

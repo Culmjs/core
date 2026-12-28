@@ -33,6 +33,7 @@ import { armOf } from './elements.ts'
 import { closesAlso, linked } from './elementsText.ts'
 import { knownMedia, passwordBar } from './links.ts'
 import { formSource } from './policy.ts'
+import { nodeCanShow } from '../document/visibility.ts'
 import { EMBEDS, embedUrl } from '../document/embed.ts'
 import { type HtmlNode } from './html.ts'
 import { searchAttr } from './search.ts'
@@ -703,3 +704,15 @@ export function currentAttrs({ p, ctx }: Build, to: string): Attrs {
   if (id === undefined) return { 'aria-current': 'page' }
   return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-read': true } : {}
 }
+
+const ways = (w: Node): number =>
+  !nodeCanShow(w)
+    ? 0
+    : w.kind === 'menu'
+      ? w.props?.which === 'languages'
+        ? 0
+        : 2
+      : (w.kind === 'button' && (w.props?.link || w.bind?.link) ? 1 : 0) +
+        (w.children ?? []).reduce((n, c) => n + ways(c), 0) * (w.repeat ? 2 : 1)
+/** A published page whose header has a menu (not only a language switch), or two links or more, opens with a link past it, to the page's own content. */
+export const skips = (header: Node) => ways(header) > 1
