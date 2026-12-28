@@ -77,6 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A button with a link takes the look's label font, letter case and tracking**, as a button without one did. On a site whose `labelFont` differs from its body font every link button changes its look and its width, and a full row of buttons may wrap. Give the button a `font` to keep the old one.
 - **A table's header row is in a `thead`, and its cells say they name columns.** A printed table repeats it on each sheet. Header cells follow the alignment of the table, as the cells under them do; the browser centred them.
 - **A donut with more than one series is refused.** Only the first was drawn.
+- **The axis of a chart has round steps**: 1, 2 or 5 times a power of ten, up to six of them, and fewer on a low chart. It divided the range by four, so a chart of 0 to 11 tickets counted 2.8, 5.5, 8.3. The axis now ends at the first step past the values, so the bars and lines of every bar, line and area chart with a grid move a little. A `spark`, a `donut` and a chart with `grid: false` are drawn as before.
 - **A placeholder is the quieter colour of its own field's text.** It was the browser's grey, which was hard to read on a dark field.
 - **List markers sit inside the list's own box**, unless the list sets a padding. They hung outside it and were cut off at the edge of a phone.
 - **A code block is drawn in the font of its block**, and two runs of code that differ only in weight or colour keep their own.

@@ -42,7 +42,7 @@ A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a pat
 | `colors` | For a donut only: a colour for each slice, as many as there are values                                                               |
 | `view`   | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
 
-The axis starts at 0, or below it when a value is negative.
+The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. A low chart has fewer lines, so that the numbers do not touch.
 
 ```json node
 {

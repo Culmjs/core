@@ -363,7 +363,50 @@ export function expandMarks(
   return { primitives: out, count: total, over }
 }
 
-function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
+type Chart = Extract<ShapeGeometry, { type: 'chart' }>
+
+/**
+ * The ends of a chart's axis and the values its lines stand at. A step is 1, 2 or 5 times a power of ten: the smallest that leaves 16 px
+ * between two figures on a plot `height` px high, and at most 6 of them. An end that is not at a line moves out to the next one.
+ */
+function chartAxis(
+  lo: number,
+  hi: number,
+  height: number,
+): { lo: number; hi: number; ticks: number[]; decimals: number } {
+  if (lo === hi) hi = lo + 1
+  const most = clamp(Math.floor(height / 16), 1, 6)
+  // no finer than 14 digits of the largest value: a step below that is lost in the number itself
+  const least = Math.max(1e-12, Math.max(Math.abs(lo), Math.abs(hi)) / 1e14)
+  for (
+    let e = Number(
+      Math.max(least, (hi - lo) / most)
+        .toExponential()
+        .split('e')[1],
+    );
+    ;
+    e++
+  )
+    for (const m of [1, 2, 5]) {
+      const step = Number(`${m}e${e}`)
+      // a whole number of steps can come out a hair off, as 0.3 / 0.1 does
+      const first = Math.floor(lo / step + 1e-9)
+      const last = Math.ceil(hi / step - 1e-9)
+      if (last - first > most) continue
+      // from decimal text, so a line is at 0.3 and not at 0.30000000000000004
+      const at = (i: number) => Number(`${i * m}e${e}`)
+      return {
+        lo: at(first),
+        hi: at(last),
+        ticks: Array.from({ length: last - first + 1 }, (_, i) =>
+          at(first + i),
+        ),
+        decimals: Math.max(0, -e),
+      }
+    }
+}
+
+function lowerChart(g: Chart): {
   view: [number, number]
   primitives: LoweredPrimitive[]
 } {
@@ -380,16 +423,20 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
           Math.min(Math.ceil((lastLabel.length * 11 * 0.6) / 2), vw - 66),
         )
       : 20
+  const padT = g.legend ? 34 : 20
+  const padB = g.labels?.length ? 36 : 20
+  const ph =
+    g.chart === 'spark' ? Math.max(20, vh - 20) : Math.max(20, vh - padT - padB)
   const allVals = g.series.flatMap(s => s.values)
   const rawMax = Math.max(0, ...allVals)
   const rawMin = Math.min(0, ...allVals)
-  const span = rawMax - rawMin || 1
-  const ticks =
-    g.grid === false
-      ? []
-      : [0, 1, 2, 3, 4].map(i =>
-          String(Math.round((rawMin + (span * i) / 4) * 10) / 10),
-        )
+  const axis =
+    g.grid === false || g.chart === 'spark' || g.chart === 'donut'
+      ? { lo: rawMin, hi: rawMax, ticks: [], decimals: 0 }
+      : chartAxis(rawMin, rawMax, ph)
+  const { lo } = axis
+  const span = axis.hi - lo || 1
+  const ticks = axis.ticks.map(v => (v ? v.toFixed(axis.decimals) : '0'))
   const pad =
     g.chart === 'spark'
       ? { l: 8, r: 8, t: 10, b: 10 }
@@ -403,8 +450,8 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
             vw / 2,
           ),
           r: padR,
-          t: g.legend ? 34 : 20,
-          b: g.labels?.length ? 36 : 20,
+          t: padT,
+          b: padB,
         }
 
   if (g.chart === 'donut') {
@@ -487,33 +534,29 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
   }
 
   const pw = Math.max(20, vw - pad.l - pad.r)
-  const ph = Math.max(20, vh - pad.t - pad.b)
-  const yOf = (val: number) => pad.t + ph - ((val - rawMin) / span) * ph
+  const yOf = (val: number) => pad.t + ph - ((val - lo) / span) * ph
 
-  if (g.grid !== false && g.chart !== 'spark') {
-    for (let i = 0; i <= 4; i++) {
-      const v = rawMin + (span * i) / 4
-      const y = r2(yOf(v))
-      primitives.push({
-        kind: 'line',
-        x1: pad.l,
-        y1: y,
-        x2: vw - pad.r,
-        y2: y,
-        stroke: { color: 'line', width: 1 },
-      })
-      primitives.push({
-        kind: 'text',
-        text: ticks[i]!,
-        x: pad.l - 8,
-        y: y + 4,
-        anchor: 'end',
-        size: 11,
-        font: 'sys:mono',
-        fill: 'muted',
-      })
-    }
-  }
+  axis.ticks.forEach((v, i) => {
+    const y = r2(yOf(v))
+    primitives.push({
+      kind: 'line',
+      x1: pad.l,
+      y1: y,
+      x2: vw - pad.r,
+      y2: y,
+      stroke: { color: 'line', width: 1 },
+    })
+    primitives.push({
+      kind: 'text',
+      text: ticks[i]!,
+      x: pad.l - 8,
+      y: y + 4,
+      anchor: 'end',
+      size: 11,
+      font: 'sys:mono',
+      fill: 'muted',
+    })
+  })
 
   if (g.chart === 'bar') {
     const slotW = pw / count
@@ -546,7 +589,7 @@ function lowerChart(g: Extract<ShapeGeometry, { type: 'chart' }>): {
       ])
       const lineD = splinePath(pts, false, 0.35)
       if (g.chart === 'area' && lineD) {
-        const baseY = r2(yOf(rawMin))
+        const baseY = r2(yOf(lo))
         primitives.push({
           kind: 'path',
           d: `${lineD}L${pts[pts.length - 1]![0]} ${baseY}L${pts[0]![0]} ${baseY}Z`,
