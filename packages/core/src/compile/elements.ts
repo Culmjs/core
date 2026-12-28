@@ -349,6 +349,11 @@ function ghost(c: Node, parent: Kind): HtmlNode | null {
   )
 }
 
+const holdsLazy = (e: HtmlNode | string): boolean =>
+  typeof e !== 'string' &&
+  ((e.tag === 'img' && e.attrs?.loading === 'lazy') ||
+    !!e.children?.some(holdsLazy))
+
 /** `head` is `col` for the first row of a table with a header and for that row's cells, and `row` for the rows of a table whose rows have one and for the first cell of each. */
 function build(
   w: Node,
@@ -360,6 +365,15 @@ function build(
   const element = draw(w, ctx, parent, grand, head)
   if (element) {
     ctx.rendered?.set(w, element)
+    const mark = ctx.pictureMarks?.get(w)
+    if (mark && holdsLazy(element)) {
+      // a linked picture: the state hides the picture, not the link around it
+      const at =
+        w.kind === 'image' && element.tag === 'a'
+          ? (element.children![0] as HtmlNode)
+          : element
+      at.attrs = { ...at.attrs, ...mark }
+    }
     // The poster is authored content, including in edit/fragment output and
     // when no GPU program is delivered. Leave other background properties alone.
     const id = w.motion && 'poster' in w.motion && w.motion.poster

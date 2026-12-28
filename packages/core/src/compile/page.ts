@@ -94,6 +94,7 @@ import {
   VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
   HOVER_SCRIPT,
+  PICTURES_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
@@ -720,6 +721,10 @@ export function siteElement(
     known.set(slug, ids)
     return ids
   }
+  const plan =
+    mode === 'live' && !p.surface
+      ? planPictures(root, header, footer, p.ids, doc.values)
+      : undefined
   const ctx: ElementCtx = {
     classOf: p.classOf,
     rendered,
@@ -739,9 +744,7 @@ export function siteElement(
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(p.pictures ? { pictures: p.pictures } : {}),
-    ...(mode === 'live' && !p.surface
-      ? { picturePlans: planPictures(root, header, footer, p.ids, doc.values) }
-      : {}),
+    ...(plan ? { picturePlans: plan.plans, pictureMarks: plan.marks } : {}),
     ...(missingMedia ? { missingMedia } : {}),
     ...(barred ? { barred } : {}),
     ...(formTo ? { formTo } : {}),
@@ -1035,6 +1038,15 @@ export function build(
         (layers ? LAYER_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
+    // a picture that waits in a block that scrolls or opens; a measured page has none
+    const pictures = anyElement(
+      site,
+      e =>
+        e.attrs?.['data-near'] !== undefined ||
+        e.attrs?.['data-opens'] !== undefined ||
+        (e.attrs?.loading === 'lazy' && e.attrs.fetchpriority === 'low'),
+    )
+    if (pictures) scripts.push({ name: 'pictures', code: PICTURES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })
     if (gpu)
       scripts.push({
@@ -1447,6 +1459,9 @@ export function build(
         ? byteLength(inline[0].code) + inline.length - 1 - Number(!!gpu)
         : 0,
       states: byteLength(scripts.find(s => s.name === 'states')?.code ?? ''),
+      ...(scripts.some(s => s.name === 'pictures') && {
+        pictures: byteLength(PICTURES_SCRIPT),
+      }),
       ...(motion?.timeline && { timeline: byteLength(timeline) }),
       ...(gpu && {
         gpuLoader: byteLength(GPU_LOADER_SCRIPT) + 1,

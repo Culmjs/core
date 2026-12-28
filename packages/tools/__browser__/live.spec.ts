@@ -615,6 +615,41 @@ test('bad_link_is_dropped: an image from a data: or javascript: address is drawn
   assert.equal(r.api.calls.filter(c => c.path === '/bad-image').length, 1)
 })
 
+test('a live list that scrolls fetches the pictures of its rows as a visitor comes near them', async t => {
+  const pic: Node = {
+    ...node('pic', 'image'),
+    props: { src: '/row.png', alt: '' },
+    style: { base: { width: { n: 1300, unit: 'px' }, aspect: 4 } },
+  }
+  const list = feed('items', 'badimg')
+  const r = await open(t, [
+    { ...pic, id: 'first', style: {} },
+    {
+      ...list,
+      children: [
+        {
+          ...node('picbox', 'box', [pic]),
+          style: { base: { minWidth: { n: 1300, unit: 'px' } } },
+        },
+      ],
+      style: {
+        base: { overflow: 'scroll-x', direction: 'row' },
+        phone: { direction: 'row' },
+      },
+    },
+  ])
+  await until(r.p, `${state('badimg')}==='ready'`)
+  const third = () =>
+    r.p.evaluate<string>(`${live('badimg')}.querySelectorAll('img')[2].loading`)
+  // two rows of 1,300 px before it, in a window of 1,280
+  assert.equal(await third(), 'lazy')
+  await r.p.evaluate(`document.querySelector('[data-near]').scrollLeft = 500`)
+  await until(
+    r.p,
+    `${live('badimg')}.querySelectorAll('img')[2].loading==='eager'`,
+  )
+})
+
 test('superseded_reply_is_dropped: the rows of the later request win over a slower earlier one', async t => {
   const r = await open(
     t,

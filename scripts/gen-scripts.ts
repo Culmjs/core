@@ -210,6 +210,7 @@ export function render(checked = RELEASE_CHECKED): string {
     LAYER_SCRIPT: minify(LAYER_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),
+    PICTURES_SCRIPT: shipHost('picturesHost', 'hostPictures'),
     TIMELINE_SCRIPT: renderTimeline(),
     PLAYBACK_TIMELINE_SCRIPT: renderTimeline(true),
     GPU_HOST_PATH,

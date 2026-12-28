@@ -16,7 +16,7 @@ import { type HtmlNode } from './html.ts'
 import { ICONS } from './icons.ts'
 import { ICON_NAME_RE, siteIcon, type SiteIcons } from './siteIcon.ts'
 import { type Alternate, type Links } from './links.ts'
-import { type Picture, type PicturePlan } from './pictures.ts'
+import { type Picture, type PictureMark, type PicturePlan } from './pictures.ts'
 import { type SiteFonts } from '../style/fonts.ts'
 import type { RegisteredIsland } from '../registry/index.ts'
 
@@ -38,6 +38,8 @@ export type ElementCtx = {
   pictures?: ReadonlyMap<string, Picture>
   /** How each picture of a published page is written; absent in the editor and on a surface, which write what the author gave. */
   picturePlans?: ReadonlyMap<Node, PicturePlan>
+  /** What the picture script reads on the blocks that scroll or open, written where one holds a picture that waits. */
+  pictureMarks?: ReadonlyMap<Node, PictureMark>
   /** Filled while drawing, with `availableMedia`: a picture or video that names a local file not in it, once per node, prop and file. */
   missingMedia?: Map<string, Problem>
   /** Takes a problem for each password a form would post to an address that may not have it; the form is written without the address. */

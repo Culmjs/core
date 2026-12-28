@@ -6,6 +6,7 @@ import {
   LAYER_SCRIPT,
   OPEN_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
+  PICTURES_SCRIPT,
   STATES_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_INTEGRITY,
@@ -19,7 +20,7 @@ import { sitePolicy } from './policy.ts'
 /** A script written into the page (`code`, joined with its neighbours into one inline script) or a file the page loads with an integrity hash (`src`). */
 export type PageScript =
   | {
-      name: 'base' | 'states' | 'timeline' | 'gpuLoader'
+      name: 'base' | 'states' | 'pictures' | 'timeline' | 'gpuLoader'
       code: string
       worker?: true
       src?: undefined
@@ -79,6 +80,7 @@ const baseKnown = (code: string) => {
 const KNOWN: Record<InlineScript['name'], (code: string) => boolean> = {
   base: baseKnown,
   states: code => code === STATES_SCRIPT,
+  pictures: code => code === PICTURES_SCRIPT,
   timeline: code =>
     code === TIMELINE_SCRIPT || code === PLAYBACK_TIMELINE_SCRIPT,
   gpuLoader: code => code === GPU_LOADER_SCRIPT,

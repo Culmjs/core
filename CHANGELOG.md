@@ -66,6 +66,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **Pictures in a block that scrolls, a dialog or a popover wait until a visitor comes near them**, where their room is known. They loaded with the page. A page with such a picture gets a script of 1.4 kB, which fetches them one block ahead, and the ones a button opens as the pointer or the focus reaches it. A product page of 13 picture files that opened with 1.47 MB on a phone opens with 0.53 MB.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
 - **A CSS value read only in part is refused.** `border: "1px solid var(--brand)"` became the line colour, `flex: "1 1 300px"` lost its basis, `row-reverse` became `row`, and a fifth shadow was dropped, each with a note or none. `thin`, `medium`, `thick`, `oblique` and `line-through` are now carried over, and `border: "none"` or `shadow: "none"` in a layer or a patch takes the border or shadow away.
 - **`style` and a style written as an attribute add up.** `<Column gap={24} style={{ padding: 8 }}>` lost the gap. A key given twice is refused.
@@ -103,7 +104,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - The default CSS limit of a page is 40,000 bytes (was 16,000), and the refusal names `limits.css` in `culm.json`.
 - A tool, operation or setting that an MCP profile does not have is refused with the name of the profile or file that does.
 - Popovers with an `anchor`, and buttons with an `expanded` style, share one class when they look the same. The anchor's name is now an inline style on the button and the layer.
-- A picture below the top of the page, or hidden as the page opens, now loads when it comes near the window (`loading="lazy"`). One in a dialog, a popover, a scrolling block or a moved track still loads with the page, at a low priority.
+- A picture below the top of the page, or hidden as the page opens, now loads when it comes near the window (`loading="lazy"`). One in a moved track, or in a dialog, a popover or a scrolling block that does not know its room, still loads with the page, at a low priority.
 - `createSurface` and `describeSurface` refuse a profile with an unknown kind, or with a kind listed without the kinds it holds (`table` needs `table-row` and `table-cell`).
 - A surface's refusal holds at most 50 problems and says how many it leaves out.
 - `culm check`: design findings are advice; they are printed and no longer make it exit 1.
