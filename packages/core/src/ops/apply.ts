@@ -199,7 +199,10 @@ export async function restore(
   // head, so no store holds such a revision. The order is part of the contract (the test 'restore to a revision the store does not hold').
   if (to > baseRevision || to < 0) return unsupported()
   const old = await store.get(site, to)
-  if (old === undefined) return unsupported()
+  if (old === undefined) {
+    const damaged = await store.damaged?.(site, to)
+    return damaged ? { ok: false, problems: [damaged] } : unsupported()
+  }
   let restored: SiteDocument
   try {
     let d: unknown = old

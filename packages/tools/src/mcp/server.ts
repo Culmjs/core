@@ -734,6 +734,7 @@ export function createMcpServer(o: McpOptions): Server {
   const store: SiteStore = {
     head: s => o.store.head(s),
     get: (s, n) => o.store.get(s, n),
+    ...(o.store.damaged ? { damaged: (s, n) => o.store.damaged!(s, n) } : {}),
     ...(o.store.limitsAt
       ? { limitsAt: (s, n) => o.store.limitsAt!(s, n) }
       : {}),

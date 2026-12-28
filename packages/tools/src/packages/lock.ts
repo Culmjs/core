@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isObj } from '../shared.ts'
+import { walkFiles } from '../folder/files.ts'
 import { writeAtomic } from '../folder/store.ts'
 import type { Facts } from './facts.ts'
 
@@ -51,6 +52,9 @@ const entryOk = (e: unknown) =>
 /** The text of the lock file, or undefined when the project has none. */
 export async function readLockText(dir: string): Promise<string | undefined> {
   try {
+    // the message of a text that is not JSON quotes it, so a link that leaves the project is not read
+    const why = (await walkFiles(dir, [LOCK_FILE])).refused.get(LOCK_FILE)
+    if (why) throw new Error(`${LOCK_FILE} is refused: ${why}.`)
     return await readFile(join(dir, LOCK_FILE), 'utf8')
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined

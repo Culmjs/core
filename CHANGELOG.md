@@ -153,6 +153,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **Breaking: a `.culm` that is a symbolic link is refused**, as are `revisions`, `blobs`, `tmp` and `replaced` in it, by every command that uses the history. If you linked it yourself: remove only the link, with no slash at the end: `rm .culm`. With a slash, a recursive removal can empty the folder the link leads to. Then move that folder there to keep the edit history; without it a new history starts. The site folder may still be reached through a link ([folder-sites.md](docs/folder-sites.md#culm-culms-own-record)).
 - **Pictures in a block that scrolls, a dialog or a popover wait until a visitor comes near them**, where their room is known. They loaded with the page. A page with such a picture gets a script of 1.4 kB, which fetches them one block ahead, and the ones a button opens as the pointer or the focus reaches it. A product page of 13 picture files that opened with 1.47 MB on a phone opens with 0.53 MB.
 - **A rule of the page for the element of a surface takes effect.** `mountSurface` wrote `display: block !important` on it, so `hidden`, `display: none` and `display: flex` did nothing. A page that has such a rule and saw no effect changes; so does one with `div:empty { display: none }`, as the element has no child of its own.
 - **One run tells every problem of a site.** `culm check`, `culm build`, `culm dev` and a refused `plan` or write over MCP stopped at the first stage that found one, so a site with faults of three kinds took three runs. They now come together, by file and line, without what is wrong only because of another. A syntax error in a page, a piece or a data file no longer hides the problems of the other files.
@@ -225,6 +226,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **Security: a site folder from somebody else could make Culm delete, overwrite or copy files outside it, through symbolic links planted in it.** With `.culm`, or `blobs` in it, a link to a folder, the start of `culm mcp`, `culm agents` or the first edit deleted files in that folder. A link among the stored texts put the text of an outside file into `pages/`. `culm dev` and `culm schema` wrote over the file that a link `culm.schema.json` named, `--plugin` over one its cache file named, and `culm build` deleted the files of a folder that a link in `node_modules/.cache` named. The message about a `culm.lock.json` that is no JSON quoted the file a link led to. None of these goes through a link now, and Culm deletes only files with names it gives itself. **If you are on 0.0.1-beta.10 and have a site folder that somebody else supplied**, update. Or, before you open the folder with Culm, look for links with `find <folder> -type l`, and remove a linked `.culm` with `rm <folder>/.culm`, with no slash at the end.
 - **A `replace` of a row or a column by a grid or a box names what its children lose of their slots**: `"a" (grow, basis)`. A `move` named them, and `replace` said nothing.
 - **A page write that a language of the header does not fit says to send `setSite` in an `apply` of its own first** (`--full`). It said "in the same apply", which a page write is not in. `--sections`, which has no `apply`, names a person or `--full`.
 - **A `setSite` that leaves out words of the cookie prompt says to send them again**, with the language and the labels. It said that a person must edit them by hand, though nobody meant to change them.
@@ -352,6 +354,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Compatibility
 
+- **New optional member `SiteStore.damaged(site, revision)`.** `restore` asks it when `get` gives nothing, and says what is damaged in place of "does not hold revision". A store without it answers as before.
 - **An app in client mode passes its icons.** `@culmjs/surface/client` knows the names of Culm's icons and no longer holds their drawings. Without them an icon's place is empty, and a link or a button shows its words. Server mode needs nothing.
 
 ```ts

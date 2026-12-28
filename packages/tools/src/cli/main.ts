@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { shown as readable } from '@culmjs/core/internal/projection'
-import { access, readFile, stat, writeFile } from 'node:fs/promises'
+import { access, readFile, stat } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
@@ -767,9 +767,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
 
     if (command === 'schema') {
-      await writeFile(
-        join(cwd, 'culm.schema.json'),
-        `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`,
+      await withFolderLock(cwd, () =>
+        writeAtomic(
+          cwd,
+          'culm.schema.json',
+          `${JSON.stringify(authoringSchema(project.registry), null, 2)}\n`,
+        ),
       )
       out('Wrote culm.schema.json\n')
       return 0

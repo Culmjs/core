@@ -1,12 +1,13 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Plugin } from '@culmjs/core'
 import { build, type BuildFailure } from 'esbuild'
 import { short } from '../packages/facts.ts'
 import { isObj } from '../shared.ts'
+import { linkedFolder } from './links.ts'
 import { entryIn, NAME_RE, type Located } from './plugins.ts'
 
 export type PluginFolder = {
@@ -77,8 +78,20 @@ export async function loadPluginFolder(
       cache,
       `plugin-${createHash('sha256').update(found.root).digest('hex').slice(0, 16)}.mjs`,
     )
+    const linked = await linkedFolder(join(dir, 'node_modules'), '.cache/culm')
+    if (linked)
+      return refuse(
+        `--plugin writes to node_modules/.cache/culm, and node_modules/${linked} is a symbolic link or is not a folder. Make it a real folder.`,
+      )
     await mkdir(cache, { recursive: true })
-    await writeFile(file, code)
+    // a rename replaces a link that has the file's name, and never writes through it
+    const tmp = join(cache, randomUUID())
+    try {
+      await writeFile(tmp, code, { flag: 'wx' })
+      await rename(tmp, file)
+    } finally {
+      await rm(tmp, { force: true })
+    }
     const mod = (await import(`${pathToFileURL(file).href}?${hash}`)) as {
       default?: Plugin
     }
