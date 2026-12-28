@@ -82,7 +82,8 @@ export function rowMarks(
             ]
           }),
         ),
-      ),
+        // no mail address in the clear: a link's is kept in two halves (compile/links.ts), and JSON has this spelling for the sign between them
+      ).replaceAll('@', '\\u0040'),
     )
   }
   rowsIn(shell, undefined)

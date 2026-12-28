@@ -90,15 +90,22 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
-  /** Writes a row into a sheet, as the live script writes one into its copy. */
-  const fill = (s: J, o: J) => {
+  /** Writes a row into a sheet, as the live script writes one into its copy; for a row of the `page` a link is what the build makes of it. */
+  const fill = (s: J, o: J, page: boolean) => {
     s._R = o
     at(s, 'data-l-text', (e, v) => (e.textContent = txt(own(o, v))))
     for (const a of ['href', 'src'])
       at(s, 'data-l-' + a, (e, v) => {
         e.removeAttribute(a)
         try {
-          const u = new URL(txt(own(o, v)) || 'x:', w.location.href).href
+          let x = txt(own(o, v)) || 'x:'
+          if (page && a < 's')
+            x = /^[^@\s:/?#]+@[^@\s:/?#]+$/.test(x)
+              ? 'mailto:' + x
+              : /^(\w+:|#|\/(?!\/))/.test(x)
+                ? x
+                : 'x:'
+          const u = new URL(x, w.location.href).href
           // a link may be http, https or mailto, an image http or https
           if ((a < 's' ? /^(https?|mailto):/ : /^https?:/).test(u))
             e.setAttribute(a, u)
@@ -328,7 +335,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           }
         })
       for (const [n] of js(b, 'data-r-set') || []) live?.set(n, to.get(n))
-      if (sheet) fill(sheet, row(b))
+      if (sheet)
+        fill(sheet, row(b), !!b.closest('[data-r]')?.getAttribute('data-r'))
     },
     true,
   )

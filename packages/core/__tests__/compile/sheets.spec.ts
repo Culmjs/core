@@ -134,3 +134,25 @@ test('each is refused where nothing would fill the layer, and a sheet where it w
     1,
   )
 })
+
+test('a mail address in the data of a row is not in the page in the clear, as a link to one is not', () => {
+  const link: Node = {
+    ...node('m', 'text'),
+    props: { level: 'p', runs: [{ text: 'Write', bindHref: item('link') }] },
+  }
+  const { html } = page(
+    [
+      trains([link, details()]),
+      sheet([title, { ...link, id: 'm2' }, said('s', 'to')]),
+    ],
+    {},
+    [{ code: 'N1', to: 'ada@example.com', link: 'mailto:ada@example.com' }],
+  )
+  const data = html.match(/data-r="(\{[^"]*\})"/)![1]!
+  assert.ok(!html.includes('mailto:ada@'))
+  assert.ok(!data.includes('@'), data)
+  assert.deepEqual(JSON.parse(data.replaceAll('&quot;', '"')), {
+    to: 'ada@example.com',
+    link: 'mailto:ada@example.com',
+  })
+})

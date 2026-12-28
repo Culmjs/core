@@ -1224,3 +1224,43 @@ for (const live of [false, true])
         [],
       )
     })
+
+test('a link in a sheet is the link the row has, and a word that is no address is none in both', async t => {
+  const links = [
+    'home',
+    '/about',
+    '//evil.example/x',
+    'https://example.com/a',
+    'ada@example.com',
+    'mailto:ada@example.com',
+  ]
+  const go = (id: string): Node => ({
+    ...node(id, 'text'),
+    props: {
+      level: id === 'go' ? 'h2' : 'p',
+      runs: [{ text: 'Go', bindHref: item('link') }],
+    },
+  })
+  const { p, html } = await open(
+    t,
+    [trains([go('gorow'), details()]), sheet([go('go')])],
+    { rows: links.map((link, i) => ({ ...TRAINS[0]!, code: `N${i}`, link })) },
+  )
+  const seen: unknown[] = []
+  for (let i = 0; i < links.length; i++)
+    seen.push(
+      await p.evaluate(
+        `(() => { const li = document.querySelectorAll('main ul > li')[${i}], s = document.querySelector('dialog'); s.close(); li.querySelector('button').click()
+          const a = li.querySelector('a'), b = s.querySelector('h2 a'); return [a && (a.dataset.u ? 'mailto:' + a.dataset.u + '@' + a.dataset.d : a.getAttribute('href')), b.getAttribute('href')?.replace(location.origin, '') ?? null] })()`,
+      ),
+    )
+  assert.deepEqual(seen, [
+    [null, null],
+    ['/about', '/about'],
+    [null, null],
+    ['https://example.com/a', 'https://example.com/a'],
+    ['mailto:ada@example.com', 'mailto:ada@example.com'],
+    ['mailto:ada@example.com', 'mailto:ada@example.com'],
+  ])
+  assert.ok(!html.includes('ada@example.com'))
+})
