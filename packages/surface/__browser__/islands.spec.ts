@@ -247,3 +247,20 @@ test('what the page draws keeps its own links, forms, keys and drags: the surfac
     'off',
   )
 })
+
+test('an island is drawn only by a function of its own name that the page gave', async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load()
+  // what every object has under this name is no function of the page
+  await p.page.evaluate(`{
+    window.log = []
+    const el = document.querySelector('#host')
+    const islands = Object.create({ map: () => log.push('inherited') })
+    window.views.host = mountSurface(el, { onAction() {}, islands })
+    window.root = el.shadowRoot
+  }`)
+  await p.send(s.snapshot())
+  assert.deepEqual(await log(), [])
+  assert.equal(await fallback(), true)
+})

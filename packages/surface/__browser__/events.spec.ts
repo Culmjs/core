@@ -903,3 +903,23 @@ test('the first state of another surface with a reset leaves nothing that was ty
   await p.send({ ...full, reset: { q: full.v } })
   assert.equal(await value(), '')
 })
+
+test('a drag the browser takes over (a scroll, a call) puts the row back and tells nothing', async () => {
+  const { s } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const [x, y] = await spot(0)
+  const [, to] = await spot(2)
+  await p.page.pointer(x, y, 'down')
+  for (let i = 1; i <= 8; i++)
+    await p.page.pointer(x, y + ((to - y + 4) * i) / 8)
+  assert.notDeepEqual(await order(), KEYS)
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id^="grip~"]').dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))`,
+  )
+  assert.deepEqual(await order(), KEYS)
+  await p.page.pointer(x, to + 4, 'up')
+  assert.deepEqual(await order(), KEYS)
+  assert.deepEqual(await told(), [])
+})
