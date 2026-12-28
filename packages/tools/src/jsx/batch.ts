@@ -59,7 +59,7 @@ const opsMessage = (
     'addPage',
     'removePage',
     'setPage',
-    ...(site ? ['site', 'language'] : []),
+    ...(site ? ['site'] : []),
     ...(limits ? ['limits'] : []),
     ...(gpu ? ['addCustomEffect'] : []),
     ...(live ? ['setValues', 'setLiveSources'] : []),
@@ -101,17 +101,6 @@ const UPDATE_KEYS = [
   ...LAYER_KEYS,
   ...WHOLE_LISTS,
 ]
-/** What an earlier change of a block gives and a new one leaves out: `style`, or `props.link` where both have `props`. */
-const lostKeys = (was: unknown, now: Obj): string[] =>
-  Object.entries(isObj(was) ? was : {}).flatMap(([k, v]) =>
-    now[k] === undefined
-      ? [k]
-      : isObj(v) && isObj(now[k])
-        ? Object.keys(v)
-            .filter(x => (now[k] as Obj)[x] === undefined)
-            .map(x => `${k}.${x}`)
-        : [],
-  )
 /** A node that arrived as nothing: null, or a list of nulls. */
 const emptyNode = (n: unknown) =>
   n === null || n === undefined || (Array.isArray(n) && n.every(x => x == null))
@@ -925,71 +914,49 @@ export function buildRequest(
           for (const k of elsewhere)
             error(
               `${path}.${k}`,
-              `This op sets the site's name alone. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+              `This op sets the site's name and its languages. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
             )
           if (elsewhere.length) return
         }
-        if (!opts.convert || typeof edit.name !== 'string')
+        if (
+          !opts.convert ||
+          (typeof edit.name !== 'string' && edit.languages === undefined)
+        )
           return void error(`${path}.op`, OPS_MESSAGE)
         {
           const before = out.errors.length
-          fields(edit, ['op', 'name'], path)
-          // nothing but the name is set: any other key is refused, not dropped
+          fields(edit, ['op', 'name', 'languages'], path)
+          // nothing else is set: any other key is refused, not dropped
           if (out.errors.length > before) return
         }
-        const name = edit.name as string
-        if (!name.trim() || name.length > 200)
+        if (edit.languages !== undefined && !Array.isArray(edit.languages))
+          return void error(
+            `${path}.languages`,
+            'languages is the whole list: describe {languages:true} gives it.',
+          )
+        const name = edit.name as string | undefined
+        if (name !== undefined && typeof name !== 'string')
+          return void error(`${path}.name`, 'name must be a text.')
+        if (name !== undefined && (!name.trim() || name.length > 200))
           return void error(
             `${path}.name`,
             name.trim()
               ? 'The site name is too long: 200 characters at most.'
               : 'name must not be empty.',
           )
-        project([{ op: 'setSite', name }], path)
-        break
-      case 'language': {
-        if (!opts.convert) return void error(`${path}.op`, OPS_MESSAGE)
-        const before = out.errors.length
-        fields(edit, ['op', 'code', 'overrides'], path)
-        if (out.errors.length > before) return
-        const all = doc.languages ?? []
-        const had = all.find(l => l.code === edit.code)
-        if (!had)
-          return void error(
-            `${path}.code`,
-            all.length
-              ? `The site has no language "${String(edit.code).slice(0, 40)}"; it has ${all.map(l => l.code).join(', ')}.`
-              : 'The site names no languages. A person writes them in site.json.',
-          )
-        if (!isObj(edit.overrides))
-          return void error(
-            `${path}.overrides`,
-            'overrides is an object: a change under the id of each block of the header or the footer, null to take one away.',
-          )
-        const next: Obj = { ...had.overrides }
-        for (const [id, change] of Object.entries(edit.overrides)) {
-          const gone = isObj(change) ? lostKeys(next[id], change) : []
-          if (gone.length)
-            out.warnings.push({
-              message: `The language "${had.code}" no longer gives these settings of "${id}": ${gone.join(', ')}. Write them again if they should stay.`,
-              jsx: { path, line: start.line, column: start.col },
-            })
-          if (change === null) delete next[id]
-          else next[id] = change
-        }
         project(
           [
             {
               op: 'setSite',
-              languages: all.map(l =>
-                l === had ? { ...l, overrides: next } : l,
-              ),
+              ...(name !== undefined && { name }),
+              ...(edit.languages !== undefined && {
+                languages: edit.languages,
+              }),
             },
           ],
           path,
         )
         break
-      }
       case 'update': {
         const p = { ...edit }
         delete p.op

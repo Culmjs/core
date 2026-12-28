@@ -238,6 +238,26 @@ const inLanguages = (doc: SiteDocument, { tree, id }: Hit) => {
   })
   return all.length ? { languages: Object.fromEntries(all) as Obj } : {}
 }
+/** Longer than this, what a language changes is a count. */
+const LINE = 300
+/** The languages of the site, each with one short line of what it changes in the header and the footer: the ids of the blocks and the keys. */
+const languageLines = (doc: Pick<SiteDocument, 'languages'>) =>
+  (doc.languages ?? []).map(l => {
+    const all = Object.entries(l.overrides ?? {})
+    const line = all
+      .map(([id, o]) => `${id} (${Object.keys(o).join(', ')})`)
+      .join(', ')
+    return {
+      code: l.code,
+      ...(l.name ? { name: l.name } : {}),
+      ...(all.length && {
+        changes:
+          line.length > LINE
+            ? `${all.length} blocks: describe {languages:"${l.code}"} shows them`
+            : line,
+      }),
+    }
+  })
 /** `pages`, `widths` and `classes` of a measure (or of a write's `measure`) are lists of the right kind. */
 const badLists = (a: Obj, path?: string): Problem | undefined => {
   const lists = (k: string, ok: (v: unknown) => boolean) =>
@@ -311,7 +331,11 @@ const TOOLS = [
   [
     'describe',
     'Versions, site name and revision, the pages, ceilings, the read cap, the required node count and text range, folder or host-supplied.',
-    schema({ example: { enum: Object.keys(examples) }, look: str }),
+    schema({
+      example: { enum: Object.keys(examples) },
+      look: str,
+      languages: { type: ['boolean', 'string'] },
+    }),
   ],
   [
     'read',
@@ -770,7 +794,7 @@ export function createMcpServer(o: McpOptions): Server {
             t.name === 'write'
               ? {
                   ...t,
-                  description: `Commit 1–32 ordered insert/update/replace/move/remove/theme/site/language/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, labelFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section;${blocks ? ' insert takes {use,look?,id?,set?} for a registered block;' : ''} update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, md, sm, hover, dark, focusWithin, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it. language {code,overrides:{<id>:{text?,props?,style?,hide?,set?}}} is what a language changes in the header or footer (find shows it as languages); null takes one away.${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
+                  description: `Commit 1–32 ordered insert/update/replace/move/remove/theme/site/addPage/removePage/setPage${gpu ? '/addCustomEffect' : ''}${live ? '/setValues/setLiveSources' : ''} operations atomically. One write edits one page: page:"header"|"footer" for chrome. Give addPage a page id and write to it. Ids are site-wide: prefix with the page id (abouthero). theme.value keys: brand, ink, bg, headingFont, bodyFont, labelFont ("google:Family"; a bare name too on a folder site), corners (px number or "square"), dark. Each insert.node is one JSON section;${blocks ? ' insert takes {use,look?,id?,set?} for a registered block;' : ''} update merges fields (props, set, slot, placement, hide, state, on, style, phone, tablet, md, sm, hover, dark, focusWithin, motion, tool) on an id. Give motion as {trigger,effect,settings?}, {trigger,steps}${gpu ? ', or {trigger:"enter-view",gpu:"mist"} after addCustomEffect {effect:{name,source,settings}}' : ''}; update.motion:null clears it. site takes name, or languages: the whole list, as describe {languages:true} gives it, with what each changes in the header or footer (overrides).${live ? ' update.live {source,load,send?,then?,else?} (null clears), setValues and setLiveSources add site values and live sources.' : ''} Move defaults to the page root. Returns revision and section ids; measure:true (or {pages,widths,classes}) adds the findings, new and fixed, for the pages written, or for every page (8 at most, the rest in skipped) after a header, footer, menu, theme or site change; read:true adds the nodes written.`,
                   inputSchema: schema(
                     {
                       baseRevision: num,
@@ -831,13 +855,10 @@ export function createMcpServer(o: McpOptions): Server {
   const fail = (problems: Problem[]) => refuse(problems.map(byHand), locate)
   /** Core says how to release what must stay; here that is a person's to do, in the file. */
   const byHand = (p: Problem): Problem => {
-    if (
-      !compact &&
-      /^The language .* is no block of the header/.test(p.message)
-    )
+    if (/^The language .* is no block of the header/.test(p.message))
       return {
         ...p,
-        message: `${p.message} setSite with languages, in the same apply, does.`,
+        message: `${p.message} Send ${compact ? 'op site' : 'setSite'} first, in the same ${compact ? 'write' : 'apply'}, with the languages describe {languages:true} gives and that change taken out.`,
       }
     const m = /^(.*?) (?:To allow that, (.*)|Release it first: .*)$/s.exec(
       p.message,
@@ -1078,6 +1099,34 @@ export function createMcpServer(o: McpOptions): Server {
           node: examples[a.example as keyof typeof examples],
         })
       }
+      if (a.languages !== undefined) {
+        const { doc } = readable(h)
+        const all = doc.languages ?? []
+        const asked = all.filter(
+          l => a.languages === true || l.code === a.languages,
+        )
+        if (!asked.length)
+          return fail([
+            bad(
+              all.length
+                ? `Give true, or one of ${all.map(l => l.code).join(', ')}.`
+                : 'The site names no languages.',
+              'languages',
+            ),
+          ])
+        const whole = { revision: h.revision, languages: asked }
+        // never a list with a language or a change left out: sent back, it would remove them
+        return json(whole).length < READ_CAP - 100
+          ? reply(whole)
+          : reply({
+              revision: h.revision,
+              languages: languageLines({ ...doc, languages: asked }),
+              hint:
+                asked.length > 1
+                  ? 'Too large for one reply: describe {languages:"<code>"} gives one whole.'
+                  : 'Too large for one reply: find {tree:"header", id:"<id>"} gives what it changes at one block.',
+            })
+      }
       if (a.look !== undefined) {
         const l = registry.looks().find(x => x.id === a.look)
         return l
@@ -1156,13 +1205,7 @@ export function createMcpServer(o: McpOptions): Server {
               pages: doc.pages.map(p => ({ id: p.id, path: p.slug })),
               ...(doc.languages?.length
                 ? {
-                    languages: doc.languages.map(l => ({
-                      code: l.code,
-                      ...(l.name ? { name: l.name } : {}),
-                      ...(l.overrides
-                        ? { overrides: Object.keys(l.overrides) }
-                        : {}),
-                    })),
+                    languages: languageLines(doc),
                   }
                 : {}),
               outline: indexOf(doc),
@@ -1211,8 +1254,11 @@ export function createMcpServer(o: McpOptions): Server {
             ...(looks.length ? { looks } : {}),
             ...(o.out ? { out: o.out } : {}),
             pages: h.doc.pages.map(p => ({ id: p.id, path: p.slug })),
+            ...(h.doc.languages?.length
+              ? { languages: languageLines(h.doc) }
+              : {}),
           },
-          ['pages', 'looks'],
+          ['pages', 'looks', 'languages'],
         ),
       )
     },
@@ -1573,17 +1619,7 @@ export function createMcpServer(o: McpOptions): Server {
         refuseMany(
           problems.map(p => {
             const q = byHand(p)
-            const [, i, key] =
-              /^languages\.(\d+)\.overrides\.(.+)$/.exec(p.path ?? '') ?? []
             if (!compact) return q
-            if (
-              key !== undefined &&
-              /is no block of the header/.test(p.message)
-            )
-              return {
-                ...q,
-                message: `${q.message} ${json({ op: 'language', code: doc.languages![Number(i)]!.code, overrides: { [key]: null } })} in the same write does.`,
-              }
             return contrastHint(q, lookWritten())
           }),
           {

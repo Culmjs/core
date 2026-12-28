@@ -5,6 +5,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { createRegistry, emptySite, type SiteDocument } from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
+import { protect } from '../../src/mcp/protect.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
 
 type Obj = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -15,13 +16,13 @@ after(async () => {
 const HI = { text: 'Hi', style: { base: { color: '#111111' } } }
 
 /** A site in two languages; the English one changes the text `logo` of the header. */
-async function connect(jsonOps: boolean) {
+async function connect(jsonOps: boolean, en: Obj = { logo: HI }) {
   const doc = {
     ...emptySite('Ada', LOOK),
     styles: STYLES,
     languages: [
       { code: 'fa', name: 'فارسی', dir: 'rtl' },
-      { code: 'en', labels: { menu: 'Menu' }, overrides: { logo: HI } },
+      { code: 'en', labels: { menu: 'Menu' }, overrides: en },
     ],
   } as SiteDocument
   const text = (id: string) => ({
@@ -39,6 +40,8 @@ async function connect(jsonOps: boolean) {
     site: 's',
     data: { rows: {} },
     jsonOps,
+    // as `culm mcp` has it
+    allow: protect,
   })
   const [a, b] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'test', version: '0' })
@@ -60,12 +63,19 @@ async function connect(jsonOps: boolean) {
 
 test('an agent sees what a language changes in the header', async () => {
   const compact = await connect(true)
-  assert.deepEqual((await compact.send('describe', {})).languages, [
-    { code: 'fa', name: 'فارسی' },
-    { code: 'en', overrides: ['logo'] },
-  ])
   const full = await connect(false)
-  for (const { send } of [compact, full]) {
+  for (const { send, languages } of [compact, full]) {
+    assert.deepEqual((await send('describe', {})).languages, [
+      { code: 'fa', name: 'فارسی' },
+      { code: 'en', changes: 'logo (text, style)' },
+    ])
+    const all = await languages()
+    const ask = async (languages: unknown) =>
+      (await send('describe', { languages })).languages
+    assert.deepEqual(await ask(true), all)
+    assert.deepEqual(await ask('en'), [all![1]])
+    const no = await send('describe', { languages: 'de' }, true)
+    assert.equal(no.problems[0].message, 'Give true, or one of fa, en.')
     const { matches } = await send('find', { tree: 'header', kind: 'text' })
     assert.deepEqual(
       matches.map((m: Obj) => m.languages),
@@ -83,46 +93,62 @@ test('an agent sees what a language changes in the header', async () => {
   ])
 })
 
-test('the op language changes and removes what a language changes, and leaves the rest of it', async () => {
+test('what is too long for a line is a count, and what is too long for a reply is never cut', async () => {
+  const many = (words: string) =>
+    Object.fromEntries(
+      Array.from({ length: 60 }, (_, i) => [`block${i}`, { text: words }]),
+    )
+  for (const jsonOps of [true, false]) {
+    const { send, languages } = await connect(jsonOps, many('Hi'))
+    const said = '60 blocks: describe {languages:"en"} shows them'
+    assert.equal((await send('describe', {})).languages[1].changes, said)
+    const all = await send('describe', { languages: true })
+    assert.deepEqual(all.languages, await languages())
+    const big = await connect(jsonOps, many('x'.repeat(300)))
+    const r = await big.send('describe', { languages: true })
+    assert.equal(r.languages[1].changes, said)
+    assert.match(r.hint, /languages:"<code>"/)
+    assert.match(
+      (await big.send('describe', { languages: 'en' })).hint,
+      /find \{tree:"header"/,
+    )
+  }
+})
+
+test('the op site takes the whole list of languages, and a block a language changes goes with it', async () => {
   const { send, languages } = await connect(true)
   const write = (revision: number, ops: Obj[], refused = false) =>
     send('write', { baseRevision: revision, page: 'header', ops }, refused)
-  const op = (overrides: unknown, code: unknown = 'en') => ({
-    op: 'language',
-    code,
-    overrides,
-  })
-  const r = await write(0, [
-    op({ logo: { text: 'Hello' }, tag: { text: 'Rooms' } }),
-  ])
-  assert.match(
-    JSON.stringify(r),
-    /The language \\"en\\" no longer gives these settings of \\"logo\\": style\. Write them again if they should stay\./,
-  )
-  const labels = { menu: 'Menu' }
-  assert.deepEqual((await languages())![1], {
-    code: 'en',
-    labels,
-    overrides: { logo: { text: 'Hello' }, tag: { text: 'Rooms' } },
-  })
-  // a block a language changes: the refusal says what to send, and that works
-  const no = await write(1, [{ op: 'remove', id: 'logo' }], true)
+  const { languages: list } = await send('describe', { languages: true })
+  const site = (en: Obj) => ({ op: 'site', languages: [list[0], en] })
+  const { overrides, ...bare } = list[1]
+  assert.ok(overrides)
+  const remove = { op: 'remove', id: 'logo' }
+  const says = async (ops: Obj[]) =>
+    (await write(0, ops, true)).problems[0].message
   assert.equal(
-    no.problems[0].message,
-    'The language "en" changes "logo", which is no block of the header or the footer. Write the id of one, or take it out of its overrides. {"op":"language","code":"en","overrides":{"logo":null}} in the same write does.',
+    await says([remove]),
+    'The language "en" changes "logo", which is no block of the header or the footer. Write the id of one, or take it out of its overrides. Send op site first, in the same write, with the languages describe {languages:true} gives and that change taken out.',
   )
-  await write(1, [op({ logo: null }), { op: 'remove', id: 'logo' }])
-  await write(2, [{ op: 'remove', id: 'tag' }, op({ tag: null })])
-  assert.deepEqual((await languages())![1], { code: 'en', labels })
-
-  for (const [bad, said] of [
-    [op({}, 'de'), /^The site has no language "de"; it has fa, en\.$/],
-    [op(undefined), /^overrides is an object/],
-    [op('x'), /^overrides is an object/],
-    [op({ nav: { text: 'x' } }), /^The language "en" changes "nav", which is/],
-    [{ ...op({}), name: 'x' }, /^Unknown field "name"/],
-  ] as const)
-    assert.match((await write(3, [bad], true)).problems[0].message, said)
+  assert.match(
+    await says([site(bare)]),
+    /Write them again to keep them, or overrides: \{\} to remove them/,
+  )
+  assert.match(await says([{ op: 'site', languages: 'en' }]), /whole list/)
+  assert.match(
+    await says([{ op: 'site', languages: list, name: 5 }]),
+    /name must be a text/,
+  )
+  // the words of the cookie prompt stay a person's
+  assert.match(
+    await says([site({ ...list[1], labels: { menu: 'Menu', accept: 'No' } })]),
+    /cookie prompt are set by a person/,
+  )
+  const tag = { tag: { text: 'Rooms' } }
+  await write(0, [site({ ...bare, overrides: tag }), remove])
+  assert.deepEqual(await languages(), [list[0], { ...bare, overrides: tag }])
+  await write(1, [site({ ...bare, overrides: {} })])
+  assert.deepEqual(await languages(), [list[0], bare])
 })
 
 test('with apply, a header block a language changes goes with setSite in the same batch', async () => {
@@ -132,7 +158,7 @@ test('with apply, a header block a language changes goes with setSite in the sam
     send('apply', { baseRevision: 0, key: 'k', ops }, refused)
   assert.equal(
     (await apply([remove], true)).problems[0].message,
-    'The language "en" changes "logo", which is no block of the header or the footer. Write the id of one, or take it out of its overrides. setSite with languages, in the same apply, does.',
+    'The language "en" changes "logo", which is no block of the header or the footer. Write the id of one, or take it out of its overrides. Send setSite first, in the same apply, with the languages describe {languages:true} gives and that change taken out.',
   )
   const languages = [{ code: 'fa' }, { code: 'en', overrides: {} }]
   await apply([remove, { op: 'setSite', languages }], false)

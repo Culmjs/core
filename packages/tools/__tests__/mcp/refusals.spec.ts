@@ -1042,14 +1042,13 @@ test('font "heading" and "body" are roles: left out with a warning, not fetched 
 })
 
 // G1 fix round
-test('op "site" sets the name and nothing else: every other key is refused, not dropped', async () => {
+test('op "site" sets the name and the languages and nothing else: every other key is refused, not dropped', async () => {
   const extras: Record<string, unknown>[] = [
     { op: 'site', name: 'Lakeside', backends: [{ id: 'b' }] },
     { op: 'site', name: 'Lakeside', origins: { img: ['https://x.test'] } },
     { op: 'site', name: 'Lakeside', values: [{ id: 'v' }] },
     { op: 'site', name: 'Lakeside', navigation: 'swap' },
     { op: 'site', value: { name: 'Lakeside', navigation: 'swap' } },
-    { op: 'site', value: { name: 'Lakeside', languages: [{ code: 'fr' }] } },
     { op: 'site', value: { name: 'Lakeside' }, centreMaxWidth: false },
   ]
   for (const op of extras) {
@@ -1057,7 +1056,10 @@ test('op "site" sets the name and nothing else: every other key is refused, not 
     const before = await doc()
     const r = await write([op])
     assert.equal(r.error, true, JSON.stringify(op))
-    assert.match(messages(r)[0]!, /^Unknown field "\w+"\. Expected op, name\.$/)
+    assert.match(
+      messages(r)[0]!,
+      /^Unknown field "\w+"\. Expected op, name, languages\.$/,
+    )
     assert.deepEqual(await doc(), before, JSON.stringify(op))
   }
   // the name alone still lands, and only the name
@@ -1085,7 +1087,7 @@ test('op "site" with cache or dnsPrefetch is refused with where the value goes',
       assert.deepEqual(
         messages(r),
         [
-          `This op sets the site's name alone. Write ${key} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+          `This op sets the site's name and its languages. Write ${key} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
         ],
         JSON.stringify(op),
       )
@@ -1187,11 +1189,11 @@ test('op "site" refuses a value that is not an object, a second name, an empty n
   for (const [op, message] of [
     [
       { op: 'site', name: 'L', value: 'str' },
-      /^Unknown field "value"\. Expected op, name\.$/,
+      /^Unknown field "value"\. Expected op, name, languages\.$/,
     ],
     [
       { op: 'site', name: 'L', value: { name: 'M' } },
-      /^Unknown field "value"\. Expected op, name\.$/,
+      /^Unknown field "value"\. Expected op, name, languages\.$/,
     ],
     [{ op: 'site', name: '' }, /^name must not be empty\.$/],
     [{ op: 'site', value: { name: '   ' } }, /^name must not be empty\.$/],
@@ -1268,14 +1270,14 @@ test('an unknown op is answered with the ops this site takes, and no other', asy
   assert.equal(plain.error, true)
   assert.equal(
     messages(plain)[0],
-    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site or language.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage or site.',
   )
   // a site with live data is offered the live operations, so its list names them
   const live = await connect({ ...blank(), values: [{}] } as never)
   const named = await live.write([{ op: 'frobnicate' }])
   assert.equal(
     messages(named)[0],
-    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site, language, setValues or setLiveSources.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site, setValues or setLiveSources.',
   )
 })
 

@@ -363,13 +363,7 @@ export const editSchema = (
       operation('remove', { id: str }, ['id']),
       operation('theme', { value: obj }, ['value']),
       ...(site
-        ? [
-            operation('site', { name: str }, ['name']),
-            operation('language', { code: str, overrides: obj }, [
-              'code',
-              'overrides',
-            ]),
-          ]
+        ? [operation('site', { name: str, languages: { type: 'array' } }, [])]
         : []),
       ...(limits
         ? [
