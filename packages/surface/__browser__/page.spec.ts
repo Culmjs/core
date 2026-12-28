@@ -70,18 +70,28 @@ const button = (
 ) => ({ id, kind: 'button', props: { label, link }, ...more })
 type Body = { layout: string; v?: number; surface?: string; event?: unknown }
 
-async function start(t: TestContext, islands = 1) {
+/** `home`: the island on the home page too. `kept`: it stays over a change of page, which `site` turns on. `key`: the page has a sign-in key for the server. */
+async function start(
+  t: TestContext,
+  islands = 1,
+  { home = false, kept = false, key = false } = {},
+) {
   const api = {
     answer: newAnswer() as (body: unknown) => Promise<Patch[]>,
     status: 200,
     bodies: [] as Body[],
+    /** The sign-in key each request came with. */
+    keys: [] as (string | undefined)[],
     hold: undefined as Promise<void> | undefined,
   }
   const port = await listen(
     t,
     createServer((req, res) => {
       res.setHeader('access-control-allow-origin', '*')
-      res.setHeader('access-control-allow-headers', 'content-type')
+      res.setHeader(
+        'access-control-allow-headers',
+        'content-type, authorization',
+      )
       if (req.method === 'OPTIONS') return void res.writeHead(204).end()
       let raw = ''
       req.on('data', c => (raw += String(c)))
@@ -89,6 +99,7 @@ async function start(t: TestContext, islands = 1) {
         void (async () => {
           const body = JSON.parse(raw) as Body
           api.bodies.push(body)
+          api.keys.push(req.headers.authorization)
           await api.hold
           if (api.status !== 200) return void res.writeHead(api.status).end()
           res
@@ -114,6 +125,7 @@ async function start(t: TestContext, islands = 1) {
         sources: ['practice'],
         size: { h: 200 },
         load: 'now',
+        ...(kept && { persistent: true }),
         settings: [
           { key: 'lesson', label: 'Lesson', type: 'text' },
           { key: 'failed', label: 'Words when it fails', type: 'text' },
@@ -126,21 +138,24 @@ async function start(t: TestContext, islands = 1) {
   await edit('site.json', s =>
     s.replace(
       '"pages"',
-      `"backends": [{ "name": "api", "url": "http://localhost:${port}" }],
+      `${kept ? '"navigation": "swap",' : ''}
+      ${key ? '"values": [{ "name": "token", "type": "text", "initial": "", "keep": "tab", "secret": { "backend": "api" } }],' : ''}
+      "backends": [{ "name": "api", "url": "http://localhost:${port}" }],
       "liveSources": [{ "name": "practice", "backend": "api", "path": "/practice", "method": "POST" }], "pages"`,
     ),
   )
-  await edit('pages/about.json', s =>
-    s.replace(
-      '"children": [',
-      `"children": [${names
-        .map(
-          name => `{ "id": "${name}", "kind": "island", "name": "Practice", "props": { "island": "${name}", "settings": { "lesson": "fractions" } },
-        "children": [{ "id": "${name}f", "kind": "text", "name": "Fallback", "props": { "level": "p", "runs": [{ "text": "Practice needs scripts." }] } }] },`,
-        )
-        .join('')}`,
-    ),
-  )
+  for (const page of home ? ['about', 'home'] : ['about'])
+    await edit(`pages/${page}.json`, s =>
+      s.replace(
+        '"children": [',
+        `"children": [${names
+          .map(
+            name => `{ "id": "${name}${page === 'home' ? 'h' : ''}", "kind": "island", "name": "Practice", "props": { "island": "${name}", "settings": { "lesson": "fractions", "failed": "Not now" } },
+        "children": [{ "id": "${name}${page === 'home' ? 'hf' : 'f'}", "kind": "text", "name": "Fallback", "props": { "level": "p", "runs": [{ "text": "Practice needs scripts." }] } }] },`,
+          )
+          .join('')}`,
+      ),
+    )
   const project = await openProject(dir)
   assert.deepEqual(project.loaded.problems, [])
   const built = await buildSite(project)
@@ -261,10 +276,7 @@ test('a server that does not answer: the fallback at first, later a line that sa
   await until(p, words('Lesson fractions'))
   api.status = 500
   await p.evaluate(click)
-  await until(
-    p,
-    `${line}.startsWith('This part of the page could not reach the server')`,
-  )
+  await until(p, `${line} === 'Not now'`)
   api.status = 200
   await p.evaluate(click)
   await until(p, words('Question 1'))
@@ -307,4 +319,271 @@ test('two surfaces of a page share one file of the module', async t => {
   await until(p, words('Lesson fractions'))
   await until(p, words('Lesson fractions').replace('=practice', '=progress'))
   assert.deepEqual(p.errors, [])
+})
+
+/** Requests, once there are `n` of them. */
+const asked = async (api: { bodies: Body[] }, n: number) => {
+  for (let i = 0; i < 250 && api.bodies.length < n; i++)
+    await new Promise(r => setTimeout(r, 20))
+  assert.equal(api.bodies.length, n)
+}
+const rest = (ms = 200) => new Promise(r => setTimeout(r, ms))
+const shows = (p: Page) =>
+  p.evaluate<string>(
+    `document.querySelector('[data-i=practice]').textContent.trim()`,
+  )
+const FALLBACK = 'Practice needs scripts.'
+const holding = (api: { hold?: Promise<void> }) => {
+  let free = () => {}
+  api.hold = new Promise(r => (free = r))
+  return () => {
+    api.hold = undefined
+    free()
+  }
+}
+
+test('a kept surface follows the light and dark of the page it is on now', async t => {
+  const { p, go, api } = await start(t, 1, { home: true, kept: true })
+  await go()
+  await until(p, words('Lesson fractions'))
+  await p.evaluate(
+    `{ window.same = 1; ${ROOT}.querySelector('[data-id=l]').click() }`,
+  )
+  await until(p, `location.pathname === '/'`)
+  await until(p, words('Lesson fractions'))
+  assert.equal(await p.evaluate('window.same'), 1, 'changed in place')
+  assert.equal(api.bodies.length, 1)
+  await p.evaluate(
+    `(s => { s.className = s.className.replace(/s-scheme-\\w+/, 's-scheme-dark') })(document.querySelector('body > .s-site, .s-site'))`,
+  )
+  await until(
+    p,
+    `${ROOT}.querySelector('.s-site').className.includes('s-scheme-dark')`,
+  )
+})
+
+test('a first answer with nothing to draw leaves the fallback', async t => {
+  const { api, p, go } = await start(t)
+  api.answer = () => Promise.resolve([])
+  await go()
+  await asked(api, 1)
+  await rest()
+  assert.equal(await shows(p), FALLBACK)
+  assert.equal(await p.evaluate(ROOT), undefined)
+})
+
+/** Every long wait of the page is over in 300 ms. */
+const HURRY = `{ const s = window.setTimeout; window.setTimeout = (f, ms, ...a) => s(f, ms > 5000 ? 300 : ms, ...a) }`
+
+test('an answer that does not come is reported after a time, the presses that waited are not all done later, and the next one is', async t => {
+  const { api, p, go } = await start(t)
+  await go()
+  await until(p, words('Lesson fractions'))
+  await p.evaluate(HURRY)
+  const free = holding(api)
+  for (let i = 0; i < 6; i++) await p.evaluate(click)
+  await until(p, `${line} === 'Not now'`)
+  assert.equal(api.bodies.length, 2, 'one at a time')
+  // the answer that comes too late is no longer drawn
+  free()
+  await rest()
+  assert.equal(api.bodies.length, 2)
+  assert.equal(await p.evaluate(words('Lesson fractions')), true)
+  // the server did the first, so the press that is made again is not a second one
+  await p.evaluate(click)
+  await until(p, words('Question 1'))
+  assert.equal(await p.evaluate(line), '')
+  await p.evaluate(click)
+  await until(p, words('Question 2'))
+  assert.equal(api.bodies.length, 4)
+})
+
+test('what a person wrote while the server did not answer is sent before the next press', async t => {
+  const { api, p, go } = await start(t)
+  const got: unknown[] = []
+  api.answer = answerPage({
+    open() {
+      const s = make({ id: undefined })
+      const act = (name: string) => ({ name, description: name })
+      const r = s.apply([
+        text('q', 'Lesson fractions'),
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 1,
+          node: {
+            id: 'f',
+            kind: 'field',
+            props: { label: 'f', input: 'checkbox' },
+            action: act('tick'),
+          } as never,
+        },
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 2,
+          node: button('b', 'Next', { action: act('next') }) as never,
+        },
+      ])
+      assert.ok(r.ok, JSON.stringify(r))
+      return s
+    },
+    onEvent: (_, e) =>
+      void got.push([e.kind, 'value' in e ? e.value : undefined]),
+  }) as never
+  await go()
+  await until(p, words('Lesson fractions'))
+  api.status = 500
+  const tick = `${ROOT}.querySelector('[data-id=f] input').click()`
+  await p.evaluate(tick)
+  await until(p, `${line} === 'Not now'`)
+  assert.deepEqual(got, [])
+  api.status = 200
+  await p.evaluate(click)
+  await asked(api, 4)
+  await rest()
+  assert.deepEqual(got, [
+    ['change', true],
+    ['press', undefined],
+  ])
+})
+
+test('events go one at a time, each after the answer to the one before', async t => {
+  const { api, p, go } = await start(t)
+  await go()
+  await until(p, words('Lesson fractions'))
+  const free = holding(api)
+  for (let i = 0; i < 3; i++) await p.evaluate(click)
+  await rest()
+  assert.equal(api.bodies.length, 2)
+  free()
+  await until(p, words('Question 3'))
+  assert.deepEqual(
+    api.bodies.slice(1).map(b => b.v),
+    [0, 1, 2].map(n => api.bodies[1]!.v! + n),
+  )
+})
+
+test('an answer that starts from a state the page has not is not taken for one: the next asks for all of it', async t => {
+  const { api, p, go } = await start(t)
+  await go()
+  await until(p, words('Lesson fractions'))
+  const answer = api.answer
+  api.answer = async body =>
+    (await answer(body)).map(x => ({ ...x, from: x.from + 5, v: x.v + 5 }))
+  await p.evaluate(click)
+  await until(p, `${line} === 'Not now'`)
+  api.answer = answer
+  await p.evaluate(click)
+  await asked(api, 3)
+  assert.equal(api.bodies[2]!.v, 0)
+  await until(p, `${line} === ''`)
+})
+
+test('a surface that leaves the page stops, and what waits is still sent', async t => {
+  const { api, p, go } = await start(t)
+  await go()
+  await until(p, words('Lesson fractions'))
+  const free = holding(api)
+  await p.evaluate(click)
+  await p.evaluate(click)
+  await p.evaluate(
+    `{ window.was = ${ROOT}; document.querySelector('[data-i=practice]').remove() }`,
+  )
+  await rest(50)
+  assert.equal(await p.evaluate('window.was.childNodes.length'), 0)
+  free()
+  await asked(api, 3)
+  await rest()
+  assert.equal(await p.evaluate('window.was.childNodes.length'), 0)
+  assert.deepEqual(p.errors, [])
+})
+
+const sign = (key: string) => `__culm.set('token', ${JSON.stringify(key)})`
+
+test('a surface ends with the sign-in key it was made with: signing out, another person, and Back', async t => {
+  const { api, p, go } = await start(t, 1, {
+    home: true,
+    kept: true,
+    key: true,
+  })
+  // the server knows who may open one by the key
+  const answer = api.answer
+  let refuse = true
+  api.answer = body => (refuse ? Promise.resolve([]) : answer(body))
+  await go()
+  await asked(api, 1)
+  await rest()
+  assert.equal(await shows(p), FALLBACK)
+  // signing in, with no page load
+  refuse = false
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  assert.equal(api.keys.at(-1), 'Bearer alice')
+  await p.evaluate(click)
+  await until(p, words('Question 1'))
+  const alice = api.bodies.at(-1)!.surface
+  assert.equal(typeof alice, 'string')
+
+  // signing out while one press is on its way and one waits
+  const free = holding(api)
+  await p.evaluate(click)
+  await p.evaluate(click)
+  await rest(50)
+  const sent = api.bodies.length
+  await p.evaluate(`{ window.was = ${ROOT}; ${sign('')} }`)
+  await rest(50)
+  assert.equal(await shows(p), FALLBACK)
+  assert.equal(await p.evaluate('window.was.childNodes.length'), 0)
+  refuse = true
+  free()
+  await rest()
+  assert.equal(await shows(p), FALLBACK)
+  // it asked once more, as nobody, and the press that waited went nowhere
+  assert.equal(api.bodies.length, sent + 1)
+  assert.deepEqual(
+    [api.keys.at(-1), api.bodies.at(-1)!.surface, api.bodies.at(-1)!.event],
+    [undefined, undefined, undefined],
+  )
+
+  // another person, straight after the first
+  refuse = false
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  await p.evaluate(click)
+  await until(p, `!(${words('Lesson fractions')})`)
+  await p.evaluate(sign('bob'))
+  await until(p, words('Lesson fractions'))
+  assert.equal(api.keys.at(-1), 'Bearer bob')
+  assert.equal(api.bodies.at(-1)!.surface, undefined)
+
+  // signed out on the next page, then Back
+  await p.evaluate(
+    `{ window.same = 1; ${ROOT}.querySelector('[data-id=l]').click() }`,
+  )
+  await until(p, `location.pathname === '/'`)
+  refuse = true
+  await p.evaluate(sign(''))
+  await rest()
+  await p.evaluate('history.back()')
+  await until(p, `location.pathname === '/about/'`)
+  await rest()
+  assert.equal(await p.evaluate('window.same'), 1)
+  assert.equal(await shows(p), FALLBACK)
+  assert.deepEqual(p.errors, [])
+})
+
+test('a page the browser kept whole and shows again on Back loads again when the key it had is gone', async t => {
+  const { p, go, loads } = await start(t, 1, { key: true })
+  await go()
+  await p.evaluate(sign('alice'))
+  await until(p, words('Lesson fractions'))
+  const back = `dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`
+  await p.evaluate(back)
+  await rest()
+  assert.equal(loads(), 1, 'the same person')
+  // as the page after it left the tab's storage
+  await p.evaluate(`{ sessionStorage.removeItem('culm-v-token'); ${back} }`)
+  for (let n = 0; n < 200 && loads() < 2; n++) await rest(20)
+  assert.equal(loads(), 2)
 })

@@ -140,11 +140,12 @@ The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a
 
 ## In the page
 
-- One request at a time. Events wait, each with the state it was made on.
+- One request at a time. Events wait, each with the state it was made on. What waits when the island leaves the page is still sent.
 - The surface follows the light and dark of the page and its scheme button.
 - `layout` is `phone` under 600 pixels of the island's width, `tablet` under 900, and `desktop` above. A new one is asked for when that changes.
 - A link of the surface is followed as a click on a link of the page.
-- When the server does not answer, a status line under the surface says the text of the setting `failed`, or an English sentence without it.
+- When the server refuses, or does not answer in 30 seconds, a status line under the surface says the text of the setting `failed`, or an English sentence without it. An answer that comes later is not drawn. The presses, submits and moves that waited are dropped, and the visitor does them again; what they wrote or chose is still in its field, and is sent before the next one. The same press made again has the `id` of the first, so `answerPage` does not do it twice when only the answer was lost.
+- **A surface belongs to the person it was made for.** When the sign-in key for the server changes or goes, the surface is taken away with all that was typed in it, what waits is dropped, and the children of the island show again. Then the page asks for a new surface with the key of now, or with none, and `open` decides. A page the browser shows again on Back, with a key that is no longer the one of the tab, loads again. With `persistent` the surface stays over a change of page, but not over a change of key. With a cookie the page cannot see who is signed in: see [below](#who-a-surface-belongs-to).
 - When an answer holds something the page's module does not know, since the server is newer than the page, the page loads again, once in a tab. A page kept open over an update so gets the new module; what was typed in it is lost.
 
 ## Size
