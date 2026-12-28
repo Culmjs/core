@@ -5,7 +5,6 @@ import type {
   Override,
   Problem,
 } from '../document/index.ts'
-import { itemStateOk } from '../document/app.ts'
 import { ROW_FILLED } from '../document/kinds.ts'
 import { applyOverride } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
@@ -106,10 +105,8 @@ const WIRED_ONCE = [
   'play',
   'pause',
 ]
-const ROW_LAYER =
-  'Its style reacts to a field of the row, but a live list does not dress its rows by data yet: remove the entry.'
 const ROW_SET =
-  'A live list does not hand its rows to a trigger yet: write a fixed value in to, or move the list to a data file.'
+  'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.'
 const ROW_OPENING =
   'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
 /** Whether a block of a row would play its opening again with each load. */
@@ -274,7 +271,7 @@ const bindsTop = (c: Ctx, w: Node): boolean => {
   )
 }
 const rowTrigger = (verb: string) =>
-  `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.`
+  `A live list copies its row after the page scripts have run, so a trigger in a row (${verb}) would never run. Move the control outside the list, or use the row's link for navigation.${/^(set|toggle|step)$/.test(verb) ? ' To act on the row, set a site value from it: { "value": "…", "to": { "from": "item", "field": "…" } }.' : ''}`
 const ROW_PRESSED =
   'A live list copies its row after the page scripts have run, so a button in a row cannot follow the site value it sets. Remove pressed, or move the button outside the list.'
 const rowBind = (k: string) =>
@@ -437,11 +434,6 @@ export function checkComposedRows(
             w.on.some(x => isObj(x) && isObj(x.do) && 'value' in x.do)
           )
             say(w, ROW_PRESSED, 'props.pressed', 'row-pressed')
-          if (Array.isArray(w.style?.when))
-            w.style.when.forEach((x, i) => {
-              if (itemStateOk(x?.state))
-                say(w, ROW_LAYER, `style.when.${i}`, 'row-layer')
-            })
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
           if (Array.isArray(w.on))
@@ -450,7 +442,7 @@ export function checkComposedRows(
               // what the states script wires once at load; value, clear and load go to the live script, which scans each copy
               const verb = isObj(d) ? WIRED_ONCE.find(v => v in d) : undefined
               if (verb) say(w, rowTrigger(verb), `on.${i}`, `row-on.${i}`)
-              if (isObj(d) && 'to' in d && fromItem(d.to))
+              if (isObj(d) && 'to' in d && fromItem(d.to) && x.on !== 'click')
                 say(w, ROW_SET, `on.${i}`, 'row-set')
             })
         }

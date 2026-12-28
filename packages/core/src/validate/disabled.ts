@@ -1,5 +1,5 @@
 import type { Component, Node } from '../document/index.ts'
-import { isOff, openedBy } from '../document/kinds.ts'
+import { isOff, openedBy, ROW_PROPS } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { tabInfo, tabsOf } from '../document/tabs.ts'
 import { walk } from '../document/tree.ts'
@@ -16,14 +16,12 @@ export const closesBar = (w: Node): boolean =>
   isObj(w.props) &&
   (w.props.command === 'hide-popover' || w.props.command === 'toggle-popover')
 
-/** The button settings a row's field decides, each true or false. */
-const BOUND = ['pressed', 'current', 'disabled'] as const
 /** A node, or the patch of a look or an instance, that sets `disabled` or `pressed`, or binds one of them or `current`. */
 const sets = (o: unknown) =>
   isObj(o) &&
   ((isObj(o.props) &&
     (o.props.disabled !== undefined || o.props.pressed !== undefined)) ||
-    (isObj(o.bind) && BOUND.some(k => o.bind![k as never] !== undefined)))
+    (isObj(o.bind) && ROW_PROPS.some(k => o.bind![k as never] !== undefined)))
 
 const isLink = (w: Node) =>
   w.props?.link !== undefined ||

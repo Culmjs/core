@@ -70,7 +70,7 @@ A layer of `style.when` may follow a field of the row, `item.<field>`, as it fol
 - Any block of the row may have such a layer, with `hover`, `dark`, `darkHover` and `hidden` as in any layer.
 - A `button` takes `disabled`, `current` and `pressed` from a field that is true or false.
 
-The build writes which layers hold on the row, so a page needs no script for it, and every row shares one class. On a surface a change of the data changes the same element, so the focus stays where it is.
+For rows that are in the page, the build writes which layers hold, so it needs no script, and every row shares one class. The rows of a [live list](app/live-data.md) are dressed in the browser before they are seen, by one more script, `rows.js` (its size is in the build's report as `rows`, and it does not count against `appScripts`). On a surface a change of the data changes the same element, so the focus stays where it is.
 
 ## A row's button knows its row
 
@@ -91,4 +91,6 @@ A click may set a [site value](app/live-data.md#site-values) from the row the bu
 }
 ```
 
-`order` is a block outside the list with a `live` setting that sends the value: `"live": { "source": "order", "load": "trigger", "send": { "loaf": { "value": "loaf" } } }`. The two triggers run in order, so what is sent is the row that was pressed. The field has the type of the value; in a list inside a row, `"outer": 1` reads the row around it.
+`order` is a block outside the list with a `live` setting that sends the value: `"live": { "source": "order", "load": "trigger", "send": { "loaf": { "value": "loaf" } } }`. The two triggers run in order, so what is sent is the row that was pressed. The field has the type of the value; in a list inside a row, `"outer": 1` reads the row around it. In a live list it works on a click, and where the row has no such field the value is emptied.
+
+On a site that changes its pages in place, the first step to a page with `rows.js` loads that page in full, and the build says so.

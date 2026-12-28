@@ -188,6 +188,14 @@ export function render(checked = RELEASE_CHECKED): string {
     false,
     'es2020',
   )
+  // one more file of its own, on a page whose rows follow their data in the page: its own reported row (`rows`), outside `appScripts`
+  const ROWS_SCRIPT = shipHost(
+    'rowsHost',
+    'hostRows',
+    'document,window',
+    false,
+    'es2020',
+  )
   const NAV_SCRIPT = shipHost('navHost', 'hostNav')
   const ISLANDS_SCRIPT = shipHost('islandsHost', 'hostIslands')
   const POINTER_SCRIPT = shipHost('pointerHost', 'hostPointer')
@@ -236,6 +244,9 @@ export function render(checked = RELEASE_CHECKED): string {
     LIVE_PATH: '_culm/live.js',
     LIVE_SCRIPT,
     LIVE_INTEGRITY: hash(LIVE_SCRIPT),
+    ROWS_PATH: '_culm/rows.js',
+    ROWS_SCRIPT,
+    ROWS_INTEGRITY: hash(ROWS_SCRIPT),
     NAV_PATH: '_culm/nav.js',
     NAV_SCRIPT,
     NAV_INTEGRITY: hash(NAV_SCRIPT),

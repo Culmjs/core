@@ -7,9 +7,15 @@ import {
   type Node,
   type Pattern,
 } from '../document/index.ts'
-import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
+import {
+  CLOSEDBY,
+  LAYERS,
+  ROW_PROPS,
+  isLinked,
+  isOff,
+} from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
-import { nameOk } from '../document/app.ts'
+import { itemStateOk, nameOk } from '../document/app.ts'
 import {
   dialogName,
   droppedSampleText,
@@ -199,6 +205,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       if (v !== undefined && out[k] === undefined) out[k] = v
   const entries: string[] = []
   const own: string[] = []
+  // the values a click sets from a live row, which the rows script reads
+  const fromRow: [string, string][] = []
   const id = (v: unknown) =>
     typeof v === 'string' && SAFE_ID.test(v) ? domId(v) : undefined
   for (const t of Array.isArray(w.on) ? w.on : []) {
@@ -219,6 +227,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       continue
     // the arms the states script does not know go to `data-l-on`, which only the live script reads
     if ('value' in d || 'clear' in d || 'load' in d) {
+      if (isObj(d.to) && nameOk(d.value))
+        fromRow.push([d.value, String(d.to.field)])
       const arm = valueArm(d)
       // a value follows a field as the visitor types or drags; a load waits until they are done
       const event = t.on === 'change' && !('load' in d) ? 'input' : t.on
@@ -283,6 +293,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   }
   if (entries.length) out['data-s-on'] = entries.join(' ')
   if (own.length) out['data-l-on'] = own.join(' ')
+  if (fromRow.length) out['data-r-set'] = JSON.stringify(fromRow)
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
   if (isObj(w.live)) {
     out['data-l'] = JSON.stringify(w.live)
@@ -300,6 +311,18 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       typeof r.field === 'string'
     )
       out[ROW_ATTR[k]!] = r.field
+  // and what the rows script judges for each: the layers that follow a field, and a button's own settings
+  const when = Array.isArray(w.style?.when) ? w.style.when : []
+  if (!w.rowLayers && when.some(x => itemStateOk(x?.state)))
+    out['data-r-when'] = JSON.stringify(
+      when.map(x => (itemStateOk(x?.state) ? [x.state.slice(5), x.is] : 0)),
+    )
+  const props = ROW_PROPS.flatMap(k => {
+    const r = w.kind === 'button' ? w.bind?.[k] : undefined
+    return r?.from === 'item' ? [[k, r.field]] : []
+  })
+  if (props.length)
+    out['data-r-prop'] = JSON.stringify(Object.fromEntries(props))
   return out
 }
 

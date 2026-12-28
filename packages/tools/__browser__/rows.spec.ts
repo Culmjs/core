@@ -6,6 +6,8 @@ import test, { after, before, type TestContext } from 'node:test'
 import type { Node, SiteDocument } from '@culmjs/core'
 import { node } from '../../core/__tests__/kit.ts'
 import {
+  item,
+  LIVE,
   LIVE_SITE,
   page,
   said,
@@ -33,6 +35,8 @@ async function open(
     /** What an address answers instead of the trains. */
     answers?: Record<string, unknown>
     scripts?: false
+    /** Changes the page as it is served. */
+    edit?: (html: string) => string
   } = {},
 ): Promise<{ p: Page; calls: Call[]; html: string }> {
   const calls: Call[] = []
@@ -63,7 +67,7 @@ async function open(
     { ...LIVE_SITE, backends: [{ name: 'api', url }], ...o.site },
     o.rows,
   )
-  files.set('/', r.html)
+  files.set('/', o.edit ? o.edit(r.html) : r.html)
   for (const a of r.assets ?? []) files.set(`/${a.path}`, String(a.content))
   const p = await browser.newPage()
   t.after(() => p.close())
@@ -127,4 +131,100 @@ test('rows are dressed by their data with no script, and so is the control of a 
   )
   assert.equal(inputs[0], 'rgb(221, 221, 255)')
   assert.notEqual(inputs[1], inputs[0])
+})
+
+const choose: Node = {
+  ...node('b', 'button'),
+  props: { label: 'Choose' },
+  bind: { disabled: item('full'), current: item('full') },
+  on: [
+    { on: 'click', do: { value: 'train', to: item('code') } },
+    { on: 'click', do: { load: 'book' } },
+  ],
+}
+const book: Node = {
+  ...node('book', 'column', []),
+  live: { source: 'book', load: 'trigger', send: { code: { value: 'train' } } },
+}
+
+test('a live row is dressed when its first answer comes at once, and its button sends the row that was pressed', async t => {
+  const { p, calls } = await open(t, [
+    trains(
+      [said('t', 'to'), choose],
+      {
+        style: {
+          base: { bg: '#ffffff' },
+          when: [
+            { state: 'item.status', is: 'Delayed', decl: { bg: '#ffeeee' } },
+            { state: 'item.tags', is: 'seat', decl: { opacity: 0.5 } },
+          ],
+        },
+      },
+      LIVE,
+    ),
+    book,
+  ])
+  await p.evaluate(
+    `new Promise(ok => { const f = () => document.querySelectorAll('main li').length == 3 ? requestAnimationFrame(() => ok()) : setTimeout(f, 10); f() })`,
+  )
+  assert.deepEqual(
+    await all(
+      p,
+      'main li',
+      `[getComputedStyle(e).backgroundColor, getComputedStyle(e).opacity, e.querySelector('button').disabled, e.querySelector('button').getAttribute('aria-current')]`,
+    ),
+    [
+      ['rgb(255, 238, 238)', '0.5', true, 'page'],
+      ['rgb(255, 255, 255)', '1', false, null],
+      ['rgb(255, 255, 255)', '1', false, null],
+    ],
+  )
+  const press = (n: number) =>
+    p.evaluate(
+      `new Promise(ok => { document.querySelectorAll('main li button')[${n}].click(); setTimeout(ok, 700) })`,
+    )
+  await press(0)
+  await press(1)
+  await press(2)
+  // one request for each press, though the value it sends changed after it
+  assert.deepEqual(
+    calls.filter(c => c.path === '/book').map(c => c.body),
+    [{ code: 'N2' }, { code: 'N3' }],
+  )
+  assert.deepEqual(p.errors, [])
+})
+
+test('a live row takes its tooltip from its data, and has none where the field is empty', async t => {
+  // the mark is written by hand: the setting that writes it is not in the format yet
+  const { p } = await open(
+    t,
+    [trains([said('t', 'to'), choose], {}, LIVE), book],
+    {
+      edit: h =>
+        h.replace(
+          /(<template><li[^>]*?) data-r=""/,
+          '$1 data-r="" data-r-tip="secretNote"',
+        ),
+      answers: {
+        '/trains': [
+          { code: 'A', to: 'Wien', secretNote: 'x'.repeat(130) },
+          { code: 'B', to: 'Rome' },
+        ],
+      },
+    },
+  )
+  await p.evaluate(
+    `new Promise(ok => { const f = () => document.querySelectorAll('main li').length == 2 ? ok() : setTimeout(f, 10); f() })`,
+  )
+  assert.deepEqual(
+    await all(
+      p,
+      'main li',
+      `[e.getAttribute('data-tip'), e.getAttribute('aria-description')]`,
+    ),
+    [
+      ['x'.repeat(120), 'x'.repeat(120)],
+      [null, null],
+    ],
+  )
 })
