@@ -559,7 +559,8 @@ export function checkDocument(
     registry,
     out,
     new Map([...effects].map(([name, d]) => [name, d.settings])),
-    site,
+    // a surface refuses a form in a form in its own words
+    surface && site ? { ...site, nestedForms: undefined } : site,
   )
   // Even when a definition was refused, the attachment reports on its authored owner.
   if (!definitionsOk) return

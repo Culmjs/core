@@ -728,7 +728,7 @@ test('a form in a form is told to move out, with its other problems', () => {
   const direct = add(form('f', [form('g', [], { nope: 1 })]))
   assert.match(
     said(direct),
-    /A form cannot hold a form\. .* Move it outside the form\./,
+    /A form cannot hold a form\. .* Move it outside the form "f"\./,
   )
   assert.match(said(direct), /"nope"/)
   assert.doesNotMatch(said(direct), /Put it inside/)
