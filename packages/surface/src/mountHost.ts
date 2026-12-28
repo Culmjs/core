@@ -920,8 +920,8 @@ export function mountSurface(
     // the browser would refuse the form for a question nobody sees; only a box that gives consent, or a question folded away, still holds it back
     const wrong = [...(form as HTMLFormElement).elements].find(
       c =>
-        (c.checkVisibility() ||
-          c.matches('[type=checkbox],details:not([open]) *')) &&
+        // what a closed `details` folds away has a box still, what is hidden has none
+        (c.getClientRects()[0] || c.matches('[type=checkbox]')) &&
         !(c as HTMLInputElement).checkValidity(),
     ) as HTMLInputElement | undefined
     if (wrong) return void wrong.reportValidity()

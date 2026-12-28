@@ -182,7 +182,7 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` and `path` where a
 - an `up:` font that is used and not in `fonts` (path `fonts.<slug>`), or whose entry cannot be read (the path of the first field that is wrong, as `fonts.literata.files.0.file`). The system font is drawn, of the entry's `kind` when that can be read;
 - a `cat:` or `up:` font that is used with no `fontBase` (path `fontBase`);
 - an icon of a block that has no drawing here, neither in core's table nor in `icons` (`nodeId` and the path of the setting);
-- a required checkbox or switch in a form that a state or a field of the row can hide (rule `surface.consent`, `nodeId`, path `props.required`): while it is hidden and not ticked, its form cannot be sent, and nothing says why. Hide the whole form instead.
+- a required checkbox or switch in a form that a state, a field of the row, a width, the layout or the scheme can hide (rule `surface.consent`, `nodeId`, path `props.required`): while it is hidden and not ticked, its form cannot be sent, and nothing says why. Hide the whole form instead.
 
 Those of fonts and icons are for the product, not for the model: it cannot pass a font or an icon.
 

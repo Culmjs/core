@@ -1,11 +1,13 @@
 import {
   walk,
+  type Layout,
   type Node,
   type Problem,
   type SiteDocument,
   type SurfaceProfile,
 } from '../document/index.ts'
 import { whenDecls } from '../document/layers.ts'
+import { shownOn, styleHidden } from '../document/visibility.ts'
 import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
@@ -107,15 +109,25 @@ function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
   return [...out.values()]
 }
 
-/** The required boxes that a state or a field of the row can hide. Nobody can tick one then and it is never skipped, so its form cannot be sent. */
-function consentNotices(shell: Node): Problem[] {
+/** The required boxes that a state, a field of the row, a width, the layout or the scheme can hide. Nobody can tick one then and it is never skipped, so its form cannot be sent. */
+function consentNotices(shell: Node, layout: Layout): Problem[] {
   const out: Problem[] = []
   const visit = (w: Node, inForm: boolean, by?: string) => {
-    if (inForm)
-      by =
-        w.style?.when?.find(x =>
-          whenDecls(x).some(([, d]) => d.hidden !== undefined),
-        )?.state ?? by
+    const s = w.style
+    if (inForm) {
+      const state = s?.when?.find(x =>
+        whenDecls(x).some(([, d]) => d.hidden !== undefined),
+      )?.state
+      if (state) by = `"${state}"`
+      else if (s?.atWidth?.some(x => x.decl.hidden)) by = 'a width'
+      else if (
+        !shownOn(w, layout) ||
+        styleHidden(s, layout) ||
+        styleHidden(s, layout, true) ||
+        (layout === 'tablet' && (s?.md?.hidden || s?.sm?.hidden))
+      )
+        by = 'its layout or scheme'
+    }
     const p = w.props ?? {}
     if (
       by &&
@@ -128,7 +140,7 @@ function consentNotices(shell: Node): Problem[] {
         rule: 'surface.consent',
         nodeId: w.id,
         path: 'props.required',
-        message: `The required box "${String(p.label ?? '').slice(0, 80)}" can be hidden by "${by}". While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`,
+        message: `The required box "${String(p.label ?? '').slice(0, 80)}" can be hidden by ${by}. While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`,
       })
     w.children?.forEach(c => visit(c, inForm || w.kind === 'form', by))
   }
@@ -247,7 +259,7 @@ export function compileSurface(
       notices: [
         ...fontNotices(used, fontBase, fonts),
         ...iconNotices(p.shell, icons),
-        ...consentNotices(p.shell),
+        ...consentNotices(p.shell, profile.layout),
       ],
     }
   } catch (e) {

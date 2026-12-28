@@ -238,9 +238,9 @@ test('a plug-in block whose default would tick a required box leaves it empty, a
   says(set, TICKED, 'props.checked', 'b.agree')
 })
 
-test('a required box in a form that a state or a row can hide opens the surface with a notice, once', () => {
+test('a required box in a form that a state, a row, a width or the layout can hide opens the surface with a notice, once', () => {
   const says = (by: string) =>
-    `The required box "I agree" can be hidden by "${by}". While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`
+    `The required box "I agree" can be hidden by ${by}. While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`
   const hidden = (state: string, is: string, dark = false) => ({
     style: {
       when: [
@@ -268,11 +268,11 @@ test('a required box in a form that a state or a row can hide opens the surface 
   const must = { required: true }
   assert.deepEqual(
     told(inRows(form(box(must, hidden('item.title', 'A'))))),
-    told1('item.title'),
+    told1('"item.title"'),
   )
   assert.deepEqual(
     told(inRows(form(box(must, hidden('item.title', 'A', true))))),
-    told1('item.title'),
+    told1('"item.title"'),
   )
   assert.deepEqual(
     told({
@@ -281,8 +281,25 @@ test('a required box in a form that a state or a row can hide opens the surface 
       ),
       state: more,
     } as Node),
-    told1('more'),
+    told1('"more"'),
   )
+  for (const [style, by] of [
+    [{ atWidth: [{ min: 300, decl: { hidden: true } }] }, 'a width'],
+    [
+      { phone: { hidden: true } },
+      P.layout === 'phone' && 'its layout or scheme',
+    ],
+    [{ base: { hidden: true } }, 'its layout or scheme'],
+    [{ dark: { hidden: true } }, 'its layout or scheme'],
+    [{ print: { hidden: true } }, false],
+  ] as const)
+    for (const child of [
+      box(must, { style }),
+      n('c', 'column', { style, children: [box(must)] } as never),
+    ]) {
+      const node = { ...form(child), style: { base: { queryWidth: true } } }
+      assert.deepEqual(told(node as Node), by ? told1(by) : undefined)
+    }
   // a box nobody has to tick, one that always shows, and a form that is hidden whole
   assert.equal(
     told(inRows(form(box({}, hidden('item.title', 'A'))))),

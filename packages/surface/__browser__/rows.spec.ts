@@ -1,6 +1,7 @@
 // CUJ 9a: the row being typed in keeps its text, caret and focus through every arrangement that keeps it.
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
+import type { Node } from '@culmjs/core'
 import { n, surfaceDoc } from '../../core/__tests__/surfaceKit.ts'
 import { make, rows } from '../__tests__/kit.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
@@ -373,4 +374,26 @@ test('a question folded away in a closed details still holds the form back, and 
   )
   await p.page.evaluate(`${at('mail')}.querySelector('input').value = 'a@b.co'`)
   assert.equal(await send(), 1)
+})
+
+test('a question that the row hides inside a closed details does not hold the form back', async () => {
+  const doc = asking({ name: 'subject' }, HIDDEN[0]![1], false)
+  const fold = (w: Node): Node =>
+    w.id === 'q'
+      ? n('wrap', 'box', {
+          children: [
+            n('d', 'details', {
+              props: { summary: 'More' },
+              children: [n('in', 'box', { children: [w] })],
+            }),
+          ],
+        })
+      : { ...w, ...(w.children && { children: w.children.map(fold) }) }
+  doc.pages[0]!.root = fold(doc.pages[0]!.root)
+  const s = make({ look: undefined, document: doc, data: rows(A, B) })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  assert.deepEqual(await press('b', '1'), [{}])
+  assert.deepEqual(await press('b', '2'), [])
 })
