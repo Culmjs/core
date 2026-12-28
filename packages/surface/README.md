@@ -229,7 +229,7 @@ List an island in `profile.islands`, register it with `drawn: 'host'`, and give 
 
 ## In a page of a Culm site
 
-`"module": "@culmjs/surface/page"` in `islands/<name>.json` puts a surface in a page of a site, and `answerPage({ open, onEvent })` answers it on your server. See [surface-in-a-page.md](https://github.com/Culmjs/core/blob/main/docs/app/surface-in-a-page.md).
+`"module": "@culmjs/surface/page"` in `islands/<name>.json` puts a surface in a page of a site, and `answerPage({ open, onEvent })` answers it on your server. See [surface-in-a-page.md](https://github.com/Culmjs/core/blob/main/docs/app/surface-in-a-page.md). A script that makes tools of such a surface drops all its old ones each time it hears `culm:surface` on `document`, before it makes new ones: after a restart, or a change of person the page cannot see, the view is the same object with the next surface in it.
 
 ## Client mode
 

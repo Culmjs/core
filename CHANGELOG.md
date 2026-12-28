@@ -267,6 +267,7 @@ const made = createSurface({
 ```
 
 - **A surface in a page has a new sentence of its own, `restarted`, beside `failed`.** Both are English unless the site gives them, so a site in another language adds `restarted` to the settings of its island: in the `settings` list of the plug-in, and in each block. It says "This part of the page had to start again. Nothing was sent. Please type it again."
+- **A script that makes tools of a surface in a page drops all its old ones each time it hears `culm:surface`**, before it makes new ones. After a restart, or a change of person the page cannot see, the view is the same object with the next surface in it, so an old tool would act on that one.
 - **A page left open over the update needs a reload, or `surface.snapshot()`.** The mount of 0.0.1-beta.10 throws on a change of style of a surface, and on a control it cannot report, and keeps what it shows. Catch what `view.patch` throws and draw the whole state, and answer an event that has no `v` with it: the [README of `@culmjs/surface`](packages/surface/README.md#when-a-patch-is-missed-or-refused) has both in a few lines. `answerPage` does its half itself. **When the person changes, reload such a page, or destroy the view and mount again:** that mount does not know `reset`, so what the first person typed stays in its field and is sent with the next person's form. A surface that holds a new control needs the reload.
 
 ## [0.0.1-beta.10] - 2026-12-20
