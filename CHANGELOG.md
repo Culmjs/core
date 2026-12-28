@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A chart takes `min` and `max`**, the ends of its axis, so a line between 20,900 and 21,300 shows its shape. A `spark` takes them too. A value outside them is refused, and so is a bar chart whose axis leaves out 0.
 - **`phone` on a chart**: `"phone": { "view": [360, 240] }` draws it a second time, and screens up to 600 px wide show that one, with words that can be read. Labels that would touch are thinned there.
 - **`format` on a chart**: `{ "currency": "GBP" }`, `{ "unit": " °C" }` or both, for the numbers of the axis of a bar, line or area chart.
+- **`culm check` advises a `label` on a chart that has none** (`chart-label`), since a screen reader says nothing of it. It is advice and fails no check. `accept` keeps it quiet where the text beside the chart says it.
 - **A page takes `description`, `image` and `jsonLd`**, written in its head as a description, a share card and structured data. A folder site could only put the same tags on every page.
 - **`url` in `site.json`** says where the site is published. Each page then names its full address, and the build writes `sitemap.xml`.
 - **`notFound: true` on a page** writes it to `404.html`, which hosts serve for an address the site does not have. `culm dev` serves it too.

@@ -4001,6 +4001,44 @@ test('all-stacked: a sticky block beside an article is beside it', () => {
   assert.deepEqual(at(80), ['root'])
 })
 
+test('chart-label: the charts of a page with no label are one line of advice, which leaves out one that accepts it', () => {
+  const chart = (id: string, more: Partial<Node> = {}) => ({
+    ...shapeNode(id, {
+      geometry: { type: 'chart', chart: 'spark', series: [{ values: [1] }] },
+      ...more.props,
+    } as never),
+    ...(more.accept && { accept: more.accept }),
+    ...(more.bind && { bind: more.bind }),
+  })
+  const at = (...charts: Node[]) =>
+    run([layout('phone', 390, [])], page(...charts)).filter(
+      f => f.check === 'chart-label',
+    )
+  const accept = { 'chart-label': 'The text beside it says it.' }
+  const [one, ...none] = at(chart('a'), chart('b', { props: { label: ' ' } }))
+  assert.deepEqual(none, [])
+  assert.deepEqual(one!.nodes, ['a', 'b'])
+  assert.equal(one!.advice, true)
+  assert.equal(failsCheck(one!), false)
+  assert.match(one!.message, /"a".*"b".*are charts with no label.*"accept"/)
+  // one that accepts it is not named beside one that does not
+  assert.deepEqual(
+    at(chart('a', { accept }), chart('b')).map(f => [f.nodes, f.accepted]),
+    [[['b'], undefined]],
+  )
+  assert.deepEqual(
+    at(chart('a', { accept })).map(f => f.accepted),
+    ['The text beside it says it.'],
+  )
+  assert.deepEqual(
+    at(
+      chart('a', { props: { label: 'Sales rose' } }),
+      shapeNode('s', { ...rect, fill: 'brand' }),
+    ),
+    [],
+  )
+})
+
 test('chart-language: a chart that writes numbers in a language Culm does not know is one line of advice', () => {
   const chart = (id: string, more: object) =>
     shapeNode(id, {
