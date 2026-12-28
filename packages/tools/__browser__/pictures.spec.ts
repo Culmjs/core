@@ -793,6 +793,28 @@ test('a picture in a strip, a closed tab or a dialog is fetched just before a vi
   assert.deepEqual(await s.p.evaluate(BLANK), [])
   await s.p.close()
 
+  // the focus of a keyboard, and a finger as it comes down, ask as the pointer does; each with no other event before it
+  const keys = await open(390, html)
+  keys.release()
+  await keys.go()
+  await settle(300)
+  const last = async () => {
+    await settle(300)
+    return /^\/(\w+)-/.exec(keys.asked.at(-1)!)![1]
+  }
+  assert.equal(await last(), 'hero')
+  await keys.p.tab()
+  assert.equal(
+    await keys.p.evaluate('document.activeElement.textContent'),
+    'pmoss',
+  )
+  assert.equal(await last(), 'pm0')
+  await keys.p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent === 'qmoss').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))`,
+  )
+  assert.equal(await last(), 'qm0')
+  await keys.p.close()
+
   // with no script the browser takes no notice of `loading`: every picture comes with the page
   const off = await open(390, html)
   await off.p.setScripts(false)
