@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- - `language` on a code text colours its words in the build, with no script: `js`, `json`, `html`, `css`, `sh`, `py`, `go`, `rust`, `java`, `sql`, `yaml` and `diff`. `styles.code` sets the site's own colours, and the fence of the Markdown twin names the language ([overview.md](docs/overview.md)).
 - - `redirects` in `site.json` keeps old addresses working: each leads to a page, a section of one or an `https:` address. The build writes them for the host (`vercel.json`, `firebase.json`, `_redirects`), or a small page at each old address, and `setSite` takes them ([folder-sites.md](docs/folder-sites.md#sitejson)).
 - - `culm dev`, `culm build` and `culm check` take `--plugin <folder>`: the code plug-in you are writing runs from its folder, in TypeScript if you like, with no install, and `culm dev` loads it again on each save. Only a command line can name it ([folder-sites.md](docs/folder-sites.md#a-plug-in-you-are-writing)).
 - **`culm build`, `culm check` and a write reply say what a page asks for and leaves out.** An icon Culm does not have, a link to a page that is not there, a block hidden at every width, `textColumns` on a row, column or list, and `letters` motion on a joined script. Build and check also name a value from `site` that nobody supplies, and the build a live list that shows fewer rows than `repeat.max`. None of them fails the build. The list is `silentLosses(doc, data?)` in `@culmjs/core/measure`.

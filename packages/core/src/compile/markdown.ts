@@ -165,11 +165,11 @@ function codeSpan(code: string): string {
 }
 
 /** `code` in a fence one backtick longer than its longest run of backticks (three at least), so nothing in it can end the fence. */
-function fence(code: string): string {
+function fence(code: string, language = ''): string {
   // not `Math.max(...)`: a long text has more runs than a call takes arguments
   const n = Math.max(ticks(code), 2) + 1
   const f = '`'.repeat(n)
-  return `${f}\n${code.replace(/\n+$/, '')}\n${f}`
+  return `${f}${language}\n${code.replace(/\n+$/, '')}\n${f}`
 }
 
 function rowsOf(e: HtmlNode, rows: HtmlNode[] = []): HtmlNode[] {
@@ -268,7 +268,12 @@ function blocks(cs: Child[], src: string | undefined): string[] {
         if (s !== undefined) out.push(`Live content: ${escapeInline(s)}`)
       } else if (c.tag === 'pre') {
         const t = rawText(c)
-        if (t.trim()) out.push(fence(t))
+        const inner = kids(c)[0]
+        const [, language] =
+          /^language-(\w+)$/.exec(
+            (isEl(inner) && attr(inner, 'class')) || '',
+          ) ?? []
+        if (t.trim()) out.push(fence(t, language))
       } else if (c.tag === 'p' || c.tag === 'label' || c.tag === 'caption') {
         const t = tidy(inline(c))
         if (t) out.push(atStart(t))

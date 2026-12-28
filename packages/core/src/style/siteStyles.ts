@@ -1,10 +1,18 @@
-import { hint, missingRefs, PROPS, SPACE_STEPS, STYLE_ID_RE } from './decl.ts'
+import {
+  checkColor,
+  hint,
+  missingRefs,
+  PROPS,
+  SPACE_STEPS,
+  STYLE_ID_RE,
+} from './decl.ts'
 import {
   type Decl,
   type Look,
   type SiteShadowValue,
   type SiteStyles,
 } from '../document/index.ts'
+import { CODE_PARTS } from '../document/codeLanguages.ts'
 import { isObj } from '../document/rules.ts'
 
 /** The paragraph text styles the Studio offered before site styles; Lead, Body, Eyebrow and Muted keep these values. */
@@ -97,9 +105,15 @@ export function checkSiteStyles(
     !isObj(v) ||
     Object.keys(v).some(
       k =>
-        !['colors', 'text', 'space', 'shadows', 'motion', 'textRange'].includes(
-          k,
-        ),
+        ![
+          'colors',
+          'text',
+          'space',
+          'shadows',
+          'motion',
+          'textRange',
+          'code',
+        ].includes(k),
     )
   )
     return {
@@ -236,6 +250,21 @@ export function checkSiteStyles(
       },
     ]
   })
+  const code = v.code
+  if (code !== undefined) {
+    const wrong = isObj(code)
+      ? Object.keys(code).find(
+          k =>
+            !(CODE_PARTS as readonly string[]).includes(k) ||
+            checkColor(code[k]) === undefined ||
+            missingRefs({ color: code[k] } as Decl, known).length > 0,
+        )
+      : ''
+    if (wrong !== undefined)
+      problems.push(
+        `styles.code${wrong && ` "${wrong.slice(0, 40)}"`} is not allowed: it holds colours for ${CODE_PARTS.join(', ')}, each ${hint('color')}`,
+      )
+  }
   const sp = v.space
   const space =
     isObj(sp) &&
@@ -262,6 +291,7 @@ export function checkSiteStyles(
           shadows,
           ...(v.motion === 'off' ? { motion: 'off' as const } : {}),
           ...(range ? { textRange: range } : {}),
+          ...(code !== undefined ? { code: code as SiteStyles['code'] } : {}),
         },
         problems,
       }

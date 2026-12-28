@@ -1,3 +1,4 @@
+import { CODE_NAMES } from './codeLanguages.ts'
 import { EMBED_PROVIDERS } from './embed.ts'
 import { isObj } from './rules.ts'
 import type { CoreKind, Decl, Kind, Node, StyleLayer } from './types.ts'
@@ -594,6 +595,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       disabled,
       // the text's own direction, as `dir`: `auto` takes it from the first strong letter (a field's words in another script than the page's)
       dir: { ...sel(['auto', 'ltr', 'rtl']), unlisted: true },
+      // of a code text, whose words the build colours by it
+      language: { ...sel(CODE_NAMES), unlisted: true },
       // a heading's own address on the page (`/guide#old-history`), written as given
       anchor: { type: 'text', maxLength: 64, unlisted: true },
       lang,

@@ -1,4 +1,5 @@
 import type { CheckId } from './checkIds.ts'
+import type { CodePart } from './codeLanguages.ts'
 import type { Backend, Grant, Live, LiveSource, SiteValue } from './app.ts'
 import type { Motion } from './motion.ts'
 import type { ShaderSettings } from './shader/types.ts'
@@ -204,6 +205,8 @@ export type SiteStyles = {
     max: number
     /** Opt-in H1/H2 display scale, with tighter default leading and tracking. */ displayMax?: number
   }
+  /** The colours of the code texts that name a `language`; a part left out has a default that reads on the ground of its block. */
+  code?: Partial<Record<CodePart, Color>>
 }
 /** The colours and shadows a plug-in ships. Every id starts with `<namespace>-`; a site may use them like its own, and a site style with the same id wins. */
 export type PluginStyles = {

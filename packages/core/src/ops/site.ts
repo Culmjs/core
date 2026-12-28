@@ -334,8 +334,16 @@ export const setFonts: OpFn<'setFonts'> = (doc, _registry, op) => {
   )
 }
 
-const STYLE_KEYS = ['colors', 'text', 'space', 'shadows', 'motion', 'textRange']
-const OPTIONAL_STYLE_KEYS = ['motion', 'textRange']
+const STYLE_KEYS = [
+  'colors',
+  'text',
+  'space',
+  'shadows',
+  'motion',
+  'textRange',
+  'code',
+]
+const OPTIONAL_STYLE_KEYS = ['motion', 'textRange', 'code']
 
 export const setSiteStyles: OpFn<'setSiteStyles'> = (doc, _registry, op) => {
   const o = op as unknown as Fields

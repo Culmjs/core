@@ -11,6 +11,7 @@ import {
 } from '../document/index.ts'
 import { dropSamples } from '../document/samples.ts'
 import { resolveHas } from '../document/has.ts'
+import { colourCode } from './codeColours.ts'
 import { nodeCanShow } from '../document/visibility.ts'
 import {
   choices,
@@ -618,6 +619,7 @@ export function prepare(
     slot: {},
     children: done.map(d => d.tree),
   })
+  colourCode(shell, doc.look, styles)
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,

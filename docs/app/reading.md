@@ -69,7 +69,7 @@ The twin has its own Markdown writer and its own escape. The HTML escape is not 
 
 Everything else comes out as it was typed: `Photograph: acediscovery, CC BY 4.0.` has no backslash. The runs of one text are escaped where they meet too, so `!` before a link makes no image.
 
-**A `pre` is the one exception.** It is written as a fenced code block, its text as it is (line breaks and indents kept, hidden and `raw` nodes left out), inside a fence of backticks one longer than the longest run of backticks in it, and at least three. A parser reads a fenced block as literal code, so no escape is needed or written there, and nothing in it can end the fence.
+**A `pre` is the one exception.** It is written as a fenced code block, its text as it is (line breaks and indents kept, hidden and `raw` nodes left out), inside a fence of backticks one longer than the longest run of backticks in it, and at least three. A parser reads a fenced block as literal code, so no escape is needed or written there, and nothing in it can end the fence. The fence names the `language` of a code text that has one.
 
 So `[x](javascript:alert(1))` in a page's text is written as `\[x\](javascript:alert(1))`, and a line that starts `# ` in the text is not a heading in the twin. Link destinations from the page are written inside `<...>` with `<`, `>`, whitespace, backslash and `|` percent-encoded.
 

@@ -1,5 +1,6 @@
 import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { CheckId } from '../document/checkIds.ts'
+import { CODE_NAMES } from '../document/codeLanguages.ts'
 import { LANG_RE } from '../document/languages.ts'
 import {
   KINDS,
@@ -2502,6 +2503,18 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         refs,
         w.kind === 'text' && pr.level === 'code',
       )
+      if (k === 'language' && w.kind === 'text') {
+        const own = !p
+          ? pr.level !== 'code'
+            ? '"language" is for a text with the level "code".'
+            : Array.isArray(pr.runs) &&
+                pr.runs.some(r => isObj(r) && (r.style ?? r.dark) !== undefined)
+              ? 'The text has a language and colours of its own: keep one.'
+              : ''
+          : `The language ${choices([String(v)])} is not known. Known: ${CODE_NAMES.join(', ')}.`
+        if (own) say(own, 'props.language', p?.code)
+        continue
+      }
       // a details' summaryIcon has its own sentences (validate/summary.ts)
       if (p && !(w.kind === 'details' && k === 'summaryIcon'))
         say(`Its ${k} ${p.message}`, `props.${k}`, p.code)

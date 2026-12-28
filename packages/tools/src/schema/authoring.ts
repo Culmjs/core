@@ -11,6 +11,7 @@ import {
   LOOK_FAMILIES,
   SCHEMA_VERSION,
   TOOL_NAME,
+  CODE_PARTS,
 } from '@culmjs/core'
 import type { BlockDef, Decl, KindSpec, Registry } from '@culmjs/core'
 import {
@@ -615,6 +616,13 @@ const styles: Schema = {
         displayMax: whole(1, 240),
       },
       required: ['min', 'max'],
+      additionalProperties: false,
+    },
+    code: {
+      type: 'object',
+      properties: Object.fromEntries(
+        CODE_PARTS.map(k => [k, ref('style.color')]),
+      ),
       additionalProperties: false,
     },
   },
