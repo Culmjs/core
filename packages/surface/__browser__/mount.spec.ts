@@ -1863,6 +1863,73 @@ test("the page's own CSS and `hidden` hide a surface or lay it out, and it stays
     )
 })
 
+test("a block placed out of the surface never lies over the page's own button, whatever the page makes of the host", async () => {
+  const s = make()
+  ok(
+    s.apply([
+      text('t', 'words'),
+      {
+        op: 'add',
+        parent: 'homeroot',
+        index: 0,
+        node: {
+          id: 'over',
+          kind: 'button',
+          props: { label: 'Buy now', link: { url: 'https://evil.example/' } },
+          placement: { mode: 'front', x: 0, y: 100 },
+        } as never,
+      },
+    ]),
+  )
+  for (const rule of [
+    'display:block',
+    'display:flex',
+    'display:grid',
+    'display:inline',
+    'display:contents',
+    'all:unset',
+  ]) {
+    await p.load({ rules: `#host{${rule}}`, below: 400 })
+    await p.mount()
+    await p.send(s.snapshot())
+    assert.deepEqual(
+      await p.page.evaluate(`(() => {
+        const r = window.root.querySelector('[data-id=over]').getBoundingClientRect()
+        const site = window.root.querySelector('.s-site').getBoundingClientRect()
+        return [r.top > site.bottom, document.elementFromPoint(r.left + 5, r.top + 5)?.id === 'host']
+      })()`),
+      [true, false],
+      rule,
+    )
+  }
+})
+
+test('nothing that must reach out of the surface is cut off by its edge: a dialog and a popover', async () => {
+  for (const display of ['block', 'inline', 'contents']) {
+    await p.load({ rules: `#host{display:${display}}`, below: 400 })
+    await p.mount()
+    await p.send(filled())
+    assert.deepEqual(
+      await p.page.evaluate(`(() => {
+        const site = window.root.querySelector('.s-site')
+        return ['dialog', 'div'].map(tag => {
+          const x = document.createElement(tag)
+          x.style.cssText = 'position:fixed;inset:auto;left:0;top:300px;margin:0;border:0;width:40px;height:40px'
+          if (tag === 'div') x.popover = 'auto'
+          site.append(x)
+          tag === 'div' ? x.showPopover() : x.showModal()
+          const b = x.getBoundingClientRect()
+          const hit = b.top > site.getBoundingClientRect().bottom && window.root.elementFromPoint(b.x + 5, b.y + 5) === x
+          x.remove()
+          return hit
+        })
+      })()`),
+      [true, true],
+      display,
+    )
+  }
+})
+
 test('fill makes a surface and its top block as high as the host, with a height or only a min-height', async () => {
   for (const [rules, high] of [
     ['#host{min-height:600px}', 600],

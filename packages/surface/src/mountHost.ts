@@ -65,9 +65,9 @@ const setValue = (x: Element, v: string | boolean) => {
 const offers = (x: Element, v: string | boolean) =>
   [...x.querySelectorAll('option,input')].some(o => attr(o, 'value') === v)
 const HOST_STYLE = [['contain', 'layout paint']] as const
-/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`. */
+/** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`, and in an older WebKit it does not cut off there without `overflow`. */
 const HOST_CSS =
-  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important}[data-move]{touch-action:none}'
+  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important;overflow:clip!important}[data-move]{touch-action:none}'
 /** With `fill`: the root is as high as the host, and its top block as the root. */
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'

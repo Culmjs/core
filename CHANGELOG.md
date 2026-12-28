@@ -144,6 +144,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A surface stays in its box in Safari too**, when the page makes the host `inline` or `contents`: a block placed outside it could lie over the page's own buttons.
 - **No address reaches your page through the settings of an island it draws.** In such a setting an `asset` takes only the plain id of a file, a `link` what every link of a surface takes, and a `color` no address; else it is refused with `surface.src`. A `text` setting can hold anything: treat it as text, never as HTML or an address.
 - **A page that is open while the server is updated goes on.** The mount of 0.0.1-beta.10 threw on a number field, a choice button and a table header of a newer server. `nodes` of a patch now holds what that mount can draw, and the new `newer` the full entries where they differ. Code that reads a patch itself takes `patch.newer?.[id] ?? patch.nodes[id]`. A control that mount cannot report still needs a reload, and `nodes` holds an entry it always refuses for one: it drew a plain checkbox, and reported it as `"on"` when nobody had ticked it.
 - **A write fetches the icons of a use of a piece it writes**, named in its `set`, its `overrides` or the piece itself. The write was accepted, and the build then refused the icon it did not have.
