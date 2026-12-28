@@ -469,6 +469,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     })
   // The editor shows a layer in place: a popover or dialog would be hidden there.
   const layer =
+    ctx.parts &&
     ctx.mode === 'live' &&
     typeof p.layer === 'string' &&
     LAYERS.includes(p.layer)
@@ -490,25 +491,26 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     typeof p.layer === 'string' &&
     LAYERS.includes(p.layer) &&
     w.style?.base?.transition?.opening === true
-  const lp: Attrs = layer
-    ? {
-        id: domId(w.id),
-        popover: layer === 'dialog' ? undefined : layer.slice(8),
-        'data-s-open':
-          layer === 'popover-manual' && p.open === true ? '' : undefined,
-        closedby:
-          layer === 'dialog' &&
-          typeof p.closedBy === 'string' &&
-          CLOSEDBY.includes(p.closedBy)
-            ? p.closedBy
-            : undefined,
-      }
-    : drawnOpen
-      ? { open: '' }
-      : {}
+  const lp: Attrs =
+    ctx.parts && layer
+      ? {
+          id: domId(w.id),
+          popover: layer === 'dialog' ? undefined : layer.slice(8),
+          'data-s-open':
+            layer === 'popover-manual' && p.open === true ? '' : undefined,
+          closedby:
+            layer === 'dialog' &&
+            typeof p.closedBy === 'string' &&
+            CLOSEDBY.includes(p.closedBy)
+              ? p.closedBy
+              : undefined,
+        }
+      : drawnOpen
+        ? { open: '' }
+        : {}
   // A container named by a text on the page: a div becomes a group.
   const by =
-    layer === 'dialog'
+    ctx.parts && layer === 'dialog'
       ? dialogName(w, id => !!ctx.targets?.has(id))
       : p.labelledBy
   const named: Attrs =

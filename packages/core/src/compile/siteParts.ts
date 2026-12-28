@@ -15,6 +15,7 @@ import {
   missing,
   onHover,
   siteForm,
+  skips,
 } from './siteElements.ts'
 import { valueChoices } from '../document/choices.ts'
 import { followIn } from '../document/follows.ts'
@@ -22,6 +23,7 @@ import { rowMarks } from './rows.ts'
 import { fit, FIT_CSS, fitExact } from './fitExact.ts'
 import { printedColours } from './motion.ts'
 import { motionRefs } from './motionTracks.ts'
+import { backdropFade, backdropFill, holdLayer } from './opening.ts'
 import { sitePrint } from './sitePrint.ts'
 import { siteIsland } from './islands.ts'
 import { mathRun } from './math.ts'
@@ -63,6 +65,9 @@ export const SITE_PARTS = {
   siteIsland,
   anchored,
   appearPulses,
+  backdropFade,
+  backdropFill,
+  holdLayer,
   editorWidths,
   scrollRules,
   embed,
@@ -71,5 +76,6 @@ export const SITE_PARTS = {
   missing,
   onHover,
   siteForm,
+  skips,
 }
 export type SiteParts = typeof SITE_PARTS
