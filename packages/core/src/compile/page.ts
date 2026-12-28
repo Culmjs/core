@@ -48,6 +48,7 @@ import {
 import type { FontRef } from '../document/index.ts'
 import {
   BASE_SCRIPT,
+  CALENDAR_SCRIPT,
   DAYS_SCRIPT,
   EMAIL_SCRIPT,
   FOLLOW_SCRIPT,
@@ -1061,6 +1062,7 @@ export function build(
       e => !!e.attrs?.['data-say'] || !!e.attrs?.['data-ls'],
     )
     const days = anyElement(site, e => !!e.attrs?.['data-day'])
+    const calendar = anyElement(site, e => !!e.attrs?.['data-cal'])
     scripts.push({
       name: 'base',
       code:
@@ -1074,7 +1076,8 @@ export function build(
         (follows ? FOLLOW_SCRIPT : '') +
         (says ? SAY_SCRIPT : '') +
         (site.attrs?.['data-q'] ? SHARE_SCRIPT : '') +
-        (days ? DAYS_SCRIPT : ''),
+        (days ? DAYS_SCRIPT : '') +
+        (calendar ? CALENDAR_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })

@@ -534,6 +534,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
           attrs: {
             ...input,
             type: kind?.type ?? (role === 'email' ? 'email' : undefined),
+            'data-cal':
+              kind?.type === 'date' && p.calendar === 'persian' && !ctx.surface
+                ? 'persian'
+                : undefined,
             'data-day': kind?.type === 'date' ? dayRule(p, ctx) : undefined,
             min: bound('min'),
             max: bound('max'),

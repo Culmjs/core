@@ -912,6 +912,8 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       },
       // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
       dir: { ...sel(['ltr', 'rtl']), unlisted: true },
+      // a date field only: chosen in this calendar, sent as YYYY-MM-DD all the same
+      calendar: { ...sel(['persian']), unlisted: true },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
       rows: {
         type: 'number',

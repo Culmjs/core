@@ -2038,6 +2038,8 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
   const today = p.input !== 'date' && [p.min, p.max].indexOf('today')
   if (today === 0 || today === 1)
     say('Only a date field can start today.', `props.${['min', 'max'][today]}`)
+  if (p.calendar !== undefined && p.input !== 'date')
+    say('Only a date field takes a calendar.', 'props.calendar')
   if (p.days !== undefined && p.input !== 'date')
     say('Only a date field takes days.', 'props.days')
   for (const k of ['min', 'max', 'step'])

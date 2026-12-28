@@ -579,3 +579,97 @@ test('a date starts today and takes only its days, and says which', async () => 
     },
   )
 })
+
+test('a Persian date is chosen in three lists and sent as its day', async () => {
+  const cal = (id: string, props: object = {}, bind?: object) =>
+    ({
+      ...field(id, { input: 'date', calendar: 'persian', ...props }),
+      ...(bind && { bind }),
+    }) as Node
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          cal('from', {
+            min: '2026-03-21',
+            max: '2028-03-19',
+            days: ['sat', 'sun'],
+            required: true,
+          }),
+          cal('birth', {}, { value: { from: 'value', field: 'born' } }),
+          cal('soon', { min: 'today' }),
+          button('send', { label: 'Send' }),
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {
+      site: {
+        languages: [{ code: 'fa', dir: 'rtl' }],
+        values: [{ name: 'born', type: 'text', initial: '', keep: 'view' }],
+      },
+    },
+    async p => {
+      const parts = (id: string) =>
+        `[...${q(id)}.closest('label').querySelectorAll('select')]`
+      const choose = (id: string, at: number, to: number) =>
+        p.evaluate(
+          `(s => { s.value = ${to}; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })) })(${parts(id)}[${at}])`,
+        )
+      const read = (id: string) =>
+        p.evaluate(`[${q(id)}.value, ...${parts(id)}.map(s => s.value)]`)
+      assert.deepEqual(
+        await p.evaluate(
+          `${parts('from')}.map(s => [s.getAttribute('aria-label'), s.required])`,
+        ),
+        [
+          ['روز', true],
+          ['ماه', true],
+          ['سال', true],
+        ],
+      )
+      assert.equal(
+        await p.evaluate(`getComputedStyle(${q('from')}).display`),
+        'none',
+      )
+      // the years between min and max, in the digits of the page
+      assert.deepEqual(
+        await p.evaluate(`[...${parts('from')}[2].options].map(o => o.text)`),
+        ['', '۱۴۰۵', '۱۴۰۶'],
+      )
+      await choose('from', 2, 1405)
+      await choose('from', 1, 1)
+      // the first of Farvardin 1405 is Saturday 21 March 2026; the third is a Monday, which cannot be chosen
+      assert.deepEqual(
+        await p.evaluate(
+          `[1, 2, 3].map(n => ${parts('from')}[0].options[n].disabled)`,
+        ),
+        [false, false, true],
+      )
+      await choose('from', 0, 1)
+      assert.deepEqual(await read('from'), ['2026-03-21', '1', '1', '1405'])
+      assert.equal(
+        await p.evaluate(`document.querySelector('form').checkValidity()`),
+        true,
+      )
+      // half a date holds the form, in a field that may be left empty
+      await choose('soon', 1, 2)
+      assert.equal(
+        await p.evaluate(`document.querySelector('form').checkValidity()`),
+        false,
+      )
+      await choose('soon', 1, 0)
+      // a site value fills the lists, and a reset brings it back
+      await p.evaluate(`__culm.set('born', '1979-02-11')`)
+      await p.evaluate(`new Promise(r => setTimeout(r, 10))`)
+      assert.deepEqual(await read('birth'), ['1979-02-11', '22', '11', '1357'])
+      await choose('birth', 0, 23)
+      assert.equal(((await read('birth')) as string[])[0], '1979-02-12')
+      await p.evaluate(`document.querySelector('form').reset()`)
+      await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
+      assert.deepEqual(await read('birth'), ['1979-02-11', '22', '11', '1357'])
+      assert.deepEqual(await read('from'), ['', '', '', ''])
+    },
+  )
+})

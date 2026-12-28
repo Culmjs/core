@@ -208,6 +208,8 @@ There is no field for a file.
 
 Another day is refused with "Choose Tuesday, Wednesday, or Sunday.": the browser names the days in the page's language, and the [label](folder-sites.md#sitejson) `wrongDay` is the sentence, with `{days}` where they go. The browser's calendar cannot grey out a day of the week, so the visitor hears of it on choosing one. Both need a script: the server checks the day too, which it must for a page with scripts off.
 
+`"calendar": "persian"` on a `date` puts three lists in place of the browser's control: day, month and year, with the names and digits of the page's language. The form still sends `YYYY-MM-DD`. The years run from `min` to `max`, or from 100 years back to 10 ahead, and a day outside `min`, `max` and `days` cannot be chosen. With scripts off, or in a browser that does not know the calendar, the browser's own control stays.
+
 ## A field that starts from data
 
 `bind` fills a field: `value` on every field but a password, a checkbox and a switch, and `checked` on those last two.

@@ -183,13 +183,15 @@ var v=A(d.documentElement,"data-v-"+A(e,"data-vf"));
 if(v==null||e._fu||e._fv===v)return;
 e._fv=v;
 all(C,i=>{
+if(i._c)return;
 if(i.type=="checkbox")i.checked=i.defaultChecked=v=="true";
 else if(i.type=="radio")i.checked=i.defaultChecked=i.value==v;
 else{
 if(i.options)[...i.options].forEach(x=>x.defaultSelected=x.value==v);
 else i.defaultValue=v;
 i.value=v;
-if(i.options&&!i.value)i.value=""
+if(i.options&&!i.value)i.value="";
+if(i._z)i._z()
 }
 },e)
 });
@@ -306,4 +308,66 @@ all=()=>{try{d.querySelectorAll("input[data-day]").forEach(set)}catch(e){}};
 ["input","change","focusin"].map(n=>EventTarget.prototype.addEventListener.call(d,n,all));
 new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
 all()
+})())`
+
+/**
+ * Added only for a date field with a `calendar` (`data-cal` on its input): three selects, day, month and year, stand in for the browser's own
+ * control, which stays in the form out of sight and holds the day as YYYY-MM-DD. Names and digits come from `Intl` in the page's language.
+ * The days part runs before it, so a `min` of today is there to read. `_z` on the input shows its value in the selects: the follow part calls it.
+ * Once one of the three is chosen the others are required, or a half date would be sent as none.
+ * A browser with no `Intl` for this throws before anything is changed, and keeps its own control.
+ */
+export const CALENDAR_SOURCE = `;document._Z||(document._Z=1,(function(){
+var d=document,L=d.documentElement.lang||"en",D=864e5,
+F=(l,o)=>new Intl.DateTimeFormat(l+"-u-ca-persian",Object.assign({timeZone:"UTC"},o)),P,
+at=t=>{var o={};(P=P||F("en",{year:"numeric",month:"numeric",day:"numeric"})).formatToParts(t).forEach(p=>o[p.type]=parseInt(p.value));return[o.year,o.month,o.day]},
+start=y=>{for(var t=Date.UTC(y+621,2,18);;t+=D){var a=at(t);if(a[1]==1&&a[2]==1)return t}},
+day=(y,m)=>start(y)+(m<7?(m-1)*31:186+(m-7)*30)*D,
+size=(y,m)=>m<7?31:m<12?30:(start(y+1)-day(y,12))/D,
+num=n=>new Intl.NumberFormat(L,{useGrouping:false}).format(n),
+name=k=>new Intl.DisplayNames(L,{type:"dateTimeField"}).of(k),
+make=i=>{
+var g=d.createElement("span"),l=i.closest("label"),A=k=>i.getAttribute(k),S={},busy,rq=i.required,dr=A("data-req")!=null,
+a=i.min?Date.parse(i.min):-9e15,b=i.max?Date.parse(i.max):9e15,wd=JSON.parse(A("data-day")||"{}").days,
+no=t=>t<a||t>b||wd&&!wd.includes(new Date(t).getUTCDay()),
+y1=i.min?at(a)[0]:at(Date.now())[0]-100,y2=i.max?at(b)[0]:at(Date.now())[0]+10,
+opt=(s,l)=>{var v=s.value;s.replaceChildren(new Option("",""),...l.map(x=>{var o=new Option(x[1],x[0]);o.disabled=!!x[2];return o}));s.value=l.some(x=>x[0]==v&&!x[2])?v:""},
+fill=()=>{var y=+S.year.value,m=+S.month.value;opt(S.day,[...Array(y&&m?size(y,m):31)].map((_,k)=>[k+1,num(k+1),y&&m&&no(day(y,m)+k*D)]))},
+need=x=>{for(var k in S)if(!dr)S[k].required=rq||!!x},
+out=()=>{
+fill();
+var y=+S.year.value,m=+S.month.value,x=+S.day.value,v=y&&m&&x?new Date(day(y,m)+(x-1)*D).toISOString().slice(0,10):"";
+need(y||m||x);
+if(i.value==v)return;
+i.value=v;busy=1;
+["input","change"].map(n=>i.dispatchEvent(new Event(n,{bubbles:true})));
+busy=0
+},
+show=()=>{
+if(busy)return;
+var x=i.value?at(Date.parse(i.value)):["","",""];
+S.year.value=x[0];S.month.value=x[1];fill();S.day.value=x[2];
+if(!S.day.value)i.value="";
+need(i.value)
+};
+g.className="s-cal";g.setAttribute("role","group");
+A("aria-labelledby")?g.setAttribute("aria-labelledby",A("aria-labelledby")):g.setAttribute("aria-label",A("aria-label")||l.firstChild.textContent);
+if(A("aria-describedby"))g.setAttribute("aria-describedby",A("aria-describedby"));
+["day","month","year"].map(k=>{
+var s=S[k]=d.createElement("select");
+s.setAttribute("aria-label",name(k));
+["class","data-req","aria-invalid"].map(n=>A(n)!=null&&s.setAttribute(n,A(n)));
+s.required=i.required;s.disabled=i.disabled;s._c=1;g.append(s)
+});
+opt(S.month,[...Array(12)].map((_,k)=>[k+1,F(L,{month:"long"}).format(day(1400,k+1))]));
+opt(S.year,[...Array(y2-y1+1)].map((_,k)=>[y1+k,num(y1+k)]));
+["required","min","max","data-day","data-req"].map(k=>i.removeAttribute(k));
+i.setCustomValidity("");i.style.display="none";i.after(g);i._z=show;show();
+g.addEventListener("change",e=>{e.stopPropagation();out()});
+["input","change"].map(n=>i.addEventListener(n,show))
+},
+all=()=>d.querySelectorAll("input[data-cal]").forEach(i=>{if(!i._zz){i._zz=1;try{make(i)}catch(e){}}});
+EventTarget.prototype.addEventListener.call(d,"reset",()=>setTimeout(()=>d.querySelectorAll("input[data-cal]").forEach(i=>i._z&&i._z())));
+new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
+try{all()}catch(e){}
 })())`

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  CALENDAR_SCRIPT,
+  DAYS_SCRIPT,
+  FOLLOW_SCRIPT,
+  SAY_SCRIPT,
   compilePage,
   compileSurface,
   validateSite,
@@ -108,4 +112,61 @@ test('a tool names the days a date takes', () => {
       description: 'The day (from today on tue, wed)',
     },
   })
+})
+
+test('a calendar goes on a date field of a page', () => {
+  const page = html({ calendar: 'persian' })
+  assert.match(page, / data-cal="persian"/)
+  assert.ok(page.includes('document._Z') && page.includes('.s-cal'))
+  assert.ok(!html({}).includes('.s-cal'))
+  assert.deepEqual(said({ input: 'text', calendar: 'persian' }), [
+    'Only a date field takes a calendar.',
+  ])
+  const r = compileSurface(surfaceDoc(form(date({ calendar: 'persian' }))), {
+    registry,
+    profile: PROFILE,
+  })
+  assert.deepEqual(!r.ok && r.problems.map(p => p.message), [
+    "A surface runs no date script, so a field there takes the browser's calendar: remove calendar.",
+  ])
+})
+
+test('a part of the page script that fails leaves the rest running', () => {
+  // each part is one text of the one inline script: what throws at its start would stop the states behind it
+  const broken = new Proxy(function () {} as object, {
+    get: (_t, k) => {
+      if (k === 'documentElement') return { lang: '' }
+      if (typeof k === 'string' && k.startsWith('_')) return undefined
+      if (k === 'addEventListener') return () => {}
+      throw new Error(`no ${String(k)}`)
+    },
+    set: () => true,
+  })
+  class Watch {
+    observe() {}
+  }
+  for (const [name, code] of Object.entries({
+    FOLLOW_SCRIPT,
+    SAY_SCRIPT,
+    DAYS_SCRIPT,
+    CALENDAR_SCRIPT,
+  }))
+    assert.doesNotThrow(
+      () =>
+        new Function(
+          'document',
+          'MutationObserver',
+          'EventTarget',
+          'Element',
+          'addEventListener',
+          code,
+        )(
+          broken,
+          Watch,
+          { prototype: { addEventListener() {} } },
+          { prototype: {} },
+          () => {},
+        ),
+      name,
+    )
 })

@@ -599,6 +599,13 @@ export function surfaceProblems(
         id,
         { path: 'props.post' },
       )
+    if (kind === 'field' && p.calendar !== undefined)
+      refuse(
+        'trigger',
+        "A surface runs no date script, so a field there takes the browser's calendar: remove calendar.",
+        id,
+        { path: 'props.calendar' },
+      )
     if (kind === 'field')
       for (const k of ['days', 'min', 'max'])
         if (k === 'days' ? p.days !== undefined : p[k] === 'today')

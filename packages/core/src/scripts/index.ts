@@ -2,6 +2,7 @@
 /// <reference lib="dom" preserve="true" />
 export {
   BASE_SCRIPT,
+  CALENDAR_SCRIPT,
   DAYS_SCRIPT,
   EMAIL_SCRIPT,
   FOLLOW_SCRIPT,

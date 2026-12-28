@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A block takes `announce` and a state takes `lasts`**: a screen reader says a price or a message when it changes, and a message leaves by itself after the time given.
 - **A site value takes `query` and `pattern`**: `/track/?n=PW-4471` fills it before the first request, if the text matches.
 - **A date field takes `"today"` as `min` or `max`, and `days`**, the days of the week that can be chosen. The label `wrongDay` is what it says of another.
+- **A date field takes `"calendar": "persian"`**: day, month and year in lists, sent as `YYYY-MM-DD`.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.

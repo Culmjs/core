@@ -1,5 +1,6 @@
 import {
   BASE_SCRIPT,
+  CALENDAR_SCRIPT,
   DAYS_SCRIPT,
   EMAIL_SCRIPT,
   FOLLOW_SCRIPT,
@@ -74,6 +75,7 @@ export const BASE_PARTS: readonly string[] = [
   SAY_SCRIPT,
   SHARE_SCRIPT,
   DAYS_SCRIPT,
+  CALENDAR_SCRIPT,
 ]
 /** Whether a text is the base script and then any of its parts, each at most once and in order, and not a character more. */
 const baseKnown = (code: string) => {
