@@ -122,6 +122,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **After Back, a live search is empty, as its list is.** A value kept for the view starts again, but the browser gave the field its text back, over a list that showed every row. A field outside a form that sets such a value is now written with `autocomplete="off"`, unless it has an `autocomplete` of its own.
+- **The build names a `filter`, `more` or `turn` that does nothing**, because the list it works on is inside a row and the button is not.
 - **A button that loads a block which is still being sent does nothing until the answer.** The second `POST` was dropped, but the other actions of the click ran: a value it set was shown ("You booked N2" over a booking of N1), a dialog opened, a page changed. Such a click is now refused whole, on any button and any page.
 - **A live list that loads again no longer writes a shown value that did not change**, so a screen reader does not read it again.
 - **An address or a row's word that holds half of a character (a lone surrogate) no longer stops the build.** That half is written as U+FFFD, as a file writes it.

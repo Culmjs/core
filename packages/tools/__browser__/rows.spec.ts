@@ -2302,3 +2302,58 @@ test('a search finds Persian words typed on an Arabic keyboard, and the other wa
     assert.equal(await seen(p), `${found} 1 of 4`, asked)
   }
 })
+
+test('what sets a value kept for the view is as at first after Back, as the rows are', async t => {
+  const { p } = await open(
+    t,
+    [
+      {
+        ...node('find', 'field'),
+        props: { label: 'Find', key: 'q', input: 'search' },
+        on: [{ on: 'change', do: { value: 'train', from: 'q' } }],
+      },
+      choice(
+        'only',
+        {
+          key: 'only',
+          input: 'select',
+          options: [
+            { label: 'All', value: 'all' },
+            { label: 'Late', value: 'late' },
+          ],
+        },
+        { value: 'train', from: 'only' },
+      ),
+      {
+        ...node('full', 'field'),
+        props: { label: 'Full', key: 'full', input: 'checkbox' },
+        on: [{ on: 'change', do: { value: 'ticked', from: 'full' } }],
+      },
+      names,
+    ],
+    {
+      site: {
+        values: [
+          ...LIVE_SITE.values,
+          { name: 'ticked', type: 'boolean', initial: false, keep: 'view' },
+        ],
+      },
+    },
+  )
+  await p.evaluate(`document.querySelector('input[type=checkbox]').click()`)
+  await write(p, 'select', 'late')
+  await p.evaluate(`document.querySelector('input').focus()`)
+  await p.evaluate(`document.execCommand('insertText', false, 'wi')`)
+  await until(p, `document.querySelector('[data-v-text]').textContent == 'wi'`)
+  await p.evaluate(`setTimeout(() => (location.href = '/b'))`)
+  await arrive(p, '/b')
+  await p.evaluate(`setTimeout(() => history.back())`)
+  await arrive(p, '/')
+  await pause(100)
+  assert.deepEqual(
+    await p.evaluate(
+      `[document.querySelector('input').value, document.querySelector('select').selectedIndex, document.querySelector('input[type=checkbox]').checked, document.querySelector('[data-v-text]').textContent]`,
+    ),
+    ['', 0, false, ''],
+  )
+})

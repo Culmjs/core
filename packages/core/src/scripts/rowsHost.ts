@@ -46,7 +46,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
         .toLowerCase()
         .replace(/ß/g, 'ss')
         // Persian on an Arabic keyboard, and the signs that only shape a word
-        .replace(/ي/g, 'ی')
+        .replace(/[يى]/g, 'ی')
         .replace(/ك/g, 'ک')
         .replace(/[\u0640\u200c]/g, ''),
     // the words of a row, without those of its buttons, once for each row

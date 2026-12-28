@@ -344,6 +344,21 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       : p.input === 'radio'
         ? `r-${w.id}`
         : undefined
+  // a value kept for the view starts again when the visitor comes back, and so does the field that sets it: a browser would give it its text again
+  const starts =
+    !ctx.inForm &&
+    !ctx.surface &&
+    (Array.isArray(w.on) ? w.on : []).some(
+      t =>
+        isObj(t?.do) &&
+        'value' in t.do &&
+        ctx.doc.values?.some(
+          v =>
+            v.name === (t.do as { value: string }).value && v.keep === 'view',
+        ),
+    )
+      ? 'off'
+      : undefined
   const role = fieldRole(p)
   const bare = !str(p.label) && !!str(p.placeholder)
   const choice =
@@ -400,10 +415,11 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
     'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
+    ...(starts && { autocomplete: starts }),
   }
   // what a browser may fill a select or a message with; an input writes its own, below
   const fill = {
-    autocomplete: ctx.surface ? undefined : str(p.autocomplete) || undefined,
+    autocomplete: ctx.surface ? undefined : str(p.autocomplete) || starts,
   }
   const said = bare ? '' : str(p.label, UI[role])
   const label =
@@ -541,6 +557,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             autocomplete: ctx.surface
               ? undefined
               : str(p.autocomplete) ||
+                starts ||
                 (kind
                   ? kind.autocomplete
                   : p.name === 'name' || p.name === 'email'
