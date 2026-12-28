@@ -16,7 +16,7 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import { hasSignIn, siteStateOk } from '../document/app.ts'
+import { hasSignIn } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
@@ -97,7 +97,6 @@ import {
   checkTabs,
   claimProblems,
   heldBad,
-  stateIn,
   stateWordProblems,
   tagProblems,
   type StateScope,
@@ -109,8 +108,7 @@ import {
   checkComposedLive,
   checkLive,
   checkVariantWhen,
-  liveStateIn,
-  siteWhenBad,
+  whenBad,
 } from './live.ts'
 import {
   componentBad,
@@ -2588,29 +2586,15 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
-        if (siteStateOk(x.state)) {
-          const m = siteWhenBad(c, x.state, x.is)
-          if (m)
-            c.out.push({
-              code: 'INVALID_NODE',
-              message: m.message,
-              nodeId: idOf(w),
-              path: 'style.when',
-              ...(m.allowed ? { allowed: m.allowed } : {}),
-            })
-          continue
-        }
-        const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
-        if (!st)
-          say(
-            `Its style reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
-            'style.when',
-          )
-        else if (!st.values.includes(x.is))
-          say(
-            `Its style reacts to "${x.state}" being "${x.is}", which is not a value of that state.`,
-            'style.when',
-          )
+        const m = whenBad(c, t, e, x)
+        if (m)
+          c.out.push({
+            code: 'INVALID_NODE',
+            message: m.message,
+            nodeId: idOf(w),
+            path: 'style.when',
+            ...(m.allowed ? { allowed: m.allowed } : {}),
+          })
       }
   }
 

@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A `when` entry takes `props`**: other words for a text (`runs`) or a button (`label`) while a state has a value, on sites and surfaces. `setStyle` takes them as `props`.
 - **A state may follow a field**: `"follows": "<id>"` on a state. A question then shows for the answer that asks for it, and while it is hidden its answer is not sent, not checked and not required. A state may also follow a block, and is `on` when every field in it is right.
 - **A `when` entry takes `disabled` and `current`** in its `props`: a button that waits for its step, one row of sizes for every colour, the current step of a list.
+- **An island's act may depend on a state**: `{ "act": "bookVisit", "when": { "state": "site.signed", "is": "yes" } }` in `acts` offers it only while that holds.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.

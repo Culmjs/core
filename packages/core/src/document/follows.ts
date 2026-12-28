@@ -1,4 +1,5 @@
 import { siteStateOk, type SiteValue } from './app.ts'
+import { isObj } from './rules.ts'
 import { walk } from './tree.ts'
 import type { Node, StateDecl } from './types.ts'
 
@@ -36,6 +37,10 @@ export type Follow = {
   tables: Map<string, Row[]>
   /** The fields of a block, or the field, that such a state hides. */
   asked: Set<string>
+  /** For an island: when it offers which of its acts. */
+  acts: Map<string, [string, string, object, string][]>
+  /** The acts that are not offered at the start. */
+  held: Set<string>
 }
 
 /** Where a holder's state that follows a choice has a value, told by the control itself, so that it holds with no script. */
@@ -48,6 +53,12 @@ function holderAt({ s, field }: Held & { field: Node }, is: string): string {
   const others = valuesOf(s).slice(1)
   return `${at}:not(${has(`:is(${others.map(v => `[value="${v}"]`).join()})`)})`
 }
+
+/** The acts an island offers for a state or a value only. */
+export const offers = (w: Node) =>
+  (Array.isArray(w.acts) ? w.acts : []).flatMap(a =>
+    isObj(a) && isObj(a.when) ? [{ act: a.act, when: a.when }] : [],
+  )
 
 /**
  * What follows a field in a drawn tree: the states that do, and the `disabled` and `current` that a `when` entry sets. The tree comes back with
@@ -64,7 +75,8 @@ export function followIn(
       !!w.state?.some(s => s.follows !== undefined) ||
       !!w.style?.when?.some(
         x => x.props && ('disabled' in x.props || 'current' in x.props),
-      )
+      ) ||
+      offers(w).length > 0
   })
   if (!any) return
   const follow: Follow = {
@@ -73,6 +85,8 @@ export function followIn(
     at: new Map(),
     tables: new Map(),
     asked: new Set(),
+    acts: new Map(),
+    held: new Set(),
   }
   const holding = (w: Node, scope: ReadonlyMap<string, Held>) => {
     if (!w.state?.length) return scope
@@ -119,6 +133,26 @@ export function followIn(
           ...(o && { o: w.style?.base?.hidden === true ? 1 : 0 }),
         },
       ])
+    /** What the attribute of a state or a site value is called, and what it starts as. */
+    const read = (state: string): [string, string] => {
+      const value = siteStateOk(state)
+        ? values.find(v => v.name === state.slice(5))
+        : undefined
+      return siteStateOk(state)
+        ? [
+            `v-${state.slice(5)}`,
+            value?.secret ? 'unset' : String(value?.initial),
+          ]
+        : [`s-${state}`, scope.get(state)?.s.initial ?? 'loading']
+    }
+    for (const { act, when: x } of offers(w)) {
+      const [name, start] = read(x.state)
+      follow.acts.set(w.id, [
+        ...(follow.acts.get(w.id) ?? []),
+        [name, x.is, {}, act],
+      ])
+      if (start !== x.is) follow.held.add(act)
+    }
     const now: Record<string, 0 | 1> = { ...rows[0]?.[2] }
     // `disabled` that waits for a field to be right is the script's alone to write, or with scripts off nothing would ever be sent
     let late = false
@@ -135,16 +169,9 @@ export function followIn(
         ...(o && x.decl?.hidden !== undefined && { o: x.decl.hidden ? 1 : 0 }),
       }
       if (!Object.keys(to).length) continue
-      const name = siteStateOk(x.state) ? x.state.slice(5) : undefined
-      rows.push([name === undefined ? `s-${x.state}` : `v-${name}`, x.is, to])
+      const [name, start] = read(x.state)
+      rows.push([name, x.is, to])
       late ||= 'd' in to && !!held?.field && followedAs(held.field) === 'right'
-      const value = values.find(v => v.name === name)
-      const start =
-        name === undefined
-          ? (held?.s.initial ?? 'loading')
-          : value?.secret
-            ? 'unset'
-            : String(value?.initial)
       if (start === x.is) Object.assign(now, to)
     }
     if (at.size) follow.at.set(w.id, at)

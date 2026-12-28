@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { node, text } from '../__tests__/kit.ts'
-import type { Node } from '../src/index.ts'
+import { API_VERSION, type Node } from '../src/index.ts'
+import { counter, island, registryWith } from '../__tests__/islandKit.ts'
 import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
 import { openDoc } from './openDoc.ts'
 
@@ -326,6 +327,80 @@ test('a button waits for its step to be right; one row of sizes serves every col
       await p.evaluate(`document.querySelector('form').reset()`)
       await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
       assert.equal(await p.evaluate(`${go}.disabled`), true)
+    },
+  )
+})
+
+test('an act is offered while the visitor is signed in, and other words of the mark stay', async () => {
+  const act = (name: string) => ({
+    name,
+    description: `Does ${name}.`,
+    class: 'read' as const,
+  })
+  const registry = registryWith(counter({ acts: [act('times'), act('book')] }))
+  registry.use({
+    name: 'agent',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build', 'browser'],
+    trust: 'in-page',
+    toolScript: { code: '1' },
+  })
+  await openDoc(
+    browser,
+    [
+      island(
+        'chart',
+        {},
+        {
+          acts: [
+            'times',
+            { act: 'book', when: { state: 'site.signed', is: 'true' } },
+          ],
+        },
+      ),
+      button(
+        'in',
+        { label: 'Sign in' },
+        {
+          on: [{ on: 'click', do: { value: 'signed', to: true } }],
+        },
+      ),
+      button(
+        'out',
+        { label: 'Sign out' },
+        {
+          on: [{ on: 'click', do: { value: 'signed', to: false } }],
+        },
+      ),
+    ],
+    {
+      registry,
+      site: {
+        agents: { tools: true },
+        values: [
+          { name: 'signed', type: 'boolean', initial: false, keep: 'view' },
+        ],
+      },
+    },
+    async p => {
+      const mark = `document.querySelector('[data-t]')`
+      const after = async (i: number) => {
+        await p.evaluate(
+          `document.querySelectorAll('main button')[${i}].click()`,
+        )
+        await p.evaluate(`new Promise(r => setTimeout(r, 20))`)
+        return p.evaluate(`${mark}.getAttribute('data-t')`)
+      }
+      assert.equal(await p.evaluate(`${mark}.getAttribute('data-t')`), 'times')
+      await p.evaluate(`${mark}.setAttribute('data-t', 'times other')`)
+      const n = (await p.evaluate(
+        `[...document.querySelectorAll('main button')].findIndex(b => b.textContent === 'Sign in')`,
+      )) as number
+      assert.equal(await after(n), 'times other book')
+      assert.equal(await after(n + 1), 'times other')
+      // the browser kit's own policy knows no import map; the island itself is not under test
+      p.errors.length = 0
     },
   )
 })

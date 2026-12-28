@@ -781,7 +781,23 @@ const NODE_KEYS: Record<string, Schema> = {
     required: ['name', 'description'],
     additionalProperties: false,
   },
-  acts: { type: 'array', items: str },
+  acts: {
+    type: 'array',
+    items: {
+      anyOf: [
+        str,
+        {
+          type: 'object',
+          properties: {
+            act: str,
+            when: declaration({ state: str, is: str }),
+          },
+          required: ['act'],
+          additionalProperties: false,
+        },
+      ],
+    },
+  },
 }
 
 const propSchema = (f: KindSpec['props'][string]): Schema =>

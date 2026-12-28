@@ -136,6 +136,7 @@ export type {
   Slot,
   Space,
   SpaceBox,
+  Offered,
   StateDecl,
   Style,
   StyleLayer,

@@ -162,7 +162,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
 /**
  * Added only when the page needs it: a state that follows a field, or `disabled` and `current` in a `when` entry. Listeners on the document, put there once; it finds its elements anew at each change.
  * `data-sf` on a holder: `<state>:<data-f of the field or block>:<none>.<value>…`. A choice gives its value, a tick on or off, any other field and a block whether they are right.
- * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one. A control in a block that is hidden so is switched off: it is not sent, checked or read.
+ * `data-w`: `[<attribute>, <value>, { d: disabled, c: current, o: hidden }]`, a later entry over an earlier one; with an act's name in the fourth place, that act is offered (a word of `data-t`) while one such entry holds. A control in a block that is hidden so is switched off: it is not sent, checked or read.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
  */
 export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
@@ -186,11 +186,14 @@ if(A(h,k)!=v)d._P?d._P(h,k,v):S(h,k,v)
 }));
 var off=new Map;
 all("[data-w]",e=>{
-var o={};
+var o={},t={__proto__:null},w=A(e,"data-t")||"";
 (e._ft=e._ft||JSON.parse(A(e,"data-w"))).forEach(x=>{
-var k="data-"+x[0],h=x[0]&&(x[0][0]=="v"?d.documentElement:E.closest.call(e,"["+k+"]"));
-if(!x[0]||h&&A(h,k)==x[1])Object.assign(o,x[2])
+var k="data-"+x[0],h=x[0]&&(x[0][0]=="v"?d.documentElement:E.closest.call(e,"["+k+"]")),y=!x[0]||h&&A(h,k)==x[1];
+if(x[3])t[x[3]]=t[x[3]]||y;
+else if(y)Object.assign(o,x[2])
 });
+var a=w.split(" ").filter(n=>n&&!(n in t)).concat(Object.keys(t).filter(n=>t[n])).join(" ");
+if(a!=w)S(e,"data-t",a);
 if("c"in o)o.c?S(e,"aria-current","page"):E.removeAttribute.call(e,"aria-current");
 if(e.localName=="button"){if("d"in o)e.disabled=!!o.d}
 else if("d"in o||"o"in o)all(C,c=>{

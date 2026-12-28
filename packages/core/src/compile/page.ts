@@ -137,7 +137,7 @@ import { formSource, sitePolicy } from './policy.ts'
 import { lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
 import { withWordings } from '../document/whenProps.ts'
-import { followIn } from '../document/follows.ts'
+import { followIn, offers } from '../document/follows.ts'
 
 export type CompileOptions = {
   registry: Registry
@@ -889,6 +889,12 @@ export function build(
       ? options.registry.toolScript()
       : undefined
   const agent = p.ids ? undefined : asked
+  if (agent)
+    for (const tree of p.trees)
+      walk(tree, w => {
+        for (const { when } of offers(w))
+          if (siteStateOk(when.state)) readValues.add(when.state.slice(5))
+      })
   const plans = agent && toolPlans(doc, options.registry, page.id)
   const missingMedia = new Map<string, Problem>()
   const barred: Problem[] = []
@@ -953,7 +959,13 @@ export function build(
         )
       : undefined
   const tools =
-    plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
+    plans &&
+    lowerTools(
+      site,
+      plans,
+      labelOf({ doc, lang: p.lang }, 'trap'),
+      p.follow?.held,
+    )
   if (keep) keep.tree = site
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly

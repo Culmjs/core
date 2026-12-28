@@ -401,6 +401,11 @@ function draw(
     typeof p.tip === 'string' && p.tip && Object.hasOwn(spec.props, 'tip')
       ? p.tip.slice(0, 120)
       : undefined
+  const followed = [
+    ...(ctx.follow?.tables.get(w.id) ?? []),
+    // an act is a tool, which a page has only when the site turns them on
+    ...((ctx.tools?.has(w.id) && ctx.follow?.acts.get(w.id)) || []),
+  ]
   const attrs: Attrs = {
     class: classOf.get(w.id),
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
@@ -442,9 +447,7 @@ function draw(
     // what the page's follow part reads: the node a state follows, the states that follow one, and what a `when` entry switches
     'data-f': ctx.follow?.followed.has(w.id) ? w.id : undefined,
     'data-sf': ctx.holds ? undefined : ctx.follow?.holds.get(w.id),
-    'data-w': ctx.follow?.tables.has(w.id)
-      ? JSON.stringify(ctx.follow.tables.get(w.id))
-      : undefined,
+    'data-w': followed.length ? JSON.stringify(followed) : undefined,
     'data-t': ctx.tools?.get(w.id),
     'data-tf': ctx.fires?.get(w.id),
     // a tooltip (CSS only) and the words a screen reader reads as the node's description

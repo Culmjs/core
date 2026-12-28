@@ -4,6 +4,7 @@ import {
   compilePage,
   validateSite,
   type Node,
+  type Registry,
   type SiteDocument,
 } from '../src/index.ts'
 import { sampleRegistry, siteWith } from '../__tests__/kit.ts'
@@ -18,6 +19,7 @@ export type Opening = {
   /** The page as it is with scripts off: none is in it. */
   scripts?: false
   site?: Partial<SiteDocument>
+  registry?: Registry
 }
 
 export async function openDoc(
@@ -30,7 +32,7 @@ export async function openDoc(
     ...o.site,
     ...(o.centre ? { centreMaxWidth: true } : {}),
   })
-  const registry = sampleRegistry()
+  const registry = o.registry ?? sampleRegistry()
   assert.deepEqual(validateSite(doc, registry), [])
   const r = compilePage(doc, 'home', { registry, mode: 'live' })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))

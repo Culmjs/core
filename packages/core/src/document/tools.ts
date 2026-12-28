@@ -1,4 +1,8 @@
 import { nameOk } from './app.ts'
+import { isObj } from './rules.ts'
+
+/** The island's own name for an act a node offers. */
+export const actName = (a: unknown): unknown => (isObj(a) ? a.act : a)
 
 /** What a field is: one of its four names (its label default, textarea, email type, length limit); never its `post` or `key`. */
 export const fieldRole = ({ name }: Record<string, unknown>) =>

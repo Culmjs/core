@@ -512,6 +512,9 @@ export type Decl = Partial<{
     lag?: number
   }
 }>
+/** An act an island offers: its name in the island's own list, or that name and the state or site value it is offered for. */
+export type Offered =
+  string | { act: string; when?: { state: string; is: string } }
 /** A state a block holds: on or off, or one of a list. Names and values match `^[a-z0-9-]{1,32}$`; `"on-off"` has the values `on` and `off`. */
 export type StateDecl = {
   name: string
@@ -1008,7 +1011,7 @@ export type Node = {
   live?: Live
   tool?: Tool
   /** In-page island only: names of acts the island declares. */
-  acts?: string[]
+  acts?: Offered[]
   /**
    * This node must stay in the site: it is not hidden, and operations refuse to remove it. A `form` and a `field` count as required unless marked `false`.
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.

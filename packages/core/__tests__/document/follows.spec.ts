@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  API_VERSION,
   compilePage,
   compileSurface,
   validateSite,
@@ -9,6 +10,7 @@ import {
 } from '../../src/index.ts'
 import { toolPlans } from '../../src/validate/index.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { counter, island, registryWith } from '../islandKit.ts'
 import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
 
 const registry = sampleRegistry()
@@ -271,4 +273,86 @@ test('a tool asks the question first, and does not require the answer that may s
     plan!.input.properties!.hours!.description!,
     /Asked only when fclose is yes\.$/,
   )
+})
+
+test('an island offers an act while a site value or a state is what it asks for', () => {
+  const act = (name: string) => ({
+    name,
+    description: `Does ${name}.`,
+    class: 'read' as const,
+  })
+  const reg = registryWith(counter({ acts: [act('times'), act('book')] }))
+  reg.use({
+    name: 'agent',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build', 'browser'],
+    trust: 'in-page',
+    toolScript: { code: '1' },
+  })
+  const doc = (when: object, tools = true) =>
+    siteWith(
+      [
+        island('chart', {}, {
+          acts: ['times', { act: 'book', when }],
+        } as Partial<Node>),
+      ],
+      {
+        ...(tools && { agents: { tools: true } }),
+        backends: [{ name: 'api', url: 'https://api.example' }],
+        values: [
+          { name: 'signed', type: 'boolean', initial: false, keep: 'tab' },
+          {
+            name: 'token',
+            type: 'text',
+            initial: '',
+            keep: 'tab',
+            secret: { backend: 'api' },
+          },
+        ],
+      } as Partial<SiteDocument>,
+    )
+  const page = (d: SiteDocument) => {
+    const r = compilePage(d, 'home', { registry: reg })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r
+  }
+  const signed = { state: 'site.signed', is: 'true' }
+  const r = page(doc(signed))
+  // the table lists both; the first page offers the one that needs nothing
+  assert.match(r.html, /"n":"book"/)
+  assert.match(r.html, / data-t="times"/)
+  assert.ok(
+    r.html.includes(
+      'data-w="[[&quot;v-signed&quot;,&quot;true&quot;,{},&quot;book&quot;]]"',
+    ),
+  )
+  // the page keeps the value for it
+  assert.match(r.html, /<html[^>]* data-v-signed="false"/)
+  assert.ok(r.assets?.some(a => a.path === '_culm/live.js'))
+  assert.match(
+    page(doc({ state: 'site.token', is: 'unset' })).html,
+    / data-t="times book"/,
+  )
+  // with tools off none of it is on the page
+  assert.ok(
+    !/data-w=|data-v-signed|document\._W/.test(page(doc(signed, false)).html),
+  )
+  const told = (when: object) =>
+    validateSite(doc(when), reg).map(p => [p.path, p.message])
+  assert.deepEqual(told({ state: 'site.token', is: 'yes' }), [
+    ['acts.1.when', 'A secret value reads only as set or unset.'],
+  ])
+  assert.deepEqual(told({ state: 'gone', is: 'on' }), [
+    [
+      'acts.1.when',
+      'Its act reacts to "gone", a state that this node and the nodes around it do not hold.',
+    ],
+  ])
+  assert.deepEqual(told({ state: 'site.signed' }), [
+    [
+      'acts.1',
+      'An act it offers is its name, or { act, when: { state, is } }.',
+    ],
+  ])
 })

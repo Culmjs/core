@@ -88,6 +88,30 @@ export function siteWhenBad(
 
 type Say = (message: string, path?: string, code?: Code) => void
 
+/** Why what a node does for a state (its style, or an act it offers) names one it cannot see, or a value that one does not have. */
+export function whenBad(
+  c: Ctx,
+  t: TCtx,
+  e: Entry,
+  x: { state: string; is: string },
+  what: 'style' | 'act' = 'style',
+): { message: string; allowed?: string[] } | null {
+  if (siteStateOk(x.state)) {
+    const m = siteWhenBad(c, x.state, x.is)
+    return m && { ...m, message: m.message.replace('Its style', `Its ${what}`) }
+  }
+  const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
+  if (!st)
+    return {
+      message: `Its ${what} reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
+    }
+  return st.values.includes(x.is)
+    ? null
+    : {
+        message: `Its ${what} reacts to "${x.state}" being "${x.is}", which is not a value of that state.`,
+      }
+}
+
 /** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), each as a problem on `w` at `at`. */
 export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
   if (!isObj(style) || !Array.isArray(style.when)) return

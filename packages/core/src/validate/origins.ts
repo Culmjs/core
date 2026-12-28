@@ -13,6 +13,7 @@ import { nameOk } from '../document/app.ts'
 import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import {
+  actName,
   fieldRole,
   fieldType,
   postedName,
@@ -428,7 +429,7 @@ function originOf(
       return { reason: 'actsNotIsland' }
     if (islandProblems(def).length) return { reason: 'badIsland' }
     const acts = Array.isArray(node.acts)
-      ? node.acts.map(name => def.acts?.find(a => a.name === name))
+      ? node.acts.map(x => def.acts?.find(a => a.name === actName(x)))
       : [undefined]
     return acts.every(a => a !== undefined)
       ? { origin: { kind: 'islandActs', node, acts } }
