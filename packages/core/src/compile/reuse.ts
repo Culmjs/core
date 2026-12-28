@@ -97,6 +97,7 @@ export function pageKeys(
   const { pages, header, footer, components, ...site } = doc
   // a language changes what the header and the footer draw, and may name a source there
   const strips = written([header, footer, components, site.languages])
+  const tool = r.toolScript()
   const shared = hash(
     written([
       FRAMEWORK_VERSION,
@@ -124,7 +125,8 @@ export function pageKeys(
         r.effects(),
         r.islands(),
         r.styles(),
-        r.toolScript(),
+        // not the whole of it: the integrity is made from the code, and a registry of `@culmjs/surface/client` has none
+        [tool?.plugin, tool?.code],
         r.limits,
         r.gpu,
       ],
