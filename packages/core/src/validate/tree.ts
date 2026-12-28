@@ -2498,7 +2498,7 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
         if (!usedAlone(w) && !usedAlone(drawn) && !c.searched?.has(w.id))
           say(
             c.site
-              ? 'Nothing uses this field: put it in a form, or give it a change trigger.'
+              ? 'Nothing uses this field: put it in a form, give it a change trigger, or name it in the search of a list.'
               : 'Nothing uses this field: put it in a form, or give it an action.',
           )
         if (isObj(drawn.props) && drawn.props.post !== undefined)

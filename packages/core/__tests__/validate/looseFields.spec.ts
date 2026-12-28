@@ -55,7 +55,7 @@ test('a radio group outside a form is named by its field, and in a repeated row 
 test('a field nothing uses is refused outside a form, and so is one that would post, copy another field or keep a password', () => {
   const said = (n: Node) => problems([n], site)
   assert.deepEqual(said(field({ input: 'text' }, { on: undefined })), [
-    'Nothing uses this field: put it in a form, or give it a change trigger.',
+    'Nothing uses this field: put it in a form, give it a change trigger, or name it in the search of a list.',
   ])
   assert.deepEqual(said(field({ input: 'text', post: 'q' })), [
     'Nothing posts this field: remove post, or put it in a form.',

@@ -203,7 +203,7 @@ test('each language has its own index and its own first pages', () => {
 
 test('what a search list refuses', () => {
   assert.deepEqual(says(docs({ field: 'qq' })).slice(0, 1), [
-    'A field has to be inside a form, or be the one a search names: "qq".',
+    'Nothing uses this field: put it in a form, give it a change trigger, or name it in the search of a list.',
   ])
   const one = (search: object, wrap?: (w: Node) => Node) => {
     const doc = docs()
