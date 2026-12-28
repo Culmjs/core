@@ -2526,7 +2526,9 @@ export function createMcpServer(o: McpOptions): Server {
             const inc = j.incomplete as { problem: Problem }[] | undefined
             // a measurement of nothing is never a clean report
             measure =
-              j.measured === 0
+              // class 1 alone needs no browser and measures nothing
+              j.measured === 0 &&
+              !(ask.classes as number[])?.every(c => c === 1)
                 ? {
                     error: (
                       inc?.[0]?.problem.message ?? 'No page was measured.'

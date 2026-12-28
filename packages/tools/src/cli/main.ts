@@ -91,11 +91,13 @@ Commands:
   build [--fresh]              write the compiled site to the output folder; a page
                                whose sources did not change since the last build is
                                taken from it, and --fresh compiles every page
-  check [--chrome path] [--classes 1,2,3] [--no-states]
+  check [--chrome path] [--classes 1,2,3] [--pages a,b]
+        [--widths 1280,834,390] [--no-states]
                                validate, then measure every page in Chrome: as it opens,
                                then with each dialog open, each state and value set and
                                each live list filled with its sample rows (--no-states:
-                               only as it opens)
+                               only as it opens); --classes 1 opens no browser, and
+                               --pages takes the ids of pages
                                (in a folder with culm-package.json: validate that
                                package of data; a code plug-in is checked by a
                                site that lists it)
@@ -337,6 +339,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         sections: { type: 'boolean' },
         from: { type: 'string' },
         classes: { type: 'string' },
+        pages: { type: 'string' },
+        widths: { type: 'string' },
         'no-states': { type: 'boolean' },
         out: { type: 'string' },
         id: { type: 'string' },
@@ -424,8 +428,9 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     return usage(`culm ${command} has no --from.`)
   if (values.classes !== undefined && !want.classes)
     return usage(`culm ${command} has no --classes.`)
-  if (values['no-states'] && command !== 'check')
-    return usage('--no-states is for culm check.')
+  for (const flag of ['pages', 'widths', 'no-states'] as const)
+    if (values[flag] !== undefined && command !== 'check')
+      return usage(`--${flag} is for culm check.`)
   if (values.plugin !== undefined && !want.plugin)
     return usage(`culm ${command} has no --plugin.`)
   if (values.fresh && command !== 'build')
@@ -463,6 +468,26 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
     classes = [...new Set(parts.map(Number))].sort() as (1 | 2 | 3)[]
   }
+  const listed = (v: string | undefined) =>
+    v === undefined
+      ? undefined
+      : [
+          ...new Set(
+            v
+              .split(',')
+              .map(s => s.trim())
+              .filter(Boolean),
+          ),
+        ]
+  const pages = listed(values.pages)
+  if (pages && !pages.length)
+    return usage('--pages takes page ids, with commas between.')
+  const widths = listed(values.widths)
+  if (
+    widths &&
+    (!widths.length || widths.some(w => !['1280', '834', '390'].includes(w)))
+  )
+    return usage('--widths takes 1280, 834 and 390, with commas between.')
   let port: number | undefined
   if (values.port !== undefined) {
     port = /^\d{1,5}$/.test(values.port) ? Number(values.port) : NaN
@@ -894,6 +919,8 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           revision: 0,
           executable: values.chrome,
           ...(classes ? { classes } : {}),
+          ...(pages ? { pages } : {}),
+          ...(widths ? { widths: widths.map(Number) } : {}),
           states: !values['no-states'],
           files,
           fonts: project.held.fonts,
@@ -919,6 +946,12 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       for (const i of report.incomplete)
         err(`${readable(i.page)}: ${formatLocated(i.problem)}\n`)
       const states = report.measured.filter(c => c.state).length
+      if (report.compiled) {
+        out(
+          `Compiled ${report.compiled.length} pages: ${report.findings.length} findings. Class 1 only: nothing was measured in a browser.\n`,
+        )
+        return report.findings.length ? 1 : 0
+      }
       out(
         `Measured ${report.measured.length - states} cells${states ? ` and ${states} other states of them` : ''}: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
       )

@@ -70,6 +70,21 @@ test('a finding whose page, width, theme or direction is absent from `after` is 
   )
 })
 
+test('a compile problem is fixed or present in a report that only compiled its page', () => {
+  const f = { ...finding([], 1280, 'invalid'), class: 1 as const }
+  const after = (found: Finding[], pages: string[]) => ({
+    ...report(found, []),
+    compiled: pages,
+  })
+  assert.equal(status(report([f]), after([], ['home'])), 'fixed')
+  assert.equal(status(report([f]), after([f], ['home'])), 'present')
+  assert.equal(status(report([f]), after([], ['about'])), 'unchecked')
+  assert.equal(
+    status(report([finding(['a'])]), after([], ['home'])),
+    'unchecked',
+  )
+})
+
 test('a finding whose cell is incomplete in `after` is unchecked', () => {
   const f = finding(['a'])
   const problem = { code: 'MEASUREMENT_INCOMPLETE' as const, message: 'm' }

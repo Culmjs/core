@@ -134,6 +134,8 @@ export type Report = {
     /** the plug-in's `styles.namespace` when it failed; the findings it covers are `<namespace>.…` */
     namespace?: string
   })[]
+  /** The pages that were compiled and not measured, when only class 1 was asked for: no browser was opened. */
+  compiled?: string[]
   /** requests the bundle could not answer */
   blocked: string[]
   /** what was not looked at, e.g. 'state:tab=second' */

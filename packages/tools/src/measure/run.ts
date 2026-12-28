@@ -363,7 +363,8 @@ async function lookAtStates(
 }
 
 async function measurePage(
-  browser: Browser,
+  /** none: the page is only compiled */
+  browser: Browser | undefined,
   i: MeasureInput,
   compileOptions: CompileOptions,
   policy: string,
@@ -372,6 +373,7 @@ async function measurePage(
   lang: string | undefined,
   widths: number[],
   themes: ('light' | 'dark')[],
+  classes: (1 | 2 | 3)[],
   /** The states of the header and footer an earlier page was looked at in, or none when the run looks at no other state. */
   chromeDone: Set<string> | undefined,
 ): Promise<{
@@ -395,6 +397,9 @@ async function measurePage(
     string,
     { layout: LayoutRaw['layout']; width: number; data: unknown }[]
   > = {}
+  // a plug-in none of whose rules was asked for is left out
+  const asked = ({ measure }: ReturnType<Registry['measures']>[number]) =>
+    Object.values(measure.rules).some(r => classes.includes(r.class))
   const probeTheme = themes.includes('light') ? 'light' : themes[0]
   const covered: CoveredRaw[] = []
   const checks = (
@@ -420,6 +425,7 @@ async function measurePage(
       ...(i.fonts ? { fonts: i.fonts } : {}),
       pluginProbe,
       onPluginError: (plugin, message, namespace) =>
+        registry.measures().some(m => m.plugin === plugin && asked(m)) &&
         pluginIncomplete.push({
           page: pageId,
           dir,
@@ -429,7 +435,7 @@ async function measurePage(
         }),
       ...more,
     })
-  const probes = registry.measures().filter(m => m.measure.probe)
+  const probes = registry.measures().filter(m => m.measure.probe && asked(m))
 
   const compiled = compilePage(doc, pageId, {
     ...compileOptions,
@@ -453,6 +459,17 @@ async function measurePage(
         },
         ...pluginIncomplete,
       ],
+      blocked: [],
+    }
+
+  if (!browser)
+    return {
+      findings: checks(compiled.problems, [], [], {
+        fonts: true,
+        assets: true,
+      }),
+      measured: [],
+      incomplete: [],
       blocked: [],
     }
 
@@ -481,11 +498,14 @@ async function measurePage(
         layouts.push(await probeAt(page, width))
       }
       for (const theme of themes) {
-        await page.setScheme(theme)
-        await page.evaluate(SETTLE)
-        const seen = await contrastOf(page, theme, width)
-        contrast.push(...seen.contrast)
-        covered.push(...seen.covered)
+        // what the pictures of a page tell, contrast and what is painted over, is class 2
+        if (classes.includes(2)) {
+          await page.setScheme(theme)
+          await page.evaluate(SETTLE)
+          const seen = await contrastOf(page, theme, width)
+          contrast.push(...seen.contrast)
+          covered.push(...seen.covered)
+        }
         measured.push({ page: pageId, width, theme, dir })
       }
     }
@@ -564,6 +584,7 @@ async function measurePage(
     }
     if (
       probeTheme &&
+      classes.includes(2) &&
       (compiled.scripts.some(s => s.name === 'gpuLoader') ||
         compiled.css.includes('.cm-source'))
     )
@@ -753,6 +774,9 @@ export function ids(input: MeasureInput): string[] {
   return found.length ? found : ['']
 }
 
+/** Whether a run of these classes only compiles the pages. */
+const compiles = (classes: number[] = [1, 2]) => classes.every(c => c === 1)
+
 async function measureAll(input: MeasureInput): Promise<Report> {
   const { doc } = input
   const asked = input.widths ?? Object.keys(LAYOUT).map(Number)
@@ -809,7 +833,10 @@ async function measureAll(input: MeasureInput): Promise<Report> {
   let browser = input.browser
   let own = false
   let none: Problem[] = []
-  if (!browser) {
+  // a compile problem is found without a browser
+  const compileOnly = compiles(classes)
+  if (compileOnly) browser = undefined
+  else if (!browser) {
     const o = await openBrowser(
       input.executable ? { executable: input.executable } : {},
     )
@@ -837,7 +864,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
     const per: Parameters<typeof buildReport>[3] = []
     const onSurface = new Map<string, number>()
     const chromeDone =
-      input.states && classes.some(c => c < 3) ? new Set<string>() : undefined
+      input.states && classes.includes(2) ? new Set<string>() : undefined
     for (const page of pages) {
       const one = {
         page,
@@ -845,9 +872,14 @@ async function measureAll(input: MeasureInput): Promise<Report> {
         measured: [] as Report['measured'],
         incomplete: [] as Report['incomplete'],
         blocked: [] as string[],
-        skipped: chromeDone && browser ? [] : skippedStates(doc, page),
+        skipped: compileOnly
+          ? ['class 1 only: nothing was measured in a browser']
+          : chromeDone && browser
+            ? []
+            : skippedStates(doc, page),
       }
-      if (!browser) one.incomplete.push({ page, problem: none[0]! })
+      if (!browser && !compileOnly)
+        one.incomplete.push({ page, problem: none[0]! })
       else
         for (const { dir, lang } of runsOf(page)) {
           const r = await measurePage(
@@ -860,6 +892,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
             lang,
             widths,
             themes,
+            classes,
             chromeDone,
           )
           one.skipped.push(...(r.skipped ?? []))
@@ -889,6 +922,7 @@ async function measureAll(input: MeasureInput): Promise<Report> {
         .measures()
         .map(m => ({ name: m.plugin, version: m.version })),
     )
+    if (compileOnly) report.compiled = pages
     if (onSurface.size)
       report.surface = {
         bytes: Math.max(...onSurface.values()),
@@ -943,7 +977,7 @@ export async function measureSince(
     }
   let browser = rest.browser
   let own = false
-  if (!browser) {
+  if (!browser && !compiles(rest.classes)) {
     const o = await openBrowser(
       rest.executable ? { executable: rest.executable } : {},
     )

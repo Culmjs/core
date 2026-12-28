@@ -79,7 +79,7 @@ const layoutOf = (width: number): Layout =>
 
 /**
  * Each earlier finding gets the first status that applies: unchecked (its cell is absent or incomplete in `after`),
- * unobservable (every node of it is gone or hidden at its width), present (same key in `after`), fixed. A finding of another state
+ * unless it is a compile problem of a page that was compiled again, unobservable (every node of it is gone or hidden at its width), present (same key in `after`), fixed. A finding of another state
  * than the opening one is unchecked rather than fixed when that state was not measured again; its key does not say the state.
  * A plug-in finding (its check has a `.`) is unchecked rather than fixed when the two reports ran different measure plug-ins.
  * An incomplete entry that names a plug-in covers only that plug-in's findings (`<namespace>.`, the namespace the entry itself carries, else the one `registry` holds for it, else the name).
@@ -107,6 +107,9 @@ export function compareReports(
     const again = after.measured.filter(m => same(f, m))
     const state = stateOf(f)
     const opening = state === 'default'
+    const compiled = f.class === 1 && after.compiled?.includes(f.page)
+    if (compiled && !after.incomplete.some(i => covers(i, f)))
+      return keys.has(f.key) ? 'present' : 'fixed'
     if (
       !again.some(m => !opening || stateOf(m) === state) ||
       after.incomplete.some(i => covers(i, f))
