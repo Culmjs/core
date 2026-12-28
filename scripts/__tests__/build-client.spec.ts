@@ -94,3 +94,8 @@ test('client.js carries the Lucide shapes, so it and the THIRD_PARTY_NOTICES of 
       )
   }
 })
+
+test('the checks only a site needs stay out of the client', () => {
+  // one sentence of the site's checks: they come together, about 60 KB of them
+  assert.ok(!renderClient().includes('is no block of the header'))
+})

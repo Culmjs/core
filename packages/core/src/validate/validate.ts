@@ -547,10 +547,12 @@ export function checkDocument(
     )
   }
   runRules(doc as unknown as SiteDocument, registry, out)
+  // with the checks given here: naming `validateSite` would bring every site check into a surface's client
   if (!out.length)
     out.push(
-      ...(site?.languageProblems?.(doc as unknown as SiteDocument, d =>
-        validateSite(d, registry),
+      ...(site?.languageProblems?.(
+        doc as unknown as SiteDocument,
+        d => checkedCore(d, registry, surface, site).problems,
       ) ?? []),
     )
   if (projected)
