@@ -8,7 +8,8 @@ import type {
   SurfaceProfile,
 } from '../document/index.ts'
 import { nameOk } from '../document/app.ts'
-import { choices, isObj } from '../document/rules.ts'
+import { PAGE_MENUS } from '../document/pageMenus.ts'
+import { choices, isObj, oneOf } from '../document/rules.ts'
 import { isListTool } from '../document/listTools.ts'
 import { isToolName, textBad } from '../document/tools.ts'
 import { kindSpec } from '../document/kinds.ts'
@@ -602,6 +603,13 @@ export function surfaceProblems(
     // a surface menu folds on phone and draws the toggle like a page's, so the same rule holds (its own rule: no frozen message changes)
     if (kind === 'menu' && p.toggle !== undefined && p.foldOn !== 'phone')
       refuse('toggle', TOGGLE, id, { path: 'props.toggle' })
+    if (kind === 'menu' && oneOf(p.which, PAGE_MENUS))
+      refuse(
+        'menu',
+        `A surface is one page, so a menu with "which": "${String(p.which)}" has nothing to list: remove it.`,
+        id,
+        { path: 'props.which' },
+      )
     const math = inRun('math')
     if (math) no('math', 'math', math, 'Write it as text.')
     const file = [
