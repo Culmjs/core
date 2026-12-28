@@ -124,10 +124,10 @@ On a right-to-left page a chart is turned round: the first value stands at the r
 
 `format` on a bar, line or area chart adds a currency, a unit, or both:
 
-| Key        | Value                                                                                                                                                                                                                  |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `currency` | Three capital letters, such as `"GBP"`. The sign and its place follow the language: `£21,000`, `21.000 £`. Money of another country has a sign that is not taken for the reader's own: `US$` in `en-CA`, `JP¥` in `zh` |
-| `unit`     | 1 to 12 characters, written after the number as they are. Write the space yourself: `" °C"`, `"%"`, `"k"`. With a currency: `"/kg"`                                                                                    |
+| Key        | Value                                                                                                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `currency` | Three capital letters, such as `"GBP"`. The sign and its place follow the language: `£21,000`, `21.000 £`. Money of another country has a sign that is not taken for the reader's own: `US$` in `en-CA` and in `en-GB`, `JP¥` in `zh` |
+| `unit`     | 1 to 12 characters, written after the number as they are. Write the space yourself: `" °C"`, `"%"`, `"k"`. With a currency: `"/kg"`                                                                                                   |
 
 ```json node
 {

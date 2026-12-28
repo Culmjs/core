@@ -324,6 +324,9 @@ test('a format adds a currency, a unit or both', () => {
   ])
   assert.deepEqual(f({ unit: ' °C' }, [40]).slice(0, 2), ['0 °C', '10 °C'])
   assert.equal(f({ currency: 'GBP', unit: '/kg' }, [3]).at(-1), '£3.00/kg')
+  // a yen has no hundredths, and a Kuwaiti dinar has thousandths
+  assert.deepEqual(f({ currency: 'JPY' }, [0.4]).slice(0, 2), ['¥0', '¥0.1'])
+  assert.equal(f({ currency: 'KWD' }, [1.4]).at(-1), 'KWD\u00a01.500')
   // the plot leaves room for the longer figures
   const grid = (g: Partial<Chart>) =>
     draw({ ...of(21000), ...g }).primitives.find(p => p.kind === 'line')
@@ -445,6 +448,29 @@ test('a format that is empty, or on a chart with no axis, is refused in words', 
       bad({ chart, format: { unit: '%' } }),
       'has a format, which only the axis of a bar, line or area chart uses.',
     )
+})
+
+test('on a chart turned round, money keeps its sign, and a unit in Hebrew or Arabic letters is in the page’s font', () => {
+  const axis = (lang: string, format: Chart['format'], dir?: 'rtl') =>
+    turned(
+      { ...of(-4, 6), labels: [], format, dir },
+      { lang, rtl: !dir },
+    ).flatMap(p => (p.kind === 'text' && p.size === 11 ? [p] : []))
+  const said = (...a: Parameters<typeof axis>) =>
+    axis(...a).map(p => p.text.replace(/\u00a0/g, '_'))
+  assert.deepEqual(said('fa', { currency: 'USD' }).slice(0, 2), [
+    '\u2212$۴',
+    '\u2212$۲',
+  ])
+  assert.equal(said('ur-IN', { currency: 'PKR' }).at(-1), 'PKR_۶')
+  assert.equal(said('en', { currency: 'GBP' }, 'rtl')[0], '-£4')
+  assert.equal(said('he', { currency: 'GBP' })[0], '£_-4')
+  const fonts = (lang: string, unit: string) => [
+    ...new Set(axis(lang, { unit }).map(p => p.font)),
+  ]
+  assert.deepEqual(fonts('he', ' ק״מ'), [undefined])
+  assert.deepEqual(fonts('ar', ' كم'), [undefined])
+  assert.deepEqual(fonts('he', ' km'), ['sys:mono'])
 })
 
 test('a spark, a donut and a chart with no grid are drawn as they were in beta.10', () => {

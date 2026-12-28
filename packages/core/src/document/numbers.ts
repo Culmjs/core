@@ -113,16 +113,93 @@ const LAKH = 'as bn dz gu hi ml mr ne or pa sa ta te bn-in en-in'
 /** The languages whose minus is a sign of its own and not the hyphen. */
 const MINUS = 'et eu fa fi fo hr lt nb nn no sl sv fa-af'
 
-/** The signs of the money most sites count in; any other is written by its code. */
-const SIGNS =
-  'USD $|EUR €|GBP £|JPY ¥|CNY CN¥|INR ₹|KRW ₩|VND ₫|ILS ₪|PHP ₱|AUD A$|CAD CA$|NZD NZ$|HKD HK$|TWD NT$|MXN MX$|BRL R$'
 /**
- * The sign a currency has at home, and the longer one another country's money takes where the short one is the reader's own: a dollar in
- * Canada is US$, and a yen in China JP¥. The first that fits is taken.
+ * The signs of the money most sites count in, from CLDR 49 too: the one most languages write, then others and who writes them. A dollar is
+ * `US$` to most, so that nobody takes it for their own. `en-001` is the English of every country not named.
  */
+const SIGNS: Record<string, [string, ...[string, string][]]> = {
+  USD: [
+    'US$',
+    [
+      '$',
+      'be bn-in chr de doi el en en-ae en-as en-bi en-gu en-in en-jp en-mh en-mp en-ph en-pr en-um en-us en-vi es-ec es-pr es-sv es-us et fa fi fil ga gd gl ha haw he hi hy ig ja kk km kn ks ku lb lv mai ml mn mr nl-bq or ps rm ru sd-deva sd-in sl su sw-ke ta te tg tr tt ug ur xh yo zu',
+    ],
+    ['US $', 'ceb'],
+    [
+      'USD',
+      'af af-na bs ca da en-au eo es-419 es-bo es-br es-bz es-cr es-gt es-hn es-mx es-ni es-pa es-pe es-py es-ve hr hu is it ky lt ms ms-bn ms-sg nb nn no pl ro sk uk',
+    ],
+    ['$US', 'fr'],
+    ['щ.д.', 'bg'],
+    ['US$', 'bs-cyrl en-001 kk-arab kk-cn ku-iq'],
+    ['$ US', 'fr-ca'],
+  ],
+  EUR: [
+    '€',
+    [
+      'EUR',
+      'de-ch de-li en-au es-419 es-ar es-bo es-br es-bz es-cl es-co es-cr es-cu es-do es-ec es-gt es-hn es-mx es-ni es-pa es-pe es-pr es-py es-sv es-us es-uy es-ve hu is ro tk uk',
+    ],
+  ],
+  GBP: [
+    '£',
+    ['GB£', 'ar-ss en-fk en-gi en-mt en-sh en-ss nus'],
+    ['GBP', 'bg bs en-au eo es hr hu is ky lt mk nn pl ro sk sl sv tk uk'],
+    ['UK£', 'ar'],
+    ['£GB', 'fr'],
+    ['£', 'bs-cyrl fr-ca'],
+  ],
+  JPY: [
+    'JP¥',
+    [
+      '¥',
+      'be bs ca de doi en en-ae en-as en-bi en-gu en-jp en-mh en-mp en-ph en-pr en-um en-us en-vi es-us et fa fi fil fr-ca ga ha he hu ig ja ks lb lv mi ml or ru sd-deva sd-in sl sr su ta th tr uk vi xh yue',
+    ],
+    ['JPY', 'bg en-au eo es fr hr it ka lt mk nb nn no pl ro sk sv ti'],
+    ['JP¥', 'en-001 ks-deva'],
+  ],
+  CNY: [
+    'CN¥',
+    ['元', 'ja'],
+    [
+      'CNY',
+      'bg bs ca en-au eo es fi fr hr hu ka lt mk nb nn no pl ro sk sv ti uk',
+    ],
+    ['¥', 'ug zh'],
+    ['¥CN', 'fa'],
+    ['CN¥', 'bs-cyrl fr-ca zh-hant zh-hk zh-mo zh-sg zh-tw'],
+  ],
+  CAD: [
+    'CA$',
+    [
+      'CAD',
+      'af be bg bs ca da en-au eo es fi hr hu is ky lt ms nb nn no pl ro sk sl uk',
+    ],
+    ['KA$', 'pcm'],
+    ['$CA', 'fa fr'],
+    ['C$', 'fy nl'],
+    ['CA$', 'bs-cyrl'],
+    ['$', 'en-ca fr-ca'],
+  ],
+  AUD: [
+    'A$',
+    ['AU$', 'am ar ca cs da de dz et fy id ko lb lv nl pt th tr vi yue zh'],
+    [
+      'AUD',
+      'bg bs eo es fi hr hu is ka ky lt mk nb nn no pl ro sk sl sr sv uk',
+    ],
+    ['$AU', 'fr'],
+    ['A$', 'bs-cyrl'],
+    ['$', 'en-au en-cc en-cx en-ki en-nf en-nr en-tv'],
+    ['$ AU', 'fr-ca'],
+  ],
+}
+/** The signs of other money; any that is not here is written by its code. */
+const OTHERS =
+  'INR ₹|KRW ₩|VND ₫|ILS ₪|PHP ₱|NZD NZ$|HKD HK$|TWD NT$|MXN MX$|BRL R$'
+/** The sign such money has at home. */
 const HOME =
-  'zh-hant CNY CN¥|zh-hk CNY CN¥|zh-mo CNY CN¥|zh-sg CNY CN¥|zh-tw CNY CN¥|zh CNY ¥|zh JPY JP¥|ug JPY JP¥|kk-cn JPY JP¥|kk-arab JPY JP¥|ar GBP UK£|nus GBP GB£|en-fk GBP GB£|en-gi GBP GB£|en-sh GBP GB£|en-ss GBP GB£|en-au USD USD|es-mx USD USD|es-419 USD USD|ms-bn USD USD|ms-sg USD USD|fr-ca USD $\u00a0US|ur-in PKR PKR|es-bz USD USD|es-ni USD USD|af-na USD USD|pt USD US$|fr-sy GBP £GB|' +
-  'zh-tw TWD $|en-ca CAD $|fr-ca CAD $|en-au AUD $|en-nz NZD $|en-sg SGD $|es-mx MXN $|es-ar ARS $|es-co COP $|es-cl CLP $|pl PLN zł|cs CZK Kč|hu HUF Ft|sv SEK kr|nb NOK kr|nn NOK kr|no NOK kr|da DKK kr.|is ISK kr.|uk UAH ₴|ru RUB ₽|tr TRY ₺|ka GEL ₾|kk KZT ₸|az AZN ₼|hy AMD ֏|th THB ฿|id IDR Rp|ms MYR RM|bn BDT ৳|ur PKR Rs|en-za ZAR R|en-ng NGN ₦|en-ke KES Ksh|sw KES Ksh|de-ch EUR EUR|fa IRR ریال|ar-eg EGP ج.م.|ar-sa SAR ر.س.|ar-ae AED د.إ.|ar-ma MAD د.م.'
+  'ur-in PKR PKR|zh-tw TWD $|en-nz NZD $|en-sg SGD $|es-mx MXN $|es-ar ARS $|es-co COP $|es-cl CLP $|pl PLN zł|cs CZK Kč|hu HUF Ft|sv SEK kr|nb NOK kr|nn NOK kr|no NOK kr|da DKK kr.|is ISK kr.|uk UAH ₴|ru RUB ₽|tr TRY ₺|ka GEL ₾|kk KZT ₸|az AZN ₼|hy AMD ֏|th THB ฿|id IDR Rp|ms MYR RM|bn BDT ৳|ur PKR Rs|en-za ZAR R|en-ng NGN ₦|en-ke KES Ksh|sw KES Ksh|fa IRR ریال|ar-eg EGP ج.م.|ar-sa SAR ر.س.|ar-ae AED د.إ.|ar-ma MAD د.م.'
 /** The countries whose own money is written `$` and is not the US dollar. */
 const DOLLARS =
   'ag ai ar au bb bm bn bs bz ca cc ck cl co cu cv cx dm do fj gd gy hk jm ki kn ky lc lr mo ms mx na nf nr nu nz pn sb sg sr tk to tt tv tw uy vc ws zw'
@@ -140,17 +217,31 @@ const tagsOf = (lang: string): string[] => {
 }
 
 const signOf = (currency: string, tags: string[]): string => {
-  const abroad =
-    currency === 'USD' && tags.some(t => has(DOLLARS, t.split('-')[1] ?? ''))
-  const home = HOME.split('|').find(x =>
-    tags.some(t => x.startsWith(`${t} ${currency} `)),
-  )
-  const sign =
-    home ??
-    (abroad ? 'US$' : undefined) ??
-    SIGNS.split('|').find(x => x.startsWith(`${currency} `)) ??
-    currency
-  return sign.slice(sign.lastIndexOf(' ') + 1)
+  const [most, ...rows] = SIGNS[currency] ?? []
+  if (!most) {
+    const sign =
+      HOME.split('|').find(x =>
+        tags.some(t => x.startsWith(`${t} ${currency} `)),
+      ) ??
+      OTHERS.split('|').find(x => x.startsWith(`${currency} `)) ??
+      currency
+    return sign.slice(sign.lastIndexOf(' ') + 1)
+  }
+  for (const t of tags) {
+    const [language, country = ''] = t.split('-')
+    const row =
+      rows.find(([, langs]) => has(langs, t)) ??
+      // the reader's own money has the short sign, also in a language CLDR does not have there
+      (currency === 'USD' && has(DOLLARS, country)
+        ? ['US$']
+        : currency === 'JPY' && country === 'cn'
+          ? ['JP¥']
+          : language === 'en' && country
+            ? rows.find(([, langs]) => has(langs, 'en-001'))
+            : undefined)
+    if (row) return row[0]!.replace(' ', '\u00a0')
+  }
+  return most
 }
 
 /** The hundredths or thousandths a price has. */
@@ -241,7 +332,7 @@ export function numberText(
     const room = write('', digits).slice(digits.length).split(sign)[0]!
     return sign + (unit ?? '') + room + number
   }
-  if (!unit) return number
   if (!arabic) return plain
+  if (!unit) return number
   return unit.trimStart() + /^\s*/.exec(unit)![0] + number
 }

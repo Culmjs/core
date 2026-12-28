@@ -43,7 +43,7 @@ test('a number is written as its language writes it', () => {
 
 /**
  * What CLDR 49 says, stored, so that a Node with other data holds the table to it too. `numbers`: five texts (`TEXTS`), then the locales that
- * write them. `signs`: a currency and its sign, then the locales, for those where the short sign is the reader's own money.
+ * write them. `signs`: a currency and its sign, then the locales, for seven currencies and every locale.
  * To write it again, for a newer CLDR: `CULM_WRITE_CLDR=1` and this file, on a Node that has it.
  */
 const FILE = new URL('./cldr-numbers.json', import.meta.url)
@@ -57,15 +57,15 @@ const stored = JSON.parse(readFileSync(FILE, 'utf8')) as Stored
 const seen = (s: string) => s.replace(/[\u200e\u200f\u061c]/g, '')
 
 /** The five texts of a language, by the table and by `Intl`. */
-/** Where the table is as plain as CLDR, with another sign: one row says it for all Chinese, and one for all Arabic. */
+/** Where a yen is JP¥ and CLDR has ¥: its readers may take that for the yuan. And Kurmanji in Iraq, as below. */
 const SIGNS_DIFFER = [
-  'zh-HK JPY: JP¥, not ¥',
-  'zh-MO JPY: JP¥, not ¥',
-  'zh-Hant-HK JPY: JP¥, not ¥',
-  'zh-Hant-MO JPY: JP¥, not ¥',
-  'zh-Hant-MY JPY: JP¥, not ¥',
-  'ar-SS GBP: UK£, not GB£',
-]
+  'ku-Latn-IQ USD',
+  ...['yue-CN', 'yue-Hans-CN', 'yue-Hant-CN'].map(l => `${l} JPY`),
+  ...['zh-HK', 'zh-MO', 'zh-TW', 'zh-Hant', 'zh-Hant-HK', 'zh-Hant-MO'].map(
+    l => `${l} JPY`,
+  ),
+  ...['zh-Hant-MY', 'zh-Hant-TW'].map(l => `${l} JPY`),
+].sort()
 
 const TEXTS: {
   v: number
@@ -81,7 +81,6 @@ const TEXTS: {
     form: { percent: true },
     options: { style: 'percent', maximumFractionDigits: 2 },
   },
-  // pounds: a sign that is no letter, and that no language has a way of its own for, as some have for the euro
   ...[12345.5, -12345.5].map(v => ({
     v,
     decimals: 2,
@@ -89,7 +88,6 @@ const TEXTS: {
     options: {
       style: 'currency',
       currency: 'GBP',
-      currencyDisplay: 'narrowSymbol',
     } as const,
   })),
 ]
@@ -105,13 +103,15 @@ const byTable = (lang: string) =>
   TEXTS.map(({ v, decimals, form }) =>
     numberText(v, decimals, { lang, ...form }),
   ).join('|')
-const plain = (s: string) => s.replace(/(UK|GB)£|£GB|GBP/g, '£')
 const signByIntl = (lang: string, currency: string) =>
   seen(
     new Intl.NumberFormat(lang, { style: 'currency', currency })
       .formatToParts(5)
       .find(p => p.type === 'currency')!.value,
   )
+    // the wide yen of a Japanese keyboard is the same sign
+    .replace('￥', '¥')
+    .replace(/\s/g, '\u00a0')
 
 const cldr = process.versions.cldr
 const skip = cldr?.startsWith('49') ? false : `Intl has CLDR ${cldr} here`
@@ -153,8 +153,7 @@ test('every language of the table, in every country CLDR 49 has for it, writes a
   for (const [want, langs] of Object.entries(stored.numbers))
     for (const lang of langs.split(' ')) {
       held.add(lang.toLowerCase())
-      // the sign itself has its own test
-      if (plain(byTable(lang)) !== plain(want))
+      if (byTable(lang) !== want)
         differ.push(`${lang}: ${byTable(lang)}, not ${want}`)
     }
   // Sorani and Kurmanji have one code in Iraq, and the table cannot tell the Latin letters there
@@ -169,26 +168,71 @@ test('every language of the table, in every country CLDR 49 has for it, writes a
     assert.ok(held.has(lang), lang)
 })
 
-test('money that is not the reader’s own is not written with the sign of their own', () => {
-  const sign = (lang: string, currency: string) =>
-    numberText(5, 0, { lang, currency })
-      .replace(/[\p{Nd}]|^\s|\s$/gu, '')
-      .trim()
+const sign = (lang: string, currency: string) =>
+  numberText(5, 0, { lang, currency })
+    .replace(/\p{Nd}|^\s|\s$/gu, '')
+    .trim()
+
+test('the money of seven currencies has the sign CLDR 49 has for it, in every language and country', () => {
   const differ: string[] = []
-  for (const [k, langs] of Object.entries(stored.signs)) {
-    const [currency, want] = [k.slice(0, 3), k.slice(4)]
+  let held = 0
+  for (const [k, langs] of Object.entries(stored.signs))
     for (const lang of langs.split(' ')) {
-      const ours = sign(lang, currency)
-      if (ours !== want)
-        differ.push(`${lang} ${currency}: ${ours}, not ${want}`)
+      held++
+      if (sign(lang, k.slice(0, 3)) !== k.slice(4))
+        differ.push(`${lang} ${k.slice(0, 3)}`)
     }
-  }
-  assert.deepEqual(differ, SIGNS_DIFFER)
-  assert.equal(sign('en-CA', 'CAD'), '$')
-  assert.equal(sign('zh', 'CNY'), '¥')
-  assert.equal(sign('ja', 'JPY'), '¥')
-  for (const lang of ['en', 'en-US', 'es-PR', 'de'])
-    assert.equal(sign(lang, 'USD'), '$', lang)
+  assert.deepEqual(differ.sort(), SIGNS_DIFFER)
+  assert.ok(held > 7 * 600)
+  // a country CLDR has no such language in
+  assert.equal(sign('de-CA', 'USD'), 'US$')
+  assert.equal(sign('ko-CN', 'JPY'), 'JP¥')
+  assert.equal(sign('en-CN', 'JPY'), 'JP¥')
+})
+
+/** A text on a right-to-left drawing holds what `Intl` writes, in another order: no sign, minus or digit is lost. */
+test('right to left, money keeps its sign, before the number or after it, with a minus and with a unit', () => {
+  const letters = (s: string) => [...s.replace(/\s/g, '')].sort().join('')
+  const rtl = /^(ar|ckb|fa|he|ks|ps|sd|ug|ur|yi|pa-Arab|uz-Arab|kk-Arab)\b|^en$/
+  const langs = [
+    ...new Set(Object.values(stored.signs).flatMap(l => l.split(' '))),
+  ].filter(l => rtl.test(l) && !/-(Latn|Deva)/.test(l))
+  assert.ok(langs.length > 40)
+  const signs = Object.entries(stored.signs).flatMap(([k, l]) =>
+    l.split(' ').map(lang => [`${lang} ${k.slice(0, 3)}`, k.slice(4)] as const),
+  )
+  const signOf = new Map(signs)
+  for (const lang of langs)
+    for (const currency of ['USD', 'EUR', 'GBP', 'JPY', 'CNY', 'CAD', 'AUD'])
+      for (const v of [-4321, 4321])
+        for (const unit of [undefined, '/kg']) {
+          const said = numberText(v, 0, { lang, currency, unit, rtl: true })
+          const digits = numberText(Math.abs(v), 0, { lang })
+          const minus =
+            v < 0 ? /[-\u2212]/.exec(numberText(v, 0, { lang }))![0] : ''
+          const why = `${lang} ${currency} ${v} ${unit}: ${said}`
+          const yen = currency === 'JPY' && lang.endsWith('CN') ? 'JP¥' : ''
+          const want = yen || signOf.get(`${lang} ${currency}`)!
+          assert.ok(said.includes(want), why)
+          assert.ok(said.includes(digits), why)
+          assert.equal(
+            letters(said),
+            letters(want + digits + minus + (unit ?? '')),
+            why,
+          )
+          if (skip) continue
+          const intl = new Intl.NumberFormat(lang, {
+            useGrouping: 'min2',
+            style: 'currency',
+            currency,
+            maximumFractionDigits: 0,
+          } as Intl.NumberFormatOptions).format(v)
+          assert.equal(
+            letters(said),
+            letters(seen(intl).replace('￥', '¥') + (unit ?? '')),
+            why,
+          )
+        }
 })
 
 test('the stored texts are those of `Intl`', { skip }, () => {
