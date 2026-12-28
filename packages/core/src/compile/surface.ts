@@ -15,6 +15,7 @@ import { surfaceBaseCss } from '../style/baseCss.ts'
 import { fontFaceCss, fontNotices, type SiteFonts } from '../style/fonts.ts'
 import { baseGroups, baseParts } from './baseGroups.ts'
 import { surfaceActions, type SurfaceActionInfo } from '../validate/origins.ts'
+import { submits } from '../validate/surface.ts'
 import type { HtmlNode } from './html.ts'
 import { glyph } from './elementsBase.ts'
 import type { Links } from './links.ts'
@@ -84,6 +85,9 @@ const profileOk = (p: unknown) =>
   (p.islands === undefined ||
     (Array.isArray(p.islands) && p.islands.every(x => typeof x === 'string')))
 
+/** The id a node has in the document: a row adds `~k…` to it. */
+const storedId = (id: string) => id.replace(/~[^.~]+/g, '')
+
 /** The icons that draw nothing: neither core's table nor the caller's `icons` has a drawing. One for each name in each setting. */
 function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
   const out = new Map<string, Problem>()
@@ -100,7 +104,7 @@ function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
       if (!out.has(key))
         out.set(key, {
           code: 'UNSUPPORTED_CAPABILITY',
-          nodeId: w.id,
+          nodeId: storedId(w.id),
           path,
           message: `There is no drawing for the icon "${name.slice(0, 80)}" here, or it cannot be read. Pass it in icons.`,
         })
@@ -111,7 +115,7 @@ function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
 
 /** The required boxes that a state, a field of the row, a width, the layout or the scheme can hide. Nobody can tick one then and it is never skipped, so its form cannot be sent. */
 function consentNotices(shell: Node, layout: Layout): Problem[] {
-  const out: Problem[] = []
+  const out = new Map<string, Problem>()
   const visit = (w: Node, inForm: boolean, by?: string) => {
     const s = w.style
     if (inForm) {
@@ -135,17 +139,70 @@ function consentNotices(shell: Node, layout: Layout): Problem[] {
       p.required === true &&
       (p.input === 'checkbox' || p.input === 'switch')
     )
-      out.push({
+      out.set(storedId(w.id), {
         code: 'POLICY_VIOLATION',
         rule: 'surface.consent',
-        nodeId: w.id,
+        nodeId: storedId(w.id),
         path: 'props.required',
         message: `The required box "${String(p.label ?? '').slice(0, 80)}" can be hidden by ${by}. While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`,
       })
     w.children?.forEach(c => visit(c, inForm || w.kind === 'form', by))
   }
   visit(shell, false)
-  return out
+  return [...out.values()]
+}
+
+/** The questions a state can hide while a button that sends their form still shows, as in a form of steps: what was typed there is then not sent. */
+function stepNotices(shell: Node): Problem[] {
+  const out = new Map<string, Problem>()
+  type Hider = { state: string; key: string }
+  const visit = (
+    w: Node,
+    by: Hider[],
+    asked: [Node, Hider[]][],
+    sent: Hider[][],
+  ) => {
+    if (w.kind === 'form') {
+      asked = []
+      sent = []
+      by = []
+    } else
+      by = [
+        ...by,
+        ...(w.style?.when ?? []).flatMap(x => {
+          const how = whenDecls(x).flatMap(([k, d]) =>
+            d.hidden === undefined ? [] : [k, d.hidden],
+          )
+          return how.length && !x.state.startsWith('item.')
+            ? [{ state: x.state, key: JSON.stringify([x.state, x.is, how]) }]
+            : []
+        }),
+      ]
+    const p = w.props ?? {}
+    // a field with an action tells each change; a box that must be ticked holds the form back
+    if (
+      w.kind === 'field' &&
+      !w.action &&
+      !(p.required && (p.input === 'checkbox' || p.input === 'switch'))
+    )
+      asked.push([w, by])
+    if (submits(w)) sent.push(by)
+    w.children?.forEach(c => visit(c, by, asked, sent))
+    if (w.kind !== 'form') return
+    for (const [q, hiders] of asked) {
+      const h = hiders.find(a => sent.some(s => !s.some(b => b.key === a.key)))
+      if (h)
+        out.set(storedId(q.id), {
+          code: 'POLICY_VIOLATION',
+          rule: 'surface.steps',
+          nodeId: storedId(q.id),
+          path: 'style.when',
+          message: `The question "${String(q.props?.label ?? '').slice(0, 80)}" can be hidden by "${h.state}" while its form can still be sent. It is not asked then, and an answer already given is not sent. Use one form for each step, or give the question an action of its own.`,
+        })
+    }
+  }
+  visit(shell, [], [], [])
+  return [...out.values()]
 }
 
 /** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels, and each style attribute as a class (`styles` maps the style to it, in the order first seen). */
@@ -260,6 +317,7 @@ export function compileSurface(
         ...fontNotices(used, fontBase, fonts),
         ...iconNotices(p.shell, icons),
         ...consentNotices(p.shell, profile.layout),
+        ...stepNotices(p.shell),
       ],
     }
   } catch (e) {

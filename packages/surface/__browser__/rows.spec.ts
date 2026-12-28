@@ -341,6 +341,18 @@ test('a question folded away in a closed details still holds the form back, its 
                           required: true,
                         },
                       }),
+                      n('o', 'field', {
+                        props: { name: 'name', label: 'O', key: 'o' },
+                      }),
+                      n('c', 'field', {
+                        props: {
+                          name: 'message',
+                          label: 'C',
+                          key: 'c',
+                          input: 'checkbox',
+                          required: true,
+                        },
+                      }),
                     ],
                   }),
                 ],
@@ -373,12 +385,65 @@ test('a question folded away in a closed details still holds the form back, its 
     [true, true],
   )
   await p.page.evaluate(`${at('mail')}.querySelector('input').value = 'a@b.co'`)
+  // the box is not ticked yet
+  assert.equal(await send(), 0)
+  await p.page.evaluate(`${at('c')}.querySelector('input').click()`)
+  await p.page.evaluate(`${at('o')}.querySelector('input').value = 'y'`)
+  await p.page.evaluate(`${at('d')}.open = false`)
   assert.equal(await send(), 1)
   assert.deepEqual(
     (await p.events()).map(e => (e as { input?: object }).input).at(-1),
-    { mail: 'a@b.co', q: 'x' },
+    { mail: 'a@b.co', q: 'x', o: 'y', c: true },
   )
   assert.equal(await p.page.evaluate(`${at('d')}.open`), false)
+})
+
+test('a box ticked while it showed holds the form back once a state, a width or the scheme hides it', async () => {
+  const wide = (px: number) =>
+    p.page.evaluate(`document.querySelector('#host').style.width = '${px}px'`)
+  const ways: [name: string, style: object, hide: () => Promise<unknown>][] = [
+    [
+      'a state',
+      { when: [{ state: 'more', is: 'on', decl: { hidden: true } }] },
+      () => press('hide', '1'),
+    ],
+    [
+      'a width',
+      { when: [], atWidth: [{ min: 900, decl: { hidden: true } }] },
+      () => wide(1200),
+    ],
+    [
+      'the dark scheme',
+      { when: [], dark: { hidden: true } },
+      () => p.page.setScheme('dark'),
+    ],
+  ]
+  try {
+    for (const [name, style, hide] of ways) {
+      const s = make({
+        look: undefined,
+        document: asking({ name: 'message', input: 'checkbox' }, style, false),
+        data: rows(A, B),
+      })
+      await p.page.setScheme('light')
+      await p.load()
+      await p.mount()
+      await p.send(s.snapshot())
+      await wide(600)
+      const box = `${el('fm', '1')}.querySelector('label input')`
+      await p.page.evaluate(`${box}.click()`)
+      assert.deepEqual(await press('b', '1'), [{ q: true }], name)
+      await hide()
+      assert.deepEqual(
+        await p.page.evaluate(`[${box}.checked, ${box}.checkVisibility()]`),
+        [true, false],
+        name,
+      )
+      assert.deepEqual(await press('b', '1'), [], name)
+    }
+  } finally {
+    await p.page.setScheme('light')
+  }
 })
 
 test('a question that the row hides inside a closed details does not hold the form back', async () => {

@@ -260,6 +260,8 @@ test('a required box in a form that a state, a row, a width or the layout can hi
       data: rows(['a', 'A'], ['b', 'B']),
     })
     assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    // the id in the document, not a row's copy
+    for (const x of r.notices ?? []) assert.equal(x.nodeId, 'agree')
     return r.notices?.map(x => [x.rule, x.path, x.message])
   }
   const told1 = (by: string) => [
@@ -308,6 +310,50 @@ test('a required box in a form that a state, a row, a width or the layout can hi
   assert.equal(told(form(box(must))), undefined)
   assert.equal(
     told(inRows({ ...form(box(must)), ...hidden('item.title', 'A') } as Node)),
+    undefined,
+  )
+})
+
+test('a question that a state hides while its form can still be sent gets a notice', () => {
+  const told = (...children: Node[]) => {
+    const r = create({
+      document: surfaceDoc({
+        ...form(...children),
+        state: [{ name: 'step', values: ['one', 'two'], initial: 'one' }],
+      } as Node),
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.notices?.map(x => [x.rule, x.nodeId, x.path])
+  }
+  const step = (id: string, not: string, ...children: Node[]) =>
+    n(id, 'column', {
+      style: { when: [{ state: 'step', is: not, decl: { hidden: true } }] },
+      children,
+    } as never)
+  const ask = (more: object = {}) =>
+    n('name', 'field', {
+      props: { name: 'name', key: 'name', label: 'Name' },
+      ...more,
+    })
+  const send = n('send', 'button', { props: { label: 'Send' } })
+  const said = [['surface.steps', 'name', 'style.when']]
+  assert.deepEqual(told(step('s1', 'two', ask()), send), said)
+  assert.deepEqual(
+    told(step('s1', 'two', ask()), step('s2', 'one', send)),
+    said,
+  )
+  // shown with its button, always shown, or told on each change
+  assert.equal(told(step('s1', 'two', ask(), send)), undefined)
+  assert.equal(told(ask(), step('s2', 'one', send)), undefined)
+  assert.equal(
+    told(
+      step(
+        's1',
+        'two',
+        ask({ action: { name: 'named', description: 'Tell the name' } }),
+      ),
+      send,
+    ),
     undefined,
   )
 })

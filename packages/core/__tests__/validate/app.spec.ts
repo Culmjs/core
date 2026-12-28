@@ -438,7 +438,7 @@ test('a field that sets a kept value a request sends, and does not show it, gets
       ),
     )
   const said = (prop: string) => [
-    `The field "f" sets "note", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give the field "bind": { "${prop}": { "from": "value", "field": "note" } }, or the value "keep": "view".`,
+    `The field "f" sets "note", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give ${prop === 'value' ? 'the field "bind": { "value": { "from": "value", "field": "note" } }, or ' : ''}the value "keep": "view".`,
   ]
   const bound = (prop: string) =>
     ({ bind: { [prop]: { from: 'value', field: 'note' } } }) as Partial<Node>

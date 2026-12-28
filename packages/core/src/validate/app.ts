@@ -534,7 +534,12 @@ export function unshownValueNotices(doc: SiteDocument): string[] {
       const prop = v.type === 'boolean' ? 'checked' : 'value'
       if (w.bind?.[prop]?.field === v.name) continue
       out.add(
-        `The field "${w.id}" sets "${v.name}", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give the field "bind": { "${prop}": { "from": "value", "field": "${v.name}" } }, or the value "keep": "view".`,
+        `The field "${w.id}" sets "${v.name}", which the browser keeps, and does not show it: after a new load the field is empty and the old answer is still sent. Give ${
+          // a box may mean consent, and only the visitor ticks one
+          prop === 'checked'
+            ? ''
+            : `the field "bind": { "value": { "from": "value", "field": "${v.name}" } }, or `
+        }the value "keep": "view".`,
       )
     }
   return [...out]
