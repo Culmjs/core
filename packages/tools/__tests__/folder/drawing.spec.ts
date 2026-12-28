@@ -59,3 +59,98 @@ test('what could run or reach outside is refused by name', () => {
   ] as const)
     assert.equal(bad(svg), says, svg)
 })
+
+test('a file a browser would show as a broken picture is refused', () => {
+  for (const [svg, says] of [
+    [wrap('<text>&#0;</text>'), '&#0;'],
+    [wrap('<text>&#xFFFFFF;</text>'), '&#xFFFFFF;'],
+    [wrap('<text>&#55296;</text>'), '&#55296;'],
+    [wrap('<text>\u0001</text>'), 'a character that XML does not have'],
+    [
+      wrap('<g role="img" aria-label="\uFFFF"/>'),
+      'a character that XML does not have',
+    ],
+    [wrap('<text>\uD83D</text>'), 'a character that XML does not have'],
+    [
+      wrap(`${'<g>'.repeat(300)}${'</g>'.repeat(300)}`),
+      'elements over 200 deep',
+    ],
+  ] as const)
+    assert.equal(bad(svg), says, JSON.stringify(svg.slice(0, 60)))
+  const d = drawing(wrap('<text>a ]]> b &#10; \u{1F414}</text>'))
+  assert.ok('svg' in d)
+  assert.match(d.svg, /<text>a \]\]&gt; b &#10; \u{1F414}<\/text>/u)
+})
+
+test('a drawing that grows with each level it names is refused', () => {
+  const levels = (n: number, each: (i: number) => string) =>
+    wrap(Array.from({ length: n }, (_, i) => each(i + 1)).join(''))
+  const twice = (i: number) =>
+    `<g id="a${i}"><use href="#a${i - 1}"/><use href="#a${i - 1}"/></g>`
+  const filled = (i: number) =>
+    `<pattern id="a${i}" width="1" height="1"><g fill="url(#a${i - 1})"><path/><path/></g></pattern>`
+  const over = 'references that draw over 50,000 elements'
+  assert.equal(bad(levels(12, twice)), undefined)
+  for (const each of [twice, filled]) assert.equal(bad(levels(18, each)), over)
+  assert.equal(
+    bad(wrap('<g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g>')),
+    'a part that draws itself (#a)',
+  )
+})
+
+test('no text of the longest size takes long, whatever it holds', () => {
+  const N = 65_000
+  const fill = (s: string) => s.repeat(Math.floor(N / s.length))
+  const inputs = [
+    ...[
+      'a',
+      ' ',
+      '(',
+      'a(',
+      'a (',
+      'url(',
+      'url( #a',
+      '#',
+      '&',
+      '&#',
+      '&#1',
+    ].map(s => `<svg id="${fill(s)}"/>`),
+    `<svg fill="url(${fill(' ')}"/>`,
+    `<svg fill="url(#${fill('a')}"/>`,
+    `<svg fill="url(#a${fill(' ')}"/>`,
+    ...[' ', 'a', ' a', ' a=', ' a="', ' x=""', ' id="a"'].map(
+      s => `<svg${fill(s)}`,
+    ),
+    `<svg ${fill('a')}=""/>`,
+    `<svg a${fill(' ')}=""/>`,
+    `<svg xlink:href${fill(' ')}`,
+    ...['<', '<g>', '<g/>', '</g>', '<!--', '<!---->', '<g', '<?xml ', '>'].map(
+      s => `<svg>${fill(s)}`,
+    ),
+    `<?xml ${fill('a')}`,
+    `<?xml ${fill('?')}`,
+    fill(' '),
+    fill('a'),
+    wrap(`<text>${fill('&')}</text>`),
+    wrap(`<text>${fill(']]>')}</text>`),
+    wrap(fill('<use href="#a"/>')),
+    wrap(
+      Array.from(
+        { length: 1800 },
+        (_, i) => `<g id="a${i + 1}"><use href="#a${i}"/></g>`,
+      )
+        .reverse()
+        .join(''),
+    ),
+  ]
+  for (const svg of inputs) {
+    const from = process.cpuUsage()
+    drawing(svg)
+    const { user, system } = process.cpuUsage(from)
+    // the slow one took over 12,000 ms; a quick one takes a few
+    assert.ok(
+      (user + system) / 1000 < 1000,
+      `${svg.slice(0, 20)}… of ${svg.length} took ${(user + system) / 1000} ms`,
+    )
+  }
+})
