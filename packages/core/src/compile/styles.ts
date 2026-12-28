@@ -416,7 +416,26 @@ export function prepareStyles(
   )
   const textStyles = siteStyles.text
   const prints = ctx.print && ctx.mode === 'live'
-  const inks = prints ? [{ at: '', ...printInk(t, ctx.look, siteStyles) }] : []
+  // a site that is dark, on which a button makes it light: the sheet is light too then, and each scheme has colours of its own
+  let turns = false
+  if (prints && ctx.look.dark === 'dark')
+    walk(t, w => void (turns ||= !!w.on?.some(x => 'scheme' in x.do)))
+  const inks = prints
+    ? [
+        {
+          at: turns ? '.s-scheme-dark ' : '',
+          ...printInk(t, ctx.look, siteStyles),
+        },
+        ...(turns
+          ? [
+              {
+                at: '.s-site:not(.s-scheme-dark) ',
+                ...printInk(t, ctx.look, siteStyles, 'light'),
+              },
+            ]
+          : []),
+      ]
+    : []
   const inkRules = (id: string) =>
     inks.flatMap(({ at, rules }) =>
       (rules.get(id) ?? []).map(([tail, css]) => [at, tail, css] as const),

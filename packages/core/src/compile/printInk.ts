@@ -87,9 +87,9 @@ export function printInk(
   tree: Node,
   look: Look,
   styles: Pick<SiteStyles, 'colors' | 'text' | 'links'>,
+  scheme: 'light' | 'dark' = look.dark === 'dark' ? 'dark' : 'light',
 ): { rules: Map<string, InkRules>; bare: ReadonlySet<string> } {
   const out = new Map<string, InkRules>()
-  const scheme = look.dark === 'dark' ? 'dark' : 'light'
   const pal = siteColors(look)[scheme]
   const paint = (c: Color | undefined, alpha = 1): Paint | undefined => {
     const p = c && hexOf(c, look, styles.colors, scheme)
