@@ -1042,7 +1042,7 @@ test('font "heading" and "body" are roles: left out with a warning, not fetched 
 })
 
 // G1 fix round
-test('op "site" sets the name and the languages and nothing else: every other key is refused, not dropped', async () => {
+test('op "site" sets the name, what a language changes, and nothing else: every other key is refused, not dropped', async () => {
   const extras: Record<string, unknown>[] = [
     { op: 'site', name: 'Lakeside', backends: [{ id: 'b' }] },
     { op: 'site', name: 'Lakeside', origins: { img: ['https://x.test'] } },
@@ -1072,6 +1072,58 @@ test('op "site" sets the name and the languages and nothing else: every other ke
   assert.deepEqual({ ...after, name: before.name }, before)
 })
 
+test('op "site" changes only the overrides of the languages the site has', async () => {
+  const fa = {
+    code: 'fa',
+    name: 'فارسی',
+    dir: 'rtl',
+    labels: { menu: 'فهرست' },
+  }
+  const en = { code: 'en' }
+  const tail =
+    ' This op changes only the overrides of the languages the site has. For the rest a person edits site.json, or culm mcp --full takes setSite.'
+  const cases: [string, unknown, string][] = [
+    ['add', [fa, en, { code: 'fr' }], 'no language "fr"; it has fa, en.'],
+    ['add alone', [{ code: 'fr', overrides: {} }], 'no language "fr"'],
+    ['remove', [en], 'leaves out "fa", and a language cannot be removed here'],
+    ['remove all', [], 'a list of {code, overrides}'],
+    ['reorder', [en, fa], 'in the order of the site: fa, en.'],
+    ['twice', [fa, fa, en], 'Give each language once'],
+    ['rename', [{ ...fa, name: 'Farsi' }, en], '"name" of the language "fa"'],
+    [
+      'name it',
+      [fa, { ...en, name: 'English' }],
+      '"name" of the language "en"',
+    ],
+    ['direction', [fa, { ...en, dir: 'rtl' }], '"dir" of the language "en"'],
+    ['labels', [{ ...fa, labels: {} }, en], '"labels" of the language "fa"'],
+    ['cookie', [fa, { ...en, labels: { accept: 'No' } }], '"labels" of'],
+    ['a new field', [fa, { ...en, x: 1 }], '"x" of the language "en"'],
+    ['no list', { code: 'en' }, 'a list of {code, overrides}'],
+    ['no language', [null], 'a list of {code, overrides}'],
+  ]
+  for (const [name, languages, said] of cases)
+    for (const op of [
+      { op: 'site', languages },
+      { op: 'site', value: { name: 'Lakeside', languages } },
+    ]) {
+      const site = { ...blank(), languages: [fa, en] } as SiteDocument
+      const { write, doc } = await connect(site)
+      const before = await doc()
+      const r = await write([op])
+      assert.equal(r.error, true, name)
+      const [message] = messages(r)
+      assert.ok(message!.includes(said) && message!.endsWith(tail), message)
+      assert.deepEqual(await doc(), before, name)
+    }
+  // a site that names no language has none to change
+  const { write } = await connect()
+  const r = await write([
+    { op: 'site', value: { name: 'Lakeside', languages: [{ code: 'fr' }] } },
+  ])
+  assert.match(messages(r)[0]!, /^The site has no language "fr"\. This op/)
+})
+
 test('op "site" with cache or dnsPrefetch is refused with where the value goes', async () => {
   for (const key of ['cache', 'dnsPrefetch'])
     for (const op of [
@@ -1087,7 +1139,7 @@ test('op "site" with cache or dnsPrefetch is refused with where the value goes',
       assert.deepEqual(
         messages(r),
         [
-          `This op sets the site's name and its languages. Write ${key} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+          `This op sets the site's name and what its languages change in the header and footer. Write ${key} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
         ],
         JSON.stringify(op),
       )

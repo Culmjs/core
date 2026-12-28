@@ -572,7 +572,7 @@ export type Entry = {
   editIndex?: number
   editPath?: string
 }
-const canon = (v: unknown): string =>
+export const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) =>
     isObj(x)
       ? Object.fromEntries(

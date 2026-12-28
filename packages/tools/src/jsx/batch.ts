@@ -14,7 +14,7 @@ import type { BlockDef } from '@culmjs/core'
 import { safeData, start, type Source } from './formats.ts'
 import { JsxError, MAX_JSX_CHARS } from './parse.ts'
 import { linkValue, normalise, splitLost, type FontNeed } from './normalise.ts'
-import { WHOLE_LISTS, type Want } from './tree.ts'
+import { canon, WHOLE_LISTS, type Want } from './tree.ts'
 import {
   buildWrite,
   italicFonts,
@@ -101,6 +101,51 @@ const UPDATE_KEYS = [
   ...LAYER_KEYS,
   ...WHOLE_LISTS,
 ]
+/** The site's languages with the `overrides` these entries give, or why not: the rest of a language is a person's, or for `setSite` of the full mode. An entry may repeat what the language has, as `describe` gives it. */
+function withOverrides(
+  all: NonNullable<SiteDocument['languages']>,
+  list: unknown,
+): Obj[] | string {
+  const no = (why: string) =>
+    `${why} This op changes only the overrides of the languages the site has. For the rest a person edits site.json, or culm mcp --full takes setSite.`
+  if (!Array.isArray(list) || !list.length)
+    return no('languages is a list of {code, overrides}.')
+  const next: Obj[] = all.map(l => ({ ...l }))
+  let last = -1
+  for (const l of list as unknown[]) {
+    if (!isObj(l)) return no('languages is a list of {code, overrides}.')
+    const at = all.findIndex(x => x.code === l.code)
+    if (at < 0)
+      return no(
+        `The site has no language "${String(l.code).slice(0, 40)}"${all.length ? `; it has ${all.map(x => x.code).join(', ')}` : ''}.`,
+      )
+    if (at <= last)
+      return no(
+        `Give each language once, in the order of the site: ${all.map(x => x.code).join(', ')}.`,
+      )
+    last = at
+    const other = Object.keys(l).find(
+      k => k !== 'overrides' && canon(l[k]) !== canon((all[at] as Obj)[k]),
+    )
+    if (other)
+      return no(
+        `"${other.slice(0, 40)}" of the language "${all[at]!.code}" cannot change here.`,
+      )
+    // left out where there are some: core refuses it
+    next[at]!.overrides = l.overrides
+    if (l.overrides === undefined) delete next[at]!.overrides
+  }
+  // entries of a language and its overrides alone are a small change; anything else is the list, and one it lacks was taken out
+  const small = (list as Obj[]).every(
+    l => Object.keys(l).length === 2 && l.overrides !== undefined,
+  )
+  const lacks = all.filter(x => !(list as Obj[]).some(l => l.code === x.code))
+  if (!small && lacks.length)
+    return no(
+      `The list leaves out ${lacks.map(x => `"${x.code}"`).join(', ')}, and a language cannot be removed here. Give all of them, or only {code, overrides} of those that change.`,
+    )
+  return next
+}
 /** A node that arrived as nothing: null, or a list of nulls. */
 const emptyNode = (n: unknown) =>
   n === null || n === undefined || (Array.isArray(n) && n.every(x => x == null))
@@ -279,7 +324,6 @@ export function buildRequest(
     )
     b?.plan.byId.forEach((v, k) => out.plan.byId.set(k, v))
     b?.plan.kinds.forEach((v, k) => out.plan.kinds.set(k, v))
-    return r.notes
   }
   // a theme edit keeps a font that a later edit of the batch uses
   const batch = JSON.stringify(a)
@@ -915,7 +959,7 @@ export function buildRequest(
           for (const k of elsewhere)
             error(
               `${path}.${k}`,
-              `This op sets the site's name and its languages. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
+              `This op sets the site's name and what its languages change in the header and footer. Write ${k} in site.json, or send the core operation setSite to a server that takes it; for one page, use setPage here.`,
             )
           if (elsewhere.length) return
         }
@@ -930,11 +974,12 @@ export function buildRequest(
           // nothing else is set: any other key is refused, not dropped
           if (out.errors.length > before) return
         }
-        if (edit.languages !== undefined && !Array.isArray(edit.languages))
-          return void error(
-            `${path}.languages`,
-            'languages is the whole list: describe {languages:true} gives it.',
-          )
+        const changed =
+          edit.languages === undefined
+            ? undefined
+            : withOverrides(doc.languages ?? [], edit.languages)
+        if (typeof changed === 'string')
+          return void error(`${path}.languages`, changed)
         const name = edit.name as string | undefined
         if (name !== undefined && typeof name !== 'string')
           return void error(`${path}.name`, 'name must be a text.')
@@ -945,24 +990,16 @@ export function buildRequest(
               ? 'The site name is too long: 200 characters at most.'
               : 'name must not be empty.',
           )
-        const notes = project(
+        project(
           [
             {
               op: 'setSite',
               ...(name !== undefined && { name }),
-              ...(edit.languages !== undefined && {
-                languages: edit.languages,
-              }),
+              ...(changed && { languages: changed }),
             },
           ],
           path,
         )
-        // this profile's receipt has no notes: what goes with a language is a warning
-        for (const { text } of notes ?? [])
-          out.warnings.push({
-            message: text,
-            jsx: { path, line: start.line, column: start.col },
-          })
         break
       case 'update': {
         const p = { ...edit }

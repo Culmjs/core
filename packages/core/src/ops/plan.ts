@@ -418,11 +418,9 @@ export function projectOps(
   doc: SiteDocument,
   registry: Registry,
   request: ChangeRequest,
-):
-  | { ok: true; doc: SiteDocument; notes: Note[] }
-  | Extract<PlanResult, { ok: false }> {
+): { ok: true; doc: SiteDocument } | Extract<PlanResult, { ok: false }> {
   const r = runOps(TABLE, doc, registry, request)
-  return r.ok ? { ok: true, doc: r.doc, notes: r.notes } : r
+  return r.ok ? { ok: true, doc: r.doc } : r
 }
 
 /** Validate the actual final projection, then diff it. Touches no store. With `surface`, the batch is for a runtime surface; the site's own checks still run. */

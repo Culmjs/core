@@ -115,7 +115,7 @@ test('what is too long for a line is a count, and what is too long for a reply i
   }
 })
 
-test('the op site takes the whole list of languages, and a block a language changes goes with it', async () => {
+test('the op site takes what one language changes, or the whole list, and a block a language changes goes with it', async () => {
   const { send, languages } = await connect(true)
   const write = (revision: number, ops: Obj[], refused = false) =>
     send('write', { baseRevision: revision, page: 'header', ops }, refused)
@@ -128,32 +128,29 @@ test('the op site takes the whole list of languages, and a block a language chan
     (await write(0, ops, true)).problems[0].message
   assert.equal(
     await says([remove]),
-    'The language "en" changes "logo", which is no block of the header or the footer. Write the id of one, or take it out of its overrides. Send op site first, in the same write, with the languages describe {languages:true} gives and that change taken out.',
+    'The language "en" changes "logo", which is no block of the header or the footer. Write the id of one, or take it out of its overrides. Send op site first, in the same write, with languages:[{code,overrides}]: the overrides describe {languages:true} gives and that change taken out.',
   )
   assert.match(
     await says([site(bare)]),
     /Write each again to keep it, or overrides: \{\} to remove it/,
   )
-  assert.match(await says([{ op: 'site', languages: 'en' }]), /whole list/)
   assert.match(
     await says([{ op: 'site', languages: list, name: 5 }]),
     /name must be a text/,
   )
-  // the words of the cookie prompt stay a person's
-  assert.match(
-    await says([site({ ...list[1], labels: { menu: 'Menu', accept: 'No' } })]),
-    /cookie prompt are set by a person/,
-  )
   const tag = { tag: { text: 'Rooms' } }
-  await write(0, [site({ ...bare, overrides: tag }), remove])
+  // the language and its overrides are enough, and the rest of it stays
+  const small = (overrides: Obj) => ({
+    op: 'site',
+    languages: [{ code: 'en', overrides }],
+  })
+  await write(0, [small(tag), remove])
   assert.deepEqual(await languages(), [list[0], { ...bare, overrides: tag }])
-  await write(1, [site({ ...bare, overrides: {} })])
+  await write(1, [small({})])
   assert.deepEqual(await languages(), [list[0], bare])
-  const gone = await write(2, [{ op: 'site', languages: [list[0]] }])
-  assert.match(
-    JSON.stringify(gone),
-    /The language \\"en\\" is gone, and with it its labels \(menu\)/,
-  )
+  // the list as describe gives it
+  await write(2, [site({ ...bare, overrides: tag })])
+  assert.deepEqual(await languages(), [list[0], { ...bare, overrides: tag }])
 })
 
 test('with apply, a header block a language changes goes with setSite in the same batch', async () => {
