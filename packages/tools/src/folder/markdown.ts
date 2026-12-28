@@ -10,7 +10,13 @@ import {
 import { CODE_NAMES, type ComponentProp } from '@culmjs/core'
 import { ANCHOR_RE, PAGE_KEYS } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
-import { parseFile, type JsonPath, type Place } from './jsonc.ts'
+import {
+  MAX_NESTING,
+  parseFile,
+  tooDeep,
+  type JsonPath,
+  type Place,
+} from './jsonc.ts'
 
 type Raw = Record<string, unknown>
 type Run = { text: string; code?: true; link?: Raw; style?: Raw } | { br: true }
@@ -18,7 +24,7 @@ type Refusal = { message: string; line: number }
 
 // ---------------------------------------------------------------- the lines between `---`
 
-const KEY_LINE = /^([A-Za-z][\w-]*)[ \t]*:[ \t]*(.*?)[ \t]*$/
+const KEY_LINE = /^([A-Za-z][\w-]*)[ \t]*:[ \t]*(.*)$/
 const isRule = (line: string | undefined) => line?.trimEnd() === '---'
 const linesOf = (text: string) =>
   text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
@@ -74,7 +80,8 @@ export function readFront(text: string): Front {
   }
   for (let i = 1; i < end; i++) {
     if (!lines[i]!.trim()) continue
-    const m = KEY_LINE.exec(lines[i]!)
+    // the end is cut first: a pattern that looks for it tries every space of the line
+    const m = KEY_LINE.exec(lines[i]!.trimEnd())
     if (!m) {
       no(
         'A line of the front matter is "key: value", with the value on the same line.',
@@ -84,6 +91,13 @@ export function readFront(text: string): Front {
     }
     const [, key, v] = m as unknown as [string, string, string]
     if (out.fields.has(key)) no(`"${key}" is written twice.`, i + 1)
+    if (/^[[{]/.test(v) && tooDeep(v) !== undefined) {
+      no(
+        `The value of "${key}" is nested more than ${MAX_NESTING} deep.`,
+        i + 1,
+      )
+      continue
+    }
     try {
       out.fields.set(key, { value: readValue(v), line: i + 1 })
     } catch {

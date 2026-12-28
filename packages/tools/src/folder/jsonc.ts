@@ -21,7 +21,7 @@ const EOF = 17
 const OPEN = [1, 3]
 const CLOSE = [2, 4]
 /** Brackets inside each other in a file: a page as deep as Culm takes, 32 blocks, has about 80. */
-const MAX_NESTING = 200
+export const MAX_NESTING = 200
 const BOM = '﻿'
 const split = (text: string) =>
   text.startsWith(BOM) ? ([BOM, text.slice(1)] as const) : (['', text] as const)
@@ -50,7 +50,7 @@ const placesOf = (body: string, bom: number) => {
 }
 
 /** Where a text is nested deeper than `MAX_NESTING`, found with no recursion: the parser of a deeper one would run out of stack. */
-function tooDeep(body: string): number | undefined {
+export function tooDeep(body: string): number | undefined {
   const sc = createScanner(body, true)
   let depth = 0
   for (let k: number = sc.scan(); k !== EOF; k = sc.scan())

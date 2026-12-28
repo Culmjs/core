@@ -689,6 +689,14 @@ test('a text, a table, a page or a nesting past its limit is refused at its line
   assert.deepEqual(await at('```culm\n' + '[\n'.repeat(5000) + '\n```'), [
     'pages/a.md:205 Invalid JSON: it is nested more than 200 deep, so put fewer blocks inside each other.',
   ])
+  assert.deepEqual(
+    await refusals({
+      pages: {
+        'a.md': `---\ntitle: T\njsonLd: {"a":${'['.repeat(20_000)}${']'.repeat(20_000)}}\n---\n`,
+      },
+    }),
+    ['pages/a.md:3 The value of "jsonLd" is nested more than 200 deep.'],
+  )
   // what a page cannot draw, but the reader can hold, is told by the page itself
   assert.match(
     (await at(`${'> '.repeat(20)}b`)).join(),
@@ -763,6 +771,12 @@ test('the time to read a page grows in a line with its length, whatever is repea
       most,
     'a wide table',
   )
+  const from = process.cpuUsage()
+  assert.equal(
+    readFront(`---\ntitle: a${' '.repeat(200_000)}b\n---\n`).problems.length,
+    0,
+  )
+  assert.ok(process.cpuUsage(from).user < most, 'a line of spaces')
 })
 
 test('front matter, the list of pages and the pieces are refused at their place', async () => {
