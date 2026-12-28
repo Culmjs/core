@@ -709,6 +709,11 @@ export function mountSurface(
       if (c !== cssText) css.replaceSync((cssText = c))
       // what the person changed is told before this patch, so on the state it was changed in
       look(true)
+      // a row in the hand is of the surface before, though this one may have one with its key
+      if (shown?.surface !== p.surface) {
+        letGo()
+        pick()
+      }
       const refocus = keepFocus()
       draw(next, p.from === 0)
       if (shown?.surface === p.surface) announce(next)

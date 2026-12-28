@@ -144,6 +144,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A row held by a drag or a press is let go of when another surface is drawn in the place of its own.** It moved on the list of the next one, when that had a row with the same key.
 - **A 401 takes the surface off the page**, with what was typed in it, as a changed sign-in key does. It stayed on the screen of a person who had signed out in another tab.
 - **A text that could not be sent is sent when the surface leaves the page.** It waited for the next event, which never came.
 - **An `onEvent` that ends after its minute no longer takes the patches of the request after it** (`answerPage`): the page showed the older text until its next request.
