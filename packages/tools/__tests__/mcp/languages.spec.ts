@@ -362,3 +362,69 @@ test('only the empty value of the right type removes what a language has', async
     )
   }
 })
+
+test('a page write is told to send setSite in an apply of its own, and that way works', async () => {
+  const { send } = await connect(false)
+  const json = {
+    kind: 'Header',
+    children: [{ kind: 'text', id: 'tag', text: 'Salam' }],
+  }
+  const { message } = (
+    await send('write', { baseRevision: 0, json }, true)
+  ).problems.at(0)
+  assert.match(
+    message,
+    /The language "en" changes "logo", .* Send setSite first, in an apply of its own, .*; then send this write again from the new revision\.$/,
+  )
+  const { languages } = await send('describe', { languages: true })
+  const list = [languages[0], { ...languages[1], overrides: {} }]
+  await send('apply', {
+    baseRevision: 0,
+    key: 'k',
+    ops: [{ op: 'setSite', languages: list }],
+  })
+  await send('write', { baseRevision: 1, json })
+})
+
+test('a part of a piece that a language changes goes once the language gives the change up', async () => {
+  const text = (id: string) => ({
+    id,
+    kind: 'text' as const,
+    name: id,
+    slot: {},
+    props: { runs: [{ text: 'Salam' }] },
+  })
+  const { send } = await connect(false, { 'nav.ti': HI }, doc => {
+    const children = [text('ti'), text('su')]
+    const root = { id: 'cr', kind: 'column', name: 'cr', slot: {}, children }
+    doc.components = [
+      { id: 'card', name: 'Card', props: [], variants: [], root },
+    ] as SiteDocument['components']
+    const use = { id: 'nav', kind: 'instance', name: 'nav', slot: {} } as const
+    doc.header.children!.push({ ...use, component: 'card' })
+    return {}
+  })
+  const remove = { op: 'remove', tree: { component: 'card' }, id: 'ti' }
+  const apply = (ops: Obj[], refused = false) =>
+    send('apply', { baseRevision: 0, key: 'k', ops }, refused)
+  const { problems } = await apply([remove], true)
+  assert.match(
+    problems[0].message,
+    /^Its change to "ti" names a part the component does not have: .* the language "en"\. Send setSite first, in the same apply, /,
+  )
+  const { languages } = await send('describe', { languages: true })
+  const list = [languages[0], { ...languages[1], overrides: {} }]
+  await apply([{ op: 'setSite', languages: list }, remove])
+})
+
+test('the sections profile, which has no apply, names no operation it does not take', async () => {
+  const { send } = await connect(false, { logo: HI }, () => ({
+    sections: true,
+  }))
+  const json = { kind: 'Header', children: [] }
+  const r = await send('write', { baseRevision: 0, json }, true)
+  assert.match(
+    r.problems[0].message,
+    /First a person takes that change out of site\.json, or culm mcp --full does with setSite\.$/,
+  )
+})

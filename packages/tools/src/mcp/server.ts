@@ -852,14 +852,14 @@ export function createMcpServer(o: McpOptions): Server {
     tools: exposed(!compact || (await withLive())),
   }))
 
-  /** `ops`: what was sent, when the problems are about that. */
-  const fail = (problems: Problem[], ops?: unknown) =>
+  /** `ops`: what was sent, when the problems are about that; `page`: they came from a page write, which cannot carry setSite. */
+  const fail = (problems: Problem[], ops?: unknown, page?: boolean) =>
     refuse(
-      problems.map(p => byHand(p, ops)),
+      problems.map(p => byHand(p, ops, page)),
       locate,
     )
   /** Core says how to release what must stay; here that is a person's to do, in the file. */
-  const byHand = (p: Problem, ops?: unknown): Problem => {
+  const byHand = (p: Problem, ops?: unknown, page?: boolean): Problem => {
     // the block was changed, and what a language changes in it was not
     const sent =
       Array.isArray(ops) &&
@@ -867,7 +867,13 @@ export function createMcpServer(o: McpOptions): Server {
     if (/^languages\.\d+\.overrides\b/.test(p.path ?? '') && !sent)
       return {
         ...p,
-        message: `${p.message} ${compact ? 'Send op site first, in the same write, with languages:[{code,overrides}]: the overrides describe {languages:true} gives and that change taken out.' : 'Send setSite first, in the same apply, with the languages describe {languages:true} gives and that change taken out.'}`,
+        message: `${p.message} ${
+          compact
+            ? 'Send op site first, in the same write, with languages:[{code,overrides}]: the overrides describe {languages:true} gives and that change taken out.'
+            : o.sections
+              ? 'First a person takes that change out of site.json, or culm mcp --full does with setSite.'
+              : `Send setSite first, in ${page ? 'an apply of its own' : 'the same apply'}, with the languages describe {languages:true} gives and that change taken out${page ? '; then send this write again from the new revision' : ''}.`
+        }`,
       }
     const m = /^(.*?) (?:To allow that, (.*)|Release it first: .*)$/s.exec(
       p.message,
@@ -1491,7 +1497,9 @@ export function createMcpServer(o: McpOptions): Server {
           over ?? (await overLimits(doc, r.revision, f.ops)),
         )
       }
-      return r.ok ? written(r, a.baseRevision, f.ops) : fail(r.problems, a.ops)
+      return r.ok
+        ? written(r, a.baseRevision, f.ops)
+        : fail(r.problems, a.ops, checked)
     },
 
     async write(a) {
@@ -1625,7 +1633,7 @@ export function createMcpServer(o: McpOptions): Server {
       const rejected = (problems: Problem[]) =>
         refuseMany(
           problems.map(p => {
-            const q = byHand(p, a.ops)
+            const q = byHand(p, a.ops, true)
             if (!compact) return q
             return contrastHint(q, lookWritten())
           }),
