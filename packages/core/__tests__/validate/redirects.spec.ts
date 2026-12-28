@@ -55,8 +55,16 @@ test('each refusal of a redirect names its key and says why', () => {
       '/',
       '"/index.html" is a page: a redirect cannot start there.',
     ],
-    ['/a', '/guide/instal', '"/guide/instal" is no page of the site.'],
-    ['/a', '/off', '"/off" is no page of the site.'],
+    [
+      '/a',
+      '/guide/instal',
+      '"/guide/instal" is no page of the site. To name a file or another app, write its full address (https:).',
+    ],
+    [
+      '/a',
+      '/off',
+      '"/off" is no page of the site. To name a file or another app, write its full address (https:).',
+    ],
     [
       '/a',
       '/a',
@@ -174,38 +182,59 @@ test('an old address is judged by the path it is, whichever way it is written', 
   )
 })
 
-test('a new address that is the site itself in full is judged as the path it is', () => {
+test('a new address on the site itself in full is refused only in a loop', () => {
   const at = 'https://site.example'
-  const loop = (from: string, path: string, next: string) => [
+  const loop = (from: string, to: string) => [
     `redirects.${from}`,
-    `"${from}" leads to "${path}", which is a redirect too: point it at ${next}.`,
+    `"${from}" leads to "${to}", and from there the redirects go round and never end: point it at a page.`,
   ]
   for (const to of [
     `${at}/old`,
     `${at}/old/`,
     `${at}//old`,
+    `${at}/old?a=b`,
+    `${at}/old/#x`,
+    `${at}/old/index.html`,
+    `${at}/%6fld?a=b#c`,
     `${at}:443/old`,
     'https://SITE.example/x/../old',
   ])
-    assert.deepEqual(said({ '/old': to }, at), [loop('/old', '/old', 'a page')])
-  assert.deepEqual(said({ '/old': `${at}/%6fld?a=b` }, at), [
-    loop('/old', '/%6fld?a=b', 'a page'),
+    assert.deepEqual(said({ '/old': to }, at), [loop('/old', to)])
+  assert.deepEqual(said({ '/old/index.html': `${at}/old` }, at), [
+    loop('/old/index.html', `${at}/old`),
   ])
-  // over several steps, each of them is said
-  assert.deepEqual(
-    said({ '/a': `${at}/b`, '/b': '/c', '/c': `${at}/a#x` }, at),
-    [
-      loop('/a', '/b', '"/c"'),
-      loop('/b', '/c', `"${at}/a#x"`),
-      loop('/c', '/a', `"${at}/b"`),
-    ],
-  )
-  assert.deepEqual(said({ '/a': `${at}/nope` }, at), [
-    ['redirects./a', `"${at}/nope" is no page of the site.`],
+  assert.deepEqual(said({ '/a%28b': `${at}/a(b` }, at), [
+    loop('/a%28b', `${at}/a(b`),
   ])
+  // over several steps, and from outside the loop
   assert.deepEqual(
     said(
-      { '/a': `${at}/guide/install/#x`, '/b': at, '/c': 'https://b.example/c' },
+      { '/a': `${at}/b`, '/b': '/c', '/c': `${at}/a#x`, '/in': `${at}/c` },
+      at,
+    ),
+    [
+      loop('/a', `${at}/b`),
+      [
+        'redirects./b',
+        '"/b" leads to "/c", which is a redirect too: point it at a page.',
+      ],
+      loop('/c', `${at}/a#x`),
+      loop('/in', `${at}/c`),
+    ],
+  )
+  // a page, a file, a query, another app, and a redirect that arrives
+  assert.deepEqual(
+    said(
+      {
+        '/a': `${at}/guide/install/?b=c#x`,
+        '/b': at,
+        '/c': 'https://b.example/c',
+        '/d': `${at}/feed.xml`,
+        '/e': `${at}/assets/a%20b.pdf`,
+        '/f': `${at}/app/?q=1`,
+        '/g': `${at}/a`,
+        '/h': `${at}/%ff`,
+      },
       at,
     ),
     [],
@@ -247,7 +276,9 @@ test('an address of a page made from rows is judged when the rows are there', ()
   ])
   assert.deepEqual(
     build({ '/a': '/items/elm' }).problems.map(p => p.message),
-    ['"/items/elm" is no page of the site.'],
+    [
+      '"/items/elm" is no page of the site. To name a file or another app, write its full address (https:).',
+    ],
   )
   assert.deepEqual(
     build({ '/items/oak': '/' }).problems.map(p => p.message),

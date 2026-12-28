@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {
   access,
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -122,6 +123,45 @@ test('an old address may not be a path the build writes, nor one file with anoth
   assert.deepEqual(
     await said('other', { '/a.html': '/about', '/a.html/b': '/about' }),
     [['site.json', line + 1, one('/a.html/b', '/a.html')]],
+  )
+})
+
+test('a full address on the site itself that is no page or file Culm knows is one note, and no failure', async () => {
+  const at = 'https://e.org'
+  const notes = async (redirects: object) => {
+    const dir = await site('netlify', redirects)
+    await mkdir(join(dir, 'assets'), { recursive: true })
+    await writeFile(join(dir, 'assets/price list.txt'), 'x')
+    const r = await buildSite(await openProject(dir))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.notices
+      .filter(n => n.message.includes('redirect'))
+      .map(n => [n.file, n.line, n.message])
+  }
+  const known = {
+    '/a': `${at}/about/?b=c#d`,
+    '/b': `${at}/sitemap.xml`,
+    '/c': `${at}/assets/price%20list.txt`,
+    '/d': at,
+    '/e': `${at}/a`,
+    '/f': 'https://other.example/x',
+  }
+  assert.deepEqual(await notes(known), [])
+  assert.deepEqual(
+    await notes({
+      ...known,
+      '/g': `${at}/abuot`,
+      '/h': `${at}/app?x=1`,
+      '/i': `${at}/%ff`,
+      '/j': `${at}/assets/none.txt`,
+    }),
+    [
+      [
+        'site.json',
+        12,
+        `Culm knows no page or file at "${at}/abuot", "${at}/app?x=1", "${at}/%ff" and 1 more, where a redirect leads. Check the spelling, unless another app answers there.`,
+      ],
+    ],
   )
 })
 

@@ -33,13 +33,22 @@ const outside = (to: string) => {
     return false
   }
 }
-/** A new address as the path it is, where it is the site's own in full. */
-const own = (to: string, site: unknown) => {
-  if (typeof site !== 'string' || !outside(to)) return to
-  const { origin, pathname, search, hash } = new URL(to)
+const decoded = (path: string) => {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+/** The path of a new address that names the site itself in full, with no query or section; nothing for any other address. */
+export const ownPath = (to: string, site: unknown): string | undefined => {
+  if (typeof site !== 'string' || !outside(to)) return undefined
+  const { origin, pathname } = new URL(to)
   return origin === site
-    ? pathname.replace(/\/{2,}/g, '/').replace(/(?<=.)\/$/, '') + search + hash
-    : to
+    ? decoded(pathname)
+        .replace(/\/{2,}/g, '/')
+        .replace(/(?<=.)\/$/, '')
+    : undefined
 }
 /** The page an old or a new address names: `/a/index.html` is `/a`. */
 const pageOf = (path: string) => path.replace(/\/index\.html$/, '') || '/'
@@ -79,9 +88,27 @@ export function redirectProblems(
     const path = read(from)
     if (path !== undefined && !olds.has(path)) olds.set(path, from)
   }
-  const leadsOn = (path: string) => {
-    const known = read(path)
-    return known === undefined ? undefined : olds.get(known)
+  // the redirect each one leads on to, whichever way that address is written
+  const next = new Map<string, string>()
+  for (const [from, to] of Object.entries(redirects as object)) {
+    if (typeof to !== 'string') continue
+    const path = to.startsWith('/')
+      ? decoded(to.split(/[?#]/)[0]!)
+      : ownPath(to, doc.url)
+    if (path === undefined) continue
+    const on =
+      olds.get(path) ??
+      olds.get(pageOf(path)) ??
+      olds.get(`${path === '/' ? '' : path}/index.html`)
+    if (on !== undefined) next.set(from, on)
+  }
+  /** Whether a visitor of this old address never arrives. */
+  const endless = (from: string) => {
+    const seen = new Set<string>()
+    for (let at: string | undefined = from; at !== undefined; at = next.get(at))
+      if (seen.has(at)) return true
+      else seen.add(at)
+    return false
   }
   for (const [from, to] of Object.entries(redirects as object)) {
     const said = from.slice(0, 200)
@@ -108,23 +135,29 @@ export function redirectProblems(
         `The new address of "${from}" must be text: a page, with or without a section, or an https: address.`,
         from,
       )
-    else if (/^\/(?!\/)/.test(own(to, doc.url))) {
-      const [, path = '', section] = /^([^#]*)(?:#(.*))?$/s.exec(
-        own(to, doc.url),
-      )!
-      const next = leadsOn(path.split('?')[0]!)
-      if (next !== undefined)
+    else if (/^\/(?!\/)/.test(to)) {
+      const [, path = '', section] = /^([^#]*)(?:#(.*))?$/s.exec(to)!
+      const on = next.get(from)
+      if (on !== undefined)
         add(
-          `"${from}" leads to "${path}", which is a redirect too: point it at ${next === from ? 'a page' : `"${String((redirects as Record<string, unknown>)[next]).slice(0, 200)}"`}.`,
+          `"${from}" leads to "${path}", which is a redirect too: point it at ${endless(on) ? 'a page' : `"${String((redirects as Record<string, unknown>)[on]).slice(0, 200)}"`}.`,
           from,
         )
       else if (section !== undefined && !/^[^\s"<>\\]{1,200}$/.test(section))
         add(`"${to.slice(0, 200)}" names no section after its "#".`, from)
       else if (!slugs.has(path) && !unsure)
-        add(`"${to.slice(0, 200)}" is no page of the site.`, from)
+        add(
+          `"${to.slice(0, 200)}" is no page of the site. To name a file or another app, write its full address (https:).`,
+          from,
+        )
     } else if (!outside(to))
       add(
         `"${to.slice(0, 200)}" is neither a page of the site nor an https: address.`,
+        from,
+      )
+    else if (endless(from))
+      add(
+        `"${from}" leads to "${to.slice(0, 200)}", and from there the redirects go round and never end: point it at a page.`,
         from,
       )
   }

@@ -29,6 +29,7 @@ import type {
   SiteDocument,
   SiteFonts,
 } from '@culmjs/core'
+import { ownPath } from '@culmjs/core/internal/projection'
 import { silentLosses } from '@culmjs/core/measure'
 import { SOURCES, mediaAddresses, mediaPictures } from '../shared.ts'
 import {
@@ -324,6 +325,41 @@ export function redirectFileProblems(
           `"${from}" and "${other}" would be one file, and this site has no host that reads redirects from a list. Remove one, or name the host under "host" in culm.json (vercel, firebase, netlify or cloudflare).`,
         )
   })
+}
+
+/** The redirects to a full address on the site's own `url` where Culm knows nothing: another app, or a misspelt address. One note for all. */
+function strayRedirects(
+  { redirects, url }: SiteDocument,
+  site: CompiledSite,
+  media: string[],
+): Problem[] {
+  const known = new Set([
+    MANIFEST_FILE,
+    ...site.files.map(f => f.path),
+    ...media.map(f => (f.startsWith('fonts/') ? `_${f}` : f)),
+    ...Object.keys(redirects ?? {}).map(f => decodeURIComponent(f.slice(1))),
+  ])
+  const stray = Object.entries(redirects ?? {}).filter(([, to]) => {
+    const path = ownPath(to, url)?.slice(1)
+    return (
+      path !== undefined &&
+      !known.has(path) &&
+      !known.has(path ? `${path}/index.html` : 'index.html')
+    )
+  })
+  if (!stray.length) return []
+  const more = stray.length - 3
+  return [
+    bad(
+      `Culm knows no page or file at ${stray
+        .slice(0, 3)
+        .map(([, to]) => `"${to.slice(0, 200)}"`)
+        .join(
+          ', ',
+        )}${more > 0 ? ` and ${more} more` : ''}, where a redirect leads. Check the spelling, unless another app answers there.`,
+      { path: `redirects.${stray[0]![0]}` },
+    ),
+  ]
 }
 
 const escaped = (s: string) =>
@@ -703,6 +739,11 @@ export async function buildPreflight(
     ...(opts?.reuse && { reuse: opts.reuse }),
   })
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
+  if (!problems.length) {
+    const sent = shipped(site.files, hashes).map(f => f.path)
+    const stray = strayRedirects(doc, site, sent)
+    if (stray.length) site.notices = [...(site.notices ?? []), ...stray]
+  }
   problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   return { problems, site, hashes, media: files }
 }
