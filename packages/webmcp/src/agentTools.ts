@@ -4,7 +4,7 @@
  * `npm run gen:scripts`, within 3,456 bytes as the first one. It unwraps those entries and gives the first script a wrapper for each
  * call. The two may run in any order: until this one ran, no such tool is offered. It reads, of an entry: `g` the address a link goes
  * to, `v` the values to answer with after `then` and after `else`, `o` the call stays open until the visitor sent the form, `q` the
- * tool's own questions, `k: "m"` an act that stands for what its island offers now. One function, no import.
+ * tool's own questions, `x` the words to leave out of the text it answers with, `k: "m"` an act that stands for what its island offers now. One function, no import.
  */
 export function hostMore(d: Document, w: Window) {
   const LIVE = 'data-s-live',
@@ -17,9 +17,10 @@ export function hostMore(d: Document, w: Window) {
   ;(w as any)._culmTool = (e: any, run: any) => async (input: any) => {
     const x = find('', e.n),
       live = x?._c,
-      send = live?.send
+      // as the page wrote it, also while another call has put its questions there
+      send = live && (x._Q ||= live.send || {})
     // the tool's own questions: each checked as the browser checks a field of its kind, then sent by this one press.
-    // The live script reads `send` during the press, which is made before `run` returns
+
     if (e.q) {
       if (!live) return { ok: false, reason: 'not-ready' }
       const asked: any = {}
@@ -33,13 +34,19 @@ export function hostMore(d: Document, w: Window) {
         }
       live.send = { ...send, ...asked }
     }
+    // the press comes a moment after the fields are filled, and has read `send` when it says that it asks
+    const back = () => {
+        if (live) live.send = send
+        sent.disconnect()
+      },
+      sent = new MutationObserver(back)
+    if (e.q) sent.observe(x, { attributeFilter: [LIVE] })
     let r: any
     try {
-      r = run(input)
+      r = await run(input)
     } finally {
-      if (live) live.send = send
+      back()
     }
-    r = await r
     if (!r || r.ok == false) return r
     // the address is known before the page goes
     if (e.g) return { goTo: e.g }
@@ -71,8 +78,15 @@ export function hostMore(d: Document, w: Window) {
             (w as any).__culm.get(n),
           ]),
         )
-      if (e.x && e.o) {
-        const all = x.checkVisibility() ? x.innerText.replace(e.x, '') : ''
+      if (e.x) {
+        // a control named `innerText` or `checkVisibility` can stand in the way too
+        const F = (w as any).HTMLFormElement,
+          own = x instanceof F ? F.prototype : x,
+          // `innerText` skips what is not displayed and never holds a control's value; the words of the spam trap are laid out off the screen.
+          // At most 4,000 UTF-16 code units, and never half a character
+          all = own.checkVisibility.call(x)
+            ? Reflect.get(own, 'innerText', x).replace(e.x, '')
+            : ''
         r.text = all.slice(0, 4e3).replace(/[\uD800-\uDBFF]$/, '')
         r.truncated = all.length > 4e3
       }

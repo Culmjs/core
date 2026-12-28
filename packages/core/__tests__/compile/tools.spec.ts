@@ -133,7 +133,7 @@ test('the table holds every key of its kind, in order', () => {
     { ...rest('posted', sends, 'f'), p: { email: `[name="email"]${open}` } },
     { ...rest('lazy', reads, 't'), l: 1 },
     { ...rest('act', { ...reads, ...words }, 'a'), a: { name: 'its_own' } },
-    { ...rest('told', words, 't'), l: 1, x: 'Leave this empty' },
+    { m: { ...rest('told', words, 't'), l: 1, x: 'Leave this empty' } },
   ]
   assert.equal(out!.node.raw!.content, JSON.stringify(expected))
   assert.deepEqual(
@@ -900,7 +900,10 @@ test('only a tool that returns text carries x in the table: the words of the spa
     plan('b', { ...lazy, fire: 'go' }),
   ])
   assert.deepEqual(
-    read(out).map(e => [e.n, e.x]),
+    // the second script answers with the text, so its entry is wrapped
+    read(out)
+      .map(e => (e.m ?? e) as Record<string, unknown>)
+      .map(e => [e.n, e.x]),
     [
       ['a', 'Leave this empty'],
       ['b', undefined],
@@ -909,7 +912,7 @@ test('only a tool that returns text carries x in the table: the words of the spa
   const one = [plan('a', { ...lazy, fire: 'go', returns: 'text' })]
   const root = () => tree(marked('a'), marked(undefined, 'a'))
   assert.equal(
-    read(lowerTools(root(), one, 'Laisser vide'))[0]!.x,
+    (read(lowerTools(root(), one, 'Laisser vide'))[0]!.m as { x: string }).x,
     'Laisser vide',
   )
 })

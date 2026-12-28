@@ -3,6 +3,7 @@
 import test, { afterEach, beforeEach, mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { hostAgent } from '../src/agentHost.ts'
+import { hostMore } from '../src/agentTools.ts'
 
 type Watch = { o: Observer; filter?: string[] }
 
@@ -168,7 +169,7 @@ class Observer {
       this.node.watches = this.node.watches.filter(w => w.o !== this)
   }
 }
-;(globalThis as any).MutationObserver = Observer
+Object.assign(globalThis, { MutationObserver: Observer, Element: El })
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }))
 afterEach(() => mock.timers.reset())
@@ -256,6 +257,9 @@ function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
     HTMLFormElement: FormEl,
     ...more,
   })
+  // the page loads the second script for a tool that answers with text
+  if (Array.isArray(table) && table.some((e: any) => e?.x))
+    hostMore(d as any, w as any)
   hostAgent(d as any, w as any)
   return {
     root,
@@ -283,10 +287,25 @@ const invalid = (field?: string) => ({
 
 const flush = () => new Promise(r => setImmediate(r))
 
-/** What the live script does in the gesture: `loading`, synchronously. The test writes the outcome. */
+/** What the live script does in the gesture: `loading`, synchronously. The test writes the outcome, which waits for the gesture where that is still to come. */
 function live(node: El, on: El = node, event = 'submit') {
-  on.addEventListener(event, () => node.setAttribute('data-s-live', 'loading'))
-  return (state: string) => node.setAttribute('data-s-live', state)
+  const write = (state: string) => node.setAttribute('data-s-live', state)
+  let asked = false,
+    next: string | undefined
+  const settle = (state: string) => {
+    if (asked) write(state)
+    else next = state
+    asked = false
+  }
+  on.addEventListener(event, () => {
+    write('loading')
+    asked = true
+    if (next === undefined) return
+    const state = next
+    next = undefined
+    queueMicrotask(() => settle(state))
+  })
+  return settle
 }
 
 test('leaves at once without the API, without a table, or with an unreadable one', () => {

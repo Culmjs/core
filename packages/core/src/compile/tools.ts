@@ -58,7 +58,7 @@ function addresses(
 /** The most rows of a list drawn with the page that a tool names one by one. */
 const NAMED_ROWS = 50
 
-/** What each row's button sets, by its tool; `undefined` for a list the page fills later. */
+/** What each row's button sets, by its tool; `undefined` for a list the page fills later, or with a row whose word is too long for a click. */
 function picked(
   e: HtmlNode | string,
   into = new Map<string, Set<string> | undefined>(),
@@ -70,7 +70,7 @@ function picked(
       String(e.attrs!['data-l-on'] ?? ''),
     )?.[1]
     if (!into.has(name)) into.set(name, new Set())
-    if (later !== undefined) into.set(name, undefined)
+    if (to === undefined || later !== undefined) into.set(name, undefined)
     else if (to) into.get(name)?.add(decodeURIComponent(to))
   }
   for (const c of e.children ?? []) picked(c, into)
@@ -123,7 +123,7 @@ const entry = (p: ToolPlan, trap: string, to?: string) => {
     ...(p.goes && { g: to }),
   }
   // what only the second script can run is wrapped: the first one passes over it, and the second unwraps it when it starts
-  return e.v || e.o || e.g || e.q || p.changes ? { m: e } : e
+  return e.v || e.o || e.x || e.g || e.q || p.changes ? { m: e } : e
 }
 
 /** Whether the rows script answers it (scripts/rowsHost.ts), as an island answers an act. */

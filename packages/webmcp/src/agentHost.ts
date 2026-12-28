@@ -50,7 +50,7 @@ export function hostAgent(d: Document, w: Window) {
         return []
       }
     },
-    act = (e: any, input: any): any => {
+    act = async (e: any, input: any): Promise<any> => {
       const press = shown(e) as any,
         ek = e.k,
         x = ek == 't' ? find(e.n) : press
@@ -150,19 +150,44 @@ export function hostAgent(d: Document, w: Window) {
               }
             return fail('invalid', k)
           }
-        for (const k in e.p) {
-          const got = has(input, k),
-            given = input[k],
-            // the table's selector passes over the spam trap and what is switched off, such as a question that does not show now
-            all = (
+        // the table's selector passes over the spam trap and what is switched off, such as a question that does not show now
+        const at = (k: string) => {
+            const all = (
               [...on(form, 'querySelectorAll', e.p[k])] as HTMLInputElement[]
             ).filter(
               c =>
                 // of a radio group, the choice with the value given
-                c.type != 'radio' || (got ? c.value == given : c.checked),
-            ),
+                c.type != 'radio' ||
+                (has(input, k) ? c.value == input[k] : c.checked),
+            )
             // a live script reads the first match; by name, a visible control is preferred
-            f = e.l ? all[0] : all.find(seen) || all[0]
+            return e.l ? all[0] : all.find(seen) || all[0]
+          },
+          // a checkbox (a switch is one) or a radio
+          tick = (f: any) => /kb|di/.test(f.type)
+        // an answer may open the question of another, whatever their order: each is written once, when its question is there, until no more open
+        let left = Object.keys(input).filter(k => e.p?.[k]),
+          n
+        do {
+          n = left.length
+          left = left.filter(k => {
+            const f = at(k),
+              given = input[k]
+            if (!f) return 1
+            if (tick(f)) {
+              // pressed as a visitor presses it, so only one they can see, and only when that changes it
+              if (f.checked != !!given) return !seen(f) || f.click()
+            } else {
+              f.value = given
+              tell(f)
+            }
+          })
+          // the page may answer a change a moment later (a mutation observer)
+          await 0
+        } while (left.length < n)
+        for (const k in e.p) {
+          const got = has(input, k),
+            f = at(k)
           if (!f) {
             // named with every other one, and nothing is sent: a value must not be dropped without a word
             if (got) miss = miss ? miss + ',' + k : k
@@ -176,16 +201,11 @@ export function hostAgent(d: Document, w: Window) {
               (props[k].default ?? '')
             )
               (kept ||= []).push(k)
-          } else if (/kb|di/.test(f.type)) {
-            // a tick box (a switch is one) or a radio: pressed as a visitor presses it, so only one they can see, and only when that changes it
-            if (seen(f) && f.checked != !!given) f.click()
-            bad = f.checked != !!given
-          } else {
-            f.value = given
+          } else
             // never send other than what was given: a control may change it. A textarea holds every line break as LF
-            bad = f.value != ('' + given).replace(/\r\n?/g, '\n')
-            tell(f)
-          }
+            bad = tick(f)
+              ? f.checked != !!input[k]
+              : f.value != ('' + input[k]).replace(/\r\n?/g, '\n')
           if (bad || !f.checkValidity()) return refuse(k)
         }
         if (miss) return refuse(miss)
@@ -203,19 +223,7 @@ export function hostAgent(d: Document, w: Window) {
             if (writes) return
             if (writes == 0) return fail('not-started')
             const v = state()
-            if (v == 'loading') return fail('timeout')
-            if (!e.x) return { state: v, kept }
-            // `innerText` skips what is not displayed and never holds a control's value. At most 4,000 UTF-16 code units, and never half a character
-            const all = on(x, 'checkVisibility')
-              ? // without the words of the spam trap, which are laid out off the screen
-                Reflect.get(own(x), 'innerText', x).replace(e.x, '')
-              : ''
-            return {
-              state: v,
-              kept,
-              text: all.slice(0, 4e3).replace(/[\uD800-\uDBFF]$/, ''),
-              truncated: all.length > 4e3,
-            }
+            return v == 'loading' ? fail('timeout') : { state: v, kept }
           })
         : go()
     },
