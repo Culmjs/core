@@ -183,7 +183,7 @@ var v=A(d.documentElement,"data-v-"+A(e,"data-vf"));
 if(v==null||e._fu||e._fv===v)return;
 e._fv=v;
 all(C,i=>{
-if(i._c)return;
+if(i._cs)return;
 if(i.type=="checkbox")i.checked=i.defaultChecked=v=="true";
 else if(i.type=="radio")i.checked=i.defaultChecked=i.value==v;
 else{
@@ -191,7 +191,7 @@ if(i.options)[...i.options].forEach(x=>x.defaultSelected=x.value==v);
 else i.defaultValue=v;
 i.value=v;
 if(i.options&&!i.value)i.value="";
-if(i._z)i._z()
+if(i._cz)i._cz()
 }
 },e)
 });
@@ -245,11 +245,11 @@ export const SAY_SOURCE = `;document._Y||(document._Y=1,(function(){
 var d=document,T=new Map,
 say=e=>{
 var x=(e.getClientRects().length?e.innerText:"").trim().replace(/\\s+/g," "),p=e.closest("dialog")||d.body,g;
-if(e._y===x)return;
-g=[...p.children].find(c=>c._y1);
-if(!g){g=d.createElement("div");g._y1=1;g.className="s-vh";g.setAttribute("role","status");p.append(g)}
-if(e._y!=null&&x)setTimeout(()=>{var i=d.createElement("p");i.textContent=x;g.append(i);setTimeout(()=>i.remove(),5e3)},50);
-e._y=x
+if(e._sy===x)return;
+g=[...p.children].find(c=>c._sr);
+if(!g){g=d.createElement("div");g._sr=1;g.className="s-vh";g.setAttribute("role","status");p.append(g)}
+if(e._sy!=null&&x)setTimeout(()=>{var i=d.createElement("p");i.textContent=x;g.append(i);setTimeout(()=>i.remove(),5e3)},50);
+e._sy=x
 },
 run=l=>{
 d.querySelectorAll("[data-say]").forEach(say);
@@ -267,7 +267,7 @@ if(h.getAttribute(k)!=p[2])o[k]=setTimeout(end,+p[1])
 })
 })
 };
-new MutationObserver(l=>(l=l.filter(m=>m.type!="attributes"?!m.target._y1:/^(data-[sv]-|open$)/.test(m.attributeName)))[0]&&run(l)).observe(d.documentElement,{attributes:true,subtree:true,childList:true,characterData:true});
+new MutationObserver(l=>(l=l.filter(m=>m.type!="attributes"?!m.target._sr:/^(data-[sv]-|open$)/.test(m.attributeName)))[0]&&run(l)).observe(d.documentElement,{attributes:true,subtree:true,childList:true,characterData:true});
 try{run([])}catch(e){}
 })())`
 
@@ -299,9 +299,9 @@ name=n=>new Intl.DateTimeFormat(L,{weekday:"long",timeZone:"UTC"}).format(Date.U
 set=e=>{
 var o=JSON.parse(e.getAttribute("data-day"));
 ["min","max"].map(k=>{if(o[k]&&e[k]!=now())e[k]=now()});
-if(e._d){e._d=0;e.setCustomValidity("")}
+if(e._dy){e._dy=0;e.setCustomValidity("")}
 if(o.days&&e.value&&!o.days.includes(new Date(e.value+"T00:00Z").getUTCDay())){
-e._d=1;e.setCustomValidity(o.say.replace("{days}",new Intl.ListFormat(L,{type:"disjunction"}).format(o.days.map(name))))
+e._dy=1;e.setCustomValidity(o.say.replace("{days}",new Intl.ListFormat(L,{type:"disjunction"}).format(o.days.map(name))))
 }
 },
 all=()=>{try{d.querySelectorAll("input[data-day]").forEach(set)}catch(e){}};
@@ -313,7 +313,7 @@ all()
 /**
  * Added only for a date field with a `calendar` (`data-cal` on its input): three selects, day, month and year, stand in for the browser's own
  * control, which stays in the form out of sight and holds the day as YYYY-MM-DD. Names and digits come from `Intl` in the page's language.
- * The days part runs before it, so a `min` of today is there to read. `_z` on the input shows its value in the selects: the follow part calls it.
+ * The days part runs before it, so a `min` of today is there to read. `_cz` on the input shows its value in the selects: the follow part calls it.
  * Once one of the three is chosen the others are required, or a half date would be sent as none.
  * A browser with no `Intl` for this throws before anything is changed, and keeps its own control.
  */
@@ -357,17 +357,17 @@ if(A("aria-describedby"))g.setAttribute("aria-describedby",A("aria-describedby")
 var s=S[k]=d.createElement("select");
 s.setAttribute("aria-label",name(k));
 ["class","data-req","aria-invalid"].map(n=>A(n)!=null&&s.setAttribute(n,A(n)));
-s.required=i.required;s.disabled=i.disabled;s._c=1;g.append(s)
+s.required=i.required;s.disabled=i.disabled;s._cs=1;g.append(s)
 });
 opt(S.month,[...Array(12)].map((_,k)=>[k+1,F(L,{month:"long"}).format(day(1400,k+1))]));
 opt(S.year,[...Array(y2-y1+1)].map((_,k)=>[y1+k,num(y1+k)]));
 ["required","min","max","data-day","data-req"].map(k=>i.removeAttribute(k));
-i.setCustomValidity("");i.style.display="none";i.after(g);i._z=show;show();
+i.setCustomValidity("");i.style.display="none";i.after(g);i._cz=show;show();
 g.addEventListener("change",e=>{e.stopPropagation();out()});
 ["input","change"].map(n=>i.addEventListener(n,show))
 },
-all=()=>d.querySelectorAll("input[data-cal]").forEach(i=>{if(!i._zz){i._zz=1;try{make(i)}catch(e){}}});
-EventTarget.prototype.addEventListener.call(d,"reset",()=>setTimeout(()=>d.querySelectorAll("input[data-cal]").forEach(i=>i._z&&i._z())));
+all=()=>d.querySelectorAll("input[data-cal]").forEach(i=>{if(!i._cd){i._cd=1;try{make(i)}catch(e){}}});
+EventTarget.prototype.addEventListener.call(d,"reset",()=>setTimeout(()=>d.querySelectorAll("input[data-cal]").forEach(i=>i._cz&&i._cz())));
 new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
 try{all()}catch(e){}
 })())`
