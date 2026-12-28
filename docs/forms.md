@@ -319,6 +319,8 @@ While the question is hidden its answer is not sent and not checked, even one th
 
 A `value` or `checked` on such a field is not in the page's HTML, or a ticked box would be sent as an agreement nobody gave. The script sets it when the question first shows; with scripts off the question starts empty. A range cannot be empty, so it keeps its `value`. A state that follows such a field therefore starts at "none chosen", or at `off`.
 
+A visitor who goes on and then presses Back finds the form as they left it: a box they unticked stays unticked and a text they cleared stays empty, though a `value`, a `checked` or a `bind` would fill it. What they never touched starts as on a first visit, a choice made in advance too.
+
 So the server decides by the first answer whether to read the second, and checks that a required one is there. With scripts off a hidden question still counts as answered for a third one that waits for it: put the third inside the block that hides the second, and both hide. A state that follows a text field or a block stays at `initial`.
 
 `{ "values": "on-off", "initial": "off", "follows": "step1" }`, where `step1` is the block of a step, is `on` when that step is filled in. A button waits for it with `disabled` in a [`when` entry](states.md#a-state). With scripts off that button is not disabled.

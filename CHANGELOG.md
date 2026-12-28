@@ -21,7 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A state may follow a field**: `"follows": "<id>"` on a state. A question then shows for the answer that asks for it, and while it is hidden its answer is not sent, not checked and not required. A state may also follow a block, and is `on` when every field in it is right.
 - **A `when` entry takes `disabled` and `current`** in its `props`: a button that waits for its step, one row of sizes for every colour, the current step of a list.
 - **An island's act may depend on a state**: `{ "act": "bookVisit", "when": { "state": "site.signed", "is": "yes" } }` in `acts` offers it only while that holds.
-- **A field takes `bind`**, on `value` or `checked`: it follows a site value until the visitor changes it, or is filled from its row, on sites and surfaces.
+- **A field takes `bind`**, on `value` or `checked`: it follows a site value until the visitor changes or clears it, also after Back, or is filled from its row, on sites and surfaces.
 - **A block takes `announce` and a state takes `lasts`**: a screen reader says a price or a message when it changes, and a message leaves by itself after the time given.
 - **A site value takes `query` and `pattern`**: `/track/?n=PW-4471` fills it before the first request, if the text matches.
 - **Open tabs share a `keep: "visits"` value**: a change or a clear in one tab shows in the others. A field being typed in keeps its text; a secret is never shared.

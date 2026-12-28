@@ -4,7 +4,11 @@ import test, { after, before } from 'node:test'
 import { node, text } from '../__tests__/kit.ts'
 import { API_VERSION, type Node } from '../src/index.ts'
 import { counter, island, registryWith } from '../__tests__/islandKit.ts'
-import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
+import {
+  openBrowser,
+  type Browser,
+  type Page,
+} from '../../tools/src/measure/browser.ts'
 import { hover, openDoc } from './openDoc.ts'
 
 let browser: Browser
@@ -921,6 +925,157 @@ test('a page the visitor comes back to has what they typed, in a question that w
       ])
     },
   )
+})
+
+/** Leaves the page for another and comes back, until `ready` holds on the page that loads. */
+const goBack = async (p: Page, ready: string) => {
+  assert.ok((await p.goto('about:blank', 5000)).ok)
+  await p.evaluate(`void setTimeout(() => history.back(), 10)`)
+  for (let n = 0; n < 200; n++) {
+    await new Promise(r => setTimeout(r, 25))
+    const ok = await p
+      .evaluate<boolean>(`location.protocol === 'https:' && !!(${ready})`)
+      .catch(() => false)
+    if (ok) return
+  }
+  assert.fail('the page did not come back')
+}
+const loaded = `document.readyState === 'complete'`
+
+test('after Back an unticked box stays unticked and a cleared text empty; what was left alone follows its value', async () => {
+  const bound = (id: string, field_: string, props: object = {}) => {
+    const k = props && 'input' in props ? 'checked' : 'value'
+    return {
+      ...field(id, props),
+      bind: { [k]: { from: 'value', field: field_ } },
+    } as Node
+  }
+  const asked = when('sa', 'yes')
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          ask('a'),
+          field('kept', { value: 'pretext' }, asked),
+          field('gone', { value: 'pretext' }, asked),
+          field('mine', { value: 'pretext' }, asked),
+          field('t1', { input: 'checkbox', checked: true }, asked),
+          field('t2', { input: 'checkbox', checked: true }, asked),
+          field('r1', { input: 'radio', options: yesNo, value: 'no' }, asked),
+          field('r2', { input: 'radio', options: yesNo, value: 'no' }, asked),
+          bound('offers', 'news', { input: 'checkbox' }),
+          bound('same', 'news', { input: 'checkbox' }),
+          bound('cleared', 'city'),
+          bound('first', 'city'),
+          bound('left', 'city'),
+          button('go', { label: 'Send', type: 'submit' }),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [after1('a')],
+      } as Node,
+    ],
+    {
+      site: {
+        values: [
+          { name: 'news', type: 'boolean', initial: false, keep: 'tab' },
+          { name: 'city', type: 'text', initial: 'oslo', keep: 'tab' },
+        ],
+      },
+    },
+    async p => {
+      const read = `(f => [...['kept', 'gone', 'mine', 'r1', 'r2', 'cleared', 'first', 'left'].map(n => f[n].value), ...['t1', 't2', 'offers', 'same'].map(n => f[n].checked)])(document.querySelector('main form').elements)`
+      await p.evaluate(
+        `(__culm.set('city', 'rome'), __culm.set('news', true), new Promise(r => setTimeout(r, 20)))`,
+      )
+      await p.evaluate(choose('a', 'yes'))
+      await p.evaluate(type('gone', ''))
+      await p.evaluate(type('mine', 'my own'))
+      await p.evaluate(`(${q('t1')}.click(), ${q('offers')}.click())`)
+      await p.evaluate(choose('r1', 'yes'))
+      await p.evaluate(type('cleared', ''))
+      await p.evaluate(type('first', 'oslo'))
+      const mine = [
+        ...['pretext', '', 'my own', 'yes', 'no', '', 'oslo', 'rome'],
+        ...[false, true, false, true],
+      ]
+      assert.deepEqual(await p.evaluate(read), mine)
+      // twice: what came back once is known the second time too
+      for (const n of [1, 2]) {
+        // another script may take the entry's state for its own
+        if (n === 2) await p.evaluate(`history.replaceState(null, '')`)
+        await goBack(p, loaded)
+        await new Promise(r => setTimeout(r, 100))
+        assert.deepEqual(await p.evaluate(read), mine, `Back ${n}`)
+      }
+      // the history entry says which fields, and nothing that was typed
+      const kept = JSON.stringify(await p.evaluate(`history.state`))
+      assert.match(kept, /\["mine",0\]/)
+      assert.doesNotMatch(kept, /my own|left|same|kept/)
+      // a reset gives every field to its value and its choice again
+      await p.evaluate(
+        `(document.querySelector('main form').reset(), new Promise(r => setTimeout(r, 50)))`,
+      )
+      await p.evaluate(choose('a', 'yes'))
+      const fresh = [
+        ...[
+          'pretext',
+          'pretext',
+          'pretext',
+          'no',
+          'no',
+          'rome',
+          'rome',
+          'rome',
+        ],
+        ...[true, true, true, true],
+      ]
+      assert.deepEqual(await p.evaluate(read), fresh)
+      await p.evaluate(type('first', 'bonn'))
+      await p.evaluate(
+        `(document.querySelector('main form').reset(), new Promise(r => setTimeout(r, 50)))`,
+      )
+      await goBack(p, loaded)
+      await p.evaluate(choose('a', 'yes'))
+      assert.deepEqual(await p.evaluate(read), fresh, 'and Back after it')
+    },
+  )
+})
+
+test('after Back a Send before the page has loaded carries no hidden answer', async () => {
+  const form = chain(l => [
+    ...l,
+    field('word', {}, when('sb', 'yes')),
+    field('box', { input: 'checkbox', checked: true }, when('sb', 'yes')),
+  ])
+  await openDoc(browser, [form], { slow: 1500 }, async p => {
+    await p.evaluate(choose('a', 'yes'))
+    await p.evaluate(choose('b', 'yes'))
+    await p.evaluate(choose('c', 'yes'))
+    await p.evaluate(type('word', 'secret'))
+    await p.evaluate(choose('a', 'no'))
+    // the text has come back, the image has not
+    await goBack(p, `${q('a')} && document.querySelector('[name=a]:checked')`)
+    assert.equal(await p.evaluate(`document.readyState`), 'interactive')
+    assert.equal(await p.evaluate(shows('b')), false)
+    assert.equal(await p.evaluate(shows('c')), false)
+    await p.evaluate(watch)
+    assert.deepEqual(await p.evaluate(send), { ...base, a: 'no' })
+    // what is hidden is not lost: it is there when its question shows again
+    for (let n = 0; n < 100 && !(await p.evaluate(loaded)); n++)
+      await new Promise(r => setTimeout(r, 50))
+    assert.deepEqual(await p.evaluate(send), { ...base, a: 'no' })
+    await p.evaluate(choose('a', 'yes'))
+    assert.deepEqual(await p.evaluate(send), {
+      ...base,
+      a: 'yes',
+      b: 'yes',
+      c: 'yes',
+      word: 'secret',
+      box: 'on',
+    })
+  })
 })
 
 test('a bound select shows nothing for a value it does not have', async () => {

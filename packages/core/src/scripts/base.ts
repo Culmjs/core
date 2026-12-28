@@ -166,17 +166,24 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
- * A page the visitor comes back to is given its fields' text by the browser, in Chrome only just before `pageshow` and never in a control that is switched off: there the first run waits for that.
- * A bound field that then holds neither the value nor what it started with was changed by the visitor, and a tick made in advance is dropped, since they may have taken it away.
+ * The history entry keeps which fields the visitor changed (`f`: name and place among its namesakes), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
+ * or not ticked, and the script writes to none of them. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
+ * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
  */
 export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
 var d=document,E=Element.prototype,C="input,select,textarea",on=(n,g)=>EventTarget.prototype.addEventListener.call(d,n,g,true),
-all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
+all=(s,f,e)=>[...E.querySelectorAll.call(e||d.documentElement,s)].forEach(f),up=(e,s)=>E.closest.call(e,s),A=(e,k)=>E.getAttribute.call(e,k),S=(e,k,v)=>E.setAttribute.call(e,k,v),
+first=t=>E.querySelector.call(up(t,"fieldset")||up(t,"label")||t,C)||t,
+save=()=>{
+var f=[];
+all(C,i=>{if(i._fu)f.push([i.name,[...d.getElementsByName(i.name)].indexOf(i)])});
+try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
+},
 val=t=>{
 var x,c=[...E.querySelectorAll.call(t,C)],i=c[0]||{},no=i.localName&&A(i,"data-no")!=null;
 if(t.localName=="fieldset")return !no&&(x=c.find(y=>y.checked))?x.value:"";
-if(t.localName!="label")x=c.every(y=>y.disabled||y.validity.valid);
+if(t.localName!="label")x=c.every(y=>y.disabled||A(y,"data-no")!=null||y.validity.valid);
 else if(i.localName=="select")return no?"":i.value;
 else x=!no&&(i.type=="checkbox"?i.checked:i.value&&i.validity.valid);
 return x?"on":"off"
@@ -184,11 +191,9 @@ return x?"on":"off"
 at=e=>A(d.documentElement,"data-v-"+A(e,"data-vf")),
 put=(i,v)=>{
 if(i._cs)return;
-if(i.type=="checkbox")i.checked=i.defaultChecked=v=="true";
-else if(i.type=="radio")i.checked=i.defaultChecked=i.value==v;
+if(i.type=="checkbox")i.checked=v=="true";
+else if(i.type=="radio")i.checked=i.value==v;
 else{
-if(i.options)[...i.options].forEach(x=>x.defaultSelected=x.value==v);
-else i.defaultValue=v;
 i.value=v;
 if(i.options&&!i.value)i.value="";
 if(i._cz)i._cz()
@@ -198,7 +203,7 @@ run=()=>{
 var n=2,m=1;
 all("[data-vf]",e=>{
 var v=at(e);
-if(v==null||e._fu||e._fv===v)return;
+if(v==null||first(e)._fu||e._fv===v)return;
 e._fv=v;
 all(C,i=>put(i,v),e)
 });
@@ -215,7 +220,7 @@ var off=new Map;
 all("[data-w]",e=>{
 var o={},t={__proto__:null},w=A(e,"data-t")||"";
 (e._ft=e._ft||JSON.parse(A(e,"data-w"))).forEach(x=>{
-var k="data-"+x[0],h=x[0]&&(x[0][0]=="v"?d.documentElement:E.closest.call(e,"["+k+"]")),y=!x[0]||h&&A(h,k)==x[1];
+var k="data-"+x[0],h=x[0]&&(x[0][0]=="v"?d.documentElement:up(e,"["+k+"]")),y=!x[0]||h&&A(h,k)==x[1];
 if(x[3])t[x[3]]=t[x[3]]||y;
 else if(y)Object.assign(o,x[2])
 });
@@ -232,38 +237,35 @@ off.set(c,s)
 },e)
 });
 off.forEach((s,c)=>{
-var x=!!(s[0]||s[1]),v=A(c,"data-pre");
-if(!s[1]&&v!=null){c.removeAttribute("data-pre");if(c.type=="radio"||c.type=="checkbox"||!c.value)put(c,v);m=1}
-if(c.disabled!=x)m=1;
+var no=!!s[1],x=soft?c.disabled:!!(s[0]||no),v=A(c,"data-pre");
+if(!no&&v!=null&&!c._fp){c._fp=1;if(!first(c)._fu&&(c.type=="radio"||c.type=="checkbox"||!c.value))put(c,v);m=1}
+if(c.disabled!=x||no!=(A(c,"data-no")!=null))m=1;
 c.disabled=x;
-c.toggleAttribute("data-no",!!s[1]);
-if(A(c,"data-req")!=null)c.required=!s[1]
+c.toggleAttribute("data-no",no);
+if(A(c,"data-req")!=null)c.required=!no
 })
 }
 M.takeRecords()
 },
 M=new MutationObserver(l=>l.some(m=>m.type=="childList"||/^data-[sv]-/.test(m.attributeName))&&run());
 ["input","change"].map(n=>on(n,e=>{
-var b=e.target.closest&&E.closest.call(e.target,"[data-vf]");
-if(b)b._fu=1;
+var i=e.target;
+if(i.localName&&!(i=first(i))._fu){i._fu=1;save()}
 run()
 }));
-on("reset",()=>setTimeout(()=>{all("[data-vf]",e=>e._fu=0);run()}));
-var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward",start=()=>{
-if(back){
-back=0;
-all("[type=checkbox][data-pre],[type=radio][data-pre]",i=>i.removeAttribute("data-pre"));
-all("[data-vf]",e=>{
-var i=[...E.querySelectorAll.call(e,C)].find(y=>y.type!="radio"||y.checked)||{},x=i.type=="checkbox"?""+i.checked:i.value;
-if(x&&x!=e._f0&&x!=at(e))e._fu=1
-})
-}
+on("reset",e=>setTimeout(()=>{all(C,i=>i._fu=i._fp=0,e.target);all("[data-vf]",x=>x._fv=null,e.target);save();run()}));
+var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward",soft=back,hard=()=>{if(soft){soft=0;run()}};
+on("click",hard);
+on("submit",hard);
+addEventListener("pagehide",save);
+if(back)try{history.state.f.forEach(x=>(d.getElementsByName(x[0])[x[1]]||{})._fu=1)}catch(e){}
 M.observe(d.documentElement,{attributes:true,subtree:true,childList:true});
 try{run()}catch(e){}
-};
-if(back)try{all("[data-vf]",e=>e._f0=at(e))}catch(e){}
-else start();
-addEventListener("pageshow",()=>back?start():run());
+addEventListener("pageshow",()=>{
+soft=0;
+if(back)all("[data-vf]",e=>e._fv=null);
+run()
+});
 })())`
 
 /**
