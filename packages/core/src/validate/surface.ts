@@ -599,6 +599,12 @@ export function surfaceProblems(
         id,
         { path: 'props.post' },
       )
+    if (kind === 'field')
+      for (const k of ['days', 'min', 'max'])
+        if (k === 'days' ? p.days !== undefined : p[k] === 'today')
+          refuse('trigger', 'A surface runs no date script: give a date.', id, {
+            path: `props.${k}`,
+          })
     // a surface's mount takes no `dir` (surface/describe.ts leaves it out), so a text's direction would do nothing
     if (kind === 'text' && p.dir !== undefined)
       refuse(

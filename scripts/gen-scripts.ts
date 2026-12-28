@@ -11,6 +11,7 @@ import {
 } from '../packages/core/src/registry/gpuBuiltins.ts'
 import {
   BASE_SOURCE,
+  DAYS_SOURCE,
   EMAIL_SOURCE,
   FORM_SOURCE,
   KEYS_SOURCE,
@@ -212,6 +213,7 @@ export function render(checked = RELEASE_CHECKED): string {
     FORM_SCRIPT: minify(FORM_SOURCE),
     LAYER_SCRIPT: minify(LAYER_SOURCE),
     FOLLOW_SCRIPT: minify(FOLLOW_SOURCE),
+    DAYS_SCRIPT: minify(DAYS_SOURCE),
     SAY_SCRIPT: minify(SAY_SOURCE),
     SHARE_SCRIPT: minify(SHARE_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),

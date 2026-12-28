@@ -821,15 +821,22 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                     required: ['value', 'label'],
                   },
                 }
-              : f.type === 'bound' || f.type === 'scalar'
-                ? { anyOf: [num, str] }
-                : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
-                      f.type,
-                    )
-                  ? str
-                  : f.type === 'link' || f.type === 'geometry'
-                    ? ref(f.type)
-                    : {}
+              : f.type === 'days'
+                ? {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: 6,
+                    items: { enum: [...f.options!] },
+                  }
+                : f.type === 'bound' || f.type === 'scalar'
+                  ? { anyOf: [num, str] }
+                  : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
+                        f.type,
+                      )
+                    ? str
+                    : f.type === 'link' || f.type === 'geometry'
+                      ? ref(f.type)
+                      : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -1061,6 +1068,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   trap: label,
                   missing: label,
                   wrong: label,
+                  wrongDay: label,
                   consent: label,
                   consentText: { ...label, maxLength: 200 },
                   accept: label,

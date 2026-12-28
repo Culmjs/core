@@ -20,7 +20,13 @@ import { hasSignIn } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
-import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
+import {
+  ID_RE,
+  SHAPE_LIMITS,
+  WEEKDAYS,
+  isLinked,
+  isOff,
+} from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
@@ -1798,6 +1804,18 @@ export function propBad(
     }
     case 'bound':
       return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
+    case 'days': {
+      const list = Array.isArray(v) ? (v as unknown[]) : []
+      if (list.some(d => !oneOf(d, WEEKDAYS)))
+        return bad(
+          'has a day it does not know. Days are mon, tue, wed, thu, fri, sat and sun.',
+        )
+      return list.length > 0 &&
+        list.length < 7 &&
+        new Set(list).size === list.length
+        ? null
+        : bad('is not a choice of days. Name 1 to 6 days, or leave days out.')
+    }
     case 'scalar':
       return (typeof v === 'number' && Number.isFinite(v)) ||
         (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
@@ -1815,12 +1833,13 @@ export function propBad(
 }
 
 const boundOk = (v: unknown) =>
-  typeof v === 'number'
-    ? Number.isFinite(v)
-    : typeof v === 'string' &&
-      /^\d{4}-\d\d-\d\d$/.test(v) &&
-      // `toJSON` is null for a month or day no date has, where `toISOString` throws
-      !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
+  typeof v === 'number' ? Number.isFinite(v) : v === 'today' || isDay(v)
+/** A day of the calendar, written YYYY-MM-DD. */
+const isDay = (v: unknown) =>
+  typeof v === 'string' &&
+  /^\d{4}-\d\d-\d\d$/.test(v) &&
+  // `toJSON` is null for a month or day no date has, where `toISOString` throws
+  !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
 const TICK_MARK =
   'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
@@ -2016,10 +2035,21 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
           ? 'number'
           : 'string'
         : ''
+  const today = p.input !== 'date' && [p.min, p.max].indexOf('today')
+  if (today === 0 || today === 1)
+    say('Only a date field can start today.', `props.${['min', 'max'][today]}`)
+  if (p.days !== undefined && p.input !== 'date')
+    say('Only a date field takes days.', 'props.days')
   for (const k of ['min', 'max', 'step'])
-    if (boundOk(p[k]) && typeof p[k] !== want(k))
+    if (p[k] === 'today' && k !== 'step') continue
+    else if (boundOk(p[k]) && typeof p[k] !== want(k))
       say(`Its ${k} does not fit its input.`, `props.${k}`)
-  if (typeof p.min === typeof p.max && p.min! > p.max!)
+  if (
+    typeof p.min === typeof p.max &&
+    p.min !== 'today' &&
+    p.max !== 'today' &&
+    p.min! > p.max!
+  )
     say('Its min is above its max.', 'props.min')
   // a range with one bound runs to the other's default, 0 or 100
   else if (
@@ -2161,7 +2191,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       p.input === 'date' &&
       typeof p.value === 'string' &&
       p.value !== '' &&
-      !boundOk(p.value)
+      !isDay(p.value)
     )
       say(
         'Its value is not a day: a date field starts on a day written YYYY-MM-DD, for example "2026-12-17".',

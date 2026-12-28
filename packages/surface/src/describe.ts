@@ -91,6 +91,8 @@ const CONTROL = new Set([
   'error',
   'autocomplete',
   'dir',
+  'days',
+  'calendar',
 ])
 /** The `field.input` choices the text leaves out: a surface refuses a password (`surface.password`), and takes `tel`. */
 const NO_INPUT = new Set(['password', 'tel'])

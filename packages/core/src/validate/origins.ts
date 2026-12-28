@@ -754,6 +754,9 @@ function entries(f: Found): ToolEntry[] {
             days && `every ${days} days from ${min || value || '1970-01-01'}`,
             date && !days && typeof min === 'string' && `from ${min}`,
             date && typeof max === 'string' && `to ${max}`,
+            date &&
+              Array.isArray(field.props!.days) &&
+              `on ${(field.props!.days as string[]).join(', ')}`,
             stepped &&
               !multiple &&
               `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,

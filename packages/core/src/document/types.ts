@@ -1108,6 +1108,8 @@ export type Language = {
     /** What a browser says at a field left empty, and at one filled in wrongly; the browser's own words, in the visitor's language, when unset. */
     missing?: string
     wrong?: string
+    /** What a date field says of a day that is not one of its `days`; `{days}` is where their names go. */
+    wrongDay?: string
     /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
     consent?: string
     consentText?: string

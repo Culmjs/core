@@ -1,4 +1,5 @@
 import { postedName, walk, type Link } from '../document/index.ts'
+import { WEEKDAYS } from '../document/kinds.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { langOf } from '../document/languages.ts'
@@ -506,6 +507,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       ? INPUT[p.input]
       : undefined
   const bound = (k: string) =>
+    p[k] !== 'today' &&
     kind &&
     (p.input === 'number' || p.input === 'date' || p.input === 'range') &&
     p[k] !== undefined
@@ -532,6 +534,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
           attrs: {
             ...input,
             type: kind?.type ?? (role === 'email' ? 'email' : undefined),
+            'data-day': kind?.type === 'date' ? dayRule(p, ctx) : undefined,
             min: bound('min'),
             max: bound('max'),
             // a surface takes any number where none is set: the browser's own step of 1 would refuse 12.5
@@ -559,6 +562,18 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
         },
     ...under,
   ])
+}
+
+/** What the days part of the page script reads of a date field. The build reads no clock: with scripts off the server judges the day. */
+function dayRule(p: Build['p'], ctx: Build['ctx']): string | undefined {
+  if (ctx.surface) return
+  const days = Array.isArray(p.days) ? p.days.map(d => WEEKDAYS.indexOf(d)) : []
+  const rule = {
+    ...(p.min === 'today' && { min: 1 }),
+    ...(p.max === 'today' && { max: 1 }),
+    ...(days.length && { days, say: labelOf(ctx, 'wrongDay') }),
+  }
+  return Object.keys(rule).length ? JSON.stringify(rule) : undefined
 }
 
 function details({ w, p, attrs, cls, kids, ctx }: Build): HtmlNode {

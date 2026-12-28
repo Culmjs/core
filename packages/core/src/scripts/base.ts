@@ -285,3 +285,25 @@ try{w[v[3]+"Storage"].setItem("culm-v-"+v[0],JSON.stringify(x))}catch(e){}
 go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
 })}catch(e){}
 })()`
+
+/**
+ * Added only for a date field with `"today"` or `days`. `data-day` on its input: `{ min?: 1, max?: 1, days?: <0 is Sunday>[], say? }`.
+ * It listens in the bubble phase: the form part clears a field's message in the capture phase of the same event.
+ */
+export const DAYS_SOURCE = `;document._K||(document._K=1,(function(){
+var d=document,L=d.documentElement.lang||"en",
+now=()=>{var t=new Date;return new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)},
+name=n=>new Intl.DateTimeFormat(L,{weekday:"long",timeZone:"UTC"}).format(Date.UTC(2023,0,1+n)),
+set=e=>{
+var o=JSON.parse(e.getAttribute("data-day"));
+["min","max"].map(k=>{if(o[k]&&e[k]!=now())e[k]=now()});
+if(e._d){e._d=0;e.setCustomValidity("")}
+if(o.days&&e.value&&!o.days.includes(new Date(e.value+"T00:00Z").getUTCDay())){
+e._d=1;e.setCustomValidity(o.say.replace("{days}",new Intl.ListFormat(L,{type:"disjunction"}).format(o.days.map(name))))
+}
+},
+all=()=>{try{d.querySelectorAll("input[data-day]").forEach(set)}catch(e){}};
+["input","change","focusin"].map(n=>EventTarget.prototype.addEventListener.call(d,n,all));
+new MutationObserver(all).observe(d.documentElement,{childList:true,subtree:true});
+all()
+})())`

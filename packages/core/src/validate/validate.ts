@@ -164,6 +164,7 @@ export const LABEL_KEYS = fieldsOf<NonNullable<Language['labels']>>({
   trap: true,
   missing: true,
   wrong: true,
+  wrongDay: true,
   consent: true,
   consentText: true,
   accept: true,

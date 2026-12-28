@@ -126,6 +126,7 @@ export const UI = {
   breadcrumb: 'Breadcrumb',
   skip: 'Skip to main content',
   trap: 'Leave this empty',
+  wrongDay: 'Choose {days}.',
   name: 'Name',
   email: 'Email',
   message: 'Message',

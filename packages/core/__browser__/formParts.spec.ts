@@ -523,3 +523,59 @@ test('words that change are said, and a toast leaves by itself unless it is in u
     },
   )
 })
+
+/** The date `n` days from the visitor's today. */
+const inDays = (n: number) => {
+  const t = new Date()
+  return new Date(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate() + n))
+    .toISOString()
+    .slice(0, 10)
+}
+/** The first Monday at least a week from now, and the days after it. */
+const monday = (() => {
+  let n = 7
+  while (new Date(`${inDays(n)}T00:00Z`).getUTCDay() !== 1) n++
+  return n
+})()
+
+test('a date starts today and takes only its days, and says which', async () => {
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          field('day', { input: 'date', min: 'today', days: ['tue', 'sun'] }),
+          button('send', { label: 'Send' }),
+        ]),
+        props: { formId: 'F' },
+      } as Node,
+    ],
+    {
+      site: {
+        languages: [
+          {
+            code: 'en',
+            labels: { wrong: 'Not right', wrongDay: 'Pick {days}' },
+          },
+        ],
+      },
+    },
+    async p => {
+      const input = q('day')
+      const told = `[${input}.validity.valid, ${input}.validationMessage]`
+      const pick = async (n: number) => {
+        await p.evaluate(type('day', inDays(n)))
+        return p.evaluate(told)
+      }
+      assert.equal(await p.evaluate(`${input}.min`), inDays(0))
+      assert.deepEqual(await pick(monday), [false, 'Pick Tuesday or Sunday'])
+      // the form part keeps the sentence when Send is refused
+      await p.evaluate(`document.querySelector('form').requestSubmit()`)
+      assert.deepEqual(await p.evaluate(told), [
+        false,
+        'Pick Tuesday or Sunday',
+      ])
+      assert.deepEqual(await pick(monday + 1), [true, ''])
+    },
+  )
+})

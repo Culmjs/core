@@ -169,15 +169,15 @@ Everything a live form can do, and what it refuses, is in [live-data.md](app/liv
 
 ## Fields
 
-| `input`                              | The visitor gives                 | More settings                                            |
-| ------------------------------------ | --------------------------------- | -------------------------------------------------------- |
-| `text` (or none)                     | A line of text                    | `placeholder`, `value`, `autocomplete`                   |
-| `email`, `tel`, `search`, `password` | The same, with the right keyboard | The same. A `password` takes no `value`                  |
-| `number`                             | A number                          | `min`, `max`, `step`, and `value` as text: `"2"`         |
-| `range`                              | A number, on a slider             | `min`, `max`, `step`, and `value` as a number: `2`       |
-| `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD`, `step` in days, `value` |
-| `select`, `radio`                    | One of a list                     | `options`, `value`                                       |
-| `checkbox`, `switch`                 | Yes or no                         | `checked`                                                |
+| `input`                              | The visitor gives                 | More settings                                                                 |
+| ------------------------------------ | --------------------------------- | ----------------------------------------------------------------------------- |
+| `text` (or none)                     | A line of text                    | `placeholder`, `value`, `autocomplete`                                        |
+| `email`, `tel`, `search`, `password` | The same, with the right keyboard | The same. A `password` takes no `value`                                       |
+| `number`                             | A number                          | `min`, `max`, `step`, and `value` as text: `"2"`                              |
+| `range`                              | A number, on a slider             | `min`, `max`, `step`, and `value` as a number: `2`                            |
+| `date`                               | A day                             | `min` and `max` as `YYYY-MM-DD` or `"today"`, `step` in days, `days`, `value` |
+| `select`, `radio`                    | One of a list                     | `options`, `value`                                                            |
+| `checkbox`, `switch`                 | Yes or no                         | `checked`                                                                     |
 
 A field with `"name": "message"`, and `text` or no `input`, is a box of several lines, and `rows` says how many.
 
@@ -188,6 +188,25 @@ The words of a radio's question are styled apart from its choices with `legend`:
 In a page that runs from right to left, `"dir": "ltr"` on a field sets the direction of what is typed, for a phone number or an email. A checkbox, a radio, a switch and a range have no text of their own and take none.
 
 There is no field for a file.
+
+## A date
+
+`min` and `max` of a `date` may be `"today"`, the visitor's own day, and `days` names the days of the week that can be chosen, 1 to 6 of `mon`, `tue`, `wed`, `thu`, `fri`, `sat` and `sun`:
+
+```json fragment
+{
+  "kind": "field",
+  "props": {
+    "input": "date",
+    "label": "Date",
+    "post": "day",
+    "min": "today",
+    "days": ["tue", "wed", "sun"]
+  }
+}
+```
+
+Another day is refused with "Choose Tuesday, Wednesday, or Sunday.": the browser names the days in the page's language, and the [label](folder-sites.md#sitejson) `wrongDay` is the sentence, with `{days}` where they go. The browser's calendar cannot grey out a day of the week, so the visitor hears of it on choosing one. Both need a script: the server checks the day too, which it must for a page with scripts off.
 
 ## A field that starts from data
 

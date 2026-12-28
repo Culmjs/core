@@ -110,6 +110,9 @@ export const STYLE_GROUPS: Record<
   MOTION: ['transition', 'animate'],
 }
 
+/** The days of a date field's `days`, in the order `Date` counts them. */
+export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+
 export type PropField = {
   type:
     | 'number'
@@ -132,6 +135,7 @@ export type PropField = {
     | 'track'
     | 'options'
     | 'bound'
+    | 'days'
     | 'scalar'
   min?: number
   max?: number
@@ -887,6 +891,13 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
+      // the days of the week a date field takes; `min` and `max` of one may also be "today", the visitor's own day
+      days: {
+        type: 'days',
+        options: [...WEEKDAYS],
+        hint: 'a date field only: 1 to 6 of the days that can be chosen',
+        unlisted: true,
+      },
       // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
