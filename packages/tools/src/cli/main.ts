@@ -42,6 +42,7 @@ import {
   pluginLines,
   printTools,
   shippedText,
+  swapText,
   toolNotices,
   toolsCount,
   toolsText,
@@ -763,6 +764,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
             ? `The site policy is written to _headers${host === 'vercel' ? ' and vercel.json' : host === 'firebase' ? ' and firebase.json' : ''}, so the host sends it as a header.\n`
             : 'This host cannot send headers: the site policy reaches visitors only in the <meta> of each page, which leaves out frame-ancestors and report-uri.\n',
       )
+      out(swapText(r.swap))
       out(shippedText(r.tools))
       return 0
     }
@@ -834,6 +836,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
         project.plugins,
       ))
         out(`${n}\n`)
+      out(swapText(site.swap))
       const files = await buildFiles(project, loaded.doc!, loaded.data)
       const report = await interruptible(() =>
         (io.measure ?? runMeasure)({

@@ -103,6 +103,41 @@ test('no page can swap: no nav.js, no nav hash, connect-src none', () => {
   assert.equal(hashes(swapping).size + 1, hashes(s).size)
 })
 
+test('a page of a swap site that loads in full says every reason, and a site counts its pages', () => {
+  const why = (doc: SiteDocument, more: object = {}) => {
+    const r = compilePage(doc, 'home', { registry, mode: 'live', ...more })
+    assert.ok(r.ok, JSON.stringify(r.problems))
+    return r.fullLoad
+  }
+  assert.equal(why(swap([text('a', 'Hello')])), undefined)
+  assert.deepEqual(why(swap([tracked('b')]), { hostScripts: ['window.x=1'] }), [
+    'pointer tracking',
+    'a script of a plug-in',
+  ])
+  // a site that does not swap has nothing to say
+  assert.equal(why(siteWith([tracked('b')])), undefined)
+  assert.equal(
+    compileSite(siteWith([tracked('b')]), { registry }).swap,
+    undefined,
+  )
+  const small = {
+    ...registry,
+    limits: { ...registry.limits, appScripts: 2000 },
+  }
+  assert.deepEqual(why(swap([text('a', 'Hello')]), { registry: small }), [
+    'its scripts and nav.js pass limits.appScripts',
+  ])
+  const doc = twoPages([text('a', 'Hello')], [tracked('c')], {
+    navigation: 'swap',
+  })
+  const s = compileSite(doc, { registry })
+  assert.deepEqual(s.swap, {
+    pages: 2,
+    full: [{ title: doc.pages[1]!.title, why: ['pointer tracking'] }],
+  })
+  assert.ok(!('swap' in s.manifest))
+})
+
 test('a sticky header sets scroll-padding-top', () => {
   const css = (doc: SiteDocument) =>
     page(doc).html.match(/<style[^>]*>([\s\S]*?)<\/style>/)![1]!

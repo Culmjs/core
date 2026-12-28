@@ -471,9 +471,8 @@ export function fontProblems(
   return problems
 }
 
-/** What the site's tools ship. `pages` are the pages that are on; `script` names its plug-in by npm name. */
+/** What the site's tools ship. `script` names its plug-in by npm name. */
 export type ShippedTools = {
-  pages: { id: string; fullLoad: boolean }[]
   script?: { plugin: string; bytes: number }
   largestTable: number
   /** The site's tools are on and no listed plug-in supplies the script. */
@@ -484,19 +483,12 @@ export type ShippedTools = {
 
 function shippedTools(
   doc: SiteDocument,
-  { registry, plugins, loaded }: Project,
+  { registry, plugins }: Project,
   { toolPages }: CompiledSite,
 ): ShippedTools {
   const script = registry.toolScript()
   const plugin = plugins.loaded.find(p => p.toolScript)?.name
-  // only a site that swaps its pages has a page that is loaded in full instead
-  const full = new Set(
-    doc.navigation === 'swap' ? toolPages.map(p => p.id) : [],
-  )
   return {
-    pages: rowPages(doc, loaded.data?.rows)
-      .doc.pages.filter(p => p.on)
-      .map(({ id }) => ({ id, fullLoad: full.has(id) })),
     ...(script && plugin && { script: { plugin, bytes: script.bytes } }),
     largestTable: Math.max(0, ...toolPages.map(p => p.tableBytes)),
     unshipped: doc.agents?.tools === true && !script,
@@ -643,6 +635,7 @@ export async function buildSite(
       /** What the build says without failing: a package that is waiting for approval and is not used, and, where the host is not named, more cache rules than Cloudflare Pages reads. */
       notices: Located[]
       tools: ShippedTools
+      swap?: CompiledSite['swap']
     }
   | { ok: false; problems: Located[] }
 > {
@@ -823,6 +816,7 @@ export async function buildSite(
         : []),
     ],
     tools: shippedTools(doc, project, site),
+    ...(site.swap && { swap: site.swap }),
     files: [
       ...written.map(f => f.path),
       ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

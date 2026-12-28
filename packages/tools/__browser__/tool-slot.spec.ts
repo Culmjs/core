@@ -102,7 +102,7 @@ test('tools off and the tool script listed: every file and header equals the too
   const dir = await sampleApp(t, { plugins })
   const built = await build(dir)
   assert.equal(built.tools.script?.plugin, 'culm-tool-fixture')
-  assert.ok(built.tools.pages.every(p => !p.fullLoad))
+  assert.deepEqual(built.swap?.full, [])
   assert.deepEqual(await builtHashes(dir), await json(OFF))
 })
 
@@ -139,14 +139,10 @@ test('tools on with the tool script: the shipped snapshot, and each page is the 
     await text(plain.out, '_headers'),
   )
 
+  assert.equal(on.swap?.pages, 4)
   assert.deepEqual(
-    on.tools.pages.map(p => [p.id, p.fullLoad]),
-    [
-      ['home', false],
-      ['items', true],
-      ['account', true],
-      ['about', true],
-    ],
+    on.swap?.full.map(p => p.why),
+    [['page tools'], ['page tools'], ['page tools']],
   )
   const tables: Record<string, ReturnType<typeof tableOf>> = {}
   for (const f of PAGES) {

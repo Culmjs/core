@@ -31,7 +31,12 @@ import {
 import { LOOK } from '../../src/cli/blank.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { main } from '../../src/cli/main.ts'
-import { formatLocated, toolLines, toolsCount } from '../../src/cli/print.ts'
+import {
+  formatLocated,
+  swapText,
+  toolLines,
+  toolsCount,
+} from '../../src/cli/print.ts'
 import { renderImage } from '../../src/render/render.ts'
 import type { Browser } from '../../src/measure/browser.ts'
 import { addTarball } from '../../src/packages/add.ts'
@@ -1162,13 +1167,12 @@ const NO_SCRIPT =
   'Tools are on, and no listed plugin ships them to the browser.'
 const SUPPLIES = 'plugin culm-tool-fixture supplies a tool script'
 const NO_PAGE = 'Tools are on, and no page has one.'
-const EVERY_PAGE = 'Every page has a tool, so every page loads in full.'
 /** The lines of standard output that are about what ships. */
 const shipLines = (out: string) =>
   out
     .split('\n')
     .filter(l =>
-      /supplies a tool script|^Tools are on, and|^Every page|^loads in full|bytes$/.test(
+      /supplies a tool script|^Tools are on, and|^navigation swap|^loaded in full|bytes$/.test(
         l,
       ),
     )
@@ -1194,11 +1198,15 @@ test('check says which plug-in supplies the tool script, and at most one notice'
   await edit(dir, 'pages/about.json', ['on'], true)
   assert.deepEqual(await checked(dir), [SUPPLIES])
 
-  // the footer's tool is on every page; only a `swap` site has anything to say about that
+  // the footer's tool is on every page; a `swap` site says that no page changes in place
   await addTool(dir, 'site.json', 'foot', 'down')
   assert.deepEqual(await checked(dir), [SUPPLIES])
   await edit(dir, 'site.json', ['navigation'], 'swap')
-  assert.deepEqual(await checked(dir), [SUPPLIES, EVERY_PAGE])
+  assert.deepEqual(await checked(dir), [
+    SUPPLIES,
+    'navigation swap: 0 of 3 pages change in place',
+    'loaded in full: Home (page tools), Menu (page tools), About (page tools)',
+  ])
 })
 
 test('check and build say that no listed plug-in ships the tools', async () => {
@@ -1224,8 +1232,33 @@ test('build says what ships: pages loaded in full on a `swap` site, the script a
 
   await edit(dir, 'site.json', ['navigation'], 'swap')
   const swap = await run(['build'], dir)
-  assert.deepEqual(shipLines(swap.out), ['loads in full: about', script, table])
+  assert.deepEqual(shipLines(swap.out), [
+    'navigation swap: 2 of 3 pages change in place',
+    'loaded in full: About (page tools)',
+    script,
+    table,
+  ])
   assert.doesNotMatch(swap.out, /tool-script-pkg/)
+})
+
+test('at most ten pages that load in full are named, and a title cannot write a line', () => {
+  const full = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ title: `P${i}`, why: ['a', 'b'] }))
+  assert.equal(swapText(undefined), '')
+  assert.equal(
+    swapText({ pages: 3, full: [] }),
+    'navigation swap: 3 of 3 pages change in place\n',
+  )
+  const said = swapText({ pages: 30, full: full(22) })
+  assert.match(said, /^navigation swap: 8 of 30 pages change in place\n/)
+  assert.match(said, /P9 \(a, b\) and 12 more\n$/)
+  assert.ok(!said.includes('P10'))
+  assert.ok(!swapText({ pages: 10, full: full(10) }).includes('more'))
+  assert.equal(
+    swapText({ pages: 1, full: [{ title: 'A\nB', why: ['c'] }] }).split('\n')
+      .length,
+    3,
+  )
 })
 
 test('build says so when tools are on and no page ships a table', async () => {
@@ -1248,12 +1281,14 @@ test('build says so when tools are on and no page ships a table', async () => {
 
 test('with tools off, a listed tool script adds no line to check or build', async () => {
   const dir = await toolSite()
+  // the line about the swap, which has nothing to do with tools
+  const SWAPS = ['navigation swap: 3 of 3 pages change in place']
   await edit(dir, 'site.json', ['navigation'], 'swap')
   await addTool(dir, 'pages/about.json', 'abouttitle')
-  assert.deepEqual(await checked(dir), [])
+  assert.deepEqual(await checked(dir), SWAPS)
   const built = await run(['build'], dir)
   assert.equal(built.code, 0, built.err)
-  assert.deepEqual(shipLines(built.out), [])
+  assert.deepEqual(shipLines(built.out), SWAPS)
 })
 
 test('culm agents on prints no notice about what ships', async () => {

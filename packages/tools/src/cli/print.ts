@@ -5,6 +5,7 @@ import {
   type SiteDocument,
   type ToolEntry,
 } from '@culmjs/core'
+import type { CompiledSite } from '@culmjs/core/compile'
 import type { Finding } from '@culmjs/core/measure'
 import { shown } from '@culmjs/core/internal/projection'
 import { line } from '../packages/approve.ts'
@@ -174,16 +175,30 @@ export function toolNotices(
   if (!by) return [UNSHIPPED]
   const supplies = `plugin ${line(by.name, 214)} supplies a tool script`
   const on = doc.pages.filter(p => p.on)
-  const having = on.filter(p => toolsOf(doc, registry, p.id).length).length
-  if (!having) return [supplies, NO_PAGE]
-  return having === on.length && doc.navigation === 'swap'
-    ? [supplies, 'Every page has a tool, so every page loads in full.']
-    : [supplies]
+  return on.some(p => toolsOf(doc, registry, p.id).length)
+    ? [supplies]
+    : [supplies, NO_PAGE]
+}
+
+const NAMED = 10
+
+/** For a site with `navigation: "swap"`: how many pages change in place, and why each other page does not. */
+export function swapText(swap: CompiledSite['swap']): string {
+  if (!swap) return ''
+  const { pages, full } = swap
+  const named = full
+    .slice(0, NAMED)
+    .map(p => `${text(p.title)} (${p.why.join(', ')})`)
+  const more = full.length - named.length
+  return `navigation swap: ${pages - full.length} of ${pages} pages change in place\n${
+    full.length
+      ? `loaded in full: ${named.join(', ')}${more ? ` and ${more} more` : ''}\n`
+      : ''
+  }`
 }
 
 /** What a build says of the tools it shipped, or that it could ship none; empty when there is nothing to say. */
 export function shippedText({
-  pages,
   script,
   largestTable,
   unshipped,
@@ -193,9 +208,7 @@ export function shippedText({
   if (noPage) return `${NO_PAGE}\n`
   // a table has bytes, so none means no page shipped one
   if (!script || !largestTable) return ''
-  const full = pages.filter(p => p.fullLoad).map(p => text(p.id))
   return [
-    ...(full.length ? [`loads in full: ${full.join(', ')}`] : []),
     `${line(script.plugin, 214)}: ${script.bytes} bytes`,
     `largest tool table: ${largestTable} bytes`,
   ]

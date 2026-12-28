@@ -212,6 +212,8 @@ export type CompiledPage =
       formTo: string[]
       /** Present when the page draws an in-page island that reads its own site: the site policy then has `'self'` in `connect-src`. */
       fetch?: 'self'
+      /** On a site with `navigation: "swap"`: why this page loads in full. Absent on a page that changes in place. */
+      fullLoad?: string[]
       stats: PageStats
       problems: Problem[]
       /** What the page draws less of than it asks for; it is still built. */
@@ -1095,8 +1097,14 @@ export function build(
   // A scheme button: a small inline script right after the site puts the visitor's last choice on the page before it paints.
   const scheme = acts.has('scheme')
   // What a swap can take over, before its size is known (`swaps`).
-  const canSwap =
-    nav && !(motion?.timeline || gpu || tools || pointer || hostScripts.length)
+  const cannotSwap = [
+    motion?.timeline && 'motion on a timeline',
+    gpu && 'an effect on the graphics card',
+    pointer && 'pointer tracking',
+    hostScripts.length && 'a script of a plug-in',
+    tools && 'page tools',
+  ].filter(why => typeof why === 'string')
+  const canSwap = nav && !cannotSwap.length
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
   // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
@@ -1195,9 +1203,11 @@ export function build(
   const moduleBytes =
     islands.reduce((n, u) => n + u.file.bytes, 0) +
     frames.reduce((n, f) => n + f.script.module, 0)
+  const roomForNav =
+    !toolFile || siteCount + islands.length + 12 < BUDGETS.elements
   const swaps =
     canSwap &&
-    (!toolFile || siteCount + islands.length + 12 < BUDGETS.elements) &&
+    roomForNav &&
     toolBytes +
       moduleBytes +
       byteLength(NAV_SCRIPT) +
@@ -1531,6 +1541,16 @@ export function build(
     embeds: [...embeds],
     formTo: [...formTo],
     ...(fetchSelf && { fetch: 'self' as const }),
+    ...(nav &&
+      !swaps && {
+        fullLoad: cannotSwap.length
+          ? cannotSwap
+          : [
+              roomForNav
+                ? 'its scripts and nav.js pass limits.appScripts'
+                : `its elements come close to the limit of ${BUDGETS.elements}`,
+            ],
+      }),
     ...(gpu && { gpu: { usesWasm: gpu.usesWasm } }),
     ...((gpu ||
       live?.used ||

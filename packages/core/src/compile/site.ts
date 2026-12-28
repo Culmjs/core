@@ -55,6 +55,8 @@ export type CompiledSite = {
   manifest: Manifest
   /** The pages that carry a tool table, with its bytes. Not written to the manifest. */
   toolPages: { id: string; tableBytes: number }[]
+  /** On a site with `navigation: "swap"`: how many pages are built, and those that load in full, with why. Not written to the manifest. */
+  swap?: { pages: number; full: { title: string; why: string[] }[] }
   /** The `Cache-Control` of each page whose `cache` is set, at the address `_headers` names; absent when none is. */
   cache?: { path: string; value: string }[]
   /** What a page draws less of than it asks for; the site is still built. */
@@ -123,6 +125,7 @@ export function compileSite(
   const assets = new Map<string, string>()
   const toolPages: CompiledSite['toolPages'] = []
   const cache: NonNullable<CompiledSite['cache']> = []
+  const full: NonNullable<CompiledSite['swap']>['full'] = []
   function price(name: string, bytes: number, page: string) {
     const known = manifest.scripts.find(s => s.name === name)
     if (known) {
@@ -178,8 +181,9 @@ export function compileSite(
       : page.slug === '/'
         ? 'index.html'
         : `${page.slug.slice(1)}/index.html`
-    const full = page.notFound ? undefined : pageUrl(doc, page, links)
-    if (full) urls.push(full)
+    const url = page.notFound ? undefined : pageUrl(doc, page, links)
+    if (url) urls.push(url)
+    if (r.fullLoad) full.push({ title: page.title, why: r.fullLoad })
     files.push({ path, content: r.html })
     if (!page.notFound) {
       if (twin !== undefined)
@@ -287,6 +291,9 @@ export function compileSite(
     ...(reportUri && { reportUri }),
     manifest,
     toolPages,
+    ...(doc.navigation === 'swap' && {
+      swap: { pages: manifest.pages.length, full },
+    }),
     ...(cache.length && { cache }),
     ...(notices.length && { notices }),
     problems,

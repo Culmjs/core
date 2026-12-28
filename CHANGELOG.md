@@ -60,6 +60,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - MCP: `describe` takes the examples `tabs` and `dialog`.
 - `culm check` reports `motion-refused` as advice: a shader region or a split text that stays static, with the reason.
 - A scroll motion takes `startPercent` and `endPercent`; a step takes `with: "previous"` to start with the one before it.
+- **`culm build` and `culm check` say how many pages change in place** on a site with `navigation: "swap"`, and name each page that loads in full with the reason. It takes the place of the line `loads in full:`, which knew only page tools.
 
 ### Changed
 
