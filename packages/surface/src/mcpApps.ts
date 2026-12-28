@@ -83,6 +83,20 @@ export function mcpAppsActionTool() {
             },
             {
               type: 'object',
+              properties: {
+                kind: { const: 'move' },
+                node: text,
+                row: text,
+                action: text,
+                after: text,
+                before: text,
+                ...state,
+              },
+              required: ['kind', 'node', 'row', 'action'],
+              additionalProperties: false,
+            },
+            {
+              type: 'object',
               properties: { kind: { const: 'goTo' }, href: text, ...state },
               required: ['kind', 'href'],
               additionalProperties: false,

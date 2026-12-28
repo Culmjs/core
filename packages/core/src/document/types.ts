@@ -973,6 +973,8 @@ export type SurfaceAction = {
   description: string
   /** What a press of the button carries: 1 to 200 characters. A field and a state report their own value. */
   value?: string
+  /** On a button in a repeated row: it moves its row, by a drag, the arrow keys or two presses. */
+  moves?: 'row'
 }
 /** What a host lets a runtime surface hold and how it is laid out: given to validation, never stored in the document. */
 export type SurfaceProfile = {

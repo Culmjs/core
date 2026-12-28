@@ -2,7 +2,7 @@
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Patch } from '../src/index.ts'
-import { make } from '../__tests__/kit.ts'
+import { make, P } from '../__tests__/kit.ts'
 import { openProduct, type Product } from './fixtures/page.ts'
 
 let p: Product
@@ -556,4 +556,228 @@ test('a reset with a new value draws the new one', async () => {
     ).patch,
   )
   assert.equal(((await seen()) as unknown[])[3], 'server')
+})
+
+/** Three or more rows, each with a handle and its key as a text. */
+const KEYS = ['a', '<b>', 'c', '__proto__', 'e']
+const movable = (kind: 'list' | 'grid' | 'table' = 'list') => {
+  const keyed = (keys: string[]) => ({
+    rows: { tasks: keys.map(id => ({ id, title: id })) },
+  })
+  const s = make({
+    data: keyed(KEYS),
+    profile: { ...P, kinds: [...P.kinds, 'table', 'table-row', 'table-cell'] },
+  })
+  const word = {
+    id: 'w',
+    kind: 'text',
+    props: { runs: [{ text: '', bind: { from: 'item', field: 'title' } }] },
+  }
+  const grip = {
+    id: 'grip',
+    kind: 'button',
+    props: { label: 'Move' },
+    action: { ...act('order'), moves: 'row' },
+  }
+  const cell = (child: { id: string }) => ({
+    id: `c${child.id}`,
+    kind: 'table-cell',
+    children: [child],
+  })
+  ok(
+    s.apply([
+      add({
+        id: 'l',
+        kind,
+        repeat: { source: 'tasks' },
+        ...(kind === 'grid' && {
+          style: { base: { columns: [{ fr: 1 }, { fr: 1 }, { fr: 1 }] } },
+        }),
+        children: [
+          kind === 'table'
+            ? {
+                id: 'row',
+                kind: 'table-row',
+                children: [cell(grip), cell(word)],
+              }
+            : { id: 'row', kind: 'row', children: [grip, word] },
+        ],
+      }),
+    ]),
+  )
+  return { s, keyed }
+}
+const order = () =>
+  p.page.evaluate<string[]>(
+    `[...window.root.querySelectorAll('[data-id^="w~"]')].map(e => e.textContent)`,
+  )
+/** The middle of the handle of the row at `i`, as the rows are now. */
+const spot = (i: number) =>
+  p.page.evaluate<[number, number]>(
+    `(r => [r.left + r.width / 2, r.top + r.height / 2])(window.root.querySelectorAll('[data-id^="grip~"]')[${i}].getBoundingClientRect())`,
+  )
+const focusGrip = (i: number) =>
+  p.page.evaluate(
+    `window.root.querySelectorAll('[data-id^="grip~"]')[${i}].focus()`,
+  )
+const focused = () =>
+  p.page.evaluate(`window.root.activeElement?.nextElementSibling?.textContent`)
+const press = async (
+  key:
+    'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Escape' | 'Enter',
+) => {
+  await p.page.key(key, true)
+  await p.page.key(key, false)
+}
+const move = (row: string, near: object) => ({
+  kind: 'move',
+  node: 'grip',
+  action: 'order',
+  row,
+  ...near,
+})
+
+test('the arrow keys move a row, its handle keeps the focus, and its place is said', async () => {
+  const { s } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  await focusGrip(1)
+  await press('ArrowDown')
+  assert.deepEqual(await order(), ['a', 'c', '<b>', '__proto__', 'e'])
+  assert.equal(await focused(), '<b>')
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[role=status]').textContent`,
+    ),
+    'Move 3/5',
+  )
+  await press('ArrowUp')
+  await press('ArrowUp')
+  await press('ArrowUp')
+  assert.deepEqual(await order(), ['<b>', 'a', 'c', '__proto__', 'e'])
+  assert.equal(await focused(), '<b>')
+  assert.deepEqual(await told(), [
+    move('<b>', { after: 'c', before: '__proto__' }),
+    move('<b>', { after: 'a', before: 'c' }),
+    move('<b>', { before: 'a' }),
+  ])
+})
+
+test('in a surface read right to left the left arrow moves a row on', async () => {
+  const s = movable('grid').s
+  ok(s.apply([{ op: 'setProps', id: 'homeroot', props: {} }]))
+  await p.load()
+  await p.mount()
+  const full = s.snapshot()
+  full.css += '.s-site{direction:rtl}'
+  await p.send(full)
+  await focusGrip(0)
+  await press('ArrowLeft')
+  assert.deepEqual((await order()).slice(0, 2), ['<b>', 'a'])
+  const [x0] = await spot(0)
+  const [x1, y1] = await spot(1)
+  assert.ok(x1 < x0, 'the second is to the left of the first')
+  // and by the mouse, back to the right
+  await p.page.pointer(x1, y1, 'down')
+  await p.page.pointer((x0 + x1) / 2, y1)
+  await p.page.pointer(x0 + 40, y1)
+  await p.page.pointer(x0 + 40, y1, 'up')
+  assert.deepEqual((await order()).slice(0, 2), ['a', '<b>'])
+})
+
+for (const kind of ['list', 'grid', 'table'] as const)
+  test(`the mouse drags a row of a ${kind} by its handle, and only its new place is told`, async () => {
+    const { s } = movable(kind)
+    await p.load()
+    await p.mount()
+    await p.send(s.snapshot())
+    const [x, y] = await spot(0)
+    const [, , to] = [await spot(1), 0, await spot(2)]
+    await p.page.pointer(x, y, 'down')
+    for (let i = 1; i <= 8; i++)
+      await p.page.pointer(
+        x + ((to[0] - x) * i) / 8,
+        y + ((to[1] - y + 4) * i) / 8,
+      )
+    await p.page.pointer(to[0] + (kind === 'grid' ? 4 : 0), to[1] + 4, 'up')
+    assert.deepEqual(await order(), ['<b>', 'c', 'a', '__proto__', 'e'])
+    await wait(20)
+    assert.deepEqual(await told(), [
+      move('a', { after: 'c', before: '__proto__' }),
+    ])
+    assert.equal(
+      await p.page.evaluate(
+        `window.root.querySelectorAll('[aria-pressed=true]').length`,
+      ),
+      0,
+      'the click that ends a drag picks nothing up',
+    )
+    // Escape while it is held puts it back
+    const [x2, y2] = await spot(2)
+    const [x3, y3] = await spot(0)
+    await p.page.pointer(x2, y2, 'down')
+    for (let i = 1; i <= 8; i++)
+      await p.page.pointer(
+        x2 + ((x3 - x2) * i) / 8,
+        y2 + ((y3 - y2 - 4) * i) / 8,
+      )
+    assert.notDeepEqual(await order(), ['<b>', 'c', 'a', '__proto__', 'e'])
+    await press('Escape')
+    await p.page.pointer(x3, y3, 'up')
+    assert.deepEqual(await order(), ['<b>', 'c', 'a', '__proto__', 'e'])
+    assert.deepEqual(await told(), [])
+  })
+
+test('two presses move a row without a drag, and Escape lets go of it', async () => {
+  const { s } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const pressed = () =>
+    p.page.evaluate(
+      `window.root.querySelector('[aria-pressed=true]')?.nextElementSibling.textContent`,
+    )
+  await focusGrip(3)
+  await press('Enter')
+  assert.equal(await pressed(), '__proto__')
+  await press('Escape')
+  assert.equal(await pressed(), undefined)
+  const [x, y] = await spot(3)
+  await p.page.pointer(x, y, true)
+  assert.equal(await pressed(), '__proto__')
+  const [x0, y0] = await spot(0)
+  await wait(20)
+  await p.page.pointer(x0, y0, true)
+  assert.equal(await pressed(), undefined)
+  assert.deepEqual(await order(), ['__proto__', 'a', '<b>', 'c', 'e'])
+  assert.deepEqual(await told(), [move('__proto__', { before: 'a' })])
+})
+
+test('a row stays where the person put it until the rows change, the handle is reset or a full state comes', async () => {
+  const { s, keyed } = movable()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const down = async () => {
+    await focusGrip(0)
+    await press('ArrowDown')
+  }
+  await down()
+  const now = ['<b>', 'a', 'c', '__proto__', 'e']
+  await p.send(ok(s.apply([add(button('other'))])).patch)
+  assert.deepEqual(await order(), now)
+  await p.send(ok(s.apply([{ op: 'reset', id: 'grip', row: 'a' }])).patch)
+  assert.deepEqual(await order(), KEYS)
+  await down()
+  await p.send(s.snapshot())
+  assert.deepEqual(await order(), KEYS)
+  await down()
+  // the product keeps the order the event said
+  await p.send(ok(s.setData(keyed(now))).patch)
+  assert.deepEqual(await order(), now)
+  await down()
+  await p.send(ok(s.setData(keyed(['e', 'a']))).patch)
+  assert.deepEqual(await order(), ['e', 'a'])
+  assert.equal((await told()).length, 4)
 })

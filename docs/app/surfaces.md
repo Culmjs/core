@@ -68,7 +68,7 @@ Only these operations pass: `add`, `setProps`, `setText`, `setStyle`, `move`, `r
 
 `replace` puts another block in the place of `id`, which may be `homeroot`: `{ "op": "replace", "id": "homeroot", "node": { "kind": "column", "children": [...] } }` makes the surface look like a tree. The patch holds only what differs, and what the person typed or opened stays where the ids are the same. A block the product marked must be in the new tree, with its id and kind (`surface.required`); its mark is kept, and the tree may not write `required`. `setStates` changes `state` and `on` of a block that exists, `bindData` its `repeat`, `bind`, `showIf` and `showIfAny`, and `setStyle` with `list` its `atWidth` and `has`. A new `initial` alone does not move a state the person changed.
 
-A patch never takes away what a person typed or chose. `reset` asks for that: `{ "op": "reset", "id": "note" }` puts a field back to what the document says after the batch, a form with every field in it, the states of a block with the marks of their buttons, and whether a `details` is open. It does not reach into the blocks below, `row` names one row by the key an event reports, and `id` may be a part of a piece (`c1.note`). It changes no document, but counts as a revision. The patch has `reset`, by `data-id` the `v` it was made at, and a full state has every one of what is still drawn, so a page that missed a patch loses none. Put `setProps` with the new value before it to give a field another value whatever was typed.
+A patch never takes away what a person typed or chose. `reset` asks for that: `{ "op": "reset", "id": "note" }` puts a field back to what the document says after the batch, a form with every field in it, the states of a block with the marks of their buttons, whether a `details` is open, and, for a handle, the order of its rows. It does not reach into the blocks below, `row` names one row by the key an event reports, and `id` may be a part of a piece (`c1.note`). It changes no document, but counts as a revision. The patch has `reset`, by `data-id` the `v` it was made at, and a full state has every one of what is still drawn, so a page that missed a patch loses none. Put `setProps` with the new value before it to give a field another value whatever was typed.
 
 A block with nothing to put back is refused, as is a row that is not there (`INVALID_OPERATION`). No event is reported for a reset. A mount before 0.0.1-beta.11 does nothing with it.
 
@@ -185,7 +185,7 @@ Surfaces do not run the site rule in [overview.md](../overview.md#required-conte
 
 ## Actions and events
 
-`action` is `{ name, description }`, on a button also with a `value`: a text of 1 to 200 characters that its press carries.
+`action` is `{ name, description }`, on a button also with a `value`, a text of 1 to 200 characters that its press carries, or with `moves: "row"`, which makes it the handle of its row.
 
 | Node                                          | Rule for `action`                                                                                                                                                                                                                                                                             | How it is drawn                                                                                      |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -195,7 +195,7 @@ Surfaces do not run the site rule in [overview.md](../overview.md#required-conte
 
 A `field`, a `details` and any block with a `state` may have an `action` too. A field with one needs no form. In a list with a `key` each row then has its own: a box to tick, a number to change. The start of a box that must be ticked (`required`) is never `checked`: only the person ticks it. On any other node an action is refused (`surface.action`).
 
-The mount reports five events:
+The mount reports six events:
 
 ```ts
 export type SurfaceEvent = {
@@ -232,6 +232,14 @@ export type SurfaceEvent = {
       state: string
       value: string
     }
+  | {
+      kind: 'move'
+      node: string
+      row: string
+      action: string
+      after?: string
+      before?: string
+    }
   | { kind: 'goTo'; href: string }
 )
 ```
@@ -240,9 +248,24 @@ export type SurfaceEvent = {
 
 A `change` has the field's value: text, a number, `true` or `false`, or `null` for an emptied number. A text, number, date or range tells it when it has rested for 300 ms, and at once when the person leaves it or presses Enter; the others tell it at once. Nothing is told while an input method composes a word, the same value is never told twice, and what waits is told before the next `press` or `submit`. A `state` has the name of the state (`open` for a details, `on` or `off`) and its new value. What a patch changes is reported by neither.
 
+### Rows a person moves
+
+```json
+{
+  "id": "grip",
+  "kind": "button",
+  "props": { "label": "Move" },
+  "action": { "name": "order", "description": "Move an item", "moves": "row" }
+}
+```
+
+In a keyed repeat, of a list, a grid or a table, this button moves the row it is in: by a drag with a mouse, a finger or a pen, by the arrow keys, and by two presses, one on the row's handle and one on the handle of the row whose place it takes (Escape lets go). It is `aria-pressed` while its row is picked up, which its `current` layer dresses. A screen reader hears its name and the place, `Move 2/5`, unless the surface is mounted with `announce: false`.
+
+A `move` has the row and the keys of the rows it is between now. Put the rows in that order and call `setData`. The row stays where the person put it until a patch changes the rows or a full state comes; to refuse the move, send `{ "op": "reset", "id": "grip", "row": "..." }`.
+
 ### The actions on show
 
-`surface.actions()` gives `{ node, name, description, input? }` for each node with an action, in tree order, whatever it repeats. `input` is a JSON Schema of what its event will carry: the fields of a form under their keys, the `value` of a field or a button, the `state` and `value` of a block. A box that must be ticked is left out, and the schema's description names it. `patch.actions` holds the list whenever it changed, and a full state always has it. `view.actions()` in the browser gives the ones a person can use at that moment, one for each row, with its `row`.
+`surface.actions()` gives `{ node, name, description, input? }` for each node with an action, in tree order, whatever it repeats. `input` is a JSON Schema of what its event will carry: the fields of a form under their keys, the `value` of a field or a button, the `state` and `value` of a block, `after` and `before` for a moved row. A box that must be ticked is left out, and the schema's description names it. `patch.actions` holds the list whenever it changed, and a full state always has it. `view.actions()` in the browser gives the ones a person can use at that moment, one for each row, with its `row`.
 
 `v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends neither.
 

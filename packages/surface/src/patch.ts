@@ -70,7 +70,7 @@ const isNewControl = (e: PatchElement): boolean =>
   /^(select|fieldset)$/.test(e.tag) ||
   (e.tag === 'input' && /^(checkbox|radio|range)$/.test(e.attrs.type ?? '')) ||
   ('data-a' in e.attrs && !/^(form|button)$/.test(e.tag)) ||
-  (e.tag === 'button' && 'value' in e.attrs) ||
+  (e.tag === 'button' && ('value' in e.attrs || 'data-move' in e.attrs)) ||
   e.content.some(c => typeof c !== 'string' && 'tag' in c && isNewControl(c))
 const older = (e: PatchElement): PatchElement => ({
   tag: OLD_TAG[e.tag] ?? e.tag,

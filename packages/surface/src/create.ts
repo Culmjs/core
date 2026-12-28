@@ -269,10 +269,10 @@ function readData(
   }
 }
 
-/** Whether an element holds something a person can change: a field, a form, a details or a state. */
+/** Whether an element holds something a person can change: a field, a form, a details, a state or the place of its row. */
 const changes = (e: PatchElement) =>
   /^(label|fieldset|form|details)$/.test(e.tag) ||
-  Object.keys(e.attrs).some(isState)
+  Object.keys(e.attrs).some(n => n === 'data-move' || isState(n))
 
 const randomId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), b =>
@@ -465,7 +465,7 @@ export function createSurface(
         )
           return no(
             'id',
-            `reset needs a field, a form, a details or a block with a state: "${id.slice(0, 200)}" holds nothing a person can change.`,
+            `reset needs a field, a form, a details, a block with a state or a button that moves its row: "${id.slice(0, 200)}" holds nothing a person can change.`,
           )
         ids.push(...at)
       }

@@ -24,7 +24,7 @@ export type Patch = {
   reset?: Record<string, number>
 }
 
-/** What the mounted surface reports: a form submit, a button press, a field that changed, a state or a details that a person changed, or a navigation; with the state it was made on. */
+/** What the mounted surface reports: a form submit, a button press, a field that changed, a state or a details that a person changed, a row they moved, or a navigation; with the state it was made on. */
 export type SurfaceEvent = {
   /** The drawn state the person was looking at. A mount before 0.0.1-beta.11 sends none. */
   v: number
@@ -64,6 +64,16 @@ export type SurfaceEvent = {
       /** The state's name; `open` for a details. */
       state: string
       value: string
+    }
+  | {
+      kind: 'move'
+      node: string
+      /** The row that moved. */
+      row: string
+      action: string
+      /** The rows it is between now; at an end one is left out. */
+      after?: string
+      before?: string
     }
   | { kind: 'goTo'; href: string }
 )

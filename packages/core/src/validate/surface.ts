@@ -131,9 +131,13 @@ const linked = (w: Obj) =>
   (isObj(w.bind) && w.bind.link !== undefined)
 const actionOk = (a: unknown): a is Obj =>
   isObj(a) &&
-  Object.keys(a).every(k => ['name', 'description', 'value'].includes(k)) &&
+  Object.keys(a).every(k =>
+    ['name', 'description', 'value', 'moves'].includes(k),
+  ) &&
   isToolName(a.name) &&
   !textBad(a.description)
+const rowKey =
+  'Rows that can be used need a top-level, ungrouped repeat over a source with a key.'
 /** Whether a person can use it so that it reports: a form, a button, a field, a details, or a block whose state a click changes. */
 const reports = (w: Obj) =>
   ['form', 'button', 'field', 'details'].includes(w.kind as string) ||
@@ -504,7 +508,7 @@ export function surfaceProblems(
       if (!actionOk(w.action))
         refuse(
           'action',
-          'An action is a name, a plain-text description and, on a button, a value.',
+          'An action is a name, a plain-text description and, on a button, a value or moves.',
           id,
           { code: 'INVALID_DOCUMENT', path: 'action' },
         )
@@ -515,13 +519,31 @@ export function surfaceProblems(
           id,
           { path: 'action' },
         )
-      else if (w.action.value !== undefined && kind !== 'button')
+      else if (
+        (w.action.value !== undefined || w.action.moves !== undefined) &&
+        kind !== 'button'
+      )
         refuse(
           'action',
           "Only a button's action has a value. A field and a state report their own.",
           id,
+          {
+            path: `action.${w.action.value !== undefined ? 'value' : 'moves'}`,
+          },
+        )
+      else if (w.action.moves !== undefined && w.action.moves !== 'row')
+        refuse('action', 'moves is "row", or leave it out.', id, {
+          path: 'action.moves',
+        })
+      else if (w.action.moves && w.action.value !== undefined)
+        refuse(
+          'action',
+          'A button that moves its row reports the row, so it has no value. Remove value.',
+          id,
           { path: 'action.value' },
         )
+      else if (w.action.moves && !around.repeat && !around.piece)
+        refuse('rowKey', rowKey, id, { path: 'action.moves' })
       else if (w.action.value !== undefined && !valueOk(w.action.value))
         refuse(
           'action',
@@ -575,12 +597,7 @@ export function surfaceProblems(
         holds(template, depth, interactive) &&
         (around.repeat || !keyed(w.repeat))
       )
-        refuse(
-          'rowKey',
-          'Rows that can be used need a top-level, ungrouped repeat over a source with a key.',
-          id,
-          { path: 'repeat' },
-        )
+        refuse('rowKey', rowKey, id, { path: 'repeat' })
     }
     // the compiler writes a submit button only in a form with an action, so anywhere else the setting does nothing
     if (

@@ -434,7 +434,13 @@ function byHand(): Node[] {
                 btn(
                   'tact',
                   {},
-                  { action: { name: 'done', description: 'Done' } },
+                  {
+                    action: {
+                      name: 'done',
+                      description: 'Done',
+                      moves: 'row',
+                    },
+                  },
                 ),
               ],
             }),

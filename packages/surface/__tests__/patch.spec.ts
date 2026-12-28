@@ -320,4 +320,11 @@ test('what an older mount would never report stays a node it refuses, so the pag
   assert.equal(nodes.q!.attrs['data-a'], 'a')
   assert.equal(nodes.b!.attrs.value, 'v')
   assert.equal(nodes.d!.attrs['data-a'], 'a')
+  // the mark of a handle goes with the mark of its state
+  const e = {
+    tag: 'button',
+    attrs: { 'data-move': '', 'aria-pressed': 'false' },
+    content: [],
+  }
+  assert.deepEqual(forMounts({ e }), { nodes: { e } })
 })

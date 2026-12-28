@@ -67,7 +67,7 @@ const offers = (x: Element, v: string | boolean) =>
 const HOST_STYLE = [['contain', 'layout paint']] as const
 /** The mount's own rules, which a rule of the page for the host wins over. The root keeps the surface in its box too: `contain` does nothing on a host the page makes `inline` or `contents`. */
 const HOST_CSS =
-  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important}'
+  ':host{display:block}:host([hidden]){display:none}.s-site{flex:1;min-width:0;contain:layout paint!important}[data-move]{touch-action:none}'
 /** With `fill`: the root is as high as the host, and its top block as the root. */
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
@@ -393,7 +393,13 @@ export function mountSurface(
     }
   }
 
-  const draw = (next: Map<string, PatchElement>) => {
+  // blocks whose rows a person moved: they stay there until a patch changes that block's rows
+  const moved = new Set<string>()
+  const putBack = (id: string, now: ReadonlyMap<string, PatchElement>) => {
+    const e = now.get(id)
+    if (moved.delete(id) && e) fill(els.get(id)!, false, e.content)
+  }
+  const draw = (next: Map<string, PatchElement>, all: boolean) => {
     const was = controls(root).map(x => [x, valueOf(x), givenOf(x)] as const)
     for (const [id, x] of els)
       if (!next.has(id)) {
@@ -431,8 +437,10 @@ export function mountSurface(
         fresh.has(id) ||
         JSON.stringify(held.get(id)?.content) !== JSON.stringify(e.content) ||
         refs(e.content, false).some(([c]) => fresh.has(c))
-      )
+      ) {
+        moved.delete(id)
         fill(els.get(id)!, svgOf.get(id)!, e.content)
+      } else if (all) putBack(id, next)
     parents = parent
     const top = els.get('')!
     const whole = status ? [top, status] : [top]
@@ -567,7 +575,7 @@ export function mountSurface(
       // what the person changed is told before this patch, so on the state it was changed in
       look(true)
       const refocus = keepFocus()
-      draw(next)
+      draw(next, p.from === 0)
       if (shown?.surface === p.surface) announce(next)
       held = next
       acts = p.actions ?? (p.from === 0 ? [] : acts)
@@ -630,6 +638,8 @@ export function mountSurface(
           if (isState(k)) page._P?.(x, k, attrs[k]!)
         if (x.localName === 'details')
           (x as HTMLDetailsElement).open = own(attrs, 'open')
+        const h = grab(x)
+        if (h) putBack(h.list, held)
       }
       look(false)
       return true
@@ -759,7 +769,7 @@ export function mountSurface(
   on('click', (e, t) => {
     link(e, t)
     const b = t.closest('button[data-a]')
-    if (b) {
+    if (b && !b.matches('[data-move]')) {
       const value = attr(b, 'value')
       report({
         kind: 'press',
@@ -768,6 +778,132 @@ export function mountSurface(
         ...(value !== null && { value }),
       })
     }
+  })
+
+  /** A row held by its handle: its block, and where it was. */
+  type Held = { b: HTMLElement; row: Element; list: string; from: number }
+  const rowOf = (x: Element) => node(x).row
+  const rowsBy = (h: Held) =>
+    [...h.row.parentElement!.children].filter(x => rowOf(x) !== undefined)
+  function grab(t: Element): Held | undefined {
+    const b = t.closest<HTMLElement>('button[data-move]')
+    let row: Element | undefined
+    for (let x: Element | null = b; x; x = x.parentElement)
+      if (rowOf(x) !== undefined) row = x
+    // a table's rows are in a part of it that has no id
+    const list = row?.parentElement?.closest('[data-id]')
+    if (!b || !row || !list) return
+    const h = { b, row, list: attr(list, 'data-id')!, from: 0 }
+    h.from = rowsBy(h).indexOf(row)
+    return h
+  }
+  /** The rows between move past it, so it keeps the focus and the pointer. */
+  const shift = (h: Held, to: number) => {
+    const all = rowsBy(h)
+    const i = all.indexOf(h.row)
+    if (to < 0 || to >= all.length || to === i) return
+    if (to > i) h.row.before(...all.slice(i + 1, to + 1))
+    else h.row.after(...all.slice(to, i))
+    moved.add(h.list)
+    if (status) {
+      // its name and its place, with no word to translate
+      const text = `${attr(h.b, 'aria-label') ?? h.b.textContent} ${to + 1}/${all.length}`
+      status.textContent = text
+      setTimeout(() => {
+        if (status.textContent === text) status.textContent = ''
+      }, SPOKEN)
+    }
+  }
+  const place = (h: Held) => {
+    const all = rowsBy(h)
+    const i = all.indexOf(h.row)
+    if (i === h.from) return
+    const [after, before] = [all[i - 1], all[i + 1]].map(x => x && rowOf(x))
+    report({
+      kind: 'move',
+      node: node(h.b).node,
+      row: rowOf(h.row)!,
+      action: attr(h.b, 'data-a')!,
+      ...(after !== undefined && { after }),
+      ...(before !== undefined && { before }),
+    })
+  }
+  let drag: Held | undefined
+  let picked: Held | undefined
+  let dragged = false
+  const pick = (h?: Held) => {
+    picked?.b.setAttribute('aria-pressed', 'false')
+    picked = h
+    h?.b.setAttribute('aria-pressed', 'true')
+  }
+  const letGo = () => {
+    if (drag?.row.isConnected) shift(drag, drag.from)
+    drag = undefined
+  }
+  on('pointerdown', (e, t) => {
+    const { button, pointerId } = e as PointerEvent
+    dragged = false
+    drag = button ? undefined : grab(t)
+    drag?.b.setPointerCapture(pointerId)
+  })
+  on('pointermove', e => {
+    if (!drag?.row.isConnected) return
+    const { clientX: x, clientY: y } = e as PointerEvent
+    const all = rowsBy(drag)
+    const over = root.elementFromPoint(x, y)
+    const to = all.findIndex(r => r.contains(over))
+    const i = all.indexOf(drag.row)
+    if (to < 0 || to === i) return
+    const a = drag.row.getBoundingClientRect()
+    const b = all[to]!.getBoundingClientRect()
+    // once the pointer would be on the row in its new place, so that rows of unlike sizes do not change places back and forth
+    const side = b.top < a.bottom && a.top < b.bottom
+    if (
+      side
+        ? b.left > a.left
+          ? x < b.right - a.width
+          : x > b.left + a.width
+        : b.top > a.top
+          ? y < b.bottom - a.height
+          : y > b.top + a.height
+    )
+      return
+    dragged = true
+    shift(drag, to)
+    drag.row.scrollIntoView({ block: 'nearest' })
+  })
+  on('pointerup', () => {
+    if (drag?.row.isConnected) place(drag)
+    drag = undefined
+    // the click that ends a drag is no press; not every browser sends one
+    setTimeout(() => (dragged = false))
+  })
+  on('pointercancel', letGo)
+  on('keydown', (e, t) => {
+    const { key, altKey, ctrlKey, metaKey, shiftKey } = e as KeyboardEvent
+    if (key === 'Escape') {
+      letGo()
+      pick()
+    }
+    const h = grab(t)
+    if (!h || !/^Arrow/.test(key) || altKey || ctrlKey || metaKey || shiftKey)
+      return
+    e.preventDefault()
+    const rtl = getComputedStyle(h.row.parentElement!).direction === 'rtl'
+    const back = key === 'ArrowUp' || key === (rtl ? 'ArrowRight' : 'ArrowLeft')
+    shift(h, h.from + (back ? -1 : 1))
+    place(h)
+  })
+  // without a drag: one press picks the row up, the next one says where it goes
+  on('click', (_, t) => {
+    const h = grab(t)
+    if (!h || dragged) return
+    if (picked?.b.isConnected && picked.list === h.list && picked.b !== h.b) {
+      const now = grab(picked.b)!
+      shift(now, h.from)
+      place(now)
+      pick()
+    } else pick(picked?.b === h.b ? undefined : h)
   })
   on('auxclick', (e, t) => link(e, t, (e as MouseEvent).button === 1))
   views.set(el, view)
@@ -788,7 +924,7 @@ export const TAGS: ReadonlySet<string> = /* @__PURE__ */ words(
 )
 /** The attribute names the compiler writes, exactly. */
 export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
-  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-id data-key data-off data-row data-tip disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
+  'alt aria-controls aria-current aria-describedby aria-description aria-disabled aria-hidden aria-invalid aria-label aria-labelledby aria-pressed aria-selected aria-sort checked class clip-rule colspan controls cx cy d data-a data-id data-key data-move data-off data-row data-tip disabled download fill fill-opacity fill-rule height href id in in2 label loop marker-end markerHeight markerWidth mask maskUnits max maxlength method min mode muted name offset opacity open operator orient placeholder playsinline points poster preserveAspectRatio r refX refY required result role rows rx ry scope seed selected src step stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style tabindex text-anchor transform type value values viewBox width x x1 x2 y y1 y2 ' +
     SVG_ATTRS.toLowerCase(),
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */

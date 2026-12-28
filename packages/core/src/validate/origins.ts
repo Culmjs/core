@@ -796,7 +796,7 @@ export function surfaceActions(
   return spots.flatMap(s => {
     const { node: w } = s
     if (!w.action) return []
-    const { name, description, value } = w.action
+    const { name, description, value, moves } = w.action
     let input: JsonSchema | undefined
     if (w.kind === 'form')
       input = fieldsInput(
@@ -804,6 +804,19 @@ export function surfaceActions(
         fieldsBy(s, spots, s).map(f => [f.node.props!.key as string, f.node]),
       )
     else if (w.kind === 'field') input = fieldsInput(w, [['value', w]])
+    else if (moves)
+      input = schema([
+        {
+          name: 'after',
+          type: 'string',
+          description: 'The key of the row before its new place.',
+        },
+        {
+          name: 'before',
+          type: 'string',
+          description: 'The key of the row after its new place.',
+        },
+      ])
     else if (w.kind === 'button')
       input =
         value === undefined

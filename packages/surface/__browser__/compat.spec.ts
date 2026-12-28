@@ -157,6 +157,8 @@ test('everything a surface draws but the new controls is drawn by the mount of b
   const { doc, options } = everything()
   const drop = new Set(['f7', 'f8', 'f9', 'f10', 'f11'])
   const strip = (w: Node) => {
+    // a handle is a control that mount could not work
+    if (w.action?.moves) delete w.action.moves
     w.children = w.children?.filter(c => !drop.has(c.id))
     w.children?.forEach(strip)
   }

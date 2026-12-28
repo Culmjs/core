@@ -1283,7 +1283,7 @@ test('an action sits on what a person can use, and every other place or shape is
   const only =
     'Only a form, a button, a field, a details or a block with a state can have an action.'
   const shape =
-    'An action is a name, a plain-text description and, on a button, a value.'
+    'An action is a name, a plain-text description and, on a button, a value or moves.'
   const long = "An action's value is a text of 1 to 200 characters."
   const own =
     "Only a button's action has a value. A field and a state report their own."
@@ -1606,7 +1606,7 @@ test('reset puts back what a person changed: which rows, at which drawn state, a
   for (const [op, message, path] of [
     [
       { op: 'reset', id: 'title' },
-      'reset needs a field, a form, a details or a block with a state: "title" holds nothing a person can change.',
+      'reset needs a field, a form, a details, a block with a state or a button that moves its row: "title" holds nothing a person can change.',
       'id',
     ],
     [
@@ -1713,4 +1713,67 @@ test('onChange hears every change that was kept, once, and what it does or throw
     [bad.problems[0]!.message, bad.problems[0]!.path],
     ['onChange must be a function.', 'onChange'],
   )
+})
+
+test('a button moves its row only where a row has a key', () => {
+  const grip = (more: object = {}) => ({
+    id: 'grip',
+    kind: 'button',
+    props: { label: 'Move' },
+    action: act('order', { moves: 'row', ...more }),
+  })
+  const list = (button: object, repeat: object = { source: 'tasks' }) =>
+    put('l', 'list', {
+      repeat,
+      children: [{ id: 'row', kind: 'row', children: [button] }],
+    })
+  const surface = make({ data: rows(['1', 'A'], ['2', 'B']) })
+  accepted(surface, [list(grip())])
+  const { attrs } = surface.snapshot().nodes['grip~k31']!
+  assert.deepEqual(
+    [attrs['data-move'], attrs['aria-pressed'], attrs['data-a']],
+    ['', 'false', 'order'],
+  )
+  assert.deepEqual(Object.keys(surface.actions()[0]!.input!.properties), [
+    'after',
+    'before',
+  ])
+  assert.deepEqual(
+    accepted(surface, [{ op: 'reset', id: 'grip', row: '2' }]).patch.reset,
+    { 'grip~k32': surface.v },
+  )
+  const keyed =
+    'Rows that can be used need a top-level, ungrouped repeat over a source with a key.'
+  const fresh = () => make({ data: rows(['1', 'A']) })
+  for (const [op, message, path] of [
+    [
+      put('x', 'button', { ...words('x'), action: act('a', { moves: 'row' }) }),
+      keyed,
+      'action.moves',
+    ],
+    [list(grip(), { source: 'loose' }), keyed, 'repeat'],
+    [
+      list(grip({ moves: 'column' })),
+      'moves is "row", or leave it out.',
+      'action.moves',
+    ],
+    [
+      list(grip({ value: 'x' })),
+      'A button that moves its row reports the row, so it has no value. Remove value.',
+      'action.value',
+    ],
+    [
+      list({
+        id: 'q',
+        kind: 'field',
+        props: { label: 'q' },
+        action: act('a', { moves: 'row' }),
+      }),
+      "Only a button's action has a value. A field and a state report their own.",
+      'action.moves',
+    ],
+  ] as const) {
+    const p = refusal(fresh(), [op])
+    assert.deepEqual([p.message, p.path], [message, path])
+  }
 })

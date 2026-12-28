@@ -475,7 +475,7 @@ function draw(
         ? domId(w.id)
         : undefined,
     ...(w.kind === 'button' &&
-      p.pressed !== undefined && {
+      (p.pressed !== undefined || w.action?.moves) && {
         'aria-pressed': String(p.pressed === true),
       }),
     ...dataAttrs(w, ctx),

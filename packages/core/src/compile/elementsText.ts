@@ -548,6 +548,7 @@ function button(b: Build): HtmlNode {
         ...(ctx.surface && w.action?.value !== undefined
           ? { value: w.action.value }
           : {}),
+        ...(ctx.surface && w.action?.moves ? { 'data-move': true } : {}),
         disabled,
         // read by the form script; a surface runs none
         'data-valid':
