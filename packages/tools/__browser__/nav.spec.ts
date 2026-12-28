@@ -140,6 +140,8 @@ async function open(
   /** What a host that rewrites the pages it serves does to one. */
   rewrite: (path: string, body: string) => string = (_p, b) => b,
   data?: Data,
+  /** What the `n`th request for a path meets: a 503, or a wait in ms. */
+  trouble?: (path: string, n: number) => 'fail' | number | undefined,
 ): Promise<Rig & { built: ReturnType<typeof compileSite> }> {
   const built = compileSite(doc, {
     registry: reg,
@@ -150,10 +152,13 @@ async function open(
   const files = new Map(built.files.map(f => [f.path, f.content]))
   const header = policyHeader(built)
   const hits: string[] = []
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     let path = new URL(req.url!, 'http://x').pathname
     if (path.endsWith('/')) path += 'index.html'
     hits.push(path)
+    const met = trouble?.(path, hits.filter(h => h === path).length)
+    if (met === 'fail') return void res.writeHead(503).end()
+    if (met) await sleep(met)
     const body = files.get(path.slice(1))
     if (path === '/favicon.ico') return void res.writeHead(204).end()
     if (body === undefined) return void res.writeHead(404).end()
@@ -670,9 +675,9 @@ test('tools_after_swap: scheme, copy, progress, filter, more and turn work with 
     }
     await p.evaluate(COPIES)
     await mark(p)
-    // every listener on the window or the document that is added from here on
+    // every listener on the window or the document that is added from here on; on the prototype, since a swap takes back what is set on the document itself
     await p.evaluate(
-      `window.__added=[];for(const o of [window,document]){const a=o.addEventListener;o.addEventListener=function(...x){window.__added.push(x[0]);return a.apply(o,x)}}`,
+      `window.__added=[];const a=EventTarget.prototype.addEventListener;EventTarget.prototype.addEventListener=function(...x){if(this===document||this===window||this===undefined)window.__added.push(x[0]);return a.apply(this,x)}`,
     )
     await works(p, order[0]!)
     for (const i of order.slice(1)) {
@@ -702,6 +707,55 @@ test('tools_after_swap: scheme, copy, progress, filter, more and turn work with 
     assert.deepEqual(p.errors, [])
     await p.close()
   }
+})
+
+test('tools_file_fails_once: a tools file that failed is asked for again on the next page that needs it, a slow one is asked for once, and the last of two quick clicks wins', async t => {
+  const { p, hits } = await open(
+    t,
+    toolSite(),
+    '/',
+    itemsRegistry(),
+    undefined,
+    TOOL_ROWS,
+    // the first request for the list's file fails, and the one for both is slow
+    (path, n) =>
+      path === '/_culm/list-tools.js' && n === 1
+        ? 'fail'
+        : path === '/_culm/tools.js'
+          ? 600
+          : undefined,
+  )
+  const asked = (f: string) => hits.filter(h => h === `/_culm/${f}`).length
+  await mark(p)
+  await visit(p, '/list/', 'List page')
+  await until(
+    p,
+    `!document.querySelector('script[src="/_culm/list-tools.js"]')`,
+    'the failed tag to go',
+  )
+  assert.equal(asked('list-tools.js'), 1)
+  await visit(p, '/plain/', 'Plain page')
+  await visit(p, '/list/', 'List page')
+  await listTools(p, 2)
+  assert.equal(asked('list-tools.js'), 2)
+  // two quick clicks, while the file of the first is on its way
+  await visit(p, '/both/', 'Both page')
+  await p.evaluate(
+    `document.querySelector('a[href="/plain/"]').click();document.querySelector('a[href="/list/"]').click()`,
+  )
+  await until(
+    p,
+    `document.querySelector('main').textContent.includes('List page')`,
+  )
+  await listTools(p, 2)
+  await visit(p, '/both/', 'Both page')
+  await listTools(p, 3)
+  assert.equal(asked('tools.js'), 1)
+  assert.ok(await same(p))
+  assert.deepEqual(
+    p.errors.filter(e => !e.includes('list-tools.js')),
+    [],
+  )
 })
 
 test('tools_way_back: the scheme stays from page to page, and going back finds the filter in the address and the place', async t => {
@@ -1204,6 +1258,16 @@ test('a built fixture site with navigation swaps by its real addresses, behind a
   await p.evaluate(`document.querySelector('a[href="/about"]').click()`)
   await until(p, `location.pathname==='/about'`)
   assert.ok(await same(p), 'swapped in dev')
+  // the browser allows six connections to one server: each page used to open an event stream of its own, and the sixth change hung
+  for (let n = 0; n < 5; n++)
+    for (const to of ['/menu', '/about']) {
+      await p.evaluate(`document.querySelector('a[href="${to}"]').click()`)
+      await until(p, `location.pathname==='${to}'`, `change ${n} to ${to}`)
+    }
+  assert.ok(await same(p), 'ten more changes in dev')
+  // and the one stream still says when a file is saved
+  await edit(dir, 'site.json', ['title'], 'Saved while open')
+  await until(p, `window.__same===undefined`, 'the reload after a save')
   // a site with no icon: culm dev answers Chrome's own icon request 404, as a host does
   const errors: string[] = p.errors
   const icon = `${dev.url.replace(/\/$/, '')}/favicon.ico`

@@ -364,7 +364,8 @@ function rig(
     },
     scrollY: 77,
     matchMedia: () => ({ matches: !!o.reduced }),
-    scrollTo: (x: number, y: number) => scrolled.push([x, y]),
+    // as a browser does: what is no number is 0
+    scrollTo: (x: number, y?: number) => scrolled.push([x, y || 0]),
     addEventListener: (t: string, f: Fn) =>
       wl.set(t, [...(wl.get(t) ?? []), f]),
     fetch: (u: string) => {
@@ -783,6 +784,10 @@ test("a swap adds the page's tool files, once, with their hash, and no other fil
   assert.ok(own.length >= 9)
   const more = [
     'agent.js',
+    'agent-tools.js',
+    'agent-page.js',
+    'list-agent.js',
+    'my-agent.js',
     'islands/tools.0123abcd.js',
     'islands/page.js',
     'x/_culm/page.js',
@@ -826,6 +831,8 @@ test("a swap adds the page's tool files, once, with their hash, and no other fil
     assert.equal(mine().length, 1, `${f} is added once`)
   }
   assert.deepEqual(added.sort(), [
+    'agent-tools.js',
+    'agent.js',
     'list-tools.js',
     'page.js',
     'search.js',
@@ -851,6 +858,30 @@ test("a swap adds the page's tool files, once, with their hash, and no other fil
   assert.deepEqual(h.assigned, ['https://tools.js.test/b/'])
 })
 
+test('a tool file that fails to load is asked for again by the next page that needs it, and one that loads is not', async () => {
+  for (const f of ['page.js', 'list-tools.js', 'agent.js']) {
+    const with_ = { ...B, files: ['nav.js', f] }
+    const r = rig(A, { '/b/': { at: with_ }, '/': { at: A } })
+    const mine = () =>
+      r.d.querySelectorAll('script').filter(s => s.src.endsWith('/_culm/' + f))
+    const round = async () => {
+      r.click(r.link('/b/'))
+      await flush()
+      const tags = mine()
+      r.pop('/', null)
+      await flush()
+      return tags
+    }
+    const [first] = await round()
+    assert.ok(first)
+    ;(first as unknown as { onerror(): void }).onerror()
+    assert.equal(mine().length, 0)
+    const [second] = await round()
+    assert.ok(second && second !== first, `${f} is asked for again`)
+    assert.deepEqual(await round(), [second], `${f} is kept once it loads`)
+    assert.deepEqual(r.assigned, [])
+  }
+})
 test('config_is_replaced', async () => {
   const scans: { connected: boolean; text: string; site: string }[] = []
   const r = rig(
@@ -1054,7 +1085,7 @@ test('a link with a fragment lands on its element', async () => {
 
 test('the shipped file', () => {
   assert.equal(NAV_PATH, '_culm/nav.js')
-  assert.ok(byteLength(NAV_SCRIPT) <= 2500, String(byteLength(NAV_SCRIPT)))
+  assert.ok(byteLength(NAV_SCRIPT) < 2500, String(byteLength(NAV_SCRIPT)))
   // ES2017: no syntax a visitor's older browser lacks, and nothing that writes markup
   assert.doesNotMatch(NAV_SCRIPT, /\?\.|\?\?|\|\|=|innerHTML|eval\(|import\(/)
 })

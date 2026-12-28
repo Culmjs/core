@@ -6,9 +6,9 @@ type J = any
  * its own (`_culm/nav.js`, with an integrity hash), on every page of a site with `navigation: 'swap'`. A click on a link to another page
  * of the site fetches that page and puts its `.s-site`, `<title>` and `<style>` in place of this page's, then runs the page's own inline
  * script text again (its hash is already in the one site policy). A page marked `data-n` other than `1` (a timeline, a GPU effect,
- * a tool table) is never taken over, and a fetched page that is marked so, fails, is not HTML, or needs a `_culm/` script this page did not
- * load is loaded in full with `location.assign`. The page tools, the list tools and the search are the exception: a swap adds their file, with its
- * integrity hash, once. An element with `data-n-keep` and an `id` that the fetched
+ * a script of a plug-in) is never taken over, and a fetched page that is marked so, fails, is not HTML, or needs a `_culm/` script this page did not
+ * load is loaded in full with `location.assign`. The page tools, the list tools, the search and the tool scripts for agents are the exception: a swap adds their file, with its
+ * integrity hash, once. One that fails to load takes its tag away, so the next page that needs it asks again. An element with `data-n-keep` and an `id` that the fetched
  * page also has is moved into the new page, not replaced.
  * The inline text is one string the compiler hashed, so it cannot be cut: the email listeners on `document` that it adds (which cannot be
  * deduped) are kept out by hiding `addEventListener` while it runs, once this page has them. Keep it plain: the minified text must
@@ -26,7 +26,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     no = () => 0,
     root = (x: Document) => x.documentElement,
     // `1`: a page that can change in place
-    can = (x: Document) => (root(x).dataset.n as J) == 1,
+    can = (x: Document) => (root(x).dataset.n as J) > 0,
     pol = (x: Document) =>
       (x.querySelector('[http-equiv*=Sec]') || root(x)).getAttribute('content'),
     // a page's own `<style>`: only Culm's base rules set `--s-brand` from this name, so one a host, a vendor or an island wrote before it is never taken for it, even one that reads the colour
@@ -43,7 +43,7 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
       [...x.scripts].filter(
         s =>
           key(s).includes('/_culm/') &&
-          ![...d.scripts].some(o => key(o) == key(s)),
+          ![...d.scripts].map(key).includes(key(s)),
       ),
     add = () => d.body.appendChild(d.createElement('script')),
     here = (u: { pathname: string; search: string } = L) =>
@@ -64,20 +64,22 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           return r.text().then(t => [t, r.url + new URL(u).hash])
         throw 0
       })
-      .then(([t, at]) => {
+      .then(([t, at]: J[]) => {
         if (id != k) return
         const x = new w.DOMParser().parseFromString(t, 'text/html'),
           s = d.querySelector('.s-site'),
           n = x.querySelector('.s-site'),
           dStyle = css(d),
           xStyle = css(x)
-        let now: J = files(x)
+        const more = files(x)
         if (
           !can(x) ||
           // the files a swap may add: each starts by itself on the page it finds. Any other needs a full load
-          now.some(
-            (s: J) =>
-              !/^\/_culm\/(page|search|(list-)?tools)\.js$/.test(key(s)),
+          more.some(
+            s =>
+              !/^\/_culm\/(page|search|agent|(list-|agent-)?tools)\.js$/.test(
+                key(s),
+              ),
           ) ||
           // a page of another build (a redeploy) has hashes this document's policy does not list
           pol(x) != pol(d) ||
@@ -122,9 +124,11 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           cur = here()
           // the address, title and page are the new ones: a page-view beacon reads them now
           d.dispatchEvent(new Event('culm:nav'))
-          files(x).map(s => {
+          more.map(s => {
             const t = add()
             t.integrity = s.integrity
+            // a tag that stays counts as a loaded file
+            t.onerror = t.remove
             // the address as it was written, which `files` compares: a file that may be added has no settings
             t.src = key(s)
           })
@@ -132,24 +136,24 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
             a.tabIndex = -1
             a.focus({ preventScroll: true })
           }
-          if ((a = L.hash.slice(1))) {
-            try {
-              a = decodeURIComponent(a)
-            } catch {
-              /* malformed fragment: fall back to raw id */
-            }
-            a = d.getElementById(a)
+          a = L.hash.slice(1)
+          try {
+            a = decodeURIComponent(a)
+          } catch {
+            /* malformed fragment: fall back to raw id */
           }
+          a = d.getElementById(a)
           if (a) a.scrollIntoView()
-          else w.scrollTo(0, y || 0)
+          // no `y` is the top: a browser reads it as 0
+          else w.scrollTo(0, y as number)
         }
         return (d as J).startViewTransition &&
           !w.matchMedia('(prefers-reduced-motion)').matches
           ? // a swap that starts before this one has drawn skips it, and its `ready` and `finished` reject with nobody to take them
-            ((now = (d as J).startViewTransition(apply)),
-            now.ready.catch(no),
-            now.finished.catch(no),
-            now.updateCallbackDone)
+            ((t = (d as J).startViewTransition(apply)),
+            t.ready.catch(no),
+            t.finished.catch(no),
+            t.updateCallbackDone)
           : apply()
       })
       .catch(
