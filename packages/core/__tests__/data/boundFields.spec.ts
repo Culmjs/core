@@ -172,6 +172,93 @@ test('a use, a look or a property cannot make a box that data ticks required, no
   )
 })
 
+test('a required box is never ticked in advance, wherever it stands', () => {
+  const message =
+    'Only the visitor ticks a required box: remove checked, or make the box not required.'
+  const box = (props: object, more: object = {}) =>
+    ({ ...field('agree', props, {}), bind: undefined, ...more }) as Node
+  const inForm = (w: Node, more: object = {}) =>
+    ({
+      ...node('cf', 'form', [w]),
+      props: { formId: 'C' },
+      required: false,
+      ...more,
+    }) as Node
+  const said = (nodes: Node[], more: Partial<SiteDocument> = {}) =>
+    validateSite(siteWith(nodes, more), registry).map(p => [
+      p.nodeId,
+      p.path,
+      p.message,
+    ])
+  const here = [['agree', 'props.checked', message]]
+  for (const input of ['checkbox', 'switch']) {
+    const on = { input, required: true, checked: true }
+    assert.deepEqual(said([inForm(box(on))]), here)
+    assert.deepEqual(said([inForm(box({ ...on, checked: false }))]), [])
+    assert.deepEqual(said([inForm(box({ ...on, required: false }))]), [])
+  }
+  // in a question that an answer shows
+  const asked = inForm(
+    box(
+      { input: 'checkbox', required: true, checked: true },
+      {
+        style: {
+          base: { hidden: true },
+          when: [{ state: 's', is: 'a', decl: { hidden: false } }],
+        },
+      },
+    ),
+    {
+      state: [
+        {
+          name: 's',
+          values: ['none', 'a', 'b'],
+          initial: 'none',
+          follows: 'q',
+        },
+      ],
+    },
+  )
+  asked.children!.push({
+    ...box({ input: 'radio', options, label: 'Q', post: 'q' }),
+    id: 'q',
+  } as Node)
+  assert.deepEqual(said([asked]), here)
+  // in a component, as written and as a use makes it
+  const use = (props?: object) =>
+    ({
+      ...node('u', 'instance'),
+      component: 'cm',
+      ...(props && { overrides: { agree: { props } } }),
+    }) as Node
+  const part = (props: object) => ({
+    components: [
+      {
+        id: 'cm',
+        name: 'Part',
+        root: inForm(box(props)),
+        props: [],
+        variants: [],
+      },
+    ],
+  })
+  const tick = { input: 'checkbox' }
+  assert.deepEqual(
+    said([use()], part({ ...tick, required: true, checked: true })),
+    here,
+  )
+  const made = [['u', 'parts.agree.props.checked', message]]
+  assert.deepEqual(
+    said([use({ checked: true })], part({ ...tick, required: true })),
+    made,
+  )
+  assert.deepEqual(
+    said([use({ required: true })], part({ ...tick, checked: true })),
+    made,
+  )
+  assert.deepEqual(said([use()], part({ ...tick, checked: true })), [])
+})
+
 const rows = (source: string, by: 'post' | 'key', live?: object) =>
   ({
     ...node('l', 'list', [

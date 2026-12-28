@@ -226,7 +226,7 @@ Another day is refused with "Choose Tuesday, Wednesday, or Sunday.": the browser
 - **`"from": "value"`** follows a [site value](app/live-data.md). The field shows the value until the visitor changes the field; then it is the visitor's, until the form is reset. To fill a form with a saved record, load the record, `store` its fields in values, and bind each field to its value.
 - **`"from": "item"` and `"from": "site"`** fill the field when the page is built, or when a surface is drawn: one checkbox for each row of a list, ticked where the row says so. A live list cannot fill the fields of its rows.
 
-`checked` needs a field that is true or false. A `value` that is none of the options chooses nothing. A field takes `value` or a binding of it, not both. A required checkbox takes no binding, since only the visitor may tick it, and a secret fills no field. With scripts off the field holds the value's `initial`.
+`checked` needs a field that is true or false. A `value` that is none of the options chooses nothing. A field takes `value` or a binding of it, not both. A required checkbox or switch takes no binding and no `"checked": true`, since only the visitor may tick it, and a secret fills no field. With scripts off the field holds the value's `initial`.
 
 ## A question that depends on an answer
 

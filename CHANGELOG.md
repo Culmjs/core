@@ -103,6 +103,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A problem in a piece is reported in that piece's file, also when another piece has a part with the same id. A setting or look of a component has the path `props.<n>` or `variants.<n>` (was `props`, `variants`), and a style value the path of the key inside it.
 - A refusal over MCP says that a person releases required content in the file, and MCP replies write direction, zero-width and control characters as `\uXXXX`.
 - The heading of a new site is not required content.
+- **A required checkbox or switch may not start ticked.** `"required": true` with `"checked": true` is refused, also where a look or a use of a component sets one of the two: only the visitor gives consent. Remove `checked`, or make the box not required.
 - A required checkbox or switch is the visitor's to set: a tool on its form needs `confirm: "visitor"`, and the tool's schema names the box.
 - A tool's input schema names each required field that only the visitor can set.
 - A second call while a form is still sending is `busy`.

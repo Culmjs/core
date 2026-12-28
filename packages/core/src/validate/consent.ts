@@ -1,6 +1,9 @@
 import type { Component, Node } from '../document/index.ts'
-import type { Ctx, Tree } from './common.ts'
+import { add, type Ctx, type Tree } from './common.ts'
 import { judge } from './opening.ts'
+
+const TICKED =
+  'Only the visitor ticks a required box: remove checked, or make the box not required.'
 
 const isTick = (w: Node) =>
   w.kind === 'field' &&
@@ -8,11 +11,14 @@ const isTick = (w: Node) =>
 
 /** Why a field of a site may not start as it does: a required box is a consent, which only the visitor gives, and a password is typed. */
 export function startBad(w: Node): [string, string] | undefined {
-  if (isTick(w) && w.props?.required === true && w.bind?.checked)
-    return [
-      'bind.checked',
-      'Only the visitor ticks a required box: remove the binding.',
-    ]
+  if (isTick(w) && w.props?.required === true) {
+    if (w.bind?.checked)
+      return [
+        'bind.checked',
+        'Only the visitor ticks a required box: remove the binding.',
+      ]
+    if (w.props.checked === true) return ['props.checked', TICKED]
+  }
   if (w.kind === 'field' && w.props?.input === 'password' && w.bind?.value)
     return ['bind.value', 'A password field takes no value.']
 }
@@ -24,9 +30,15 @@ export function checkComposedStarts(
   composed: (t: Tree) => { tree: Node; over: boolean },
   components: Component[],
 ): void {
-  const told = new Set(
-    trees.flatMap(t => t.entries.flatMap(e => (startBad(e.w) ? [e.w.id] : []))),
-  )
+  const told = new Set<string>()
+  for (const t of trees)
+    for (const { w } of t.entries) {
+      const bad = startBad(w)
+      if (!bad) continue
+      told.add(w.id)
+      // a wrong binding is told with the other bindings (validate/data.ts)
+      if (bad[1] === TICKED) add(c, w, bad[1], bad[0])
+    }
   judge(
     c,
     trees,
