@@ -24,6 +24,11 @@ export type MountOptions = {
   >
   /** The surface is at least as high as `el`, which has a `height` or a `min-height` of the page. */
   fill?: boolean
+  /**
+   * How what a later patch adds comes in: `fade`, or `rise` from a little lower. A function gets the new elements, the outermost
+   * only, once they are drawn; it asks `prefers-reduced-motion` itself. Left out, nothing moves.
+   */
+  appear?: 'fade' | 'rise' | ((elements: Element[]) => void)
 }
 export type SurfaceView = {
   patch(patch: Patch): boolean

@@ -78,6 +78,8 @@ const HOST_CSS =
 const FILL_CSS =
   ':host(:not([hidden])),.s-site>:first-child{display:grid;grid-template-columns:minmax(0,1fr)}.s-site>:first-child{flex:1 0 auto}'
 
+const isFn = (v: unknown) => typeof v === 'function'
+
 /** Runs `f`; a throw is rethrown on a microtask, so the product sees it and the mount goes on. */
 const run = (f: () => void) => {
   try {
@@ -94,6 +96,9 @@ export function mountSurface(
   options: MountOptions,
 ): SurfaceView {
   const doc = document
+  const { appear } = options
+  if (appear && !/^(fade|rise)$/.test(appear as string) && !isFn(appear))
+    throw new Error('appear is "fade", "rise" or a function.')
   // an element cloned from a <template> belongs to the template's own document, whose style sheets are not this page's
   if (el.ownerDocument !== doc) {
     const top = el.getRootNode({ composed: true })
@@ -651,12 +656,20 @@ export function mountSurface(
       look(true)
       const refocus = keepFocus()
       draw(next, p.from === 0)
-      if (shown?.surface === p.surface) announce(next)
+      const later = shown?.surface === p.surface
+      if (later) announce(next)
+      // the outermost of what this patch adds: an element made again has an id that was held
+      const added =
+        later && appear
+          ? [...next.keys()].filter(
+              id => !held.has(id) && held.has(parents.get(id)!),
+            )
+          : []
       held = next
       acts = p.actions ?? (p.from === 0 ? [] : acts)
       refocus()
       // nothing was drawn of another surface, so nothing of it was changed
-      const before = shown?.surface === p.surface ? shown.v : p.v
+      const before = later ? shown!.v : p.v
       shown = { surface: p.surface, v: p.v, revision: p.revision }
       states?.abort()
       const ac = (states = new AbortController())
@@ -718,6 +731,21 @@ export function mountSurface(
       }
       drawIslands()
       look(false)
+      const come = added.map(id => els.get(id)!)
+      if (isFn(appear)) {
+        if (come[0]) run(() => appear(come))
+      } else if (!matchMedia('(prefers-reduced-motion:reduce)').matches)
+        for (const x of come)
+          x.animate(
+            [
+              {
+                offset: 0,
+                opacity: 0,
+                ...(appear === 'rise' && { translate: '0 16px' }),
+              },
+            ],
+            { duration: 400, easing: 'ease-out' },
+          )
       return true
     },
     setScheme(to) {

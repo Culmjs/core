@@ -2017,3 +2017,120 @@ test('style edits draw what the whole text would, and one out of place changes n
   await p.send(s.snapshot())
   assert.equal(await text(), edited)
 })
+
+const mountWith = async (appear: string, less = false) => {
+  await p.page.setReducedMotion(less)
+  await p.page.evaluate(`{
+    window.come = []
+    const el = document.querySelector('[data-host]')
+    window.views.host = window.mountSurface(el, { onAction() {}, appear: ${appear} })
+    window.root = el.shadowRoot
+  }`)
+}
+/** What is on its way in, and from where. */
+const coming = () =>
+  p.page.evaluate<string[]>(
+    `window.root.getAnimations().map(a => a.effect.target.dataset.id + ' ' + a.effect.getKeyframes()[0].opacity + ' ' + a.effect.getKeyframes()[0].translate + ' ' + a.effect.getTiming().duration)`,
+  )
+const rested = () =>
+  p.page.evaluate(`window.root.getAnimations().forEach(a => a.finish())`)
+
+test('with appear, the outermost elements a patch adds come in, and nothing else moves', async () => {
+  const s = make({
+    look: undefined,
+    document: listDoc(),
+    data: rows(['a', 'One'], ['b', 'Two']),
+  })
+  await p.load()
+  await mountWith(`'rise'`)
+  await p.send(s.snapshot())
+  assert.deepEqual(await coming(), [])
+  const step = s.stream().write(
+    JSON.stringify({
+      op: 'add',
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'sec',
+        kind: 'column',
+        children: [
+          { id: 'in', kind: 'text', props: { runs: [{ text: 'in' }] } },
+        ],
+      },
+    }) + '\n',
+  )
+  assert.equal(step.patches.length, 1, JSON.stringify(step))
+  await p.send(step.patches[0]!)
+  assert.deepEqual(await coming(), ['sec 0 0px 16px 400'])
+  await rested()
+  assert.equal(
+    await p.page.evaluate(
+      `getComputedStyle(root.querySelector('[data-id=sec]')).opacity`,
+    ),
+    '1',
+  )
+  // a new row; then the same rows in another order; then one drawn again as another tag
+  await p.send(
+    ok(s.setData(rows(['a', 'One'], ['b', 'Two'], ['c', '3']))).patch,
+  )
+  assert.deepEqual(await coming(), ['row~k63 0 0px 16px 400'])
+  await rested()
+  await p.send(
+    ok(s.setData(rows(['c', '3'], ['a', 'One'], ['b', 'Two']))).patch,
+  )
+  assert.deepEqual(await coming(), [])
+  await p.send(
+    ok(
+      s.apply([
+        {
+          op: 'setProps',
+          id: 'in',
+          props: { level: 'h2' },
+        },
+      ]),
+    ).patch,
+  )
+  assert.equal(
+    await p.page.evaluate(`root.querySelector('[data-id=in]').localName`),
+    'h2',
+  )
+  assert.deepEqual(await coming(), [])
+})
+
+test('appear: a fade does not move, less motion stops both, a function gets the elements, and nothing is the default', async () => {
+  const add = (s: ReturnType<typeof make>, ...ids: string[]) =>
+    ok(s.apply(ids.map(id => text(id, id)))).patch
+  const start = async (appear: string, less?: boolean) => {
+    const s = make()
+    await p.load()
+    await mountWith(appear, less)
+    await p.send(s.snapshot())
+    return s
+  }
+  let s = await start(`'fade'`)
+  await p.send(add(s, 'a'))
+  assert.deepEqual(await coming(), ['a 0 undefined 400'])
+  for (const [appear, less] of [
+    [`'fade'`, true],
+    [`'rise'`, true],
+    ['undefined', false],
+  ] as const) {
+    s = await start(appear, less)
+    await p.send(add(s, 'a'))
+    assert.deepEqual(await coming(), [], appear)
+  }
+  s = await start(
+    `l => { come.push(l.map(x => x.dataset.id + ' ' + x.isConnected)); throw Error('mine') }`,
+    true,
+  )
+  assert.equal(await p.send(add(s, 'a', 'b')), true)
+  assert.equal(await p.send(ok(s.setScheme('dark')).patch), true)
+  assert.deepEqual(await p.page.evaluate(`come.map(l => l.sort())`), [
+    ['a true', 'b true'],
+  ])
+  await p.load()
+  await assert.rejects(
+    mountWith(`'slide'`),
+    /appear is \"fade\", \"rise\" or a function\.|appear is "fade", "rise" or a function\./,
+  )
+})

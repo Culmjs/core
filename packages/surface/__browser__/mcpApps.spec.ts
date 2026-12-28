@@ -36,6 +36,7 @@ const FLAGS = 'allow-scripts allow-same-origin' // apps.mdx l.475
 const FORMS = FLAGS + ' allow-forms' // the reference host's proxy and view frames (implementation.ts l.171, sandbox.ts l.46)
 
 const resource = mcpAppsResource({ origin: PRODUCT })
+let served = resource
 
 // the SDK's host side, bundled for the page (test only; never shipped)
 const bridgeJs = buildSync({
@@ -87,6 +88,7 @@ addEventListener('message', e => {
     if (m.test === 'probe') {
       const r = root()
       parent.postMessage({ test: m.test, ids: [...r.querySelectorAll('[data-id]')].map(x => x.dataset.id),
+        moving: r.getAnimations().map(a => a.effect.target.dataset.id + ' ' + a.effect.getKeyframes()[0].translate),
         scripts: r.querySelectorAll('script').length, onclick: r.querySelectorAll('[onclick]').length, nodes: r.childNodes.length }, '*')
     } else if (m.test === 'click') {
       root().querySelector(m.selector).click()
@@ -153,7 +155,7 @@ before(async () => {
     if (at === HOST + '/bridge.js')
       return { type: 'text/javascript', body: bridgeJs }
     if (at === HOST + '/res.json')
-      return { type: 'application/json', body: JSON.stringify(resource) }
+      return { type: 'application/json', body: JSON.stringify(served) }
     if (at === SANDBOX + '/violation') {
       violations.push(url)
       return { status: 204, type: 'text/plain', body: '' }
@@ -199,7 +201,13 @@ const ask = <T>(m: object) =>
     proxy.contentWindow.postMessage(${JSON.stringify(m)}, '*')
   })`)
 const probe = () =>
-  ask<{ ids: string[]; scripts: number; onclick: number; nodes: number }>({
+  ask<{
+    ids: string[]
+    moving: string[]
+    scripts: number
+    onclick: number
+    nodes: number
+  }>({
     test: 'probe',
   })
 const until = async (expr: string, what: string) => {
@@ -530,4 +538,44 @@ test('the known limit: under the l.475 flags alone (no allow-forms), a submit do
   )
   assert.equal(await page.evaluate('calls.length'), 0)
   assert.ok(!(await seen()).some(m => m.method === 'tools/call'))
+})
+
+test('with appear, what a later answer adds comes in and the first drawing does not; another word is refused', async () => {
+  const s = make()
+  const first = snapshot(s)
+  const more = s.apply([
+    {
+      op: 'add',
+      parent: 'homeroot',
+      index: 2,
+      node: {
+        id: 'late',
+        kind: 'text',
+        props: { runs: [{ text: 'late' }] },
+      },
+    },
+  ])
+  assert.ok(more.ok, JSON.stringify(more))
+  const send = (state: object) =>
+    page.evaluate(
+      `bridge.sendToolResult({ content: [], structuredContent: ${JSON.stringify(state)} })`,
+    )
+  served = mcpAppsResource({ origin: PRODUCT, appear: 'rise' })
+  try {
+    await open()
+    await send(first)
+    await drawn('lk')
+    assert.deepEqual((await probe()).moving, [])
+    // a host sends the whole state each time
+    await send(s.snapshot())
+    await drawn('late')
+    assert.deepEqual((await probe()).moving, ['late 0px 16px'])
+  } finally {
+    served = resource
+  }
+  for (const appear of ['slide', '', null, () => {}])
+    assert.throws(
+      () => mcpAppsResource({ origin: PRODUCT, appear: appear as 'fade' }),
+      /^TypeError: appear is "fade" or "rise"\.$/,
+    )
 })

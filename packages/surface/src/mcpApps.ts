@@ -120,7 +120,11 @@ const ORIGIN = new RegExp(
 const LOCAL = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/
 
 /** The UI resource: the frame document, and a policy that lets images and fonts load from `origin` (apps.mdx l.240-284; the default allows `img-src 'self' data:` only). */
-export function mcpAppsResource(o: { origin: string }): {
+export function mcpAppsResource(o: {
+  origin: string
+  /** How what a later answer adds comes in; left out, nothing moves. */
+  appear?: 'fade' | 'rise'
+}): {
   uri: string
   mimeType: 'text/html;profile=mcp-app'
   text: string
@@ -136,10 +140,14 @@ export function mcpAppsResource(o: { origin: string }): {
     throw new TypeError(
       `The origin must be an https origin with no path, such as https://example.com or https://*.example.com (http://localhost[:port] and http://127.0.0.1[:port] work while you develop), not ${String(JSON.stringify(o?.origin)).slice(0, 100)}.`,
     )
+  if (o.appear !== undefined && !['fade', 'rise'].includes(o.appear))
+    throw new TypeError('appear is "fade" or "rise".')
   return {
     uri: 'ui://culm/surface',
     mimeType: 'text/html;profile=mcp-app',
-    text: FRAME_SOURCE,
+    text: o.appear
+      ? FRAME_SOURCE.replace('<body>', `<body data-appear=${o.appear}>`)
+      : FRAME_SOURCE,
     _meta: { ui: { csp: { resourceDomains: [o.origin] } } },
   }
 }
