@@ -1338,6 +1338,91 @@ test('a field in a hidden step goes on following its site value after a refused 
   assert.deepEqual(saves(site), [{ password: 'two', table: 'bar', guests: 2 }])
 })
 
+test('a refused call leaves the choices made in advance to a question it opened', async t => {
+  const rooms = [
+    { value: 'bar', label: 'The bar' },
+    { value: 'hall', label: 'The hall' },
+  ]
+  const field = (key: string, props: Record<string, unknown>) => ({
+    id: `bk${key}`,
+    kind: 'field',
+    required: false,
+    props: { key, label: key, required: false, ...props },
+  })
+  const site = await serveSite(t, {
+    prepare: booking({
+      state: [
+        { name: 'more', values: 'on-off', initial: 'off', follows: 'bkok' },
+      ],
+      children: [
+        field('password', { input: 'email' }),
+        field('ok', { input: 'checkbox' }),
+        {
+          id: 'bkmore',
+          kind: 'column',
+          style: {
+            when: [{ state: 'more', is: 'off', decl: { hidden: true } }],
+          },
+          children: [
+            field('news', { input: 'switch', checked: true }),
+            field('room', { input: 'radio', options: rooms, value: 'hall' }),
+            field('table', { input: 'select', options: rooms, value: 'hall' }),
+            field('guests', { input: 'number', value: '5' }),
+          ],
+        },
+        { id: 'bkgo', kind: 'button', props: { label: 'Book' } },
+      ],
+    }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  assert.deepEqual(
+    await call(p, 'book', { password: 'bad', ok: true }),
+    failed('invalid', 'password'),
+  )
+  await p.evaluate(click('[data-t=book] [data-key=ok]'))
+  await p.evaluate(set('[data-t=book] [data-key=password]', 'v@b.co'))
+  await sleep(100)
+  await p.evaluate(send)
+  await until(() => saves(site).length, 'the press sent nothing')
+  assert.deepEqual(saves(site), [
+    {
+      password: 'v@b.co',
+      ok: true,
+      news: true,
+      room: 'hall',
+      table: 'hall',
+      guests: 5,
+    },
+  ])
+})
+
+test('a page come back to follows its site values again where the browser gives nothing back', async t => {
+  const site = await serveSite(t, {
+    prepare: followingForm({}, { password: 'one' }, inSteps),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const code = () =>
+    p.evaluate(
+      `document.querySelector('[data-t=book] [data-key=password]').value`,
+    )
+  assert.deepEqual(await call(p, 'book', { password: 'agent', guests: 2 }), {
+    pending: 'visitor',
+    unseen: ['guests'],
+  })
+  await go(p, site.origin + '/about/')
+  await p.evaluate(`history.back()`)
+  await until(
+    async () => (await p.evaluate(`location.pathname`)) === '/account/',
+    'not back',
+  )
+  await untilTrue(p, `!!window.__culm && document.readyState === 'complete'`)
+  await sleep(200)
+  assert.equal(await code(), 'one')
+  await put(p, 'password', 'two')
+  await sleep(100)
+  assert.equal(await code(), 'two')
+})
+
 test('a tick or a choice in a step the visitor has not reached is not made for them', async t => {
   const site = await serveSite(t, { prepare: booking() })
   const p = await openPage(t, site.origin + '/account/')

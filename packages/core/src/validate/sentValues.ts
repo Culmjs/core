@@ -133,9 +133,15 @@ const loose = (d: Decl) =>
   d.float !== undefined ||
   d.pin !== undefined
 
+/** Whether a block may be held by its top and its bottom, which gives it a height of its own: the place in one layer, an edge in another. */
+const held = (own: Decl[]) =>
+  own.some(d => d.position === 'absolute' || d.position === 'fixed') &&
+  own.some(d => d.inset?.top !== undefined) &&
+  own.some(d => d.inset?.bottom !== undefined)
+
 /**
  * Whether the text, the form or any block around them can cut the text off while the button still shows: by a shape, or by a clip whose own height, or that
- * of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
+ * of a block between it and the text, has a limit, or that has such a block out of the flow. The clipping block itself may be, unless it is `held`: it grows with its words. What hides or folds the form hides the button too, and what scrolls can be scrolled.
  */
 const cutOff = (up: Spot[]) =>
   up.some(({ node }, i) => {
@@ -144,6 +150,7 @@ const cutOff = (up: Spot[]) =>
       own.some(cropped) ||
       (own.some(d => d.overflow === 'clip') &&
         (own.some(d => d.height === 'fill') ||
+          held(own) ||
           up.slice(0, i + 1).some(a => declsOf(a.node.style).some(limits)) ||
           up.slice(0, i).some(a => declsOf(a.node.style).some(loose))))
     )

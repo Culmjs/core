@@ -2477,6 +2477,54 @@ test('a clip cuts the text off where any block from it to the text has a limited
       ),
       true,
     ],
+    ...(['fixed', 'absolute'] as const).flatMap(position => {
+      const side = { ...clip, position }
+      const [top, bottom] = [
+        { top: { n: 0, unit: 'px' } },
+        { bottom: { n: 0, unit: 'px' } },
+      ]
+      return [
+        [
+          `${position}, held`,
+          page({ base: { ...side, inset: { ...top, ...bottom } } }),
+          true,
+        ],
+        [
+          `${position}, held on a phone`,
+          page({ base: { ...side, inset: top }, phone: { inset: bottom } }),
+          true,
+        ],
+        [
+          `${position} in the dark`,
+          page({
+            base: { ...clip, inset: { ...top, ...bottom } },
+            dark: { position },
+          }),
+          true,
+        ],
+        [
+          `${position}, by its top`,
+          page({ base: { ...side, inset: top } }),
+          false,
+        ],
+        [
+          `${position}, by its bottom`,
+          page({ base: { ...side, inset: bottom } }),
+          false,
+        ],
+        [
+          `${position}, held and scrolls`,
+          page({
+            base: {
+              ...side,
+              overflow: 'scroll-y',
+              inset: { ...top, ...bottom },
+            },
+          }),
+          false,
+        ],
+      ] as [string, SiteDocument, boolean][]
+    }),
     [
       'a low fixed panel',
       page({ base: { ...clip, ...tall, position: 'fixed' } }),
