@@ -80,6 +80,8 @@ class El extends EventTarget {
         !this.closest('.s-trap') &&
         this.matches(sel.slice(0, -OPEN.length))
       )
+    if (sel.endsWith(':enabled'))
+      return !this.disabled && this.matches(sel.slice(0, -8))
     if (!sel.startsWith('[')) return this.tag === sel
     const m = /^\[([\w-]+)(?:(~?=)("?)([^"\]]*)\3)?\]$/.exec(sel)
     if (!m) throw Error(`stand-in: selector ${sel}`)
@@ -257,8 +259,8 @@ function boot(table: unknown, elements: El[], mc?: unknown, more: object = {}) {
     HTMLFormElement: FormEl,
     ...more,
   })
-  // the page loads the second script for a tool that answers with text
-  if (Array.isArray(table) && table.some((e: any) => e?.x))
+  // the page loads the second script for a tool that answers with text or waits
+  if (Array.isArray(table) && table.some((e: any) => e?.x || e?.w))
     hostMore(d as any, w as any)
   hostAgent(d as any, w as any)
   return {
@@ -561,6 +563,62 @@ test('a confirm form with no submit button keeps focus and still returns pending
   assert.equal(field.focused, false)
   assert.equal(form.focused, false)
   assert.deepEqual(page.log, [])
+})
+
+test('a confirm form refuses, by name, what it would send and the visitor cannot see; where the button is not in sight either, the answer names it', async () => {
+  const f = formPage('name')
+  const page = boot(
+    [
+      save({
+        w: 1,
+        i: input({ title: 'string', count: 'number' }),
+        p: { title: 'title', count: 'count' },
+      }),
+    ],
+    [f.form],
+  )
+  f.count.shown = false
+  assert.deepEqual(
+    await page.call('save', { title: 'Hello', count: 3 }),
+    invalid('count'),
+  )
+  assert.deepEqual([f.field.value, f.count.value], ['', ''])
+  assert.equal(f.submit.focused, false)
+  // a form in steps: the visitor passes the field on the way to the button
+  f.submit.shown = false
+  assert.deepEqual(await page.call('save', { title: 'Hello', count: 3 }), {
+    pending: 'visitor',
+    unseen: ['count'],
+  })
+  // left out, it still holds words nobody saw
+  assert.deepEqual(await page.call('save', { title: 'Again' }), {
+    pending: 'visitor',
+    kept: ['count'],
+    unseen: ['count'],
+  })
+  assert.deepEqual(page.log, [])
+})
+
+test('a form whose submit buttons are all switched off is not sent, and one that waits still waits', async () => {
+  const f = formPage('name')
+  const other = h('button', { type: 'submit' })
+  f.form.kids.push(other)
+  other.parent = f.form
+  f.submit.disabled = other.disabled = true
+  const page = boot([save()], [f.form])
+  assert.deepEqual(await page.call('save', { title: 'Hello' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  assert.deepEqual([f.field.value, page.log], ['', []])
+  assert.deepEqual(
+    await boot([save({ w: 1 })], [f.form]).call('save', { title: 'Hello' }),
+    { pending: 'visitor' },
+  )
+  other.disabled = false
+  const again = boot([save()], [f.form])
+  await again.call('save', { title: 'Hello' })
+  assert.deepEqual(again.log, ['requestSubmit form'])
 })
 
 test('act: a cancelable culm-act event on the island, the first reply copied', async () => {

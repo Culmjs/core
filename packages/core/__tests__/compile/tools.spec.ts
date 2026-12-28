@@ -124,11 +124,13 @@ test('the table holds every key of its kind, in order', () => {
     { ...rest('click', {}, 'c'), s: 'data-s-tab' },
     rest('scroll', {}, 'c'),
     {
-      ...rest('live', sends, 'f'),
-      i: input,
-      w: 1,
-      l: 1,
-      p: { q: `[data-key="k1"]${open}` },
+      m: {
+        ...rest('live', sends, 'f'),
+        i: input,
+        w: 1,
+        l: 1,
+        p: { q: `[data-key="k1"]${open}` },
+      },
     },
     { ...rest('posted', sends, 'f'), p: { email: `[name="email"]${open}` } },
     { ...rest('lazy', reads, 't'), l: 1 },

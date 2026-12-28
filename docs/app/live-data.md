@@ -93,14 +93,14 @@ It is taken over only when all of these hold; otherwise the browser does an ordi
 - The link is on the same origin, no modifier key is down, the button is the main one, `target` is not another window, and it is not a download.
 - The fetched page answers as HTML with no error, ends on this origin (a redirect from `/about` to `/about/` is followed), and is marked as swappable. A page with a timeline, a GPU effect or a container with `track` is not: the pointer script wires its nodes only as the page loads. A `track` in the header or footer is on every page, so no page of that site is swappable. Nor is a page whose scripts would pass `appScripts` together with `nav.js`: it is not refused, it loads in full.
 - **A page that loads in full does not load `nav.js`.** It never swaps, so it needs no script: the file, its hash and the page's tag are left out, and `stats.scriptBytes.nav` is absent. A site with no page that can swap ships no `_culm/nav.js`, and its policy drops the `'self'` that navigation puts in `connect-src`; declared backends stay, and it is `'none'` only with no backend and no island with `fetch: "self"`. Where one page can swap, the file and `'self'` stay, and only that page loads the script.
-- **Every `_culm/` script of the fetched page is already loaded on this page, with the same tracker `data-*` attributes.** The three files of list tools (`page.js`, `list-tools.js`, `tools.js`) the search (`search.js`) and the tool scripts for agents (`agent.js`, `agent-tools.js`) are the exception: a swap adds those the new page needs, each once, with its integrity hash, and no other file. One that fails to load is asked for again by the next page that needs it. A change of page loads in full when a tracker tag's `data-*` settings (such as vendor IDs or `consent`) change. To move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
+- **Every `_culm/` script of the fetched page is already loaded on this page, with the same tracker `data-*` attributes.** The three files of list tools (`page.js`, `list-tools.js`, `tools.js`), the search (`search.js`) and the tool scripts for agents (`agent.js`, `agent-tools.js`) are the exception: a swap adds those the new page needs, each once, with its integrity hash, and no other file. One that fails to load is asked for again by the next page that needs it. A change of page loads in full when a tracker tag's `data-*` settings (such as vendor IDs or `consent`) change. To move from a page to a page that draws an island, the page you leave has to load that island's module too. The sample application draws the chart on each of its three live pages for this reason.
 - **The fetched page carries the same policy text.** A page of another build, after a redeploy, has other hashes; the visitor gets a full load ([policy.md](policy.md)).
 
 **The list tools after a change of page.** The scheme a visitor chose stays, on every page with a scheme button; a page with none shows as it was built. A filter is in the address, so the back button finds it again. The rows that `more` had shown are not kept. With storage blocked the scheme is not kept either.
 
 The back button swaps too. A view transition is used where the browser has one, unless the visitor asked for reduced motion.
 
-Cost: the navigation script is 2,497 bytes.
+Cost: the navigation script is 2,490 bytes.
 
 ## Bytes
 
@@ -109,13 +109,13 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 | Script                                                    | Bytes |
 | --------------------------------------------------------- | ----: |
 | live                                                      | 5,089 |
-| navigation                                                | 2,497 |
+| navigation                                                | 2,490 |
 | islands (+broker)                                         | 2,852 |
 | pointer (`track`)                                         | 1,036 |
 | `page.js`: copy, progress, scheme                         | 1,505 |
 | `list-tools.js`: filter, more, turn                       | 2,521 |
 | `tools.js`: a page with some of both, in place of the two | 3,670 |
-| `rows.js`: rows and lists by their data                   | 5,682 |
+| `rows.js`: rows and lists by their data                   | 5,714 |
 | the scheme's restore, on a page with a scheme button      |   275 |
 | a frame's runtime                                         |   714 |
 

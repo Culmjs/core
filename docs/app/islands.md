@@ -104,9 +104,9 @@ el.setAttribute(
 ```
 
 - Each is a tool named `<offered name>.<name>`, such as `quiz.pick_vega`, so no other tool or act of the page can have a name that starts with `quiz.`.
-- `input` is a JSON Schema object, as `toolsOf` writes one. Absent: no parameters. `class: "read"` marks an act that changes nothing; any other has the class of the declared act.
+- `input` is a JSON Schema object, as `toolsOf` writes one. Absent: no parameters. `class` is `"read"`, `"page"` or `"send"`, as for a declared act; absent, it is that of the declared act. So one that sends is never marked as reading only.
 - A call has `detail: { name: "practice", item: "pick_vega", input, reply }`.
-- An entry with no description, with a name outside `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop or over 99 characters, with a name already used in the list, or with an `input` that is no such schema is left out; the rest stay. With no attribute, an empty list or text that is no list, the island offers none.
+- An entry with no description, with a name outside `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop or over 99 characters, with a name already used in the list, with another `class`, or with an `input` that is no such schema (a type is `string`, `number` or `boolean`) is left out; the rest stay. With no attribute, an empty list or text that is no list, the island offers none.
 - An island has one act with `changes`, and that act has no `input` of its own.
 - `culm agents`, `culm check` and `culm approve` print it with `its tools change while the page is open`: the tools of the moment cannot be listed there.
 

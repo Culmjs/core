@@ -85,13 +85,7 @@ export function hostAgent(d: Document, w: Window) {
         press.dispatchEvent(ev)
         // a reply is passed on as a JSON copy; one that cannot be copied is null
         return ev.defaultPrevented
-          ? got.then(v => {
-              try {
-                return JSON.parse(JSON.stringify(v))
-              } catch {
-                return null
-              }
-            })
+          ? got.then(v => JSON.parse(JSON.stringify(v))).catch(() => null)
           : fail('not-ready')
       }
       // a list button is busy while its rows are on the way, and a live node that writes ignores a second press.
@@ -141,14 +135,14 @@ export function hostAgent(d: Document, w: Window) {
             c.checked,
           ]),
           // a refused call leaves every field as it was: no tick the visitor did not give, no value the next call would send
-          refuse = (k?: string) => {
+          refuse = (k?: string, why = 'invalid') => {
             for (const [c, value, checked] of was)
               if (c.value != value || c.checked != checked) {
                 c.value = value
                 c.checked = checked
                 tell(c)
               }
-            return fail('invalid', k)
+            return fail(why, k)
           }
         // the table's selector passes over the spam trap and what is switched off, such as a question that does not show now
         const at = (k: string) => {
@@ -175,14 +169,13 @@ export function hostAgent(d: Document, w: Window) {
           left = left.filter(k => {
             const f = at(k),
               given = input[k]
-            if (!f) return 1
-            if (tick(f)) {
-              // pressed as a visitor presses it, so only one they can see, and only when that changes it
-              if (f.checked != !!given) return !seen(f) || f.click()
-            } else {
-              f.value = given
-              tell(f)
-            }
+            return (
+              !f ||
+              (tick(f)
+                ? // pressed as a visitor presses it, so only one they can see, and only when that changes it
+                  f.checked != !!given && (!seen(f) || f.click())
+                : ((f.value = given), tell(f), 0))
+            )
           })
           // the page may answer a change a moment later (a mutation observer)
           await 0
@@ -212,22 +205,29 @@ export function hostAgent(d: Document, w: Window) {
           if (bad || !f.checkValidity()) return refuse(k)
         }
         if (miss) return refuse(miss)
-        // what is no parameter is the visitor's to put right, where the form waits
-        if (e.w) {
-          on(form, 'querySelector', '[type=submit]')?.focus()
-          return { pending: 'visitor', kept }
-        }
+        // where the form waits, what is no parameter is the visitor's to put right; the second script put its own function here
+        if (e.w) return e.w(form, input, at, refuse, kept)
         if (!on(form, 'checkValidity')) return refuse()
+        // a form whose every submit button is switched off is not the visitor's to send now
+        if (
+          press instanceof F &&
+          on(form, 'querySelector', '[type=submit]') &&
+          !on(form, 'querySelector', '[type=submit]:enabled')
+        )
+          return refuse(undefined, 'not-ready')
       } else if (e.p) return fail('invalid')
       // the live script writes data-s-live during the gesture, then once more when it settles. `loading` again is a later request,
       // which aborted this one: the outcome is unknown
       return e.l
-        ? wait(writes => {
-            if (writes) return
-            if (writes == 0) return fail('not-started')
-            const v = state()
-            return v == 'loading' ? fail('timeout') : { state: v, kept }
-          })
+        ? wait((writes, v = state()) =>
+            writes
+              ? 0
+              : writes == 0
+                ? fail('not-started')
+                : v == 'loading'
+                  ? fail('timeout')
+                  : { state: v, kept },
+          )
         : go()
     },
     register = () => {

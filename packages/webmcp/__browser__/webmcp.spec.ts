@@ -1427,6 +1427,50 @@ test('an answer opens the question of another, whatever order they are given in 
   }
 })
 
+test('a form that waits shows all it would send: words in a field that a style hides are refused by name', async t => {
+  const site = await serveSite(t, {
+    prepare: booking({
+      tool: { name: 'book', description: 'Books.', confirm: 'visitor' },
+      required: false,
+    }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const hide = (what: string, how: string) =>
+    p.evaluate(
+      `document.querySelector('[data-t=book] ${what}').style.display = '${how}'; 0`,
+    )
+  const code = () =>
+    p.evaluate(
+      `document.querySelector('[data-t=book] [data-key=password]').value`,
+    )
+  await hide('label:has([data-key=password])', 'none')
+  assert.deepEqual(
+    await call(p, 'book', { password: 'NOT SHOWN', guests: 2 }),
+    failed('invalid', 'password'),
+  )
+  assert.equal(await code(), '')
+  // the button comes in a later step, and the field before it
+  await hide('[type=submit]', 'none')
+  assert.deepEqual(await call(p, 'book', { password: 'LATER', guests: 2 }), {
+    pending: 'visitor',
+    unseen: ['password'],
+  })
+  assert.deepEqual(saves(site), [])
+})
+
+test('a form whose submit button is switched off is not sent by its tool', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  await p.evaluate(
+    `document.querySelector('[data-t=book] [type=submit]').disabled = true; 0`,
+  )
+  assert.deepEqual(await call(p, 'book', { password: 'R' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  assert.deepEqual(saves(site), [])
+})
+
 test('a second call on a list that is reading is busy, and the first gets its rows', async t => {
   const site = await serveSite(t, { delay: { '/items?q=a': 700 } })
   const p = await openPage(t, site.origin + '/')
@@ -1532,6 +1576,56 @@ test('a form that waits answers what came back after the visitor’s press, and 
   assert.equal(saves(site).length, 1)
 })
 
+test('an open call ends when its page goes or its time is over, and says that a form was sent once the visitor has sent it', async t => {
+  const site = await serveSite(t, {
+    delay: { '/save': 1500 },
+    prepare: returning({ confirm: 'visitor' }),
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const start = () =>
+    p.evaluate(
+      `window.first = null; ${calling('book', { password: 'R-1' })}.then(r => { window.first = r }); 0`,
+    )
+  const answer = async () => {
+    await untilTrue(p, `window.first !== null`)
+    return parse(await p.evaluate<string>(`window.first`))
+  }
+  const to = (path: string) =>
+    p.evaluate(
+      `[...document.querySelectorAll('a')].find(a => a.pathname.replace(/\\/$/, '') === '${path}').click()`,
+    )
+  const press = `document.activeElement.click()`
+  const listed = () =>
+    within(async () => (await names(p)).includes('book'), 'book is not listed')
+  const unknown = { ok: false, reason: 'timeout', sent: true }
+
+  await start()
+  await sleep(200)
+  await to('/about')
+  assert.deepEqual(await answer(), { pending: 'visitor' })
+  assert.deepEqual(saves(site), [])
+
+  await p.evaluate(`history.back()`)
+  await listed()
+  await start()
+  await sleep(200)
+  await p.evaluate(press)
+  await to('/about')
+  assert.deepEqual(await answer(), unknown)
+  assert.equal(saves(site).length, 1)
+
+  await p.evaluate(`history.back()`)
+  await listed()
+  await p.evaluate(
+    `{const real = setTimeout; window.setTimeout = (f, ms, ...a) => real(f, ms === 3e5 ? 600 : ms, ...a)}`,
+  )
+  await start()
+  await sleep(200)
+  await p.evaluate(press)
+  assert.deepEqual(await answer(), unknown)
+  assert.equal(saves(site).length, 2)
+})
+
 test('a link’s tool answers the address it goes to, and a button’s command opens its layer', async t => {
   const button = (id: string, props: object) => ({
     id,
@@ -1602,6 +1696,109 @@ test('an act with another name on the page reaches the island under its own', as
   await items(p, site)
   assert.ok(!(await names(p)).includes('highlight'))
   assert.deepEqual(await run(p, 'mark_row', { row: 0 }), { found: true })
+})
+
+test('an island that stays through a change of page has the tools of the page that is shown', async t => {
+  const site = await serveSite(t, {
+    prepare: async dir => {
+      await charting([{ act: 'highlight', name: 'on_items' }], {
+        'islands/chart.json': text =>
+          text.replace('"budget": 700', '"persistent": true, "budget": 700'),
+      })(dir)
+      // the account page has the chart too, with no acts
+      const account = join(dir, 'pages/account.json')
+      const was = await readFile(account, 'utf8')
+      const now = was.replace(
+        /"kind": "island",/,
+        '$&"acts": [{ "act": "highlight", "name": "on_account" }],',
+      )
+      assert.notEqual(now, was)
+      await writeFile(account, now)
+      await edit(dir, 'pages/about.json', ['root', 'children', 99], {
+        id: 'chart3',
+        kind: 'island',
+        props: { island: 'chart' },
+      })
+    },
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const has = (...want: string[]) =>
+    within(
+      async () =>
+        (await names(p)).filter(n => /^on_/.test(n)).join() === want.join(),
+      `not ${want.join()}`,
+    )
+  const to = (path: string) =>
+    p.evaluate(
+      `[...document.querySelectorAll('a')].find(a => a.pathname.replace(/\\/$/, '') === '${path}').click()`,
+    )
+  await has('on_account')
+  await p.evaluate(`window.mark = document.querySelector('[data-n-keep]'); 0`)
+  for (const [path, ...want] of [
+    ['/items', 'on_items'],
+    ['/about'],
+    ['/account', 'on_account'],
+  ] as const) {
+    await to(path)
+    await has(...want)
+    assert.ok(
+      await p.evaluate(
+        `window.mark === document.querySelector('[data-n-keep]')`,
+      ),
+      `${path}: the island did not stay`,
+    )
+  }
+})
+
+test('an act of the moment has the hints of its own class, also where the island’s act only reads', async t => {
+  const site = await serveSite(t, {
+    prepare: charting([{ act: 'panel', name: 'quiz' }], {
+      'islands/chart.json': text =>
+        text.replace(
+          '"acts": [',
+          '"acts": [{ "name": "panel", "description": "What it can do now.", "class": "read", "changes": true },',
+        ),
+    }),
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const list = [
+    { name: 'look', description: 'Looks' },
+    { name: 'buy', description: 'Buys', class: 'send' },
+    { name: 'buy', description: 'Buys again' },
+    { name: 'turn', description: 'Turns', class: 'page' },
+    // a word that is no class, and inputs no call could fit
+    { name: 'odd', description: 'D', class: 'Send' },
+    ...[{ type: 'integer' }, { type: 'array' }, {}].map(n => ({
+      name: 'odd',
+      description: 'D',
+      input: { properties: { n } },
+    })),
+  ]
+  await p.evaluate(
+    `document.querySelector('[data-i=chart]').setAttribute('data-acts', ${JSON.stringify(JSON.stringify(list))})`,
+  )
+  await within(
+    async () => (await names(p)).includes('quiz.buy'),
+    'quiz.buy is not listed',
+  )
+  assert.deepEqual(
+    await p.evaluate(
+      `document.modelContext.getTools().then(all => all.filter(t => t.name.startsWith('quiz')).map(t => [t.name, !!t.annotations.readOnlyHint, !!t.annotations.consequentialHint]).sort())`,
+    ),
+    [
+      ['quiz.buy', false, true],
+      ['quiz.look', true, false],
+      ['quiz.turn', false, false],
+    ],
+  )
+  // the browser would keep the first of two, so the table is what tells
+  assert.deepEqual(
+    await p.evaluate(
+      `JSON.parse(document.getElementById('culm-tools').textContent).map(e => e.n).filter(n => n?.startsWith('quiz')).sort()`,
+    ),
+    ['quiz.buy', 'quiz.look', 'quiz.turn'],
+  )
 })
 
 test('an island offers the acts of the moment: listed, called, refused by their own input, and gone when they are', async t => {
@@ -1751,7 +1948,15 @@ test('a tool on the button of a row finds the row by its field, presses it and a
           })),
         }),
       )
+      await writeFile(
+        join(dir, 'data/tw.json'),
+        JSON.stringify({
+          fields: { title: 'text', full: 'boolean' },
+          rows: ['Same', 'Same', 'Own'].map(title => ({ title, full: false })),
+        }),
+      )
       for (const node of [
+        rows('twins', 'chooseTwin', { repeat: { source: 'tw' } }, 'book'),
         rows('wordy', 'chooseLong', { repeat: { source: 'lg' } }, 'book'),
         rows('still', 'choose', { repeat: { source: 'pg' } }, 'book'),
         rows('plain', 'mark', { repeat: { source: 'pg' } }),
@@ -1831,6 +2036,30 @@ test('a tool on the button of a row finds the row by its field, presses it and a
   assert.deepEqual(await call(p, 'chooseLong', { title: 'Short' }), {
     state: 'ready',
   })
+  // two rows with one title: which is meant only the visitor can say, until one of them is put away
+  const twin = () => call(p, 'chooseTwin', { title: 'Same' })
+  assert.deepEqual(await twin(), { ok: false, reason: 'many', field: 'title' })
+  assert.equal(sent().length, 3)
+  await p.evaluate(
+    `document.querySelector('[data-t~=chooseTwin]').children[0].hidden = true; 0`,
+  )
+  assert.deepEqual(await twin(), { state: 'ready' })
+  // a button that is not displayed is not pressed
+  await p.evaluate(
+    `document.querySelectorAll('[data-r-tool=chooseTwin]')[2].style.display = 'none'; 0`,
+  )
+  assert.deepEqual(await call(p, 'chooseTwin', { title: 'Own' }), {
+    ok: false,
+    reason: 'not-ready',
+  })
+  assert.equal(sent().length, 4)
+  // another request took the place of the call's own: what came of it is not known
+  assert.deepEqual(
+    await p.evaluate(
+      `{const r = ${calling('mark', { title: 'Three' })}.then(() => ${calling('chooseTwin', { title: 'Same' })}); setTimeout(() => document.querySelector('[data-l*=save]').setAttribute('data-s-live', 'loading'), 60); r.then(x => JSON.parse(x))}`,
+    ),
+    { ok: false, reason: 'timeout' },
+  )
   // with nothing to load there is nothing to tell
   assert.deepEqual(await call(p, 'mark', { title: 'Three' }), {})
   assert.equal(

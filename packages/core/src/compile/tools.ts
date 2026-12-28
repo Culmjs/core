@@ -123,7 +123,7 @@ const entry = (p: ToolPlan, trap: string, to?: string) => {
     ...(p.goes && { g: to }),
   }
   // what only the second script can run is wrapped: the first one passes over it, and the second unwraps it when it starts
-  return e.v || e.o || e.x || e.g || e.q || p.changes ? { m: e } : e
+  return e.v || e.w || e.x || e.g || e.q || p.changes ? { m: e } : e
 }
 
 /** Whether the rows script answers it (scripts/rowsHost.ts), as an island answers an act. */
