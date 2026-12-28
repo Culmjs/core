@@ -86,7 +86,12 @@ function fieldsOf({ doc, data }: SiteAt, registry: Registry) {
     return out
   }
   const chrome = new Map<string | undefined, Fields>()
-  const pages = data ? rowPages(doc, data.rows).doc.pages : doc.pages
+  // a page made from a row is the one at its address: a row put before its own changes its place, and no visitor's page
+  const pages = data
+    ? rowPages(doc, data.rows).doc.pages.map(p =>
+        'row' in p ? { ...p, id: `${pageSource(p.id)}~${p.slug}` } : p,
+      )
+    : doc.pages
   return {
     pages: new Map(
       pages.map(p => [
