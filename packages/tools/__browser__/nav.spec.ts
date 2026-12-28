@@ -2285,3 +2285,153 @@ test('back: the page the browser really kept is never blank for good, with the s
     }
   }
 })
+
+test('back: nothing of a page that left for the cache is painted, whatever its own styles say', async t => {
+  const doc = cookied()
+  const box = (id: string, more: object) =>
+    ({ ...node(id, 'box', [text(id + 't', 'Ada owes 40')]), ...more }) as Node
+  doc.pages[1]!.root.children!.unshift(
+    box('late', { style: { base: { appearAfter: 10 } } }),
+    box('fix', { props: { layer: 'popover-manual' } }),
+    box('dlg', { props: { layer: 'dialog', labelledBy: 'dlgt' } }),
+    {
+      ...node('mf', 'form', [
+        {
+          ...node('mk', 'field'),
+          props: {
+            label: 'Mark',
+            input: 'checkbox',
+            post: 'mk',
+            checked: true,
+          },
+          style: {
+            base: { appearance: 'none', mark: { color: 'brand', size: 16 } },
+          },
+        } as Node,
+      ]),
+      props: { formId: 'M' },
+      required: false,
+    } as Node,
+  )
+  const { p } = await open(t, doc, '/about/')
+  await p.evaluate(`(() => {
+    // as a block whose animation has made it visible, and parts with a style of their own
+    const s = document.createElement('style')
+    s.textContent = '.own, .own::before { visibility: visible; transition: all 5s } .own::before { content: "Ada" } .own { position: fixed; left: 40%; bottom: 0; background: red }'
+    const o = document.createElement('div')
+    o.className = 'own', o.textContent = 'Ada owes 40'
+    document.head.append(s), document.body.append(o)
+    document.querySelector('[popover]').showPopover()
+    const g = document.querySelector('dialog')
+    g.style.transition = 'visibility 5s'
+    g.showModal()
+    scrollTo(0, 300)
+  })()`)
+  await sleep(100)
+  const seen = async () => Buffer.from(await p.screenshot()).toString('base64')
+  const before = await seen()
+  await p.evaluate(
+    `dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })), document.documentElement.lastElementChild.getAnimations()[0].pause()`,
+  )
+  const hidden = await seen()
+  assert.notEqual(hidden, before)
+  await p.evaluate(`document.body.textContent = ''`)
+  assert.equal(hidden, await seen(), 'an empty page looks the same')
+})
+
+for (const swap of [false, true])
+  test(`back: after ${swap ? 'a page changed in place' : 'a press on a filter'} and a visit to another site, a box the visitor unticked stays so`, async t => {
+    const doc = typing()
+    if (swap) doc.navigation = 'swap'
+    const box = (id: string) =>
+      ({
+        ...node(id, 'field'),
+        props: { label: id, input: 'checkbox', post: id },
+        bind: { checked: { from: 'value', field: 'on' } },
+      }) as Node
+    const fm = doc.pages[0]!.root.children!.at(-1)!
+    fm.children!.push(box('offers'), box('left'))
+    // a second form with the same names: the entry knows a field by its name and its place among those of that name
+    doc.pages[0]!.root.children!.push({
+      ...node('fm2', 'form', [
+        { ...box('offers'), id: 'offers2' },
+        { ...box('left'), id: 'left2' },
+      ]),
+      props: { formId: 'G' },
+    } as Node)
+    if (!swap)
+      doc.pages[0]!.root.children!.push(
+        {
+          ...node('rows', 'list', [
+            {
+              ...node('r1', 'column', [text('r1t', 'x')]),
+              bind: { tag: { from: 'item', field: 'tags' } },
+            } as Node,
+          ]),
+          repeat: { source: 'items' },
+        } as Node,
+        {
+          ...node('fil', 'button'),
+          props: { label: 'AI', tag: 'ai' },
+          on: [{ on: 'click', do: { filter: 'rows' } }],
+        } as Node,
+      )
+    const reg = createRegistry({ gpu: { enabled: true } })
+    reg.use({
+      name: 'items',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'declarative',
+      sources: [
+        {
+          name: 'items',
+          fields: { title: 'text', tags: 'list' },
+          sample: [{ title: 'One', tags: ['ai'] }],
+        },
+      ],
+    } as never)
+    const { p } = await open(t, doc, '/', reg, undefined, {
+      rows: { items: [{ title: 'One', tags: ['ai'] }] },
+    })
+    const site2 = createServer((_q, r) => void r.end('another site'))
+    await new Promise<void>(r => site2.listen(0, '127.0.0.1', r))
+    t.after(() => void (site2.close(), site2.closeAllConnections()))
+    const ticks = `['offers','left'].map(n => [...document.querySelectorAll('[name=' + n + ']')].map(i => i.checked))`
+    await p.evaluate(`__culm.set('on', true)`)
+    await until(p, `document.querySelector('[name=offers]').checked`)
+    await p.evaluate(
+      `document.querySelector('[name=offers]').click(), document.querySelectorAll('[name=left]')[1].click()`,
+    )
+    let back = 1
+    if (swap) {
+      await mark(p)
+      await visit(p, '/about/', 'About page')
+      assert.ok(await same(p), 'in place')
+      back = 2
+    } else {
+      await p.evaluate(
+        `document.querySelector('button[data-s-tag=ai]').click()`,
+      )
+      await until(p, `location.hash === '#tag=ai'`)
+    }
+    assert.match(
+      JSON.stringify(await p.evaluate(`history.state`)),
+      swap ? /^\{"y":0\}$/ : /\["offers",0\],\["left",1\]/,
+    )
+    await leave(
+      p,
+      `location.href = 'http://localhost:${(site2.address() as AddressInfo).port}/'`,
+    )
+    await until(p, `document.body.textContent === 'another site'`)
+    await leave(p, `history.go(-${back})`)
+    await until(
+      p,
+      `window.__culm && document.readyState === 'complete' && document.querySelector('[name=offers]')`,
+    )
+    await sleep(200)
+    assert.deepEqual(await p.evaluate(ticks), [
+      [false, true],
+      [true, false],
+    ])
+  })

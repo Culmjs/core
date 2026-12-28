@@ -46,12 +46,11 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           ![...d.scripts].map(key).includes(key(s)),
       ),
     add = () => d.body.appendChild(d.createElement('script')),
-    here = (u: { pathname: string; search: string } = L) =>
-      u.pathname + u.search
+    here = (u: { pathname: string; search: string }) => u.pathname + u.search
   let k = 0,
-    mail: J = code(d).join().includes(mark),
-    cur = here()
-  const go = (u: string, push: number, y?: number) => {
+    mail: J = (code(d) + '').includes(mark),
+    cur = here(L)
+  const go = (u: string, push?: J) => {
     const id = ++k
     w.fetch(u)
       .then(r => {
@@ -95,13 +94,16 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           // the way back finds this page where it was scrolled to
           if (push) {
             h.scrollRestoration = 'manual'
-            h.replaceState({ y: w.scrollY }, '')
+            // the entry keeps what other scripts wrote in it
+            a = h.state || {}
+            a.y = w.scrollY
+            h.replaceState(a, '')
           }
           // the title, then the address, then the new page: a listener on the history reads the new title, and what the new page
           // names by a relative address (an image, a link) resolves against the new address
           d.title = x.title
           if (push) {
-            h.pushState({ y: 0 }, '', at)
+            h.pushState(null, '', at)
             push = -1
           }
           s.replaceWith(n)
@@ -120,8 +122,8 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
             delete (d as J).addEventListener
             mail |= c.includes(mark) as J
           })
-          if ((w as J).__culm) (w as J).__culm.scan(d.body)
-          cur = here()
+          if ((a = (w as J).__culm)) a.scan(d.body)
+          cur = here(L)
           // the address, title and page are the new ones: a page-view beacon reads them now
           d.dispatchEvent(new Event('culm:nav'))
           more.map(s => {
@@ -144,8 +146,8 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
           }
           a = d.getElementById(a)
           if (a) a.scrollIntoView()
-          // no `y` is the top: a browser reads it as 0
-          else w.scrollTo(0, y as number)
+          // the entry's own place; a new entry has none, which a browser reads as 0, the top
+          else w.scrollTo(0, (h.state || 0).y)
         }
         return (d as J).startViewTransition &&
           !w.matchMedia('(prefers-reduced-motion)').matches
@@ -161,10 +163,11 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
       )
   }
   d.addEventListener('click', (e: J) => {
-    const a = e.target.closest && e.target.closest('a[href]:not([download])')
+    let a = e.target
+    a = a.closest && a.closest('a[href]:not([download])')
     if (
-      !a ||
-      e.defaultPrevented |
+      (!a as J) |
+        e.defaultPrevented |
         e.button |
         e.metaKey |
         e.ctrlKey |
@@ -180,9 +183,9 @@ export function hostNav(d: Document, w: Window & typeof globalThis): void {
     go(u.href, 1)
   })
   // back and forward between two pages of this document; a step to another place of the same page is the browser's
-  w.addEventListener('popstate', (e: J) => {
+  w.addEventListener('popstate', () => {
     // whatever was still on its way is not what the visitor stepped to
     k++
-    if (here() != cur) go(L.href, 0, (e.state || 0).y)
+    if (here(L) != cur) go(L.href)
   })
 }

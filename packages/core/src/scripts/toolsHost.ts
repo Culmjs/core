@@ -123,8 +123,9 @@ const run = () => {
         el.addEventListener('click', () => {
           const g = ga(el, 'tag')
           pick(t, g)
+          // the entry keeps what other scripts wrote in it (the fields a visitor changed)
           history.replaceState(
-            null,
+            history.state,
             '',
             g ? '#tag=' + g : w.location.pathname + w.location.search,
           )

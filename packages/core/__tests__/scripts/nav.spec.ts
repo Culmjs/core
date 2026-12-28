@@ -354,13 +354,18 @@ function rig(
     location: loc,
     history: {
       scrollRestoration: 'auto',
-      pushState: (_s: unknown, _t: string, u: string) => {
+      state: null as unknown,
+      pushState(s: unknown, _t: string, u: string) {
+        this.state = s
         pushed.push(u)
         titleAtPush.push(d.title)
         textAtPush.push(text(d))
         at = new URL(u, at)
       },
-      replaceState: (s: unknown) => replaced.push(s),
+      replaceState(s: unknown) {
+        this.state = s
+        replaced.push(s)
+      },
     },
     scrollY: 77,
     matchMedia: () => ({ matches: !!o.reduced }),
@@ -478,6 +483,8 @@ function rig(
     },
     pop: (url: string, state: unknown) => {
       at = new URL(url, at)
+      // a browser has set it by the time it tells the page
+      w.history.state = state
       ;(wl.get('popstate') ?? []).forEach(f => f({ state } as never))
     },
     link: (href: string, more: Record<string, string> = {}) => {
