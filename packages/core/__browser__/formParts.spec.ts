@@ -1175,6 +1175,12 @@ test('after Back an unticked box stays unticked and a cleared text empty; what w
         ),
         0,
       )
+      // a state that is a text is not taken apart
+      await p.evaluate(
+        `(window.was = history.state, history.replaceState('abc', ''), dispatchEvent(new Event('beforeunload')))`,
+      )
+      assert.equal(await p.evaluate(`history.state`), 'abc')
+      await p.evaluate(`history.replaceState(was, '')`)
       // twice: what came back once is known the second time too
       for (const n of [1, 2]) {
         // another script may take the entry's state for its own

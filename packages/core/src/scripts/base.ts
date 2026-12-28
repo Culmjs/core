@@ -188,7 +188,7 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
  * The history entry keeps which fields the visitor changed (`f`: its name, or its key in a live form, and its place among those of the same), never what is in them. On a page they come back to, those fields hold what the browser gives back, also when that is empty
- * or not ticked, and the script writes to none of them. Each change saves at once, and so does each step over a `#` link: its entry has a state of its own, empty or with an older list. A page nobody changed writes nothing. As the page goes it saves again only where another script has taken the entry's state since: in WebKit a write at that time can fall on the entry the visitor steps to, always on `pagehide`, and on `beforeunload` when they step on at once. An iPhone fires no `beforeunload`, so there, and only where another script has replaced the state after the last change, the list is lost. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
+ * or not ticked, and the script writes to none of them. Each change saves at once, and so does each step over a `#` link: its entry has a state of its own, empty or with an older list. A page nobody changed writes nothing, and a state that is no object is another script's and stays. As the page goes it saves again only where another script has taken the entry's state since: in WebKit a write at that time can fall on the entry the visitor steps to, always on `pagehide`, and on `beforeunload` when they step on at once. An iPhone fires no `beforeunload`, so there, and only where another script has replaced the state after the last change, the list is lost. The browser knows a changed field by its default, so `put` leaves the default alone and a reset puts value and choice again.
  * Chrome gives the text back after the scripts have run, and never to a control that is switched off: until `pageshow` a hidden one is marked only (`soft`). A press or a send ends that at once, so a hidden answer is never sent.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
  */
@@ -201,7 +201,7 @@ like=k=>[...E.querySelectorAll.call(d.documentElement,C)].filter(i=>mark(i)==k),
 save=e=>{
 var f=[],s=history.state||{};
 all(C,i=>{if(i._fu)f.push([mark(i),like(mark(i)).indexOf(i)])});
-if(e&&(s.f?e.type<"c":!f[0]))return;
+if(typeof s!="object"||e&&(s.f?e.type<"c":!f[0]))return;
 try{history.replaceState(Object.assign({},history.state,{f:f}),"")}catch(e){}
 },
 val=t=>{
