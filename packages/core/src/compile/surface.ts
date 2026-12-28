@@ -146,7 +146,7 @@ function consentNotices(shell: Node, layout: Layout): Problem[] {
         rule: 'surface.consent',
         nodeId: storedId(w.id),
         path: 'props.required',
-        message: `The required box "${String(p.label ?? '').slice(0, 80)}" can be hidden by ${by}. While it is hidden its form cannot be sent, and the visitor cannot tick it. Hide the whole form instead, or keep the box shown.`,
+        message: `The required box "${String(p.label ?? '').slice(0, 80)}" can be hidden by ${by}, and its form cannot be sent then. Hide the whole form instead, or keep the box shown.`,
       })
     w.children?.forEach(c => visit(c, inForm || w.kind === 'form', by))
   }

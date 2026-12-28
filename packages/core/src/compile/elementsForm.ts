@@ -174,11 +174,14 @@ function form(b: Build): HtmlNode {
   // A surface sends nothing: no address (`links.form` is not asked), no form id or trap, no names.
   const inner = b.kids()
   unname(inner, 'details')
-  // the mount says it where a hidden box holds the form back
-  const said = b.ctx.doc.languages?.find(l => l.code === b.ctx.lang)?.labels
   return el(
     'form',
-    { ...b.attrs, method: 'dialog', 'data-missing': said?.missing },
+    {
+      ...b.attrs,
+      method: 'dialog',
+      // the mount says it where a hidden box holds the form back; a surface is in its first language
+      'data-missing': b.ctx.doc.languages?.[0]?.labels?.missing,
+    },
     inner,
   )
 }
