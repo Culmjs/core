@@ -46,7 +46,7 @@ test('client.js is self-contained and deterministic', async t => {
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  // provisional: 174,177 with forms, lists, surfaces, text and motion together, set again at the last merge
+  // provisional: 174,781 with forms, lists, surfaces, text and motion together, set again at the last merge
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
@@ -459,6 +459,22 @@ test('an app that passes two icons draws two, and a third is a notice', async ()
   })
 })
 
+test('a registry of the client holds a tool script, and says that a site needs one of core', async () => {
+  await withClient(m => {
+    const r = m.createRegistry()
+    r.use({
+      name: 'agent',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['browser'],
+      trust: 'in-page',
+      toolScript: { code: 'ok' },
+    } as never)
+    assert.equal(r.toolScript()?.code, 'ok')
+    assert.throws(() => r.toolScript()?.integrity, /registry of @culmjs\/core/)
+  })
+})
+
 test('a plug-in with a GPU effect is registered by the client too', async () => {
   await withClient(m => {
     const r = m.createRegistry({ gpu: { enabled: true } } as never)
@@ -478,7 +494,7 @@ test('a plug-in with a GPU effect is registered by the client too', async () => 
       ],
     } as never)
     assert.ok(r.effect('fog'))
-    // and a surface is drawn with it, though the client has no program of Culm's own effects
+    // and a surface is drawn with it
     const made = m.createSurface({
       registry: r,
       look: LOOK,
