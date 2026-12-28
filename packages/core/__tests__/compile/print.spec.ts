@@ -651,3 +651,44 @@ test('a caption drawn up by less than a line of its own does not take the place 
     },
   )
 })
+
+test('a panel whose entry turns it keeps the size its base gives it', () => {
+  const css = paper(
+    [
+      {
+        ...node('set', 'column', [
+          {
+            ...node('tabs', 'row', [
+              {
+                ...node('b', 'button'),
+                props: { label: 'One', tabs: 'tab' },
+                on: [{ on: 'click', do: { set: 'plan', to: 'one' } }],
+              } as Node,
+            ]),
+            props: { tabs: 'list' },
+          } as Node,
+          {
+            ...node('p', 'column', [text('t', 'Panel')]),
+            props: { tabs: 'panel' },
+            style: {
+              base: { hidden: true, scale: 0.9 },
+              when: [
+                {
+                  state: 'plan',
+                  is: 'one',
+                  decl: { hidden: false, rotate: 2 },
+                },
+              ],
+            },
+          } as Node,
+        ]),
+        state: [{ name: 'plan', values: ['one', 'two'], initial: 'one' }],
+      } as Node,
+    ],
+    { print: true },
+  )
+  assert.match(
+    css,
+    /transform:[^;}]*rotate\(2deg\)[^;}]*scale\(0?\.9\)|transform:[^;}]*scale\(0?\.9\)[^;}]*rotate\(2deg\)/,
+  )
+})
