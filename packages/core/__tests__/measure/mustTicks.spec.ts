@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { walk, type Node, type SiteDocument } from '../../src/document/index.ts'
-import { lostTicks as compare } from '../../src/measure/mustTicks.ts'
+import { drawsData, lostTicks as compare } from '../../src/measure/mustTicks.ts'
 import { plan } from '../../src/ops/plan.ts'
 import type { ChangeRequest } from '../../src/ops/types.ts'
 import { API_VERSION, createRegistry } from '../../src/registry/index.ts'
@@ -260,6 +260,29 @@ test('a box of the header is compared on every page, in the language of the page
   assert.deepEqual(said(free, [languages(FREE, FA)]), inHead)
   const back = { op: 'setPage', page: 'about', lang: 'fa' }
   assert.deepEqual(said(free, [back]), [])
+})
+
+test('a box that one language disables for good and another by a state is told as one that need not be ticked', () => {
+  const doc = chrome()
+  doc.footer.children = doc.header.children
+  doc.header.children = []
+  const at = `${named(['ok'])} in the footer:`
+  assert.deepEqual(said(doc, [props('ok', { required: false }, 'footer')]), [
+    `${at} ${NOT}`,
+  ])
+  const after = change(doc, d => {
+    walk(d.footer, n => {
+      if (n.id === 'ok')
+        n.style = {
+          when: [{ state: 's', is: 'b', decl: {}, props: { disabled: true } }],
+        } as never
+    })
+    d.languages = [
+      { code: 'fa', overrides: { ok: { props: { required: false } } } },
+      { code: 'en' },
+    ] as never
+  })
+  assert.deepEqual(says(doc, after), [`${at} ${NOT}`])
 })
 
 test('the first page in a language is compared with the header as it is written', () => {
@@ -597,4 +620,22 @@ test('with the data of both moments, a box that a row or a value no longer draws
     said(some, [{ t: 'a', off: true }], [{ t: 'a', off: false }]),
     [none('about')],
   )
+  // a page is the one at its address, wherever its row stands
+  const [on, no] = [true, false].map(off => (t: string) => ({ t, off }))
+  assert.deepEqual(said(some, [on!('d')], [on!('c'), no!('d')]), [
+    none('about'),
+  ])
+  assert.deepEqual(
+    said(some, [on!('d'), no!('e')], [no!('e'), no!('f'), on!('d')]),
+    [],
+  )
+  // only a site with a box, and only what a row or a value draws, needs the data
+  assert.equal(drawsData(some, []), true)
+  assert.equal(drawsData(shown, []), true)
+  const plain = page(form('fm', [box('ok')]))
+  assert.equal(drawsData(plain, plain), false)
+  assert.equal(drawsData(page(), rows), false)
+  // the write puts the box in a list
+  assert.equal(drawsData(plain, rows), true)
+  assert.deepEqual(said(plain, [], [], rows), [none('home')])
 })
