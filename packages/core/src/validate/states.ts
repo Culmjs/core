@@ -10,6 +10,7 @@ import { panelShows, tabSets, tabsOf } from '../document/tabs.ts'
 import { isObj } from '../document/rules.ts'
 import {
   isListTool,
+  LIST_TOOLS,
   SCHEMES,
   tagLost,
   tagWords,
@@ -48,6 +49,22 @@ export const EVENTS = [
   'scroll',
   'change',
 ]
+/** What a trigger does: the one key of its `do` that is not a setting of it. */
+export const ACTIONS = [
+  'set',
+  'toggle',
+  'step',
+  'scrollTo',
+  'goTo',
+  'open',
+  'close',
+  'play',
+  'pause',
+  'value',
+  'clear',
+  'load',
+  ...LIST_TOOLS,
+] as const
 export const MAX_STATES = 8
 export const MAX_STATE_VALUES = 16
 
@@ -558,10 +575,7 @@ export function triggerBad(
     return 'Submit can only go on a form.'
   // The action's own key, whatever order stored JSON keeps its keys in.
   const d = trig.do
-  const verb = Object.keys(d).find(
-    k =>
-      k !== 'to' && k !== 'by' && k !== 'over' && k !== 'from' && k !== 'valid',
-  )
+  const verb = ACTIONS.find(k => Object.hasOwn(d, k))
   if ((verb === 'open' || verb === 'close') && trig.on !== 'click')
     return 'Open and close work on a click.'
   if (verb === 'goTo' && trig.on !== 'click' && trig.on !== 'submit')

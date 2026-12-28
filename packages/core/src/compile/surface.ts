@@ -1,10 +1,13 @@
 import {
   walk,
+  type Layout,
   type Node,
   type Problem,
   type SiteDocument,
   type SurfaceProfile,
 } from '../document/index.ts'
+import { whenDecls } from '../document/layers.ts'
+import { shownOn, styleHidden } from '../document/visibility.ts'
 import { isObj } from '../document/rules.ts'
 import type { Data } from '../data/index.ts'
 import type { Registry } from '../registry/index.ts'
@@ -81,6 +84,9 @@ const profileOk = (p: unknown) =>
   (p.islands === undefined ||
     (Array.isArray(p.islands) && p.islands.every(x => typeof x === 'string')))
 
+/** The id a node has in the document: a row adds `~k…` to it. */
+const storedId = (id: string) => id.replace(/~[^.~]+/g, '')
+
 /** The icons that draw nothing: neither core's table nor the caller's `icons` has a drawing. One for each name in each setting. */
 function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
   const out = new Map<string, Problem>()
@@ -97,12 +103,54 @@ function iconNotices(shell: Node, icons?: SiteIcons): Problem[] {
       if (!out.has(key))
         out.set(key, {
           code: 'UNSUPPORTED_CAPABILITY',
-          nodeId: w.id,
+          nodeId: storedId(w.id),
           path,
           message: `There is no drawing for the icon "${name.slice(0, 80)}" here, or it cannot be read. Pass it in icons.`,
         })
     }
   })
+  return [...out.values()]
+}
+
+/** The required boxes that a state, a field of the row, a width, the layout or the scheme can hide. Nobody can tick one then and it is never skipped, so its form cannot be sent. */
+function consentNotices(shell: Node, layout: Layout): Problem[] {
+  const out = new Map<string, Problem>()
+  const visit = (w: Node, inForm: boolean, by?: string) => {
+    const s = w.style
+    if (inForm) {
+      const state = s?.when?.find(x =>
+        whenDecls(x).some(
+          // `hidden: false` says something only of what is hidden without it
+          ([, d]) => d.hidden || (d.hidden === false && styleHidden(s, layout)),
+        ),
+      )?.state
+      if (state) by = `"${state}"`
+      else if (s?.atWidth?.some(x => x.decl.hidden)) by = 'a width'
+      else if (
+        !shownOn(w, layout) ||
+        styleHidden(s, layout) ||
+        styleHidden(s, layout, true) ||
+        (layout === 'tablet' && (s?.md?.hidden || s?.sm?.hidden))
+      )
+        by = 'its layout or scheme'
+    }
+    const p = w.props ?? {}
+    if (
+      by &&
+      w.kind === 'field' &&
+      p.required === true &&
+      (p.input === 'checkbox' || p.input === 'switch')
+    )
+      out.set(storedId(w.id), {
+        code: 'POLICY_VIOLATION',
+        rule: 'surface.consent',
+        nodeId: storedId(w.id),
+        path: 'props.required',
+        message: `The required box "${String(p.label ?? '').slice(0, 80)}" can be hidden by ${by}. While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`,
+      })
+    w.children?.forEach(c => visit(c, inForm || w.kind === 'form', by))
+  }
+  visit(shell, false)
   return [...out.values()]
 }
 
@@ -217,6 +265,7 @@ export function compileSurface(
       notices: [
         ...fontNotices(used, fontBase, fonts),
         ...iconNotices(p.shell, icons),
+        ...consentNotices(p.shell, profile.layout),
       ],
     }
   } catch (e) {

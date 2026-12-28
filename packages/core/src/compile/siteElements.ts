@@ -257,6 +257,7 @@ export function pageAttrs(w: Node, ctx: Inner, out: Attrs): Attrs {
   }
   // a sheet is empty until a row's button fills it
   if (ctx.rows) out['data-r'] = w.each === undefined ? ctx.rows.data.get(w) : ''
+  if (w.each !== undefined) out['data-r-key'] = ctx.rows?.sheets.get(w.id)
   // and what the rows script judges for each: the layers that follow a field, and a button's own settings
   const when = Array.isArray(w.style?.when) ? w.style.when : []
   if (!w.rowLayers && when.some(x => itemStateOk(x?.state)))

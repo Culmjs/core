@@ -149,6 +149,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A block goes along a line.** A motion step takes `path`, the id of a path shape, and its frames `along`, 0 to 1. The middle of the block stays on the line, also after a resize.
 - New check, as advice: `pinned-clip`, a pinned row in a block with `overflow: clip`, which nobody can reach past its side when motion is off.
 - A video can play by itself: `autoplay`, with `muted`. It plays while it is in view, stops when it leaves or the tab is hidden, does not start under reduced motion or Save-Data, and stays stopped once the visitor stopped it. `playing` names an on-off state that says whether it plays, for a pause and a play button. A film with no controls and no pause button is refused ([docs/nodes.md](docs/nodes.md)).
+- `culm build` and `culm check` name a field that sets a value kept for the tab or between visits, which a request sends, and does not show it: after a new load the old answer would be sent unseen ([live-data.md](docs/app/live-data.md#values-and-their-three-lifetimes)).
 
 ### Changed
 
@@ -242,6 +243,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A child that stays when `replace` changes the block around it is no longer said to be gone**, with the findings it accepts. An agent that obeyed wrote it twice.
 - **A surface in a page that had to start again says so.** After a restart of the server a form that was sent was emptied with no word, as if it had arrived. A status line now says that nothing was sent, when the visitor had typed or pressed something; the island's setting `restarted` gives its words.
 - **A row held by a drag or a press is let go of when another surface is drawn in the place of its own.** It moved on the list of the next one, when that had a row with the same key.
+- **A question a state hides on a surface does not hold its form back.** The browser refused the form for a required answer nobody could see, and nothing said why. It is not asked and not sent now, as on a page. A required checkbox or switch is a consent and holds the form back while it is hidden, ticked or not; a notice names what can hide it. Only what shows is sent, so give each step of a form its own form. An answer in a `details` the person closed again is sent now, but for a box that starts ticked and was not ticked by hand ([surfaces.md](docs/app/surfaces.md#notices)).
 - **A 401 takes the surface off the page**, with what was typed in it, as a changed sign-in key does. It stayed on the screen of a person who had signed out in another tab.
 - **A text that could not be sent is sent when the surface leaves the page.** It waited for the next event, which never came.
 - **An `onEvent` that ends after its minute no longer takes the patches of the request after it** (`answerPage`): the page showed the older text until its next request.
