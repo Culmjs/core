@@ -123,6 +123,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Fixed
 
 - **A row's button whose field cannot be read no longer acts on another row.** Where the field is missing, `null` or of another type than the site value it sets, that click is left out in that row and the button is switched off. A number that could not be read sent the row pressed before, or 0.
+- **A second row pressed while the first is being sent no longer changes what the page says was sent.** The press was dropped, but its value was set: "You booked N2" stood over a booking of N1. Such a click is now refused whole.
+- **A live list that loads again no longer writes a shown value that did not change**, so a screen reader does not read it again.
 - **An address or a row's word that holds half of a character (a lone surrogate) no longer stops the build.** That half is written as U+FFFD, as a file writes it.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
 - **Two outline streams open at once on a surface, or a stream and an `apply`, no longer give two nodes one name.** The second was refused. A node without an id takes the next free name.

@@ -36,6 +36,8 @@ async function open(
     rows?: readonly object[]
     /** What an address answers instead of the trains. */
     answers?: Record<string, unknown>
+    /** How long an address takes, in ms; one that is -1 fails. Read at each request. */
+    wait?: Record<string, number>
     scripts?: false
     /** Changes the page as it is served. */
     edit?: (html: string) => string
@@ -57,6 +59,9 @@ async function open(
     let body = ''
     for await (const c of req) body += c
     calls.push({ path: req.url!, ...(body ? { body: JSON.parse(body) } : {}) })
+    const ms = o.wait?.[req.url!] ?? 0
+    if (ms < 0) return void res.writeHead(500).end()
+    if (ms) await new Promise(ok => setTimeout(ok, ms))
     res
       .writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify(o.answers?.[req.url!] ?? TRAINS))
@@ -1029,3 +1034,82 @@ test('a live row whose field holds nothing of the type of the value switches its
   assert.deepEqual(await inSheet(6), [{ code: '', seats: 7, full: false }])
   assert.deepEqual(p.errors, [])
 })
+
+for (const live of [false, true])
+  test(`a second row pressed while the first is on its way is refused whole, and the page goes on naming the first: ${live ? 'a live' : 'a static'} list`, async t => {
+    const act: Node['on'] = [
+      { on: 'click', do: { value: 'train', to: item('code') } },
+      { on: 'click', do: { load: 'book' } },
+    ]
+    const wait = { '/book': 600 }
+    const { p, calls } = await open(
+      t,
+      [
+        trains(
+          [
+            {
+              ...node('b', 'button'),
+              props: { label: 'Book' },
+              on: act,
+            },
+            { ...details(), on: act },
+            {
+              ...node('undo', 'button'),
+              props: { label: 'Send and forget' },
+              // the later parts of one press are not a second one
+              on: [...act, { on: 'click', do: { clear: 'train' } }],
+            },
+          ],
+          {},
+          live ? LIVE : {},
+        ),
+        sheet([
+          {
+            ...node('h', 'text'),
+            props: { level: 'h2', runs: [{ text: '', bind: item('code') }] },
+          },
+        ]),
+        {
+          ...node('says', 'text'),
+          props: {
+            level: 'p',
+            runs: [{ text: '', bind: { from: 'value', field: 'train' } }],
+          },
+        },
+        book,
+      ],
+      { wait },
+    )
+    await until(p, `document.querySelectorAll('main li').length == 3`)
+    const press = (row: number, n: number) =>
+      p.evaluate(
+        `document.querySelectorAll('main li')[${row}].querySelectorAll('button')[${n}].click()`,
+      )
+    const idle = `document.querySelector('[data-l*=book]').dataset.sLive != 'sending'`
+    const sent = () =>
+      calls
+        .filter(c => c.path === '/book')
+        .map(c => (c.body as { code: string }).code)
+    const name = () =>
+      p.evaluate(`document.querySelector('[data-v-text=train]').textContent`)
+    await press(0, 0)
+    await press(1, 0)
+    await press(2, 1)
+    assert.equal(await name(), 'N1')
+    assert.equal(
+      await p.evaluate(`document.querySelector('dialog').open`),
+      false,
+    )
+    await until(p, idle)
+    assert.equal(await name(), 'N1')
+    assert.deepEqual(sent(), ['N1'])
+    // once it is answered the next row is taken
+    await press(1, 0)
+    assert.equal(await name(), 'N2')
+    await until(p, idle)
+    await press(2, 2)
+    assert.equal(await name(), '')
+    await until(p, idle)
+    assert.deepEqual(sent(), ['N1', 'N2', 'N3'])
+    assert.deepEqual(p.errors, [])
+  })

@@ -86,6 +86,7 @@ class El {
   }
   matches(sel: string): boolean {
     return sel.split(',').some(one => {
+      if (one === '*') return true
       const m = /^\s*([a-z]*)((?:\[[^\]]+\])*)\s*$/.exec(
         one.replace(/#([\w-]+)/, '[id=$1]'),
       )
@@ -218,6 +219,8 @@ function rig(
             reject(new Error('abort')),
           )
       }),
+    // the guard on a second press, which the browser specs drive (tools `rows`)
+    addEventListener: () => {},
     setTimeout: (f: () => void, ms: number) => {
       timers.push({ at: now + ms, f, id: ++id })
       return id

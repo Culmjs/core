@@ -40,8 +40,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       return k ? p[k].apply(e, a) : Reflect.get(p, 'isConnected', e)
     },
     // a field of an answer: its own, never one of the prototype's
-    own = (o: J, k: string): J =>
-      o && typeof o == 'object' && has(o, k) ? o[k] : undefined,
+    own = (o: J, k: string): J => (o && has(o, k) ? o[k] : undefined),
     vd = (n: string): J[] | undefined => own(C.v, n),
     init = (v: J[]) => (v[3] ? '' : v[1]),
     pub = (v: J[], x: J) => (v[3] ? (x ? 'set' : 'unset') : x),
@@ -50,7 +49,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       if (v) set(n, init(v))
     },
     st = (v: J[]): Storage | undefined =>
-      (w as J)[({ tab: 'sessionStorage', visits: 'localStorage' } as J)[v[2]]]
+      (w as J)[({ tab: 'session', visits: 'local' } as J)[v[2]] + 'Storage']
 
   // a value is mirrored on <html> (a secret only as set or unset) and in each element that shows it
   const mirror = (n: string) => {
@@ -58,9 +57,10 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       x = V.get(n)
     d.documentElement.setAttribute('data-v-' + n, pub(v, x))
     if (!v[3])
-      d.querySelectorAll('[data-v-text=' + n + ']').forEach(
-        e => (e.textContent = '' + x),
-      )
+      d.querySelectorAll('[data-v-text=' + n + ']').forEach(e => {
+        // the same words again would be read again
+        if (e.textContent != '' + x) e.textContent = '' + x
+      })
   }
   const set = (n: string, x: J) => {
     const v = vd(n)
@@ -90,7 +90,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
 
   /** Whether it is a write a visitor starts: a `POST` of a form or a trigger. */
   const writes = (e: H) =>
-    /^[st]/.test(e._c.load) && own(C.s, e._c.source)?.[2] == 'POST'
+    /^[st]/.test(e._c.load) && C.s[e._c.source]?.[2] == 'POST'
 
   const read = (f: Element | null, k: string, noPass?: 1): J => {
     // a radio group is read from its chosen radio; a checkbox gives true or false; a disabled control is left out, as a form leaves it out of a post
@@ -110,35 +110,27 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
   }
 
   /** One request to a source of this page: a secret goes only as Authorization, only to its own backend. */
-  const call = (s: string, p: J, signal?: AbortSignal): Promise<J> => {
-    if (!has(C.s, s)) return Promise.reject(Error('source'))
+  const call = async (s: string, p: J, signal?: AbortSignal): Promise<J> => {
+    if (!has(C.s, s)) throw Error('source')
     const a = C.s[s],
-      h: Record<string, string> = {},
       get = a[2] == 'GET',
+      h: Record<string, string> = get
+        ? {}
+        : { 'Content-Type': 'application/json' },
       q = '' + new URLSearchParams(p)
     V.forEach(
       (t, k) => C.v[k][3] == a[0] && t && (h.Authorization = 'Bearer ' + t),
     )
-    if (!get) h['Content-Type'] = 'application/json'
-    return w
-      .fetch(C.b[a[0]] + a[1] + (get && q ? '?' + q : ''), {
-        method: a[2],
-        headers: h,
-        credentials: a[3] ? 'same-origin' : 'omit',
-        signal,
-        body: get ? undefined : JSON.stringify(p),
-      })
-      .then(r =>
-        r.ok
-          ? r.json()
-          : // a refusal may say why: its status and, where it is JSON, its body
-            r
-              .json()
-              .catch(() => {})
-              .then((j: J) => {
-                throw { s: r.status, j }
-              }),
-      )
+    const r = await w.fetch(C.b[a[0]] + a[1] + (get && q ? '?' + q : ''), {
+      method: a[2],
+      headers: h,
+      credentials: a[3] ? 'same-origin' : 'omit',
+      signal,
+      body: get ? undefined : JSON.stringify(p),
+    })
+    if (r.ok) return r.json()
+    // a refusal may say why: its status and, where it is JSON, its body
+    throw { s: r.status, j: await r.json().catch(() => {}) }
   }
 
   const run = (e: H): void => {
@@ -162,7 +154,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     cm(e, 'setAttribute', 'data-s-live', e._L ? 'sending' : 'loading')
     for (const k in c.send) {
       const s = c.send[k],
-        v = s.value && vd(s.value),
+        v = vd(s.value),
         x = s.field ? read(f, s.field) : v && !v[3] ? V.get(s.value) : s.text
       if (x != null) p[k] = x
     }
@@ -184,10 +176,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
             const x = row.cloneNode(true) as Element
             // the rows script reads the row its parts follow
             ;(x as J)._R = o
-            ;[
-              x,
-              ...x.querySelectorAll('[data-l-text],[data-l-href],[data-l-src]'),
-            ].forEach(a => {
+            ;[x, ...x.querySelectorAll('*')].forEach(a => {
               let k = a.getAttribute('data-l-text'),
                 v: J
               if (k != null) {
@@ -234,7 +223,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       // the reason of an earlier refusal does not stand for this one
       if (bad) all.forEach((r: J) => clr(r.store))
       all
-        .sort((a: J, b: J) => +!!a.goTo - +!!b.goTo)
+        .sort((a: J, b: J) => (!!a.goTo as J) - (!!b.goTo as J))
         .forEach((r: J) => {
           // a reply holds one of these; without its own, each does nothing
           set(r.store, own(j, r.field))
@@ -306,16 +295,12 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
               /* storage refused or not ours */
             }
             V.set(n, x)
-            mirror(n)
           }
       } catch {
         /* not a config: nothing new */
       }
-    all('[data-v-text]', e => {
-      const n = e.getAttribute('data-v-text')!,
-        v = vd(n)
-      if (v && !v[3]) e.textContent = '' + V.get(n)
-    })
+    // the values it brought, and those that its elements show
+    V.forEach((_, n) => mirror(n))
     all('[data-l-on]', el => {
       if (el._x) return
       el._x = 1
@@ -324,21 +309,22 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         .forEach((s: string) => {
           const [ev, a, n, h, x] = s.split(':'),
             f = () => {
-              if (a == 'value') {
+              if (a == 'load') {
+                const t = d.getElementById(n) as H | null
+                if (t?._c) run(t)
+              } else {
                 const v =
-                  h == 'to'
-                    ? decodeURIComponent(x!)
-                    : h == 'by'
-                      ? Math.max(0, +V.get(n) + +x!)
-                      : // a field outside a form reads itself
-                        read(cm(el, 'closest', 'form') || el, x!, 1)
+                  a == 'clear'
+                    ? null
+                    : h == 'to'
+                      ? decodeURIComponent(x!)
+                      : h == 'by'
+                        ? Math.max(0, +V.get(n) + +x!)
+                        : // a field outside a form reads itself
+                          read(cm(el, 'closest', 'form') || el, x!, 1)
                 // an emptied number is no number: the value starts again
                 if (v === null) clr(n)
                 else set(n, v)
-              } else if (a == 'clear') clr(n)
-              else {
-                const t = d.getElementById(n) as H | null
-                if (t?._c) run(t)
               }
             }
           if (/-/.test(ev)) view(el, +(ev != 'enter-view'), f)
@@ -373,18 +359,37 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
+  // A press whose write is still on its way is refused whole, before any other script sees it: the page goes on naming what was sent.
+  w.addEventListener(
+    'click',
+    e => {
+      if (
+        L.some(
+          x =>
+            x._L &&
+            (e.target as Element).closest(
+              '[data-l-on~="click:load:' + cm(x, 'getAttribute', 'id') + '"]',
+            ),
+        )
+      ) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    },
+    true,
+  )
   ;(w as unknown as { __culm: unknown }).__culm = {
     get: (n: string) => {
       const v = vd(n)
       return v && pub(v, V.get(n))
     },
     set,
-    load: (s: string, p: J = {}) =>
-      call(s, p).then(j => {
-        const r = isA(j) ? j : own(j, 'rows')
-        if (!isA(r)) throw Error('rows')
-        return r
-      }),
+    load: async (s: string, p: J = {}) => {
+      const j = await call(s, p),
+        r = isA(j) ? j : own(j, 'rows')
+      if (isA(r)) return r
+      throw Error('rows')
+    },
     scan,
   }
   scan(d)
