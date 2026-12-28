@@ -64,15 +64,16 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         if (e.textContent != x) e.textContent = x
       })
   }
-  // `by`: the block whose good answer sets it
+  // `by`: the block that sets it by an answer whose rows it has just drawn
   const set = (n: string, x: J, by?: J) => {
     const v = vd(n)
     if (!v || none(x)) return
     x = v[0][0] == 'n' ? +x : v[0][0] == 'b' ? '' + x == 'true' : '' + x
-    if (x != x || x === V.get(n)) return
+    // `x` has the type of the value by now
+    if (x != x || x == V.get(n)) return
     V.set(n, x)
     try {
-      st(v)?.[x === init(v) ? 'removeItem' : 'setItem'](
+      st(v)?.[x == init(v) ? 'removeItem' : 'setItem'](
         'culm-v-' + n,
         JSON.stringify(x),
       )
@@ -170,8 +171,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         x = s.field ? read(f, s.field) : v && !v[3] ? V.get(s.value) : s.text
       if (x != null) p[k] = x
     }
-    // `x`: what a request that failed threw, with the status of a refusal
-    const fin = (j: J, x?: J) => {
+    // `x`: what a request that failed threw, with the status of a refusal; `by`: this block, once its rows are drawn
+    const fin = (j: J, x?: J, by?: J) => {
       e._L = 0 as J
       if (e._a != me || !cm(e)) return
       const rs = c.rows ? own(j, c.rows) : j,
@@ -181,7 +182,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       // a refresh that failed keeps the rows of the last good answer, but not where the visitor may no longer see them;
       // rows for a value that has changed since, perhaps another person's, are not drawn
       if (mx && (bad ? /40[13]/.test(no) : !e._t)) {
-        wipe(e)
+        wipe((by = e))
         const t = cm(e, 'querySelector', 'template'),
           row = t?.content.firstElementChild
         if (row)
@@ -239,8 +240,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         .sort((a: J, b: J) => (!!a.goTo as J) - (!!b.goTo as J))
         .forEach((r: J) => {
           // a reply holds one of these; without its own, each does nothing
-          set(r.store, own(j, r.field), bad || e)
-          clr(r.clear, bad || e)
+          set(r.store, own(j, r.field), by)
+          clr(r.clear, by)
           if (r.close) {
             const h = cm(e, 'closest', 'dialog,[popover]')
             if (h) h[h.close ? 'close' : 'hidePopover']()

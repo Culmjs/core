@@ -633,6 +633,31 @@ test('a reply that clears what its own block sent keeps the rows it brought; a r
   }
 })
 
+test('a reply that clears what its own block sent takes the rows of an earlier answer when its own were not drawn', async () => {
+  const ul = list({
+    source: 'save',
+    load: 'trigger',
+    rows: 'rows',
+    send: { q: { value: 'q' } },
+    then: [{ clear: 'q' }],
+  })
+  const go = new El('button', { 'data-l-on': 'click:load:w-list' })
+  const r = rig({ config: cfg(), html: [ul, go] })
+  const q = (x: string) => r.culm().set('q', x)
+  q('Ada')
+  go.fire('click')
+  r.calls[0]!.ok({ rows: [{ title: 'Ada' }] })
+  await flush()
+  assert.deepEqual(titles(ul), ['Ada'])
+  q('Bob')
+  go.fire('click')
+  q('Ada')
+  r.calls[1]!.ok({ rows: [{ title: 'Bob' }] })
+  await flush()
+  assert.equal(r.culm().get('q'), '')
+  assert.deepEqual(titles(ul), [])
+})
+
 test('an answer does not store over a value its block sent that has changed since', async () => {
   const box = new El('div', {
     id: 'w-box',
