@@ -20,7 +20,12 @@ import { test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
 import { everything, P } from '../../packages/surface/__tests__/kit.ts'
-import { ask, PROBES } from '../../packages/surface/__tests__/siteOnly.ts'
+import {
+  ask,
+  askWhole,
+  PROBES,
+  WHOLE,
+} from '../../packages/surface/__tests__/siteOnly.ts'
 import {
   createSurface,
   type Surface,
@@ -221,6 +226,14 @@ test('client.js refuses every setting of a site, and takes those of forms and li
       )
     }
     assert.ok(taken > 80, `${taken} taken`)
+    // and what is set outside a block, and by each operation
+    const here = { createSurface, createRegistry }
+    for (const [name, what] of Object.entries(WHOLE))
+      assert.deepEqual(
+        same(askWhole(m, what)),
+        same(askWhole(here, what)),
+        name,
+      )
   })
 })
 

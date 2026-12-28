@@ -139,6 +139,8 @@ const NODES: Record<string, Probe> = {
       step: { step: 'pick', by: 1, over: ['a', 'b'] },
       goTo: { goTo: { url: 'https://e.org' } },
       scrollTo: { scrollTo: 'l' },
+      play: { play: 'l' },
+      pause: { pause: 'l' },
     }).flatMap(([what, d]) =>
       ['click', 'hover', 'change', 'submit', 'enter-view', 'leave-view'].map(
         event => {
@@ -781,4 +783,99 @@ export function ask(m: Makes, { node, way }: { node: Node; way: Way }) {
     actions: surface.snapshot().actions,
     drawn: surface.snapshot(),
   }
+}
+
+/** What a site sets outside its blocks, on the page or on the document, and every operation on a surface that holds `x`. */
+type Change = (d: Record<string, unknown>) => object
+const page =
+  (more: object): Change =>
+  d => ({
+    ...d,
+    pages: [{ ...(d.pages as object[])[0], ...more }],
+  })
+const site =
+  (more: object): Change =>
+  d => ({
+    ...d,
+    ...more,
+  })
+export const WHOLE: Record<string, { set: Change } | { op: object }> = {
+  each: { set: page({ each: { source: 'tasks' } }) },
+  'each of no source': { set: page({ each: { source: 'nope' } }) },
+  lang: { set: page({ lang: 'fa' }) },
+  cache: { set: page({ cache: 60 }) },
+  jsonLd: { set: page({ jsonLd: { '@type': 'Thing' } }) },
+  translationOf: { set: page({ translationOf: 'home' }) },
+  notFound: { set: page({ notFound: true }) },
+  backends: {
+    set: site({ backends: [{ name: 'api', origin: 'https://api.test' }] }),
+  },
+  values: {
+    set: site({
+      values: [{ name: 'v', type: 'text', initial: '', keep: 'tab' }],
+    }),
+  },
+  liveSources: {
+    set: site({ liveSources: [{ name: 'feed', backend: 'api', path: '/a' }] }),
+  },
+  navigation: { set: site({ navigation: 'swap' }) },
+  languages: { set: site({ languages: [{ code: 'fa' }] }) },
+  redirects: { set: site({ redirects: [{ from: '/a', to: '/' }] }) },
+  ...Object.fromEntries(
+    Object.entries({
+      setProps: { id: 'x', props: { label: 'On' } },
+      setText: { id: 't', text: 'Ash' },
+      setStyle: { id: 'x', layer: 'base', decl: { opacity: 0.5 } },
+      move: { id: 'x', parent: 'homeroot', index: 0 },
+      remove: { id: 'x' },
+      setAction: { id: 'x', action: SAY },
+      insertBlock: {
+        block: 'plainform',
+        look: 'default',
+        parent: 'homeroot',
+        index: 0,
+      },
+      setBlockSetting: { id: 'x', key: 'a', value: 1 },
+      replace: {
+        id: 'x',
+        node: { kind: 'text', props: { runs: [{ text: 'Ash' }] } },
+      },
+      setStates: { id: 'x', state: state() },
+      bindData: {
+        id: 't',
+        bind: { tip: { from: 'data', source: 'tasks', field: 'title' } },
+      },
+      reset: { id: 'x' },
+      setLive: { id: 'x', live },
+      setMotion: { id: 'x', motion: { effect: 'fade' } },
+      setTool: { id: 'x', tool: SAY },
+      setValues: { values: [] },
+      addPage: { page: { id: 'p2' } },
+      setRequired: { id: 'x', required: false },
+      detach: { id: 'x' },
+      nope: {},
+    }).map(([op, more]) => [
+      `the operation ${op}`,
+      { op: { op, tree: { page: 'home' }, ...more } },
+    ]),
+  ),
+}
+/** What a surface answers to one of them. */
+export function askWhole(m: Makes, what: (typeof WHOLE)[string]) {
+  const registry = m.createRegistry()
+  registry.use(SURFACE)
+  const document = surfaceDoc(btn(), words('t'))
+  const made = m.createSurface({
+    registry,
+    id: 's',
+    data,
+    profile: { ...P, kinds: KINDS },
+    document: 'set' in what ? what.set(document as never) : document,
+  } as never)
+  if (!made.ok || 'set' in what)
+    return made.ok
+      ? { ok: true, drawn: made.surface.snapshot() }
+      : { ok: false, problems: made.problems }
+  const did = made.surface.apply([what.op as SurfaceOp])
+  return { ok: did.ok, did, drawn: made.surface.snapshot() }
 }

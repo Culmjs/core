@@ -137,6 +137,20 @@ test('outside an action form a button is a button, and a plain form has no names
   assert.doesNotMatch(html, / name=|action=|type="submit"|s-trap/)
 })
 
+test('a click that steps a state says so on a surface', () => {
+  const html = draw(
+    surfaceDoc(
+      n('box', 'box', {
+        state: [{ name: 'pick', values: ['a', 'b'], initial: 'a' }],
+        children: [
+          button('next', click({ step: 'pick', by: 1, over: ['a', 'b'] })),
+        ],
+      }),
+    ),
+  )
+  assert.match(tag(html, 'next'), / data-s-on="click:step:pick:1\.a\.b"/)
+})
+
 test('the form address of the caller is never asked for', () => {
   let asked = 0
   draw(
