@@ -11,13 +11,10 @@ import { hasAddress } from '../document/sections.ts'
 import { find, walk } from '../document/tree.ts'
 import type { Registry } from '../registry/index.ts'
 import type { SiteChecks } from '../validate/common.ts'
+import type { FormStep } from '../validate/conditioned.ts'
 import { SITE } from '../validate/siteChecks.ts'
 import { checkedCore } from '../validate/validate.ts'
-import {
-  conditionedRequired,
-  droppedRequired,
-  type FormStep,
-} from '../validate/required.ts'
+import { droppedRequired } from '../validate/required.ts'
 import { aliasStyles } from './aliases.ts'
 import * as blocks from './blocks.ts'
 import * as components from './components.ts'
@@ -576,7 +573,9 @@ function planWith(
     // A surface refuses a required node under a condition in the document itself (`surfaceProblems`).
     const dropped =
       droppedRequired(doc, work, registry, !!surface) ??
-      (surface ? undefined : conditionedRequired(doc, work, registry, steps))
+      (surface
+        ? undefined
+        : checks?.conditionedRequired?.(doc, work, registry, steps))
     if (dropped) {
       const op = blameOp(dropped)
       return {

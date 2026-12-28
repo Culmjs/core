@@ -1,7 +1,8 @@
 import { hasSignIn } from '../document/app.ts'
 import { languageProblems } from './languages.ts'
 import { checkAnchor } from './anchors.ts'
-import { checkApp, imageOriginProblems } from './app.ts'
+import { checkApp, imageOriginProblems, siteActionProblems } from './app.ts'
+import { conditionedRequired } from './conditioned.ts'
 import { checkBarOff } from './disabled.ts'
 import {
   checkClosedby,
@@ -33,6 +34,8 @@ export const SITE: SiteChecks = {
   allProblems,
   checkApp,
   imageOriginProblems,
+  siteActionProblems,
+  conditionedRequired,
   checkAnchor,
   checkClosedby,
   checkDialogName,

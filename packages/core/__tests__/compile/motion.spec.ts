@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { withPattern } from '../withPattern.ts'
@@ -334,7 +335,15 @@ test('native fallback membership is per rendered owner, including when a scrollp
   const doc = siteWith([track('outside'), inside, dark, gone])
   doc.look.dark = 'light'
   const [home] = doc.pages
-  const p = prepare(doc, [home.root, doc.header, doc.footer], { registry })
+  const p = prepare(
+    doc,
+    [home.root, doc.header, doc.footer],
+    { registry },
+    undefined,
+    undefined,
+    undefined,
+    SITE_PARTS,
+  )
   const rendered = new Map<Node, HtmlNode>()
   const site = siteElement(doc, home, p, { used: false }, rendered)
   const result = motionCss(p.trees, site, rendered, registry, p)

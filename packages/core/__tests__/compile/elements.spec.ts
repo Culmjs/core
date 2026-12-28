@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { count } from '../../src/document/index.ts'
@@ -25,7 +26,13 @@ const doc = { pages: [] } as ElementCtx['doc']
 const base = (
   classOf: [string, string][] = [['t', 'c0']],
   mode: 'edit' | 'live' = 'live',
-): ElementCtx => ({ doc, links, mode, classOf: new Map(classOf) })
+): ElementCtx => ({
+  doc,
+  links,
+  mode,
+  parts: SITE_PARTS,
+  classOf: new Map(classOf),
+})
 const html = (
   w: Node,
   mode: 'edit' | 'live' = 'live',

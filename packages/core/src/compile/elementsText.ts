@@ -8,7 +8,6 @@ import { codeLanguage } from '../document/codeLanguages.ts'
 import { wordings, type WordRun } from '../document/whenProps.ts'
 import { codeRunKey } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
-import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
 import {
   SAFE_ID,
   TAGS,
@@ -24,73 +23,8 @@ import {
   type Inner,
 } from './elementsBase.ts'
 import { type HtmlNode } from './html.ts'
-import { href, knownMedia, linkProps, addressWords, mediaKey } from './links.ts'
+import { href, linkProps, addressWords, mediaKey } from './links.ts'
 import { pictureAttrs } from './pictures.ts'
-
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-}
-
-/** Text with its character references resolved (the writer escapes it again), or null for a reference it does not know. */
-function decode(s: string): string | null {
-  let ok = true
-  const out = s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (_, e: string) => {
-    const code =
-      e[0] === '#'
-        ? e[1] === 'x' || e[1] === 'X'
-          ? parseInt(e.slice(2), 16)
-          : parseInt(e.slice(1), 10)
-        : NaN
-    const bad =
-      e[0] === '#'
-        ? !(code >= 1 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff))
-        : !Object.hasOwn(ENTITIES, e)
-    if (bad) ok = false
-    return bad ? '' : e[0] === '#' ? String.fromCodePoint(code) : ENTITIES[e]
-  })
-  return ok ? out : null
-}
-
-/**
- * MathML from temml that `mathOk` passed, as elements. Every `<` opens a tag from the same allow-list, so nothing else can appear;
- * tags that do not nest, or a character reference outside the five and the numeric ones, write nothing.
- */
-export function parseMath(src: string): HtmlNode[] | null {
-  const root: HtmlNode = { tag: 'math-root', children: [] }
-  const open: HtmlNode[] = [root]
-  const top = () => open[open.length - 1].children!
-  for (let i = 0; i < src.length;) {
-    const lt = src.indexOf('<', i)
-    const chunk = src.slice(i, lt < 0 ? undefined : lt)
-    if (chunk) {
-      const t = decode(chunk)
-      if (t === null) return null
-      top().push(t)
-    }
-    if (lt < 0) break
-    const m = MATH_TAG.exec(src.slice(lt, lt + 2000))
-    if (!m || !MATH_TAGS.has(m[2])) return null
-    i = lt + m[0].length
-    if (m[1]) {
-      if (open.pop()?.tag !== m[2] || !open.length) return null
-      continue
-    }
-    const attrs: Attrs = {}
-    for (const a of m[3].matchAll(/([A-Za-z]+)=(?:"([^"<>]*)"|'([^'<>]*)')/g)) {
-      const v = decode(a[2] ?? a[3])
-      if (v === null || !MATH_ATTRS.has(a[1])) return null
-      attrs[a[1]] = v
-    }
-    const e: HtmlNode = { tag: m[2], attrs, children: [] }
-    top().push(e)
-    if (!m[4]) open.push(e)
-  }
-  return open.length === 1 ? (root.children as HtmlNode[]) : null
-}
 
 /** The language of a text, a run or a button, where it says one; a surface writes none (`surface.lang`). */
 const langAttr = (v: unknown, ctx: Build['ctx']) =>
@@ -104,10 +38,7 @@ function runs(b: Build): (HtmlNode | string)[] {
     if (!isObj(r)) return null
     if (r?.br === true) return { tag: 'br' }
     // MathML is written as elements, but only after the same allow-list check the editor ran at save.
-    if (typeof r?.math === 'string') {
-      const m = mathOk(r.math) ? parseMath(r.math) : null
-      return m && el('span', {}, m)
-    }
+    if (typeof r?.math === 'string') return ctx.parts?.mathRun(r.math) ?? null
     const words = typeof r?.text === 'string' ? r.text : null
     // Code: a run's colours are a class the page's CSS defines once, not a style on every token.
     if (code) {
@@ -192,21 +123,7 @@ function runs(b: Build): (HtmlNode | string)[] {
  */
 const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
   const f = typeof id === 'string' ? b.ctx.links.file(id) : undefined
-  const held = b.ctx.availableMedia
-  if (f && held && /^\/(?!\/)/.test(f) && !knownMedia(f, held)) {
-    const stem = (x: string) =>
-      x
-        .toLowerCase()
-        .replace(/^\/assets\//, '')
-        .replace(/\.\w+$/, '')
-    const near = [...held].find(x => stem(x) === stem(f))
-    b.ctx.missingMedia?.set(`${b.w.id} ${prop} ${String(id)}`, {
-      code: 'INVALID_NODE',
-      message: `The file "${String(id)}" is not among the site's files. A file name matches letter for letter: capitals and accents count, and so does the ending.${near ? ` Write "${near.replace(/^\/assets\//, '')}".` : ''}`,
-      nodeId: b.w.id,
-      path: `props.${prop}`,
-    })
-  }
+  if (f) b.ctx.parts?.missing(b, id, prop, f)
   return f
 }
 
@@ -443,7 +360,7 @@ const checksFirst = (w: Node) =>
   )
 
 /** A button with a link, or a bound link a live row fills in (`data-l-href`), is an `<a>`. */
-const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
+export const linked = (w: Node) => !!w.props?.link || !!w.bind?.link
 
 /**
  * Whether a button kind draws as a `<button>` (the look's label font applies) and not as a link `<a>`: one with no link is a `<button>`, so the keyboard reaches it.
@@ -456,49 +373,6 @@ export function rendersButton(
   return (
     ctx.tabs?.get(w.id)?.role === 'tab' || !!commandOf(w, ctx) || !linked(w)
   )
-}
-
-/** Kinds that only show something: a layer of these alone, with no link, can be read out as one description. */
-const SHOWN_ONLY = new Set([
-  'text',
-  'icon',
-  'image',
-  'shape',
-  'divider',
-  'box',
-  'row',
-  'column',
-  'grid',
-])
-const readsOut = (w: Node): boolean =>
-  SHOWN_ONLY.has(w.kind) &&
-  !linked(w) &&
-  !(Array.isArray(w.props?.runs) ? w.props.runs : []).some(
-    r => isObj(r) && 'link' in r && r.link !== undefined,
-  ) &&
-  (w.children ?? []).every(readsOut)
-
-/**
- * What a button that opens its layer on hover carries on a published page: the mark the hover script reads and, when the layer holds words and
- * pictures only (a tooltip), `aria-describedby`, so a screen reader says them with the button. A layer with a link or a control is not flattened
- * into a description: the button says whether it is open, as any popover's does.
- */
-const onHover = ({ p, ctx, attrs }: Build, cmd: Attrs): Attrs => {
-  if (
-    ctx.mode !== 'live' ||
-    ctx.surface ||
-    p.openOn !== 'hover' ||
-    !['toggle', 'show'].includes(String(cmd.popovertargetaction))
-  )
-    return {}
-  const layer = ctx.targets?.get(p.opens as string)
-  return {
-    'data-hover': true,
-    'aria-describedby':
-      layer && readsOut(layer) && !attrs['aria-description']
-        ? domId(layer.id)
-        : undefined,
-  }
 }
 
 function button(b: Build): HtmlNode {
@@ -590,7 +464,7 @@ function button(b: Build): HtmlNode {
   if (ctx.tabs?.get(w.id)?.role === 'tab') return real()
   // A command button needs a target in the same document: the browser does the rest.
   const cmd = commandOf(w, ctx)
-  if (cmd) return real({ ...cmd, ...onHover(b, cmd) })
+  if (cmd) return real({ ...cmd, ...ctx.parts?.onHover(b, cmd) })
   // With no link a button is a real button, so the keyboard reaches it and a screen reader announces it. Only the button validation counts
   // as a submit on a surface; one that changes a state or scrolls does not submit; a form's other button submits it, which an `a` can't
   // (including inside row/column/grid/box nested under a form).

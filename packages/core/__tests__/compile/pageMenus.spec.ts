@@ -45,7 +45,9 @@ const nav = (d: SiteDocument, page: string, lang?: string) => {
   return {
     html: r.html,
     css: r.css,
-    nav: m?.replace(/ (class|data-\w+)="[^"]*"/g, '').replace(/ data-read\b/g, ''),
+    nav: m
+      ?.replace(/ (class|data-\w+)="[^"]*"/g, '')
+      .replace(/ data-read\b/g, ''),
   }
 }
 const DOCS: P[] = [

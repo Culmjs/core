@@ -20,6 +20,7 @@ import { test } from 'node:test'
 import { brotliCompressSync } from 'node:zlib'
 import { LOOK } from '../../packages/core/__tests__/kit.ts'
 import { everything, P } from '../../packages/surface/__tests__/kit.ts'
+import { ask, PROBES } from '../../packages/surface/__tests__/siteOnly.ts'
 import {
   createSurface,
   type Surface,
@@ -33,7 +34,7 @@ test('client.js is self-contained and deterministic', async t => {
   t.diagnostic(
     `client.js: ${Buffer.byteLength(text)} B raw, ${brotli} B Brotli`,
   )
-  // provisional: 171,167 with this lane's cuts, set again when the lanes of beta.11 are together
+  // provisional: 173,314 with forms, lists and surfaces together, set again when text and motion are in
   assert.ok(brotli <= 175_000, `client.js is ${brotli} B Brotli`)
   assert.doesNotMatch(text, /\bimport\s*[\s{("'*]/) // same regex as the mount.js test
   assert.doesNotMatch(text, /\beval\(|new Function\b/)
@@ -45,10 +46,11 @@ test('client.js is self-contained and deterministic', async t => {
     /data-plausible|data-umami|api\/event|culm:nav|__culmBeaconLocal|analytics\.plausible|analytics\.umami|googletagmanager|google-analytics|facebook\.net|usefathom|cloudflareinsights|data-ga4|data-gtm|data-meta-pixel|data-fathom|data-cloudflare|analytics\.vendors|widenPolicy|fbevents|gtag|s-consent|culm-consent|Cookie choice|analytics cookies/,
   )
   // the checks only a site runs (`validate/siteChecks.ts`), one sentence of each large file, and what only a site draws (`compile/siteParts.ts`):
-  // the languages of code colours, the menus of a set of pages and the search
+  // the languages of code colours, the menus of a set of pages, the search, MathML, what a page posts, a framed island, a layer beside its
+  // button and what the page's scroll moves
   assert.doesNotMatch(
     text,
-    /A dialog needs a name|nothing a tool can run|The not-found page is one page|a live list copies every row|A state trigger needs|namespace satisfies|instanceof synchronized|\[rel=next\]|flex-direction:column;flex-wrap:nowrap|_culm\/-|_culm\/search/,
+    /A dialog needs a name|nothing a tool can run|The not-found page is one page|a live list copies every row|A state trigger needs|namespace satisfies|instanceof synchronized|\[rel=next\]|flex-direction:column;flex-wrap:nowrap|_culm\/-|_culm\/search|<\/math>|allow-scripts|animation-timeline:scroll\(root\)|s-ghost|Only a runtime surface can have an action|but this change puts it in repeated rows/,
   )
   // the final statement only: the bundle's strings contain `export { name as default }`
   const tail = text.match(/export\s*\{([^}]*)\};?\s*$/)
@@ -183,6 +185,42 @@ test('client.js answers every line of the recorded streams, and draws them, as t
   await withClient(m => {
     for (const f of files)
       assert.deepEqual(run(m, f), run({ createSurface, createRegistry }, f), f)
+  })
+})
+
+/** Every refusal inside an answer. */
+const refusals = (v: unknown): { code?: string; rule?: string }[] =>
+  v && typeof v === 'object'
+    ? [
+        ...('code' in v && 'message' in v ? [v as { code?: string }] : []),
+        ...Object.values(v).flatMap(refusals),
+      ]
+    : []
+
+test('client.js refuses every setting of a site, and takes those of forms and lists, in the words of the source', async () => {
+  const same = (v: unknown) => JSON.parse(JSON.stringify(v)) as { ok: boolean }
+  assert.ok(PROBES.length > 500)
+  await withClient(m => {
+    let taken = 0
+    for (const p of PROBES) {
+      const said = same(ask(m, p))
+      assert.deepEqual(
+        said,
+        same(ask({ createSurface, createRegistry }, p)),
+        p.name,
+      )
+      if (said.ok) taken++
+      if (!p.says) continue
+      assert.equal(said.ok, false, p.name)
+      const rules = refusals(said).map(r => r.rule ?? r.code)
+      // a use of a piece may not change such a setting at all
+      assert.ok(
+        rules.includes(p.says) ||
+          (p.way === 'use' && rules.includes('INVALID_NODE')),
+        `${p.name}: ${rules.join()}`,
+      )
+    }
+    assert.ok(taken > 80, `${taken} taken`)
   })
 })
 

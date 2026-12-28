@@ -1,10 +1,11 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Look, Node } from '../../src/document/index.ts'
 import { writeHtml } from '../../src/compile/index.ts'
 import { toElements } from '../../src/compile/elements.ts'
 import { blobPath } from '../../src/compile/elementsShape.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { compilePage } from '../../src/compile/index.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 import { validateSite } from '../../src/validate/index.ts'
@@ -33,6 +34,7 @@ const html = (w: Node) =>
       doc: { pages: [] },
       links,
       mode: 'live',
+      parts: SITE_PARTS,
       classOf: new Map([[w.id, 'c0']]),
     } as ElementCtx)!,
   )

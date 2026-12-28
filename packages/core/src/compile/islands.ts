@@ -30,7 +30,7 @@ export type IslandUse = {
  * brokers its messages (`data-f` names the island, `data-f-x` is the most the frame may grow to, `data-f-c` is what `init` tells it). The
  * editor and a measured page do not run it: they draw the fallback and the reserved height. A node that runs nowhere is the fallback alone.
  */
-export function islandElement(b: Build): HtmlNode {
+export function siteIsland(b: Build): HtmlNode {
   const { p, ctx, attrs } = b
   const def =
     typeof p.island === 'string' ? ctx.islands?.get(p.island) : undefined
@@ -38,18 +38,6 @@ export function islandElement(b: Build): HtmlNode {
   const where = def && !def.drawn ? runsIn(def, p) : 'refused'
   const reserve = (h: number) =>
     `${attrs.style ? attrs.style + ';' : ''}min-height:${h}px`
-  // the mount puts the element the product draws in at the slot; until then, and without it, the slot shows the fallback
-  if (ctx.surface)
-    return el(
-      'div',
-      {
-        ...a,
-        ...(def && { style: reserve(def.size.h) }),
-        'data-i': p.island as string,
-        'data-i-c': JSON.stringify(p.settings ?? {}),
-      },
-      [el('slot', { name: `i-${attrs['data-id'] as string}` }, b.kids())],
-    )
   // Fails closed: only an island that runs in the page is given to the page's script, and only one that runs framed gets a frame. Validation says why for the rest.
   if (def && where === 'page') {
     a.style = reserve(def.size.h)

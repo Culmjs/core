@@ -69,7 +69,9 @@ export function pageMenu(
       items: [
         nested(list, h =>
           // `data-read`: the script of `current: "auto"` says which part is being read
-          el('a', live ? { href: `#${h.id}`, 'data-read': true } : {}, [h.words]),
+          el('a', live ? { href: `#${h.id}`, 'data-read': true } : {}, [
+            h.words,
+          ]),
         ),
       ],
       name: labelOf(ctx, 'onThisPage'),

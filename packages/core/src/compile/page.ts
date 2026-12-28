@@ -141,8 +141,7 @@ import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { SEARCH_CSS, TOOLS_CSS, type classNames } from './stylesRules.ts'
-import { valueChoices } from '../document/choices.ts'
-import { lowerRows, rowMarks, writeCounts } from './rows.ts'
+import { lowerRows, writeCounts } from './rows.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -173,7 +172,7 @@ import { formSource, sitePolicy } from './policy.ts'
 import { lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
 import { withWordings } from '../document/whenProps.ts'
-import { followIn, offers } from '../document/follows.ts'
+import { offers } from '../document/follows.ts'
 
 export type CompileOptions = {
   registry: Registry
@@ -283,6 +282,13 @@ export function checkedInput(
     surface,
     SITE,
     surface ? undefined : judgedAlready(doc, options.registry),
+    {
+      problems: [
+        ...optionProblems(options),
+        ...alternateProblems(options.alternates, doc),
+      ],
+      rows: rowPages,
+    },
   )
   return analytics.length
     ? { doc, problems: [...analytics, ...checked.problems] }
@@ -296,12 +302,11 @@ export function checkedInputWith(
   surface: SurfaceProfile | undefined,
   site: SiteChecks | undefined,
   known?: ReturnType<typeof checkedCore>,
+  /** What a page alone has: the problems of its own options, and the step that makes a page of each row. */
+  page?: { problems: Problem[]; rows: typeof rowPages },
 ) {
   const { registry, data } = options
-  const bad = [
-    ...optionProblems(options),
-    ...alternateProblems(options.alternates, doc),
-  ]
+  const bad = page?.problems ?? fontBaseProblems(options.fontBase)
   const checked = known ?? checkedCore(doc, registry, surface, site)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
@@ -315,9 +320,10 @@ export function checkedInputWith(
       Object.hasOwn(rows, s.name) ? checkRows(s, rows[s.name], !!surface) : [],
     )
   // a page made from each row is those pages from here on
-  const made = wrong.length
-    ? { doc: checked.doc, problems: wrong }
-    : rowPages(checked.doc, rows as Data['rows'])
+  const made =
+    wrong.length || !page
+      ? { doc: checked.doc, problems: wrong }
+      : page.rows(checked.doc, rows as Data['rows'])
   return {
     doc: made.doc,
     effects: checked.effects,
@@ -354,8 +360,18 @@ export const lostTagProblems = (
   }))
 
 /** A font address is written bare into `url(...)`: it must be a plain path or address. */
+const fontBaseProblems = (f: unknown): Problem[] =>
+  f === undefined ||
+  (typeof f === 'string' && urlOk(f) && !/["'()\\;{}<>\s]/.test(f))
+    ? []
+    : [
+        {
+          code: 'INVALID_DOCUMENT',
+          message: 'fontBase must be a plain path or web address.',
+          path: 'fontBase',
+        },
+      ]
 export function optionProblems(o: CompileOptions): Problem[] {
-  const f = o.fontBase
   const bad = (message: string, path: string): Problem => ({
     code: 'INVALID_DOCUMENT',
     message,
@@ -368,10 +384,7 @@ export function optionProblems(o: CompileOptions): Problem[] {
     o.mode === 'measure'
       ? []
       : [bad('mode must be "live", "edit" or "measure".', 'mode')]),
-    ...(f === undefined ||
-    (typeof f === 'string' && urlOk(f) && !/["'()\\;{}<>\s]/.test(f))
-      ? []
-      : [bad('fontBase must be a plain path or web address.', 'fontBase')]),
+    ...fontBaseProblems(o.fontBase),
     ...(o.assetOrigins === undefined ||
     (Array.isArray(o.assetOrigins) && o.assetOrigins.every(originOk))
       ? []
@@ -669,14 +682,12 @@ export function prepare(
       children: done.map(d => d.tree),
     }),
   )
-  const following = surface
-    ? undefined
-    : followIn(worded, worded.children![1], doc.values)
+  const following = parts?.followIn(worded, worded.children![1], doc.values)
   const shell = following?.tree ?? worded
   const follow = following?.follow
   parts?.colourCode(shell, doc.look, styles)
   writeCounts(shell)
-  const apart = r.mode === 'live' && !surface ? toolsApart(shell) : []
+  const apart = (r.mode === 'live' && parts?.toolsApart(shell)) || []
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth === true,
@@ -703,12 +714,11 @@ export function prepare(
     parts,
     shell,
     ...(follow && { follow }),
-    ...(r.mode === 'live' && !surface
-      ? {
-          rows: rowMarks(shell, r.links.file),
-          valueChoices: valueChoices(shell, doc.values),
-        }
-      : {}),
+    ...(r.mode === 'live' &&
+      parts && {
+        rows: parts.rowMarks(shell, r.links.file),
+        valueChoices: parts.valueChoices(shell, doc.values),
+      }),
     trees: shell.children!,
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
@@ -717,29 +727,6 @@ export function prepare(
     unset: done.flatMap(d => d.unset),
     apart,
   }
-}
-
-/** The buttons whose `filter`, `more` or `turn` names a list inside a row they are not in: each row has a copy under a name of its own, so the button finds none. */
-function toolsApart(shell: Node): { id: string; path: string; list: string }[] {
-  const ids = new Set<string>()
-  const rows = new Set<string>()
-  walk(shell, w => {
-    ids.add(w.id)
-    // the names a copy had before it was in this row, and in the row around that one
-    for (let i = w.id.indexOf('~'); i > 0; i = w.id.indexOf('~', i + 1))
-      rows.add(w.id.slice(0, i))
-  })
-  const out = new Map<string, { id: string; path: string; list: string }>()
-  walk(shell, w => {
-    ;(Array.isArray(w.on) ? w.on : []).forEach((t, i) => {
-      const d = isObj(t?.do) ? (t.do as Record<string, unknown>) : {}
-      const list = d.filter ?? d.more ?? d.turn
-      if (typeof list !== 'string' || ids.has(list) || !rows.has(list)) return
-      const id = w.id.split('~')[0]!
-      out.set(`${id} ${i}`, { id, path: `on.${i}`, list: list.split('~')[0]! })
-    })
-  })
-  return [...out.values()]
 }
 
 /** Every font the look, the styles and the runs of the trees name, once each. */

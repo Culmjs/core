@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
@@ -351,6 +352,7 @@ test('fails closed: an island of a plug-in that is not in-page, or a package isl
       doc: { pages: [] },
       links,
       mode: 'live',
+      parts: SITE_PARTS,
       classOf: new Map(),
       islands: new Map([['counter', def]]),
     })

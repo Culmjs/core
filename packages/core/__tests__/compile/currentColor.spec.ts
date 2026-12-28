@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import '../asWritten.ts'
 import assert from 'node:assert/strict'
 import { withPattern } from '../withPattern.ts'
@@ -24,6 +25,7 @@ const html = (w: Node) =>
       doc: { pages: [] },
       links,
       mode: 'live',
+      parts: SITE_PARTS,
       classOf: new Map([[w.id, 'c0']]),
     } as ElementCtx)!,
   )

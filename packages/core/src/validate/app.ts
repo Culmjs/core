@@ -18,7 +18,9 @@ import {
   originOk,
 } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
+import { idOf } from './common.ts'
 import { redirectProblems } from './redirects.ts'
+import { eachNode } from './surface.ts'
 
 const VALUE_KEYS = new Set([
   'name',
@@ -704,4 +706,23 @@ function checkGrants(
         `${at}.source`,
       )
   })
+}
+
+/** `action` belongs to runtime surfaces. */
+export function siteActionProblems(
+  doc: SiteDocument,
+  registry: Registry,
+): Problem[] {
+  const out: Problem[] = []
+  eachNode(doc, registry.limits.depth, w => {
+    if (w.action !== undefined)
+      out.push({
+        code: 'POLICY_VIOLATION',
+        message: 'Only a runtime surface can have an action.',
+        rule: 'surface.action',
+        nodeId: idOf(w),
+        path: 'action',
+      })
+  })
+  return out
 }

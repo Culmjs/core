@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Look, Node, Pattern } from '../../src/document/index.ts'
-import { compileStyles } from '../../src/compile/styles.ts'
+import { compileStyles } from '../compileStyles.ts'
 import { checkStyle } from '../../src/style/decl.ts'
 import { validateSite } from '../../src/validate/index.ts'
 import { TILES } from '../../src/validate/tree.ts'

@@ -1,3 +1,4 @@
+import { SITE_PARTS } from '../../src/compile/siteParts.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -47,6 +48,7 @@ const ctx = (extra: Partial<ElementCtx> = {}): ElementCtx => ({
   doc: { pages: [] } as ElementCtx['doc'],
   links: { page: s => s, file: s => s, form: () => '/_forms' },
   mode: 'live',
+  parts: SITE_PARTS,
   classOf: new Map(),
   ...extra,
 })
@@ -271,10 +273,18 @@ test('component_part_id', () => {
     plans.map(p => p.node),
     ['u1.part'],
   )
-  const p = prepare(doc, [doc.pages[0]!.root], {
-    registry,
-    links: { page: s => s, file: s => s },
-  })
+  const p = prepare(
+    doc,
+    [doc.pages[0]!.root],
+    {
+      registry,
+      links: { page: s => s, file: s => s },
+    },
+    undefined,
+    undefined,
+    undefined,
+    SITE_PARTS,
+  )
   const root = toElements(p.trees[0]!, ctx({ ...toolMarks(plans), ids: true }))!
   assert.match(
     writeHtml(root),

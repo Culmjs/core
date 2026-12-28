@@ -17,7 +17,12 @@ import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
 import { templateIndex } from '../document/tree.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
-import type { checkApp, imageOriginProblems } from './app.ts'
+import type {
+  checkApp,
+  imageOriginProblems,
+  siteActionProblems,
+} from './app.ts'
+import type { conditionedRequired } from './conditioned.ts'
 import type { hasSignIn } from '../document/app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
@@ -101,6 +106,8 @@ export type SiteChecks = {
   allProblems?: typeof allProblems
   checkApp?: typeof checkApp
   imageOriginProblems?: typeof imageOriginProblems
+  siteActionProblems?: typeof siteActionProblems
+  conditionedRequired?: typeof conditionedRequired
   checkAnchor?: typeof checkAnchor
   checkClosedby?: typeof checkClosedby
   checkDialogName?: typeof checkDialogName
