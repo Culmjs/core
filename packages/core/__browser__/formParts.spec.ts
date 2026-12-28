@@ -340,7 +340,7 @@ test('a state follows each kind of control, and a block, by what is filled and r
         ...node('fm', 'form', [
           node('blk', 'column', [
             ask('a'),
-            field('h', { required: true }, when('sa', 'yes')),
+            field('h', { input: 'email', required: true }, when('sa', 'yes')),
             field('em', { input: 'email', required: true }),
           ]),
           field('sel', { input: 'select', options: yesNo }),
@@ -386,8 +386,14 @@ test('a state follows each kind of control, and a block, by what is filled and r
       assert.deepEqual([await is('mail'), await is('ok')], ['on', 'on'])
       await p.evaluate(choose('a', 'yes'))
       assert.equal(await is('ok'), 'off')
-      await p.evaluate(type('h', 'x'))
+      await p.evaluate(type('h', 'x@a.example'))
       assert.equal(await is('ok'), 'on')
+      // what is wrong in it counts no more once it hides
+      await p.evaluate(type('h', 'x'))
+      assert.equal(await is('ok'), 'off')
+      await p.evaluate(choose('a', 'no'))
+      assert.equal(await is('ok'), 'on')
+      await p.evaluate(choose('a', 'yes'))
       // a select, and an option the state has no value for
       await p.evaluate(type('sel', 'yes'))
       assert.equal(await is('ssel'), 'yes')
@@ -419,7 +425,7 @@ test('a state follows each kind of control, and a block, by what is filled and r
       assert.equal(await is('sa'), 'yes')
       // a form that comes later, with controls named like the methods of a form
       await p.evaluate(`document.querySelector('main').insertAdjacentHTML('beforeend', \`
-        <form id="new" data-s-n="off" data-sf="n:t:off.on"><input name="getAttribute"><input name="querySelectorAll"><input name="setAttribute">
+        <form id="new" data-w='[["","",{"o":0}]]' data-s-n="off" data-sf="n:t:off.on"><input name="getAttribute"><input name="querySelectorAll"><input name="setAttribute">
           <label data-fo="t"><input type="checkbox" name="tick"></label>
           <label data-w='[["","",{"o":1}],["s-n","on",{"o":0}]]'><input name="late"></label></form>\`)`)
       assert.equal(await off('late'), true)
@@ -992,7 +998,7 @@ test('words are said once, where the visitor is, and leave; none are said for wh
       await put('main p', 'Total 12')
       await wait(150)
       assert.deepEqual(await p.evaluate(said), [[false, 'Total 12']])
-      const size = `(r => [r.width, r.height])(document.querySelector('[role=status]').getBoundingClientRect())`
+      const size = `(r => [r.width, r.height])([...document.querySelectorAll('[role=status]')].find(s => !s.closest('dialog')).getBoundingClientRect())`
       assert.ok(
         (await p.evaluate<number[]>(size)).every(n => n <= 1),
         'not seen on the page',
