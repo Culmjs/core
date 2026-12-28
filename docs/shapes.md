@@ -122,7 +122,7 @@ The numbers of the axis, and the shares of a donut, are written as the page's la
 
 On a right-to-left page a chart is turned round: the first value stands at the right, and so do the numbers of the axis and the start of the legend. Write your values and labels in their own order, first to last, in every language. `"dir": "ltr"` or `"dir": "rtl"` on a chart keeps one direction on every page.
 
-`format` on a bar, line or area chart adds a currency, a unit, or both:
+`format` on a bar, line or area chart adds a currency, a unit, or both. It is refused with `"grid": false`, which draws no numbers:
 
 | Key        | Value                                                                                                                                                                                                                                 |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

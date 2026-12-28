@@ -448,6 +448,19 @@ test('a format that is empty, or on a chart with no axis, is refused in words', 
       bad({ chart, format: { unit: '%' } }),
       'has a format, which only the axis of a bar, line or area chart uses.',
     )
+  assert.equal(
+    bad({ grid: false, format: { unit: '%' } }),
+    'has a format, and "grid": false, which leaves out the numbers it is for: take one of the two out.',
+  )
+  assert.equal(bad({ grid: true, format: { unit: '%' } }), null)
+})
+
+test('a min and a max too close to tell apart are refused in words', () => {
+  assert.equal(
+    bad({ chart: 'line', ...of(1e9), min: 1e9 - 1e-6, max: 1e9 }),
+    'has a min and a max too close to tell apart on an axis: leave one of them out, or give the values in a smaller unit.',
+  )
+  assert.equal(bad({ chart: 'line', ...of(1), min: 0.999, max: 1 }), null)
 })
 
 test('on a chart turned round, money keeps its sign, and a unit in Hebrew or Arabic letters is in the page’s font', () => {

@@ -1319,6 +1319,8 @@ export function geometryBad(v: unknown): string | null {
       if (v.format !== undefined) {
         if (v.chart === 'donut' || v.chart === 'spark')
           return 'has a format, which only the axis of a bar, line or area chart uses.'
+        if (v.grid === false)
+          return 'has a format, and "grid": false, which leaves out the numbers it is for: take one of the two out.'
         const { currency, unit } = v.format as Record<string, unknown>
         if (currency === undefined && unit === undefined)
           return 'has an empty format: give it a currency, a unit or both.'
