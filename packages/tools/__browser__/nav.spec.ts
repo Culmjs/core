@@ -1152,6 +1152,14 @@ test('tabs: a browser that refuses the storage leaves each tab with its own valu
   await quiet()
   assert.equal(await p.evaluate(`__culm.get('q')`), 'alone')
   assert.equal(await other.evaluate(`__culm.get('q')`), '')
+  // another value that changes, or an event of the other storage, does not take the value the tab could not store
+  await other.evaluate(`__culm.set('n', 5)`)
+  await until(p, `__culm.get('n') === 5`)
+  assert.equal(await p.evaluate(`__culm.get('q')`), 'alone')
+  await p.evaluate(
+    `dispatchEvent(new StorageEvent('storage', { key: 'culm-v-q', storageArea: sessionStorage }))`,
+  )
+  assert.equal(await p.evaluate(`__culm.get('q')`), 'alone')
   // blocked: reading the storage itself throws
   await p.evaluate(`__room(), __culm.set('q', 'shared')`)
   await until(other, `__culm.get('q') === 'shared'`)
