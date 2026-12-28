@@ -194,7 +194,8 @@ function draw(
   grand: Kind | null,
   head: Head,
 ): HtmlNode | null {
-  const { mode, classOf } = ctx
+  const { classOf } = ctx
+  const mode = ctx.mode
   if (w.kind === 'instance') return null
   if (mode === 'live' && LAYOUT_WORDS.every(l => !shownOn(w, l))) return null
   const spec = kindSpec(w.kind, ctx.kinds)

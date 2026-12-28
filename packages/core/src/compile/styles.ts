@@ -376,7 +376,7 @@ export function prepareStyles(
   // on a page that marks its own links the current layer also follows a part being read
   let marksLinks = false
   walk(t, w => {
-    marksLinks ||= w.props?.current === 'auto'
+    marksLinks ||= !!ctx.parts && w.props?.current === 'auto'
   })
   /** The layers a link or a submit opens on hover: it names its layer by `data-hover` and not by `commandfor`. */
   const hoverLinks = new Set<string>()
@@ -611,7 +611,9 @@ export function prepareStyles(
     const reversed = props.reversed === true
     // `expand` runs before compiling, so the children are the real items.
     const count = w.children?.length ?? 0
+    // `ctx.parts`: a surface takes no embed, layer, site value or open page, so its client needs none of this (scripts/build-client.ts)
     const embed =
+      ctx.parts &&
       w.kind === 'embed' &&
       typeof props.provider === 'string' &&
       Object.hasOwn(EMBEDS, props.provider)
@@ -850,7 +852,7 @@ export function prepareStyles(
     // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
     // A field of the row: `data-row` on the block lists the places of the entries that hold, so rows share one class and no value of theirs is in the CSS.
     const whenAt = (x: NonNullable<typeof st.when>[number]) => {
-      const site = siteStateOk(x?.state)
+      const site = !!ctx.parts && siteStateOk(x?.state)
       const state: unknown = x?.state
       if (itemStateOk(state))
         return { site, at: `[data-row~="${st.when!.indexOf(x)}"]` }
@@ -932,7 +934,7 @@ export function prepareStyles(
         ? openingPlan(w.kind, props, st, spec.styles)
         : undefined
     const opening = plan?.plays ? st.base!.transition : undefined
-    const isLayer = !!plan?.plays && plan.layer
+    const isLayer = !!ctx.parts && !!plan?.plays && plan.layer
     // the looks a block opens to (each with where it applies) and what each starts from
     const looks = plan?.plays
       ? plan.looks.flatMap(l => {
@@ -1885,7 +1887,7 @@ export function prepareStyles(
         ? (cls: string) => holdRules(cls, opening, isLayer, ownTransition)
         : undefined
     // a dialog's `::backdrop`: its `backdrop` fill, and a fade that follows the plan above (the one judge of whether `opening` plays); the editor draws a layer in place, which has none
-    const dialog = ctx.mode === 'live' && props.layer === 'dialog'
+    const dialog = ctx.parts && ctx.mode === 'live' && props.layer === 'dialog'
     const dim = dialog ? st.base?.backdrop : undefined
     const fade = dialog && plays
     const light = (id: string) => {

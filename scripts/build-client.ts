@@ -27,7 +27,8 @@ const LEFT_OUT: Record<string, (source: string) => string> = {
   },
   'document/shader/check.ts': () => `
     const ok = () => ({ ok: true, cost: { passes: 0, reads: 0, ops: 0, bytes: 0 } })
-    export { ok as checkEffectShader, ok as checkShader }`,
+    export { ok as checkEffectShader, ok as checkShader }
+    export const refusal = () => ''`,
   'compile/pictures.ts': () => `
     export const planPictures = () => new Map()
     export const pictureAttrs = () => undefined`,

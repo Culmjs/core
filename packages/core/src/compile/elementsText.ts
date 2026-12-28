@@ -294,10 +294,11 @@ export function textElement(b: Build): HtmlNode | null {
           src: f,
           poster,
           // the film script starts it, and writes this state: the browser's own autoplay would ignore reduced motion
-          ...(p.autoplay === true && {
-            'data-auto': p.playing ? `data-s-${str(p.playing)}` : '',
-            preload: poster ? 'none' : 'metadata',
-          }),
+          ...(ctx.parts &&
+            p.autoplay === true && {
+              'data-auto': p.playing ? `data-s-${str(p.playing)}` : '',
+              preload: poster ? 'none' : 'metadata',
+            }),
           // the browser is told of no autoplay, so without controls a visitor could not start it: only an explicit `false` takes them off
           controls: p.controls === false ? undefined : '',
           loop: p.loop ? '' : undefined,

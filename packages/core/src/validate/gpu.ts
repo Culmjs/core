@@ -7,8 +7,7 @@ import {
   type Run,
   type ShaderSettings,
 } from '../document/index.ts'
-import { checkEffectShader } from '../document/shader/check.ts'
-import { builtinOps } from '../document/shader/cost.ts'
+import { checkEffectShader, refusal } from '../document/shader/check.ts'
 import { checkKeys } from '../document/motionSteps.ts'
 import { fieldsOf, isNum, isRecord } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
@@ -29,14 +28,6 @@ import { visibleText } from './required.ts'
 /** What both a shader attachment and a new shader are refused with while the project has shaders off. */
 const GPU_OFF =
   'Shaders are off for this site. Only a person can turn them on: ask them to set "features": { "gpu": true } in culm.json and to start this session again.'
-
-function refusal(rule: string, line: number, got: unknown, limit: unknown) {
-  if (limit === 'defined helper or builtin')
-    return `There is no function "${got}" (line ${line}). A shader may call its own helpers and: ${[...builtinOps.keys()].sort().join(', ')}.`
-  if (limit === '=, +=, -=, *= or /=')
-    return `A shader has no ${got} (line ${line}). Write v = v ${String(got).slice(0, -1)} 2: only +=, -=, *= and /= exist.`
-  return `GPU effect refused by ${rule} at shader line ${line}: ${got} (limit: ${limit}).`
-}
 
 function shaderOk(
   source: string,

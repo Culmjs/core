@@ -1,4 +1,5 @@
 import { isRecord, UNSAFE_FIELDS } from '../rules.ts'
+import { builtinOps } from './cost.ts'
 import { parse } from './parse.ts'
 import {
   refuse,
@@ -101,4 +102,18 @@ export function checkShader(
   settings: ShaderSettings,
 ): ShaderCheck {
   return checkEffectShader(source, settings, false)
+}
+
+/** What a refused shader is told. */
+export function refusal(
+  rule: string,
+  line: number,
+  got: unknown,
+  limit: unknown,
+) {
+  if (limit === 'defined helper or builtin')
+    return `There is no function "${got}" (line ${line}). A shader may call its own helpers and: ${[...builtinOps.keys()].sort().join(', ')}.`
+  if (limit === '=, +=, -=, *= or /=')
+    return `A shader has no ${got} (line ${line}). Write v = v ${String(got).slice(0, -1)} 2: only +=, -=, *= and /= exist.`
+  return `GPU effect refused by ${rule} at shader line ${line}: ${got} (limit: ${limit}).`
 }

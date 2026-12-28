@@ -985,6 +985,45 @@ export const WHOLE: Record<
   },
   navigation: { set: site({ navigation: 'swap' }) },
   languages: { set: site({ languages: [{ code: 'fa' }] }) },
+  'a language that reads right to left': {
+    set: doc => {
+      const [{ root }] = doc.pages as [{ root: Node }]
+      root.children![0]!.style = {
+        base: {
+          margin: [1, 2, 3, 4],
+          borderLeft: { width: 2, color: 'ink' },
+          gradient: {
+            angle: 45,
+            stops: [
+              { color: 'brand', at: 0 },
+              { color: 'ink', at: 100 },
+            ],
+          },
+          align: 'start',
+        },
+      } as never
+      // a chart writes its numbers as the language does
+      root.children!.push({
+        ...NODES['a chart with a format']!.node,
+        id: 'chart',
+      })
+      return {
+        ...doc,
+        languages: [{ code: 'fa', dir: 'rtl', labels: { menu: 'Menu fa' } }],
+      } as never
+    },
+  },
+  customEffects: {
+    set: site({
+      customEffects: [
+        {
+          name: 'fog',
+          source: 'vec4 shade(vec2 uv){ return vec4(1.0); }',
+          settings: {},
+        },
+      ],
+    }),
+  },
   print: { set: site({ print: true }) },
   hideEmails: { set: site({ hideEmails: false }) },
   centreMaxWidth: { set: site({ centreMaxWidth: 'all' }) },
