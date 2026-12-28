@@ -181,6 +181,8 @@ const lostAccept = (was: Node, now?: Node): string[] =>
   )
 /** How many blocks inside a replaced one a warning names. */
 const NAMED = 5
+const named = (blocks: string[]) =>
+  `${blocks.slice(0, NAMED).join(', ')}${blocks.length > NAMED ? ` and ${blocks.length - NAMED} more blocks` : ''}`
 const AGAIN = 'Write them again if they should stay.'
 const UNTICKED = 'It was a box a visitor had to tick, and the new one is not.'
 
@@ -262,6 +264,18 @@ export function writeLosses(
       // without new children the old ones stay, or have an operation of their own
       const drops = op.node.children !== undefined
       const root = rootOf(after, op.tree)!
+      const less = drops
+        ? []
+        : (was.children ?? []).flatMap(c => {
+            const here = now.children?.find(x => x.id === c.id)
+            const lost = here ? lostSlot(c, here) : []
+            return lost.length ? [`"${c.id}" (${lost.join(', ')})`] : []
+          })
+      if (less.length)
+        out.set(
+          `${was.id} slots`,
+          `The blocks in "${was.id}" (${now.kind} now) lost settings of their slot, which it does not take: ${named(less)}.`,
+        )
       walk(was, n => {
         const here = find(root, n.id)
         const accept = n === was || drops ? lostAccept(n, here) : []
@@ -293,7 +307,7 @@ export function writeLosses(
     if (less.length)
       out.set(
         `${was.id} inside`,
-        `Blocks inside "${was.id}" were written again without settings they had, so those are gone: ${less.slice(0, NAMED).join(', ')}${less.length > NAMED ? ` and ${less.length - NAMED} more blocks` : ''}. ${AGAIN}`,
+        `Blocks inside "${was.id}" were written again without settings they had, so those are gone: ${named(less)}. ${AGAIN}`,
       )
   }
   return [...out].map(([id, message]) => ({

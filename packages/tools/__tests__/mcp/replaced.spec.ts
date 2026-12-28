@@ -734,3 +734,36 @@ test('a caption replaced by a button does not hand on what a person accepted for
       /"t" no longer accepts these findings of culm check: contrast\./,
     )
 })
+
+test('a container replaced by one that places its children in another way names what goes of their slots', async () => {
+  const slot = { grow: 0, align: 'stretch' }
+  const t = (id: string, more: Obj) => ({
+    id,
+    kind: 'text',
+    name: id,
+    slot: { ...slot, ...more },
+    props: { runs: [{ text: id }] },
+  })
+  const kids = [
+    t('a', { grow: 3, basis: { n: 200, unit: 'px' } }),
+    t('b', { align: 'center' }),
+    t('c', {}),
+  ]
+  const said = async (kind: string, jsonOps: boolean, more: Obj = {}) => {
+    const box = { id: 'box', kind: 'row', name: 'box', slot, children: kids }
+    const send = await connect(jsonOps, [box])
+    const op = { op: 'replace', id: 'box', node: { kind, ...more } }
+    return jsonOps
+      ? send('write', { page: 'home', ops: [op] })
+      : send('apply', { key: 'k', ops: [{ ...op, tree: { page: 'home' } }] })
+  }
+  for (const jsonOps of [true, false]) {
+    for (const kind of ['grid', 'box'])
+      assert.equal(
+        await said(kind, jsonOps),
+        `The blocks in "box" (${kind} now) lost settings of their slot, which it does not take: "a" (grow, basis), "b" (align).`,
+      )
+    assert.equal(await said('column', jsonOps), '')
+    assert.equal(await said('grid', jsonOps, { children: [] }), '')
+  }
+})

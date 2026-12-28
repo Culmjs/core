@@ -118,6 +118,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A `replace` of a row or a column by a grid or a box names what its children lose of their slots**: `"a" (grow, basis)`. A `move` named them, and `replace` said nothing.
 - **A page write that a language of the header does not fit says to send `setSite` in an `apply` of its own first** (`--full`). It said "in the same apply", which a page write is not in. `--sections`, which has no `apply`, names a person or `--full`.
 - **A `setSite` that leaves out words of the cookie prompt says to send them again**, with the language and the labels. It said that a person must edit them by hand, though nobody meant to change them.
 - **Every write says when a box a visitor had to tick becomes optional**: `update`, `patch`, `setProps` and a use of a piece too, where only `replace` and a page write said it.
