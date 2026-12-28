@@ -19,6 +19,7 @@ import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { checkNotices, loadFolder } from '../folder/load.ts'
+import { tryPlugin } from '../folder/pluginCheck.ts'
 import { nameHint } from './blank.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { linkTextNotices, sharedHostNotices } from '@culmjs/core'
@@ -34,6 +35,7 @@ import { createMcpServer } from '../mcp/server.ts'
 import { listenLocal } from '../mcp/http.ts'
 import { authoringSchema } from '../schema/authoring.ts'
 import { locateFinding } from '../folder/locateFinding.ts'
+import type { Finding, Report } from '@culmjs/core/measure'
 import { renderImage, type RenderInput } from '../render/render.ts'
 import { isObj } from '../shared.ts'
 import {
@@ -100,8 +102,9 @@ Commands:
                                only as it opens); --classes 1 opens no browser, and
                                --pages takes the ids of pages
                                (in a folder with culm-package.json: validate that
-                               package of data; a code plug-in is checked by a
-                               site that lists it)
+                               package of data; for a code plug-in, culm check
+                               --plugin . in its folder runs its code, with your
+                               rights, and tries each of its blocks)
                                --plugin <folder> on dev, build and check runs the
                                plug-in you are writing in that folder, with your
                                rights; give it again for another
@@ -669,6 +672,34 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
     }
   }
 
+  /** Prints what a check measured, and gives its exit code. */
+  const measuredLines = (
+    report: Report,
+    located: (f: Finding) => Finding,
+  ): number => {
+    for (const l of findingLines(report.findings.map(located))) err(`${l}\n`)
+    for (const i of report.incomplete)
+      err(`${readable(i.page)}: ${formatLocated(i.problem)}\n`)
+    const states = report.measured.filter(c => c.state).length
+    if (report.compiled) {
+      out(
+        `Compiled ${report.compiled.length} pages: ${report.findings.length} findings. Class 1 only: nothing was measured in a browser.\n`,
+      )
+      return report.findings.length ? 1 : 0
+    }
+    out(
+      `Measured ${report.measured.length - states} cells${states ? ` and ${states} other states of them` : ''}: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
+    )
+    if (report.skipped?.length)
+      out(
+        `Not looked at${values['no-states'] ? ', since a page is measured as it first opens' : ''}: ${report.skipped.slice(0, 20).join(', ')}${report.skipped.length > 20 ? ` and ${report.skipped.length - 20} more` : ''}.\n`,
+      )
+    return report.incomplete.length
+      ? 2
+      : report.findings.some(failsCheck)
+        ? 1
+        : 0
+  }
   try {
     // a folder with a package manifest is a package: an author checks it before sharing it
     if (
@@ -687,13 +718,58 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       () => true,
       () => false,
     )
+    const plugins = values.plugin ?? []
+    const running = () => {
+      for (const folder of plugins)
+        err(`Running the plug-in in ${readable(folder)} with your rights.\n`)
+    }
+    // no site here: the plug-in is tried by itself
+    if (!exists && command === 'check' && plugins.length) {
+      if (pages)
+        return usage('--pages is for a site: a plug-in alone has none.')
+      running()
+      let code = 0
+      for (const folder of plugins) {
+        const r = await tryPlugin(cwd, folder)
+        if (r.problems.length || !('doc' in r)) {
+          show(r.problems)
+          code = 1
+          continue
+        }
+        let own = 0
+        if (r.doc.pages.length && !classes?.every(c => c === 1)) {
+          const report = await interruptible(() =>
+            (io.measure ?? runMeasure)({
+              doc: r.doc,
+              registry: r.registry,
+              data: r.data,
+              revision: 0,
+              executable: values.chrome,
+              ...(classes ? { classes } : {}),
+              ...(widths ? { widths: widths.map(Number) } : {}),
+              states: !values['no-states'],
+              // a file of the site the block would stand on, which is not here
+              assets: async () => undefined,
+            }),
+          )
+          own = measuredLines(report, f => ({
+            ...f,
+            message: `Block "${r.block.get(f.page)}": ${f.message}`,
+          }))
+        }
+        if (!own) out(`The plug-in ${readable(r.name)} has no problems.\n`)
+        out(`${readable(r.said)}\n`)
+        code = Math.max(code, own)
+      }
+      return code
+    }
     if (!exists) {
       show([
         {
           code: 'INVALID_DOCUMENT',
           message: `culm.json is missing: this is not a Culm project folder.${
             command === 'check' && existsSync(join(cwd, 'package.json'))
-              ? ` culm check covers a site folder and a package of data (${MANIFEST_FILE}). A code plug-in is checked by a site that lists it under plugins in its culm.json: run culm check there.`
+              ? ` culm check covers a site folder and a package of data (${MANIFEST_FILE}). For a code plug-in, culm check --plugin . runs its code and tries each of its blocks.`
               : ''
           }`,
           file: 'culm.json',
@@ -701,9 +777,7 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       ])
       return 1
     }
-    const plugins = values.plugin ?? []
-    for (const folder of plugins)
-      err(`Running the plug-in in ${readable(folder)} with your rights.\n`)
+    running()
     if (command === 'dev') {
       const s = await startDev(cwd, {
         ...(port !== undefined && { port }),
@@ -949,37 +1023,13 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
           assets: p => readAsset(cwd, p),
         }),
       )
-      for (const l of findingLines(
-        report.findings.map(f =>
-          locateFinding(
-            f,
-            p => loaded.map.locateProblem(p) as typeof p,
-            id => loaded.map.pageFile(id),
-          ),
+      return measuredLines(report, f =>
+        locateFinding(
+          f,
+          p => loaded.map.locateProblem(p) as typeof p,
+          id => loaded.map.pageFile(id),
         ),
-      ))
-        err(`${l}\n`)
-      for (const i of report.incomplete)
-        err(`${readable(i.page)}: ${formatLocated(i.problem)}\n`)
-      const states = report.measured.filter(c => c.state).length
-      if (report.compiled) {
-        out(
-          `Compiled ${report.compiled.length} pages: ${report.findings.length} findings. Class 1 only: nothing was measured in a browser.\n`,
-        )
-        return report.findings.length ? 1 : 0
-      }
-      out(
-        `Measured ${report.measured.length - states} cells${states ? ` and ${states} other states of them` : ''}: ${report.findings.length} findings${countsText(report.findings)}, ${report.incomplete.length} not measured.\n`,
       )
-      if (report.skipped?.length)
-        out(
-          `Not looked at${values['no-states'] ? ', since a page is measured as it first opens' : ''}: ${report.skipped.slice(0, 20).join(', ')}${report.skipped.length > 20 ? ` and ${report.skipped.length - 20} more` : ''}.\n`,
-        )
-      return report.incomplete.length
-        ? 2
-        : report.findings.some(failsCheck)
-          ? 1
-          : 0
     }
 
     const options = Object.assign(

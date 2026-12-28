@@ -47,6 +47,8 @@ culm check [--chrome path] [--classes 1,2,3] [--pages a,b] [--widths 1280,834,39
                                     (in a package folder, one with culm-package.json: validate the package)
                                     --plugin <folder> on dev, build and check runs the plug-in you are writing
                                     in that folder, with your rights; give it again for another
+                                    culm check --plugin . in the folder of a plug-in, with no site there, tries
+                                    each of its blocks on an empty page
 culm add <spec>                     copy a package, name@1.2.3 or git+https://host/repo.git#<commit>, into
                                     packages/ and wait for a person to approve it; nothing of it runs
 culm add font <family> [--weights 400,700] [--italic]

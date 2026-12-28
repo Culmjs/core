@@ -786,6 +786,15 @@ Exit codes: 0 done; 1 problems or findings (also `approve` or `agents on` declin
 
 `./plugin has no package.json with an entry.` and `--plugin needs a node_modules folder in the project: run npm install.` are the two refusals of its own. To try the plug-in as it will be published, run `npm pack` in its folder, install the file in the site and list its name in `culm.json`.
 
+With no site at all, run `culm check --plugin .` in the plug-in's own folder. It loads the plug-in, puts each look of each block on an empty page with its default settings, sets every setting to the value it already has, checks the sample rows of its sources, and measures those pages in Chrome (`--classes 1` leaves Chrome out). The exit codes are those of a site.
+
+```text
+The plug-in starling-plot has no problems.
+1 block (starling.plot), 0 looks, 0 sources. Each block was tried with its default settings. A site that uses it needs the font up:reenie-beanie.
+```
+
+A problem names its block: `Block "acme.note" with its default settings: "size" starts at 90, a value the setting itself does not take.` An entry with no default export is refused: `The plug-in's entry has no default export. Export the plug-in as default.` Its code runs with your rights, so `culm check` without `--plugin` never runs it, and neither does `culm mcp`.
+
 ### `culm dev`
 
 The server binds `127.0.0.1` only and has no option to bind elsewhere. It refuses a request whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>`. It serves `assets/` and `fonts/` (as `/_fonts/`) from the project and nothing outside them, including through a symbolic link. A file under `assets/` or `fonts/` is used (served, copied, hashed, measured) only when its real path lies inside that same folder; a link to a file elsewhere in the project, such as `site.json`, is refused by build and `check` with its file named (`check` stops with exit 1 before it opens a browser), and is a 404 in dev. A link to a folder that stays inside its own folder is skipped; one that leaves it, or the project, is refused like a file link, and a folder that cannot be read is a problem.
