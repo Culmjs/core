@@ -374,6 +374,20 @@ A patch is `{ surface, from, v, revision, css?, fonts?, nodes, newer? }`.
 - `nodes` is keyed by each element's `data-id`, and `''` is the root. Each entry has the tag, attributes and content in order: child ids, text, and inner elements that have no id.
 - `newer` holds, whole, the entries of `nodes` that a mount of this release draws more fully: a table header's `scope`, a number field's `step`, whether a choice button is pressed. There `nodes` has what the mount of 0.0.1-beta.10 can draw, so a page that is open while the server is updated goes on. Read an entry as `patch.newer?.[id] ?? patch.nodes[id]`.
 - `css` holds the CSS, and `fonts` the font faces, apart from the rest of the CSS. In a partial patch `nodes`, `newer`, `css` and `fonts` hold only what changed. A full state holds everything.
+- In a partial patch `css` is most often a list of edits, `[at, remove, text]`: at the character `at` of the CSS that was shown before, `remove` characters go and `text` comes in. They are in order and do not overlap. It is the whole text where that is shorter, and always in a full state. A class is named by what it says, not by its place, so a card put first sends no other card again. A product that joins patches itself applies them so:
+
+```ts
+import type { Patch } from '@culmjs/surface'
+
+export const cssAfter = (shown: string, css: Patch['css'] = shown) =>
+  typeof css === 'string'
+    ? css
+    : css.reduceRight(
+        (text, [at, remove, put]) =>
+          text.slice(0, at) + put + text.slice(at + remove),
+        shown,
+      )
+```
 
 | The mount receives                                       | It does                          |
 | -------------------------------------------------------- | -------------------------------- |
@@ -392,7 +406,7 @@ A full state is reconciled with the elements already there, so typed text surviv
 
 - It sets `contain: layout paint` on `el`, inline with `!important`, and `destroy` restores what was there. `el` is a block unless a rule of the page says otherwise: `hidden`, `display: none` and any other `display` work on it. The surface's own root is contained too, so it stays in its box whatever the page makes of `el`.
 - `fill: true` makes the surface at least as high as `el`, whose `height` or `min-height` the page sets, and its top block as high as the surface. `vh` inside a surface stays refused.
-- `css` goes to the shadow root through `adoptedStyleSheets`.
+- `css` goes to the shadow root through `adoptedStyleSheets`. Edits outside the text, or out of order, throw before anything changes.
 - `fonts` goes to a sheet on the product document, which `destroy` removes. Its face rules are built only from core's font catalogue and the product's `fonts`, with addresses under `fontBase`. A batch chooses which faces are used, never their text or address. Before adopting `patch.fonts` onto the outer document, `mountSurface` verifies every parsed rule is a `@font-face` rule whose `src` URLs are `http(s)` or root-relative; any other rule or URL throws before outer adoption and changes nothing.
 - It never parses markup. Tags, attribute names and address schemes come from fixed lists. A patch outside them throws before anything changes. After a patch re-wires tablists, each tablist with visible enabled tabs keeps a `tabindex="0"` tab stop.
 - An element is kept while its tag, `type`, field key and parent stay the same. The rest lose typed text and focus, and the browser may fire `blur`.

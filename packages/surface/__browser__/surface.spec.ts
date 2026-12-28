@@ -521,7 +521,7 @@ const read = async (state: Patch, o: Parameters<Product['load']>[0] = {}) => {
 
 test("the product page's inherited styles and variables change no computed value, through the mount", async () => {
   const state = rich()
-  const css = state.css!
+  const css = state.css as string
   const reset = css.slice(0, css.indexOf('}') + 1)
   assert.match(reset, /^:where\(\.s-site\)\{all:initial;/)
   const named = names(reset, /;(--[\w-]+):initial/g)

@@ -19,7 +19,7 @@ import {
   MAX_OPS,
   planSurface,
 } from '@culmjs/core/internal/projection'
-import { changed, entries, forMounts, isState } from './patch.ts'
+import { changed, cssEdits, entries, forMounts, isState } from './patch.ts'
 import { nodeOf } from './nodeOf.ts'
 import { openStream } from './stream.ts'
 import type {
@@ -75,6 +75,7 @@ export type Surface = {
   setLayout(layout: SurfaceProfile['layout']): Changed
   /** Light, dark, or the system's, from now on. The document's own look is left as it is. */
   setScheme(scheme: Look['dark']): Changed
+  /** A full state: its `css` is the whole text. */
   snapshot(): Patch
   /** What its forms, buttons, fields and states report, in tree order: one entry for a node, whatever it repeats. */
   actions(): SurfaceActionInfo[]
@@ -534,7 +535,7 @@ export function createSurface(
         from: held.v,
         v,
         revision,
-        ...(css && { css: next.css }),
+        ...(css && { css: cssEdits(held.drawn.css, next.css) }),
         ...(fonts && { fonts: next.fonts }),
         ...(actions && { actions: structuredClone(next.actions) }),
         ...(ids.length && { reset: Object.fromEntries(ids.map(k => [k, v])) }),

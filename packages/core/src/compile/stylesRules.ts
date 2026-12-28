@@ -13,6 +13,7 @@ import {
   declsOf,
   whenDecls,
 } from '../document/layers.ts'
+import { shortHash } from '../document/hash.ts'
 import { ICONS } from '../document/icons.ts'
 import { STYLE_GROUPS, takesLayer } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
@@ -706,3 +707,18 @@ const mapLayers = (s: Node['style'], turn: (d: Decl) => Decl): Node['style'] =>
           : v,
     ]),
   )
+
+/**
+ * Names for the classes of a surface, made of what each one says and not of its place: a card put first then renames no other, and a
+ * patch sends none again. Two keys with one hash get two names.
+ */
+export function classNames(hash = shortHash) {
+  const names = new Map<string, string>()
+  return (start: string, key: string): string => {
+    const full = start + hash(key)
+    let name = full
+    for (let i = 1; (names.get(name) ?? key) !== key; i++) name = `${full}-${i}`
+    names.set(name, key)
+    return name
+  }
+}

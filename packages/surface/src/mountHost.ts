@@ -2,7 +2,13 @@ import { hostStates } from '@culmjs/core/scripts'
 import type { MountOptions, SurfaceView } from './mount.js'
 import { nodeOf } from './nodeOf.ts'
 import type { SurfaceActionInfo } from '@culmjs/core'
-import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
+import type {
+  Content,
+  CssEdit,
+  Patch,
+  PatchElement,
+  SurfaceEvent,
+} from './types.ts'
 
 /** An event before the state it was made on is put to it. */
 type Told = SurfaceEvent extends infer E
@@ -614,6 +620,11 @@ export function mountSurface(
       if (v !== 'apply') return v === 'ignore'
       p.nodes = { ...p.nodes, ...p.newer }
       const next = mergeEntries(p, held)
+      // before the fonts are set: an edit out of place changes nothing
+      const c =
+        typeof p.css === 'object'
+          ? editCss(cssText, p.css)
+          : (p.css ?? (p.from === 0 ? '' : cssText))
       const f = p.fonts ?? (p.from === 0 ? '' : fontText)
       if (f !== fontText) {
         try {
@@ -635,7 +646,6 @@ export function mountSurface(
           setFontSheet(!!fontText)
         }
       }
-      const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
       // what the person changed is told before this patch, so on the state it was changed in
       look(true)
@@ -1119,7 +1129,22 @@ export function checkPatch(p: unknown): asserts p is Patch {
     (p.from as number) > (p.v as number) ||
     (p.revision !== undefined &&
       (!int(p.revision) || (p.revision as number) < 0)) ||
-    [p.css, p.fonts].some(v => v !== undefined && typeof v !== 'string') ||
+    (p.fonts !== undefined && typeof p.fonts !== 'string') ||
+    // edits are of a text that is shown, so a full state has none
+    !(
+      p.css === undefined ||
+      typeof p.css === 'string' ||
+      (p.from !== 0 &&
+        Array.isArray(p.css) &&
+        p.css.every(
+          e =>
+            Array.isArray(e) &&
+            e.length === 3 &&
+            int(e[0]) &&
+            int(e[1]) &&
+            typeof e[2] === 'string',
+        ))
+    ) ||
     (p.actions !== undefined &&
       !(
         Array.isArray(p.actions) &&
@@ -1148,6 +1173,19 @@ export function checkPatch(p: unknown): asserts p is Patch {
   } catch (e) {
     throw deep(e)
   }
+}
+
+/** The CSS text that a patch's edits make of the one shown. */
+export function editCss(shown: string, edits: CssEdit[]): string {
+  let out = ''
+  let end = 0
+  for (const [at, remove, text] of edits) {
+    if (at < end || remove < 0 || at + remove > shown.length)
+      bad('has a style edit out of place')
+    out += shown.slice(end, at) + text
+    end = at + remove
+  }
+  return out + shown.slice(end)
 }
 
 /** The entries after `patch`, in tree order from '': a full state (`from` 0) replaces `held`; a partial one is laid over it. Ids are read with `Object.hasOwn`. Throws on a missing '' or a missing, repeated or circular reference. Ids nothing reaches are left out. */

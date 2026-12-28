@@ -1962,3 +1962,58 @@ test('a whole tree given with replace keeps the focus, the typed text, the tab a
     ['two', 'b', true, 'typed', 'note'],
   )
 })
+
+test('style edits draw what the whole text would, and one out of place changes nothing, the fonts too', async () => {
+  const card = (id: string, i: number) =>
+    n(id, 'text', {
+      props: { runs: [{ text: id }] },
+      style: { base: { padding: i, border: { width: 1, color: 'line' } } },
+    })
+  const s = make({
+    look: undefined,
+    document: surfaceDoc(...['a', 'b', 'c'].map(card)),
+  })
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  const color = () =>
+    p.page.evaluate<string>(
+      `getComputedStyle(root.querySelector('[data-id=b]')).borderTopColor`,
+    )
+  const was = await color()
+  const r = s.apply([
+    {
+      op: 'setStyle',
+      id: 'b',
+      layer: 'base',
+      decl: { border: { width: 1, color: '#ff0000' } },
+    },
+  ])
+  assert.ok(r.ok && Array.isArray(r.patch.css), JSON.stringify(r))
+  const dom = await p.dom()
+  const face =
+    '@font-face{font-family:"X";src:url(/fonts/x.woff2) format("woff2")}'
+  assert.match(
+    (await p.throws({ ...r.patch, fonts: face, css: [[1e6, 1, 'x']] })) ?? '',
+    /^The patch has a style edit out of place\.$/,
+  )
+  assert.equal(await color(), was)
+  assert.deepEqual(await p.dom(), dom)
+  assert.equal(await p.page.evaluate('document.adoptedStyleSheets.length'), 0)
+  // a patch that is not drawn is not read for its places
+  assert.equal(
+    await p.send({ ...r.patch, from: 90, v: 91, css: [[1e6, 1, 'x']] }),
+    false,
+  )
+  assert.equal(await p.send(r.patch), true)
+  assert.equal(await color(), 'rgb(255, 0, 0)')
+  const text = () =>
+    p.page.evaluate<string>(
+      `[...root.adoptedStyleSheets[0].cssRules].map(r => r.cssText).join('')`,
+    )
+  const edited = await text()
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  assert.equal(await text(), edited)
+})

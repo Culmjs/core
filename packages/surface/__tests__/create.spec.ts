@@ -45,7 +45,7 @@ test('a new surface is a full state of an empty page', () => {
   const s = surface.snapshot()
   assert.deepEqual([s.surface, s.from, s.v], ['s1', 0, 1])
   assert.deepEqual(Object.keys(s.nodes), ['', 'homeroot'])
-  assert.ok(s.css!.startsWith(':where(.s-site){all:initial'))
+  assert.ok((s.css as string).startsWith(':where(.s-site){all:initial'))
   assert.equal(typeof s.fonts, 'string')
   const state = surface.state()
   assert.equal(state.revision, 0)
@@ -318,7 +318,7 @@ test('a batch is answered with what changed', () => {
   const styled = step([
     text('st', 'Styled', { style: { base: { color: 'brand' } } }),
   ])
-  assert.deepEqual(ids(styled), ['homeroot', 'st', 't'])
+  assert.deepEqual(ids(styled), ['homeroot', 'st'])
   assert.ok(styled.patch.css)
 
   const renamed = step([
@@ -362,7 +362,7 @@ test('what is planned is the request as it was written, not the ops as they read
 
 test('a surface patch that adds the first form brings the form base rules', () => {
   const surface = make()
-  assert.ok(!surface.snapshot().css!.includes('.s-trap'))
+  assert.ok(!(surface.snapshot().css as string).includes('.s-trap'))
   const r = accepted(surface, [
     {
       op: 'insertBlock',
@@ -374,9 +374,9 @@ test('a surface patch that adds the first form brings the form base rules', () =
       id: 'f',
     },
   ])
-  assert.ok(r.patch.css!.includes('.s-trap'))
-  const next = accepted(surface, [text('t', 'Hi')])
-  assert.ok(!('css' in next.patch) || next.patch.css!.includes('.s-trap'))
+  assert.ok(JSON.stringify(r.patch.css).includes('.s-trap'))
+  accepted(surface, [text('t', 'Hi')])
+  assert.ok((surface.snapshot().css as string).includes('.s-trap'))
 })
 
 test('a block is inserted and set in one batch, if the profile lists it', () => {
@@ -1064,7 +1064,7 @@ test('a font given as its font.json draws; one the options cannot copy is refuse
   const look = { ...structuredClone(LOOK), headingFont: 'up:brand' }
   const r = create({ look, fonts: { brand } })
   assert.ok(r.ok)
-  assert.match(r.surface.snapshot().css!, /--s-head:"Brand"/)
+  assert.match(r.surface.snapshot().css as string, /--s-head:"Brand"/)
   assert.equal(
     create({ look, fonts: { brand: { ...brand, load() {} } } }).ok,
     false,
@@ -1099,9 +1099,10 @@ test('a saved surface whose font is missing or cannot be read still opens, in th
       fonts,
     } as never)
     assert.ok(r.ok, JSON.stringify(fonts))
-    const { css, fonts: faces } = r.surface.snapshot()
+    const { fonts: faces, ...rest } = r.surface.snapshot()
+    const css = rest.css as string
     missing ??= css
-    assert.match(css!, /--s-head:system-ui/)
+    assert.match(css, /--s-head:system-ui/)
     assert.deepEqual([css, faces], [missing, ''])
   }
 })
@@ -1175,8 +1176,8 @@ test('replace makes a surface look like a tree, and keeps what the product marke
     node: { kind: 'column', children },
   })
   const r = accepted(surface, [tree(pay, said('t', 'two'))])
-  // only what differs is sent
-  assert.deepEqual(ids(r), ['t'])
+  // only what differs is sent: `pay` was made without the place a new node gets, which is a style
+  assert.deepEqual(ids(r), ['pay', 't'])
   const root = surface.state().document.pages[0]!.root
   assert.deepEqual(
     root.children!.map(c => [c.id, c.required]),

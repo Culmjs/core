@@ -21,6 +21,7 @@ import {
   surfaceDoc,
 } from '../../core/__tests__/surfaceKit.ts'
 import { createSurface } from '../src/index.ts'
+import { editCss } from '../src/mountHost.ts'
 import { changed, entries } from '../src/patch.ts'
 import type {
   Content,
@@ -208,7 +209,10 @@ export function merge(state: Patch, patch: Patch): Patch {
     ...rest,
     v: patch.v,
     revision: patch.revision,
-    css: patch.css ?? state.css,
+    css:
+      typeof patch.css === 'object'
+        ? editCss(state.css as string, patch.css)
+        : (patch.css ?? state.css),
     fonts: patch.fonts ?? state.fonts,
     nodes,
     ...(Object.keys(newer).length && { newer }),
@@ -616,7 +620,7 @@ export function everything(): {
 export function fullState(
   c: Extract<CompiledSurface, { ok: true }>,
   surface = 'all',
-): Patch {
+): Patch & { css: string } {
   return {
     surface,
     from: 0,

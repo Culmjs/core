@@ -55,7 +55,7 @@ test('everything a surface draws looks as it does with every base rule of a page
   assert.ok(Object.keys(small).length > 200)
   await p.load()
   await p.mount()
-  await p.send({ ...state, css: state.css!.replace(own, () => page) })
+  await p.send({ ...state, css: state.css.replace(own, () => page) })
   const whole = await computed()
   for (const k of new Set([...Object.keys(small), ...Object.keys(whole)]))
     assert.equal(small[k], whole[k], k)

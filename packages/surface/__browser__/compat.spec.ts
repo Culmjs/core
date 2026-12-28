@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { compileSurface, type Node } from '@culmjs/core'
-import type { Patch } from '../src/index.ts'
+import type { Patch, Surface } from '../src/index.ts'
 import { n, PROFILE, surfaceDoc } from '../../core/__tests__/surfaceKit.ts'
 import { forMounts } from '../src/patch.ts'
 import { everything, fullState, make, rows } from '../__tests__/kit.ts'
@@ -94,6 +94,16 @@ test('the file is the published one', () => {
   )
 })
 
+/** As the README has a product do: a patch the mount refuses is followed by the whole state. */
+const follow = async (s: Surface, patch: Patch) => {
+  const why = await p.throws(patch)
+  if (why === undefined) return 'patch'
+  assert.equal(why, 'The patch is malformed.')
+  assert.ok(Array.isArray(patch.css))
+  assert.equal(await p.send(s.snapshot()), true)
+  return 'snapshot'
+}
+
 test('a page with the mount of beta.10 keeps drawing and reporting on patches of this server', async () => {
   const s = make({
     look: undefined,
@@ -110,18 +120,16 @@ test('a page with the mount of beta.10 keeps drawing and reporting on patches of
     /^The patch holds /,
   )
   assert.equal(await p.send(s.snapshot()), true)
-  assert.equal(
-    await p.send(ok(s.setData(rows(['b', 'Two'], ['c', 'Three']))).patch),
-    true,
-  )
-  assert.equal(await p.send(ok(s.setScheme('dark')).patch), true)
-  assert.equal(await p.send(ok(s.setLayout('phone')).patch), true)
-  assert.equal(
-    await p.send(
-      ok(s.apply([{ op: 'setText', id: 'txr', text: 'changed' }])).patch,
-    ),
-    true,
-  )
+  const went = []
+  for (const change of [
+    () => s.setData(rows(['b', 'Two'], ['c', 'Three'])),
+    () => s.setScheme('dark'),
+    () => s.setLayout('phone'),
+    () => s.apply([{ op: 'setText', id: 'txr', text: 'changed' }]),
+  ])
+    went.push(await follow(s, ok(change()).patch))
+  // only a change of style is sent as edits, which that mount refuses
+  assert.deepEqual(went, ['patch', 'patch', 'snapshot', 'patch'])
   assert.equal(
     await p.page.evaluate(
       `window.root.querySelector('[data-id=txr]').textContent`,
@@ -222,5 +230,32 @@ try { view.patch(${JSON.stringify(s.snapshot())}); window.drew = true } catch (e
   assert.equal(
     p.requests.filter(u => u.endsWith('/mount.js')).length >= 2,
     true,
+  )
+})
+
+test('the mount of beta.10 refuses style edits and keeps what it shows, and a snapshot goes on from there', async () => {
+  const s = make({ look: undefined, document: before10() })
+  await p.load({ mount: 'beta.10' })
+  await p.mount()
+  await p.send(s.snapshot())
+  await p.page.evaluate(
+    `window.root.querySelector('[data-key=qty]').value = '3'`,
+  )
+  const dom = await p.dom()
+  const { patch } = ok(
+    s.apply([
+      { op: 'setStyle', id: 'txr', layer: 'base', decl: { color: '#ff0000' } },
+    ]),
+  )
+  assert.ok(Array.isArray(patch.css))
+  assert.equal(await p.throws(patch), 'The patch is malformed.')
+  assert.deepEqual(await p.dom(), dom)
+  // what a product answers an event with that has no `v`
+  assert.equal(await p.send(s.snapshot()), true)
+  assert.deepEqual(
+    await p.page.evaluate(
+      `[getComputedStyle(window.root.querySelector('[data-id=txr]')).color, window.root.querySelector('[data-key=qty]').value]`,
+    ),
+    ['rgb(255, 0, 0)', '3'],
   )
 })

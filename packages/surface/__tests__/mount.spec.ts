@@ -6,6 +6,7 @@ import {
   ADDRESS,
   ATTRS,
   checkPatch,
+  editCss,
   mergeEntries,
   nodeOf,
   STATE_ATTR,
@@ -197,4 +198,52 @@ test('newer is held to the same lists as nodes', () => {
       ),
     /holds an address that is not allowed/,
   )
+})
+
+test('style edits have their shape, and none is in a full state', () => {
+  const at =
+    (css: unknown, from = 1) =>
+    () =>
+      checkPatch(patch({ from, v: 2, css: css as Patch['css'] }))
+  for (const css of [[], [[0, 1, 'x']], [[0, 0, '']], 'x', undefined])
+    assert.doesNotThrow(at(css))
+  for (const css of [
+    [[0, 1]],
+    [[0, 1, 'x', 2]],
+    [[0.5, 1, 'x']],
+    [['0', 1, 'x']],
+    [[0, NaN, 'x']],
+    [[0, 1, 2]],
+    [null],
+    {},
+    null,
+    1,
+  ])
+    assert.throws(at(css), /^Error: The patch is malformed\.$/, `${css}`)
+  assert.throws(at([[0, 1, 'x']], 0), /malformed/)
+})
+
+test('an edit past the end, before the last one or of a negative length is refused', () => {
+  assert.equal(
+    editCss('abcdef', [
+      [0, 1, 'X'],
+      [1, 0, 'Y'],
+      [5, 1, ''],
+    ]),
+    'XYbcde',
+  )
+  for (const edits of [
+    [[7, 0, 'x']],
+    [[5, 2, 'x']],
+    [[-1, 1, 'x']],
+    [[2, -1, 'x']],
+    [
+      [3, 2, ''],
+      [4, 1, ''],
+    ],
+  ] as [number, number, string][][])
+    assert.throws(
+      () => editCss('abcdef', edits),
+      /^Error: The patch has a style edit out of place\.$/,
+    )
 })

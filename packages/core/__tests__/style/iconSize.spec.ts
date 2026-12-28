@@ -159,13 +159,13 @@ test('a button with an iconSize marks its icon with s-bi, with or without a labe
 test('the icon margin follows the gap: a base gap leaves the icon no margin of its own, and the iconSize beside it changes neither', () => {
   const { css, tree } = onSurface({ base: { gap: 8, iconSize: 16 } })
   assert.ok(css.includes('gap:8px'), css)
-  assert.ok(css.includes('.s-at0{flex:none!important}'), css)
-  assert.ok(tree.includes('"class":"s-bi s-at0"'), tree)
+  assert.ok(/\.s-at\w+\{flex:none!important\}/.test(css), css)
+  assert.ok(/"class":"s-bi s-at\w+"/.test(tree), tree)
   assert.ok(!css.includes('margin-inline'), css)
   // no base gap: the margin stays, as before
   assert.ok(
-    onSurface({ base: { iconSize: 16 } }).css.includes(
-      '.s-at0{margin-inline-end:0.5em!important;flex:none!important}',
+    /\.s-at\w+\{margin-inline-end:0\.5em!important;flex:none!important\}/.test(
+      onSurface({ base: { iconSize: 16 } }).css,
     ),
   )
 })

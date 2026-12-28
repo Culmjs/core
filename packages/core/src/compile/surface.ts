@@ -23,6 +23,7 @@ import {
   siteElement,
   type CompileOptions,
 } from './page.ts'
+import { classNames } from './stylesRules.ts'
 import { iconElements, type SiteIcons } from './siteIcon.ts'
 import {
   declarations,
@@ -76,7 +77,12 @@ const profileOk = (p: unknown) =>
     (Array.isArray(p.islands) && p.islands.every(x => typeof x === 'string')))
 
 /** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels, and each style attribute as a class (`styles` maps the style to it, in the order first seen). */
-function finish(e: HtmlNode, width: number, styles: Map<string, string>) {
+function finish(
+  e: HtmlNode,
+  width: number,
+  styles: Map<string, string>,
+  named: ReturnType<typeof classNames>,
+) {
   if (e.raw) {
     if (e.raw.kind !== 'icon')
       throw new Error(`A surface cannot hold raw ${e.raw.kind}.`)
@@ -86,13 +92,13 @@ function finish(e: HtmlNode, width: number, styles: Map<string, string>) {
   const style = e.attrs?.style
   if (typeof style === 'string') {
     const px = vwToPx(style, width)
-    if (!styles.has(px)) styles.set(px, `s-at${styles.size}`)
+    if (!styles.has(px)) styles.set(px, named('s-at', px))
     const at = styles.get(px)!
     delete e.attrs!.style
     e.attrs!.class = e.attrs!.class ? `${e.attrs!.class} ${at}` : at
   }
   for (const c of e.children ?? [])
-    if (typeof c !== 'string') finish(c, width, styles)
+    if (typeof c !== 'string') finish(c, width, styles, named)
 }
 
 /**
@@ -133,20 +139,21 @@ export function compileSurface(
     if (checked.problems.length) return refused(checked.problems)
     const site = checked.doc
     const page = site.pages[0]!
+    const named = classNames()
     const p = prepare(
       site,
       [page.root, site.header, site.footer],
       given,
       undefined,
       // what makes the elements a surface's: keyed row ids, and no addresses or names on forms
-      { sources: new Map(registry.sources().map(s => [s.name, s])) },
+      { sources: new Map(registry.sources().map(s => [s.name, s])), named },
     )
     if (p.over) return refused(cutProblems(p.over, registry.limits.depth))
     if (p.lostTags.length) return refused(lostTagProblems(p.lostTags))
     const tree = siteElement(site, page, p, { used: false })
     const width = LAYOUT_WIDTH[profile.layout]
     const styles = new Map<string, string>()
-    finish(tree, width, styles)
+    finish(tree, width, styles, named)
     const css = vwToPx(
       forLayout(
         surfaceBaseCss(baseGroups(tree), baseParts(tree)) + p.sheet().css,

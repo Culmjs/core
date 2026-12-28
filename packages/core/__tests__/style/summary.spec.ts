@@ -1164,7 +1164,10 @@ test('a surface takes the details as a site does: the icon, the summary rules an
     '>summary:where(:focus-visible){outline:none;box-shadow:0px 0px 0px 3px var(--s-brand)}',
     '[open], :popover-open)>summary{color:var(--s-ink)}',
   ])
-    assert.ok(r.css.includes(part), `${part}\n${r.css}`)
+    assert.ok(
+      r.css.replace(/\.c\w+/g, '.c2').includes(part),
+      `${part}\n${r.css}`,
+    )
   const tree = JSON.stringify(r.tree)
   assert.ok(tree.includes('"class":"s-si"'), tree)
   assert.ok(tree.includes('m6 9 6 6 6-6'), tree)
@@ -1741,7 +1744,7 @@ test('a surface takes a summary gap and transition as a site does', () => {
   })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   assert.ok(r.css.includes('>summary{gap:16px;transition-property:all;'), r.css)
-  assert.ok(r.css.includes(':where(.c2)>summary{gap:.5em}'), r.css)
+  assert.ok(/:where\(\.c\w+\)>summary\{gap:\.5em\}/.test(r.css), r.css)
 })
 
 // --- Task 1.39, fix round 1

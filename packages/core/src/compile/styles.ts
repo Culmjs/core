@@ -93,6 +93,7 @@ import {
 } from './stylesPatterns.ts'
 import {
   CODE_HEX,
+  type classNames,
   codeRunKey,
   FLEX,
   EDGE_FADE,
@@ -351,6 +352,8 @@ export function prepareStyles(
     plugin?: Pick<SiteStyles, 'colors' | 'shadows'>
     dir?: 'rtl'
     prefix?: string
+    /** Names each class (`classNames`), for a surface; without it a class is named by its place. */
+    named?: ReturnType<typeof classNames>
     /** The kinds a registry's plug-ins add; a node of one is styled like any other node. */
     kinds?: ReadonlyMap<string, KindSpec>
   },
@@ -492,7 +495,7 @@ export function prepareStyles(
     let e = classes.get(key)
     if (!e) {
       e = {
-        cls: `${prefix}c${classes.size.toString(36)}`,
+        cls: ctx.named?.('c', key) ?? `${prefix}c${classes.size.toString(36)}`,
         kind,
         r,
         extra,
@@ -1965,7 +1968,8 @@ export function prepareStyles(
               : undefined
         const key = codeRunKey(run)
         if ((light || dark) && !codeColors.has(key)) {
-          const cls = `${prefix}k${codeColors.size.toString(36)}`
+          const cls =
+            ctx.named?.('k', key) ?? `${prefix}k${codeColors.size.toString(36)}`
           codeColors.set(key, { cls, light, dark })
           classOf.set(key, cls)
         }

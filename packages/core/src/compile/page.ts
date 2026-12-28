@@ -125,7 +125,7 @@ import { writeHtml, type HtmlNode } from './html.ts'
 import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
-import { TOOLS_CSS } from './stylesRules.ts'
+import { TOOLS_CSS, type classNames } from './stylesRules.ts'
 import { lowerRows, rowMarks, writeCounts } from './rows.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
@@ -593,7 +593,10 @@ export function prepare(
   roots: Node[],
   o: CompileOptions,
   prefix?: string,
-  surface?: { sources: ReadonlyMap<string, DataSource> },
+  surface?: {
+    sources: ReadonlyMap<string, DataSource>
+    named?: ReturnType<typeof classNames>
+  },
   /** The row the page, the first of the roots, is made from. */
   row?: Row,
 ) {
@@ -635,6 +638,7 @@ export function prepare(
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
     prefix,
+    named: surface?.named,
     style: {
       fileUrl: r.links.file,
       fontFamily: ref => fontFamily(ref, r.fonts),

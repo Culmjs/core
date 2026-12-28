@@ -6,13 +6,15 @@ export type PatchElement = {
 }
 /** An inner element with no `data-id` is inline. */
 export type Content = string | { id: string } | PatchElement
+export type CssEdit = [at: number, remove: number, text: string]
 export type Patch = {
   surface: string
   from: number
   v: number
   /** The document's, for an event made on what this patch draws. A server before 0.0.1-beta.11 sends none. */
   revision: number
-  css?: string
+  /** The whole text, in a full state always; or edits of the text shown before this patch: from `at`, `remove` characters go and `text` comes. They are in order and do not overlap. */
+  css?: string | CssEdit[]
   fonts?: string
   /** `''` is `div.s-site`. What the mount of 0.0.1-beta.10 can draw of each. */
   nodes: Record<string, PatchElement>
