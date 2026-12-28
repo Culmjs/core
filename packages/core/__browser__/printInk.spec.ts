@@ -266,6 +266,136 @@ test('a fill that print replaces takes its words along, and a colour print sets 
     },
   ))
 
+/** Sets a state of the page, as a button would, by the attribute its layers read. */
+const PLAN = [{ name: 'plan', values: ['free', 'pro'], initial: 'free' }]
+const choose = (plan: string) =>
+  `document.querySelector('[data-s-plan]').setAttribute('data-s-plan', '${plan}')`
+/** The colour of words and the fill of the block round them, printed with each plan chosen. */
+const printedBy = async (nodes: Node[], words: string, plans: string[]) => {
+  const got: Record<string, [string, string]> = {}
+  await openDoc(
+    browser,
+    [{ ...node('hold', 'box', nodes), state: PLAN } as Node],
+    { site: { print: true, look: { ...LOOK, dark: 'light' } }, registry },
+    async p => {
+      await p.setPrint(true)
+      for (const plan of plans) {
+        await p.evaluate(choose(plan))
+        got[plan] = [
+          (await css(p, at(words), ['color'])).color!,
+          (await css(p, `${at(words)}.parentElement`, ['backgroundColor']))
+            .backgroundColor!,
+        ]
+      }
+    },
+  )
+  return got
+}
+const pro = (decl: Style['base']) =>
+  [{ state: 'plan', is: 'pro', decl }] as Style['when']
+const LOST = { base: { bg: '#112233' }, print: { bg: '#ffffff' } } as Style
+
+test('a chosen card keeps the pair of colours it is chosen with', async () =>
+  assert.deepEqual(
+    await printedBy(
+      [
+        styled(
+          node('card', 'box', [
+            styled(text('t', 'Pro'), {
+              base: { color: '#112233' },
+              when: pro({ color: '#ffffff' }),
+            }),
+          ]),
+          { base: { bg: '#ffffff' }, when: pro({ bg: '#112233' }) },
+        ),
+      ],
+      'Pro',
+      ['free', 'pro'],
+    ),
+    {
+      free: ['rgb(17, 34, 51)', WHITE],
+      pro: [WHITE, 'rgb(17, 34, 51)'],
+    },
+  ))
+
+test('words that only a state makes light are dark in print where their ground is not printed', async () =>
+  assert.deepEqual(
+    await printedBy(
+      [
+        styled(
+          node('band', 'box', [
+            styled(text('t', 'Pro'), {
+              base: { color: '#777777' },
+              when: pro({ color: '#ffffff' }),
+            }),
+          ]),
+          LOST,
+        ),
+      ],
+      'Pro',
+      ['pro'],
+    ),
+    { pro: [INK, WHITE] },
+  ))
+
+test('one colour for the words of every state where there is one, else the fill a state gives is left out', async () => {
+  const CLEAR = 'rgba(0, 0, 0, 0)'
+  const card = (fill: Style['base']) =>
+    styled(
+      node('band', 'box', [
+        styled(node('card', 'box', [light('t', 'Pro')]), { when: pro(fill) }),
+      ]),
+      LOST,
+    )
+  // dark words read on white and on this blue
+  assert.deepEqual(
+    await printedBy([card({ bg: '#6699cc' })], 'Pro', ['free', 'pro']),
+    { free: [INK, CLEAR], pro: [INK, 'rgb(102, 153, 204)'] },
+  )
+  assert.deepEqual(
+    await printedBy([card({ bg: '#112233' })], 'Pro', ['free', 'pro']),
+    { free: [INK, CLEAR], pro: [INK, CLEAR] },
+  )
+})
+
+test('a layer of a state, of a width and of a neighbour is read as a `when` is', () =>
+  colours(
+    {},
+    [
+      styled(
+        node('band', 'box', [
+          {
+            ...text('off', 'Sold out'),
+            props: { ...text('off', 'Sold out').props, disabled: true },
+            style: {
+              base: { color: '#777777' },
+              disabled: { color: '#ffffff' },
+            },
+          },
+          styled(
+            node('wide', 'box', [
+              styled(text('w', 'Wide'), {
+                base: { color: '#777777' },
+                atWidth: [{ min: 300, decl: { color: '#ffffff' } }],
+              }),
+            ]),
+            { base: { queryWidth: true } },
+          ),
+          styled(text('n', 'Beside'), {
+            base: { color: '#777777' },
+            has: [{ before: 'box', decl: { color: '#ffffff' } }],
+          }),
+        ]),
+        LOST,
+      ),
+    ],
+    {
+      'Sold out': [WHITE, INK],
+      Wide: [WHITE, INK],
+      Beside: [WHITE, INK],
+    },
+  ))
+
 test('a light label in a drawing is dark in print where its ground is not printed', () =>
   colours(
     {},

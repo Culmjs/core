@@ -316,7 +316,7 @@ A style has a `base` and may have `tablet`, `md`, `sm` and `phone` layers. A lay
 `"print": true` in `site.json`, which `culm init` writes, makes the whole page print well:
 
 - The ground is white, and each block keeps its own colours. A site with a light scheme prints light, also for a visitor in dark; a site that is only dark, or whose light scheme has a dark `bg`, keeps its ground.
-- Words stay readable. Where the ground under light words is not printed (the page's own, a video, a shader, a fill that `print` replaces), they print dark. Words on a printed picture or on a band of its own colour keep theirs, and so does a block with a `color` in its `print` layer.
+- Words stay readable. Where the ground under light words is not printed (the page's own, a video, a shader, a fill that `print` replaces), they print dark. Words on a printed picture or on a band of its own colour keep theirs, and so does a block with a `color` in its `print` layer. A block that a state or a width dresses is read in every look it can have, so a chosen card keeps its own pair of colours. Where no one colour reads in all of them, the fill that changes is left out.
 - A `button`, a `menu`, a `video`, an `embed`, a block with `pin` or `position: "fixed"`, the skip link and the cookie prompt are left out. `"print": { "hidden": false }` on the block brings it back.
 - An open dialog or popover is left out too: a person who prints from inside a dialog gets the page without it. Put what must be printed, such as a receipt, on the page.
 - Every panel of a set of [tabs](states.md) prints, each under the name of its tab, and the bar of tabs does not. `"print": { "hidden": true }` on a panel leaves it out. A form in steps prints the step that is open and no other.
