@@ -1402,7 +1402,15 @@ export function runChecks(input: Input): Finding[] {
         const p = parent ? shown(parent) : null
         if (!n.tap || !n.box || !p || info.get(n.id)?.kind !== 'button')
           continue
-        if (ancestors(n.id).some(a => info.get(a)?.kind === 'form')) continue
+        if (
+          ancestors(n.id).some(
+            a =>
+              info.get(a)?.kind === 'form' ||
+              // a row of a menu fills its column, also where the side header folds to a bar
+              widgets.get(a)?.style?.base?.side !== undefined,
+          )
+        )
+          continue
         const chars = String(widgets.get(n.id)?.props?.label ?? '').length
         const label2 = T.stretchLabel * chars * T.charEm * (n.text?.size ?? 16)
         if (

@@ -225,6 +225,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- `culm check`: a menu button of a side header (`side`) that folds to a bar on a tablet is no longer reported as `stretched-button`.
 - `culm check`: a link in running text below the hero counts as the brand colour for `no-accent`, unless it is drawn in another colour.
 - **A `replace` of a row or a column by a grid or a box names what its children lose of their slots**: `"a" (grow, basis)`. A `move` named them, and `replace` said nothing.
 - **A page write that a language of the header does not fit says to send `setSite` in an `apply` of its own first** (`--full`). It said "in the same apply", which a page write is not in. `--sections`, which has no `apply`, names a person or `--full`.

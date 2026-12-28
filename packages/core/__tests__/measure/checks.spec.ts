@@ -1942,6 +1942,32 @@ test('stretched-button: 1120 px for a 12-character label at 1280 fires; at 390 n
   )
 })
 
+test('stretched-button: a menu button of a side header that folded to a bar is meant to fill it; one of a header with no side is judged', () => {
+  const header = (side?: number) =>
+    w(
+      'column',
+      'head',
+      [w('button', 'b', undefined, { props: { label: 'Overview' } })],
+      side ? { style: { base: { side } } } : {},
+    )
+  const at = layout('tablet', 834, [
+    nr('head', b(0, 0, 834, 200)),
+    tx('b', b(16, 0, 802, 48), { tap: { w: 802, h: 48 } }),
+  ])
+  const found = (h: Node) =>
+    ids(
+      run([at], page(), { doc: docOf(page(), { header: h }) }),
+      'stretched-button',
+    )
+  assert.deepEqual(found(header(224)), [])
+  assert.deepEqual(found(header()), ['b'])
+  assert.deepEqual(
+    found(w('row', 'bar', [header(224)])),
+    [],
+    'side on a top block of the header',
+  )
+})
+
 /** A header 'hd' with one text 'hl', and two sections with one text each, at the given left edges. */
 const edges = (
   header: [number, number],
