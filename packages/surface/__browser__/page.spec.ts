@@ -129,6 +129,7 @@ async function start(
         settings: [
           { key: 'lesson', label: 'Lesson', type: 'text' },
           { key: 'failed', label: 'Words when it fails', type: 'text' },
+          { key: 'restarted', label: 'When it starts again', type: 'text' },
         ],
       }),
     )
@@ -150,7 +151,7 @@ async function start(
         '"children": [',
         `"children": [${names
           .map(
-            name => `{ "id": "${name}${page === 'home' ? 'h' : ''}", "kind": "island", "name": "Practice", "props": { "island": "${name}", "settings": { "lesson": "fractions", "failed": "Not now" } },
+            name => `{ "id": "${name}${page === 'home' ? 'h' : ''}", "kind": "island", "name": "Practice", "props": { "island": "${name}", "settings": { "lesson": "fractions", "failed": "Not now", "restarted": "Not sent, write it again" } },
         "children": [{ "id": "${name}${page === 'home' ? 'hf' : 'f'}", "kind": "text", "name": "Fallback", "props": { "level": "p", "runs": [{ "text": "Practice needs scripts." }] } }] },`,
           )
           .join('')}`,
@@ -613,12 +614,36 @@ const writing = (got: unknown[]) =>
           index: 2,
           node: button('b', 'Next', { action: act('next') }) as never,
         },
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 3,
+          node: {
+            id: 'fm',
+            kind: 'form',
+            action: act('order'),
+            children: [
+              {
+                id: 'm',
+                kind: 'field',
+                props: { label: 'm', input: 'text', key: 'm' },
+              },
+              button('send', 'Send', {}),
+            ],
+          } as never,
+        },
       ])
       assert.ok(r.ok, JSON.stringify(r))
       return s
     },
     onEvent: (_, e) =>
-      void got.push('value' in e ? [e.kind, e.value] : [e.kind]),
+      void got.push(
+        'value' in e
+          ? [e.kind, e.value]
+          : 'input' in e
+            ? [e.kind, e.input]
+            : [e.kind],
+      ),
   })
 const INPUT = `${ROOT}.querySelector('[data-id=f] input')`
 const write = (words: string) =>
@@ -744,4 +769,33 @@ test('a server that answers 401 ends the surface, and the next key makes a new o
   await until(p, words('Lesson fractions'))
   assert.equal(await p.evaluate(`${INPUT}.value`), '')
   assert.deepEqual(got, [])
+})
+
+test('a form sent after a restart says that it was not sent, until something is', async t => {
+  const { api, p, go } = await start(t)
+  const got: unknown[] = []
+  const M = `${ROOT}.querySelector('[data-id=m] input')`
+  const fill = `{ ${M}.focus(); document.execCommand('insertText', false, 'ten minutes') }`
+  const submit = `${ROOT}.querySelector('[data-id=send]').click()`
+  api.answer = writing(got)
+  await go()
+  await until(p, words('Lesson fractions'))
+  assert.equal(await p.evaluate(line), '')
+  await p.evaluate(fill)
+  api.answer = writing(got)
+  const free = holding(api)
+  await p.evaluate(submit)
+  // asked for behind it, and no answer to what the visitor sent
+  await p.setViewport(400, 900)
+  await rest()
+  free()
+  await asked(api, 3)
+  await rest()
+  assert.equal(await p.evaluate(line), 'Not sent, write it again')
+  assert.equal(await p.evaluate(`${M}.value`), '')
+  assert.deepEqual(got, [])
+  await p.evaluate(fill)
+  await p.evaluate(submit)
+  await until(p, `${line} === ''`)
+  assert.deepEqual(got, [['submit', { m: 'ten minutes' }]])
 })

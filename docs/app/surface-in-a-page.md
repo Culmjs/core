@@ -20,6 +20,11 @@ Install the package beside the site: `npm install @culmjs/surface@beta`.
       "key": "failed",
       "label": "Words when the server does not answer",
       "type": "text"
+    },
+    {
+      "key": "restarted",
+      "label": "Words when nothing was sent and must be typed again",
+      "type": "text"
     }
   ]
 }
@@ -133,7 +138,7 @@ export const practice = async (request: Request) =>
 - `open` makes the surface of a visitor who has none yet. `onEvent` changes it with `apply`, `setData` or a stream; the page gets every patch that was made while it ran, in order.
 - **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: a second surface with the same id is refused.
 - It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other, for at most a minute: an `onEvent` that never ends does not hold up the ones after it for good.
-- After a restart, or when a surface was dropped, the page gets a new one from `open`, the event it sent is dropped with the old one, and what was typed is cleared, since the old one may have been another person's. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- After a restart, or when a surface was dropped, the page gets a new one from `open`, the event it sent is dropped with the old one, and what was typed is cleared, since the old one may have been another person's. A status line then says that nothing was sent, with the text of the setting `restarted`, or an English sentence without it. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
 - Each event names the surface it was made on (`event.surface`). One made on another than it finds is dropped, and the page gets the whole state, with every field put back.
 - Each event is given to `onEvent` once. The page sends one again when the answer was lost, with the same `event.id`, and gets the state as it is. One whose `onEvent` threw runs again, so change your own store last, or by that id.
 - To refuse a `move`, send a [`reset`](surfaces.md#rows-a-person-moves) of its handle: with no change the row stays where the person put it.
@@ -155,7 +160,7 @@ export const practice = async (request: Request) =>
 
 `open` gets it as `person`. A request about a surface of another person gets a new one from `open`, its event is dropped, and what the first person typed is cleared. **Without it, whoever has the id of a surface can use it**, which is right only where nobody signs in.
 
-With a sign-in key the page ends the surface itself when the key changes ([below](#in-the-page)). **With a cookie alone it cannot see that somebody signed out**, so what the first person saw stays on the screen until the next request. Then:
+With a sign-in key the page ends the surface itself when the key changes ([below](#in-the-page)). **With a cookie alone it cannot see that somebody signed out**, so what the first person saw stays on the screen until the next request, and until `open` has answered it. Then:
 
 - Load the page again after a sign-in and a sign-out, as a form that posts to your server and is sent back does. Do not sign out with a request of a script and leave the page as it is, above all with `persistent`.
 - Send the page with `Cache-Control: no-store`, so Back asks for it again and does not show it as it was left.
@@ -175,7 +180,7 @@ Signing out in another tab changes nothing in this one, with a key or a cookie: 
 
 ## Size
 
-The module is 28,439 bytes (11,482 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+The module is 28,665 bytes (11,539 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
 
 ## Not possible
 

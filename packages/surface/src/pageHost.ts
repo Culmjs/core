@@ -65,6 +65,7 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
         new Promise((_, no) => (timer = setTimeout(no, WAIT))),
       ]).finally(() => clearTimeout(timer))) as Patch[]
       if (over) return
+      const was = at.surface
       for (const p of patches) {
         let took
         try {
@@ -77,7 +78,12 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
         at = { surface: p.surface, v: p.v }
       }
       if (!at.surface) throw Error('Nothing is drawn.')
-      line.textContent = ''
+      const again =
+        (settings.restarted as string) ||
+        'This part of the page had to start again. Nothing was sent. Please type it again.'
+      if (was && was !== at.surface) line.textContent = again
+      // an answer to a new width is none to what the visitor did
+      else if (event || line.textContent !== again) line.textContent = ''
     }
     /** One request at a time, so each says what the answer before it drew. */
     const send = async (event?: SurfaceEvent) => {
