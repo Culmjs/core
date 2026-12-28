@@ -131,6 +131,10 @@ export function filterBad(
   const fields = words && Array.isArray(d.field) ? d.field : [d.field]
   if (fields.length < 1 || fields.length > 8)
     return at('A search reads 1 to 8 fields of the row.')
+  if (Array.isArray(d.field) && !words)
+    return at(
+      'Only a search or a text field compares a list of fields: write one, "field": "…".',
+    )
   const wrong = fields.find(
     f => typeof f !== 'string' || !filterType(row, f),
   ) as unknown

@@ -16,6 +16,7 @@ import {
   TRAINS,
   trains,
 } from '../../core/__tests__/rowsKit.ts'
+import { ROWS_SCRIPT } from '../../core/src/scripts/scriptsMin.ts'
 import { openBrowser, type Browser, type Page } from '../src/measure/browser.ts'
 
 let browser: Browser
@@ -1325,4 +1326,404 @@ test('after Back the rows follow what the fields show again', async t => {
   )
   assert.equal(await seen(p), 'N3,N2 2 of 3')
   assert.deepEqual(p.errors, [])
+})
+
+/** Changes a mark of the page as it is served: the name of a field a source of the tests does not have. */
+const named = (from: string, to: string) => (html: string) =>
+  html
+    .replaceAll(`&quot;${from}&quot;`, `&quot;${to}&quot;`)
+    .replaceAll(`data-l-text="${from}"`, `data-l-text="${to}"`)
+
+test('a sheet keeps no address, picture or word of the row before, and none of the prototype', async t => {
+  const { p } = await open(t, [trains([details()]), sheet(SHEET)], {
+    edit: named('to', 'toString'),
+    rows: [
+      {
+        code: 'N1',
+        to: 'Wien',
+        full: false,
+        status: 'On time',
+        link: 'https://example.com/1',
+        photo: 'https://example.com/1.jpg',
+      },
+      { code: 'N2', full: false, status: 'On time' },
+      // a picture's address is http or https, a link's may be mailto too
+      {
+        code: 'N3',
+        to: 'Berlin',
+        full: false,
+        status: 'On time',
+        link: 'mailto:a@example.com',
+        photo: 'mailto:a@example.com',
+      },
+    ],
+  })
+  const show = (row: number) =>
+    p.evaluate(
+      `(() => { document.querySelector('dialog').close(); document.querySelectorAll('main ul > li > button')[${row}].click(); return ${readSheet}.slice(1, 4) })()`,
+    )
+  assert.deepEqual(await show(0), [
+    'To Wien page',
+    'https://example.com/1',
+    'https://example.com/1.jpg',
+  ])
+  assert.deepEqual(await show(1), ['To  page', null, null])
+  assert.deepEqual(await show(2), [
+    'To Berlin page',
+    'mailto:a@example.com',
+    null,
+  ])
+})
+
+test('a live row follows its data by type: a layer is not taken for a word that looks like the number, and pressed says true or false', async t => {
+  const { p } = await open(
+    t,
+    [
+      trains(
+        [
+          {
+            ...node('b', 'button'),
+            props: { label: 'Seat' },
+            bind: { pressed: item('full') },
+          },
+        ],
+        {
+          style: {
+            base: { opacity: 1 },
+            when: [{ state: 'item.seats', is: 4, decl: { opacity: 0.5 } }],
+          },
+        },
+        LIVE,
+      ),
+    ],
+    {
+      answers: {
+        '/trains': [
+          { code: 'A', seats: 4, full: true },
+          { code: 'B', seats: '4', full: 'true' },
+          { code: 'C', seats: [4] },
+        ],
+      },
+    },
+  )
+  await until(p, `document.querySelectorAll('main li').length == 3`)
+  assert.deepEqual(
+    await all(
+      p,
+      'main li',
+      `[getComputedStyle(e).opacity, e.querySelector('button').getAttribute('aria-pressed')]`,
+    ),
+    [
+      ['0.5', 'true'],
+      ['1', 'false'],
+      ['0.5', 'false'],
+    ],
+  )
+})
+
+test('a filter by data keeps the tag, the chunk and the place of the list tools', async t => {
+  const tag = (label: string, tag?: string): Node => ({
+    ...node(label.toLowerCase(), 'button'),
+    props: { label, ...(tag && { tag }) },
+    on: [{ on: 'click', do: { filter: 'trains' } }],
+  })
+  const { p } = await open(t, [
+    tag('Any'),
+    tag('Seats', 'seat'),
+    choice(
+      'find',
+      { input: 'search', label: 'Find' },
+      { filter: 'trains', field: 'to' },
+    ),
+    choice(
+      'late',
+      { input: 'checkbox', label: 'On time' },
+      { filter: 'trains', field: 'status', is: 'On time' },
+    ),
+    pressing('Next', { turn: 'trains', by: 1 }),
+    pressing('More', { more: 'trains' }),
+    trains(
+      [said('t', 'code')],
+      { bind: { tag: item('tags') } },
+      { props: { chunk: 1 } },
+    ),
+    counting,
+  ])
+  assert.equal(await seen(p), 'N1 1 of 3')
+  await write(p, 'input[type=checkbox]', true)
+  assert.equal(await seen(p), 'N2 1 of 3')
+  await press(p, 'Next')
+  assert.equal(await seen(p), 'N3 1 of 3')
+  await press(p, 'Next')
+  assert.equal(await seen(p), 'N2 1 of 3')
+  await press(p, 'More')
+  assert.equal(await seen(p), 'N2,N3 2 of 3')
+  await write(p, 'input[type=checkbox]', false)
+  await press(p, 'Seats')
+  assert.equal(await seen(p), 'N1 1 of 3')
+  // the word finds two rows, of which one has the tag
+  await write(p, 'input[type=search]', 'i')
+  await press(p, 'More')
+  assert.equal(await seen(p), 'N1 1 of 3')
+  await press(p, 'Any')
+  await press(p, 'More')
+  assert.equal(await seen(p), 'N1,N3 2 of 3')
+})
+
+test('what each kind of field compares', async t => {
+  const rows = [
+    {
+      code: 'N1',
+      to: 'Straße कि',
+      status: '2026-03-01T10:00',
+      seats: 2,
+      price: 5,
+      full: true,
+    },
+    {
+      code: 'N2',
+      to: 'Weststadt का',
+      status: '2026-03-02',
+      seats: 4,
+      full: false,
+    },
+    { code: 'N3', to: 'İstanbul Süd', seats: 6, price: 50, full: false },
+  ]
+  const { p } = await open(
+    t,
+    [
+      choice('any', { input: 'search', label: 'Any' }, { filter: 'trains' }),
+      choice(
+        'find',
+        { input: 'text', label: 'Find' },
+        { filter: 'trains', field: ['code', 'to'] },
+      ),
+      choice(
+        'day',
+        { input: 'date', label: 'Until' },
+        { filter: 'trains', field: 'status', bound: 'max' },
+      ),
+      choice(
+        'price',
+        { input: 'number', label: 'Up to' },
+        { filter: 'trains', field: 'price', bound: 'max' },
+      ),
+      choice(
+        'least',
+        { input: 'range', label: 'From', min: 0, max: 10, value: 0 },
+        { filter: 'trains', field: 'seats', bound: 'min' },
+      ),
+      choice(
+        'full',
+        { input: 'checkbox', label: 'Full' },
+        { filter: 'trains', field: 'full' },
+      ),
+      choice(
+        'seats',
+        {
+          input: 'radio',
+          label: 'Seats',
+          options: [
+            { label: 'Two', value: '2' },
+            { label: 'Four', value: '4' },
+          ],
+        },
+        { filter: 'trains', field: 'seats' },
+      ),
+      pressing('All', { filter: 'trains', field: 'code' }),
+      pressing('One', { filter: 'trains', field: 'code', is: 'N1' }),
+      trains([
+        said('t', 'code'),
+        said('t2', 'to'),
+        {
+          ...node('b', 'button'),
+          props: { label: 'Details' },
+          on: [{ on: 'click', do: { filter: 'trains', field: 'code' } }],
+        },
+      ]),
+    ],
+    { rows, edit: named('full', 'toString') },
+  )
+  const rowsNow = async () => (await seen(p)).split(' ')[0]
+  const after = async (selector: string, value: string | boolean) => {
+    await write(p, selector, value)
+    const now = await rowsNow()
+    await write(p, selector, typeof value === 'boolean' ? false : '')
+    return now
+  }
+  assert.equal(await rowsNow(), 'N1,N2,N3')
+  // every word, in any order, with no case or accents; the words of a button are none of the row's
+  assert.equal(await after('input[type=search]', 'SUD istan'), 'N3')
+  assert.equal(await after('input[type=search]', 'sud west'), '')
+  assert.equal(await after('input[type=search]', 'details'), '')
+  assert.equal(await after('input[type=search]', 'strasse'), 'N1')
+  assert.equal(await after('input:not([type])', 'कि'), 'N1')
+  assert.equal(await after('input:not([type])', 'n2 stadt'), 'N2')
+  // the last day is in it whole, and a row with no day or price is not
+  assert.equal(await after('input[type=date]', '2026-03-01'), 'N1')
+  assert.equal(await after('input[type=date]', '2026-03-02'), 'N1,N2')
+  assert.equal(await after('input[type=number]', '50'), 'N1,N3')
+  assert.equal(await after('input[type=checkbox]', true), 'N1')
+  await write(p, 'input[type=range]', '3')
+  assert.equal(await rowsNow(), 'N2,N3')
+  // a field that is off does not filter
+  await p.evaluate(
+    `document.querySelector('input[type=range]').disabled = true`,
+  )
+  assert.equal(await after('input:not([type])', 'n'), 'N1,N2,N3')
+  await press(p, 'One')
+  assert.equal(await rowsNow(), 'N1')
+  await press(p, 'All')
+  assert.equal(await rowsNow(), 'N1,N2,N3')
+  await write(p, 'input[type=radio][value="4"]', true)
+  assert.equal(await rowsNow(), 'N2')
+  assert.deepEqual(p.errors, [])
+})
+
+test('texts sort by the language of the page and by the numbers in them, numbers as numbers, and every control says the order', async t => {
+  const rows = [
+    { code: 'N10', to: 'Århus', price: -0.5 },
+    { code: 'N9', to: 'Zagreb', price: 10 },
+    { code: 'N1', to: 'Wien', price: -5 },
+    { code: 'N2', to: 'Berlin', price: 2.5 },
+  ]
+  const by = (id: string, options: string[]) =>
+    choice(
+      id,
+      {
+        input: 'select',
+        label: id,
+        value: options[0],
+        options: options.map(value => ({ label: value, value })),
+      },
+      { sort: 'trains' },
+    )
+  const { p } = await open(
+    t,
+    [
+      by('sel', ['price desc', 'price', 'to']),
+      pressing('Up', { sort: 'trains', field: 'price', dir: 'asc' }),
+      pressing('Down', { sort: 'trains', field: 'price', dir: 'desc' }),
+      pressing('Town', { sort: 'trains', field: 'to' }),
+      pressing('Code', { sort: 'trains', field: 'code' }),
+      trains([
+        said('t', 'code'),
+        pressing('Mine', { sort: 'trains', field: 'code' }),
+      ]),
+    ],
+    { rows, edit: h => h.replace(/<html lang="[^"]*"/, '<html lang="sv"') },
+  )
+  const now = async (label?: string) => {
+    if (label) await press(p, label)
+    return p.evaluate(
+      `[[...document.querySelectorAll('main ul > li p')].map(e => e.textContent).join(), document.querySelector('select').value, ...[...document.querySelectorAll('button')].slice(0, 2).map(e => e.getAttribute('aria-pressed'))]`,
+    )
+  }
+  // the select starts on an order
+  assert.deepEqual(await now(), ['N9,N2,N10,N1', 'price desc', 'false', 'true'])
+  assert.deepEqual(await now('Up'), ['N1,N10,N2,N9', 'price', 'true', 'false'])
+  assert.deepEqual(await now('Down'), [
+    'N9,N2,N10,N1',
+    'price desc',
+    'false',
+    'true',
+  ])
+  // in Swedish the last letter is after Z
+  assert.deepEqual(await now('Town'), ['N2,N1,N9,N10', 'to', 'false', 'false'])
+  assert.deepEqual(await now('Code'), ['N1,N2,N9,N10', '', 'false', 'false'])
+  // a button in a row keeps the focus as its row moves
+  await p.evaluate(`document.querySelector('main li button').focus()`)
+  await key(p, 'Enter')
+  assert.deepEqual(await now(), ['N10,N9,N2,N1', '', 'false', 'false'])
+  assert.equal(
+    await p.evaluate(
+      `document.activeElement.closest('li')?.querySelector('p').textContent`,
+    ),
+    'N1',
+  )
+})
+
+test('a second run changes nothing, a count is written only when it changes, and a header that is gone is let go', async t => {
+  const { p } = await open(t, [
+    choice(
+      'find',
+      { input: 'search', label: 'Find' },
+      { filter: 'trains', field: 'code' },
+    ),
+    pressing('Late', { value: 'train', to: 'late' }),
+    counting,
+    {
+      ...node('trains', 'table', [
+        node('hr', 'table-row', [
+          {
+            ...node('th', 'table-cell', [
+              pressing('Code', { sort: 'trains', field: 'code' }),
+            ]),
+          },
+          {
+            ...node('th2', 'table-cell'),
+            props: { sorted: { value: 'train', asc: 'eta', desc: 'late' } },
+          },
+        ]),
+        node('tr', 'table-row', [
+          node('td', 'table-cell', [said('t', 'code')]),
+          node('td2', 'table-cell'),
+        ]),
+      ]),
+      props: { header: true },
+      repeat: { source: 'trains' },
+    },
+  ])
+  await p.evaluate(
+    `window.counted = 0, new MutationObserver(m => window.counted += m.length).observe(document.querySelector('[role=status]'), { subtree: true, childList: true, characterData: true })`,
+  )
+  await p.evaluate(ROWS_SCRIPT)
+  await press(p, 'Code')
+  await press(p, 'Code')
+  assert.equal(await seen(p), 'N3,N2,N1 3 of 3')
+  await write(p, 'input[type=search]', 'n')
+  await seen(p)
+  assert.equal(await p.evaluate('window.counted'), 0)
+  await write(p, 'input[type=search]', 'n1')
+  assert.equal(await seen(p), 'N1 1 of 3')
+  assert.equal(await p.evaluate('window.counted > 0'), true)
+  await p.evaluate(`(window.th = document.querySelectorAll('th')[1]).remove()`)
+  await press(p, 'Late')
+  await seen(p)
+  assert.equal(await p.evaluate(`window.th.getAttribute('aria-sort')`), null)
+  assert.deepEqual(p.errors, [])
+})
+
+test('a header cell is as built until the live script says the value', async t => {
+  const { p } = await open(
+    t,
+    [
+      {
+        ...node('trains', 'table', [
+          node('hr', 'table-row', [
+            {
+              ...node('th', 'table-cell'),
+              props: { sorted: { value: 'train', asc: 'eta', desc: 'late' } },
+            },
+          ]),
+          node('tr', 'table-row', [
+            node('td', 'table-cell', [said('t', 'code')]),
+          ]),
+        ]),
+        props: { header: true },
+        repeat: { source: 'trains' },
+      },
+    ],
+    {
+      site: {
+        values: [{ name: 'train', type: 'text', initial: 'eta', keep: 'view' }],
+      },
+      edit: h => h.replace(/<script[^>]*live\.js[^>]*><\/script>/, ''),
+    },
+  )
+  assert.equal(await p.evaluate('!!document._W && !window.__culm'), true)
+  assert.equal(
+    await p.evaluate(`document.querySelector('th').getAttribute('aria-sort')`),
+    'ascending',
+  )
 })

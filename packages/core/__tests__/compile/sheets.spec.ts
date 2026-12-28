@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Node, SiteDocument } from '../../src/index.ts'
-import { node } from '../kit.ts'
+import { compilePage, type Node, type SiteDocument } from '../../src/index.ts'
+import { node, siteWith } from '../kit.ts'
 import {
   details,
   item,
@@ -9,6 +9,7 @@ import {
   LIVE_SITE,
   page,
   problems,
+  registry,
   said,
   sheet,
   trains,
@@ -179,5 +180,63 @@ test('a sheet does not open on hover, and a popover of the row does', () => {
       trains([over('own'), { ...node('own', 'box', [title]), props: pop }]),
     ]),
     [],
+  )
+})
+
+test("a sheet's button is in the row that repeats: not in a table's header, nor in a grouped list", () => {
+  const far =
+    'This button opens "sheet", which shows a row of "trains", but the button is in no row of "trains".'
+  const row = (id: string, children: Node[]) =>
+    node(id, 'table-row', [node(`${id}c`, 'table-cell', children)])
+  const table = (head: Node[], body: Node[]): Node => ({
+    ...node('tb', 'table', [row('h', head), row('b', body)]),
+    props: { header: true },
+    repeat: { source: 'trains' },
+  })
+  const with0 = (n: Node) => problems([n, sheet([title])])
+  assert.deepEqual(with0(table([], [details()])), [])
+  assert.deepEqual(with0(table([details()], [said('t', 'to')])), [far])
+  assert.deepEqual(
+    with0(
+      trains(
+        [details()],
+        {},
+        {
+          repeat: { source: 'trains', group: { field: 'status' } },
+        },
+      ),
+    ),
+    [far],
+  )
+})
+
+test("a picture's field that names a file of the site is written as the address of the file", () => {
+  const picture: Node = {
+    ...node('ph', 'image'),
+    bind: { src: item('photo'), alt: item('to') },
+  }
+  const doc = siteWith([
+    trains([said('t', 'photo'), details()]),
+    sheet([title, picture]),
+  ])
+  const r = compilePage(doc, 'home', {
+    registry,
+    mode: 'live',
+    links: { page: s => s, file: f => `/files/${f}` },
+    data: {
+      rows: {
+        trains: [
+          { code: 'N1', to: 'Wien', photo: 'wien.jpg' },
+          { code: 'N2', to: 'Rome', photo: 'https://example.com/rome.jpg' },
+        ],
+      },
+    },
+  })
+  assert.ok(r.ok)
+  assert.deepEqual(
+    [...r.html.matchAll(/data-r="(\{[^"]*\})"/g)].map(
+      m => JSON.parse(m[1]!.replaceAll('&quot;', '"')).photo,
+    ),
+    ['/files/wien.jpg', 'https://example.com/rome.jpg'],
   )
 })

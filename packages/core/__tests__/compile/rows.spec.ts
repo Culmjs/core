@@ -45,6 +45,9 @@ test('the row of a live list carries what the rows script judges for each answer
   assert.ok(!/ data-row=| disabled/.test(tpl))
   const files = [...r.html.matchAll(/src="\/(_culm\/[^"]+)"/g)].map(m => m[1])
   assert.deepEqual(files, ['_culm/rows.js', '_culm/live.js'])
+  // in that order: `defer` keeps it, and `async` would not
+  for (const [tag] of r.html.matchAll(/<script[^>]*_culm[^>]*>/g))
+    assert.match(tag, /^(?!.*\basync\b).*\bdefer\b/)
   assert.deepEqual(
     r.assets?.map(a => a.path),
     files,

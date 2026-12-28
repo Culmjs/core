@@ -617,6 +617,10 @@ test('value_change_reloads_once_after_300ms', async () => {
   r.culm().set('q', 'abc')
   await r.tick(1000)
   assert.equal(r.calls.length, 2)
+  // nor is a change of a value it does not send
+  r.culm().set('n', 7)
+  await r.tick(1000)
+  assert.equal(r.calls.length, 2)
   // a form that sends on submit is not sent by a value change
   const f = new El('form', {
     'data-l': JSON.stringify({

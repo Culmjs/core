@@ -159,7 +159,7 @@ A long list shares one dialog or popover. `each` on a block with a `layer`, outs
 }
 ```
 
-The button sits in a row of a list or table that repeats the same source, in the page or live: `"props": { "label": "Details", "opens": "sheet", "command": "show-modal" }`.
+The button sits in a row of a list or table that repeats the same source, in the page or live: `"props": { "label": "Details", "opens": "sheet", "command": "show-modal" }`. Take `show-popover` for a popover: `toggle-popover` on the button of a second row closes it.
 
 - **What follows the row:** the words and link of a text run, a button's `label` and `link`, an image's `src`, `alt` and `link`, the `link` of a row, column or box, `when` layers on `item.<field>`, and a button's `disabled`, `current` and `pressed`. A button in the sheet may set a site value from the row too.
 - **What a row carries:** each row of the page holds the fields the sheet reads, and no others, in a `data-r` attribute. Anyone can read them there, as they can in the sheet; a mail address among them is written so that a program that collects addresses from pages does not find it, as in a link.
@@ -233,16 +233,17 @@ A search box or a tick box that moves something on the page needs no form around
 ]
 ```
 
-| Key     | Value                                                                                     | When it is left out                              |
-| ------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `field` | A field of the row. A `search` or `text` field also takes a list of 1 to 8                | A search reads all the words of the row          |
-| `is`    | The text, number or boolean the field must be; it goes with a button or a tick box        | A button shows every row; a tick box asks `true` |
-| `bound` | `"min"` or `"max"`, for a `number`, `range` or `date`: the least or the most the field is | Required there                                   |
+| Key     | Value                                                                                     | When it is left out                                           |
+| ------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `field` | A field of the row. A `search` or `text` field also takes a list of 1 to 8                | A search reads the words of the row, not those of its buttons |
+| `is`    | The text, number or boolean the field must be; it goes with a button or a tick box        | A button shows every row; a tick box asks `true`              |
+| `bound` | `"min"` or `"max"`, for a `number`, `range` or `date`: the least or the most the field is | Required there                                                |
 
 - **Tick boxes of one field add up:** Fault or Charging. Everything else narrows, a `tag` too.
 - **A `select` or a `radio`** keeps the rows whose field is the chosen option. A select's `placeholder` is its empty choice, which keeps every row.
-- **A search** finds every typed word, in any order, without regard to capitals or accents.
+- **A search** finds every typed word, in any order, without regard to capitals or accents; "strasse" finds "Straße".
 - **Buttons with the same `field`** are one choice, and the chosen one is `aria-pressed`.
+- A `date` compares the day: a field such as `2026-03-01T10:00` is in the first of March.
 - An empty or disabled field does not filter. A row without the field fails a bound.
 - A new filter starts `more` and `turn` again at the first rows.
 - A row carries the fields that are compared, and no others, in its `data-r` attribute, where anyone can read them.
@@ -253,9 +254,9 @@ A live list is filtered by its backend: keep the choice in a site value and send
 
 `{ "sort": "buses", "field": "charge" }` on a button sorts up at the first press and turns the order round at the next. With `"dir": "asc"` or `"desc"` the button is one fixed order and is `aria-pressed` while it holds. In a header cell of the table such a button gives the cell its `aria-sort`.
 
-On a `select`, `{ "on": "change", "do": { "sort": "buses" } }` takes the order from the chosen option, whose `value` is a field, or a field and ` desc`: `"charge desc"`. The empty choice is the order the page was built in.
+On a `select`, `{ "on": "change", "do": { "sort": "buses" } }` takes the order from the chosen option, whose `value` is a field, or a field and ` desc`: `"charge desc"`. The empty choice is the order the page was built in. When a button sorts the list, the select says that order, or its empty choice where it has no option for it.
 
-Numbers sort as numbers and the rest by the page's language. A row without the field is last both ways, and equal rows keep the built order. The rows move in the page itself, so reading and Tab order follow.
+Numbers sort as numbers and the rest by the page's language. A row without the field is last both ways, and equal rows keep the built order. (`repeat.sort` orders texts by their characters when the page is built, so "N10" stands before "N2" until a visitor sorts.) The rows move in the page itself, so reading and Tab order follow.
 
 A table that is filtered, sorted, or shown a few rows at a time has one row above the one it repeats, its header, or none.
 
@@ -292,4 +293,4 @@ A run of a text counts the rows of a list: `shown` those that show, `total` all 
 
 A filter, a sort or a count of a list that is itself inside a row sits in that row, since each row has its own. The build writes the numbers. The text is a `role="status"`, so a screen reader hears each new count.
 
-With scripts off every row shows in the built order, and the fields and buttons do nothing. A surface refuses `filter` and `sort`: its server sends the rows.
+Nothing on the page says by itself that no row matches: the count reads 0. With scripts off every row shows in the built order (a list with `showFirst` its first rows), and the fields and buttons do nothing. A surface refuses `filter` and `sort`: its server sends the rows.

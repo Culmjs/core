@@ -85,6 +85,8 @@ export type RowMarks = {
   sheets: ReadonlySet<string>
   /** The lists something sorts. */
   sorted: ReadonlySet<string>
+  /** The lists that a field or button filters and a text counts: the count is what is read out. */
+  counted: ReadonlySet<string>
 }
 
 /** The context inside the walk: the tree's tab attributes are worked out once. */

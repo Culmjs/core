@@ -36,9 +36,23 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     has = (v: J, x: J) => (Array.isArray(v) ? v.includes(x) : v === x),
     // a value a visitor picked is a text
     like = (v: J, x: string) => [v].flat().some(y => txt(y) == x),
-    // for a search: no case and no accents
+    // for a search: no case, no accents, and none of the points that Hebrew and Arabic may leave out; a vowel sign of Hindi is a letter
     fold = (s: string) =>
-      s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f]/g, '')
+        .toLowerCase()
+        .replace(/ß/g, 'ss'),
+    // the words of a row, without those of its buttons, once for each row
+    words = new WeakMap<Element, string>(),
+    said = (r: Element) => {
+      if (!words.has(r)) {
+        const c = r.cloneNode(true) as Element
+        c.querySelectorAll('button').forEach(b => b.remove())
+        words.set(r, c.textContent)
+      }
+      return words.get(r)!
+    },
     order = new Intl.Collator(d.documentElement.lang || undefined, {
       numeric: true,
     }),
@@ -123,7 +137,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
 
   const draw = (t: J) => {
     const l = lists.get(t),
-      picked: J = {},
+      // a field may have any name, `toString` too
+      picked: J = Object.create(null),
       tests: ((o: J, r: J) => J)[] = []
     for (const [e, { field: f, is, bound }] of l.f) {
       const i = e.matches('button')
@@ -145,11 +160,13 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       else if (bound) {
         const n = i.type == 'date' ? v : +v
         tests.push(o => {
-          const x = own(o, f)
+          let x = own(o, f)
+          // the last day holds every hour of it
+          if (i.type == 'date') x = txt(x).slice(0, 10)
           return x != null && x !== '' && (bound == 'min' ? x >= n : x <= n)
         })
       } else if (/text|search/.test(i.type)) {
-        const words = fold(v).trim().split(/\s+/)
+        const asked = fold(v).trim().split(/\s+/)
         tests.push((o, r) => {
           const x = fold(
             f
@@ -157,9 +174,9 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
                   .flat()
                   .map(k => [own(o, k)].flat().map(txt).join(' '))
                   .join(' ')
-              : r.textContent,
+              : said(r),
           )
-          return words.every(q => x.includes(q))
+          return asked.every(q => x.includes(q))
         })
       } else tests.push(o => like(own(o, f), v))
     }
@@ -171,7 +188,8 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       l.z = l.s
       const [f, way] = l.s || [],
         // a missing value is last both ways
-        no = (x: J) => +(x == null || x === '')
+        no = (x: J) => +(x == null || x === ''),
+        held = d.activeElement as HTMLElement | null
       t.append(
         ...(f
           ? [...rows].sort((a, b) => {
@@ -186,13 +204,25 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
             })
           : rows),
       )
-      for (const [e, s] of l.q) {
-        const on = s.field == f && (!s.dir || s.dir == way),
-          h = e.closest('th')
-        if (s.dir) put(e, 'aria-pressed', true, '' + on)
-        else if (h)
-          put(h, 'aria-sort', on, way == 'desc' ? 'descending' : 'ascending')
+      // a button inside a row loses the focus as its row moves
+      if (held && held != d.activeElement) held.focus({ preventScroll: true })
+      for (const [e] of l.q) {
+        const i = e.querySelector('select')
+        if (i) {
+          // a select says the order that another control chose, or its empty choice where it has no such option
+          i.value = l.s == l.b ? '' : f + (way == 'desc' ? ' desc' : '')
+          if (i.selectedIndex < 0) i.value = ''
+        }
       }
+    }
+    // each time: a button may be wired after a select that starts on an order
+    for (const [e, s] of l.q) {
+      const [f, way] = l.s || [],
+        on = s.field == f && (!s.dir || s.dir == way),
+        h = e.closest('th')
+      if (s.dir) put(e, 'aria-pressed', true, '' + on)
+      else if (h && s.field)
+        put(h, 'aria-sort', on, way == 'desc' ? 'descending' : 'ascending')
     }
     if (t._b) (d as J)._V?.(t, t._D || '')
     else
@@ -225,7 +255,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
             (l = {
               f: [],
               q: [],
-              p: {},
+              p: Object.create(null),
               s: by,
               z: by,
               b: by,

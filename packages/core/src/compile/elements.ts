@@ -729,7 +729,10 @@ function firstRows(
       a['data-tw-more'] = true
       a.style = `${a.style ? a.style + ';' : ''}display:none`
     })
-  return { 'aria-live': 'polite', 'aria-atomic': 'true' }
+  // each letter of a search would have all the rows read, besides the count
+  return ctx.rows?.counted.has(w.id)
+    ? {}
+    : { 'aria-live': 'polite', 'aria-atomic': 'true' }
 }
 
 const tagOf = (spec: KindSpec, b: Build) => {

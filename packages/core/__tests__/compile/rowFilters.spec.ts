@@ -293,3 +293,36 @@ const said0 = (id: string): Node => ({
   ...node(id, 'text'),
   props: { level: 'p', runs: [{ text: 'Train' }] },
 })
+
+test('a turn on a table needs its chunk, and only a search compares several fields', () => {
+  const turn = press('next', { turn: 'trains', by: 1 })
+  assert.deepEqual(problems([table([]), turn]), [
+    'A turn button moves a table by its rows, so the table needs a chunk: how many it shows at a time.',
+  ])
+  assert.deepEqual(
+    problems([table([], { props: { header: true, chunk: 2 } }), turn]),
+    [],
+  )
+  const many = (d: object) => ({ filter: 'trains', field: ['to'], ...d })
+  for (const w of [
+    press('b', many({ is: 'Wien' })),
+    field(
+      's',
+      { input: 'select', options: [{ label: 'a', value: 'a' }] },
+      many({}),
+    ),
+  ])
+    assert.deepEqual(problems([list(), w]), [
+      'Only a search or a text field compares a list of fields: write one, "field": "…".',
+    ])
+})
+
+test('a list with showFirst that a field filters is not read out whole when a text counts its rows', () => {
+  const few = list({ props: { chunk: 2, showFirst: true } })
+  const find = field('find', { input: 'search' }, { filter: 'trains' })
+  const loud = (nodes: Node[]) =>
+    /<ul[^>]* aria-live="polite"/.test(page(nodes).html)
+  assert.equal(loud([few, find]), true)
+  assert.equal(loud([few, count]), true)
+  assert.equal(loud([few, find, count]), false)
+})
