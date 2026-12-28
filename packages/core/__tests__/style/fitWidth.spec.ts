@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { compilePage, compileSurface } from '../../src/compile/index.ts'
+import { createRegistry, type Node } from '../../src/index.ts'
+import { LOOK, node, sampleRegistry, siteWith, text } from '../kit.ts'
+import { PROFILE, surfaceDoc, surfaceRegistry } from '../surfaceKit.ts'
+
+const reg = sampleRegistry()
+const page = (nodes: Node[], more: object = {}, registry = reg) => {
+  const r = compilePage(siteWith(nodes, more), 'home', { registry })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  return r.html
+}
+const line = (runs: object[], base: object = {}, more: object = {}) =>
+  ({
+    ...text('t', ''),
+    props: { level: 'h1', runs },
+    style: { base: { fitWidth: true, ...base } },
+    ...more,
+  }) as unknown as Node
+const h1 = (html: string) => /<h1.*?<\/h1>/s.exec(html)![0]
+
+test('a line of fitWidth is measured by a hidden copy of its words', () => {
+  const html = page([line([{ text: 'Under' }, { text: 'tow' }])])
+  assert.match(
+    h1(html),
+    /data-fit="Undertow".*><span><span>Under(<[^>]*>)*tow(<\/span>)+<\/h1>$/,
+  )
+  assert.match(html, /\[data-fit\]:not\(\[data-fit=""\]\)::after/)
+  // the estimate stays for a browser without it
+  assert.match(html, /font-size:clamp\(8px,calc\(100cqw \/ 4\.48\),1000px\)/)
+})
+
+test('the copy has the tracking the line has', () => {
+  const html = page([line([{ text: 'Undertow' }], { letterSpacing: 0.045 })])
+  assert.match(html, /--s-ls:0?\.045em/)
+  const look = { ...LOOK, headingTracking: -0.03 }
+  assert.match(
+    page([line([{ text: 'Undertow' }])], { look }),
+    /--s-ls:var\(--s-head-track\)/,
+  )
+})
+
+test('a line whose copy could have another width keeps the estimate', () => {
+  for (const [runs, base] of [
+    [[{ text: 'Under', style: { weight: 800 } }, { text: 'tow' }], {}],
+    [[{ text: 'Under' }, { br: true }, { text: 'tow' }], {}],
+    [[{ text: 'Write', link: { email: 'a@example.org' } }], {}],
+    [[{ text: '“Undertow”' }], { hangQuotes: true }],
+  ] as const) {
+    const html = page([line([...runs], base)])
+    assert.doesNotMatch(html, /data-fit/, JSON.stringify(runs))
+    assert.match(html, /calc\(100cqw/)
+  }
+})
+
+test('a page without fitWidth has none of it, and a surface keeps the estimate', () => {
+  assert.doesNotMatch(page([text('t', 'Undertow')]), /data-fit|--s-f1/)
+  const r = compileSurface(surfaceDoc(line([{ text: 'Undertow' }])), {
+    registry: surfaceRegistry(),
+    profile: PROFILE,
+  })
+  assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+  assert.doesNotMatch(JSON.stringify(r), /data-fit|--s-f1/)
+})
+
+test('below a shader the copy is an element, as the shader host refuses a pseudo-element', () => {
+  const hero = (more: object = {}) =>
+    h1(
+      page(
+        [
+          {
+            ...node('hero', 'column', [
+              text('p', 'Rotterdam'),
+              line([{ text: 'Undertow' }], {}, more),
+            ]),
+            motion: { trigger: 'enter-view', gpu: 'mist' },
+          } as unknown as Node,
+        ],
+        {
+          customEffects: [
+            {
+              name: 'mist',
+              settings: {},
+              source: 'vec4 shade(vec2 uv){return vec4(1.);}',
+            },
+          ],
+        },
+        createRegistry({ gpu: { enabled: true } }),
+      ),
+    )
+  assert.match(
+    hero(),
+    /data-fit="".*Undertow<\/span><\/span><span aria-hidden="true"[^>]*>Undertow<\/span><\/h1>/,
+  )
+  // split letters would take the copy for part of the line
+  assert.match(
+    hero({
+      motion: {
+        trigger: 'load',
+        steps: [
+          {
+            target: 'letters',
+            from: { opacity: 0 },
+            to: { opacity: 1 },
+            durationMs: 300,
+          },
+        ],
+      },
+    }),
+    /data-fit="Undertow"/,
+  )
+})

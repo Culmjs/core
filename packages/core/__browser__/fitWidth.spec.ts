@@ -1,0 +1,114 @@
+// `fitWidth` fills its line in Chrome, whatever the face, the tracking, the width or the motion.
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import type { Motion, Node, Style } from '../src/index.ts'
+import { LOOK, node, text } from '../__tests__/kit.ts'
+import {
+  openBrowser,
+  type Browser,
+  type Page,
+} from '../../tools/src/measure/browser.ts'
+import { openDoc } from './openDoc.ts'
+
+let browser: Browser
+before(async () => {
+  const o = await openBrowser()
+  assert.ok(o.ok, JSON.stringify(o))
+  browser = o.browser
+})
+after(() => browser?.close())
+
+const fit = (id: string, words: string, base: object, more: object = {}) =>
+  ({
+    ...text(id, words, { props: { level: 'h1', runs: [{ text: words }] } }),
+    style: { base: { fitWidth: true, ...base } } as Style,
+    ...more,
+  }) as Node
+/** How much of the parent's width the words take, and whether the page scrolls sideways. */
+const share = (p: Page, words: string) =>
+  p.evaluate<{ share: number; over: number }>(
+    `(() => { const h = [...document.querySelectorAll('h1,a,button')].find(e => e.textContent.trim() === ${JSON.stringify(words)}); const r = document.createRange(); r.selectNodeContents(h); const b = h.getBoundingClientRect(), s = getComputedStyle(h); const w = b.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth); const line = h.querySelector('span span'); const q = document.createRange(); q.selectNodeContents(line ?? h); return { share: q.getBoundingClientRect().width / w, over: document.documentElement.scrollWidth - innerWidth } })()`,
+  )
+
+for (const width of [320, 768, 1440])
+  test(`the words fill the line and never pass it at ${width}`, () =>
+    openDoc(
+      browser,
+      [
+        fit('a', 'UNDERTOW', { font: 'sys:sans' }),
+        fit('b', 'Illicit little lilt', { font: 'sys:serif' }),
+        fit('c', 'WIDE MONO', { font: 'sys:mono', letterSpacing: 0.045 }),
+        fit('d', 'Tight words', { letterSpacing: -0.05 }),
+        {
+          ...node('row', 'column', [fit('e', 'Centred', {})]),
+          style: { base: { align: 'center' } },
+        } as Node,
+        fit('f', 'Half as wide', {
+          width: { n: 50, unit: '%' },
+          padding: [0, 20, 0, 20],
+        }),
+        {
+          ...node('b1', 'button'),
+          props: { label: 'Press here', link: { url: 'https://example.org' } },
+          style: { base: { fitWidth: true, padding: 16, font: 'sys:serif' } },
+        } as Node,
+      ],
+      { width, site: { look: { ...LOOK, headingTracking: -0.03 } } },
+      async p => {
+        for (const words of [
+          'UNDERTOW',
+          'Illicit little lilt',
+          'WIDE MONO',
+          'Tight words',
+          'Centred',
+          'Half as wide',
+          'Press here',
+        ]) {
+          const r = await share(p, words)
+          assert.ok(
+            // macOS spaces its own font by size, so its copy is a little wide there
+            r.share > (words === 'UNDERTOW' ? 0.97 : 0.99) && r.share <= 1.001,
+            `${words} at ${width}: ${r.share}`,
+          )
+          assert.ok(r.over <= 0, `${words} at ${width}: ${r.over} px over`)
+        }
+      },
+    ))
+
+test('letters that rise one by one still fill the line', () =>
+  openDoc(
+    browser,
+    [
+      fit(
+        'a',
+        'UNDERTOW',
+        {},
+        {
+          motion: {
+            trigger: 'load',
+            steps: [
+              {
+                target: 'letters',
+                from: { opacity: 0 },
+                to: { opacity: 1 },
+                durationMs: 50,
+                staggerMs: 10,
+              },
+            ],
+          } as Motion,
+        },
+      ),
+    ],
+    { width: 1000 },
+    async p => {
+      await new Promise(r => setTimeout(r, 600))
+      const r = await share(p, 'UNDERTOW')
+      assert.ok(r.share > 0.99 && r.share <= 1.001, `${r.share}`)
+      assert.equal(
+        await p.evaluate(
+          `document.querySelector('[data-cm-refused]') === null`,
+        ),
+        true,
+      )
+    },
+  ))

@@ -23,6 +23,8 @@ export type ElementCtx = {
   classOf: ReadonlyMap<string, string>
   /** The site or a block has a `links` style: each link of a text takes the class its base rule names. */
   linkStyle?: boolean
+  /** The texts and buttons whose `fitWidth` is sized by a hidden copy of the words: `true` where the copy is an element. */
+  fits?: ReadonlyMap<string, boolean>
   doc: Pick<SiteDocument, 'pages' | 'languages'> &
     Partial<Pick<SiteDocument, 'look' | 'values' | 'header'>>
   links: Links

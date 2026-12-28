@@ -620,6 +620,7 @@ export function prepare(
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
     centre: doc.centreMaxWidth,
+    exactFit: !surface,
     print: doc.print,
     mode: r.mode,
     still: r.ids && !surface,
@@ -729,6 +730,7 @@ export function siteElement(
   const ctx: ElementCtx = {
     classOf: p.classOf,
     linkStyle: p.linkStyle,
+    fits: p.fits,
     rendered,
     doc,
     links: {

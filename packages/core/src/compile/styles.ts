@@ -1,3 +1,4 @@
+import { split } from '../document/motionSteps.ts'
 import {
   KINDS,
   walk,
@@ -123,7 +124,9 @@ import {
   divideRules,
   turnedAt,
   turnedLines,
+  FIT_CSS,
   fitSize,
+  fitsExactly,
   linkHoverRules,
   unitHoverRules,
   markerRules,
@@ -356,6 +359,8 @@ export function prepareStyles(
     look: Look
     /** The site's `centreMaxWidth`: a block with a max width and no slot align of its own centres in its parent. */
     centre?: Centre
+    /** A document's own page: a shadow root registers no properties, so a surface keeps the estimate of `fitWidth`. */
+    exactFit?: boolean
     /** The site's `print`: what a printed page cannot use is left out, unless the block's own `print` layer says so. */
     print?: boolean
     mode: 'edit' | 'live'
@@ -445,6 +450,9 @@ export function prepareStyles(
     // the textFill blocks that have a fill of their own on any layer, or clip it (bgClip)
     boxed: string[] = [],
     fitted: string[] = []
+  /** The lines sized by a hidden copy of their words: `true` where the copy is an element of its own. */
+  const fits = new Map<string, boolean>()
+  let shader = false
   let edgeFaded = false
   let hyphenated = false
   let hung = false
@@ -549,6 +557,8 @@ export function prepareStyles(
     if (!spec) return
     const r = noRules()
     linkStyle ||= declsOf(w.style).some(d => d?.links)
+    // the editor draws no shader
+    shader ||= ctx.mode !== 'edit' && !!w.motion && 'gpu' in w.motion
     const props = w.props ?? {}
     const checked =
       checkStyle(
@@ -1054,15 +1064,49 @@ export function prepareStyles(
       if (reset.length) r.base.splice(resetAt, 0, reset.join(';'))
     }
     if (st.base?.fitWidth) {
+      const exact = !!ctx.exactFit && fitsExactly(w, st)
       r.base.push(
         fitSize(
           wordsOf(w).length,
           !!st.base.upper ||
             (/[A-Z]/.test(wordsOf(w)) &&
               wordsOf(w) === wordsOf(w).toUpperCase()),
+          exact,
         ),
       )
       fitted.push(w.id)
+      if (exact) {
+        // split letters read an element's words as part of the line, and a shader refuses them in any case
+        fits.set(
+          w.id,
+          shader &&
+            !(
+              w.motion &&
+              'steps' in w.motion &&
+              w.motion.steps.some(s => split.some(unit => unit === s.target))
+            ),
+        )
+        const level = String(props.level)
+        const loose =
+          ctx.styles?.textRange?.displayMax === undefined
+            ? undefined
+            : { h1: '-.035em', h2: '-.025em' }[level]
+        // what the look's rules give the block, said again: an em is worked out where it is declared
+        r.base.push(
+          `--s-ls:${
+            w.kind === 'button'
+              ? 'var(--s-label-track,normal)'
+              : !/^h[1-6]$/.test(level)
+                ? 'normal'
+                : ctx.look.headingTracking !== undefined
+                  ? 'var(--s-head-track)'
+                  : (loose ?? 'normal')
+          }`,
+        )
+        for (const v of VARIANTS)
+          if (st[v]?.letterSpacing !== undefined)
+            r[v].push(`--s-ls:${st[v].letterSpacing}em`)
+      }
     }
     // A list (or a repeating column) laid out as a column and aligned centre or end moves its rows as one block: they share the widest row's width and
     // left edge, instead of each row shrinking to its own text and sitting at its own place (a ragged left edge). One grid column sized to the widest
@@ -2673,6 +2717,7 @@ export function prepareStyles(
       css += `:has(${clsOf(fitted)
         .map(c => `>.${c}`)
         .join(',')}){container-type:inline-size}`
+    if (fits.size) css += FIT_CSS
     // a details' summary: the state is the summary's own, except `open`, which is the item's
     const summaryOf = (v: Variant, c: string) =>
       v === 'open'
@@ -3007,6 +3052,7 @@ export function prepareStyles(
     anchors,
     classOf,
     linkStyle,
+    fits,
     appearByClass: new Map(
       [...appearing].flatMap(([vh, ids]) =>
         clsOf(ids).map(cls => [cls, vh] as const),

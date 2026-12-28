@@ -5,12 +5,14 @@ import {
   type KindSpec,
   type Node,
   type Run,
+  type Style,
   type SiteStyles,
 } from '../document/index.ts'
 import {
   ENDS,
   LIGHT_STATES,
   WIDTH_LAYERS,
+  declPaths,
   declsOf,
   whenDecls,
   type WidthLayer,
@@ -464,15 +466,67 @@ export const wordsOf = (w: Node) =>
       : ''
 /**
  * `fitWidth`: one line that spans its parent, with CSS only. The parent is a size container (the `:has(>.cls)` rule in compileStyles) and the size is
- * 100cqw over the line's width in em, which is the number of characters times an average advance. ponytail: 0.56em suits mixed-case sans type and 0.68em
- * capitals; a very narrow or very wide face, or wide letter spacing, lands a little under or over, so it is an estimate, not a measurement. Add a measuring
- * script only if that matters; the page script budget has no room. The vw line first is for a browser without container units, which drops the second.
+ * 100cqw over the line's width in em, which is the number of characters times an average advance: 0.56em suits mixed-case sans type and 0.68em
+ * capitals. An estimate, for a line `fitsExactly` leaves out and a browser without `FIT_CSS`. The vw line first is for a browser without container units, which drops the second.
  * The parent must have a width of its own (a block, Fill): a container shrinks to nothing when its width comes from its content.
  */
-export const fitSize = (chars: number, caps: boolean) => {
+export const fitSize = (chars: number, caps: boolean, exact = false) => {
   const k = Math.round((caps ? 0.68 : 0.56) * Math.max(1, chars) * 100) / 100
-  return `font-size:clamp(8px,calc(100vw / ${k}),1000px);font-size:clamp(8px,calc(100cqw / ${k}),1000px)`
+  return `${exact ? `--s-f0:calc(33cqw / ${k});` : ''}font-size:clamp(8px,calc(100vw / ${k}),1000px);font-size:clamp(8px,calc(100cqw / ${k}),1000px)`
 }
+
+/** The run styles that leave a line as wide as it was. */
+const SAME_WIDTH = [
+  'color',
+  'underline',
+  'underlineColor',
+  'underlineOffset',
+  'strike',
+]
+/**
+ * Whether one hidden copy of the words, all in the block's own type, is as wide as the line: not where a run has type of its own or words a script
+ * writes (a site value, a hidden mail address), where the line has something beside its words, or where another layer sets a size of its own.
+ */
+export const fitsExactly = (w: Node, st: Style): boolean => {
+  const p = w.props ?? {}
+  const { base } = st
+  return (
+    !!base?.fitWidth &&
+    wordsOf(w).trim() !== '' &&
+    !base.indent &&
+    !base.clampLines &&
+    !base.spotlight &&
+    !base.unitHover &&
+    !declPaths(st).some(
+      ([at, d]) =>
+        d.hangQuotes ||
+        (at !== 'style.base' &&
+          (d.size !== undefined || d.fluidSize !== undefined)),
+    ) &&
+    (w.kind === 'button'
+      ? !p.icon && !p.tip && !p.done && !p.busy && !w.children?.length
+      : p.level !== 'code' &&
+        (p.runs as Run[]).every(
+          r =>
+            typeof r.text === 'string' &&
+            !r.br &&
+            !r.math &&
+            !r.code &&
+            !r.bind &&
+            !(r.link && 'email' in r.link) &&
+            !(r.link && 'url' in r.link && /^mailto:/i.test(r.link.url)) &&
+            Object.keys(r.style ?? {}).every(k => SAME_WIDTH.includes(k)),
+        ))
+  )
+}
+/**
+ * A line `fitsExactly` passes: its words stand once more in a hidden `::after`, and what the copy leaves of the line gives its width, so the size is the
+ * copy's size times line over copy (a ratio of two lengths is the tangent of their angle). The copy has a third of the estimated size (`--s-f0`): room
+ * for a face three times as wide, and near enough to the real size for a face whose letters get narrower as they grow. `--s-ls` is the tracking, in em,
+ * worked out at each size. Below a shader the copy is an element, as the shader host refuses a region with a pseudo-element. Relative colours came with or after everything used here; without them the estimate stands.
+ */
+export const FIT_CSS =
+  '@property --s-f0{syntax:"<length>";inherits:true;initial-value:8px}@property --s-f1{syntax:"<length>";inherits:true;initial-value:0px}@property --s-f2{syntax:"<length>";inherits:true;initial-value:0px}@supports (color:rgb(from red r g b)){[data-fit]{display:flex;width:100%;container-type:inline-size}[data-fit]:not([data-fit=""])::after{content:attr(data-fit);content:attr(data-fit)/""}[data-fit]::after,[data-fit]>[aria-hidden]{visibility:hidden;font-size:var(--s-f0);letter-spacing:var(--s-ls)}[data-fit]>:first-child{flex:1 0 0;min-width:0;container-type:inline-size;--s-f1:100cqi}[data-fit]>:first-child>span{display:block;--s-f2:100cqi;width:var(--s-f1);font-size:clamp(8px,var(--s-f0)*tan(atan2(var(--s-f1),var(--s-f1) - var(--s-f2))),1000px);letter-spacing:var(--s-ls)}}'
 
 /** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: past the end of the width layer it names, everywhere for "never". */
 export const detailsRules =

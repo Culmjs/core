@@ -4,7 +4,7 @@ import { COMMANDS, opensOnHover } from '../document/kinds.ts'
 import { declsOf } from '../document/layers.ts'
 import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
-import { codeRunKey } from './stylesRules.ts'
+import { codeRunKey, wordsOf } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
 import { MATH_ATTRS, MATH_TAG, MATH_TAGS, mathOk } from '../validate/tree.ts'
 import {
@@ -232,6 +232,23 @@ const hangMark = (list: (HtmlNode | string)[]): (HtmlNode | string)[] => {
     : list
 }
 
+/** A line of `fitWidth` in the two boxes `FIT_CSS` measures it with, and its words for the hidden copy. */
+const fit = (
+  { w, ctx, attrs }: Build,
+  body: (HtmlNode | string)[],
+): [Attrs, (HtmlNode | string)[]] => {
+  const element = ctx.fits?.get(w.id)
+  if (element === undefined || attrs['data-l-text'] !== undefined)
+    return [{}, body]
+  const line = el('span', {}, [el('span', {}, body)])
+  return element
+    ? [
+        { 'data-fit': '' },
+        [line, el('span', { 'aria-hidden': 'true' }, [wordsOf(w)])],
+      ]
+    : [{ 'data-fit': wordsOf(w) }, [line]]
+}
+
 const FILE_NAME = /^\w[\w./ -]*\.\w+$/
 
 /** The kinds that draw their own content: text, image, icon, video and button. */
@@ -253,10 +270,12 @@ export function textElement(b: Build): HtmlNode | null {
       if (anchor && attrs.id) body.unshift(el('span', { id: anchor }))
       const tag = kindSpec('text')!.tag(parent, w, grand)
       const safe = TAGS.has(tag) ? tag : 'div'
+      const [copy, line] = fit(b, body)
       return el(
         safe,
         {
           ...attrs,
+          ...copy,
           id: attrs.id ?? anchor,
           'aria-current': p.current === true ? 'page' : undefined,
           lang: langAttr(p.lang, ctx),
@@ -267,7 +286,7 @@ export function textElement(b: Build): HtmlNode | null {
               ? p.dir
               : undefined,
         },
-        p.level === 'code' ? [el('code', {}, body)] : body,
+        p.level === 'code' ? [el('code', {}, body)] : line,
       )
     }
     case 'image': {
@@ -526,7 +545,7 @@ function button(b: Build): HtmlNode {
       : undefined
   // `current` marks the button as the open page, so its `current` layer dresses it
   const current = p.current === true ? 'page' : undefined
-  const outerAttrs = {
+  const outerAttrs: Attrs = {
     ...attrs,
     ...(innerText !== undefined ? { 'data-l-text': undefined } : {}),
     // the key is added only when set, so a link to the open page keeps its attribute order
@@ -544,10 +563,11 @@ function button(b: Build): HtmlNode {
       : said || innerText !== undefined
         ? el('span', { 'data-s-label': said, 'data-l-text': innerText }, [name])
         : name
-  const label: (HtmlNode | string)[] = [
+  const [copy, label] = fit(b, [
     ...shapes,
     ...(svg ? (p.iconAfter === true ? [words, svg] : [svg, words]) : [words]),
-  ]
+  ])
+  Object.assign(outerAttrs, copy)
   const real = (more: Attrs = {}) =>
     el('button', { ...outerAttrs, ...more, type: 'button', disabled }, label)
   if (ctx.tabs?.get(w.id)?.role === 'tab') return real()

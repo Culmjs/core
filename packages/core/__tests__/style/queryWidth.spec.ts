@@ -1186,14 +1186,14 @@ test('a document that uses none of the new forms compiles byte for byte as it di
     const r = compiled(nodes, mode)
     return createHash('sha256').update(`${r.css}\n${r.html}`).digest('hex')
   }
-  // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and nothing else in it did
+  // taken at the base this task started from (885a89b7); the live page moved in beta.11 with the states script and its policy hash, and both pages with the exact `fitWidth` of `t1`: without it they are as they were
   assert.equal(
     sha('live'),
-    '15c2446258f67c5ec10193c912cf3401f8b3b9c1226fe62742d0bba3fba94ce0',
+    '8c5deacf688b11c955f05135bbd46f0787ce58174072b6edcf03fa740c7d5eb9',
   )
   assert.equal(
     sha('edit'),
-    'da9212d76afdb52d44b7915639d337f9dcae4a7babe9efe8d718a2d1f7814153',
+    'ac49f3b4af3c64246fde7a06e9e3f18e805b3277b9061f6179ca882faf8882a3',
   )
 })
 
