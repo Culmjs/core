@@ -166,6 +166,8 @@ if(m){m.open=false;if(m.contains(d.activeElement))m.querySelector("summary").foc
  * A run repeats until nothing changes, at most once for each state and once more, so a chain settles in any order and a circle ends. It then drops what it wrote from the observer, or a circle would start the next run for ever.
  * `data-pre` on a control of such a block: the choice made in advance, set when its question first shows and never before, so that a page with no script does not send it.
  * `data-vf` on a field: the site value its control follows until the visitor changes it, and again after a reset.
+ * A page the visitor comes back to is given its fields' text by the browser, in Chrome only just before `pageshow` and never in a control that is switched off: there the first run waits for that.
+ * A bound field that then holds neither the value nor what it started with was changed by the visitor, and a tick made in advance is dropped, since they may have taken it away.
  * DOM methods are called through `Element.prototype`: a control's name can stand in the way of its form's.
  */
 export const FOLLOW_SOURCE = `;document._W||(document._W=1,(function(){
@@ -179,6 +181,7 @@ else if(i.localName=="select")return no?"":i.value;
 else x=!no&&(i.type=="checkbox"?i.checked:i.value&&i.validity.valid);
 return x?"on":"off"
 },
+at=e=>A(d.documentElement,"data-v-"+A(e,"data-vf")),
 put=(i,v)=>{
 if(i._cs)return;
 if(i.type=="checkbox")i.checked=i.defaultChecked=v=="true";
@@ -194,7 +197,7 @@ if(i._cz)i._cz()
 run=()=>{
 var n=2,m=1;
 all("[data-vf]",e=>{
-var v=A(d.documentElement,"data-v-"+A(e,"data-vf"));
+var v=at(e);
 if(v==null||e._fu||e._fv===v)return;
 e._fv=v;
 all(C,i=>put(i,v),e)
@@ -230,7 +233,7 @@ off.set(c,s)
 });
 off.forEach((s,c)=>{
 var x=!!(s[0]||s[1]),v=A(c,"data-pre");
-if(!s[1]&&v!=null){c.removeAttribute("data-pre");put(c,v);m=1}
+if(!s[1]&&v!=null){c.removeAttribute("data-pre");if(c.type=="radio"||c.type=="checkbox"||!c.value)put(c,v);m=1}
 if(c.disabled!=x)m=1;
 c.disabled=x;
 c.toggleAttribute("data-no",!!s[1]);
@@ -246,9 +249,21 @@ if(b)b._fu=1;
 run()
 }));
 on("reset",()=>setTimeout(()=>{all("[data-vf]",e=>e._fu=0);run()}));
-addEventListener("pageshow",run);
+var back=(performance.getEntriesByType("navigation")[0]||{}).type=="back_forward",start=()=>{
+if(back){
+back=0;
+all("[type=checkbox][data-pre],[type=radio][data-pre]",i=>i.removeAttribute("data-pre"));
+all("[data-vf]",e=>{
+var i=[...E.querySelectorAll.call(e,C)].find(y=>y.type!="radio"||y.checked)||{},x=i.type=="checkbox"?""+i.checked:i.value;
+if(x&&x!=e._f0&&x!=at(e))e._fu=1
+})
+}
 M.observe(d.documentElement,{attributes:true,subtree:true,childList:true});
 try{run()}catch(e){}
+};
+if(back)try{all("[data-vf]",e=>e._f0=at(e))}catch(e){}
+else start();
+addEventListener("pageshow",()=>back?start():run());
 })())`
 
 /**

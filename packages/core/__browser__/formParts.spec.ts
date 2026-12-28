@@ -679,6 +679,101 @@ test('a bound field follows its value until the visitor changes it, and again af
   )
 })
 
+test('a page the visitor comes back to has what they typed, in a question that was asked and over a bound value', async () => {
+  const bound = (id: string, props: object = {}) =>
+    ({
+      ...field(id, props),
+      bind: { value: { from: 'value', field: 'city' } },
+    }) as Node
+  const options = ['oslo', 'rome', 'bonn'].map(v => ({ value: v, label: v }))
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('fm', 'form', [
+          ask('a'),
+          field('x', {}, when('sa', 'yes')),
+          field('cc', { input: 'checkbox', checked: true }, when('sa', 'yes')),
+          bound('over'),
+          bound('pick', { input: 'select', options }),
+          bound('rad', { input: 'radio', options }),
+          bound('left'),
+          field('day', { input: 'date', calendar: 'persian' }),
+        ]),
+        props: { formId: 'F' },
+        required: false,
+        state: [after1('a')],
+      } as Node,
+    ],
+    {
+      site: {
+        values: [{ name: 'city', type: 'text', initial: 'oslo', keep: 'tab' }],
+      },
+    },
+    async p => {
+      const set = (to: string) =>
+        p.evaluate(
+          `(__culm.set('city', '${to}'), new Promise(r => setTimeout(r, 20)))`,
+        )
+      const read = `(f => [f.a.value, f.x.value, f.cc.checked, f.over.value, f.pick.value, f.rad.value, f.left.value, f.day.value, ...[...f.day.closest('label').querySelectorAll('select')].map(s => s.value)])(document.querySelector('main form').elements)`
+      await set('rome')
+      await p.evaluate(choose('a', 'yes'))
+      await p.evaluate(`${q('cc')}.click()`)
+      await p.evaluate(type('x', 'mine'))
+      await p.evaluate(type('over', 'bonn'))
+      await p.evaluate(type('pick', 'bonn'))
+      await p.evaluate(choose('rad', 'bonn'))
+      for (const [at, to] of [
+        [0, 2],
+        [1, 3],
+        [2, 1405],
+      ])
+        await p.evaluate(
+          `(s => { s.value = ${to}; s.dispatchEvent(new Event('change', { bubbles: true })) })(${q('day')}.closest('label').querySelectorAll('select')[${at}])`,
+        )
+      const day = await p.evaluate(`${q('day')}.value`)
+      assert.match(String(day), /^2026-05-/)
+      const mine = [
+        'yes',
+        'mine',
+        false,
+        'bonn',
+        'bonn',
+        'bonn',
+        'rome',
+        day,
+        '2',
+        '3',
+        '1405',
+      ]
+      assert.deepEqual(await p.evaluate(read), mine)
+      await p.evaluate(`window.old = 1`)
+      assert.ok((await p.goto('about:blank', 5000)).ok)
+      await p.evaluate(`void setTimeout(() => history.back(), 10)`)
+      let back = false
+      for (let n = 0; n < 100 && !back; n++) {
+        await new Promise(r => setTimeout(r, 50))
+        back = await p
+          .evaluate<boolean>(
+            `!!window.__culm && document.readyState === 'complete'`,
+          )
+          .catch(() => false)
+      }
+      await new Promise(r => setTimeout(r, 200))
+      assert.equal(await p.evaluate(`window.old`), undefined, 'loaded anew')
+      assert.deepEqual(await p.evaluate(read), mine)
+      assert.equal(await p.evaluate(shows('x')), true)
+      // a value that changes now goes to the field that was left alone, and to no other
+      await set('oslo')
+      assert.deepEqual(await p.evaluate(read), [
+        ...mine.slice(0, 6),
+        'oslo',
+        ...mine.slice(7),
+      ])
+    },
+  )
+})
+
 test('words that change are said, and a toast leaves by itself unless it is in use', async () => {
   await openDoc(
     browser,
