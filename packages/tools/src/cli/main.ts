@@ -19,6 +19,7 @@ import { startDev } from '../dev/server.ts'
 import { expandShortForm } from '../folder/write.ts'
 import { fileStore, withFolderLock, writeAtomic } from '../folder/store.ts'
 import { checkNotices, loadFolder } from '../folder/load.ts'
+import { nameHint } from './blank.ts'
 import { trackerOptions, widenedNotice } from '../folder/trackers.ts'
 import { linkTextNotices, sharedHostNotices } from '@culmjs/core'
 import type { TreeRef } from '@culmjs/core'
@@ -782,6 +783,21 @@ export async function main(argv: string[], io: Io = {}): Promise<number> {
       )
       return 1
     }
+
+    const unnamed =
+      command === 'build' || command === 'check'
+        ? nameHint(loaded.doc!.name)
+        : undefined
+    if (unnamed)
+      err(
+        `${noticeLine(
+          loaded.map.locateProblem({
+            code: 'INVALID_DOCUMENT',
+            message: unnamed,
+            path: 'name',
+          }),
+        )}\n`,
+      )
 
     if (command === 'agents')
       return await setTools(

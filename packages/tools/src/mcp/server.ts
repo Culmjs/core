@@ -60,6 +60,7 @@ import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
 import { checkNotices } from '../folder/load.ts'
+import { nameHint } from '../cli/blank.ts'
 import type { FolderSnapshot } from './snapshot.ts'
 import { writeDrafts } from './drafts.ts'
 import {
@@ -1181,6 +1182,8 @@ export function createMcpServer(o: McpOptions): Server {
             },
           }
         : {}
+      const hint = nameHint(h.doc.name)
+      const unnamed = hint ? { nameHint: hint } : {}
       /** The limits an agent plans for; both profiles report this object. */
       const ceilings = () => ({
         page: {
@@ -1205,6 +1208,7 @@ export function createMcpServer(o: McpOptions): Server {
             {
               revision: h.revision,
               name: doc.name,
+              ...unnamed,
               ...(gpu ? { features: { gpu: true } } : {}),
               ...(doc.styles?.textRange
                 ? { textRange: doc.styles.textRange }
@@ -1261,6 +1265,7 @@ export function createMcpServer(o: McpOptions): Server {
             measureProfile: MEASURE_PROFILE,
             site,
             name: s.name,
+            ...unnamed,
             revision: h.revision,
             ceilings: ceilings(),
             readCap: READ_CAP,

@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- `culm build` and `culm check` say when a site is still called "My site", the name `culm init` gives it, and an agent reads it as `nameHint` in `describe`.
 - **`culm check` takes `--pages` and `--widths`**, to look at a part of a site: `culm check --pages home,book --widths 390`. `--classes 1` now opens no browser and needs none, and `--classes 3` takes no pictures; so does the MCP `measure` ([folder-sites.md](docs/folder-sites.md#a-part-of-the-check)).
 - **`culm render` and the MCP `render` say which layout they drew**, `phone`, `tablet` or `desktop`: a 600 px wide picture is the phone layout.
 - **`culm check` and the MCP `measure` look at a page's other states**: each dialog, popover, menu that folds and `details` open, each value of a state, each site value a `when` names, and each live list filled with its sample rows. A button too small in a dialog, or a text that only a signed-in visitor sees, was never measured. A finding names its state in `state` and in its words (`with "cmd" open`). **A site that passed can now fail, on faults it already had, and a check takes about two to three times as long**: `culm check --no-states` and `measure {"states": false}` measure only the page as it opens. A write's `measure` does that unless it says `states: true` ([folder-sites.md](docs/folder-sites.md#the-other-states-of-a-page)).

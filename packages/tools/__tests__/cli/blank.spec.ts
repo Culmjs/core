@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parse } from 'jsonc-parser'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import {
   checkLook,
@@ -13,6 +15,9 @@ import {
 } from '@culmjs/core'
 import { BLANK_SITE, LOOK, STYLES } from '../../src/cli/blank.ts'
 import { init } from '../../src/cli/init.ts'
+import { main } from '../../src/cli/main.ts'
+import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
+import { createMcpServer } from '../../src/mcp/server.ts'
 import { buildSite } from '../../src/build/bundle.ts'
 import { openProject } from '../../src/folder/project.ts'
 import { authoringSchema } from '../../src/schema/authoring.ts'
@@ -148,4 +153,42 @@ test('a built blank site has llms.txt', async () => {
   const r = await buildSite(await openProject(dir))
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   assert.ok(r.files.includes('llms.txt'))
+})
+
+test('a site still called "My site" is said by build and describe, and a site with a name is not', async () => {
+  const dir = await tmp()
+  assert.ok((await init(dir)).ok)
+  const said = async () => {
+    let err = ''
+    const code = await main(['build'], {
+      cwd: dir,
+      out: () => {},
+      err: s => void (err += s),
+    })
+    assert.equal(code, 0, err)
+    const server = createMcpServer(
+      await folderMcpOptions(dir, await openProject(dir)),
+    )
+    const [a, b] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'test', version: '0' })
+    await Promise.all([server.connect(b), client.connect(a)])
+    const r = await client.callTool({ name: 'describe', arguments: {} })
+    await client.close()
+    const text = (r.content as { text: string }[])[0]!.text
+    return { err, hint: JSON.parse(text).nameHint as string | undefined }
+  }
+  const fresh = await said()
+  assert.match(
+    fresh.err,
+    /^site\.json:\d+:\d+ The site is still called "My site"\. Its name is in page titles\. Set "name" in site\.json, or send the site op\. \(advice\)$/m,
+  )
+  assert.match(fresh.hint!, /^The site is still called "My site"\./)
+  const file = join(dir, 'site.json')
+  await writeFile(
+    file,
+    (await readFile(file, 'utf8')).replace('"My site",', '"Harbour Lamps",'),
+  )
+  const named = await said()
+  assert.doesNotMatch(named.err, /still called/)
+  assert.equal(named.hint, undefined)
 })
