@@ -12,8 +12,11 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   API_VERSION,
+  compileSite,
   createRegistry,
+  emptySite,
   ICONS,
+  type KeptPage,
   KINDS,
   SCHEMA_VERSION,
 } from '@culmjs/core'
@@ -524,6 +527,22 @@ test('a registry of the client holds a tool script, and says that a site needs o
     } as never)
     assert.equal(r.toolScript()?.code, 'ok')
     assert.throws(() => r.toolScript()?.integrity, /registry of @culmjs\/core/)
+    // a site without tools needs none, and pages kept from an earlier build do not ask for it
+    const kept = new Map<string, KeptPage>()
+    const site = () =>
+      compileSite(
+        emptySite('site', LOOK),
+        { registry: r },
+        {
+          reuse: {
+            salt: '',
+            get: k => kept.get(k),
+            set: (k, p) => void kept.set(k, p),
+          },
+        },
+      )
+    assert.deepEqual(site().problems, [])
+    assert.equal(site().reused, 1)
   })
 })
 
