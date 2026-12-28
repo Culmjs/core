@@ -83,8 +83,8 @@ invariant precise discard return struct lowp mediump highp precision uint
 common partition active asm class union enum typedef template this resource goto inline noinline
 public static extern external interface long short half fixed unsigned superp input output
 namespace using sizeof cast filter row_major packed main shade defined
-radians degrees tan asin acos atan sinh cosh tanh asinh acosh atanh pow exp log exp2 log2
-sqrt inversesqrt sign floor trunc round roundEven ceil fract mod modf step isnan isinf
+radians degrees tan asin acos sinh cosh tanh asinh acosh atanh exp log exp2 log2
+inversesqrt sign trunc round roundEven ceil modf isnan isinf
 floatBitsToInt floatBitsToUint intBitsToFloat uintBitsToFloat packSnorm2x16 unpackSnorm2x16
 packUnorm2x16 unpackUnorm2x16 packHalf2x16 unpackHalf2x16 distance cross normalize
 faceforward reflect refract matrixCompMult outerProduct transpose determinant inverse
@@ -346,15 +346,28 @@ class Parser {
     }
     const lhs = this.expr()
     let cost = lhs.cost
-    if (this.eat('=')) {
+    const op = this.token
+    if (writes.has(op.text) && op.text !== '++' && op.text !== '--') {
+      this.at++
       if (lhs.target?.access !== 'writable') {
         const at = lhs.target?.token ?? t
         refuse('assignment', at.line, at.text, 'writable local')
       }
+      if (!['=', '+=', '-=', '*=', '/='].includes(op.text))
+        refuse('assignment', op.line, op.text, '=, +=, -=, *= or /=')
       const first = this.token
       const rhs = this.expr()
-      matchType(first, rhs.type, lhs.type)
-      cost = plus(plus(cost, rhs.cost), work(1))
+      const plain = op.text === '='
+      const type = plain ? rhs.type : binaryType(op.text[0], lhs.type, rhs.type)
+      if (!type)
+        refuse(
+          'type',
+          op.line,
+          `${lhs.type} ${op.text} ${rhs.type}`,
+          'compatible operands',
+        )
+      matchType(first, type, lhs.type)
+      cost = plus(plus(cost, rhs.cost), work(plain ? 1 : 2))
     } else if (!isValue(lhs.type))
       refuse('type', t.line, lhs.type, 'value type')
     this.want(';')

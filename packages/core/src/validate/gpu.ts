@@ -8,6 +8,7 @@ import {
   type ShaderSettings,
 } from '../document/index.ts'
 import { checkEffectShader } from '../document/shader/check.ts'
+import { builtinOps } from '../document/shader/cost.ts'
 import { checkKeys } from '../document/motionSteps.ts'
 import { fieldsOf, isNum, isRecord } from '../document/rules.ts'
 import { dropSamples } from '../document/samples.ts'
@@ -24,6 +25,18 @@ import { contours, CONTOURS_ID } from '../registry/gpuBuiltins.ts'
 import { layoutDisplays, WIDTHS } from '../layout/display.ts'
 import { add, type Ctx } from './common.ts'
 import { visibleText } from './required.ts'
+
+/** What both a shader attachment and a new shader are refused with while the project has shaders off. */
+const GPU_OFF =
+  'Shaders are off for this site. Only a person can turn them on: ask them to set "features": { "gpu": true } in culm.json and to start this session again.'
+
+function refusal(rule: string, line: number, got: unknown, limit: unknown) {
+  if (limit === 'defined helper or builtin')
+    return `There is no function "${got}" (line ${line}). A shader may call its own helpers and: ${[...builtinOps.keys()].sort().join(', ')}.`
+  if (limit === '=, +=, -=, *= or /=')
+    return `A shader has no ${got} (line ${line}). Write v = v ${String(got).slice(0, -1)} 2: only +=, -=, *= and /= exist.`
+  return `GPU effect refused by ${rule} at shader line ${line}: ${got} (limit: ${limit}).`
+}
 
 function shaderOk(
   source: string,
@@ -42,7 +55,7 @@ function shaderOk(
     measured,
     limit,
     path: `${path}.${rule === 'shader.settings' ? 'settings' : 'source'}`,
-    message: `GPU effect refused by ${rule} at shader line ${shaderLine}: ${measured} (limit: ${limit}).`,
+    message: refusal(rule, shaderLine, measured, limit),
   })
   return false
 }
@@ -105,11 +118,7 @@ export function checkCustomEffects(
     return defs
   }
   if (input.length && !registry.gpu?.enabled)
-    bad(
-      'customEffects',
-      'Custom effects require GPU support: a person sets "features": {"gpu": true} in culm.json.',
-      'UNSUPPORTED_CAPABILITY',
-    )
+    bad('customEffects', GPU_OFF, 'UNSUPPORTED_CAPABILITY')
   const seen = new Set(existing.map(e => e.name))
   for (const [i, d] of input.entries()) {
     const at = `customEffects.${i}`
@@ -167,13 +176,7 @@ export function checkGpuMotion(c: Ctx, w: Node, m: Record<string, unknown>) {
   )
     say('A GPU poster must be one local asset id.', 'motion.poster')
   if (!c.reg.gpu?.enabled)
-    return add(
-      c,
-      w,
-      'GPU attachments require GPU support.',
-      'motion.gpu',
-      'UNSUPPORTED_CAPABILITY',
-    )
+    return add(c, w, GPU_OFF, 'motion.gpu', 'UNSUPPORTED_CAPABILITY')
   const name = m.gpu
   const settings = gpuName(name) ? c.gpuSettings.get(name) : undefined
   if (!settings)
