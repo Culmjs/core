@@ -286,6 +286,45 @@ test('a tick, a select and a text that hide give no answer either', async () => 
     )
 })
 
+test('of two when entries that both hold, the later one gives the words', async () => {
+  const words = (state: string, to: string) => ({
+    state,
+    is: 'on',
+    props: { runs: [{ text: to }] },
+  })
+  await openDoc(
+    browser,
+    [
+      {
+        ...node('h', 'column', [
+          button('b1', { label: 'One' }, set('one', 'on')),
+          button('b2', { label: 'Two' }, set('two', 'on')),
+          {
+            ...text('t', 'none'),
+            style: { when: [words('one', 'first'), words('two', 'second')] },
+          } as Node,
+        ]),
+        state: ['one', 'two'].map(name => ({
+          name,
+          values: 'on-off' as const,
+          initial: 'off',
+        })),
+      } as Node,
+    ],
+    {},
+    async p => {
+      const read = `document.querySelector('main p').innerText`
+      const press = (n: number) =>
+        p.evaluate(`document.querySelectorAll('main button')[${n}].click()`)
+      assert.equal(await p.evaluate(read), 'none')
+      await press(0)
+      assert.equal(await p.evaluate(read), 'first')
+      await press(1)
+      assert.equal(await p.evaluate(read), 'second')
+    },
+  )
+})
+
 test('a state follows each kind of control, and a block, by what is filled and right', async () => {
   const maybe = ['yes', 'no', 'maybe'].map(value => ({ value, label: value }))
   const onOff = (name: string, follows: string) => ({

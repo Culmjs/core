@@ -626,6 +626,17 @@ test('an inner part of a block is reachable by its dotted id', () => {
 })
 
 // ---- setStyle
+test('setStyle takes props with a when entry only', () => {
+  const at = (layer: unknown) =>
+    run('setStyle', base(), { id: 't', layer, props: { runs: [] } })
+  for (const layer of ['base', 'hover', 'phone'])
+    invalid(at(layer), {
+      path: 'props',
+      message:
+        'props goes with a when entry: layer is { "when": { "state", "is" } }.',
+    })
+})
+
 test('setStyle sets and deletes properties and drops an empty layer', () => {
   const r = ok(
     run('setStyle', base(), {

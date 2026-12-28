@@ -66,6 +66,18 @@ test('the new keys of forms and states survive JSX, there and back', () => {
   assert.deepEqual(validateSite(d, registry), [])
 })
 
+test('a link in the words of a when entry is read as one in the text itself', () => {
+  const link = '{ text: "more", link: "https://a.example" }'
+  const t = written(
+    `<Column id="app" state={[{ name: "s", values: "on-off", initial: "off" }]}>
+      <Text id="t" runs={[${link}]} states={{ when: [{ state: "s", is: "on", props: { runs: [${link}] } }] }} />
+    </Column>`,
+  ).children![0]!
+  const want = [{ text: 'more', link: { url: 'https://a.example' } }]
+  assert.deepEqual(t.props!.runs, want)
+  assert.deepEqual(t.style!.when![0]!.props!.runs, want)
+})
+
 test('the operations set them', () => {
   const d = doc()
   d.pages[0]!.root.children = [written(JSX)]
