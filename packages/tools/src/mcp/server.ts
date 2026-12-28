@@ -165,6 +165,8 @@ export type McpOptions = {
     text: string | null
     replaces?: string
   }): Promise<FileWritten>
+  /** Folder sites: why a revision the history holds cannot be read with the folder as it is now; undefined when it can, or is not held. */
+  whyNotRead?(revision: number): Promise<string | undefined>
   /** Folder sites: the favicon culm.json names, as a file id under assets/. */
   favicon?: string
   /** Folder sites: the `head` and `analytics` of culm.json, made by `trackerOptions`. */
@@ -2104,7 +2106,13 @@ export function createMcpServer(o: McpOptions): Server {
         },
         allow,
       )
-      return r.ok ? written(r, a.baseRevision) : fail(r.problems)
+      if (r.ok) return written(r, a.baseRevision)
+      const [p] = r.problems
+      const why =
+        p?.code === 'UNSUPPORTED_CAPABILITY' && p.path === 'to'
+          ? await o.whyNotRead?.(a.to as number)
+          : undefined
+      return fail(why ? [{ ...p!, message: why }] : r.problems)
     },
 
     async diff(a) {
@@ -2134,7 +2142,9 @@ export function createMcpServer(o: McpOptions): Server {
         return fail([
           {
             code: 'UNSUPPORTED_CAPABILITY',
-            message: `The store does not hold revision ${from ? to : a.from} of "${site}".`,
+            message:
+              (await o.whyNotRead?.((from ? to : a.from) as number)) ??
+              `The store does not hold revision ${from ? to : a.from} of "${site}".`,
             path: from ? 'to' : 'from',
           },
         ])
@@ -2878,13 +2888,14 @@ export function createMcpServer(o: McpOptions): Server {
       if (lastRead?.stamp !== undefined && lastRead.stamp === w.stamps.before)
         lastRead = { ...lastRead, stamp: w.stamps.after }
       last = undefined
-      const lost = w.data
+      const ticks = w.data
         ? lostTicks(
             { doc: h.doc, data: w.data.before },
             { doc: h.doc, data: w.data.after },
             registry,
           )
         : []
+      const lost = [...ticks, ...w.said]
       return reply({
         revision: h.revision,
         file: w.file,

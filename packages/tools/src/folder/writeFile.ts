@@ -1,11 +1,23 @@
-import { createHash } from 'node:crypto'
-import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+} from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { DataSource, Problem, Registry } from '@culmjs/core'
-import type { Data } from '@culmjs/core/data'
+import { rowPages, type Data } from '@culmjs/core/data'
 import { drawing } from './drawing.ts'
 import { readPackages } from '../packages/read.ts'
-import { loadFiles, readFolder } from './load.ts'
+import { isObj } from '../shared.ts'
+import { parseFile } from './jsonc.ts'
+import { linkedFolder, linkedHistory } from './links.ts'
+import { loadFiles, readFolder, type Loaded } from './load.ts'
 import { loadPlugins } from './plugins.ts'
 import { stamp, withFolderLock, writeAtomic } from './store.ts'
 
@@ -13,11 +25,86 @@ const DATA = /^data\/[\w-]{1,64}\.json$/
 const SVG = /^assets\/(?:[\w-]{1,64}\/){0,3}[\w-]{1,64}\.svg$/
 /** Written by `culm add icon` and by generated pictures; a disk may take these names in any case. */
 const HELD = /^assets\/(?:icons|gen)\//i
+/** Names Windows gives to devices, and the one a JavaScript object takes for its prototype. */
+const NO_NAME = /(?:^|\/)(?:con|prn|aux|nul|com\d|lpt\d|__proto__)(?=[./])/i
 export const FILE_CHARS = 65_536
 /** A replaced text up to this long is in the reply too. */
 const SAID = 4000
 /** Where the file a write replaces is kept, under the name `<path>.<sha256>`. */
 const KEPT = '.culm/replaced'
+
+/** The copies kept of the `.json` files of a folder, the newest first. */
+export async function keptFiles(dir: string, folder: string) {
+  const at = `${KEPT}/${folder}`
+  if (await linkedFolder(dir, at)) return []
+  const names = await readdir(join(dir, at)).catch(() => [] as string[])
+  const all = await Promise.all(
+    names.map(async n => ({
+      name: /^([\w-]+)\.json\.[0-9a-f]{64}$/.exec(n)?.[1] ?? '',
+      kept: `${at}/${n}`,
+      time:
+        (await lstat(join(dir, at, n)).catch(() => undefined))?.mtimeMs ?? 0,
+    })),
+  )
+  return all.filter(k => k.name).sort((a, b) => b.time - a.time)
+}
+
+/** The file at `abs`, or undefined when there is none; a link or a folder is `odd`. */
+async function look(abs: string): Promise<Buffer | 'odd' | undefined> {
+  const s = await lstat(abs).catch(() => undefined)
+  if (!s) return undefined
+  return s.isFile() ? readFile(abs) : 'odd'
+}
+
+/** The name on disk of the first part of `path` that is there in other letters: a Mac or Windows takes `data/Menu.json` for `data/menu.json`, and the site reads names letter by letter. */
+async function otherLetters(dir: string, path: string) {
+  let at = ''
+  for (const part of path.split('/')) {
+    const names = await readdir(join(dir, at)).catch(() => [] as string[])
+    const next = at ? `${at}/${part}` : part
+    if (!names.includes(part)) {
+      const near = names.find(n => n.toUpperCase() === part.toUpperCase())
+      if (near !== undefined) return at ? `${at}/${near}` : near
+      return (await lstat(join(dir, next)).catch(() => undefined))
+        ? next
+        : undefined
+    }
+    at = next
+  }
+  return undefined
+}
+
+/** The pages made from rows, by address, and what is wrong with the rows they are made from. */
+function madePages({ doc, data }: Loaded) {
+  const made = doc ? rowPages(doc, data.rows) : { doc, problems: [] }
+  const pages = (made.doc?.pages ?? []).filter(p => p.on && 'row' in p)
+  return { slugs: pages.map(p => p.slug), problems: made.problems }
+}
+
+const sample = (all: string[]) =>
+  `${all.slice(0, 5).join(', ')}${all.length > 5 ? ` and ${all.length - 5} more` : ''}`
+
+/** Where the site names a file under assets/: a file id, with or without its folder, in the pages, the rows or culm.json. */
+function namedIn(path: string, { doc, data, files }: Loaded): string[] {
+  const ids = [path, path.slice('assets/'.length)].map(s => JSON.stringify(s))
+  const holds = (v: unknown) => {
+    const text = JSON.stringify(v) ?? ''
+    return ids.some(id => text.includes(id))
+  }
+  const own = files.find(f => f.path === 'culm.json')
+  const config = own && parseFile(own.text).value
+  const { pages = [], ...site } = doc ?? {}
+  return [
+    ...(isObj(config) && holds(config.favicon)
+      ? ['the favicon of culm.json']
+      : []),
+    ...pages.filter(holds).map(p => `the page "${p.id}"`),
+    ...(holds(site) ? ['what the pages share'] : []),
+    ...Object.entries(data.rows)
+      .filter(([, rows]) => holds(rows))
+      .map(([name]) => `data/${name}.json`),
+  ]
+}
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex')
 
@@ -32,6 +119,8 @@ export type FileWritten =
       source?: DataSource
       /** The rows the pages were drawn with before a data file changed, and are now. */
       data?: { before: Data; after: Data }
+      /** What the site loses by this write, one sentence each. */
+      said: { message: string }[]
     }
   | { ok: false; problems: Problem[] }
 
@@ -54,51 +143,68 @@ export async function writeFolderFile(
     return no(
       'file writes data/<name>.json and assets/<name>.svg. Put other files in the folder by hand.',
     )
+  if (NO_NAME.test(path))
+    return no(
+      `${path} has a name that Windows or JavaScript keeps for itself. Give it another name.`,
+    )
+  // .culm/ may come with the folder, from somebody else: nothing is read or written through a link there
+  const linked = await linkedHistory(dir)
+  if (linked) return { ok: false, problems: [linked] }
   let { text } = op
   // a copy kept here was a file of the site before an agent wrote over it, so it goes back as it was
+  const kept0 = text === null ? undefined : `${KEPT}/${path}.${sha(text)}`
   const back =
-    text !== null &&
-    (await readFile(join(dir, `${KEPT}/${path}.${sha(text)}`), 'utf8').catch(
-      () => undefined,
-    )) === text
+    kept0 !== undefined &&
+    !(await linkedFolder(dir, dirname(kept0))) &&
+    (await look(join(dir, kept0)).catch(() => undefined))?.toString('utf8') ===
+      text
   if (text !== null && !data && !back) {
     const d = drawing(text)
     if ('bad' in d)
       return no(`${path} holds ${d.bad}. An SVG written here may only draw.`)
     text = d.svg
   }
-  return withFolderLock(dir, async () => {
-    let at = dir
-    for (const part of dirname(path).split('/')) {
-      at = join(at, part)
-      const s = await lstat(at).catch(() => undefined)
-      if (s && !s.isDirectory())
-        return no(
-          `${path} is under a folder that is a symbolic link, and nothing is written through one. Make it a real folder.`,
-        )
-    }
-    const abs = join(dir, path)
-    const there = await lstat(abs).catch(() => undefined)
-    if (there && !there.isFile())
-      return no(`${path} is not a plain file, and nothing is written over it.`)
-    const old = there ? await readFile(abs) : undefined
-    const was = old && sha(old)
-    if (!old && text === null) return no(`${path} is not in the folder.`)
-    const same = text !== null && was === sha(text)
-    if (was && !same && replaces !== was)
+  const missing = `${path} is not in the folder.`
+  const changed = (now: Buffer | undefined) =>
+    no(
+      now
+        ? `${path} has changed since you read it. Its sha256 is now ${sha(now)}.`
+        : missing,
+    )
+  const exists = (now: Buffer) =>
+    no(
+      `${path} exists. Send its sha256 as replaces to write over it: ${sha(now)}.`,
+    )
+  const odd = () =>
+    no(`${path} is not a plain file, and nothing is written over it.`)
+  const through = () =>
+    no(
+      `${path} is under a folder that is a symbolic link, and nothing is written through one. Make it a real folder.`,
+    )
+  return withFolderLock(dir, async (): Promise<FileWritten> => {
+    if (await linkedFolder(dir, dirname(path))) return through()
+    const near = await otherLetters(dir, path)
+    if (near !== undefined)
       return no(
-        replaces === undefined
-          ? `${path} exists. Send its sha256 as replaces to write over it: ${was}.`
-          : `${path} has changed since you read it. Its sha256 is now ${was}.`,
+        `${path} is not written: the folder has ${near}, which is the same name on a Mac and on Windows. Use that name, or another one.`,
       )
-    if (!was && replaces !== undefined)
-      return no(`${path} is not in the folder. Leave replaces out to write it.`)
+    const abs = join(dir, path)
+    const old = await look(abs)
+    if (old === 'odd') return odd()
+    const was = old && sha(old)
+    if (!old && text === null) return no(missing)
+    const same = text !== null && was === sha(text)
+    if (old && !same && replaces !== was)
+      return replaces === undefined ? exists(old) : changed(old)
+    if (!old && replaces !== undefined)
+      return no(`${missing} Leave replaces out to write it.`)
 
     const scan = await readFolder(dir)
     if (scan.unreadable) return { ok: false, problems: [scan.unreadable] }
     const before = await loadFiles(scan.files, registry, {}, scan.refused)
     let after = before
     let source: DataSource | undefined
+    const said: { message: string }[] = []
     if (data && !same) {
       const next = new Map(scan.files)
       if (text === null) next.delete(path)
@@ -111,19 +217,57 @@ export async function writeFolderFile(
         { alreadyReported: true },
         scan.refused,
       )
-      const problems = [...p.problems, ...after.problems]
+      // the pages made from rows; what was wrong with them before is not this write's, or two broken files could not be put right
+      const [had, has] = [madePages(before), madePages(after)]
+      const known = new Set(had.problems.map(x => x.message))
+      const problems = [
+        ...p.problems,
+        ...after.problems,
+        ...has.problems.filter(x => !known.has(x.message)),
+      ]
       if (problems.length) return { ok: false, problems }
       source = p.registry.source(basename(path, '.json'))
+      const still = new Set(has.slugs)
+      const gone = had.slugs.filter(s => !still.has(s))
+      if (gone.length)
+        said.push({
+          message: `${gone.length === 1 ? '1 page made from a row is' : `${gone.length} pages made from rows are`} gone: ${sample(gone)}.`,
+        })
+    }
+    if (!data && text === null) {
+      const at = namedIn(path, before)
+      if (at.length)
+        said.push({
+          message: `${path} is still named by ${sample(at)}, so culm build stops until it is back or no longer named.`,
+        })
     }
     const kept = `${KEPT}/${path}.${was}`
-    if (old && !same) {
-      // shortcut: copies are never pruned, add a limit when a folder holds too many
-      await mkdir(dirname(join(dir, kept)), { recursive: true })
-      await writeFile(join(dir, kept), old)
+    if (!same) {
+      const staged = `.culm/tmp/${randomUUID()}`
+      try {
+        // all that takes time comes first, so that nearly nothing is between the last look at the file and the write
+        if (text !== null) await writeAtomic(dir, staged, text)
+        // shortcut: copies are never pruned, add a limit when a folder holds too many
+        if (old) await writeAtomic(dir, kept, old)
+        else await mkdir(dirname(abs), { recursive: true })
+        if (await linkedFolder(dir, dirname(path))) return through()
+        // shortcut: a save between this look and the next call is still lost, as in the store, since a rename cannot compare and swap
+        const now = await look(abs)
+        if (now === 'odd') return odd()
+        if (old ? !now?.equals(old) : now)
+          return old ? changed(now) : exists(now!)
+        if (text === null) await rm(abs)
+        else if (old) await rename(join(dir, staged), abs)
+        else await copyFile(join(dir, staged), abs, constants.COPYFILE_EXCL)
+      } finally {
+        await rm(join(dir, staged), { force: true }).catch(() => {})
+      }
     }
-    if (text === null) await rm(abs)
-    else if (!same) await writeAtomic(dir, path, text)
     const oldText = old?.toString('utf8')
+    if (old && !same && oldText!.length > FILE_CHARS)
+      said.push({
+        message: `The old file is over ${FILE_CHARS} characters, so file cannot put it back: a person copies ${kept} over the new one.`,
+      })
     return {
       ok: true,
       file: {
@@ -136,7 +280,10 @@ export async function writeFolderFile(
             replaced: {
               sha256: was!,
               kept,
-              ...(oldText!.length <= SAID ? { text: oldText } : {}),
+              // only when these words are the file, byte for byte
+              ...(oldText!.length <= SAID && Buffer.from(oldText!).equals(old)
+                ? { text: oldText }
+                : {}),
             },
           }
         : {}),
@@ -145,6 +292,15 @@ export async function writeFolderFile(
         ? {}
         : { data: { before: before.data, after: after.data } }),
       stamps: { before: stamp(before.files), after: stamp(after.files) },
+      said,
     }
+  }).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === undefined) throw e
+    // the message of the system names the whole path on this computer, and the caller may be on another
+    return no(
+      e.code === 'EEXIST'
+        ? `${path} was made by somebody else at this moment. Read it, then write again.`
+        : `${path} was not written: the folder gave ${e.code}.`,
+    )
   })
 }

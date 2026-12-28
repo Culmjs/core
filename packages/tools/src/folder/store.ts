@@ -29,6 +29,7 @@ import { fileEdits } from './write.ts'
 import { isObj } from '../shared.ts'
 import { shaderInput, shaderParentOk, shaderPath } from './shaders.ts'
 import { inside, resolveFile } from './files.ts'
+import { linkedFolder, refuseLinkedHistory } from './links.ts'
 
 // After a look change the loader re-derives the look-derived `fonts` and site `styles` from the new look (load.ts:731-735, siteStyles.ts:50-55) and the plan keeps the old ones, so only then are those two left out; an unchanged look compares everything.
 // The blocks of a Markdown page follow its file: a new title is its heading too, and a new address is in the links of other pages. `fileEdits` has refused every other change of them, so they are left out as well.
@@ -192,12 +193,16 @@ const alive = (pid: unknown) => {
   }
 }
 
-async function putAtomic(culm: string, path: string, body: string) {
+async function putAtomic(
+  culm: string,
+  path: string,
+  body: string | Uint8Array,
+) {
   const tmp = join(culm, 'tmp', randomUUID())
   await mkdir(dirname(tmp), { recursive: true })
   await mkdir(dirname(path), { recursive: true })
   try {
-    await writeFile(tmp, body)
+    await writeFile(tmp, body, { flag: 'wx' })
     await rename(tmp, path)
   } catch (e) {
     await rm(tmp, { force: true }).catch(() => {})
@@ -452,12 +457,18 @@ export async function withFolderLock<T>(
   }
 }
 
-/** Atomically writes `relPath` under `dir` via `.culm/tmp` and rename. */
+/** Atomically writes `relPath` under `dir` via `.culm/tmp` and rename, through no folder that is a link. The caller holds the folder lock, which removes a `.culm/` made for this. */
 export async function writeAtomic(
   dir: string,
   relPath: string,
-  body: string,
+  body: string | Uint8Array,
 ): Promise<void> {
+  await refuseLinkedHistory(dir)
+  const linked = await linkedFolder(dir, dirname(relPath))
+  if (linked)
+    throw new Error(
+      `${relPath} was not written: ${linked} is a symbolic link or is not a folder. Make it a real folder.`,
+    )
   await putAtomic(join(dir, '.culm'), join(dir, relPath), body)
 }
 
@@ -482,6 +493,8 @@ type OwnCommit = Parameters<SiteStore['commit']>[1] & {
   receiptFor?: (revision: number) => string
 }
 export type FileStore = SiteStore & {
+  /** Why a revision the history holds cannot be read with the folder as it is now, such as a data file it needs that is gone; empty when it can, or is not held. */
+  problemsAt(revision: number): Promise<Located[]>
   commit(site: string, c: OwnCommit): ReturnType<SiteStore['commit']>
 }
 
@@ -717,6 +730,17 @@ export async function fileStore(
     return ka.length === Object.keys(b).length && ka.every(k => a[k] === b[k])
   }
   const blobText = (h: string) => readFile(join(culm, 'blobs', h), 'utf8')
+  /** The site of a record, read with the packages and data files of now; undefined when a text of it is gone. */
+  async function loadedAt(rec: Rec): Promise<Loaded | undefined> {
+    try {
+      const files = new Map<string, string>()
+      for (const [p, h] of Object.entries(rec.files))
+        files.set(p, await blobText(h))
+      return await loadFiles(files, registry)
+    } catch {
+      return undefined
+    }
+  }
 
   async function prune(head: number) {
     const all = (await numbers()).filter(n => n <= head)
@@ -945,15 +969,13 @@ export async function fileStore(
       const rec = await readRec(revision)
       // another process committed other files under a number this store named: not the document its reader chose
       if (!rec || !heldAs(revision, rec.files)) return undefined
-      try {
-        const files = new Map<string, string>()
-        for (const [p, h] of Object.entries(rec.files))
-          files.set(p, await blobText(h))
-        const loaded = await loadFiles(files, registry)
-        return loaded.problems.length ? undefined : loaded.doc
-      } catch {
-        return undefined
-      }
+      const loaded = await loadedAt(rec)
+      return loaded?.problems.length ? undefined : loaded?.doc
+    },
+
+    async problemsAt(revision) {
+      const rec = await readRec(revision)
+      return (rec && (await loadedAt(rec))?.problems) ?? []
     },
 
     async limitsAt(_site, revision) {

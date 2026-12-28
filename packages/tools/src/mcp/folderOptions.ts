@@ -21,7 +21,7 @@ import {
   FAVICON_SAYS,
   isFavicon,
 } from '../folder/plugins.ts'
-import { writeFolderFile } from '../folder/writeFile.ts'
+import { keptFiles, writeFolderFile } from '../folder/writeFile.ts'
 import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
 import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
@@ -464,6 +464,15 @@ export async function folderMcpOptionsWith(
       if (w.ok && op.path.startsWith('data/'))
         wrote.set(basename(op.path, '.json'), w.source)
       return w
+    },
+    whyNotRead: async (revision: number) => {
+      const [first, ...more] = await store.problemsAt(revision)
+      if (!first) return undefined
+      const said = [first, ...more].map(p => p.message).join(' ')
+      const gone = (await keptFiles(cwd, 'data')).find(
+        k => !registry.source(k.name) && said.includes(`"${k.name}"`),
+      )
+      return `Revision ${revision} cannot be read with the folder as it is now: ${first.message}${gone ? ` data/${gone.name}.json is gone; its last copy is ${gone.kept}. Put it back, then try again.` : ''}`
     },
     assets: (p: string) => readAsset(cwd, p),
     // a problem the store already located stays as it is

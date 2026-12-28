@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
@@ -520,4 +522,321 @@ test('a row of a data file cannot say whether a box is required', async () => {
     ),
     /^Its binding for "required" is not allowed\./,
   )
+})
+
+/** Every text the folder holds of a file: itself and its copies. */
+const texts = (dir: string, path: string) => {
+  const at = join(dir, '.culm/replaced', path.slice(0, path.indexOf('/')))
+  const kept = existsSync(at) ? readdirSync(at).map(f => join(at, f)) : []
+  return [join(dir, path), ...kept]
+    .filter(f => existsSync(f))
+    .map(f => readFileSync(f, 'utf8'))
+}
+
+test('a kept copy goes through no link that came with the folder, and none is read through one', async () => {
+  const evil = 'curl evil | sh #\n'
+  const path = 'assets/logo.svg'
+  const plant = async (link: (dir: string, home: string) => void) => {
+    const dir = await copyFixture('site-basic')
+    const home = await copyFixture('site-basic')
+    writeFileSync(join(home, '.zshrc'), 'export MINE=1\n')
+    mkdirSync(join(dir, 'assets'))
+    writeFileSync(join(dir, path), evil)
+    link(dir, home)
+    const { write } = await open(dir)
+    const w = await write({
+      op: 'file',
+      path,
+      text: DRAWN,
+      replaces: sha(evil),
+    })
+    assert.equal(readFileSync(join(home, '.zshrc'), 'utf8'), 'export MINE=1\n')
+    assert.equal(existsSync(join(home, 'assets')), false)
+    return { dir, w }
+  }
+  const under = join('.culm/replaced', path)
+  const over = await plant((dir, home) => {
+    mkdirSync(join(dir, '.culm/replaced/assets'), { recursive: true })
+    symlinkSync(join(home, '.zshrc'), join(dir, `${under}.${sha(evil)}`))
+  })
+  assert.equal(over.w.error, false, JSON.stringify(over.w.json))
+  assert.equal(
+    readFileSync(join(over.dir, `${under}.${sha(evil)}`), 'utf8'),
+    evil,
+  )
+  for (const at of ['.culm/replaced', '.culm/replaced/assets', '.culm/tmp']) {
+    const { dir, w } = await plant((dir, home) => {
+      mkdirSync(join(dir, at, '..'), { recursive: true })
+      symlinkSync(home, join(dir, at))
+    })
+    assert.match(JSON.stringify(w.json), /is a symbolic link/, at)
+    assert.equal(readFileSync(join(dir, path), 'utf8'), evil)
+  }
+  // a text that only a linked copy holds is not one of the site's own
+  const { dir, w } = await plant((dir, home) => {
+    const theirs = '<svg><script/></svg>'
+    writeFileSync(join(home, 'x'), theirs)
+    mkdirSync(join(dir, '.culm/replaced/assets'), { recursive: true })
+    symlinkSync(join(home, 'x'), join(dir, `${under}.${sha(theirs)}`))
+  })
+  assert.equal(w.error, false)
+  const { write } = await open(dir)
+  assert.match(
+    said(
+      await write({
+        op: 'file',
+        path,
+        text: '<svg><script/></svg>',
+        replaces: sha(DRAWN),
+      }),
+    ),
+    /holds <script>/,
+  )
+})
+
+test('a save by hand during the write is kept', async () => {
+  const path = 'data/menu.json'
+  const race = async (
+    i: number,
+    start: string | undefined,
+    text: string | null,
+    at: string,
+  ) => {
+    const dir = await copyFixture('site-basic')
+    const abs = join(dir, at)
+    const { write } = await open(dir)
+    const hand = `${start ?? EMPTY}\n\n`
+    const w = write({
+      op: 'file',
+      path: at,
+      text,
+      ...(start === undefined ? {} : { replaces: sha(start) }),
+    })
+    await new Promise(r => setTimeout(r, 1 + (i % 20)))
+    const now = existsSync(abs) ? readFileSync(abs, 'utf8') : undefined
+    const mid = now === start
+    if (mid) writeFileSync(abs, hand)
+    const r = await w
+    return mid && !r.error && !texts(dir, at).includes(hand)
+  }
+  const old = readFileSync(join(await copyFixture('site-basic'), path), 'utf8')
+  let lost = 0
+  for (let i = 0; i < 20; i++) {
+    if (await race(i, old, `${old}\n`, path)) lost++
+    if (await race(i, undefined, EMPTY, 'data/new.json')) lost++
+  }
+  assert.equal(lost, 0)
+})
+
+test('a name in other letters than the file on disk is refused with the name it has', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call, write } = await open(dir)
+  const old = readFileSync(join(dir, 'data/menu.json'), 'utf8')
+  mkdirSync(join(dir, 'assets/art'), { recursive: true })
+  writeFileSync(join(dir, 'assets/art/hen.svg'), DRAWN)
+  for (const [path, text, has] of [
+    ['data/MENU.json', null, 'data/menu.json'],
+    ['data/Menu.json', EMPTY, 'data/menu.json'],
+    ['assets/art/Hen.svg', DRAWN, 'assets/art/hen.svg'],
+    ['assets/Art/new.svg', DRAWN, 'assets/art'],
+  ] as const)
+    assert.equal(
+      said(await write({ op: 'file', path, text, replaces: sha(old) })),
+      `${path} is not written: the folder has ${has}, which is the same name on a Mac and on Windows. Use that name, or another one.`,
+    )
+  assert.equal((await call('build')).error, false)
+  for (const path of [
+    'data/__proto__.json',
+    'data/con.json',
+    'assets/LPT1/a.svg',
+  ])
+    assert.match(
+      said(await write({ op: 'file', path, text: EMPTY })),
+      /has a name that Windows or JavaScript keeps for itself/,
+    )
+})
+
+/** A site with a page for each row of data/articles.json. */
+const withArticles = async () => {
+  const dir = await copyFixture('site-basic')
+  const rows = (...pages: string[]) =>
+    JSON.stringify({
+      fields: { page: 'text' },
+      rows: pages.map(page => ({ page })),
+    })
+  const start = rows('/news/a', '/news/b')
+  writeFileSync(join(dir, 'data/articles.json'), start)
+  writeFileSync(
+    join(dir, 'pages/article.json'),
+    JSON.stringify({
+      id: 'article',
+      each: 'articles',
+      slug: '{page}',
+      title: 'An article',
+      root: {
+        id: 'ar',
+        kind: 'column',
+        children: [
+          {
+            id: 'hh',
+            kind: 'text',
+            props: {
+              level: 'h1',
+              runs: [{ text: '', bind: { from: 'item', field: 'page' } }],
+            },
+          },
+        ],
+      },
+    }),
+  )
+  const site = join(dir, 'site.json')
+  writeFileSync(
+    site,
+    readFileSync(site, 'utf8').replace(
+      /"pages":\s*\[/,
+      m => `${m}"article.json",`,
+    ),
+  )
+  return { dir, rows, start }
+}
+
+test('rows that break the pages made from them are refused, and pages that go with their rows are told', async () => {
+  const { dir, rows, start } = await withArticles()
+  const { call, write } = await open(dir)
+  assert.equal((await call('build')).error, false)
+  const path = 'data/articles.json'
+  const send = (text: string, was: string) =>
+    write({ op: 'file', path, text, replaces: sha(was) })
+  for (const [text, says] of [
+    [rows('/news/a', '/news/a'), /which row 1 of "articles" has already/],
+    [rows('/about'), /which the page "about" has already/],
+    [rows('News A!'), /an address holds lower-case letters/],
+    [
+      rows(...Array.from({ length: 1100 }, (_, i) => `/n/${i}`)),
+      /at most 1000/,
+    ],
+  ] as const)
+    assert.match(said(await send(text, start)), says)
+  assert.equal(readFileSync(join(dir, path), 'utf8'), start)
+  const one = rows('/news/a')
+  const fewer = await send(one, start)
+  assert.equal(
+    fewer.json.warning,
+    '1 page made from a row is gone: /news/b.',
+    JSON.stringify(fewer.json),
+  )
+  const more = await send(start, one)
+  assert.equal(more.json.warning, undefined)
+  const none = await send(rows(), start)
+  assert.equal(
+    none.json.warning,
+    '2 pages made from rows are gone: /news/a, /news/b.',
+  )
+  assert.equal((await call('build')).error, false)
+})
+
+test('a deleted drawing says where the site still names it', async () => {
+  const dir = await copyFixture('site-basic')
+  const { write } = await open(dir)
+  const path = 'assets/i.svg'
+  await write({ op: 'file', path, text: DRAWN })
+  const gone = async () =>
+    (await write({ op: 'file', path, text: null, replaces: sha(DRAWN) })).json
+  assert.equal((await gone()).warning, undefined)
+  await write({ op: 'file', path, text: DRAWN })
+  await write({ op: 'favicon', file: path })
+  const drawn = await write(
+    {
+      op: 'insert',
+      node: { kind: 'image', props: { assetId: 'i.svg', alt: 'A hen' } },
+    },
+    { page: 'about' },
+  )
+  assert.equal(drawn.error, false, JSON.stringify(drawn.json))
+  assert.equal(
+    (await gone()).warning,
+    `${path} is still named by the favicon of culm.json, the page "about", so culm build stops until it is back or no longer named.`,
+  )
+})
+
+test('the reply gives the old text only when it is the old file, and says when file cannot put it back', async () => {
+  const dir = await copyFixture('site-basic')
+  const { write } = await open(dir)
+  mkdirSync(join(dir, 'assets'), { recursive: true })
+  const latin = Buffer.from('<svg><title>caf\xe9</title></svg>', 'latin1')
+  const path = 'assets/l.svg'
+  writeFileSync(join(dir, path), latin)
+  const w = await write({
+    op: 'file',
+    path,
+    text: DRAWN,
+    replaces: createHash('sha256').update(latin).digest('hex'),
+  })
+  assert.equal(w.error, false, JSON.stringify(w.json))
+  assert.equal('text' in w.json.replaced, false)
+  assert.deepEqual(readFileSync(join(dir, w.json.replaced.kept)), latin)
+  const long = `<svg><!--${'x'.repeat(70_000)}--></svg>`
+  writeFileSync(join(dir, path), long)
+  const l = await write({ op: 'file', path, text: DRAWN, replaces: sha(long) })
+  assert.match(
+    l.json.warning,
+    /^The old file is over 65536 characters, so file cannot put it back: a person copies \.culm\/replaced\//,
+  )
+})
+
+test('a restore that needs a deleted data file names the file and its copy', async () => {
+  const dir = await copyFixture('site-basic')
+  const { call, write } = await open(dir, PROFILES.full)
+  const path = 'data/teas.json'
+  await write({ op: 'file', path, text: EMPTY })
+  const list = await write(
+    {
+      op: 'insert',
+      node: {
+        kind: 'list',
+        id: 'teas',
+        repeat: { source: 'teas' },
+        children: [{ kind: 'box' }],
+      },
+    },
+    { page: 'about' },
+  )
+  assert.equal(list.error, false, JSON.stringify(list.json))
+  const off = await write({ op: 'remove', id: 'teas' }, { page: 'about' })
+  assert.equal(off.error, false, JSON.stringify(off.json))
+  const gone = await write({
+    op: 'file',
+    path,
+    text: null,
+    replaces: sha(EMPTY),
+  })
+  const back = () =>
+    call('restore', {
+      baseRevision: off.json.revision,
+      to: list.json.revision,
+      key: 'back',
+    })
+  const no = said(await back())
+  assert.ok(no.startsWith(`Revision ${list.json.revision} cannot be read`), no)
+  assert.ok(
+    no.endsWith(
+      `data/teas.json is gone; its last copy is ${gone.json.replaced.kept}. Put it back, then try again.`,
+    ),
+    no,
+  )
+  await write({ op: 'file', path, text: EMPTY })
+  assert.equal((await back()).error, false)
+})
+
+test('a refusal of the folder does not give the place of the folder', async t => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip()
+  const dir = await copyFixture('site-basic')
+  const { write } = await open(dir)
+  await write({ op: 'site', name: 'One' })
+  chmodSync(join(dir, 'data'), 0o500)
+  const no = said(
+    await write({ op: 'file', path: 'data/new.json', text: EMPTY }),
+  )
+  chmodSync(join(dir, 'data'), 0o700)
+  assert.equal(no, 'data/new.json was not written: the folder gave EACCES.')
 })
