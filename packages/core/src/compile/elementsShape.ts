@@ -307,7 +307,14 @@ export const directPath = (shape?: HtmlNode) =>
     (e): e is HtmlNode => typeof e !== 'string' && e.tag === 'path',
   )
 
-type Part = { attr: Attrs; style: string[]; kids: HtmlNode[]; defs: HtmlNode[] }
+type Part = {
+  attr: Attrs
+  style: string[]
+  kids: HtmlNode[]
+  defs: HtmlNode[]
+  /** The kids are two drawings, one of which shows. */
+  two?: true
+}
 
 function renderScenePrimitives(
   shapeId: string,
@@ -356,6 +363,7 @@ function renderScenePrimitives(
         wt,
         fam ? `font-family:${fam}` : '',
         bl,
+        m.ltr ? 'direction:ltr' : '',
       ]
         .filter(Boolean)
         .join(';')
@@ -501,7 +509,7 @@ function roundRect(w: number, h: number, radius: number | number[]): string {
   return `M${tl} 0H${w - tr!}${a(tr!, w, tr!)}V${h - br!}${a(br!, w - br!, h)}H${bl}${a(bl!, 0, h - bl!)}V${tl}${a(tl!, tl!, 0)}Z`
 }
 
-/** What one geometry draws: the svg's own attributes and style, and its marks. `size` is the slot of a part in a group. */
+/** What one geometry draws. A chart with a phone view is drawn twice, each in an svg of its own, or once on a surface, whose layout is known. */
 function geometry(
   w: Node,
   p: Record<string, unknown>,
@@ -511,11 +519,57 @@ function geometry(
   how: How = 'own',
   ctx?: Inner,
 ): Part {
+  if (g.type !== 'chart' || !g.phone) return drawn(w, p, g, pt, size, how, ctx)
+  const draw = (phone: boolean) =>
+    drawn(
+      w,
+      p,
+      phone ? { ...g, view: g.phone!.view } : g,
+      pt,
+      size,
+      how,
+      ctx,
+      phone,
+    )
+  if (ctx?.surface) return draw(ctx.layout === 'phone')
+  const both = [draw(false), draw(true)]
+  const shape = ({ attr }: Part) =>
+    String(attr.viewBox).split(' ').slice(2).join('/')
+  return {
+    attr: {},
+    style: [
+      ...(size
+        ? []
+        : [`--s-ar-w:${shape(both[0]!)}`, `--s-ar-p:${shape(both[1]!)}`]),
+      ...both[0]!.style,
+    ],
+    // a mark of a chart has a plain colour, so the drawings bring no defs that would be there twice
+    kids: both.map(d => el('svg', d.attr, d.kids)),
+    defs: [],
+    two: true,
+  }
+}
+
+/** One drawing: the svg's own attributes and style, and its marks. `size` is the slot of a part in a group. */
+function drawn(
+  w: Node,
+  p: Record<string, unknown>,
+  g: ShapeGeometry,
+  pt: Paint,
+  size?: [number, number],
+  how: How = 'own',
+  ctx?: Inner,
+  phone = false,
+): Part {
   const attr: Attrs = {},
     style: string[] = [],
     kids: HtmlNode[] = [],
     defs: HtmlNode[] = []
-  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p, {
+    lang: ctx?.lang,
+    rtl: ctx?.rtl,
+    phone,
+  })
   if (['rect', 'ellipse', 'line'].includes(g.type)) {
     if (!size)
       style.push(`--s-ar:${(('view' in g && g.view) || [1, 1]).join('/')}`)
@@ -533,6 +587,8 @@ function geometry(
           ? 'none'
           : 'xMidYMid meet'
   }
+  // its texts are placed for this direction, whatever the page's is
+  if (g.type === 'chart' && g.dir) style.push(`direction:${g.dir}`)
   if (scene) {
     const rendered = renderScenePrimitives(
       w.id,
@@ -610,6 +666,9 @@ function geometry(
   return { attr, style, kids, defs }
 }
 
+const classes = (...names: unknown[]) =>
+  names.filter(Boolean).join(' ') || undefined
+
 const validGeometry = (p: Record<string, unknown>) =>
   (geometryBad(p.geometry) ? { type: 'ellipse' } : p.geometry) as ShapeGeometry
 
@@ -639,7 +698,7 @@ function part(c: Node, how: How, ctx?: Inner): HtmlNode {
       y: sl.y,
       width: sl.w,
       height: sl.h,
-      class: c.hide ? ctx?.classOf.get(c.id) : undefined,
+      class: classes(c.hide && ctx?.classOf.get(c.id), geo.two && 's-two'),
       'data-id': ctx?.mode === 'edit' ? c.id : undefined,
       id:
         (ctx?.targets?.has(c.id) || ctx?.stableIds) && SAFE_ID.test(c.id)
@@ -703,22 +762,36 @@ function groupKids(
   return kids.map(child)
 }
 
+/** The labels of the charts in a group: the group is one image, so its parts are not read. */
+const chartLabels = (w: Node): string[] =>
+  (w.children ?? []).flatMap(c => {
+    const { geometry, label } = (c.props ?? {}) as {
+      geometry?: ShapeGeometry
+      label?: string
+    }
+    return geometry?.type === 'chart' && label ? [label] : chartLabels(c)
+  })
+
 export function shapeElement(b: Build): HtmlNode {
   const { w, p, attrs } = b
   const g = validGeometry(p)
-  const scene = lowerSceneGeometry(g, p.marks, w.id, p)
+  const scene = lowerSceneGeometry(g, p.marks, w.id, p, b.ctx)
   const pt = paint(
     w.id,
     scene ? { ...p, fill: p.fill ?? 'none' } : p,
     g.type === 'line',
   )
   const geo = geometry(w, p, g, pt, undefined, 'own', b.ctx)
-  const label = typeof p.label === 'string' && p.label ? p.label : undefined
+  const label =
+    [...new Set([p.label, ...(g.type === 'group' ? chartLabels(w) : [])])]
+      .filter(l => typeof l === 'string' && l)
+      .join(', ') || undefined
   const allDefs = [...(pt.defItems ?? []), ...geo.defs]
   return el(
     'svg',
     {
       ...attrs,
+      ...(geo.two ? { class: classes(attrs.class, 's-two') } : {}),
       ...geo.attr,
       role: label ? 'img' : undefined,
       'aria-label': label,

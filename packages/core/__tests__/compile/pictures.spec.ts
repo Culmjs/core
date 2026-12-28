@@ -8,6 +8,7 @@ import {
   type SiteDocument,
 } from '../../src/index.ts'
 import { WIDTH_LAYERS } from '../../src/document/layers.ts'
+import { PICTURES_SCRIPT } from '../../src/scripts/scriptsMin.ts'
 import { node, sampleRegistry, siteWith, text } from '../kit.ts'
 
 const links = { page: (s: string) => s, file: (id: string) => `/assets/${id}` }
@@ -38,13 +39,15 @@ const html = (doc: SiteDocument, o: Partial<CompileOptions> = {}) => {
 }
 const imgs = (page: string) => page.match(/<img[^>]*>/g) ?? []
 /** The pictures of the page, by `alt`, that load as `how` says. */
-const loading = (page: string, how: 'now' | 'last' | 'near') =>
+const loading = (page: string, how: 'now' | 'last' | 'wait' | 'near') =>
   imgs(page)
     .filter(
       i =>
         how ===
         (i.includes(' loading="lazy" decoding="async"')
-          ? 'near'
+          ? i.includes(' fetchpriority="low"')
+            ? 'wait'
+            : 'near'
           : i.includes(' fetchpriority="low" decoding="async"')
             ? 'last'
             : 'now'),
@@ -120,7 +123,12 @@ test('a picture hidden everywhere, or by the first value of a state, folded or i
       { pictures },
     )
     assert.deepEqual(atOnce(page), ['shown'], h.id)
-    assert.equal(loading(page, 'near').length, h.id === 'e' ? 0 : 1, h.id)
+    // the one in a popover waits for the button that opens it
+    assert.deepEqual(
+      [loading(page, 'near').length, loading(page, 'wait').length],
+      h.id === 'e' ? [0, 1] : [1, 0],
+      h.id,
+    )
   }
 })
 
@@ -178,7 +186,7 @@ test('a picture the page opens with is among the first: shown by the first value
   }
 })
 
-test('a picture in a layer, in a block that scrolls, or moved in a block that clips comes after the others and is not lazy', () => {
+test('a picture in a layer, in a block that scrolls, or moved in a block that clips comes after the others and is not lazy where nothing keeps its room', () => {
   const inside = (more: Partial<Node>, kid: Node = image('x')): Node => ({
     ...node('b', 'box', [kid]),
     ...more,
@@ -445,4 +453,122 @@ test('no copies for a picture whose height the style gives as a part of its bloc
     ),
     /srcset/,
   )
+})
+
+const wideSlide = (id: string): Node =>
+  image(id, {
+    style: { base: { width: { n: 300, unit: 'px' }, aspect: 1.5 } },
+  })
+const strip = (id: string, kids: Node[]): Node => ({
+  ...node(id, 'row', kids),
+  style: { base: { overflow: 'scroll-x' } },
+})
+const below = (kids: Node[]) =>
+  siteWith([node('top', 'column', [image('first')]), node('u', 'column', kids)])
+const opening = (page: string, k: 'data-near' | 'data-opens') =>
+  [
+    ...page.matchAll(new RegExp(`<\\w+[^>]* ${k}(?:="([^"]*)")?[^>]*>`, 'g')),
+  ].map(m => m[1] ?? true)
+const styledCard = (kids: Node[]): Node => ({
+  ...node('card', 'column', kids),
+  style: { base: { width: { n: 40, unit: 'vw' } } },
+})
+const hasScript = (page: string) => page.includes(PICTURES_SCRIPT)
+
+test('a picture whose room is held waits in a block that scrolls and in a layer, and the page has the script that fetches it', () => {
+  const pages: Record<string, Node> = {
+    strip: strip('s', [wideSlide('x')]),
+    layer: {
+      ...node('d', 'box', [wideSlide('x')]),
+      props: { layer: 'popover-auto' },
+    },
+  }
+  for (const [name, block] of Object.entries(pages)) {
+    const page = html(below([block]), { pictures })
+    assert.deepEqual(loading(page, 'wait'), ['x'], name)
+    assert.equal(opening(page, 'data-near').length, name === 'strip' ? 1 : 0)
+    assert.ok(hasScript(page), name)
+    // and a measured page waits for nothing
+    const measured = html(below([block]), { mode: 'measure', pictures })
+    assert.deepEqual(atOnce(measured), ['first', 'x'])
+    assert.doesNotMatch(measured, /data-near|data-opens/)
+  }
+  // a width and a height give its shape, though the style lets the height follow
+  const shaped = image('x', {
+    props: { assetId: 'a.svg', alt: 'x', width: 1000, height: 700 },
+    style: { base: { width: 'fill', height: 'fit' } },
+  })
+  const card = styledCard([shaped])
+  assert.deepEqual(
+    loading(html(below([strip('s', [card])]), { pictures }), 'wait'),
+    ['x'],
+  )
+  // with no height nothing keeps its room: it comes with the page, and nothing waits
+  const narrow = image('x', {
+    style: { base: { width: { n: 300, unit: 'px' } } },
+  })
+  const jumps = html(below([strip('s', [narrow])]), { pictures })
+  assert.deepEqual(loading(jumps, 'last'), ['x'])
+  assert.deepEqual(opening(jumps, 'data-near'), [])
+  assert.ok(!hasScript(jumps))
+  const plain = html(below([image('x')]), { pictures })
+  assert.ok(!hasScript(plain))
+})
+
+test('the picture script is reported by its own name, outside `appScripts`', () => {
+  const r = compilePage(below([strip('s', [wideSlide('x')])]), 'home', {
+    registry: sampleRegistry(),
+    links,
+    pictures,
+  })
+  assert.ok(r.ok)
+  assert.deepEqual(
+    r.scripts.map(s => s.name),
+    ['base', 'pictures'],
+  )
+  assert.equal(r.stats.scriptBytes.pictures, Buffer.byteLength(PICTURES_SCRIPT))
+})
+
+test('of a strip in the first section only the first picture loads at once', () => {
+  const slides = ['a', 'b', 'c'].map(wideSlide)
+  const doc = siteWith([
+    node('hero', 'column', [strip('s', slides), image('z'), image('low')]),
+    node('next', 'column', [image('y')]),
+  ])
+  const page = html(doc, { pictures })
+  // the others of the strip still count among the four, so a picture far below does not take their place
+  assert.deepEqual(atOnce(page), ['a', 'z'])
+  assert.deepEqual(loading(page, 'wait'), ['b', 'c'])
+  assert.deepEqual(loading(page, 'near'), ['low', 'y'])
+})
+
+test('a block that a state shows names the values that open it, only where a click alone sets them', () => {
+  const panel = (
+    when: NonNullable<Node['style']>['when'],
+    base = {},
+  ): Node => ({
+    ...node('panel', 'column', [image('x')]),
+    style: { base, when },
+  })
+  const shown = panel([{ state: 'tab', is: 'two', decl: { hidden: false } }], {
+    hidden: true,
+  })
+  const press = (id: string, on: string, d: object): Node => ({
+    ...node(id, 'button'),
+    props: { label: 'Two' },
+    on: [{ on, do: d }] as unknown as Node['on'],
+  })
+  const click = press('p', 'click', { set: 'tab', to: 'two' })
+  const at = (kids: Node[]) => html(tabs(below(kids)), { pictures })
+  assert.deepEqual(opening(at([click, shown]), 'data-opens'), ['tab:two'])
+  // hidden by the first value: every other one shows it
+  const shut = panel([{ state: 'tab', is: 'one', decl: { hidden: true } }])
+  assert.deepEqual(opening(at([click, shut]), 'data-opens'), ['tab:two'])
+  // the view or the pointer sets it too, with no press before it
+  for (const on of ['enter-view', 'hover']) {
+    const page = at([click, press('q', on, { set: 'tab', to: 'two' }), shown])
+    assert.deepEqual(opening(page, 'data-opens'), [], on)
+    assert.deepEqual(loading(page, 'near'), ['x'], on)
+    assert.ok(!hasScript(page), on)
+  }
 })

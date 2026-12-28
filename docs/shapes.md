@@ -33,16 +33,43 @@ A `shape` node draws its `geometry`: a chart, a diagram, a plain figure or a pat
 | `spark` | A small line with no axis and no grid, to stand beside a number |
 | `donut` | A ring with a slice for each value of its one series            |
 
-| Key      | Value                                                                                                                                |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `series` | 1 to 8 of `{ "values", "name"?, "color"? }`. `values` holds 1 to 64 numbers, `name` at most 40 characters                            |
-| `labels` | The words under the values, in order: at most 64 of at most 40 characters. For a donut, the names of the slices. A spark prints none |
-| `legend` | `true` prints the names of the series above the chart. A donut prints its `labels` beside the ring without it                        |
-| `grid`   | `false` leaves out the lines and the numbers of the axis                                                                             |
-| `colors` | For a donut only: a colour for each slice, as many as there are values                                                               |
-| `view`   | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
+| Key          | Value                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `series`     | 1 to 8 of `{ "values", "name"?, "color"? }`. `values` holds 1 to 64 numbers, `name` at most 40 characters                            |
+| `labels`     | The words under the values, in order: at most 64 of at most 40 characters. For a donut, the names of the slices. A spark prints none |
+| `legend`     | `true` prints the names of the series above the chart. A donut prints its `labels` beside the ring without it                        |
+| `grid`       | `false` leaves out the lines and the numbers of the axis                                                                             |
+| `colors`     | For a donut only: a colour for each slice, as many as there are values                                                               |
+| `min`, `max` | The ends of the axis, for every chart but a donut                                                                                    |
+| `format`     | How the numbers of the axis are written, see [below](#numbers-and-languages)                                                         |
+| `dir`        | `"ltr"` or `"rtl"`, when a chart must not follow [the direction of its page](#numbers-and-languages)                                 |
+| `view`       | `[width, height]` of the drawing, 480 by 260 when left out. A larger `view` in the same space makes the words smaller                |
+| `phone`      | `{ "view": [width, height] }`, a second view for screens up to 600 px wide, see [below](#a-chart-on-a-phone)                         |
 
-The axis starts at 0, or below it when a value is negative.
+The axis starts at 0, or below it when a value is negative. Its lines stand at round numbers, 1, 2 or 5 times a power of ten apart, and it ends at the first of them past the values. There are up to six steps, or eight where six would leave over a fifth of the plot empty. A low chart has fewer lines, so that the numbers do not touch, but always two numbers. An end you give with `min` or `max` gets its number where fewer than two round ones have room.
+
+`min` and `max` set the ends. An end you give is exact, and the other still follows from the values. A line that moves between 20,900 and 21,300 is flat on an axis from 0, and shows its shape with a `min`:
+
+```json node
+{
+  "id": "balance",
+  "kind": "shape",
+  "props": {
+    "label": "The balance fell from 21,265 to 20,878 and rose to 21,040",
+    "geometry": {
+      "type": "chart",
+      "chart": "area",
+      "view": [720, 220],
+      "min": 20600,
+      "labels": ["1 Sep", "8 Sep", "15 Sep"],
+      "series": [{ "values": [21265, 20878, 21040] }]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+A value outside the ends is refused. So is a bar chart whose axis leaves out 0, because the length of a bar is its value.
 
 ```json node
 {
@@ -62,7 +89,63 @@ The axis starts at 0, or below it when a value is negative.
 }
 ```
 
-Give a chart a `label` that says what it shows: it is what a screen reader reads. The values are fixed in the page. A chart cannot be bound to a data source, so put its numbers in when you write the page.
+Give a chart a `label` that says what it shows: it is what a screen reader reads. Without one the reader says nothing of the chart, and `culm check` advises one (`chart-label`). Where the text beside the chart already says it, keep it so with `"accept": { "chart-label": "<why>" }` on the chart. In a `group` the chart keeps its own label: the group is one image, and its name is its own label and then those of its charts, each text once. The values are fixed in the page. A chart cannot be bound to a data source, so put its numbers in when you write the page.
+
+### A chart on a phone
+
+A drawing shrinks with its space, and its words with it: a chart of 760 by 280 has words of 5 px on a phone. `phone` draws the chart a second time in a narrower view, and the page shows that one on screens up to 600 px wide:
+
+```json node
+{
+  "id": "visitors",
+  "kind": "shape",
+  "props": {
+    "label": "Visitors rose from 4 in January to 11 in June",
+    "geometry": {
+      "type": "chart",
+      "chart": "line",
+      "view": [760, 280],
+      "phone": { "view": [360, 240] },
+      "labels": ["January", "February", "March", "April", "May", "June"],
+      "series": [{ "values": [4, 5, 5, 8, 7, 11] }]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
+
+The values, the ends of the axis and `format` are the same in both. In the narrow one a label that would touch the next is left out: every second or third stays. Leave `height` and `aspect` out of the style, so that each view keeps its own shape. An exported SVG file and a live surface hold one view.
+
+### Numbers and languages
+
+The numbers of the axis, and the shares of a donut, are written as the page's language writes them: `21,000` in English, `21.000` in German, `۲۱٬۰۰۰` in Persian. The thousands mark comes from five digits up. Your `labels` and names stay as you wrote them, so a year is never changed. The way of each language is a table in Culm, so a page is the same whichever machine builds it. It has some 145 languages, and their countries where these write in another way: `es-MX`, `de-CH`, `pt-PT`. A page in another one gets English numbers, and `culm check` says so in a line of advice (`chart-language`). `ar` writes the digits 0 to 9; `ar-EG` and other countries that use them write the Arabic ones.
+
+On a right-to-left page a chart is turned round: the first value stands at the right, and so do the numbers of the axis and the start of the legend. Write your values and labels in their own order, first to last, in every language. `"dir": "ltr"` or `"dir": "rtl"` on a chart keeps one direction on every page.
+
+`format` on a bar, line or area chart adds a currency, a unit, or both. It is refused with `"grid": false`, which draws no numbers:
+
+| Key        | Value                                                                                                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `currency` | Three capital letters, such as `"GBP"`. The sign and its place follow the language: `£21,000`, `21.000 £`. Money of another country has a sign that is not taken for the reader's own: `US$` in `en-CA` and in `en-GB`, `JP¥` in `zh` |
+| `unit`     | 1 to 12 characters, written after the number as they are. Write the space yourself: `" °C"`, `"%"`, `"k"`. With a currency: `"/kg"`                                                                                                   |
+
+```json node
+{
+  "id": "price",
+  "kind": "shape",
+  "props": {
+    "label": "Rye flour rose from £1.10 to £1.40 a kilo",
+    "geometry": {
+      "type": "chart",
+      "chart": "line",
+      "format": { "currency": "GBP", "unit": "/kg" },
+      "labels": ["2024", "2025", "2026"],
+      "series": [{ "values": [1.1, 1.25, 1.4] }]
+    }
+  },
+  "style": { "base": { "width": "fill" } }
+}
+```
 
 ## Diagrams
 

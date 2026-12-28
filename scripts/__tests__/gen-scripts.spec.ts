@@ -34,6 +34,7 @@ import {
   KEYS_SCRIPT,
   OPEN_SCRIPT,
   STATES_SCRIPT,
+  PICTURES_SCRIPT,
   TIMELINE_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
   LIVE_SCRIPT,
@@ -197,7 +198,12 @@ test('every selection of inline scripts authorizes exactly the executable bytes 
         HOVER_SCRIPT,
         KEYS_SCRIPT + HOVER_SCRIPT,
       ])
-        for (const states of [false, true])
+        for (const states of [
+          [],
+          ['states'],
+          ['pictures'],
+          ['states', 'pictures'],
+        ] as const)
           for (const timeline of [
             '',
             TIMELINE_SCRIPT,
@@ -207,7 +213,11 @@ test('every selection of inline scripts authorizes exactly the executable bytes 
               const scripts: PageScript[] = [
                 { name: 'base', code: BASE_SCRIPT + open + email + keys },
               ]
-              if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
+              for (const name of states)
+                scripts.push({
+                  name,
+                  code: name === 'states' ? STATES_SCRIPT : PICTURES_SCRIPT,
+                })
               if (timeline) scripts.push({ name: 'timeline', code: timeline })
               if (gpu)
                 scripts.push({ name: 'gpuLoader', code: GPU_LOADER_SCRIPT })
@@ -237,7 +247,7 @@ test('a script that is not one of the shipped ones gets no hash: a base, states,
     KEYS_SCRIPT,
   ])
     refused({ name: 'base', code })
-  for (const name of ['states', 'timeline', 'gpuLoader'] as const)
+  for (const name of ['states', 'pictures', 'timeline', 'gpuLoader'] as const)
     refused(base, { name, code: 'alert(1)' })
   refused(base, { name: 'states', code: STATES_SCRIPT + ';alert(1)' })
   refused(base, { name: 'timeline', code: STATES_SCRIPT })
@@ -252,6 +262,7 @@ test('the shipped scripts use no syntax newer than ES2017 and make no request an
     KEYS_SCRIPT,
     HOVER_SCRIPT,
     STATES_SCRIPT,
+    PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
   ]) {
@@ -406,6 +417,7 @@ test('the premises of the nav script hold: no other shipped script has the email
     KEYS_SCRIPT,
     HOVER_SCRIPT,
     STATES_SCRIPT,
+    PICTURES_SCRIPT,
     TIMELINE_SCRIPT,
     PLAYBACK_TIMELINE_SCRIPT,
     GPU_LOADER_SCRIPT,
@@ -454,6 +466,39 @@ test('the keys script puts its four listeners (click, toggle, pointermove, keydo
     run()
     assert.deepEqual(on, ['click', 'toggle', 'pointermove', 'keydown'])
     assert.ok(!KEYS_SCRIPT.includes('fetch('))
+  } finally {
+    EventTarget.prototype.addEventListener = add
+  }
+})
+
+test('the pictures script puts its listeners on document, once, even when document.addEventListener is hidden, and looks again at the pictures of a page swapped in', () => {
+  const add = EventTarget.prototype.addEventListener
+  const on: string[] = []
+  EventTarget.prototype.addEventListener = function (type, ...rest) {
+    on.push(type)
+    return add.call(this, type, ...(rest as [never]))
+  }
+  try {
+    let looked = 0
+    const doc = Object.assign(new EventTarget(), {
+      addEventListener: () => {},
+      querySelectorAll: () => (looked++, []),
+    })
+    const run = () =>
+      new Function('document', 'window', PICTURES_SCRIPT)(doc, {
+        innerHeight: 800,
+      })
+    run()
+    run()
+    assert.deepEqual(on, [
+      'load',
+      'scroll',
+      'click',
+      'pointerover',
+      'pointerdown',
+      'focusin',
+    ])
+    assert.equal(looked, 2)
   } finally {
     EventTarget.prototype.addEventListener = add
   }

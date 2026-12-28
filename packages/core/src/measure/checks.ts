@@ -6,11 +6,14 @@ import type {
   Node,
   Run,
   SiteDocument,
+  ShapeGeometry,
 } from '../document/index.ts'
 import { ADVICE_CHECKS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { Problem } from '../document/problems.ts'
 import { kindSpec } from '../document/kinds.ts'
+import { langOf } from '../document/languages.ts'
 import { droppedSampleText } from '../document/names.ts'
+import { knowsNumbers } from '../document/numbers.ts'
 import { CHAIN } from '../document/layers.ts'
 import { isRequired } from '../document/required.ts'
 import { onlyScheme } from '../document/scheme.ts'
@@ -175,6 +178,8 @@ export const CLASS: Record<CheckId, 1 | 2 | 3> = {
   'small-label': 2,
   'cut-label': 2,
   'cut-layer': 2,
+  'chart-label': 2,
+  'chart-language': 2,
 }
 
 /** What keeps a shader region or a split text static, by the word the page's script gives, and what to do about it. */
@@ -264,9 +269,13 @@ export const FIX: Partial<Record<CheckId, string>> = {
   fonts:
     'Name a font that has the script with setFonts ({google:"Name"}); a held font is fetched again with the subsets the text needs, replacing its files. If a held file already has the script, give its entry in font.json a `range` that holds it instead.',
   'small-label':
-    'Give the label a larger size, hold the drawing in a box with overflow scroll-x and a min width on phone, or show a second drawing with a narrower view on phone.',
+    'Give the label a larger size, hold the drawing in a box with overflow scroll-x and a min width on phone, or show a second drawing with a narrower view on phone (a chart takes phone: {"view": [360, 240]}).',
   'cut-label':
     'Move the label inward, set its anchor to the side it is near, or make the view wider.',
+  'chart-label':
+    'Give the chart a label with what it shows and its main numbers, such as "Bar chart: tickets fell from 11 in February to 0 in May".',
+  'chart-language':
+    'If that is right for your readers, keep it with "accept" on the chart. If not, leave the numbers out ("grid": false; on a donut, no labels) and write them in a text beside the chart.',
   'cut-layer':
     'Place the layer inside the block that cuts it, or let that block show what passes its edge (overflow visible).',
 }
@@ -569,10 +578,63 @@ export function runChecks(input: Input): Finding[] {
       )
   }
 
-  // Links a screen reader announces with no name: document-only, like the shapes. A bound alt or label comes from the data.
+  // A bound alt or label comes from the data.
   const blank = (w: Node, prop: string) =>
     !w.bind?.[prop] &&
     !(typeof w.props?.[prop] === 'string' && w.props[prop].trim())
+
+  // Charts: one finding for a page, which names those that do not accept it, or all of them when each does.
+  const chartOf = (w: Node) => {
+    const g = w.props?.geometry as
+      Partial<Extract<ShapeGeometry, { type: 'chart' }>> | undefined
+    return w.kind === 'shape' && g?.type === 'chart' ? g : undefined
+  }
+  const pushCharts = (
+    check: 'chart-label' | 'chart-language',
+    found: Node[],
+    observed: string,
+    expected: string,
+    say: (one: boolean, names: string) => string,
+  ) => {
+    const open = found.filter(w => w.accept?.[check] === undefined)
+    const ids = (open.length ? open : found).map(w => w.id)
+    if (ids.length)
+      push(
+        check,
+        2,
+        docCell,
+        ids,
+        observed,
+        expected,
+        say(ids.length === 1, ids.map(label).join(', ')),
+      )
+  }
+  pushCharts(
+    'chart-label',
+    [...widgets.values()].filter(w => chartOf(w) && blank(w, 'label')),
+    'no label',
+    'a label that says what the chart shows',
+    (one, names) =>
+      `${names} ${one ? 'is a chart' : 'are charts'} with no label, so a screen reader does not say what ${one ? 'it shows' : 'they show'}. Where the text beside a chart already says it, write "accept": {"chart-label": "<why>"} on the chart.`,
+  )
+  // a spark writes no numbers
+  const lang = langOf(doc, doc.pages.find(p => p.id === page) ?? {})
+  if (!knowsNumbers(lang))
+    pushCharts(
+      'chart-language',
+      [...widgets.values()].filter(w => {
+        const g = chartOf(w)
+        return g?.chart === 'donut'
+          ? g.labels?.some(Boolean)
+          : g && g.chart !== 'spark' && g.grid !== false
+      }),
+      lang,
+      'a language whose numbers Culm knows',
+      (one, names) =>
+        `${names} ${one ? 'writes its' : 'write their'} numbers as English does (21,000 and 33.3%): Culm does not know how "${lang}", the language of the page, writes them.`,
+    )
+
+  // Links a screen reader announces with no name: document-only, like the shapes.
   for (const w of widgets.values()) {
     const linked =
       (!!w.props?.link && typeof w.props.link === 'object') || !!w.bind?.link

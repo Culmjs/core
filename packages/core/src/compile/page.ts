@@ -94,6 +94,7 @@ import {
   VENDORS_SCRIPT,
   PLAYBACK_TIMELINE_SCRIPT,
   HOVER_SCRIPT,
+  PICTURES_SCRIPT,
 } from '../scripts/scriptsMin.ts'
 import { analyticsProblems } from '../validate/analytics.ts'
 import { beaconOf, type Analytics } from './beacon.ts'
@@ -578,7 +579,10 @@ export function prepare(
   roots: Node[],
   o: CompileOptions,
   prefix?: string,
-  surface?: { sources: ReadonlyMap<string, DataSource> },
+  surface?: {
+    sources: ReadonlyMap<string, DataSource>
+    layout?: SurfaceProfile['layout']
+  },
   /** The row the page, the first of the roots, is made from. */
   row?: Row,
 ) {
@@ -628,6 +632,7 @@ export function prepare(
   return {
     ...r,
     surface: !!surface,
+    layout: surface?.layout,
     shell,
     trees: shell.children!,
     ...stylesForPage,
@@ -716,6 +721,10 @@ export function siteElement(
     known.set(slug, ids)
     return ids
   }
+  const plan =
+    mode === 'live' && !p.surface
+      ? planPictures(root, header, footer, p.ids, doc.values)
+      : undefined
   const ctx: ElementCtx = {
     classOf: p.classOf,
     rendered,
@@ -731,12 +740,11 @@ export function siteElement(
     },
     ...(p.alternates ? { alternates: p.alternates } : {}),
     lang: p.lang,
+    rtl: p.rtl,
     ...(p.fonts ? { fonts: p.fonts } : {}),
     availableMedia: p.availableMedia,
     ...(p.pictures ? { pictures: p.pictures } : {}),
-    ...(mode === 'live' && !p.surface
-      ? { picturePlans: planPictures(root, header, footer, p.ids, doc.values) }
-      : {}),
+    ...(plan ? { picturePlans: plan.plans, pictureMarks: plan.marks } : {}),
     ...(missingMedia ? { missingMedia } : {}),
     ...(barred ? { barred } : {}),
     ...(formTo ? { formTo } : {}),
@@ -746,7 +754,7 @@ export function siteElement(
     kinds: p.kinds,
     islands: p.islands,
     look: doc.look,
-    ...(p.surface ? { surface: true } : {}),
+    ...(p.surface ? { surface: true, layout: p.layout } : {}),
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
@@ -1030,6 +1038,15 @@ export function build(
         (layers ? LAYER_SCRIPT : ''),
     })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
+    // a picture that waits in a block that scrolls or opens; a measured page has none
+    const pictures = anyElement(
+      site,
+      e =>
+        e.attrs?.['data-near'] !== undefined ||
+        e.attrs?.['data-opens'] !== undefined ||
+        (e.attrs?.loading === 'lazy' && e.attrs.fetchpriority === 'low'),
+    )
+    if (pictures) scripts.push({ name: 'pictures', code: PICTURES_SCRIPT })
     if (motion?.timeline) scripts.push({ name: 'timeline', code: timeline })
     if (gpu)
       scripts.push({
@@ -1213,7 +1230,7 @@ export function build(
   if (hasIslands) scripts.push(...islandScripts(islands, frames))
 
   // an island, a host script or a plug-in's tool script may add markup the page does not hold, so it gets every group
-  // (not `skip`, `code`, `label` or `picture`: only what the page itself writes carries their classes)
+  // (not `skip`, `code`, `label`, `picture` or `two`: only what the page itself writes carries their classes)
   const base = (every: boolean) =>
     baseCss(
       new Set([
@@ -1223,7 +1240,8 @@ export function build(
                 g !== 'skip' &&
                 g !== 'code' &&
                 g !== 'label' &&
-                g !== 'picture',
+                g !== 'picture' &&
+                g !== 'two',
             )
           : []),
         ...baseGroups(site),
@@ -1441,6 +1459,9 @@ export function build(
         ? byteLength(inline[0].code) + inline.length - 1 - Number(!!gpu)
         : 0,
       states: byteLength(scripts.find(s => s.name === 'states')?.code ?? ''),
+      ...(scripts.some(s => s.name === 'pictures') && {
+        pictures: byteLength(PICTURES_SCRIPT),
+      }),
       ...(motion?.timeline && { timeline: byteLength(timeline) }),
       ...(gpu && {
         gpuLoader: byteLength(GPU_LOADER_SCRIPT) + 1,

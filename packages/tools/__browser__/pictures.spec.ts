@@ -609,16 +609,19 @@ test('a dialog, a scrolled row and a pinned track show their pictures the moment
   s.release()
   assert.ok((await s.go()).ok)
   await settle(500)
-  // the visitor is still at the top
+  // the visitor is still at the top: only the dialog's pictures, whose room is held, wait for the button
   assert.deepEqual(
     await s.p.evaluate(
       `[...document.images].filter(i => !(i.complete && i.naturalWidth)).map(i => i.alt)`,
     ),
-    [],
+    ['d0', 'd1'],
   )
-  await s.p.evaluate(
-    `[...document.querySelectorAll('button')].find(b => /Open/.test(b.textContent)).click()`,
+  const [bx, by] = await s.p.evaluate<[number, number]>(
+    `(() => { const b = [...document.querySelectorAll('button')].find(b => /Open/.test(b.textContent)); b.scrollIntoView(); const r = b.getBoundingClientRect(); return [r.left + 5, r.top + 5] })()`,
   )
+  await s.p.pointer(bx, by, false)
+  await settle(200)
+  await s.p.pointer(bx, by, true)
   const DIALOG = `(() => { const r = document.querySelector('dialog').getBoundingClientRect(); return [r.width, r.height].map(Math.round) })()`
   const [w, h] = await s.p.evaluate<number[]>(DIALOG)
   assert.ok(w! > 300 && h! > 400, `the dialog opens at ${w}x${h}`)
@@ -658,4 +661,165 @@ test('the size read from each kind of file is the one the browser gives it', asy
     ),
     names.map(n => [PICTURE_FILES[n]!.width, PICTURE_FILES[n]!.height]),
   )
+})
+
+test('a picture in a strip, a closed tab or a dialog is fetched just before a visitor sees it, and no other', async t => {
+  const open = await browserOf(t)
+  const image = (id: string, more: Partial<Node> = {}): Node => ({
+    ...node(id, 'image'),
+    // held by its style, so a file of an unknown size waits too
+    props: { src: `/${id}-600x900.png`, alt: id },
+    style: { base: { width: px(300), aspect: 1.5 } },
+    ...more,
+  })
+  const strip = (id: string, n: number): Node => ({
+    ...node(
+      id,
+      'row',
+      Array.from({ length: n }, (_, i) => image(`${id}${i}`)),
+    ),
+    style: { base: { overflow: 'scroll-x' }, phone: { direction: 'row' } },
+  })
+  const button = (id: string, more: object): Node =>
+    styled(node(id, 'button'), {
+      props: { label: id },
+      ...more,
+    } as Partial<Node>)
+  const sets = (state: string, to: string) => ({
+    on: [{ on: 'click', do: { set: state, to } }],
+  })
+  const when = (state: string, is: string) => ({
+    base: { hidden: true },
+    when: [{ state, is, decl: { hidden: false } }],
+  })
+  const dialog = (id: string): Node =>
+    styled(
+      node(id, 'column', [
+        styled(text(`${id}h`, 'Zoom'), {
+          props: { level: 'h2', runs: [{ text: 'Zoom' }] },
+        }),
+        image(`${id}a`),
+      ]),
+      { props: { layer: 'dialog', labelledBy: `${id}h` } },
+    )
+  const card = (id: string): Node =>
+    styled(
+      node(id, 'column', [
+        button(`${id}moss`, sets('colour', 'moss')),
+        styled(
+          node(`${id}panel`, 'column', [strip(`${id}m`, 4), dialog(`${id}z`)]),
+          { style: when('colour', 'moss') as Node['style'] },
+        ),
+      ]),
+      { state: [{ name: 'colour', values: ['ink', 'moss'], initial: 'ink' }] },
+    )
+  const slides = ['one', 'two', 'three', 'four']
+  const page = [
+    node('top', 'column', [image('hero')]),
+    card('p'),
+    // the same state in another card
+    card('q'),
+    styled(
+      node('car', 'column', [
+        button('next', {
+          on: [{ on: 'click', do: { step: 'at', by: 1, over: slides } }],
+        }),
+        // a picture that is itself what the state shows
+        ...slides.map(s =>
+          s === 'one'
+            ? text('w', 'One')
+            : image(`s${s}`, {
+                style: {
+                  base: {
+                    ...image('x').style!.base,
+                    hidden: true,
+                  },
+                  when: [{ state: 'at', is: s, decl: { hidden: false } }],
+                },
+              }),
+        ),
+      ]),
+      { state: [{ name: 'at', values: slides, initial: 'one' }] },
+    ),
+    ...['gap', 'gap2'].map(id =>
+      styled(node(id, 'box'), { style: { base: { height: px(2000) } } }),
+    ),
+    strip('far', 8),
+  ]
+  const html = compiled(page)
+  const s = await open(390, html)
+  s.release()
+  assert.ok((await s.go()).ok)
+  await settle(300)
+  /** The pictures asked for since the last call. */
+  let seen = 0
+  const asked = async () => {
+    await settle(300)
+    const now = s.asked.slice(seen).map(u => /^\/(\w+)-/.exec(u)![1]!)
+    seen = s.asked.length
+    return now.sort()
+  }
+  const at = async (label: string, click = false) => {
+    const [x, y] = await s.p.evaluate<[number, number]>(
+      `(() => { const r = [...document.querySelectorAll('button')].find(b => b.textContent === '${label}').getBoundingClientRect(); return [r.left + 5, r.top + 5] })()`,
+    )
+    await s.p.pointer(x, y, click)
+  }
+  assert.deepEqual(await asked(), ['hero'])
+  // the pointer on a swatch: the first of its strip; not the dialog in it, still closed, nor the other card's
+  await at('pmoss')
+  assert.deepEqual(await asked(), ['pm0'])
+  await at('pmoss', true)
+  // the strip shows, 390 px of slides of 300: what is in the next 390 stands ready, and not the fourth
+  assert.deepEqual(await asked(), ['pm1', 'pm2'])
+  assert.deepEqual(await s.p.evaluate(BLANK), [])
+  // one step ahead, and not the whole set
+  await at('next')
+  assert.deepEqual(await asked(), ['stwo'])
+  await at('next', true)
+  assert.deepEqual(await asked(), ['sthree'])
+  assert.deepEqual(await s.p.evaluate(BLANK), [])
+  // a strip far below is left alone until it is near, and is read ahead by one screen of it
+  await s.p.evaluate(
+    `document.querySelector('img[alt=far0]').parentElement.scrollIntoView()`,
+  )
+  const near = await asked()
+  assert.ok(near.includes('far0') && near.includes('far1'), near.join())
+  assert.ok(!near.includes('far4') && !near.includes('far7'), near.join())
+  await s.p.evaluate(
+    `document.querySelector('img[alt=far0]').parentElement.scrollLeft = 640`,
+  )
+  assert.ok((await asked()).includes('far3'))
+  assert.deepEqual(await s.p.evaluate(BLANK), [])
+  await s.p.close()
+
+  // the focus of a keyboard, and a finger as it comes down, ask as the pointer does; each with no other event before it
+  const keys = await open(390, html)
+  keys.release()
+  await keys.go()
+  await settle(300)
+  const last = async () => {
+    await settle(300)
+    return /^\/(\w+)-/.exec(keys.asked.at(-1)!)![1]
+  }
+  assert.equal(await last(), 'hero')
+  await keys.p.tab()
+  assert.equal(
+    await keys.p.evaluate('document.activeElement.textContent'),
+    'pmoss',
+  )
+  assert.equal(await last(), 'pm0')
+  await keys.p.evaluate(
+    `[...document.querySelectorAll('button')].find(b => b.textContent === 'qmoss').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))`,
+  )
+  assert.equal(await last(), 'qm0')
+  await keys.p.close()
+
+  // with no script the browser takes no notice of `loading`: every picture comes with the page
+  const off = await open(390, html)
+  await off.p.setScripts(false)
+  off.release()
+  await off.go()
+  await settle(500)
+  assert.equal(new Set(off.asked).size, html.match(/<img /g)!.length)
 })

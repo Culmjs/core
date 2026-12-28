@@ -777,6 +777,44 @@ test('scripts_off: with JavaScript off every link still reaches its page', async
   await p.setScripts(true)
 })
 
+test('pictures_wait: the pictures of a page swapped in wait and come as on a page that was loaded, after a page whose script hides the listeners', async t => {
+  const doc = site()
+  const slide = (n: number): Node => ({
+    ...node(`g${n}`, 'image'),
+    props: { src: `/slide-${n}.png`, alt: '' },
+    style: { base: { width: { n: 900, unit: 'px' }, aspect: 2 } },
+  })
+  doc.header.children!.push(go('lgallery', 'Gallery', '/gallery'))
+  doc.pages.push(
+    page('gallery', '/gallery', 'Gallery', [
+      text('gtext', 'Gallery page'),
+      {
+        ...node('strip', 'row', [0, 1, 2, 3, 4, 5].map(slide)),
+        style: { base: { overflow: 'scroll-x' } },
+      },
+    ]),
+  )
+  const { p, hits } = await open(t, doc, '/mail/')
+  await mark(p)
+  // the mail page's script is on the document now, so this swap hides `document.addEventListener`
+  await visit(p, '/contact/', 'Contact page')
+  await visit(p, '/gallery/', 'Gallery page')
+  assert.ok(await same(p))
+  const slides = () => hits.flatMap(h => /slide-(\d)/.exec(h)?.[1] ?? []).sort()
+  await sleep(400)
+  assert.ok(slides().includes('1') && !slides().includes('4'), slides().join())
+  await p.evaluate(`document.querySelector('[data-near]').scrollLeft = 2 * 900`)
+  await sleep(400)
+  assert.ok(slides().includes('4'), slides().join())
+  // and again, where the script has run
+  await visit(p, '/about/', 'About page')
+  const before = hits.length
+  await visit(p, '/gallery/', 'Gallery page')
+  await sleep(400)
+  assert.ok(await same(p))
+  assert.ok(!hits.slice(before).some(h => h.includes('slide-5')))
+})
+
 test('no_nav_no_bytes: a site without navigation has no nav file, and a site with it prices the file', () => {
   const plain = compileSite(site({ navigation: undefined }), {
     registry,

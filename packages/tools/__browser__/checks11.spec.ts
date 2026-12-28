@@ -174,6 +174,30 @@ const scene = (
     },
   )
 
+test('a chart with a phone view is read on a phone, and one without is found', async () => {
+  const chart = (phone?: object) =>
+    n('shape', 'ch', { width: 'fill' }, undefined, {
+      props: {
+        label: 'Visitors',
+        geometry: {
+          type: 'chart',
+          chart: 'line',
+          view: [760, 280],
+          labels: ['January', 'February', 'March'],
+          series: [{ values: [4, 11, 7] }],
+          ...phone,
+        },
+      },
+    })
+  const both = { widths: [1280, 390], themes: ['light' as const] }
+  assert.deepEqual(at(await measure([chart()], both), 'small-label'), [
+    'ch 390',
+  ])
+  const two = await measure([chart({ phone: { view: [360, 240] } })], both)
+  assert.deepEqual(at(two, 'small-label'), [])
+  assert.deepEqual(at(two, 'cut-label'), [])
+})
+
 test("a drawing's label is found when it is drawn too small on a phone, or cut by the side of its view", async () => {
   const label = { label: 'Can you read this', at: [20, 60], size: 14 }
   const small = await measure([scene('dr', [1440, 400], [label])], {

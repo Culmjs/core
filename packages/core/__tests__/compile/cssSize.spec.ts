@@ -51,6 +51,8 @@ const LONG_FORM =
   ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:inherit}'
 const PICTURE =
   ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}'
+const TWO =
+  ':where(.s-two){--s-ar:var(--s-ar-w)}:where(.s-two>svg:last-of-type){display:none}@media (max-width:600px){:where(.s-two){--s-ar:var(--s-ar-p)}:where(.s-two>svg:first-of-type){display:none}:where(.s-two>svg:last-of-type){display:inline}}'
 const CODE =
   ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}'
 
@@ -72,7 +74,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   assert.ok(was.endsWith('font:500 14px/1.4 system-ui,sans-serif}'))
   // the two rules beta.4 adds to the embed group, right after the link's rules
   const at = was.indexOf(':where(.s-embed) :where(iframe)')
-  // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, and a picture's own size (beta.11) are groups of their own; beta.3 had none
+  // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, a picture's own size and the two views of a chart (beta.11) are groups of their own; beta.3 had none
   const everyRule = baseCss(all)
     .replace(SKIP, '')
     .replace(HELP, '')
@@ -80,6 +82,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
     .replace(LABEL, '')
     .replace(LONG_FORM, '')
     .replace(PICTURE, '')
+    .replace(TWO, '')
   assert.equal(everyRule, BETA5(was.slice(0, at) + FORM_LINK + was.slice(at)))
   assert.equal(
     everyRule.length,

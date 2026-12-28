@@ -21,6 +21,7 @@ export const BASE_GROUPS = [
   'table',
   'quote',
   'picture',
+  'two',
 ] as const
 export type BaseGroup = (typeof BASE_GROUPS)[number]
 
@@ -64,6 +65,11 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [
     ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}',
     'picture',
+  ],
+  // A chart with a phone view: both drawings are in one svg, which takes the shape of the one that shows. 600 px is the phone layer's.
+  [
+    ':where(.s-two){--s-ar:var(--s-ar-w)}:where(.s-two>svg:last-of-type){display:none}@media (max-width:600px){:where(.s-two){--s-ar:var(--s-ar-p)}:where(.s-two>svg:first-of-type){display:none}:where(.s-two>svg:last-of-type){display:inline}}',
+    'two',
   ],
   [
     ':where(.s-site) :where(p,h1,h2,h3,h4,h5,h6,span,a,li,td,th){overflow-wrap:anywhere}',

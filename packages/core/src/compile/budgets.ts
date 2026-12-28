@@ -40,6 +40,8 @@ export type PageStats = {
   scriptBytes: {
     base: number
     states: number
+    /** The picture script, on a page with a picture that waits in a block that scrolls or opens. Reported, and not part of `appScripts`. */
+    pictures?: number
     timeline?: number
     gpuLoader?: number
     gpuHost?: number

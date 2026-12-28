@@ -20,7 +20,7 @@ import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
 import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
-import { expandMarks, MAX_MARKS } from '../document/scene.ts'
+import { expandMarks, MAX_MARKS, tooNarrow } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { unrollInstances } from './unroll.ts'
 import {
@@ -1128,7 +1128,7 @@ const GEOMETRY: Record<string, string> = {
   arc: 'start and end (-720 to 720), cx?, cy?, r? (0.5 to 10000), inner? (0 to 10000), view?',
   wave: 'amp (0 to 5000), freq (0.1 to 64), phase? (-100 to 100), y?, closeBottom? (true or false), view?',
   chart:
-    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), view?',
+    'chart ("bar", "line", "area", "spark" or "donut"), series (1 to 8 of {"name"?, "values": 1 to 64 numbers, "color"?}), labels? (at most 64 texts), grid?, legend?, colors? (a donut only), min?, max? (numbers, not on a donut), format? ({"currency"?: three capital letters, "unit"?: 1 to 12 characters}), dir? ("ltr" or "rtl"), phone? ({"view": [width, height]}), view?',
   diagram:
     'nodes (1 to 32 of {"id", "label", "sub"?, "col"?, "row"?, "fill"?}), edges (at most 64 of [from id, to id, label?]), dir? ("LR" or "TB"), view?',
   contours:
@@ -1236,7 +1236,20 @@ export function geometryBad(v: unknown): string | null {
       )
     case 'chart': {
       if (!(
-        keys('chart', 'series', 'labels', 'view', 'grid', 'legend', 'colors') &&
+        keys(
+          'chart',
+          'series',
+          'labels',
+          'view',
+          'grid',
+          'legend',
+          'colors',
+          'min',
+          'max',
+          'format',
+          'dir',
+          'phone',
+        ) &&
         oneOf(v.chart, ['bar', 'line', 'area', 'spark', 'donut']) &&
         Array.isArray(v.series) &&
         v.series.length >= 1 &&
@@ -1257,9 +1270,29 @@ export function geometryBad(v: unknown): string | null {
             v.labels.every(l => isStr(l, 40)))) &&
         (v.grid === undefined || typeof v.grid === 'boolean') &&
         (v.legend === undefined || typeof v.legend === 'boolean') &&
+        (v.min === undefined || isNum(v.min, -1e9, 1e9)) &&
+        (v.max === undefined || isNum(v.max, -1e9, 1e9)) &&
+        (v.dir === undefined || oneOf(v.dir, ['ltr', 'rtl'])) &&
+        (v.format === undefined ||
+          (isObj(v.format) &&
+            only(v.format, ['currency', 'unit']) &&
+            (v.format.currency === undefined ||
+              (isStr(v.format.currency) &&
+                /^[A-Z]{3}$/.test(v.format.currency))) &&
+            (v.format.unit === undefined ||
+              (isStr(v.format.unit, 12) && v.format.unit !== '')))) &&
         viewOk(v.view)
       ))
         return wrongGeometry(v.type)
+      if (
+        v.phone !== undefined &&
+        !(
+          isObj(v.phone) &&
+          only(v.phone, ['view']) &&
+          pair(v.phone.view, 1, 10000)
+        )
+      )
+        return 'has a phone that is not { "view": [width, height] }.'
       if (v.chart === 'donut' && v.series.length > 1)
         return 'is a donut with more than one series, and a donut draws one: put every value in the first series, and its name in labels.'
       if (v.colors !== undefined) {
@@ -1283,6 +1316,33 @@ export function geometryBad(v: unknown): string | null {
           checkColor(s.color) === undefined
         )
           return 'names a chart series colour that is not allowed.'
+      if (v.format !== undefined) {
+        if (v.chart === 'donut' || v.chart === 'spark')
+          return 'has a format, which only the axis of a bar, line or area chart uses.'
+        if (v.grid === false)
+          return 'has a format, and "grid": false, which leaves out the numbers it is for: take one of the two out.'
+        const { currency, unit } = v.format as Record<string, unknown>
+        if (currency === undefined && unit === undefined)
+          return 'has an empty format: give it a currency, a unit or both.'
+      }
+      if (v.min !== undefined || v.max !== undefined) {
+        const { min = -Infinity, max = Infinity } = v as {
+          min?: number
+          max?: number
+        }
+        if (v.chart === 'donut')
+          return 'has a min or a max, which a donut does not draw.'
+        if (min >= max) return 'has a min that is not below its max.'
+        if (tooNarrow(min, max))
+          return 'has a min and a max too close to tell apart on an axis: leave one of them out, or give the values in a smaller unit.'
+        if (v.chart === 'bar' && (min > 0 || max < 0))
+          return 'is a bar chart whose axis leaves out 0, so its bars would lie about their size: use a line, or a min of 0 or less and a max of 0 or more.'
+        const out = (v.series as { values: number[] }[])
+          .flatMap(s => s.values)
+          .find(x => x < min || x > max)
+        if (out !== undefined)
+          return `has the value ${out}, which is outside its min and max: widen the range or leave the end out.`
+      }
       return null
     }
     case 'diagram': {

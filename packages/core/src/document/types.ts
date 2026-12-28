@@ -794,6 +794,15 @@ export type ShapeGeometry =
       legend?: boolean
       /** A donut's slices, in order. */
       colors?: Color[]
+      /** The ends of the axis. One left out follows from the values. Not on a donut. */
+      min?: number
+      max?: number
+      /** How the figures of the axis are written. The digits and the marks follow the page's language. A bar, line or area chart. */
+      format?: { currency?: string; unit?: string }
+      /** Which side the first value stands at. Absent: the page's direction. */
+      dir?: 'ltr' | 'rtl'
+      /** The chart drawn again in a narrower view, shown up to 600 px in place of the first. */
+      phone?: { view: [number, number] }
     }
   | {
       type: 'diagram'

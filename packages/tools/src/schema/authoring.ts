@@ -339,6 +339,20 @@ const geometry: Schema = {
       },
     },
     labels: { type: 'array', items: str },
+    min: num,
+    max: num,
+    format: {
+      ...declaration({
+        currency: { type: 'string', pattern: '^[A-Z]{3}$' },
+        unit: { type: 'string', minLength: 1, maxLength: 12 },
+      }),
+      required: [],
+      minProperties: 1,
+    },
+    dir: { enum: ['ltr', 'rtl', 'LR', 'TB'] },
+    phone: declaration({
+      view: { type: 'array', minItems: 2, maxItems: 2, items: num },
+    }),
   },
   required: ['type'],
 }
