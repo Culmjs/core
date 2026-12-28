@@ -271,7 +271,7 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 // Taken at 6293901 from a clean checkout (`full` again when its write schema gained `tool`; both when the instructions named the blank site by its ids; `full` again when GPU text left a server without GPU and the `setTool` sentence came in; both when find gained `offset`, when describe named the pages and when every tool gained its annotations; `full` again when an update op took every style layer, not four of them; `full` again when `darkHover` and `darkFocus` joined the layers; `full` again when `disabled` joined them; `full` again when `expanded` did; both when the instructions said where `md` and `sm` go; both when they said a block's optional part comes back through its setting; `full` again when a page gained `cache`, and again `dnsPrefetch`; both when the instructions said a write that would lose something is refused; `full` again when `replace` joined the ordered ops, and when an update took `atWidth` and `has`; `full` again when a page gained `group` and `search`; both when measure took `states`): JSON.stringify([tools/list tools, instructions]) of a folder-like server.
 const OTHER_PROFILES = {
   full: '391d33efd624acfa4c296a9a96f797e4e4d3c8f924b69f222ecf41b65a03f1df',
-  sections: 'd64fe4a6173c924339b090d0a9a29927aa2990b1173970c1c0735de6657cc025',
+  sections: '94fed6a6216c35d5573259d72c042705a0e5c82382d7993051881379fce0bde3',
 }
 test('other_profiles_unchanged: the --full and --sections instructions and tools/list match their bytes at 6293901', async () => {
   for (const [name, more] of [
@@ -317,7 +317,7 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     },
     codexListing: 8842,
   })
-  // the one place the guide is read: the `describe {}` reply, a tool result
+  // the one place the guide is read: the `describe {}` reply, a tool result (4651, and 4828 with the text presets of `theme`)
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
 })
 
@@ -444,8 +444,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [6844, 6844, 6844, 6844],
     'describe.description': [161, 161, 161, 161],
     'describe.schema': [298, 298, 289, 298],
-    'write.description': [655, 655, 655, 655],
-    'write.schema': [674, 674, 674, 674],
+    'write.description': [679, 679, 679, 679],
+    'write.schema': [899, 899, 899, 899],
     'find.description': [430, 430, 430, 430],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [177, 177, 177, 177],

@@ -117,7 +117,8 @@ const plain = (p: string) =>
   !p.includes('..') && !p.includes('\\') && !p.includes('\0') && !isAbsolute(p)
 const safe = (p: string) => covered(p) && plain(p)
 const sha = (t: string) => createHash('sha256').update(t).digest('hex')
-const stamp = (files: Loaded['files']) =>
+/** The files of a read, as one comparable text. */
+export const stamp = (files: Loaded['files']) =>
   sha(JSON.stringify(files.map(f => [f.path, f.sha256])))
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const code = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code

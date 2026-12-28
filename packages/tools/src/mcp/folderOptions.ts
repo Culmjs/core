@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
-import type { Problem, Registry, SiteDocument } from '@culmjs/core'
+import { basename, join } from 'node:path'
+import type { DataSource, Problem, Registry, SiteDocument } from '@culmjs/core'
 import { canonicalJson } from '@culmjs/core/internal/projection'
 import type { Allow } from '@culmjs/core/ops'
 import {
@@ -15,12 +15,17 @@ import { media, readAsset } from '../folder/files.ts'
 import { fetchFor, type FetchOptions } from '../folder/fetch.ts'
 import { readHeld } from '../folder/held.ts'
 import { trackerOptions } from '../folder/trackers.ts'
-import { editFile, parseFile } from '../folder/jsonc.ts'
-import { agentsMayTurnToolsOn } from '../folder/plugins.ts'
+import { editFile, parseFile, removeAt } from '../folder/jsonc.ts'
+import {
+  agentsMayTurnToolsOn,
+  FAVICON_SAYS,
+  isFavicon,
+} from '../folder/plugins.ts'
+import { writeFolderFile } from '../folder/writeFile.ts'
 import { folderFingerprint, readFolder, type Loaded } from '../folder/load.ts'
 import { readPackages } from '../packages/read.ts'
 import { openProject, type Project } from '../folder/project.ts'
-import { packagesOf } from '../packages/view.ts'
+import { packagesOf, setPackages } from '../packages/view.ts'
 import { commitMark, fileStore, journalDamaged } from '../folder/store.ts'
 import { addPackage } from '../packages/add.ts'
 import {
@@ -109,6 +114,14 @@ const trackerDrift = (began: string | undefined, now: string | undefined) => {
       } as Problem)
 }
 
+type ProjectHead = {
+  revision: number
+  doc: SiteDocument
+  readStamp?: string
+  saw?: string
+}
+type Idempotency = { key: string; request: string; identity: string }
+
 /** The folder's text files and packages as one fingerprint. */
 const textOf = async (cwd: string) => {
   const { files, refused } = await readFolder(cwd)
@@ -180,7 +193,20 @@ export async function folderMcpOptionsWith(
   let data = loaded.data
   /** What the store read for each head it handed out, so a request that holds a head's document gets the files that document was read from. */
   const reads = new WeakMap<SiteDocument, Loaded>()
-  const store = await fileStore(cwd, project.registry, {
+  /** The sources of the data files this session wrote, by name; undefined for one it deleted. */
+  const wrote = new Map<string, DataSource | undefined>()
+  // the registry is fixed for a session but for these: a list of the next write can read a file of this one
+  const registry: Registry = {
+    ...project.registry,
+    source: name =>
+      wrote.has(name) ? wrote.get(name) : project.registry.source(name),
+    sources: () => [
+      ...project.registry.sources().filter(s => !wrote.has(s.name)),
+      ...[...wrote.values()].filter(s => s !== undefined),
+    ],
+  }
+  setPackages(registry, packagesOf(project.registry))
+  const store = await fileStore(cwd, registry, {
     onHead(now) {
       const drift = trackerDrift(
         loaded.files.find(f => f.path === 'culm.json')?.text,
@@ -211,9 +237,85 @@ export async function folderMcpOptionsWith(
       }
     },
   })
+  // culm.json is edited by the store under its lock, from the file as it is then, and recorded as a revision of its own; a person's comments stay
+  const editOwn = async (
+    at: string[],
+    value: unknown,
+    said: Record<string, unknown>,
+    cannot: string,
+    h: ProjectHead,
+    blind?: true,
+    idempotency?: Idempotency,
+  ) => {
+    let bad = false
+    const key = idempotency?.key ?? `${at[0]}-${randomUUID()}`
+    const receiptFor = (revision: number) =>
+      JSON.stringify({ cut: false, revision, ...said })
+    const c = await store.commit('', {
+      expected: h.revision,
+      ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
+      ...(h.saw !== undefined ? { saw: h.saw } : {}),
+      ...(blind ? { blind } : {}),
+      doc: h.doc,
+      key,
+      request: idempotency?.request ?? key,
+      ...(idempotency
+        ? {
+            receipt: {
+              identity: idempotency.identity,
+              text: receiptFor(h.revision + 1),
+            },
+            receiptFor,
+          }
+        : {}),
+      result: {
+        ok: true,
+        revision: h.revision + 1,
+        created: [],
+        changed: [],
+        pages: [],
+        notes: [],
+      },
+      own: {
+        path: 'culm.json',
+        edit: (text: string) => {
+          // taking away a key that is not there leaves the text as it is
+          const next =
+            value === undefined
+              ? (removeAt(text, at) ?? text)
+              : editFile(text, at, value)
+          bad = next === undefined
+          return next
+        },
+      },
+    })
+    if (c.ok) return { ok: true as const, revision: c.revision }
+    return {
+      ok: false as const,
+      problems: bad
+        ? [
+            {
+              code: 'INVALID_DOCUMENT',
+              file: 'culm.json',
+              path: at[0],
+              message: cannot,
+            } as Problem,
+          ]
+        : (c.problems ?? [
+            {
+              code: c.code,
+              message:
+                c.code === 'KEY_CONFLICT'
+                  ? 'This key was used for other content; use another key.'
+                  : 'The folder changed after it was read; nothing was written. Read it again and send the op from its revision.',
+              path: c.code === 'KEY_CONFLICT' ? 'key' : 'baseRevision',
+            } as Problem,
+          ]),
+    }
+  }
   return {
     store,
-    registry: project.registry,
+    registry,
     site: 'site',
     // name and version only: where a plug-in is on disk is not an agent's to read
     plugins: project.plugins.loaded.map(({ name, npmVersion }) => ({
@@ -299,99 +401,69 @@ export async function folderMcpOptionsWith(
         ops,
         offline
           ? {
-              registry: project.registry,
+              registry,
               ...fetchOptions,
               images: project.config.images,
               offline: true,
               get: () => Promise.reject(new Error('no network for a replay')),
             }
           : {
-              registry: project.registry,
+              registry,
               images: project.config.images,
               ...fetchOptions,
             },
         defer,
       ),
     held: () => readHeld(cwd),
-    // culm.json is edited by the store under its lock, from the file as it is then, and recorded as a revision of its own; a person's comments stay
-    async setLimits(
-      { css }: { css: number },
-      h: {
-        revision: number
-        doc: SiteDocument
-        readStamp?: string
-        saw?: string
-      },
+    setLimits: (
+      limits: { css: number },
+      h: ProjectHead,
       blind?: true,
-      idempotency?: { key: string; request: string; identity: string },
-    ) {
-      let bad = false
-      const key = idempotency?.key ?? `limits-${randomUUID()}`
-      const request = idempotency?.request ?? key
-      const receipt = idempotency
-        ? {
-            identity: idempotency.identity,
-            text: JSON.stringify({
-              cut: false,
-              revision: h.revision + 1,
-              limits: { css },
-            }),
-          }
-        : undefined
-      const receiptFor = idempotency
-        ? (revision: number) =>
-            JSON.stringify({ cut: false, revision, limits: { css } })
-        : undefined
-      const c = await store.commit('', {
-        expected: h.revision,
-        ...(h.readStamp !== undefined ? { readStamp: h.readStamp } : {}),
-        ...(h.saw !== undefined ? { saw: h.saw } : {}),
-        ...(blind ? { blind } : {}),
-        doc: h.doc,
-        key,
-        request,
-        ...(receipt ? { receipt, receiptFor } : {}),
-        result: {
-          ok: true,
-          revision: h.revision + 1,
-          created: [],
-          changed: [],
-          pages: [],
-          notes: [],
-        },
-        own: {
-          path: 'culm.json',
-          edit: (text: string) => {
-            const next = editFile(text, ['limits', 'css'], css)
-            bad = next === undefined
-            return next
-          },
-        },
-      })
-      if (c.ok) return { ok: true as const, revision: c.revision }
-      return {
+      idempotency?: Idempotency,
+    ) =>
+      editOwn(
+        ['limits', 'css'],
+        limits.css,
+        { limits },
+        'culm.json cannot take limits.css here: fix its syntax or its "limits" value first.',
+        h,
+        blind,
+        idempotency,
+      ),
+    setFavicon: async (
+      favicon: string | null,
+      h: ProjectHead,
+      blind?: true,
+      idempotency?: Idempotency,
+    ) => {
+      const bad = (message: string) => ({
         ok: false as const,
-        problems: bad
-          ? [
-              {
-                code: 'INVALID_DOCUMENT',
-                file: 'culm.json',
-                path: 'limits',
-                message:
-                  'culm.json cannot take limits.css here: fix its syntax or its "limits" value first.',
-              } as Problem,
-            ]
-          : (c.problems ?? [
-              {
-                code: c.code,
-                message:
-                  c.code === 'KEY_CONFLICT'
-                    ? 'This key was used for other content; use another key.'
-                    : 'The folder changed after it was read; nothing was written. Read it again and send the op from its revision.',
-                path: c.code === 'KEY_CONFLICT' ? 'key' : 'baseRevision',
-              } as Problem,
-            ]),
+        problems: [
+          { code: 'INVALID_OPERATION', message, path: 'ops' } as Problem,
+        ],
+      })
+      if (favicon !== null) {
+        if (!isFavicon(favicon)) return bad(FAVICON_SAYS)
+        if (!(await readAsset(cwd, favicon)))
+          return bad(
+            `${favicon} is not in the folder. Write it first with the file op.`,
+          )
       }
+      return editOwn(
+        ['favicon'],
+        favicon ?? undefined,
+        { favicon },
+        'culm.json cannot take favicon here: fix its syntax first.',
+        h,
+        blind,
+        idempotency,
+      )
+    },
+    writeFile: async (op: Parameters<typeof writeFolderFile>[2]) => {
+      const w = await writeFolderFile(cwd, registry, op)
+      if (w.ok && op.path.startsWith('data/'))
+        wrote.set(basename(op.path, '.json'), w.source)
+      return w
     },
     assets: (p: string) => readAsset(cwd, p),
     // a problem the store already located stays as it is

@@ -292,12 +292,34 @@ const operation = (
   required: ['op', ...required],
   additionalProperties: false,
 })
-/** The ordered operations; `site` adds the site-name op, and `limits` the op that moves `culm.json` `limits.css` (a server that can write `culm.json`), which only the compact `write` lists (`--full` refuses them); `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. `blocks` adds the `use` form of `insert`, for a registry that has blocks. */
+const orNull = { type: ['string', 'null'] }
+const projectSchemas = (names: readonly string[]) =>
+  [
+    operation('limits', { css: { type: 'integer', minimum: 1 } }, ['css']),
+    operation('favicon', { file: orNull }, ['file']),
+    operation('file', { path: str, text: orNull, replaces: str }, [
+      'path',
+      'text',
+    ]),
+  ].filter(s => names.includes(s.properties.op.const))
+const siteSchema = operation(
+  'site',
+  { name: str, languages: { type: 'array' } },
+  [],
+)
+/** The one op a write of the sections profile takes. */
+export const oneOpSchema = (project: readonly string[]) => ({
+  type: 'array',
+  minItems: 1,
+  maxItems: 1,
+  items: { oneOf: [siteSchema, ...projectSchemas(project)] },
+})
+/** The ordered operations; `site` adds the site-name op, and `project` the ops that write the project's files: `limits` and `favicon` (`culm.json`) and `file` (data and drawings), each for a server that can; `live` adds the stage 5 ones (values, live sources, `live` on a node), which a site with no live data does not need listed. `gpu` adds `addCustomEffect`, which core refuses without the capability. `blocks` adds the `use` form of `insert`, for a registry that has blocks. */
 export const editSchema = (
   live: boolean,
   gpu: boolean,
   site = false,
-  limits = false,
+  project: readonly string[] = [],
   blocks = false,
 ) => ({
   type: 'array',
@@ -367,16 +389,8 @@ export const editSchema = (
       ]),
       operation('remove', { id: str }, ['id']),
       operation('theme', { value: obj }, ['value']),
-      ...(site
-        ? [operation('site', { name: str, languages: { type: 'array' } }, [])]
-        : []),
-      ...(limits
-        ? [
-            operation('limits', { css: { type: 'integer', minimum: 1 } }, [
-              'css',
-            ]),
-          ]
-        : []),
+      ...(site ? [siteSchema] : []),
+      ...projectSchemas(project),
       operation(
         'addPage',
         {

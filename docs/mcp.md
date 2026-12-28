@@ -166,7 +166,7 @@ An empty colour name in `theme.value.colors` is refused (`INVALID_OPERATION`). A
 
 #### The `limits` op
 
-`{op:"limits", css: 60000}` moves the CSS ceiling of a folder site by writing `limits.css` into `culm.json`. It is not a document edit: it changes the project file, so the site's pages stay as they were, and `culm.json`'s comments and other keys are kept. The compact `write` lists it only when the server can write `culm.json` (a folder server run by `culm mcp`; a hosted server answers `UNSUPPORTED_CAPABILITY` and does not list it). `--full` has no such op.
+`{op:"limits", css: 60000}` moves the CSS ceiling of a folder site by writing `limits.css` into `culm.json`. It is not a document edit: it changes the project file, so the site's pages stay as they were, and `culm.json`'s comments and other keys are kept. `write` lists it in every profile when the server can write `culm.json` (a folder server run by `culm mcp`; a hosted server answers `UNSUPPORTED_CAPABILITY` and does not list it). `apply` has no such op.
 
 A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json` says otherwise, `elements`, `depth`, `appScripts`) is kept, and its reply says so in `warning` (`warnings` in the JSX write of `--full`), with or without a browser: `culm build` refuses that page. The pages written come first; past three pages the rest are only named. The `limits` op says it too when it lowers the ceiling below what a page has.
 
@@ -177,9 +177,30 @@ A write that leaves a page over a ceiling (`css`, 40,000 bytes unless `culm.json
 - The store edits `culm.json` under its lock, from the file as it is then, so other keys a person saved stay. A hand save the agent did not read refuses the op with `REVISION_CONFLICT`, and a save of `culm.json` during the op refuses it with `SOURCE_CONFLICT`; nothing is written, and the save is kept. The file is checked again just before its rename, so only a save in the instant between that check and the rename is lost. A save after the rename is not refused: the op answers ok, the file keeps the save (the next read names it as a hand edit), and this server goes on using the ceiling it set until it is started again.
 - `measure` (and `render`) judge the head by the limits of its own `culm.json`, so a second client of the same folder sees the new ceiling on its next measure too, and `measure {since}` judges each revision by its own: a page the new ceiling puts over it is `new`, and one a later op raises it back is in `fixed`. `build` and `describe` (`ceilings.page.css`) on this server read the new ceiling at once, as does a hand edit of `limits.css`. A larger ceiling makes blocking CSS larger on every page that uses it (see [folder-sites.md](folder-sites.md)).
 
-#### What the default profile does not write
+#### The `favicon` op
 
-Data files, assets and the favicon are not part of the compact `write`. An operation only `--full` has and a tool of another profile are refused with the name of the profile that serves them. `setBackends`, `setOrigins`, `setGrants` and `setAgents` are a person's change, and the refusal says so. Files under `data/` and `assets/`, and `favicon` in `culm.json`, are written in the folder; fonts and icons are also fetched by `culm add font` and `culm add icon` ([folder-sites.md](folder-sites.md)). After a hand edit, call `describe` before the next write.
+`{op:"favicon", file:"assets/favicon.svg"}` writes `favicon` into `culm.json`; `file: null` takes it away. It works as `limits` does: alone in its write, from the head, recorded as the next revision, with the comments of `culm.json` kept. The reply is `{ revision, favicon }`. The file ends in `.ico`, `.svg` or `.png` and is in the folder: `assets/favicon.svg is not in the folder. Write it first with the file op.` A `restore` does not put `culm.json` back, so it leaves the favicon as it is.
+
+#### The `file` op
+
+`{op:"file", path:"assets/favicon.svg", text:"<svg viewBox=\"0 0 24 24\">…</svg>"}` writes one file of a folder site. It is the only op of its write.
+
+- `path` is `data/<name>.json`, or `assets/<name>.svg` in at most three folders below `assets/`. Names have letters, digits, `-` and `_`. `assets/icons/` and `assets/gen/` belong to `culm add icon` and to generated pictures.
+- `text` has at most 65,536 characters. `null` deletes the file.
+- `replaces` is the SHA-256 of the file that is there, and is needed when there is one: `assets/hero.svg exists. Send its sha256 as replaces to write over it: <sha>.` If the file has changed since, the refusal gives its SHA-256 now.
+- A data file is read with the whole site first, as at the start of a session, and a problem refuses the write. The next write can use its rows.
+- An SVG is written again from what may only draw: shapes, words, gradients, patterns, masks and filters. Comments go. A script, a handler (`onclick`), `<style>`, `style="…"`, `<image>`, `<foreignObject>`, an animation, a document type or an address outside the file refuses it: `assets/hero.svg holds <script>. An SVG written here may only draw.`
+- Nothing is written through a symbolic link.
+
+The reply is `{ revision, file: { path, sha256, bytes }, replaced? }`. The revision stays as it was: the history does not cover `data/` and `assets/` ([folder-sites.md](folder-sites.md)), so `restore` does not bring an old file back. A copy of what was replaced or deleted is kept instead: `replaced` gives its `sha256`, its place (`kept`, a file under `.culm/replaced/`) and, up to 4,000 characters, its `text`. To put it back, send that text, or copy the kept file over the new one.
+
+#### In `--sections`
+
+`write` takes `ops` with exactly one of `site`, `limits`, `favicon` or `file`. Content is written as `json`, `html` or `jsx`.
+
+#### What MCP does not write
+
+Pictures (PNG, JPG, WebP), fonts and `.ico` files are put in the folder by hand or by an agent with a file tool; fonts and icons are also fetched by `culm add font` and `culm add icon` ([folder-sites.md](folder-sites.md)). An operation only `--full` has and a tool of another profile are refused with the name of the profile that serves them. `setBackends`, `setOrigins`, `setGrants` and `setAgents` are a person's change, and the refusal says so. After a hand edit, call `describe` before the next write.
 
 #### Measure and read on a write
 
