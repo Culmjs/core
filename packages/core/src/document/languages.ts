@@ -139,13 +139,17 @@ export const asDrawn = <D extends Chrome>(
   page: Pick<Page, 'lang'> | undefined,
 ): D => (wholes.has(doc) ? doc : inLanguage(doc, langOf(doc, page ?? {})))
 
+/** Whether a language changes the header or the footer: an empty list of changes is none. */
+export const changesChrome = (l: { overrides?: Changes }): boolean =>
+  Object.keys(l.overrides ?? {}).length > 0
+
 /** The site in each language that changes its header or footer. */
 export const changedLanguages = <D extends Chrome>(
   doc: D,
 ): { index: number; changes: Changes; doc: D }[] =>
   (doc.languages ?? []).flatMap((l, index) =>
-    l.overrides && Object.keys(l.overrides).length
-      ? [{ index, changes: l.overrides, doc: inLanguage(doc, l.code) }]
+    changesChrome(l)
+      ? [{ index, changes: l.overrides!, doc: inLanguage(doc, l.code) }]
       : [],
   )
 

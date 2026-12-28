@@ -1,5 +1,5 @@
 import type { Node, SiteDocument } from '../document/index.ts'
-import { langOf } from '../document/languages.ts'
+import { changesChrome, langOf } from '../document/languages.ts'
 import { ANCHOR_RE, isHeading } from '../document/sections.ts'
 import { addComposed, type Ctx, type Tree } from './common.ts'
 
@@ -14,7 +14,7 @@ export function checkHeadingAnchors(
   doc: SiteDocument,
 ): void {
   // a page whose language changes the header is judged with the header of that language, by `languageProblems`
-  const changed = (doc.languages ?? []).filter(l => l.overrides)
+  const changed = (doc.languages ?? []).filter(changesChrome)
   const later = new Set(
     doc.pages
       .filter(p => changed.some(l => l.code === langOf(doc, p)))

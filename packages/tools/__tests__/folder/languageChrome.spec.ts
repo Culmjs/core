@@ -500,6 +500,20 @@ test('an anchor of the header is judged on the pages that draw that header', asy
     await problems(prices, [heading('hh')], undefined, {}, [], faPage),
     [[twice, 'languages.1.overrides']],
   )
+  // a language that lists no change is judged as one without the list
+  assert.deepEqual(
+    (
+      await problems(
+        {},
+        [],
+        undefined,
+        {},
+        [],
+        [...faPage, heading('q', 'prices')],
+      )
+    ).length,
+    1,
+  )
   // the anchor of the header as written, on a page whose language gives it another
   const written = [heading('hh', 'prices')]
   const other = { hh: { props: { anchor: 'rates' } } }

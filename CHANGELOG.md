@@ -118,6 +118,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A language with an empty `overrides` no longer turns off the check of anchors on its pages.** Two headings of one page could have the same `anchor`, and a link to it went to the first.
 - **A refusal of `plan` or `apply` with more than 20 problems says how many it leaves out**, in `more`, as `write` does.
 - **A block that becomes another kind keeps the text of the blocks in it in its file**, with their short forms and the comments around them. The whole block was written new.
 - **A child that stays when `replace` changes the block around it is no longer said to be gone**, with the findings it accepts. An agent that obeyed wrote it twice.
