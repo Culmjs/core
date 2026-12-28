@@ -395,7 +395,7 @@ test('what a language changes is refused where it cannot be, with the place in s
     [
       { 'nav-hom': { text: 'x' } },
       'languages.1.overrides.nav-hom',
-      /^languages\.1\.overrides has "nav-hom", which is no block of the header or the footer\.$/,
+      /^The language "en" changes "nav-hom", which is no block of the header or the footer\. Write the id of one, or take it out of its overrides\.$/,
     ],
     [
       { go: { on: [] } },

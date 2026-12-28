@@ -303,19 +303,19 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     tools: (await client.listTools()).tools,
     instructions: client.getInstructions() ?? '',
   })
-  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268; the `expanded` layer: 7353, write schema 3297; the `tabs` and `dialog` examples: 7949, describe 199; the op `replace`: 8122, write 1007, write schema 4028; `atWidth` and `has` in an update: 8228, write schema 4134), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
+  // Measured at Task 6 (Task 4: codexListing 6907, write 803, describe 118; Task 5: 7087, 966, 135; Task 6: 7208, 1037, 185; `tool`: 7292, 1043, 185; ids dropped from write: 7267, 1018, 185; GPU text gone without GPU: 6375, 910, 185; `offset` in find, which is the one way past 50 matches: 6410; `darkHover` and `darkFocus` in the write schema: 6946, write schema 2911; the `disabled` layer: 6975, write schema 2940; the `md` and `sm` layers: 7021, write schema 2986; where `md` and `sm` go, in the update list: 7029, write description 986; `focusWithin` in the write schema and in the update list: 7074, write schema 3018, write description 999; a page's `cache`: 7230, write schema 3174; its `dnsPrefetch`: 7324, write schema 3268; the `expanded` layer: 7353, write schema 3297; the `tabs` and `dialog` examples: 7949, describe 199; the op `replace`: 8122, write 1007, write schema 4028; `atWidth` and `has` in an update: 8228, write schema 4134; the op `language`: 8585, write 1184, write schema 4314), a site with no live data and `add_package` offered. At 6293901 it was instructions 2528, codexListing 23791.
   assert.deepEqual(s, {
     instructions: 116,
     perTool: {
       describe: { description: 199, schema: 197 },
-      write: { description: 1007, schema: 4134 },
+      write: { description: 1184, schema: 4314 },
       find: { description: 140, schema: 266 },
       measure: { description: 139, schema: 269 },
       build: { description: 63, schema: 61 },
       add_package: { description: 241, schema: 105 },
       render: { description: 187, schema: 394 },
     },
-    codexListing: 8228,
+    codexListing: 8585,
   })
   // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
@@ -395,8 +395,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     instructions: [116, 116, 116, 116],
     'describe.description': [199, 199, 191, 199],
     'describe.schema': [197, 197, 188, 197],
-    'write.description': [1007, 1001, 910, 1007],
-    'write.schema': [4134, 4056, 4052, 4134],
+    'write.description': [1184, 1178, 1087, 1184],
+    'write.schema': [4314, 4236, 4232, 4314],
     'find.description': [140, 140, 140, 140],
     'find.schema': [266, 266, 266, 266],
     'measure.description': [139, 139, 139, 139],
@@ -459,8 +459,8 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
 Object.assign(FEATURE_SIZES, {
   'default gpu': {
     ...FEATURE_SIZES.default,
-    'write.description': [1115, 1109, 1018, 1007],
-    'write.schema': [4918, 4840, 4836, 4134],
+    'write.description': [1292, 1286, 1195, 1184],
+    'write.schema': [5098, 5020, 5016, 4314],
     'describe reply': [3954, 3614, 3078, 3932],
   },
   'full gpu': {

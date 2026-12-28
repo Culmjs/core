@@ -1268,14 +1268,14 @@ test('an unknown op is answered with the ops this site takes, and no other', asy
   assert.equal(plain.error, true)
   assert.equal(
     messages(plain)[0],
-    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage or site.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site or language.',
   )
   // a site with live data is offered the live operations, so its list names them
   const live = await connect({ ...blank(), values: [{}] } as never)
   const named = await live.write([{ op: 'frobnicate' }])
   assert.equal(
     messages(named)[0],
-    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site, setValues or setLiveSources.',
+    'Use insert, update, replace, move, remove, theme, addPage, removePage, setPage, site, language, setValues or setLiveSources.',
   )
 })
 

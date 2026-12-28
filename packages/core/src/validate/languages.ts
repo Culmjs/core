@@ -35,7 +35,7 @@ function shapeProblems(doc: SiteDocument): Problem[] {
       const hit = changedNode(nodes, key)
       if (!hit) {
         bad(
-          `${at} has "${id}", which is no block of the header or the footer.`,
+          `The language "${l.code}" changes "${id}", which is no block of the header or the footer. Write the id of one, or take it out of its overrides.`,
           here,
         )
         continue
