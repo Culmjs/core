@@ -2148,13 +2148,20 @@ test('a tool on the button of a live row presses the row the answer brought, and
     reason: 'invalid',
     field: 'title',
   })
-  await p.evaluate(
-    `document.querySelectorAll('[data-r-tool=take]')[0].disabled = true`,
-  )
-  assert.deepEqual(await call(p, 'take', { title: 'item /0/0' }), {
-    ok: false,
-    reason: 'not-ready',
-  })
+  for (const off of [
+    `ariaDisabled = 'true'`,
+    `ariaDisabled = null, b.closest('[data-r]').inert = true`,
+    `closest('[data-r]').inert = false, b.disabled = true`,
+  ]) {
+    await p.evaluate(
+      `{const b = document.querySelectorAll('[data-r-tool=take]')[0]; b.${off}}`,
+    )
+    assert.deepEqual(
+      await call(p, 'take', { title: 'item /0/0' }),
+      { ok: false, reason: 'not-ready' },
+      off,
+    )
+  }
 })
 
 test('pages with tools change in place: the old page’s tools go before the new ones come, and each script is loaded once', async t => {
@@ -2212,7 +2219,7 @@ test('pages with tools change in place: the old page’s tools go before the new
     await p.evaluate(
       `log.length = 0; [...document.querySelectorAll('a')].find(a => a.pathname.replace(/\\/$/, '') === ${JSON.stringify(path)}).click()`,
     )
-    await within(
+    await until(
       async () =>
         JSON.stringify((await names(p)).sort()) ===
         JSON.stringify([...has].sort()),
@@ -2247,12 +2254,12 @@ test('pages with tools change in place: the old page’s tools go before the new
   await step('/about', about)
   assert.match(await late, /^gone$|^open$|"ok":false/)
   assert.deepEqual(await call(p, 'openAccount'), { goTo: '/account' })
-  await within(
+  await until(
     async () => (await names(p)).join() === 'saveAccount',
     'the account page does not list its tool alone',
   )
   await p.evaluate(`history.back()`)
-  await within(
+  await until(
     async () => (await names(p)).length === 3,
     'the way back does not list the tools of the page',
   )

@@ -312,7 +312,11 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       )
     // which of them is meant only the visitor can say
     if (twin) return no('many', field)
-    if (x.disabled || !x.checkVisibility({ visibilityProperty: true }))
+    if (
+      x.disabled ||
+      x.closest('[inert],[aria-disabled=true]') ||
+      !x.checkVisibility({ visibilityProperty: true })
+    )
       return no('not-ready')
     const id = does(x, /click:load:(\S+)/),
       to: J = id && d.getElementById(id),
