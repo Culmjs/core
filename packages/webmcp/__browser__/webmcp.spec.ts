@@ -1192,3 +1192,66 @@ for (const [layer, first] of [
     await sleep(700)
     assert.equal(await listed(), false, 'listed once closed')
   })
+
+test('a field left out is named in the answer when it does not hold what it starts with', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  const kept = async (input: object) =>
+    ((await call(p, 'book', input)) as { state: string; kept?: string[] }).kept
+  // `news` starts ticked and `ok` does not
+  assert.equal(await kept({}), undefined)
+  // the visitor's draft and choice, by name only
+  await p.evaluate(set('[data-t=book] [data-key=password]', 'my draft'))
+  await p.evaluate(click('[data-t=book] [value=bar]'))
+  assert.deepEqual(await kept({ guests: 2 }), ['password', 'room'])
+  // the value of the call before
+  assert.deepEqual(await kept({ password: 'mine', news: false }), [
+    'room',
+    'guests',
+  ])
+  assert.deepEqual(await kept({ password: '', room: 'hall' }), [
+    'news',
+    'guests',
+  ])
+})
+
+test('a value for a question that is switched off is refused by name, with every field put back', async t => {
+  const site = await serveSite(t, { prepare: booking() })
+  const p = await openPage(t, site.origin + '/account/')
+  const form = () =>
+    p.evaluate(
+      `[...document.querySelectorAll('[data-t=book] [data-key]')].map(c => [c.dataset.key, c.value, c.checked])`,
+    )
+  const before = await form()
+  // as a page does that asks a question only after another's answer
+  await p.evaluate(
+    `for (const k of ['table', 'guests']) document.querySelector('[data-t=book] [data-key=' + k + ']').disabled = true`,
+  )
+  assert.deepEqual(
+    await call(p, 'book', { password: 'R', table: 'bar', guests: 2 }),
+    failed('invalid', 'table,guests'),
+  )
+  assert.deepEqual(await form(), before)
+  assert.deepEqual(saves(site), [])
+  // a call that asks nothing of them is sent
+  assert.equal(
+    ((await call(p, 'book', { password: 'R' })) as { state: string }).state,
+    'ready',
+  )
+  assert.equal(saves(site).length, 1)
+})
+
+test('a second call on a list that is reading is busy, and the first gets its rows', async t => {
+  const site = await serveSite(t, { delay: { '/items?q=a': 700 } })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const from = site.backend.calls.length
+  const got = await p.evaluate<string[]>(
+    `Promise.all([${calling('filterItems', { q: 'a' })}, new Promise(r => setTimeout(r, 200)).then(() => ${calling('filterItems', { q: 'b' })})])`,
+  )
+  assert.deepEqual(got.map(parse), [{ state: 'ready' }, failed('busy')])
+  assert.deepEqual(
+    site.backend.calls.slice(from).map(c => c.path),
+    ['/items?q=a'],
+  )
+})

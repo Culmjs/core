@@ -28,6 +28,7 @@ import { contours, rippleField } from './gpuBuiltins.ts'
 import {
   integrityOf,
   TOOL_SCRIPT_MAX,
+  TOOL_TABLE,
   type IslandDef,
   type RegisteredIsland,
 } from './island.ts'
@@ -58,8 +59,9 @@ export type Plugin = Declaration & {
   /**
    * Experimental. Finished script text that runs in every visitor's browser on pages with tools. Only a plug-in that runs in the
    * browser, is `in-page` and is not named like a package of the project may supply it, one per site, at most `TOOL_SCRIPT_MAX` bytes.
+   * `table` is the shape of tool table it reads: 2 (`TOOL_TABLE`).
    */
-  toolScript?: { code: string }
+  toolScript?: { code: string; table: 2 }
   /** Experimental. Adds a probe and checks to `culm check`; needs `styles.namespace`. A probe runs in the page, so it needs `trust: 'in-page'`. */
   measure?: PluginMeasure
 }
@@ -292,9 +294,16 @@ export function createRegistry({
     const refuse = (why: string): never => {
       throw new Error(`Plug-in "${plugin}": ${why}`)
     }
-    const code = (field as { code?: unknown } | null)?.code
+    const { code, table } = Object(field) as { code?: unknown; table?: unknown }
     if (typeof code !== 'string' || !code)
       return refuse('its tool script needs "code", a non-empty string.')
+    // an old script on this table would lose the hint of a tool that sends, and refuse each call with a parameter
+    if (table !== TOOL_TABLE)
+      return refuse(
+        typeof table === 'number' && table > TOOL_TABLE
+          ? 'its tool script reads a newer tool table; update @culmjs/core to the version of the plug-in.'
+          : 'its tool script reads an older tool table; update it to the version of @culmjs/core.',
+      )
     if (!Array.isArray(runs) || !runs.includes('browser'))
       return refuse('a tool script needs "runs" to include "browser".')
     if (trust !== 'in-page')

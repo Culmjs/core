@@ -4,7 +4,6 @@ import { byteLength } from './budgets.ts'
 import { UI } from './elementsBase.ts'
 import { jsonText, type HtmlNode } from './html.ts'
 
-const CLASS = { read: 'r', page: 'p', send: 's' }
 const KIND = { click: 'c', form: 'f', trigger: 't', act: 'a' }
 
 /** Node id to the tool names its element carries, and to the names it fires; space-separated. */
@@ -48,18 +47,36 @@ function prune(e: HtmlNode | string, listed: Set<string>) {
   for (const c of e.children ?? []) prune(c, listed)
 }
 
+/** What the browser is told of a tool before it is called. Empty when there is nothing to say: with none at all, the browser gives an agent no hints to read. */
+const hints = (p: ToolPlan) => ({
+  ...(p.class === 'read' && { readOnlyHint: true }),
+  ...(p.class === 'send' && { consequentialHint: true }),
+  // its answer can hold words that came from a server
+  ...((p.kind === 'act' || p.returns) && { untrustedContentHint: true }),
+})
+
 const entry = (p: ToolPlan, trap: string) => ({
   n: p.name,
   d: p.description,
   i: p.input,
-  c: CLASS[p.class],
+  h: hints(p),
   k: KIND[p.kind],
+  // the name the island hears
+  ...(p.act === undefined ? {} : { a: { name: p.act } }),
   ...(p.confirm === 'visitor' ? { w: 1 } : {}),
   ...(p.live ? { l: 1 } : {}),
   ...(p.params.length
-    ? { p: Object.fromEntries(p.params.map(x => [x.name, x.value])) }
+    ? {
+        p: Object.fromEntries(
+          p.params.map(x => [
+            x.name,
+            // not a field that is switched off, nor the spam trap's
+            `[${x.by === 'key' ? 'data-key' : 'name'}="${x.value}"]:enabled:not(.s-trap *)`,
+          ]),
+        ),
+      }
     : {}),
-  ...(p.state === undefined ? {} : { s: p.state }),
+  ...(p.state === undefined ? {} : { s: `data-s-${p.state}` }),
   // the script leaves these words out of the text it returns
   ...(p.returns === 'text' ? { x: trap || UI.trap } : {}),
 })

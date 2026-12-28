@@ -207,7 +207,7 @@ const scripted = (code: unknown, more: Partial<Plugin> = {}): Plugin =>
   plug({
     runs: ['build', 'browser'],
     trust: 'in-page',
-    toolScript: { code } as { code: string },
+    toolScript: { code, table: 2 } as { code: string; table: 2 },
     ...more,
   })
 
@@ -259,6 +259,28 @@ test('tool script: every refusal names the plug-in', () => {
   }
 })
 
+test('tool script: one that reads another shape of tool table is refused, and told what to update', () => {
+  const say = (table: unknown) => {
+    try {
+      createRegistry().use(
+        plug({
+          ...scripted('x'),
+          toolScript: { code: 'x', table } as never,
+        }),
+      )
+    } catch (e) {
+      return (e as Error).message
+    }
+  }
+  const old =
+    'Plug-in "p": its tool script reads an older tool table; update it to the version of @culmjs/core.'
+  assert.equal(say(undefined), old)
+  assert.equal(say(1), old)
+  assert.equal(say('2'), old)
+  assert.match(say(3)!, /reads a newer tool table; update @culmjs\/core/)
+  assert.equal(say(2), undefined)
+})
+
 test('tool script: a second one is refused, naming both plug-ins', () => {
   const r = createRegistry()
   r.use(scripted('a', { name: 'first' }))
@@ -287,7 +309,7 @@ test('refused_registers_nothing', () => {
 })
 
 test('tool script: the field and its code are read once, so what was checked is what is held', () => {
-  const reads = { toolScript: 0, code: 0 }
+  const reads = { toolScript: 0, code: 0, table: 0 }
   const r = createRegistry()
   const p = plug({ runs: ['browser'], trust: 'in-page' })
   Object.defineProperty(p, 'toolScript', {
@@ -297,11 +319,14 @@ test('tool script: the field and its code are read once, so what was checked is 
         get code() {
           return reads.code++ ? 'x'.repeat(9000) : 'ok'
         },
+        get table() {
+          return reads.table++ ? 1 : 2
+        },
       }
     },
   })
   r.use(p)
-  assert.deepEqual(reads, { toolScript: 1, code: 1 })
+  assert.deepEqual(reads, { toolScript: 1, code: 1, table: 1 })
   assert.equal(r.toolScript()!.code, 'ok')
   assert.equal(r.toolScript()!.bytes, 2)
 })

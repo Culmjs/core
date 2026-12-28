@@ -988,7 +988,7 @@ test('a data package with the declared name of a tool-script plug-in gets the pl
 
 test('only the plug-in that supplied the tool script is marked; a second script is refused', async () => {
   const dir = project({
-    second: `export default { name: "s", version: 1, api: [${API_VERSION}], runs: ["browser"], trust: "in-page", toolScript: { code: "1" } }`,
+    second: `export default { name: "s", version: 1, api: [${API_VERSION}], runs: ["browser"], trust: "in-page", toolScript: { code: "1", table: 2 } }`,
   })
   try {
     symlinkSync(toolFixture, join(dir, 'node_modules/culm-tool-fixture'), 'dir')

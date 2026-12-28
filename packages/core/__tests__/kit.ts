@@ -444,7 +444,7 @@ export function agentRegistry(code?: string): Registry {
     api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'in-page',
-    ...(code === undefined ? {} : { toolScript: { code } }),
+    ...(code === undefined ? {} : { toolScript: { code, table: 2 } }),
   })
   return r
 }

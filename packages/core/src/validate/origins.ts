@@ -131,6 +131,8 @@ export type ToolPlan = ToolEntry & {
   params: { name: string; by: 'key' | 'name'; value: string }[]
   /** The state a click changes. */
   state?: string
+  /** An island's act: the name the island hears. */
+  act?: string
 }
 
 type Spot = { node: Node; up: Spot | null }
@@ -551,6 +553,14 @@ const describe = ({ props }: Node) =>
     (s): s is string => typeof s === 'string' && s.trim() !== '',
   )
 
+/** Where a browser puts a slider with no value: half way, on the nearest step, the higher of two. */
+const middle = (min: number, max: number, step: number) => {
+  // a sum of steps such as 0.1 is not quite the number the browser counts with
+  const exact = (n: number) => Number(n.toFixed(9))
+  const at = min + Math.round(exact((max - min) / 2 / step)) * step
+  return exact(exact(at) > max ? at - step : at)
+}
+
 type Param = {
   name: string
   type: 'string' | 'number' | 'boolean'
@@ -715,10 +725,11 @@ function entries(f: Found): ToolEntry[] {
             ...(multiple && { multipleOf: multiple }),
             ...(tick
               ? { default: checked === true }
-              : value !== undefined &&
-                value !== '' && {
-                  default: num ? Number(value) : String(value),
-                }),
+              : value !== undefined && value !== ''
+                ? { default: num ? Number(value) : String(value) }
+                : slider && {
+                    default: middle(Number(min), Number(max), stepped),
+                  }),
             // the browser checks it only for what is typed
             ...(fieldRole({ ...field.props }) === 'subject' &&
               type === 'string' &&
@@ -773,6 +784,7 @@ function plans(f: Found): ToolPlan[] {
     live,
     params,
     ...(state === undefined ? {} : { state }),
+    ...(o.kind === 'islandActs' && { act: entry.name }),
   }))
 }
 

@@ -14,6 +14,8 @@ import { sha256BytesHex } from './sha256.ts'
 export const ISLAND_MODULE_MAX = 20_000
 /** The most bytes a plug-in's tool script may be (`BUDGETS.toolScript` is this). */
 export const TOOL_SCRIPT_MAX = 3_456
+/** The shape of tool table this core writes; a tool script says which it reads (`Plugin.toolScript.table`). */
+export const TOOL_TABLE = 2
 export const ISLAND_LOADS = ['now', 'idle', 'visible', 'interact'] as const
 /** The rule groups of the base CSS an island may say its module makes elements for (`creates`): dialogs and popovers, forms, table headers, quotes. */
 export const ISLAND_CREATES = ['layer', 'form', 'table', 'quote'] as const

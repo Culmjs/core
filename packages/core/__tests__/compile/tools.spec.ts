@@ -97,30 +97,42 @@ test('the table holds every key of its kind, in order', () => {
       params: [{ name: 'email', by: 'name', value: 'email' }],
     }),
     plan('lazy', { kind: 'trigger', class: 'read', live: true, fire: 'go' }),
-    plan('act', { kind: 'act', class: 'read' }),
+    plan('act', { kind: 'act', class: 'read', act: 'its_own' }),
+    plan('told', { kind: 'trigger', live: true, fire: 'go', returns: 'text' }),
   ]
   const out = lowerTools(
     tree(
-      marked('click scroll live posted lazy act'),
-      marked(undefined, 'lazy'),
+      marked('click scroll live posted lazy act told'),
+      marked(undefined, 'lazy told'),
     ),
     plans,
   )
   const empty = { type: 'object', properties: {} }
-  const rest = (n: string, c: string, k: string) => ({
+  const rest = (n: string, h: object, k: string) => ({
     n,
     d: `Does ${n}.`,
     i: empty,
-    c,
+    h,
     k,
   })
+  const sends = { consequentialHint: true }
+  const reads = { readOnlyHint: true }
+  const words = { untrustedContentHint: true }
+  const open = ':enabled:not(.s-trap *)'
   const expected = [
-    { ...rest('click', 'p', 'c'), s: 'tab' },
-    rest('scroll', 'p', 'c'),
-    { ...rest('live', 's', 'f'), i: input, w: 1, l: 1, p: { q: 'k1' } },
-    { ...rest('posted', 's', 'f'), p: { email: 'email' } },
-    { ...rest('lazy', 'r', 't'), l: 1 },
-    rest('act', 'r', 'a'),
+    { ...rest('click', {}, 'c'), s: 'data-s-tab' },
+    rest('scroll', {}, 'c'),
+    {
+      ...rest('live', sends, 'f'),
+      i: input,
+      w: 1,
+      l: 1,
+      p: { q: `[data-key="k1"]${open}` },
+    },
+    { ...rest('posted', sends, 'f'), p: { email: `[name="email"]${open}` } },
+    { ...rest('lazy', reads, 't'), l: 1 },
+    { ...rest('act', { ...reads, ...words }, 'a'), a: { name: 'its_own' } },
+    { ...rest('told', words, 't'), l: 1, x: 'Leave this empty' },
   ]
   assert.equal(out!.node.raw!.content, JSON.stringify(expected))
   assert.deepEqual(
@@ -158,8 +170,8 @@ test('how a parameter’s field is found: its key on a live form, its posted nam
   assert.deepEqual(
     read(out).map(e => [e.n, e.p]),
     [
-      ['save', { q: 'k1' }],
-      ['contact', { name: 'name' }],
+      ['save', { q: '[data-key="k1"]:enabled:not(.s-trap *)' }],
+      ['contact', { name: '[name="name"]:enabled:not(.s-trap *)' }],
     ],
   )
 })
@@ -417,7 +429,7 @@ test('emission: a page with no tool, on a site whose other page has one, differs
 test('the tool tag sits after the live tag and before the island tags', () => {
   const reg = registryWith(counter(), 'in-page', {
     runs: ['build', 'browser'],
-    toolScript: { code: SCRIPT },
+    toolScript: { code: SCRIPT, table: 2 },
   })
   const home = [
     pressTool('go'),
@@ -607,6 +619,8 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
       confirm: 'visitor',
       params: [{ name: 'q', by: 'key', value: 'k' }],
       state: 's',
+      act: 'own',
+      returns: 'text',
     }),
   ])!
   assert.deepEqual(out.node.attrs, {
@@ -617,12 +631,14 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
     'n',
     'd',
     'i',
-    'c',
+    'h',
     'k',
+    'a',
     'w',
     'l',
     'p',
     's',
+    'x',
   ])
   assert.deepEqual(Object.keys(toolMarks([]) as object), ['tools', 'fires'])
   const field = (id: string, props: Record<string, unknown>): Node => ({

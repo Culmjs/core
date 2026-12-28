@@ -12,5 +12,5 @@ export default {
   api: [2],
   runs: ['build', 'browser'],
   trust: 'in-page',
-  toolScript: { code },
+  toolScript: { code, table: 2 },
 }

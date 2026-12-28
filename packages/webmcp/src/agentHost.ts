@@ -7,17 +7,9 @@
 export function hostAgent(d: Document, w: Window) {
   const mc = (d as any).modelContext
   if (!mc) return
-  let list: any[]
-  try {
-    // a table that is no array throws here
-    list = JSON.parse(d.getElementById('culm-tools')!.textContent!).filter(
-      Boolean,
-    )
-  } catch {
-    return
-  }
   let ctl: AbortController | undefined
   let last: string
+  // the table is read again each time: a page changed in place brings its own
   const F = (w as any).HTMLFormElement,
     Pr = Promise,
     has = Object.hasOwn,
@@ -48,11 +40,16 @@ export function hostAgent(d: Document, w: Window) {
         x
       )
     },
-    names = () =>
-      list
-        .filter(shown)
-        .map(e => e.n)
-        .join(),
+    list = (): any[] => {
+      try {
+        // an entry with no name waits for the second script
+        return JSON.parse(d.getElementById('culm-tools')!.textContent!).filter(
+          (e: any) => e?.n && shown(e),
+        )
+      } catch {
+        return []
+      }
+    },
     act = (e: any, input: any): any => {
       const press = shown(e) as any,
         ek = e.k,
@@ -83,7 +80,7 @@ export function hostAgent(d: Document, w: Window) {
         const got = new Pr(r => (reply = r)),
           ev = new CustomEvent('culm-act', {
             cancelable: true,
-            detail: { name: e.n, input, reply: reply! },
+            detail: { ...e.a, input, reply: reply! },
           })
         press.dispatchEvent(ev)
         // a reply is passed on as a JSON copy; one that cannot be copied is null
@@ -97,33 +94,37 @@ export function hostAgent(d: Document, w: Window) {
             })
           : fail('not-ready')
       }
-      // a list button is busy while its rows are on the way, and a live node that writes ignores a second press
+      // a list button is busy while its rows are on the way, and a live node that writes ignores a second press.
+      // `_s`: a call waits for this node. `loading` cannot say so, as a page is written with it
       const busy = () => on(x, 'getAttribute', 'aria-busy') == 'true',
         state = () => on(x, 'getAttribute', 'data-s-live')
-      if (busy() || state() == 'sending') return fail('busy')
+      if (busy() || state() == 'sending' || (x as any)._s) return fail('busy')
       // does the gesture, then gives the first result `done` has: asked with the count of writes in the gesture, then at each write.
       // After a timeout the observer leaves at the next write that has a result
       const wait = (done: (writes?: number) => any) =>
         new Pr(res => {
           const end = (v: any) => {
               if (!v) return
+              ;(x as any)._s = 0
               o.disconnect()
               res(v)
             },
             o = new MutationObserver(() => end(done()))
           o.observe(x, { attributeFilter: ['aria-busy', 'data-s-live'] })
+          ;(x as any)._s = 1
           go()
           end(done(o.takeRecords().length))
         })
+      let kept: any, miss: any
       const go = () =>
         on(press, press instanceof F && ek != 'c' ? 'requestSubmit' : 'click')
       // a click returns once the button is not busy
       if (ek == 'c')
         return wait(() => {
           if (busy()) return
-          const h = e.s && on(x, 'closest', '[data-s-' + e.s + ']')
+          const h = e.s && on(x, 'closest', '[' + e.s + ']')
           // with no state to tell, the result's JSON is {}
-          return { state: h && on(h, 'getAttribute', 'data-s-' + e.s) }
+          return { state: h && on(h, 'getAttribute', e.s) }
         })
       const form = (
         ek == 't' ? on(x, 'closest', 'form') : x
@@ -150,46 +151,48 @@ export function hostAgent(d: Document, w: Window) {
             return fail('invalid', k)
           }
         for (const k in e.p) {
-          const given = input[k],
-            // exclude off-screen honeypot controls inside `.s-trap`
+          const got = has(input, k),
+            given = input[k],
+            // the table's selector passes over the spam trap and what is switched off, such as a question that does not show now
             all = (
-              [
-                ...on(
-                  form,
-                  'querySelectorAll',
-                  '[' + (e.l ? 'data-key' : 'name') + '="' + e.p[k] + '"]',
-                ),
-              ] as HTMLInputElement[]
+              [...on(form, 'querySelectorAll', e.p[k])] as HTMLInputElement[]
             ).filter(
               c =>
-                !c.closest('.s-trap') &&
                 // of a radio group, the choice with the value given
-                (c.type != 'radio' || c.value == given),
+                c.type != 'radio' || (got ? c.value == given : c.checked),
             ),
             // a live script reads the first match; by name, a visible control is preferred
             f = e.l ? all[0] : all.find(seen) || all[0]
           if (!f) {
-            if (has(input, k)) return refuse(k)
+            // named with every other one, and nothing is sent: a value must not be dropped without a word
+            if (got) miss = miss ? miss + ',' + k : k
             continue
           }
-          let ok = true
-          if (has(input, k))
-            if (/kb|di/.test(f.type)) {
-              // a tick box (a switch is one) or a radio: pressed as a visitor presses it, so only one they can see, and only when that changes it
-              if (seen(f) && f.checked != !!given) f.click()
-              ok = f.checked == !!given
-            } else {
-              f.value = given
-              // never send other than what was given: a control may change it. A textarea holds every line break as LF
-              ok = f.value == ('' + given).replace(/\r\n?/g, '\n')
-              tell(f)
-            }
-          if (!ok || !f.checkValidity()) return refuse(k)
+          let bad: any
+          if (!got) {
+            // left out: what it holds is sent, and the answer names it unless it is what the field starts with
+            if (
+              (/kb/.test(f.type) ? f.checked : f.value) !=
+              (props[k].default ?? '')
+            )
+              (kept ||= []).push(k)
+          } else if (/kb|di/.test(f.type)) {
+            // a tick box (a switch is one) or a radio: pressed as a visitor presses it, so only one they can see, and only when that changes it
+            if (seen(f) && f.checked != !!given) f.click()
+            bad = f.checked != !!given
+          } else {
+            f.value = given
+            // never send other than what was given: a control may change it. A textarea holds every line break as LF
+            bad = f.value != ('' + given).replace(/\r\n?/g, '\n')
+            tell(f)
+          }
+          if (bad || !f.checkValidity()) return refuse(k)
         }
+        if (miss) return refuse(miss)
         // what is no parameter is the visitor's to put right, where the form waits
         if (e.w) {
           on(form, 'querySelector', '[type=submit]')?.focus()
-          return { pending: 'visitor' }
+          return { pending: 'visitor', kept }
         }
         if (!on(form, 'checkValidity')) return refuse()
       } else if (e.p) return fail('invalid')
@@ -201,7 +204,7 @@ export function hostAgent(d: Document, w: Window) {
             if (writes == 0) return fail('not-started')
             const v = state()
             if (v == 'loading') return fail('timeout')
-            if (!e.x) return { state: v }
+            if (!e.x) return { state: v, kept }
             // `innerText` skips what is not displayed and never holds a control's value. At most 4,000 UTF-16 code units, and never half a character
             const all = on(x, 'checkVisibility')
               ? // without the words of the spam trap, which are laid out off the screen
@@ -209,6 +212,7 @@ export function hostAgent(d: Document, w: Window) {
               : ''
             return {
               state: v,
+              kept,
               text: all.slice(0, 4e3).replace(/[\uD800-\uDBFF]$/, ''),
               truncated: all.length > 4e3,
             }
@@ -216,10 +220,13 @@ export function hostAgent(d: Document, w: Window) {
         : go()
     },
     register = () => {
+      const now = list(),
+        text = JSON.stringify(now)
+      if (text == last) return
       ctl?.abort()
       ctl = new AbortController()
-      last = names()
-      for (const e of list.filter(shown)) {
+      last = text
+      for (const e of now) {
         // one refused tool, thrown or rejected, does not stop the rest
         new Pr(r =>
           r(
@@ -228,20 +235,15 @@ export function hostAgent(d: Document, w: Window) {
                 name: e.n,
                 description: e.d,
                 inputSchema: e.i,
-                annotations: {
-                  readOnlyHint: e.c == 'r',
-                  consequentialHint: e.c == 's',
-                  untrustedContentHint: e.k == 'a' || !!e.x,
-                },
-                execute: async (input: any) => {
-                  let t: any
-                  return Pr.race([
-                    act(e, input),
-                    new Pr(
-                      r => (t = setTimeout(() => r(fail('timeout')), 10000)),
-                    ),
-                  ]).finally(() => clearTimeout(t))
-                },
+                annotations: e.h,
+                execute: ((w as any)._culmTool || ((_: any, f: any) => f))(
+                  e,
+                  async (input: any) =>
+                    Pr.race([
+                      act(e, input),
+                      new Pr(r => setTimeout(() => r(fail('timeout')), 10000)),
+                    ]),
+                ),
               },
               { signal: ctl!.signal },
             ),
@@ -256,11 +258,13 @@ export function hostAgent(d: Document, w: Window) {
       // a layer that closes with a transition is displayed until that ends, by an event that varies.
       // shortcut: the browser does not list the slide of a `details`, so its tool stays listed until the next change; a call is refused
       if (d.getAnimations().some(a => (a as any).transitionProperty)) again()
-      if (names() != last) register()
+      register()
     }, 99)
   }
   register()
-  for (const t of ['resize', 'toggle']) w.addEventListener(t, again, true)
+  ;['resize', 'toggle', 'culm:nav'].map((t, i) =>
+    w.addEventListener(t, i > 1 ? register : again, true),
+  )
   new MutationObserver(again).observe(d.documentElement, {
     attributes: true,
     childList: true,

@@ -24,12 +24,12 @@ const site = (kids: Node[], extra: Partial<SiteDocument> = {}) =>
   })
 const without = (o: object, ...keys: string[]) =>
   Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)))
-/** `toolPlans`, held on every page to be `toolsOf` with the four keys added. */
+/** `toolPlans`, held on every page to be `toolsOf` with how each is performed added. */
 const plansOf = (doc: SiteDocument, registry = reg) =>
   doc.pages.flatMap(p => {
     const plans = toolPlans(doc, registry, p.id)
     assert.deepEqual(
-      plans.map(p => without(p, 'kind', 'live', 'params', 'state')),
+      plans.map(p => without(p, 'kind', 'live', 'params', 'state', 'act')),
       toolsOf(doc, registry, p.id),
     )
     return plans
@@ -408,6 +408,26 @@ test('a select says the words of its choices and their groups, and a field the v
     },
     message: { type: 'string', description: 'Copy to', format: 'email' },
   })
+})
+
+test('a slider with no value says where the browser puts it', () => {
+  const starts = (props: Record<string, unknown>) => {
+    const doc = site([
+      form('f', [field('s', { input: 'range', label: 'Size', ...props })], {
+        tool: tool('go'),
+      }),
+    ])
+    assert.deepEqual(found(doc), [])
+    return toolsOf(doc, reg, 'home')[0]!.input.properties.name!.default
+  }
+  // each as Chrome writes it
+  assert.equal(starts({}), 50)
+  assert.equal(starts({ value: 7 }), 7)
+  assert.equal(starts({ min: 1, max: 4 }), 3)
+  assert.equal(starts({ min: 0, max: 10, step: 4 }), 4)
+  assert.equal(starts({ min: 0, max: 5, step: 4 }), 4)
+  assert.equal(starts({ min: 0, max: 0.7, step: 0.1 }), 0.4)
+  assert.equal(starts({ min: 0, max: 3, step: 5 }), 0)
 })
 
 test('a password still refuses the tool; a select and a number keep their choices and bounds', () => {

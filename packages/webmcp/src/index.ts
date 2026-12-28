@@ -8,7 +8,7 @@ const plugin: Plugin = {
   api: [2],
   runs: ['build', 'browser'],
   trust: 'in-page',
-  toolScript: { code: AGENT_SOURCE },
+  toolScript: { code: AGENT_SOURCE, table: 2 },
 }
 
 export default plugin

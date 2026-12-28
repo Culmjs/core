@@ -261,18 +261,18 @@ Any other value, or another key, makes `createRegistry` throw (`Registry refused
 
 A plug-in is a plain object, the default export of a package that `culm.json` names in `plugins` (the package alone, or `<package>/<subpath>` through the package's `exports["./<subpath>"]`). [plug-ins.md](plug-ins.md) writes a whole one. It declares its `name`, `version`, the Culm API versions it supports (`api`, currently `[2]`), when it runs and its trust tier, and it may carry:
 
-| Field        | What it adds                                                                                          |
-| ------------ | ----------------------------------------------------------------------------------------------------- |
-| `blocks`     | Ready-made sections, described below                                                                  |
-| `sources`    | Data sources: a name, the fields of a row and sample rows                                             |
-| `rules`      | Extra validation. A rule is a named function from a document to a list of problems                    |
-| `kinds`      | Extra node kinds                                                                                      |
-| `settingFns` | Named functions for the rare block setting that cannot be declared as data                            |
-| `styles`     | Namespaced colours and shadows a page may use like its own                                            |
-| `looks`      | Looks that set the plug-in's colours and shadows, picked with `setLook`                               |
-| `allow`      | Check rules its blocks may break while as inserted; a `tap-target` entry takes a `floor`, 16 to 24 px |
-| `toolScript` | The script of a site's [declared tools](app/actions.md): one per site, `in-page`                      |
-| `measure`    | Checks of its own, and an optional probe that reads the rendered page ([Measure hook](#measure-hook)) |
+| Field        | What it adds                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------ |
+| `blocks`     | Ready-made sections, described below                                                                   |
+| `sources`    | Data sources: a name, the fields of a row and sample rows                                              |
+| `rules`      | Extra validation. A rule is a named function from a document to a list of problems                     |
+| `kinds`      | Extra node kinds                                                                                       |
+| `settingFns` | Named functions for the rare block setting that cannot be declared as data                             |
+| `styles`     | Namespaced colours and shadows a page may use like its own                                             |
+| `looks`      | Looks that set the plug-in's colours and shadows, picked with `setLook`                                |
+| `allow`      | Check rules its blocks may break while as inserted; a `tap-target` entry takes a `floor`, 16 to 24 px  |
+| `toolScript` | `{ code, table: 2 }`, the script of a site's [declared tools](app/actions.md): one per site, `in-page` |
+| `measure`    | Checks of its own, and an optional probe that reads the rendered page ([Measure hook](#measure-hook))  |
 
 Registering two things under one name is an error.
 

@@ -867,7 +867,7 @@ test('tool_page_full_load: a link to or from a page with a tool loads in full; b
     api: [API_VERSION],
     runs: ['build', 'browser'],
     trust: 'in-page',
-    toolScript: { code: 'void 0' },
+    toolScript: { code: 'void 0', table: 2 },
   })
   const doc = site({ agents: { tools: true } })
   doc.pages.find(p => p.id === 'mail')!.root.children!.push(pressTool('press'))
