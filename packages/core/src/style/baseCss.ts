@@ -145,7 +145,7 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   ],
   // code among words; in a link the mark is on the link, and the element inside takes its type
   [
-    ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}',
+    ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;direction:ltr;unicode-bidi:isolate;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}',
     'code',
   ],
   [

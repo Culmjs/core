@@ -52,8 +52,9 @@ const LONG_FORM =
   ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:inherit}'
 const PICTURE =
   ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}'
+// code reads left to right on a right-to-left page (beta.11)
 const CODE =
-  ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}'
+  ':where(.s-code){font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em;direction:ltr;unicode-bidi:isolate;padding:.1em .3em;border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone}:where(.s-code code){font:inherit}'
 
 test('the plain page writes no flex:0 1 auto, and keeps the flex of a grown or sized child', () => {
   const css = styleOf(pageOf(plainDoc()))

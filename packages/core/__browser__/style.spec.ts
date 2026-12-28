@@ -435,6 +435,43 @@ test('in a right-to-left page a code text reads left to right', async () => {
   )
 })
 
+test('in a right-to-left page code among words reads left to right, alone and in a link', async () => {
+  const words: Node = {
+    ...node('words', 'text'),
+    props: {
+      level: 'p',
+      runs: [
+        { text: 'تابع ' },
+        { text: 'doc.merge()', code: true },
+        { text: ' و ' },
+        { text: 'a.b()', code: true, link: { url: 'https://x.org' } },
+        { text: ' را ببینید' },
+      ],
+    },
+  }
+  await phone(
+    [node('col', 'column', [words])],
+    async p => {
+      // the place of the first letter and of the last bracket
+      const m = JSON.parse(
+        await p.evaluate<string>(
+          `(() => JSON.stringify([...document.querySelectorAll('.s-code')].map(e => {
+            const w = document.createTreeWalker(e, 4); const t = w.nextNode(); const n = t.length
+            const at = i => { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); return r.getBoundingClientRect().left }
+            return [at(0) < at(1), at(n - 3) < at(n - 2), at(n - 2) < at(n - 1)]
+          })))()`,
+        ),
+      ) as boolean[][]
+      assert.deepEqual(m, [
+        [true, true, true],
+        [true, true, true],
+      ])
+    },
+    'light',
+    { languages: [{ code: 'fa', dir: 'rtl' }] },
+  )
+})
+
 test('in a right-to-left page the last dropdown stays in view, and its dot sits inside the panel', async () => {
   const menu: Node = {
     ...node('menu', 'menu'),
