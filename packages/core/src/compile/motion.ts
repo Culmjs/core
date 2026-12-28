@@ -50,7 +50,9 @@ import { textOf } from '../style/scripts.ts'
 import { NOT_PRINTED, hasFill } from './printInk.ts'
 import {
   APPEAR_SUPPORT,
+  APPEAR_PART,
   appearFrames,
+  appearProduct,
   appearRange,
   appearTrack,
 } from './appear.ts'
@@ -616,6 +618,8 @@ function writeTracks(
         let css = `animation:${slots.join(',')}`
         if (withAppear || active.some(t => t.clock))
           css += `;animation-timeline:${clocks.join(',')};animation-range:${ranges.join(',')}`
+        if (withAppear && active.some(t => alpha.has(t)))
+          css += `;${appearProduct}`
         return `.${name}:is(${active.map(t => t.selector).join(',')}){${css}}`
       }
       const timed = ts.filter(t => !t.clock)
@@ -689,8 +693,9 @@ function writeTracks(
         )
       : '')
   const opacity =
-    (alpha.size || hostAlpha ? property('alpha', 'number', '1') : '') +
-    (alpha.size ? appearFrames('cm-appear', 'var(--cm-alpha)') : '')
+    (alpha.size || hostAlpha
+      ? property('alpha', 'number', '1') + property('in', 'number', '1')
+      : '') + (alpha.size ? appearFrames('cm-appear', APPEAR_PART) : '')
   return `@media (prefers-reduced-motion:no-preference){${channels}${opacity}${rules.join('')}${joined.join('')}}`
 }
 

@@ -1345,3 +1345,21 @@ test('a button that a when entry or its row disables keeps its hover and press m
     assert.ok(!written(trigger, {}).includes(':not(:disabled)'))
   }
 })
+
+test('a block that appears after a scroll and has a motion of its opacity multiplies the two outside the frames, where every browser reads a variable as it is now', () => {
+  for (const trigger of ['load', 'enter-view'] as const) {
+    const late = line('late', trigger, fades())
+    late.style = { base: { appearAfter: 100 } }
+    const css = page(siteWith([late])).css
+    assert.doesNotMatch(css, /@keyframes [\w-]+\{[^@]*?opacity:var\(/)
+    assert.match(css, /to\{--cm-in:1;visibility:visible\}/)
+    assert.match(
+      css,
+      /opacity:calc\(var\(--cm-in\)\s?\*\s?var\(--cm-alpha\)\)!important;\s?isolation:\s?isolate/,
+    )
+  }
+  const plain = text('late', 'Reed', { style: { base: { appearAfter: 100 } } })
+  const css = page(siteWith([plain])).css
+  assert.match(css, /to\{opacity:1;visibility:visible\}/)
+  assert.ok(!css.includes('--cm-in'))
+})

@@ -3,7 +3,9 @@ import type { Decl, Node } from '../document/index.ts'
 import { declCss, type StyleCtx } from '../style/decl.ts'
 import {
   APPEAR_SUPPORT,
+  APPEAR_PART,
   appearFrames,
+  appearProduct,
   appearRange,
   appearTrack,
 } from './appear.ts'
@@ -108,7 +110,7 @@ export function scrollRules({
   spotty,
   classOf,
   clsOf,
-  opacity,
+  faded,
 }: {
   appearing: ReadonlyMap<number, string[]>
   revealed: string[]
@@ -116,12 +118,13 @@ export function scrollRules({
   spotty: string[]
   classOf: ReadonlyMap<string, string>
   clsOf: (ids: string[]) => string[]
-  opacity: string
+  /** a motion of the page's script fades one of them */
+  faded: boolean
 }): string {
   let css = ''
   // appearAfter: hidden until the page has scrolled that far, only where the browser can tie an animation to the page's scroll and the visitor has not asked for less motion; everywhere else the block simply shows.
   if (appearing.size)
-    css += `@media (prefers-reduced-motion: no-preference){@supports ${APPEAR_SUPPORT}{${appearFrames('s-appear', opacity)}${[
+    css += `@media (prefers-reduced-motion: no-preference){@supports ${APPEAR_SUPPORT}{${appearFrames('s-appear', faded ? APPEAR_PART : undefined)}${[
       ...appearing,
     ]
       .map(
@@ -130,7 +133,7 @@ export function scrollRules({
             .map(c => `.${c}`)
             .join(
               ',',
-            )}{animation:${appearTrack()};animation-timeline:scroll(root);animation-range:${appearRange(vh)}}`,
+            )}{animation:${appearTrack()};animation-timeline:scroll(root);animation-range:${appearRange(vh)}${faded ? ';' + appearProduct : ''}}`,
       )
       .join('')}}}`
   // reveal: the footer's wrapper stays at the foot of the window and the page, opaque and above it, scrolls off to uncover it. Wide and tall windows only: a footer taller than the window could not be read.
