@@ -5,6 +5,7 @@ import { isRequired } from '../document/required.ts'
 import { choices, shown } from '../document/rules.ts'
 import type { Registry } from '../registry/index.ts'
 import { asksTick } from '../validate/consent.ts'
+import { submitsForm } from '../validate/origins.ts'
 import { unrollEnv, unrollInstances } from '../validate/unroll.ts'
 
 /** A site at one moment. Without `data` it is compared as it is written: a list by its template, a page made from rows once. */
@@ -25,7 +26,7 @@ type Field = {
   form?: string
 }
 type Fields = Map<string, Field>
-/** The fields of a tree, and its forms in their order: one that lost all its fields is still there. */
+/** The fields of a tree, and its forms that hold a field or a button that sends them. */
 type Tree = { fields: Fields; forms: Set<string> }
 
 /** An id without the rows its copies were made for. */
@@ -70,7 +71,8 @@ function fieldsOf({ doc, data }: SiteAt, registry: Registry) {
   ): Tree => {
     const out: Tree = { fields: new Map(), forms: new Set() }
     const go = (w: Node, form?: Node): void => {
-      if (w.kind === 'form') out.forms.add(template(w.id))
+      if (form && (w.kind === 'field' || submitsForm(w)))
+        out.forms.add(template(form.id))
       if (w.kind === 'field')
         out.fields.set(w.id + end, {
           must: mustOf(w, form),
@@ -188,7 +190,7 @@ type Told = {
   ids: Set<string>
   pages: Set<string>
   parts: Set<string>
-  /** For a box that went to another form: the forms that are sent without it. */
+  /** The forms that send, without the box, what was sent with it. */
   forms: Set<string>
   /** Only a state takes the tick away. */
   state: boolean
@@ -203,43 +205,10 @@ type Count = {
 }
 
 /** How many boxes with these words have to be ticked to send a form. */
-const asks = (t: Tree, form: string | undefined, words: string) =>
-  [...t.fields.values()].filter(
+const asks = (fields: Fields, form: string | undefined, words: string) =>
+  [...fields.values()].filter(
     f => f.must && f.form === form && f.words === words,
   ).length
-
-/**
- * What a form of `before` is in `after`: itself while it can be sent, else the new form with the most of its other fields. Undefined when it
- * is gone, or when a form was split so that it cannot be said which half it is.
- */
-function heirs(
-  before: Tree,
-  after: Tree,
-  known: ReadonlySet<string>,
-  sent: ReadonlySet<string>,
-) {
-  const gone = [...before.forms].filter(f => !sent.has(f))
-  const fresh = [...after.forms].filter(f => !known.has(f))
-  const others = (t: Tree, form: string) =>
-    [...t.fields].filter(([, f]) => f.form === form && !f.must)
-  return (form: string | undefined): string | undefined => {
-    if (form === undefined || sent.has(form)) return form
-    const old = others(before, form)
-    const like = fresh.map(
-      f =>
-        others(after, f).filter(([id, x]) =>
-          old.some(([was, y]) => was === id || y.words === x.words),
-        ).length,
-    )
-    const most = Math.max(0, ...like)
-    if (!most) return undefined
-    const best = fresh.filter((_, i) => like[i] === most)
-    if (best.length === 1) return best[0]
-    // forms that ask the same, each with a new id: they stand in their old order
-    const nth = fresh[gone.indexOf(form)]!
-    return gone.length > 1 && best.includes(nth) ? nth : undefined
-  }
-}
 
 /** Adds what `now` lost of `was`: the boxes that need no tick by their id, and for each page how many are not found. */
 function compare(
@@ -265,15 +234,10 @@ function compare(
   const loose = left.length
     ? [...placed].filter(([id]) => !known.has(id))
     : undefined
-  /** The forms a visitor can still send, and those there were. */
-  const sent = new Set(
-    live.flatMap(([, p]) => [...p.own.forms, ...now.chrome(p.lang).forms]),
-  )
+  const added = !!loose?.length
+  /** The forms there are now. */
   const forms = new Set(
-    [...was.pages.values()].flatMap(p => [
-      ...p.own.forms,
-      ...was.chrome(p.lang).forms,
-    ]),
+    live.flatMap(([, p]) => [...p.own.forms, ...now.chrome(p.lang).forms]),
   )
   const found = new Map<string, Count>()
   for (const [page, own, lang] of [
@@ -288,7 +252,7 @@ function compare(
     const had = before.fields
     const has = after.fields
     const fresh = own ? [...has].filter(([id]) => !had.has(id)) : loose!
-    const some = fresh.length > 0
+    const some = own ? fresh.length > 0 : added
     const at = pageSource(page)
     const count = found.get(at) ?? {
       all: new Set(),
@@ -296,28 +260,39 @@ function compare(
       gone: new Map<string, Set<string>>(),
     }
     found.set(at, count)
-    const heir = heirs(before, after, forms, sent)
+    /** Each old field as it is now. */
     const partner = new Map<string, readonly [string, Field]>()
-    // a new box in the same form first: two forms can ask for a tick in the same words
-    for (const near of [true, false])
-      for (const [id, box] of had) {
-        if (!box.must || partner.has(id)) continue
+    /** The forms that hold now what was sent with a box. */
+    const mates = (box: Field) =>
+      new Set(
+        [...had]
+          .filter(([, f]) => !f.must && f.form === box.form)
+          .flatMap(([id]) => partner.get(id)?.[1].form ?? []),
+      )
+    const pair = (boxes: boolean, near: boolean) => {
+      for (const [id, f] of had) {
+        if (!!f.must !== boxes || partner.has(id)) continue
         const same = has.get(id) ?? placed.get(id)
         if (same) {
           partner.set(id, [id, same])
           continue
         }
-        const form = near ? heir(box.form) : undefined
+        const at = near ? mates(f) : undefined
         const i = fresh.findIndex(
-          ([, f]) => f.words === box.words && (!near || f.form === form),
+          ([, x]) => x.words === f.words && (!at || at.has(x.form ?? '')),
         )
         if (i < 0) continue
         const [hit] = fresh.splice(i, 1) as [[string, Field]]
         partner.set(id, hit)
-        // found once: it is not the partner of a box of a page that is gone too
+        // found once: it is not the partner of a field of a page that is gone too
         const j = loose?.findIndex(([x]) => x === hit[0]) ?? -1
         if (j >= 0) loose!.splice(j, 1)
       }
+    }
+    pair(false, false)
+    // a new box beside the same fields first: two forms can ask for a tick in the same words
+    pair(true, true)
+    pair(true, false)
     for (const [id, box] of had) {
       if (!box.must) continue
       const [to, here] = partner.get(id) ?? [id, undefined]
@@ -348,15 +323,19 @@ function compare(
       }
       const t = tell(key)
       ;(less ? t.lost : t.kept).add(lang)
-      const form = heir(box.form)
-      const left =
-        !less &&
-        form !== undefined &&
-        form !== here.form &&
-        asks(after, form, box.words) < asks(before, box.form, box.words)
-      if (!less && !left) continue
-      const one = left ? tell(`${key} ${form}`) : t
-      if (left) one.forms.add(form)
+      // its old form, while that is there, and each form that took a field of it: they are sent without the box
+      const without = less
+        ? []
+        : [...mates(box), ...(forms.has(box.form ?? '') ? [box.form!] : [])]
+            .filter(f => f !== here.form)
+            .filter(
+              f =>
+                asks(after.forms.has(f) ? has : placed, f, box.words) <
+                (f === box.form ? asks(had, f, box.words) : 1),
+            )
+      if (!less && !without.length) continue
+      const one = less ? t : tell(`${key} `)
+      without.forEach(f => one.forms.add(f))
       one.lost.add(lang)
       one.state &&= here.must === 1
       // a copy for a row stands for its template
@@ -374,8 +353,8 @@ function compare(
  * browser does not check, or not drawn any more, by whatever wrote it. Every page is compared as it is drawn, in its own language, since a
  * piece, a look, a language or a row changes pages that no operation names. A box whose id is gone is looked for by its label and name among
  * the new fields of the page; one that is not found is counted, which can be a false alarm and is never silence. A box a person let go
- * (`"required": false`) and that is taken away without a new field beside it is not told. A box that is in another form now is told while the
- * form it was in can still be sent: that one is sent without it.
+ * (`"required": false`) and that is taken away without a new field beside it is not told. A form that holds
+ * now what was sent with a box, and not the box, is told too, whether the box went to another form or the fields did.
  *
  * With the data of both moments the pages are compared a second time with their rows, so the same document with other data is compared too.
  */
@@ -428,7 +407,7 @@ export function lostTicks(
         ...(t.pages.size ? [on(t.pages)] : []),
       ].join(
         ' and ',
-      )}: a visitor had to tick ${t.ids.size > 1 ? `these ${t.ids.size} boxes` : 'this box'}${t.forms.size ? ` to send ${t.forms.size > 1 ? 'the forms' : 'the form'} ${list(t.forms)}, which ${t.forms.size > 1 ? 'are' : 'is'} sent without ${t.ids.size > 1 ? 'them' : 'it'} now.` : `, and ${t.end}`}`,
+      )}: a visitor had to tick ${t.ids.size > 1 ? `these ${t.ids.size} boxes` : 'this box'}${t.forms.size ? ` to send what the ${t.forms.size > 1 ? 'forms' : 'form'} ${list(t.forms)} ${t.forms.size > 1 ? 'send' : 'sends'} without ${t.ids.size > 1 ? 'them' : 'it'} now.` : `, and ${t.end}`}`,
     })),
     ...[...gone].map(([key, g]) => {
       const all = [...g.gone].map(([label, ids]) => named(label, ids))

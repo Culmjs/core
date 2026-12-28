@@ -200,7 +200,7 @@ test('a box that is moved to another form is told in both profiles', async () =>
   const name = (id: string) =>
     box(id, { label: 'Name', input: 'text', post: id })
   const want =
-    '"I agree" (id "ok") on page "about": a visitor had to tick this box to send the form "fm", which is sent without it now.'
+    '"I agree" (id "ok") on page "about": a visitor had to tick this box to send what the form "fm" sends without it now.'
   for (const jsonOps of [false, true]) {
     const { send } = await folder(jsonOps)
     const forms = [
