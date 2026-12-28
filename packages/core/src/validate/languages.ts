@@ -119,7 +119,7 @@ export function languageProblems(
       found = check({ ...l.doc, languages })
     return found.map(p => ({
       ...languageProblem(l, p),
-      message: `${p.message} This is with what the language "${code}" changes.`,
+      message: `${p.message} That is with the overrides of the language "${code}".`,
     }))
   })
 }

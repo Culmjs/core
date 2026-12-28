@@ -118,6 +118,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **A reply names what goes from inside a change of a language, by block and key**: `logo (text, style.base.color)`, in one line for each language. Only a block that was left out whole was named.
 - **A `replace` that a language of the header does not fit says what to send first.** A text that English changes can become a button once the overrides of English give that change up; the refusal named neither the language nor the op. A problem in what a language changes names the language.
 - **A part of `site.json` that is refused whole is told once.** A 33rd colour, or a `text` that is no list, was followed by up to 330 problems of blocks that use a style that is in the file. The same holds for the look, the values, the live sources, the backends and the pieces. A style that was never there is still named.
 - **A language with an empty `overrides` no longer turns off the check of anchors on its pages.** Two headings of one page could have the same `anchor`, and a link to it went to the first.

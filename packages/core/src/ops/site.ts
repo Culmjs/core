@@ -216,12 +216,46 @@ const LANGUAGE_PARTS = [
 type LanguagePart = (typeof LANGUAGE_PARTS)[number][0]
 const holds = (v: unknown) =>
   v !== undefined && v !== '' && !(isObj(v) && !Object.keys(v).length)
+/** At most five of them, then how many more there are. */
+const some = (keys: string[], more = '') =>
+  `${keys.slice(0, 5).join(', ')}${keys.length > 5 ? ` and ${keys.length - 5} more${more}` : ''}`
 /** `labels (menu, skip)`, `name ("English")`: at most five of the keys. */
 const partSaid = (l: Language, k: LanguagePart) => {
   const v = l[k]
   if (typeof v !== 'object') return `${k} (${JSON.stringify(v)})`
-  const keys = Object.keys(v)
-  return `${k} (${keys.slice(0, 5).join(', ')}${keys.length > 5 ? ` and ${keys.length - 5} more` : ''})`
+  return `${k} (${some(Object.keys(v))})`
+}
+/** What `was` holds and `now` has no key for, as paths down to a key of a style layer: `style.base.opacity`. */
+const lostKeys = (was: Fields, now: Fields, deep = 2): string[] =>
+  Object.entries(was).flatMap(([k, v]) => {
+    const own = now[k]
+    if (!holds(v)) return []
+    if (own === undefined) return [k]
+    const inside = deep && isObj(v) && isObj(own)
+    return inside
+      ? lostKeys(v, own, k === 'style' ? 1 : 0).map(x => `${k}.${x}`)
+      : []
+  })
+/** A change with its words where a run has them: `text` is short for one. */
+const spelled = ({ text, ...rest }: Fields): Fields =>
+  text === undefined
+    ? rest
+    : { ...rest, props: { ...(rest.props as Fields), runs: text } }
+/** What each block that keeps a change loses of it: `logo (text, style.base.color)`. */
+function lessChanged(was: Fields, now: Fields): string[] {
+  const out = Object.entries(was).flatMap(([id, v]) => {
+    const own = now[id]
+    if (!isObj(v) || !isObj(own)) return []
+    const keys = lostKeys(spelled(v), spelled(own))
+      .flatMap(k =>
+        k === 'props'
+          ? Object.keys(spelled(v).props as Fields).map(x => `props.${x}`)
+          : k,
+      )
+      .map(k => (k === 'props.runs' ? 'text' : k))
+    return keys.length ? [`${id} (${some(keys)})`] : []
+  })
+  return out.length ? [some(out, ' blocks')] : []
 }
 
 export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
@@ -290,6 +324,8 @@ export const setSite: OpFn<'setSite'> = (doc, _registry, op) => {
             ? [partSaid({ ...l, [k]: Object.fromEntries(gone) }, k)]
             : []
         })
+        if (isObj(now.overrides))
+          less.push(...lessChanged({ ...l.overrides }, now.overrides))
         if (less.length)
           notes.push({
             kind: 'info',

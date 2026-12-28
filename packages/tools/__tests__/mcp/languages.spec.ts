@@ -240,3 +240,69 @@ test('a header text a language changes becomes a button once the language gives 
       assert.doesNotMatch(said.problems[0].message, /first, in the same/)
     }
 })
+
+test('what a shorter list takes out of one block is named by block and key, in one line', async () => {
+  const style = { base: { color: '#111111', opacity: 0.5 }, hover: {} }
+  const full = {
+    logo: { props: { textStyle: 'body' }, text: 'Hi', style },
+    tag: HI,
+  }
+  const cases: [Obj, string | undefined][] = [
+    [
+      { ...full, logo: { ...full.logo, style: { base: { opacity: 0.5 } } } },
+      'logo (style.base.color)',
+    ],
+    [{ ...full, tag: { style: HI.style } }, 'tag (text)'],
+    [
+      { logo: { text: 'Hi' } },
+      'overrides (tag), logo (props.textStyle, style)',
+    ],
+    // another value, or the same words as runs, takes nothing away
+    [
+      {
+        ...full,
+        tag: {
+          props: { runs: [{ text: 'Ho' }] },
+          style: { base: { color: '#222222' } },
+        },
+      },
+      undefined,
+    ],
+  ]
+  for (const jsonOps of [true, false])
+    for (const [overrides, gone] of cases) {
+      const { send } = await connect(jsonOps, full)
+      const { languages: list } = await send('describe', { languages: true })
+      const languages = [list[0], { ...list[1], overrides }]
+      const r = jsonOps
+        ? await send('write', {
+            baseRevision: 0,
+            page: 'header',
+            ops: [{ op: 'site', languages }],
+          })
+        : await send('apply', {
+            baseRevision: 0,
+            key: 'k',
+            ops: [{ op: 'setSite', languages }],
+          })
+      assert.equal(
+        jsonOps ? r.warning : r.notes?.map((n: Obj) => n.text).join(),
+        gone &&
+          `The language "en" no longer has these, which the list leaves out: ${gone}.`,
+      )
+    }
+  // a long list is cut to a count
+  const wide = { minWidth: 1, maxWidth: 900, opacity: 0.5, size: 20 }
+  const base = { ...wide, color: '#111111', weight: 700, radius: 4 }
+  const { send } = await connect(true, { logo: { style: { base } } })
+  const overrides = { logo: { style: { base: { color: '#111111' } } } }
+  const r = await send('write', {
+    baseRevision: 0,
+    page: 'header',
+    ops: [{ op: 'site', languages: [{ code: 'en', overrides }] }],
+  })
+  assert.match(
+    r.warning,
+    /: logo \(style\.base\.minWidth, (style\.base\.\w+, ){3}style\.base\.weight and 1 more\)\.$/,
+  )
+})
