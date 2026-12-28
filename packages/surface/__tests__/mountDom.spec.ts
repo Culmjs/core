@@ -181,6 +181,7 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     document: (globalThis as any).document,
     Element: (globalThis as any).Element,
     CSSStyleSheet: (globalThis as any).CSSStyleSheet,
+    MutationObserver: (globalThis as any).MutationObserver,
     HTMLInputElement: (globalThis as any).HTMLInputElement,
     HTMLTextAreaElement: (globalThis as any).HTMLTextAreaElement,
     matchMedia: (globalThis as any).matchMedia,
@@ -210,6 +211,10 @@ function withFakeDom<T>(fn: (env: { doc: any; host: FakeElement }) => T): T {
     document: doc,
     Element: FakeElement,
     CSSStyleSheet: FakeSheet,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     HTMLInputElement: class extends FakeElement {},
     HTMLTextAreaElement: class extends FakeElement {},
     matchMedia: () => ({ matches: false }),

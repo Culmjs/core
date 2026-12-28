@@ -179,7 +179,7 @@ Surfaces do not run the site rule in [overview.md](../overview.md#required-conte
 
 ## Actions and events
 
-`action` is `{ name, description }`.
+`action` is `{ name, description }`, on a button also with a `value`: a text of 1 to 200 characters that its press carries.
 
 | Node                                          | Rule for `action`                                                                                                                                                                                                                                                                             | How it is drawn                                                                                      |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -187,7 +187,9 @@ Surfaces do not run the site rule in [overview.md](../overview.md#required-conte
 | A `button` inside a form that has an `action` | Refused                                                                                                                                                                                                                                                                                       | `type="submit"` if it has no action, trigger or link and is not of type `"button"`; the form reports |
 | Any other `button`                            | Allowed, unless it also has a link                                                                                                                                                                                                                                                            | With no link, `type="button"`; it reports a press. A linked button stays an `a`                      |
 
-The mount reports three events:
+A `field`, a `details` and any block with a `state` may have an `action` too. A field with one needs no form. In a list with a `key` each row then has its own: a box to tick, a number to change. The start of a box that must be ticked (`required`) is never `checked`: only the person ticks it. On any other node an action is refused (`surface.action`).
+
+The mount reports five events:
 
 ```ts
 export type SurfaceEvent = {
@@ -201,12 +203,40 @@ export type SurfaceEvent = {
       action: string
       input: Record<string, string | number | boolean>
     }
-  | { kind: 'press'; node: string; row?: string; action: string }
+  | {
+      kind: 'press'
+      node: string
+      row?: string
+      action: string
+      value?: string
+    }
+  | {
+      kind: 'change'
+      node: string
+      row?: string
+      action: string
+      key?: string
+      value: string | number | boolean | null
+    }
+  | {
+      kind: 'state'
+      node: string
+      row?: string
+      action: string
+      state: string
+      value: string
+    }
   | { kind: 'goTo'; href: string }
 )
 ```
 
 `node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` or `range` input gives a number, a checkbox or a switch `true` or `false`, and everything else text. An empty optional number, and a radio with no choice made, are left out. Only visible fields with a key are read. Check every value again on your server.
+
+A `change` has the field's value: text, a number, `true` or `false`, or `null` for an emptied number. A text, number, date or range tells it when it has rested for 300 ms, and at once when the person leaves it or presses Enter; the others tell it at once. Nothing is told while an input method composes a word, the same value is never told twice, and what waits is told before the next `press` or `submit`. A `state` has the name of the state (`open` for a details, `on` or `off`) and its new value. What a patch changes is reported by neither.
+
+### The actions on show
+
+`surface.actions()` gives `{ node, name, description, input? }` for each node with an action, in tree order, whatever it repeats. `input` is a JSON Schema of what its event will carry: the fields of a form under their keys, the `value` of a field or a button, the `state` and `value` of a block. A box that must be ticked is left out, and the schema's description names it. `patch.actions` holds the list whenever it changed, and a full state always has it. `view.actions()` in the browser gives the ones a person can use at that moment, one for each row, with its `row`.
 
 `v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends neither.
 

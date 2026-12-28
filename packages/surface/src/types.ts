@@ -1,4 +1,4 @@
-import type { Problem, SurfaceOp } from '@culmjs/core'
+import type { Problem, SurfaceActionInfo, SurfaceOp } from '@culmjs/core'
 export type PatchElement = {
   tag: string
   attrs: Record<string, string>
@@ -18,9 +18,11 @@ export type Patch = {
   nodes: Record<string, PatchElement>
   /** The entries of `nodes` that a later mount draws in full, whole: it takes these in their place, and an older one does not read them. */
   newer?: Record<string, PatchElement>
+  /** Every action of the surface, when one changed; a full state has them all, or none for a surface without. Nothing of it is drawn. */
+  actions?: SurfaceActionInfo[]
 }
 
-/** What the mounted surface reports: a form submit, a button press, or a navigation; with the state it was made on. */
+/** What the mounted surface reports: a form submit, a button press, a field that changed, a state or a details that a person changed, or a navigation; with the state it was made on. */
 export type SurfaceEvent = {
   /** The drawn state the person was looking at. A mount before 0.0.1-beta.11 sends none. */
   v: number
@@ -34,7 +36,33 @@ export type SurfaceEvent = {
       action: string
       input: Record<string, string | number | boolean>
     }
-  | { kind: 'press'; node: string; row?: string; action: string }
+  | {
+      kind: 'press'
+      node: string
+      row?: string
+      action: string
+      /** The action's `value`, when it has one. */
+      value?: string
+    }
+  | {
+      kind: 'change'
+      node: string
+      row?: string
+      action: string
+      /** The field's `key`, when it has one. */
+      key?: string
+      /** `null` for an empty number. */
+      value: string | number | boolean | null
+    }
+  | {
+      kind: 'state'
+      node: string
+      row?: string
+      action: string
+      /** The state's name; `open` for a details. */
+      state: string
+      value: string
+    }
   | { kind: 'goTo'; href: string }
 )
 

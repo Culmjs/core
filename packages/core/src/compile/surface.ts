@@ -9,6 +9,7 @@ import type { Registry } from '../registry/index.ts'
 import { baseCss } from '../style/baseCss.ts'
 import { fontFaceCss, type SiteFonts } from '../style/fonts.ts'
 import { baseGroups } from './baseGroups.ts'
+import { surfaceActions, type SurfaceActionInfo } from '../validate/origins.ts'
 import type { HtmlNode } from './html.ts'
 import type { Links } from './links.ts'
 import { countElements } from './live.ts'
@@ -52,6 +53,8 @@ export type CompiledSurface =
       fonts: string
       elements: number
       depth: number
+      /** What its forms, buttons, fields and states report. */
+      actions: SurfaceActionInfo[]
     }
   | { ok: false; problems: Problem[] }
 
@@ -166,6 +169,7 @@ export function compileSurface(
           : fontFaceCss(fontsOf(site, p.shell), fontBase, fonts),
       elements: countElements(tree),
       depth: p.depth,
+      actions: surfaceActions(site, registry),
     }
   } catch (e) {
     return refused(failed('home', e))

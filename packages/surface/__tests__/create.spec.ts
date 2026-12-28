@@ -1247,3 +1247,284 @@ test('setStates and bindData change a block that exists, and are judged as a sur
     'surface.rowKey',
   )
 })
+
+const act = (name: string, more: object = {}) => ({
+  name,
+  description: `Do ${name}`,
+  ...more,
+})
+const put = (id: string, kind: string, more: object = {}) => ({
+  op: 'add',
+  parent: 'homeroot',
+  index: 0,
+  node: { id, kind, ...more },
+})
+const words = (label: string) => ({ props: { label } })
+
+test('an action sits on what a person can use, and every other place or shape is refused with a sentence', () => {
+  const surface = make()
+  accepted(surface, [
+    put('q', 'field', {
+      props: { input: 'search', label: 'Search', key: 'q' },
+      action: act('search'),
+    }),
+    put('b', 'button', {
+      ...words('Garlic'),
+      action: act('got', { value: 'garlic' }),
+    }),
+    put('d', 'details', { props: { summary: 'More' }, action: act('more') }),
+    put('tabs', 'column', {
+      state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+      action: act('tab'),
+      children: [],
+    }),
+  ])
+  const only =
+    'Only a form, a button, a field, a details or a block with a state can have an action.'
+  const shape =
+    'An action is a name, a plain-text description and, on a button, a value.'
+  const long = "An action's value is a text of 1 to 200 characters."
+  const own =
+    "Only a button's action has a value. A field and a state report their own."
+  for (const [node, message, path] of [
+    [
+      put('x', 'text', { props: { runs: [{ text: 'x' }] }, action: act('a') }),
+      only,
+      'action',
+    ],
+    [put('x', 'column', { action: act('a'), children: [] }), only, 'action'],
+    [
+      put('x', 'button', { ...words('x'), action: act('a', { more: 1 }) }),
+      shape,
+      'action',
+    ],
+    [
+      put('x', 'button', {
+        ...words('x'),
+        action: JSON.parse(
+          '{"name":"a","description":"b","__proto__":{"value":"x"}}',
+        ),
+      }),
+      undefined,
+      undefined,
+    ],
+    [
+      put('x', 'field', {
+        props: { label: 'x', key: 'x' },
+        action: act('a', { value: 'v' }),
+      }),
+      own,
+      'action.value',
+    ],
+    ...['', 'x'.repeat(201), 5, null, 'half \ud83d'].map(
+      value =>
+        [
+          put('x', 'button', { ...words('x'), action: act('a', { value }) }),
+          long,
+          'action.value',
+        ] as const,
+    ),
+    [
+      put('x', 'field', { props: { label: 'x', key: 'x' } }),
+      'Nothing uses this field: put it in a form, or give it an action.',
+      undefined,
+    ],
+  ] as const) {
+    const p = refusal(surface, [node])
+    if (message) assert.equal(p.message, message, JSON.stringify(node))
+    if (path) assert.equal(p.path, path)
+  }
+  // what looks like markup or an address is only text
+  for (const value of [
+    '<img src=x onerror=alert(1)>',
+    'javascript:alert(1)',
+    '__proto__',
+    'x'.repeat(200),
+  ]) {
+    accepted(surface, [
+      { op: 'setAction', id: 'b', action: act('got', { value }) },
+    ])
+    assert.equal(surface.snapshot().nodes.b!.attrs.value, value)
+  }
+})
+
+test('the actions on show say what each event will carry, and a patch has them when they changed', () => {
+  const surface = make({ pieces: [], profile: { ...P, elements: 160 } })
+  assert.deepEqual(surface.actions(), [])
+  assert.ok(!('actions' in surface.snapshot()))
+  const { patch } = accepted(surface, [
+    put('fm', 'form', {
+      action: act('order'),
+      children: [
+        {
+          id: 'size',
+          kind: 'field',
+          props: {
+            input: 'select',
+            key: 'size',
+            label: 'Size',
+            options: [
+              { value: 's', label: 'Small' },
+              { value: 'l', label: 'Large' },
+            ],
+          },
+        },
+        {
+          id: 'n',
+          kind: 'field',
+          props: {
+            input: 'number',
+            key: 'n',
+            label: 'How many',
+            min: 1,
+            max: 9,
+            required: true,
+          },
+        },
+        {
+          id: 'yes',
+          kind: 'field',
+          props: {
+            input: 'checkbox',
+            key: 'yes',
+            label: 'I agree',
+            required: true,
+          },
+        },
+        { id: 'go', kind: 'button', props: { label: 'Go' } },
+      ],
+    }),
+    put('b', 'button', {
+      ...words('Garlic'),
+      action: act('got', { value: 'garlic' }),
+    }),
+    put('p', 'button', { ...words('Plain'), action: act('plain') }),
+    put('q', 'field', {
+      props: { input: 'search', label: 'Search' },
+      action: act('search'),
+    }),
+    put('ok', 'field', {
+      props: { input: 'checkbox', label: 'I agree too', required: true },
+      action: act('ok'),
+    }),
+    put('d', 'details', { props: { summary: 'More' }, action: act('more') }),
+  ])
+  const list = surface.actions()
+  assert.deepEqual(patch.actions, list)
+  assert.deepEqual(surface.snapshot().actions, list)
+  assert.deepEqual(
+    list.map(a => a.node),
+    ['d', 'ok', 'q', 'p', 'b', 'fm'],
+  )
+  const of = (id: string) => list.find(a => a.node === id)!
+  assert.deepEqual(of('p'), {
+    node: 'p',
+    name: 'plain',
+    description: 'Do plain',
+  })
+  assert.deepEqual(of('b').input, {
+    type: 'object',
+    properties: {
+      value: { type: 'string', description: 'Garlic', enum: ['garlic'] },
+    },
+    required: ['value'],
+  })
+  assert.deepEqual(of('q').input, {
+    type: 'object',
+    properties: { value: { type: 'string', description: 'Search' } },
+  })
+  assert.deepEqual(of('d').input!.properties, {
+    state: { type: 'string', description: 'What changed.', enum: ['open'] },
+    value: {
+      type: 'string',
+      description: 'What it changed to.',
+      enum: ['on', 'off'],
+    },
+  })
+  const form = of('fm').input!
+  assert.deepEqual(Object.keys(form.properties), ['size', 'n'])
+  assert.deepEqual(form.required, ['n'])
+  assert.deepEqual(
+    [form.properties.n!.minimum, form.properties.n!.maximum],
+    [1, 9],
+  )
+  // only the visitor ticks a box that must be ticked
+  assert.equal(
+    form.description,
+    'Only the visitor can set, on the page: "I agree".',
+  )
+  assert.deepEqual(of('ok').input, {
+    type: 'object',
+    description: 'Only the visitor can set, on the page: "I agree too".',
+    properties: {},
+  })
+  // a copy: the caller's change is not the surface's
+  list[0]!.name = 'other'
+  assert.equal(surface.actions()[0]!.name, 'more')
+  // nothing drawn changes, and the drawn state goes up all the same
+  const said = accepted(surface, [
+    {
+      op: 'setAction',
+      id: 'p',
+      action: { name: 'plain', description: 'Other words' },
+    },
+  ]).patch
+  assert.deepEqual([said.nodes, said.v], [{}, said.from + 1])
+  assert.equal(said.actions!.length, 6)
+  assert.ok(!('actions' in accepted(surface, [text('t', 'x')]).patch))
+  assert.equal(
+    accepted(surface, [put('z', 'button', { ...words('z'), action: act('z') })])
+      .patch.actions!.length,
+    7,
+  )
+})
+
+test('a repeated block is one action, whatever its rows', () => {
+  const surface = make({
+    look: undefined,
+    document: surfaceDoc(
+      n('l', 'list', {
+        repeat: { source: 'tasks' },
+        children: [
+          n('row', 'box', {
+            children: [n('b', 'button', { ...words('Go'), action: act('go') })],
+          }),
+        ],
+      }),
+    ),
+    data: rows(['1', 'A'], ['2', 'B']),
+  })
+  assert.deepEqual(
+    surface.actions().map(a => a.node),
+    ['b'],
+  )
+})
+
+test('a box that must be ticked is ticked by the person alone', () => {
+  const surface = make()
+  const box = (props: object) =>
+    put('yes', 'field', {
+      props: { input: 'checkbox', label: 'I agree', required: true, ...props },
+      action: act('yes'),
+    })
+  const only =
+    'Only the person ticks a box that must be ticked: remove checked, or required.'
+  const p = refusal(surface, [box({ checked: true })])
+  assert.deepEqual(
+    [p.rule, p.path, p.message],
+    ['surface.action', 'props.checked', only],
+  )
+  assert.equal(
+    refusal(surface, [box({ input: 'switch', checked: true })]).message,
+    only,
+  )
+  accepted(surface, [box({})])
+  assert.equal(
+    refusal(surface, [{ op: 'setProps', id: 'yes', props: { checked: true } }])
+      .message,
+    only,
+  )
+  accepted(surface, [
+    { op: 'setProps', id: 'yes', props: { checked: true, required: false } },
+  ])
+})

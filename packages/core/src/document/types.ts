@@ -968,7 +968,12 @@ export type Tool = {
 export type Agents = { tools: true }
 
 /** What sending a runtime surface's form asks the host to do. A site refuses it. */
-export type SurfaceAction = { name: string; description: string }
+export type SurfaceAction = {
+  name: string
+  description: string
+  /** What a press of the button carries: 1 to 200 characters. A field and a state report their own value. */
+  value?: string
+}
 /** What a host lets a runtime surface hold and how it is laid out: given to validation, never stored in the document. */
 export type SurfaceProfile = {
   kinds: string[]

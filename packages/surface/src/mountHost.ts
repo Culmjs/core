@@ -1,5 +1,6 @@
 import { hostStates } from '@culmjs/core/scripts'
 import type { MountOptions, SurfaceView } from './mount.js'
+import type { SurfaceActionInfo } from '@culmjs/core'
 import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 
 /** An event before the state it was made on is put to it. */
@@ -30,6 +31,10 @@ const valueOf = (x: Element, start?: boolean): string | boolean => {
   const o = [...(x as unknown as HTMLSelectElement).options]
   return (o.find(p => p.defaultSelected) ?? o[0])?.value ?? ''
 }
+/** A field that has an action: its label, or the fieldset of a radio group. */
+const FIELD = 'label[data-a],fieldset[data-a]'
+/** How long a text rests before it is told: the pause live data has. */
+const REST = 300
 /** Words that wait to be read out, and how long they then stay. */
 const QUIET = 500
 const SPOKEN = 5000
@@ -123,6 +128,7 @@ export function mountSurface(
   let shown: { surface: string; v: number; revision?: number } | undefined
   let held = new Map<string, PatchElement>()
   let parents = new Map<string, string>()
+  let acts: SurfaceActionInfo[] = []
   let cssText = ''
   let fontText = ''
   const els = new Map<string, Element>()
@@ -219,8 +225,10 @@ export function mountSurface(
       const now = trail.map(([x, id]) =>
         x.isConnected ? x : id === null ? undefined : els.get(id),
       )
-      // a control drawn again is looked for in its own form only: another row's or form's may have the same key
-      const form = now[trail.findIndex(([x]) => x.localName === 'form')]
+      // a control drawn again is looked for in its own form only, or its own field: another row's or form's may have the same key
+      const form =
+        now[trail.findIndex(([x]) => x.localName === 'form')] ??
+        now.find(x => x?.matches(FIELD))
       const again =
         key &&
         [...(form?.querySelectorAll('[data-key]') ?? [])].find(
@@ -260,6 +268,10 @@ export function mountSurface(
         ) {
           setValue(c, typed[0])
           if (taken.has(old)) taken.add(c)
+          // what waited to be told of the old one is told of this one
+          if (told.has(old)) told.set(c, told.get(old)!)
+          const f = to.closest(FIELD)
+          if (f && due.has(old.closest(FIELD)!)) wait(f)
         }
         return
       }
@@ -282,9 +294,7 @@ export function mountSurface(
   const runtime = (x: Element, n: string, was: Record<string, string>) => {
     const v = attr(x, n)
     return (
-      (STATE_ATTR.test(n)
-        ? !/^data-s-(on|pattern|open)$/.test(n)
-        : /^(aria-(expanded|pressed|selected)|tabindex)$/.test(n)) &&
+      (isState(n) || /^(aria-(expanded|pressed|selected)|tabindex)$/.test(n)) &&
       own(was, n) &&
       v !== null &&
       v !== was[n]
@@ -431,7 +441,10 @@ export function mountSurface(
       setRoot(...whole)
     paint()
     for (const [x, v, start] of was) {
-      if (taken.has(x) && givenOf(x) !== start) setValue(x, valueOf(x, true))
+      if (taken.has(x) && givenOf(x) !== start) {
+        setValue(x, valueOf(x, true))
+        told.delete(x)
+      }
       // the choices were written again: the person's pick stays while it is still one of them
       else if (
         v !== start &&
@@ -442,6 +455,75 @@ export function mountSurface(
         setValue(x, v)
     }
   }
+
+  /** What a control holds, as an event says it. */
+  const typed = (c: Element, start?: boolean) => {
+    const v = valueOf(c, start)
+    return typeof v === 'string' ? (typedValue(attr(c, 'type'), v) ?? null) : v
+  }
+  // fields with an action: what was last told of each control, and the ones whose change waits for a rest
+  const told = new WeakMap<Element, ReturnType<typeof typed>>()
+  const due = new Map<Element, ReturnType<typeof setTimeout>>()
+  const drop = (f: Element) => {
+    clearTimeout(due.get(f))
+    due.delete(f)
+  }
+  const wait = (f: Element) => {
+    drop(f)
+    due.set(
+      f,
+      setTimeout(() => tell(f), REST),
+    )
+  }
+  const tell = (f: Element) => {
+    drop(f)
+    const c = f.isConnected && controls(f)[0]
+    if (!c) return
+    const value = typed(c)
+    if (value === (told.has(c) ? told.get(c) : typed(c, true))) return
+    told.set(c, value)
+    taken.add(c)
+    const key = f.querySelector('[data-key]')?.getAttribute('data-key')
+    report({
+      kind: 'change',
+      ...node(f),
+      action: attr(f, 'data-a')!,
+      ...(key && { key }),
+      value,
+    })
+  }
+  // the states of each block and details with an action, as they last were: a difference that no patch made is the person's
+  const seen = new WeakMap<Element, Record<string, string>>()
+  const look = (say: boolean) => {
+    for (const x of root.querySelectorAll('[data-a]')) {
+      if (x.matches('form,button,label,fieldset')) continue
+      const now = Object.fromEntries(
+        [...x.attributes].flatMap(({ name, value }) =>
+          isState(name) ? [[name.slice(7), value]] : [],
+        ),
+      )
+      if (x.localName === 'details')
+        now.open = (x as HTMLDetailsElement).open ? 'on' : 'off'
+      const was = seen.get(x)
+      seen.set(x, now)
+      if (say && was)
+        for (const [state, value] of Object.entries(now))
+          if (own(was, state) && was[state] !== value)
+            report({
+              kind: 'state',
+              ...node(x),
+              action: attr(x, 'data-a')!,
+              state,
+              value,
+            })
+    }
+  }
+
+  // by a click, a key or a pause of the states script, and the open mark of a details
+  const watch = new MutationObserver(() => look(true))
+  watch.observe(root, { subtree: true, attributes: true })
+  const off = (x: Element) =>
+    x.matches(':disabled') || !!x.closest('[aria-disabled=true]')
 
   const view: SurfaceView = {
     patch(patch) {
@@ -480,10 +562,13 @@ export function mountSurface(
       }
       const c = p.css ?? (p.from === 0 ? '' : cssText)
       if (c !== cssText) css.replaceSync((cssText = c))
+      // what the person changed is told before this patch, so on the state it was changed in
+      look(true)
       const refocus = keepFocus()
       draw(next)
       if (shown?.surface === p.surface) announce(next)
       held = next
+      acts = p.actions ?? (p.from === 0 ? [] : acts)
       refocus()
       shown = { surface: p.surface, v: p.v, revision: p.revision }
       states?.abort()
@@ -524,6 +609,7 @@ export function mountSurface(
       )
       // the script asks `closest` only while it sets up; no override stays on an element the page can see
       for (const e of hooked) delete (e as { closest?: unknown }).closest
+      look(false)
       return true
     },
     setScheme(to) {
@@ -532,10 +618,21 @@ export function mountSurface(
       scheme = to
       paint()
     },
+    actions: () =>
+      [...root.querySelectorAll('[data-a]')].flatMap(x => {
+        const at = node(x)
+        const act = acts.find(a => a.node === at.node)
+        const c = x.matches(FIELD) ? controls(x)[0] : x
+        return act && x.checkVisibility() && c && !off(c)
+          ? [{ ...structuredClone(act), ...at }]
+          : []
+      }),
     destroy() {
       if (!live) return
+      watch.disconnect()
       live = false
       clearTimeout(timer)
+      due.forEach(clearTimeout)
       views.delete(el)
       for (const [n, v, pr] of saved) style.setProperty(n, v, pr) // an empty value removes it
       setFontSheet(false)
@@ -547,6 +644,8 @@ export function mountSurface(
   }
   // each listener cancels first; an `onAction` that throws is rethrown on a microtask, so the product sees it and the mount goes on
   const report = (e: Told) => {
+    // in the order they were made: what waits is told first
+    if (e.kind !== 'change') [...due.keys()].forEach(tell)
     // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
     const { v, revision } = shown ?? { v: 0 }
     run(() =>
@@ -605,10 +704,25 @@ export function mountSurface(
       input: Object.fromEntries(input), // own keys only, so `__proto__` is a key; the last duplicate wins
     })
   })
-  on('input', (_, t) => {
+  /** A change of a field with an action: a choice is told at once, a text once it rests, and nothing of a word an input method is still composing. */
+  const changed = (e: Event, t: Element) => {
+    const f = t.closest(FIELD)
+    if (!f) return
+    if ((e as InputEvent).isComposing) drop(f)
+    else if (t.matches('select,[type=checkbox],[type=radio]')) tell(f)
+    else wait(f)
+  }
+  on('input', (e, t) => {
     taken.delete(t)
     const group = t.closest('fieldset')
     if (group) taken.delete(group)
+    changed(e, t)
+  })
+  on('compositionend', changed)
+  // the person left the field, or pressed Enter in it
+  on('change', (_, t) => {
+    const f = t.closest(FIELD)
+    if (f && due.has(f)) tell(f)
   })
   // capture phase: the states script runs at the target, before the bubble listener below
   on(
@@ -623,12 +737,15 @@ export function mountSurface(
   on('click', (e, t) => {
     link(e, t)
     const b = t.closest('button[data-a]')
-    if (b)
+    if (b) {
+      const value = attr(b, 'value')
       report({
         kind: 'press',
         ...node(b),
         action: attr(b, 'data-a')!,
+        ...(value !== null && { value }),
       })
+    }
   })
   on('auxclick', (e, t) => link(e, t, (e as MouseEvent).button === 1))
   views.set(el, view)
@@ -654,6 +771,9 @@ export const ATTRS: ReadonlySet<string> = /* @__PURE__ */ words(
 )
 /** `data-s-<state name>` (STATE_NAME is /^[a-z0-9-]{1,32}$/): author-chosen, so a pattern. */
 export const STATE_ATTR = /^data-s-[a-z0-9-]+$/
+/** The states themselves, not what the compiler writes under the same prefix. */
+const isState = (n: string) =>
+  STATE_ATTR.test(n) && !/^data-s-(on|pattern|open)$/.test(n)
 /** What the compiler writes in lower case, and what the SVG parser names it. */
 export const SVG_CASE: Readonly<Record<string, string>> =
   /* @__PURE__ */ Object.fromEntries(
@@ -774,6 +894,16 @@ export function checkPatch(p: unknown): asserts p is Patch {
     (p.revision !== undefined &&
       (!int(p.revision) || (p.revision as number) < 0)) ||
     [p.css, p.fonts].some(v => v !== undefined && typeof v !== 'string') ||
+    (p.actions !== undefined &&
+      !(
+        Array.isArray(p.actions) &&
+        p.actions.every(
+          a =>
+            plain(a) &&
+            [a.node, a.name, a.description].every(v => typeof v === 'string') &&
+            (a.input === undefined || plain(a.input)),
+        )
+      )) ||
     !plain(p.nodes) ||
     (p.newer !== undefined && !plain(p.newer))
   )

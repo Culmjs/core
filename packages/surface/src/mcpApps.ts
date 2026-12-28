@@ -1,7 +1,7 @@
 // A surface as an MCP Apps view (apps.mdx, 2026-01-26): the UI resource that holds the frame document, and the one tool the view calls.
 import { FRAME_SOURCE } from './frameSource.ts'
 
-/** The only tool the view calls: every press, submit and link, as `{ event }`. frameHost.ts holds the same name. */
+/** The only tool the view calls: every event of the surface, as `{ event }`. frameHost.ts holds the same name. */
 export const MCP_APPS_ACTION_TOOL = 'culm_surface_event'
 
 const text = { type: 'string' }
@@ -47,9 +47,38 @@ export function mcpAppsActionTool() {
                 node: text,
                 row: text,
                 action: text,
+                value: text,
                 ...state,
               },
               required: ['kind', 'node', 'action'],
+              additionalProperties: false,
+            },
+            {
+              type: 'object',
+              properties: {
+                kind: { const: 'change' },
+                node: text,
+                row: text,
+                action: text,
+                key: text,
+                value: { type: ['string', 'number', 'boolean', 'null'] },
+                ...state,
+              },
+              required: ['kind', 'node', 'action', 'value'],
+              additionalProperties: false,
+            },
+            {
+              type: 'object',
+              properties: {
+                kind: { const: 'state' },
+                node: text,
+                row: text,
+                action: text,
+                state: text,
+                value: text,
+                ...state,
+              },
+              required: ['kind', 'node', 'action', 'state', 'value'],
               additionalProperties: false,
             },
             {

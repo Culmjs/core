@@ -544,6 +544,10 @@ function button(b: Build): HtmlNode {
       {
         ...outerAttrs,
         type: submit ? 'submit' : 'button',
+        // what its press carries: a surface's mount reads it here
+        ...(ctx.surface && w.action?.value !== undefined
+          ? { value: w.action.value }
+          : {}),
         disabled,
         // read by the form script; a surface runs none
         'data-valid':

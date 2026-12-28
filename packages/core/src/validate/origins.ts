@@ -743,6 +743,98 @@ function entries(f: Found): ToolEntry[] {
   ]
 }
 
+/** One action of a surface: what it is called by, and what its event will carry. */
+export type SurfaceActionInfo = {
+  /** The node that carries it, as an event names it. */
+  node: string
+  name: string
+  description: string
+  /** None for a press that carries no value. */
+  input?: JsonSchema
+}
+
+/** What fields fill, by the rules of a form's own tool: a box only the visitor may tick is no property, and the description names it. */
+function fieldsInput(form: Node, fields: [name: string, field: Node][]) {
+  const on = fields.filter(([, f]) => f.props?.disabled !== true)
+  const asked = on.filter(([, f]) => !consents(f))
+  return entries({
+    node: { ...form, tool: { name: '', description: '' } } as Node,
+    inRepeat: false,
+    uses: 1,
+    hidden: false,
+    origin: {
+      kind: 'liveForm',
+      form: {
+        ...form,
+        live: {
+          send: Object.fromEntries(
+            asked.map(([name]) => [name, { field: name }]),
+          ),
+        },
+      } as Node,
+      fields: asked.map(
+        ([key, f]) => ({ ...f, props: { ...f.props, key } }) as Node,
+      ),
+      left: on.filter(([, f]) => consents(f)).map(([, f]) => f),
+    },
+  })[0]!.input
+}
+
+/** The actions of a surface in tree order, one for a node, whatever it repeats; its pieces included. `doc` has passed validation. */
+export function surfaceActions(
+  doc: SiteDocument,
+  registry: Registry,
+): SurfaceActionInfo[] {
+  const spots = compose(doc, registry, doc.pages[0]!.id)?.spots ?? []
+  const one = (name: string, description: string, words: string[]) => ({
+    name,
+    type: 'string' as const,
+    description,
+    enum: [...new Set(words)],
+    required: true,
+  })
+  return spots.flatMap(s => {
+    const { node: w } = s
+    if (!w.action) return []
+    const { name, description, value } = w.action
+    let input: JsonSchema | undefined
+    if (w.kind === 'form')
+      input = fieldsInput(
+        w,
+        fieldsBy(s, spots, s).map(f => [f.node.props!.key as string, f.node]),
+      )
+    else if (w.kind === 'field') input = fieldsInput(w, [['value', w]])
+    else if (w.kind === 'button')
+      input =
+        value === undefined
+          ? undefined
+          : schema([one('value', describe(w) ?? value, [value])])
+    else {
+      const states = [
+        ...(w.kind === 'details'
+          ? [{ name: 'open', values: 'on-off' as const }]
+          : []),
+        ...(w.state ?? []),
+      ]
+      input = schema([
+        one(
+          'state',
+          'What changed.',
+          states.map(x => x.name),
+        ),
+        one(
+          'value',
+          'What it changed to.',
+          states.flatMap(x =>
+            x.values === 'on-off' ? ['on', 'off'] : x.values,
+          ),
+        ),
+      ])
+    }
+    return [{ node: w.id, name, description, ...(input && { input }) }]
+  })
+}
+
 const KINDS = {
   clickTrigger: 'click',
   liveForm: 'form',

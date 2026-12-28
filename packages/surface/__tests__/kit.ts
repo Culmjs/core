@@ -158,6 +158,8 @@ export function merge(state: Patch, patch: Patch): Patch {
   keep('')
   const rest = { ...state }
   delete rest.newer
+  const actions = patch.actions ?? state.actions
+  delete rest.actions
   return {
     ...rest,
     v: patch.v,
@@ -166,6 +168,7 @@ export function merge(state: Patch, patch: Patch): Patch {
     fonts: patch.fonts ?? state.fonts,
     nodes,
     ...(Object.keys(newer).length && { newer }),
+    ...(actions?.length && { actions }),
   }
 }
 
@@ -565,6 +568,7 @@ export function fullState(
     css: c.css,
     fonts: c.fonts,
     nodes: changed(new Map(), entries(c.tree)),
+    ...(c.actions.length && { actions: c.actions }),
   }
 }
 
@@ -590,6 +594,17 @@ export const HOSTILE_PATCHES: {
   patch: unknown
   reason: RegExp
 }[] = [
+  ...[
+    {},
+    [null],
+    [{ node: 'a', name: 'b' }],
+    [{ node: 1, name: 'b', description: 'c' }],
+    [{ node: 'a', name: 'b', description: 'c', input: 'x' }],
+  ].map(actions => ({
+    name: `actions ${JSON.stringify(actions)}`,
+    patch: holding({ a: el('p') }, { actions }),
+    reason: /malformed/,
+  })),
   ...[
     'script',
     'iframe',

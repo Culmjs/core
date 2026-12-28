@@ -129,11 +129,21 @@ const badFile = (link: unknown) => isObj(link) && notAsset(link.file)
 const linked = (w: Obj) =>
   (isObj(w.props) && w.props.link !== undefined) ||
   (isObj(w.bind) && w.bind.link !== undefined)
-const actionOk = (a: unknown) =>
+const actionOk = (a: unknown): a is Obj =>
   isObj(a) &&
-  Object.keys(a).length === 2 &&
+  Object.keys(a).every(k => ['name', 'description', 'value'].includes(k)) &&
   isToolName(a.name) &&
   !textBad(a.description)
+/** Whether a person can use it so that it reports: a form, a button, a field, a details, or a block whose state a click changes. */
+const reports = (w: Obj) =>
+  ['form', 'button', 'field', 'details'].includes(w.kind as string) ||
+  present(w.state)
+/** A half of a pair of characters is no text: it changes on its way to the server. */
+const valueOk = (v: unknown) =>
+  typeof v === 'string' &&
+  v.length > 0 &&
+  v.length <= 200 &&
+  !/[\ud800-\udfff]/u.test(v)
 const isField = (w: Obj) => w.kind === 'field'
 /** Presses the form: nothing else happens on it. The compiler writes `type="submit"` by this too. */
 export const submits = (w: Obj) =>
@@ -494,14 +504,31 @@ export function surfaceProblems(
       if (!actionOk(w.action))
         refuse(
           'action',
-          'An action is a name and a plain-text description, and nothing else.',
+          'An action is a name, a plain-text description and, on a button, a value.',
           id,
           { code: 'INVALID_DOCUMENT', path: 'action' },
         )
-      else if (kind !== 'form' && kind !== 'button')
-        refuse('action', 'Only a form or a button can have an action.', id, {
-          path: 'action',
-        })
+      else if (!reports(w))
+        refuse(
+          'action',
+          'Only a form, a button, a field, a details or a block with a state can have an action.',
+          id,
+          { path: 'action' },
+        )
+      else if (w.action.value !== undefined && kind !== 'button')
+        refuse(
+          'action',
+          "Only a button's action has a value. A field and a state report their own.",
+          id,
+          { path: 'action.value' },
+        )
+      else if (w.action.value !== undefined && !valueOk(w.action.value))
+        refuse(
+          'action',
+          "An action's value is a text of 1 to 200 characters.",
+          id,
+          { path: 'action.value' },
+        )
     }
     if (around.actionForm && isField(w) && !nameOk(p.key))
       refuse('fieldKey', 'A field of a form with an action needs a key.', id, {
@@ -575,6 +602,18 @@ export function surfaceProblems(
         : -1
       return i < 0 ? undefined : `props.runs.${i}.${key}`
     }
+    if (kind === 'field' && p.required === true)
+      for (const [path, set] of [
+        ['props.checked', p.checked === true],
+        ['bind.checked', isObj(w.bind) && present(w.bind.checked)],
+      ] as const)
+        if (set)
+          refuse(
+            'action',
+            'Only the person ticks a box that must be ticked: remove checked, or required.',
+            id,
+            { path },
+          )
     if (kind === 'field' && p.input === 'password')
       no(
         'password',

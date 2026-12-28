@@ -293,3 +293,31 @@ test('nodes hold what the mount of beta.10 draws, and newer the full entry only 
   assert.ok(Object.hasOwn(odd.nodes, '__proto__'))
   assert.ok(Object.hasOwn(odd.newer!, '__proto__'))
 })
+
+test('what an older mount would never report stays a node it refuses, so the page can load again', () => {
+  const s = make()
+  const add = (node: object) =>
+    ({ op: 'add', parent: 'homeroot', index: 0, node }) as never
+  const act = { name: 'a', description: 'a' }
+  assert.ok(
+    s.apply([
+      add({
+        id: 'q',
+        kind: 'field',
+        props: { label: 'Q', key: 'q', hint: 'h' },
+        action: act,
+      }),
+      add({
+        id: 'b',
+        kind: 'button',
+        props: { label: 'b' },
+        action: { ...act, value: 'v' },
+      }),
+      add({ id: 'd', kind: 'details', props: { summary: 'd' }, action: act }),
+    ]).ok,
+  )
+  const { nodes } = s.snapshot()
+  assert.equal(nodes.q!.attrs['data-a'], 'a')
+  assert.equal(nodes.b!.attrs.value, 'v')
+  assert.equal(nodes.d!.attrs['data-a'], 'a')
+})

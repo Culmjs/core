@@ -102,3 +102,330 @@ test('an event made on the patches of an older server has a v and no revision', 
     { host: 'host', kind: 'press', node: 'go', action: 'go', v: 2 },
   ])
 })
+
+const wait = (ms: number) => new Promise(r => setTimeout(r, ms))
+const field = (id: string, props: object = {}, more: object = {}) => ({
+  id,
+  kind: 'field',
+  props: { label: id, key: id, ...props },
+  action: act(id),
+  ...more,
+})
+/** Typed as a person types: each letter is one trusted change. */
+const type = (id: string, words: string) =>
+  p.page.evaluate(`{
+    window.root.querySelector('[data-id=${id}] :is(input,textarea)').focus()
+    for (const c of ${JSON.stringify(words)}) document.execCommand('insertText', false, c)
+  }`)
+const told = async () => {
+  const e = await p.events()
+  await p.page.evaluate('window.events.length = 0')
+  return e.map(x => {
+    const rest: Record<string, unknown> = { ...x }
+    delete rest.host
+    return rest
+  })
+}
+
+test('a field with an action tells its change: a text once it rests, a choice at once, and never the same twice', async () => {
+  const s = make()
+  await p.load()
+  await p.mount()
+  const options = ['a', 'b'].map(v => ({ value: v, label: v }))
+  ok(
+    s.apply([
+      add(field('q', { input: 'search' })),
+      add(field('n', { input: 'number' })),
+      add(field('tick', { input: 'checkbox' })),
+      add(field('pick', { input: 'select', options })),
+      add(field('one', { input: 'radio', options })),
+      add({ ...field('bare', {}), props: { label: 'bare' } }),
+    ]),
+  )
+  await p.send(s.snapshot())
+  await type('q', 'abc')
+  assert.deepEqual(await told(), [], 'nothing before it rests')
+  await wait(450)
+  assert.deepEqual(await told(), [
+    { kind: 'change', node: 'q', action: 'q', key: 'q', value: 'abc' },
+  ])
+  // left before it rests
+  await type('q', 'd')
+  await type('n', '4')
+  assert.deepEqual(await told(), [
+    { kind: 'change', node: 'q', action: 'q', key: 'q', value: 'abcd' },
+  ])
+  await wait(450)
+  await p.page.evaluate(`{
+    const i = window.root.querySelector('[data-id=n] input')
+    i.select(); document.execCommand('delete')
+  }`)
+  await wait(450)
+  assert.deepEqual(
+    (await told()).map(e => e.value),
+    [4, null],
+  )
+  await click('[data-id=tick] input')
+  await click('[data-id=tick] input')
+  await click('[data-id=one] input[value=b]')
+  await p.page.evaluate(`{
+    const l = window.root.querySelector('[data-id=pick] select')
+    l.value = 'b'
+    for (const k of ['input', 'change']) l.dispatchEvent(new Event(k, { bubbles: true }))
+  }`)
+  await type('bare', '<b>')
+  await wait(450)
+  assert.deepEqual(await told(), [
+    { kind: 'change', node: 'tick', action: 'tick', key: 'tick', value: true },
+    { kind: 'change', node: 'tick', action: 'tick', key: 'tick', value: false },
+    { kind: 'change', node: 'one', action: 'one', key: 'one', value: 'b' },
+    { kind: 'change', node: 'pick', action: 'pick', key: 'pick', value: 'b' },
+    { kind: 'change', node: 'bare', action: 'bare', value: '<b>' },
+  ])
+  // typed and taken back: the same value is not told again
+  await type('q', 'x')
+  await p.page.evaluate(`document.execCommand('delete')`)
+  await wait(450)
+  assert.deepEqual(await told(), [])
+})
+
+test('nothing is told of a word that is still composed, nor of what a patch changed', async () => {
+  const s = make()
+  await p.load()
+  await p.mount()
+  ok(s.apply([add(field('q'))]))
+  await p.send(s.snapshot())
+  const input = (composing: boolean, value: string) =>
+    p.page.evaluate(`{
+      const i = window.root.querySelector('[data-id=q] input')
+      i.value = ${JSON.stringify(value)}
+      i.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: ${composing} }))
+    }`)
+  await input(true, 'k')
+  await wait(450)
+  assert.deepEqual(await told(), [])
+  await p.page.evaluate(
+    `window.root.querySelector('[data-id=q] input').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))`,
+  )
+  await wait(450)
+  assert.deepEqual(
+    (await told()).map(e => e.value),
+    ['k'],
+  )
+  // once told, the server's word for it is drawn, and that is no change of the person's
+  await p.send(
+    ok(s.apply([{ op: 'setProps', id: 'q', props: { value: 'server' } }]))
+      .patch,
+  )
+  assert.equal(
+    await p.page.evaluate(
+      `window.root.querySelector('[data-id=q] input').value`,
+    ),
+    'server',
+  )
+  await wait(450)
+  assert.deepEqual(await told(), [])
+  await input(false, 'k')
+  await wait(450)
+  assert.deepEqual(
+    (await told()).map(e => e.value),
+    ['k'],
+    'the first value again, after another was drawn',
+  )
+})
+
+test('what waits is told before a press and a submit, and a destroyed view tells nothing', async () => {
+  const s = make()
+  await p.load()
+  await p.mount()
+  ok(
+    s.apply([
+      add({ ...button('b'), action: { ...act('b'), value: 'garlic' } }),
+      add({
+        id: 'fm',
+        kind: 'form',
+        action: act('send'),
+        children: [
+          field('q'),
+          { id: 'go', kind: 'button', props: { label: 'go' } },
+        ],
+      }),
+    ]),
+  )
+  await p.send(s.snapshot())
+  await type('q', 'a')
+  await click('[data-id=b]')
+  await type('q', 'b')
+  await click('[data-id=go]')
+  assert.deepEqual(await told(), [
+    { kind: 'change', node: 'q', action: 'q', key: 'q', value: 'a' },
+    { kind: 'press', node: 'b', action: 'b', value: 'garlic' },
+    { kind: 'change', node: 'q', action: 'q', key: 'q', value: 'ab' },
+    { kind: 'submit', node: 'fm', action: 'send', input: { q: 'ab' } },
+  ])
+  await type('q', 'c')
+  await p.page.evaluate('window.views.host.destroy()')
+  await wait(450)
+  assert.deepEqual(await told(), [])
+})
+
+test('a state and a details tell what the person changed, by a click, a key or Escape, and nothing a patch changed', async () => {
+  const s = make()
+  await p.load()
+  await p.mount()
+  const tabs = {
+    id: 'tabs',
+    kind: 'column',
+    state: [{ name: 'tab', values: ['a', 'b'], initial: 'a' }],
+    action: act('tab'),
+    children: ['a', 'b'].map(v => ({
+      id: `tab${v}`,
+      kind: 'button',
+      props: { label: v },
+      on: [{ on: 'click', do: { set: 'tab', to: v } }],
+    })),
+  }
+  ok(
+    s.apply([
+      add(tabs),
+      add({
+        id: 'd',
+        kind: 'details',
+        props: { summary: 'd' },
+        action: act('d'),
+      }),
+    ]),
+  )
+  await p.send(s.snapshot())
+  await click('[data-id=tabb]')
+  await click('summary')
+  await wait(50)
+  assert.deepEqual(await told(), [
+    { kind: 'state', node: 'tabs', action: 'tab', state: 'tab', value: 'b' },
+    { kind: 'state', node: 'd', action: 'd', state: 'open', value: 'on' },
+  ])
+  await click('[data-id=tabb]')
+  // the server closes it and draws the tabs with other words
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', id: 'd', props: { open: true } },
+        { op: 'setProps', id: 'taba', props: { label: 'A' } },
+      ]),
+    ).patch,
+  )
+  await p.send(
+    ok(s.apply([{ op: 'setProps', id: 'd', props: { open: false } }])).patch,
+  )
+  await wait(50)
+  assert.deepEqual(await told(), [])
+})
+
+test('a list of boxes to tick: each row has its own field, its own radio group and its own report', async () => {
+  const s = make({
+    data: {
+      rows: {
+        tasks: [
+          { id: '1', title: 'A' },
+          { id: '<b>"', title: 'B' },
+        ],
+      },
+    },
+  })
+  await p.load()
+  await p.mount()
+  const options = ['a', 'b'].map(v => ({ value: v, label: v }))
+  ok(
+    s.apply([
+      add({
+        id: 'l',
+        kind: 'list',
+        repeat: { source: 'tasks' },
+        children: [
+          {
+            id: 'row',
+            kind: 'column',
+            children: [
+              field('tick', { input: 'checkbox' }),
+              field('size', { input: 'radio', options }),
+            ],
+          },
+        ],
+      }),
+    ]),
+  )
+  await p.send(s.snapshot())
+  const all = `[...window.root.querySelectorAll('[data-id^=size] input[value=a]')]`
+  await p.page.evaluate(`${all}.forEach(i => i.click())`)
+  assert.equal(await p.page.evaluate(`${all}.filter(i => i.checked).length`), 2)
+  await p.page.evaluate(
+    `window.root.querySelectorAll('[data-id^=tick] input')[1].click()`,
+  )
+  assert.deepEqual(
+    (await told()).map(e => [e.node, e.row, e.value]),
+    [
+      ['size', '1', 'a'],
+      ['size', '<b>"', 'a'],
+      ['tick', '<b>"', true],
+    ],
+  )
+  // what a person can use now: each row, not hidden and not disabled
+  const now = `window.views.host.actions().map(a => [a.node, a.row])`
+  assert.deepEqual(await p.page.evaluate(now), [
+    ['tick', '1'],
+    ['size', '1'],
+    ['tick', '<b>"'],
+    ['size', '<b>"'],
+  ])
+  await p.send(
+    ok(
+      s.apply([
+        { op: 'setProps', id: 'tick', props: { disabled: true } },
+        {
+          op: 'setStyle',
+          id: 'size',
+          layer: 'base',
+          decl: { hidden: true },
+        } as never,
+        add(button('b')),
+      ]),
+    ).patch,
+  )
+  assert.deepEqual(await p.page.evaluate(`window.views.host.actions()`), [
+    { node: 'b', name: 'b', description: 'b' },
+  ])
+})
+
+test('typed text and what waits to be told go along when a field is drawn in another place', async () => {
+  const s = make()
+  await p.load()
+  await p.mount()
+  ok(s.apply([add(field('q'))]))
+  await p.send(s.snapshot())
+  await type('q', 'ab')
+  await p.send(
+    ok(
+      s.apply([
+        {
+          op: 'replace',
+          id: 'homeroot',
+          node: {
+            kind: 'column',
+            children: [{ id: 'in', kind: 'column', children: [field('q')] }],
+          },
+        } as never,
+      ]),
+    ).patch,
+  )
+  assert.deepEqual(
+    await p.page.evaluate(
+      `[window.root.activeElement?.localName, window.root.querySelector('input').value]`,
+    ),
+    ['input', 'ab'],
+  )
+  await wait(450)
+  assert.deepEqual(
+    (await told()).map(e => e.value),
+    ['ab'],
+  )
+})

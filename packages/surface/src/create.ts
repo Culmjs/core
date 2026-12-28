@@ -10,6 +10,7 @@ import type {
   SiteDocument,
   SiteFonts,
   SiteIcons,
+  SurfaceActionInfo,
   SurfaceOp,
   SurfaceProfile,
 } from '@culmjs/core'
@@ -67,6 +68,8 @@ export type Surface = {
   /** Light, dark, or the system's, from now on. The document's own look is left as it is. */
   setScheme(scheme: Look['dark']): Changed
   snapshot(): Patch
+  /** What its forms, buttons, fields and states report, in tree order: one entry for a node, whatever it repeats. */
+  actions(): SurfaceActionInfo[]
   state(): { document: SiteDocument; revision: number }
   /** Ops as lines of text, each applied as it ends. The client entry has the core spelling only: it throws for `outline`. */
   stream(options?: StreamOptions): SurfaceStream
@@ -395,6 +398,7 @@ export function createSurface(
         nodes: entries(compiled.tree),
         css: compiled.css,
         fonts: compiled.fonts,
+        actions: compiled.actions,
       }
     }
 
@@ -430,7 +434,9 @@ export function createSurface(
       const nodes = changed(held.drawn.nodes, next.nodes)
       const css = next.css !== held.drawn.css
       const fonts = next.fonts !== held.drawn.fonts
-      const moved = css || fonts || Object.keys(nodes).length
+      const actions =
+        JSON.stringify(next.actions) !== JSON.stringify(held.drawn.actions)
+      const moved = css || fonts || actions || Object.keys(nodes).length
       return {
         surface: surfaceId,
         from: held.v,
@@ -438,6 +444,7 @@ export function createSurface(
         revision,
         ...(css && { css: next.css }),
         ...(fonts && { fonts: next.fonts }),
+        ...(actions && { actions: structuredClone(next.actions) }),
         ...forMounts(nodes),
       }
     }
@@ -635,8 +642,12 @@ export function createSurface(
           revision: held.revision,
           css: held.drawn.css,
           fonts: held.drawn.fonts,
+          ...(held.drawn.actions.length && {
+            actions: structuredClone(held.drawn.actions),
+          }),
           ...forMounts(changed(new Map(), held.drawn.nodes)),
         }),
+        actions: () => structuredClone(held.drawn.actions),
         state: () => ({
           document: structuredClone(held.document),
           revision: held.revision,

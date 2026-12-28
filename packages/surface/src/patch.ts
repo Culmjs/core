@@ -62,10 +62,12 @@ const OLD_TAG: Record<string, string> = {
   polyline: 'g',
   thead: 'tbody',
 }
-/** A control that mount would report a wrong value of: its entry stays as it is, so the mount refuses it and the page can reload. */
+/** What that mount would report wrong or never: its entry stays as it is, so the mount refuses it and the page can reload. */
 const isNewControl = (e: PatchElement): boolean =>
   /^(select|fieldset)$/.test(e.tag) ||
   (e.tag === 'input' && /^(checkbox|radio|range)$/.test(e.attrs.type ?? '')) ||
+  ('data-a' in e.attrs && !/^(form|button)$/.test(e.tag)) ||
+  (e.tag === 'button' && 'value' in e.attrs) ||
   e.content.some(c => typeof c !== 'string' && 'tag' in c && isNewControl(c))
 const older = (e: PatchElement): PatchElement => ({
   tag: OLD_TAG[e.tag] ?? e.tag,
