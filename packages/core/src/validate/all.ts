@@ -100,6 +100,24 @@ export function allProblems(
   aside: SetAside = {},
   first: Problem[] = validateSite(doc, registry),
 ): AllProblems {
+  // a document can be any JSON at all, and it is never told less than one run tells
+  try {
+    const all = every(doc, registry, aside, first)
+    // nothing left to tell is right only where the loader has told the cause
+    const told = [aside.blocks, aside.uses, aside.names].some(x => x?.size)
+    if (all.problems.length || !first.length || told) return all
+  } catch {
+    // told below
+  }
+  return { problems: first, follows: () => false }
+}
+
+function every(
+  doc: SiteDocument,
+  registry: Registry,
+  aside: SetAside,
+  first: Problem[],
+): AllProblems {
   if (!first.length && !aside.blocks?.size && !aside.uses?.size)
     return { problems: [], sound: doc, follows: () => false }
   const copy = structuredClone(doc)
@@ -212,7 +230,9 @@ export function allProblems(
       const bare = /^(children|kind|slot|$)/.test(path)
       if (
         bare &&
-        (emptied.has(at.node) || at.node.children?.some(c => broken.has(c)))
+        (emptied.has(at.node) ||
+          (Array.isArray(at.node.children) &&
+            at.node.children.some(c => broken.has(c))))
       )
         return true
       const parent = at.up[0]
@@ -222,8 +242,16 @@ export function allProblems(
     // a tool with nothing to run, or a hover on units nothing splits, once what it needs was taken out of the block
     if (at && /^tool$|\.unitHover$/.test(path)) {
       const block = placeOf(p, at, '')
-      // what loads a tool's block may be a trigger anywhere on the page
-      if ([...taken].some(t => t.startsWith(block) || /\|on\b/.test(t)))
+      // what loads a tool's block may be a trigger anywhere on its page, in the header, the footer or a piece
+      const other = (t: string) => {
+        const tree = trees[+t.split('|')[0]!]
+        return tree !== at.tree && doc.pages.some(p => p.root === tree?.was)
+      }
+      if (
+        [...taken].some(
+          t => t.startsWith(block) || (/\|on\b/.test(t) && !other(t)),
+        )
+      )
         return true
     }
     if (at && path === 'props.tabs') {

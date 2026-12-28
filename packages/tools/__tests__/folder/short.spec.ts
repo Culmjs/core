@@ -276,3 +276,41 @@ test('a package that links outside in the short form says so to the person who a
     1,
   )
 })
+
+test('a change inside a block leaves the short words of the block itself, and of a use, as they are', async () => {
+  const card = J({
+    id: 'card',
+    settings: [{ key: 'body', label: 'Body', type: 'slot', part: 'cr' }],
+    root: {
+      id: 'cr',
+      kind: 'column',
+      children: [{ id: 't', kind: 'text', text: 'x' }],
+    },
+  })
+  const lines = [
+    '"root": { "id": "homer", "kind": "column", "style": { "gap": 8 }, "children": [',
+    '{ "id": "u", "use": "../pieces/card.json", "overrides": { "t": { "text": "Hi" } }, "children": [',
+  ]
+  const home = `{
+ "id": "home", "title": "H", "slug": "/",
+ ${lines[0]}
+   ${lines[1]}
+     { "id": "b", "kind": "text", "text": "Two" }
+   ] }
+ ] }
+}`
+  const l = await load(home, { 'pieces/card.json': card })
+  assert.deepEqual(l.problems.map(formatLocated), [])
+  const r = plan(l.doc!, l.registry, {
+    actor: 'agent',
+    key: 'k',
+    summary: 's',
+    baseRevision: 0,
+    ops: [{ op: 'setText', tree: { page: 'home' }, id: 'b', text: 'New' }],
+  } as never)
+  assert.ok(r.ok, JSON.stringify(r))
+  const e = fileEdits(l.doc!, r.doc, l, l.registry)
+  assert.deepEqual(e.problems, [])
+  for (const line of lines)
+    assert.ok(e.write[PAGE]!.includes(line), e.write[PAGE])
+})

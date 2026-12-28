@@ -10,6 +10,8 @@ import { formatLocated } from '../../src/cli/print.ts'
 import { everyProblem } from '../../src/build/bundle.ts'
 import { parseFile } from '../../src/folder/jsonc.ts'
 import { openProject } from '../../src/folder/project.ts'
+import { allProblems } from '../../../core/src/validate/all.ts'
+import { validateSite } from '@culmjs/core'
 
 type Obj = Record<string, unknown>
 const text = (id: string, o: Obj = {}) => ({
@@ -224,4 +226,27 @@ test('a refused change tells every problem it makes, each at its operation', asy
       ['message', 1],
     ],
   )
+})
+
+test('a document that is no document is told at least what one run tells', async () => {
+  const { loaded, registry } = await open({
+    'pages/home.json': page('home', '/', [text('a')]),
+  })
+  const broken: ((d: Obj) => unknown)[] = [
+    d => (d.look = null),
+    d => delete d.look,
+    d => (d.header = null),
+    d => (d.pages = [null]),
+    d => ((d.header as Obj).children = 5),
+    d => ((d.pages as { root: Obj }[])[0]!.root.children = 'x'),
+  ]
+  for (const f of broken) {
+    const d = structuredClone(loaded.doc!)
+    f(d as unknown as Obj)
+    const first = validateSite(d, registry)
+    assert.ok(first.length, String(f))
+    const said = allProblems(d, registry).problems.map(p => p.message)
+    for (const p of first)
+      assert.ok(said.includes(p.message), `${f}: ${p.message}`)
+  }
 })

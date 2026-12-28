@@ -437,6 +437,8 @@ export function fileEdits(
   }
 
   function syncPlain(file: string, path: JsonPath, b: Node, a: Node, raw: Raw) {
+    // only what it holds changed: its own words stay as they are written
+    if (eq(strip(b), strip(a))) return
     const now = omit(raw, 'children')
     const next = strip(a)
     // id, name and slot may be left out of a file: a change then writes the whole value, not a part of it
@@ -554,7 +556,7 @@ export function fileEdits(
       if (v !== undefined && !declares(a.component, k)) next[k] = v
     }
     Object.assign(next, a.set ?? {})
-    sync(file, path, omit(raw, 'children'), next)
+    if (!eq(strip(b), strip(a))) sync(file, path, omit(raw, 'children'), next)
     if (!eq(b.children, a.children)) syncChildren(file, path, b, a)
   }
 
