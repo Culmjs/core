@@ -820,3 +820,46 @@ test('words and grounds whose colour a motion changes', () => {
     ],
   )
 })
+
+/** A block with motions that are over before the sheet is read, and one of them that may repeat. */
+const moving = (
+  n: Node,
+  steps: Step[],
+  loop?: Step[],
+  trigger: 'enter-view' | 'load' = 'enter-view',
+): Node => {
+  const over = { trigger, steps: steps.map(s => ({ ...s, durationMs: 1 })) }
+  return {
+    ...n,
+    motion: loop ? [over, { trigger, steps: loop, repeat: 'loop' }] : over,
+  } as Node
+}
+const PALE = '#eeeeee' as const
+
+test('a motion that ends and one that repeats, each with a colour of one block', () =>
+  prints(
+    (['enter-view', 'load'] as const).flatMap((on, i) => [
+      moving(
+        block(`c${i}`, 'box', { base: { bg: PALE, padding: 20 } }, [
+          say(`c${i}t`, `Colour repeats ${i}`),
+        ]),
+        [step('self', { bg: WHITE }, { bg: NAVY })],
+        [step('self', { color: WHITE }, { color: '#ffeecc' })],
+        on,
+      ),
+      moving(
+        block(`k${i}`, 'box', { base: { bg: PALE, padding: 20 } }, [
+          say(`k${i}t`, `Ground repeats ${i}`),
+        ]),
+        [step('self', { color: NAVY }, { color: WHITE })],
+        [step('self', { bg: NAVY }, { bg: '#334455' })],
+        on,
+      ),
+    ]),
+    [
+      'Colour repeats 0',
+      'Ground repeats 0',
+      'Colour repeats 1',
+      'Ground repeats 1',
+    ],
+  ))

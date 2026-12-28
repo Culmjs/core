@@ -1117,23 +1117,20 @@ const endsOf = (
 /** The colours that motions leave blocks in on a printed page, by node id, or those that the block's `print` gives instead. */
 export const printedColours = (
   ...[tree, registry, o]: Parameters<typeof endsOf>
-): Map<string, Decl> =>
-  new Map(
-    endsOf(tree, registry, o).flatMap(({ node, part, end }) => {
-      const d = pick(end as Decl, ['color', 'bg'])
-      return part === 'block' && Object.keys(d).length
-        ? [
-            [
-              node.id,
-              {
-                ...d,
-                ...pick(node.style?.print, Object.keys(d) as (keyof Decl)[]),
-              },
-            ],
-          ]
-        : []
-    }),
-  )
+): Map<string, Decl> => {
+  const out = new Map<string, Decl>()
+  for (const { node, part, end } of endsOf(tree, registry, o)) {
+    const d = pick(end as Decl, ['color', 'bg'])
+    if (part !== 'block' || !Object.keys(d).length) continue
+    // a motion that repeats is an entry beside the one that ends
+    out.set(node.id, {
+      ...out.get(node.id),
+      ...d,
+      ...pick(node.style?.print, Object.keys(d) as (keyof Decl)[]),
+    })
+  }
+  return out
+}
 
 /** Emit only after the real builders have chosen their elements. A table's tbody, a
  * button's glyph, or a group's mask are not authored children and never match by accident. */
