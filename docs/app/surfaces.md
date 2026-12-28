@@ -200,6 +200,7 @@ The mount reports six events:
 ```ts
 export type SurfaceEvent = {
   id?: string
+  surface?: string
   v: number
   revision?: number
 } & (
@@ -270,7 +271,9 @@ A `move` has the row and the keys of the rows it is between now. Put the rows in
 
 `id` is one event's own. When your transport sends an event again because the answer was lost, send the same event, and let your server do each `id` once: keep the last ones of a surface, or pass it on as `key`, `apply(ops, { key: event.id })`, when the event is one batch and nothing else is changed in between. Without it a lost answer makes one press run twice.
 
-`v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends none of the three.
+`surface` is the `id` of the surface the event was made on. When one mount can show one surface after another, drop an event that names another than the one you have: it may be another person's.
+
+`v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends none of these, and no `id`.
 
 ## What the page draws itself
 

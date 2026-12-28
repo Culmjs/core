@@ -7,12 +7,12 @@ import type { Content, Patch, PatchElement, SurfaceEvent } from './types.ts'
 /** An event before its id and the state it was made on are put to it. */
 type Told = SurfaceEvent extends infer E
   ? E extends unknown
-    ? Omit<E, 'id' | 'v' | 'revision'>
+    ? Omit<E, 'id' | 'surface' | 'v' | 'revision'>
     : never
   : never
 /** A row and the ones it was put between. */
 type Move = { row: string; after?: string; before?: string }
-type State = Pick<SurfaceEvent, 'v' | 'revision'>
+type State = Pick<SurfaceEvent, 'surface' | 'v' | 'revision'>
 export { nodeOf }
 const redo = (order: string[], { row, after, before }: Move): string[] => {
   const rest = order.filter(k => k !== row)
@@ -833,8 +833,12 @@ export function mountSurface(
   let count = 0
   const state = (): State => {
     // nothing is drawn yet for an element the page put in itself; a server before 0.0.1-beta.11 names no revision
-    const { v, revision } = shown ?? { v: 0 }
-    return { v, ...(revision !== undefined && { revision }) }
+    const { surface, v, revision } = shown ?? { v: 0 }
+    return {
+      ...(surface && { surface }),
+      v,
+      ...(revision !== undefined && { revision }),
+    }
   }
   const report = (e: Told, at = state()) => {
     // in the order they were made: what waits is told first

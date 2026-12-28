@@ -61,6 +61,7 @@ test('an event says the drawn state and the revision it was made on', async () =
   assert.deepEqual(got, [
     {
       host: 'host',
+      surface: s.id,
       kind: 'press',
       node: 'go',
       action: 'go',
@@ -69,6 +70,7 @@ test('an event says the drawn state and the revision it was made on', async () =
     },
     {
       host: 'host',
+      surface: s.id,
       kind: 'press',
       node: 'go',
       action: 'go',
@@ -77,6 +79,7 @@ test('an event says the drawn state and the revision it was made on', async () =
     },
     {
       host: 'host',
+      surface: s.id,
       kind: 'goTo',
       href: 'https://example.com/',
       v: 3,
@@ -99,7 +102,14 @@ test('an event made on the patches of an older server has a v and no revision', 
   await p.send(older as Patch)
   await click('[data-id=go]')
   assert.deepEqual(await p.events(true), [
-    { host: 'host', kind: 'press', node: 'go', action: 'go', v: 2 },
+    {
+      host: 'host',
+      surface: s.id,
+      kind: 'press',
+      node: 'go',
+      action: 'go',
+      v: 2,
+    },
   ])
 })
 

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answerPage, type Surface, type SurfaceEvent } from '../src/index.ts'
+import {
+  answerPage,
+  type Patch,
+  type Surface,
+  type SurfaceEvent,
+} from '../src/index.ts'
 import { make, text } from './kit.ts'
 
 const press = (v: number, more: object = {}) => ({
@@ -270,4 +275,41 @@ test('an onEvent that never ends does not hold the surface for good', async t =>
   await turn()
   assert.deepEqual(seen, ['stuck', 'next'])
   assert.deepEqual(got, [surface.snapshot()])
+})
+
+test('an event belongs to the surface it was made on: about another one it is not done, and what was typed there is put back', async () => {
+  const { answer, made, seen } = page()
+  const [a] = await answer(first)
+  const [b] = await answer(first)
+  const at = { ...first, surface: b!.surface, v: b!.v }
+  const event = press(a!.v, { id: 'e' })
+  const cleared = (p: Patch | undefined) =>
+    assert.deepEqual(p, {
+      ...made.at(-1)!.snapshot(),
+      reset: Object.fromEntries(Object.keys(p!.nodes).map(n => [n, p!.v])),
+    })
+  const [full, ...none] = await answer({
+    ...at,
+    event: { ...event, surface: a!.surface },
+  })
+  assert.deepEqual(none, [])
+  cleared(full)
+  assert.deepEqual(seen, [])
+  // on its own it is done, and so is one of a mount that names none
+  await answer({ ...at, event: { ...event, surface: b!.surface } })
+  await answer({ ...at, v: 0, event: press(1) })
+  assert.equal(seen.length, 2)
+  // after a restart nobody knows whose the surface of the page was
+  const again = await answer({
+    ...first,
+    surface: 'gone',
+    v: 3,
+    event: { ...event, surface: 'gone' },
+  })
+  cleared(again[0])
+  assert.equal(made.length, 3)
+  assert.equal(seen.length, 2)
+  await assert.rejects(answer({ ...at, event: { ...event, surface: 5 } }), {
+    name: 'TypeError',
+  })
 })

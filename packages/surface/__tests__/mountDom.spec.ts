@@ -742,6 +742,7 @@ test('compileSurface with image.link produces a valid patch accepted by checkPat
         id: events[0]!.id,
         kind: 'goTo',
         href: 'https://example.com/banner',
+        surface: s.id,
         v: 2,
         revision: 1,
       },

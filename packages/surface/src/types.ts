@@ -28,6 +28,8 @@ export type Patch = {
 export type SurfaceEvent = {
   /** Of this one event: sent again after a lost answer, it is the same, so a server can do it once. A mount before 0.0.1-beta.11 sends none. */
   id?: string
+  /** The surface it was made on: a patch may have put another in its place since. A mount before 0.0.1-beta.11 sends none. */
+  surface?: string
   /** The drawn state the person was looking at. A mount before 0.0.1-beta.11 sends none. */
   v: number
   /** The document's revision then: `apply(ops, { baseRevision: event.revision })`. Left out when the patches had none. */

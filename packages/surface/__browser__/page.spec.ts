@@ -587,3 +587,80 @@ test('a page the browser kept whole and shows again on Back loads again when the
   for (let n = 0; n < 200 && loads() < 2; n++) await rest(20)
   assert.equal(loads(), 2)
 })
+
+/** A server whose surface has a text to write and a button; `got` is what `onEvent` was given. */
+const writing = (got: unknown[]) =>
+  answerPage({
+    open() {
+      const s = make({ id: undefined })
+      const act = (name: string) => ({ name, description: name })
+      const r = s.apply([
+        text('q', 'Lesson fractions'),
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 1,
+          node: {
+            id: 'f',
+            kind: 'field',
+            props: { label: 'f', input: 'text' },
+            action: act('write'),
+          } as never,
+        },
+        {
+          op: 'add',
+          parent: 'homeroot',
+          index: 2,
+          node: button('b', 'Next', { action: act('next') }) as never,
+        },
+      ])
+      assert.ok(r.ok, JSON.stringify(r))
+      return s
+    },
+    onEvent: (_, e) =>
+      void got.push('value' in e ? [e.kind, e.value] : [e.kind]),
+  })
+const INPUT = `${ROOT}.querySelector('[data-id=f] input')`
+const write = (words: string) =>
+  `{ ${INPUT}.focus(); document.execCommand('insertText', false, ${JSON.stringify(words)}) }`
+/** The text has rested, and what it told is sent. */
+const told = () => rest(500)
+
+test('what was done on one surface never reaches the next one: another person on the server, or a restart', async t => {
+  const { api, p, go } = await start(t)
+  for (const change of ['person', 'restart'])
+    for (const before of ['rested', 'resting']) {
+      const got: unknown[] = []
+      let who = 'alice'
+      let answer = writing(got)
+      api.answer = body => answer(body, who)
+      await go()
+      await until(p, words('Lesson fractions'))
+      const was = api.bodies.at(-1)!
+      assert.equal(was.surface, undefined)
+      const free = holding(api)
+      await p.evaluate(click)
+      await p.evaluate(write('dear diary'))
+      if (before === 'rested') await told()
+      if (change === 'person') who = 'bob'
+      else answer = writing(got)
+      free()
+      await until(p, `${INPUT}.value === ''`)
+      await told()
+      assert.deepEqual(got, [], `${change}, ${before}`)
+      // the page sends none either, for a server that would not refuse it
+      for (const b of api.bodies)
+        if (b.event)
+          assert.equal((b.event as { surface: string }).surface, b.surface)
+      // the new surface takes what is done on it
+      await p.evaluate(write('mine'))
+      await p.evaluate(click)
+      await told()
+      assert.deepEqual(
+        got,
+        [['change', 'mine'], ['press']],
+        `${change}, ${before}`,
+      )
+    }
+  assert.deepEqual(p.errors, [])
+})

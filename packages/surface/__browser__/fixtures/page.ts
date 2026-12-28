@@ -143,7 +143,7 @@ ${more.script ?? ''}
       page.evaluate(
         raw
           ? 'window.events.map(({ id, ...e }) => e)'
-          : 'window.events.map(({ id, v, revision, ...e }) => e)',
+          : 'window.events.map(({ id, surface, v, revision, ...e }) => e)',
       ),
     dom: (host = 'host', ignore = []) =>
       page.evaluate(`(() => { ${WALK}

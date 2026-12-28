@@ -378,6 +378,7 @@ test('a press and a link leave as the one action tool, never as their own name o
     kind: 'goTo',
     href: 'https://example.com/',
     id: calls[1]!.arguments.event.id,
+    surface: more.patch.surface,
     v: more.patch.v,
     revision: more.patch.revision,
   })
@@ -499,7 +500,7 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
   const calls = await page.evaluate<
     {
       name: string
-      arguments: { event: { id: string } }
+      arguments: { event: { id: string; surface: string } }
     }[]
   >('calls')
   assert.equal(calls[0]!.name, MCP_APPS_ACTION_TOOL)
@@ -514,6 +515,7 @@ test('with allow-forms on the proxy and view frames, a submit leaves as the one 
       message: 'Hello there',
       count: 3,
     },
+    surface: calls[0]!.arguments.event.surface,
     v: 5,
     revision: 4,
   })

@@ -87,6 +87,11 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
       busy = true
       while (waiting.length) {
         const e = waiting[0]
+        // made on a surface that another has taken the place of
+        if (e && e.surface !== at.surface) {
+          waiting.shift()
+          continue
+        }
         tried.add(e?.id)
         try {
           await ask(e)

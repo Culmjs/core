@@ -133,11 +133,12 @@ export const practice = async (request: Request) =>
 - `open` makes the surface of a visitor who has none yet. `onEvent` changes it with `apply`, `setData` or a stream; the page gets every patch that was made while it ran, in order.
 - **The body comes from a visitor.** `answerPage` refuses one of another shape with a `TypeError`. `settings` may still hold anything, not only what the page says, and an event may name an action that is not on show: check both. Decide who may open a surface before you call `answer`. Leave `id` out of `createSurface`: a second surface with the same id is refused.
 - It holds the surfaces in the memory of one process, the `keep` last used (500). Requests about one surface wait for each other, for at most a minute: an `onEvent` that never ends does not hold up the ones after it for good.
-- After a restart, or when a surface was dropped, the page gets a new one from `open`, and the event it sent is dropped with the old one. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- After a restart, or when a surface was dropped, the page gets a new one from `open`, the event it sent is dropped with the old one, and what was typed is cleared, since the old one may have been another person's. Keep what must last in your own store, in `onEvent` or [`onChange`](surfaces.md#operations), and read it in `open`.
+- Each event names the surface it was made on (`event.surface`). One made on another than it finds is dropped, and the page gets the whole state, with every field put back.
 - Each event is given to `onEvent` once. The page sends one again when the answer was lost, with the same `event.id`, and gets the state as it is. One whose `onEvent` threw runs again, so change your own store last, or by that id.
 - An `onEvent` that throws rejects: answer with an error status. The page then says so, and its next request gets the whole state as it is.
 
-The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node.
+The page sends `{ settings, layout, surface?, v?, event? }`, and the answer is a JSON list of [patches](surfaces.md#the-patch), for a server that is not Node. Such a server drops an event whose `event.surface` is not the surface it has.
 
 ## Who a surface belongs to
 
@@ -160,7 +161,7 @@ With a sign-in key the page ends the surface itself when the key changes ([below
 
 ## In the page
 
-- One request at a time. Events wait, each with the state it was made on. What waits when the island leaves the page is still sent.
+- One request at a time. Events wait, each with the surface and the state it was made on, and are dropped when an answer puts another surface in its place. What waits when the island leaves the page is still sent.
 - The surface follows the light and dark of the page and its scheme button.
 - `layout` is `phone` under 600 pixels of the island's width, `tablet` under 900, and `desktop` above. A new one is asked for when that changes.
 - A link of the surface is followed as a click on a link of the page.
