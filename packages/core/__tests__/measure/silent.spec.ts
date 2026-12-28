@@ -228,7 +228,7 @@ test('a current layer is said to do nothing only on a text that nothing marks', 
   const lost = (outer: Node) =>
     silentLosses(site(outer)).map(p => `${p.nodeId} ${p.path}: ${p.message}`)
   const [said, ...more] = lost(n('t', 'text', linked, look))
-  assert.match(said!, /^t style\.current: .*"current": "auto".*true/)
+  assert.match(said!, /^t style\.current: .*"current": "auto".*true.*false/)
   assert.deepEqual(more, [])
   for (const current of ['auto', true, false])
     assert.deepEqual(lost(n('t', 'text', { ...linked, current }, look)), [])

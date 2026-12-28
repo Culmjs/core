@@ -221,7 +221,7 @@ export function silentLosses(
         if (up === null)
           say(
             'style.current',
-            'The current layer does nothing here: nothing marks this text. Set "current": "auto" in its props, or in those of a block around it, to mark the link to the open page or to the part being read, or true to mark it by hand.',
+            'The current layer does nothing here: nothing marks this text. Set "current": "auto" in its props, or in those of a block around it, to mark the link to the open page or to the part being read, or true to mark it by hand; false says that none is meant, and this line is gone.',
           )
       }
       const cap = declPaths(w.style).find(
