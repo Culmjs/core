@@ -716,7 +716,7 @@ const forward = (w: Node) => {
 
 /**
  * Whether a target that its motion takes away is a cover, which prints opened, as the motion leaves it. The rule is that a printed page shows the most:
- * words that leave are printed (they start seen), but what only covers would hide what is under it, and nobody can open it on paper.
+ * words that leave are printed (they start seen), but what only covers would hide what is under it, and nobody can open a printed page.
  * So: it lies over something with words or a picture. With neither in it, it is a cover. With words of its own it is one only if it is filled, spans what it
  * lies in, and has no more words than are under it. A block under the words it goes from is their ground, and no cover.
  * `round` is the target and the blocks round it, the nearest first. What takes a target away is for `unseen` and `away` to say.
@@ -740,7 +740,7 @@ function isCover(
         (forward(x) < forward(w) ||
           (forward(x) === forward(w) && j < beside.indexOf(w))),
     )
-    if (under.every(empty)) continue
+    if (under.every(empty) && !round[i + 1]!.style?.base?.bgImage) continue
     const whole = !!spans(w)
     // a small move is a drift, and not an opening, but for what spans
     const opens =

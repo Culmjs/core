@@ -320,9 +320,9 @@ test('a cover prints opened, and words that leave print', () => {
   const opened = (
     kids: Node[],
     [from, to]: [Frame, Frame] = FADE,
-    o: { loops?: boolean; target?: Step['target'] } = {},
+    o: { loops?: boolean; target?: Step['target']; round?: Style } = {},
   ) => {
-    const root = node('root', 'box', kids)
+    const root = styled(node('root', 'box', kids), o.round ?? {})
     const [held] = startsUnseen(root, w =>
       w === root
         ? {
@@ -407,6 +407,13 @@ test('a cover prints opened, and words that leave print', () => {
       ]),
     ],
     ['a fill over nothing', false, opened([box(over)])],
+    [
+      'a fill over the picture of its block',
+      true,
+      opened([box(over)], FADE, {
+        round: { base: { bgImage: 'a' } },
+      }),
+    ],
     [
       'a small thing that drifts',
       false,
