@@ -228,12 +228,11 @@ test('client.js refuses every setting of a site, and takes those of forms and li
     assert.ok(taken > 80, `${taken} taken`)
     // and what is set outside a block, and by each operation
     const here = { createSurface, createRegistry }
-    for (const [name, what] of Object.entries(WHOLE))
-      assert.deepEqual(
-        same(askWhole(m, what)),
-        same(askWhole(here, what)),
-        name,
-      )
+    for (const [name, what] of Object.entries(WHOLE)) {
+      const said = same(askWhole(m, what))
+      assert.deepEqual(said, same(askWhole(here, what)), name)
+      if ('taken' in what) assert.equal(said.ok, true, name)
+    }
   })
 })
 

@@ -11,6 +11,7 @@ import {
   type SurfaceOp,
 } from '@culmjs/core'
 import { LOOK } from '../../core/__tests__/kit.ts'
+import { defaultSiteStyles } from '../../core/src/style/siteStyles.ts'
 import {
   n,
   SURFACE_PLUGIN as SURFACE,
@@ -238,6 +239,167 @@ const NODES: Record<string, Probe> = {
       { node: box({ style: { base: { [k]: v } } }), says },
     ]),
   ),
+  // what a text may say, some of it for a page alone
+  ...Object.fromEntries(
+    Object.entries({
+      print: { print: { hidden: true } },
+      'print, shown': { base: { hidden: true }, print: { hidden: false } },
+      'print, dressed': {
+        base: { bg: 'brand', rotate: 4 },
+        hover: { bg: 'line' },
+        md: { scale: 1.1 },
+        print: { bg: 'bg', color: 'ink', scale: 1, letterSpacing: 0.1 },
+      },
+      'print, with what it has no use for': { print: { cursor: 'pointer' } },
+      dropCap: { base: { dropCap: { lines: 3, color: 'brand' } } },
+      'dropCap on hover': { hover: { dropCap: { lines: 3 } } },
+      'dropCap in a fitted line': {
+        base: { dropCap: { lines: 3 }, fitWidth: true },
+      },
+      hangQuotes: { base: { hangQuotes: true } },
+      'hangQuotes in the middle': {
+        base: { hangQuotes: true, textAlign: 'center' },
+      },
+      fitWidth: { base: { fitWidth: true } },
+      'fitWidth, spaced': {
+        base: { fitWidth: true, letterSpacing: 0.1 },
+        phone: { letterSpacing: 0 },
+      },
+      'fitWidth, sized': { base: { fitWidth: true }, phone: { size: 20 } },
+      textColumns: {
+        base: {
+          textColumns: { count: 2, gap: 8, rule: { width: 1, color: 'line' } },
+        },
+      },
+      'whole and across': { base: { keepWhole: true, spanColumns: true } },
+      indent: { base: { indent: 1.5, hyphens: 'auto', figures: 'tabular' } },
+      links: {
+        base: { links: { color: 'inherit', hover: { underline: true } } },
+      },
+      'a large size': { base: { size: 600 } },
+      'too large a size': { base: { size: 601 } },
+      scroll: { base: { overflow: 'scroll', snap: true, clampLines: 2 } },
+    }).map(([what, style]) => [
+      `a text with ${what}`,
+      {
+        node: n('x', 'text', {
+          props: {
+            level: 'h1',
+            runs: [
+              { text: '“REED grows' },
+              { text: ' here', link: { url: 'https://e.org' } },
+            ],
+          },
+          style,
+        } as never),
+      },
+    ]),
+  ),
+  'a fitted button': {
+    node: btn({ style: { base: { fitWidth: true } } }),
+  },
+  ...Object.fromEntries(
+    ['text', 'button', 'box', 'menu'].map(kind => [
+      `the open page marked on a ${kind}`,
+      {
+        node: n('x', kind as Node['kind'], {
+          props: {
+            current: 'auto',
+            ...(kind === 'text' && {
+              runs: [{ text: 'a', link: { url: '#l' } }],
+            }),
+            ...(kind === 'button' && {
+              label: 'Go',
+              link: { url: 'https://e.org' },
+            }),
+          },
+        }),
+        ...(kind !== 'menu' && { says: 'surface.current' }),
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    Object.entries({
+      autoplay: { autoplay: true, muted: true },
+      'autoplay, with sound': { autoplay: true, controls: false },
+      playing: { autoplay: true, muted: true, playing: 'pick' },
+      'playing alone': { playing: 'pick' },
+    }).map(([what, props]) => [
+      `a film with ${what}`,
+      {
+        node: n('holder', 'box', {
+          state: state(),
+          children: [n('x', 'video', { props: { assetId: 'pic', ...props } })],
+        }),
+        says: 'surface.trigger',
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    Object.entries({
+      'a list of motions': [
+        { on: 'load', steps: [{ target: 'self', from: { opacity: 0 } }] },
+        { on: 'hover', steps: [{ target: 'self', from: { yPx: 4 } }] },
+      ],
+      'split words': {
+        on: 'load',
+        steps: [{ target: 'words', from: { color: 'brand' }, mask: true }],
+      },
+      'a line to follow': {
+        on: 'scroll',
+        pinPx: 200,
+        steps: [{ target: 'self', path: 'l', from: { along: 0 } }],
+      },
+    }).map(([what, motion]) => [
+      `a text with ${what}`,
+      {
+        node: n('x', 'text', {
+          props: { runs: [{ text: 'Reed' }] },
+          motion,
+        } as never),
+        says: 'surface.motion',
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    ['phone', 'sm', 'md', 'tablet', 'never', 'x'].flatMap(foldOn => [
+      [
+        `a menu that folds on ${foldOn}`,
+        {
+          node: n('x', 'menu', {
+            props: {
+              foldOn,
+              toggle: 'icon',
+            },
+          }),
+        },
+      ],
+      [
+        `a details that folds on ${foldOn}`,
+        {
+          node: n('x', 'details', {
+            props: { summary: 'More', foldOn, marker: 'plus' },
+            children: [words('in')],
+          }),
+        },
+      ],
+    ]),
+  ),
+  'a link that opens a layer on hover': {
+    node: beside(
+      btn(
+        {},
+        { link: { url: 'https://e.org' }, opens: 'pop', openOn: 'hover' },
+      ),
+      n('pop', 'box', {
+        props: { layer: 'popover-auto' },
+        children: [words('in')],
+      }),
+    ),
+  },
+  'a side with its fold': {
+    node: box({ style: { base: { side: { width: 200, foldOn: 'md' } } } }),
+  },
   // tools, findings and motion
   tool: {
     node: btn({ tool: { name: 'go', description: 'Go.' } }),
@@ -799,7 +961,10 @@ const site =
     ...d,
     ...more,
   })
-export const WHOLE: Record<string, { set: Change } | { op: object }> = {
+export const WHOLE: Record<
+  string,
+  { set: Change } | { op: object; taken?: boolean }
+> = {
   each: { set: page({ each: { source: 'tasks' } }) },
   'each of no source': { set: page({ each: { source: 'nope' } }) },
   lang: { set: page({ lang: 'fa' }) },
@@ -820,6 +985,24 @@ export const WHOLE: Record<string, { set: Change } | { op: object }> = {
   },
   navigation: { set: site({ navigation: 'swap' }) },
   languages: { set: site({ languages: [{ code: 'fa' }] }) },
+  print: { set: site({ print: true }) },
+  hideEmails: { set: site({ hideEmails: false }) },
+  centreMaxWidth: { set: site({ centreMaxWidth: 'all' }) },
+  'styles of links and texts': {
+    set: site({
+      styles: {
+        ...defaultSiteStyles(LOOK),
+        text: [
+          {
+            id: 'title',
+            name: 'Title',
+            decl: { fluidSize: { min: 20, max: 500 } },
+          },
+        ],
+        links: { color: 'inherit', hover: { color: 'brand' } },
+      },
+    }),
+  },
   redirects: { set: site({ redirects: [{ from: '/a', to: '/' }] }) },
   ...Object.fromEntries(
     Object.entries({
@@ -859,12 +1042,60 @@ export const WHOLE: Record<string, { set: Change } | { op: object }> = {
       { op: { op, tree: { page: 'home' }, ...more } },
     ]),
   ),
+  // the same three where a surface takes them
+  ...Object.fromEntries(
+    Object.entries({
+      'setBlockSetting of a heading': {
+        op: 'setBlockSetting',
+        id: 'note',
+        key: 'heading',
+        value: 'Dune',
+      },
+      'bindData of rows': {
+        op: 'bindData',
+        id: 'l',
+        repeat: { source: 'tasks', max: 1 },
+      },
+      'bindData of a tip': {
+        op: 'bindData',
+        id: 'title',
+        bind: { tip: { from: 'item', field: 'title' } },
+      },
+      'reset of a field': { op: 'reset', id: 'who' },
+      'reset of a form': { op: 'reset', id: 'form' },
+    }).map(([name, op]) => [
+      name,
+      { op: { tree: { page: 'home' }, ...op }, taken: true },
+    ]),
+  ),
 }
 /** What a surface answers to one of them. */
 export function askWhole(m: Makes, what: (typeof WHOLE)[string]) {
   const registry = m.createRegistry()
   registry.use(SURFACE)
-  const document = surfaceDoc(btn(), words('t'))
+  registry.use(NOTES_PLUGIN)
+  const taken = 'taken' in what
+  const document = surfaceDoc(
+    btn({ style: { base: { maxWidth: { n: 200, unit: 'px' } } } }),
+    n('t', 'text', {
+      props: {
+        textStyle: 'title',
+        runs: [{ text: 'Reed', link: { url: 'https://e.org' } }],
+      },
+    }),
+    ...(taken
+      ? [
+          n('note', 'column', {
+            origin: { block: 'note', version: 1, look: 'default' },
+            children: [
+              n('note.h', 'text', { props: { runs: [{ text: 'Heading' }] } }),
+            ],
+          }),
+          list(),
+          inForm(field({}, {}, 'who')),
+        ]
+      : []),
+  )
   const made = m.createSurface({
     registry,
     id: 's',
