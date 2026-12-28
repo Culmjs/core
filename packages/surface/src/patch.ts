@@ -66,7 +66,13 @@ const OLD_TAG: Record<string, string> = {
   slot: 'div',
   thead: 'tbody',
 }
-/** What that mount would report wrong or never: its entry stays as it is, so the mount refuses it and the page can reload. */
+/** Stands in `nodes` for a control that mount would report wrong or never: its tag is one no mount draws, so the old one refuses the whole patch, keeps what it shows, and the page can reload. The control's own attributes are not enough: beta.10 draws a plain checkbox, and reports it as ticked. */
+const NEEDS_NEWER: PatchElement = {
+  tag: 'needs-newer-mount',
+  attrs: {},
+  content: [],
+}
+/** What that mount would report wrong or never. */
 const isNewControl = (e: PatchElement): boolean =>
   /^(select|fieldset)$/.test(e.tag) ||
   (e.tag === 'input' && /^(checkbox|radio|range)$/.test(e.attrs.type ?? '')) ||
@@ -93,7 +99,7 @@ export function forMounts(
   const nodes: [string, PatchElement][] = []
   const newer: [string, PatchElement][] = []
   for (const [id, e] of Object.entries(all)) {
-    const old = isNewControl(e) ? e : older(e)
+    const old = isNewControl(e) ? NEEDS_NEWER : older(e)
     const same = JSON.stringify(old) === JSON.stringify(e)
     nodes.push([id, same ? e : old])
     if (!same) newer.push([id, e])

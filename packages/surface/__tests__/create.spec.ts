@@ -1357,7 +1357,7 @@ test('an action sits on what a person can use, and every other place or shape is
     accepted(surface, [
       { op: 'setAction', id: 'b', action: act('got', { value }) },
     ])
-    assert.equal(surface.snapshot().nodes.b!.attrs.value, value)
+    assert.equal(surface.snapshot().newer!.b!.attrs.value, value)
   }
 })
 
@@ -1741,7 +1741,7 @@ test('a button moves its row only where a row has a key', () => {
     })
   const surface = make({ data: rows(['1', 'A'], ['2', 'B']) })
   accepted(surface, [list(grip())])
-  const { attrs } = surface.snapshot().nodes['grip~k31']!
+  const { attrs } = surface.snapshot().newer!['grip~k31']!
   assert.deepEqual(
     [attrs['data-move'], attrs['aria-pressed'], attrs['data-a']],
     ['', 'false', 'order'],
