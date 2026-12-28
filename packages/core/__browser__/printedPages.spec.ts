@@ -496,3 +496,51 @@ test('two captions in one place by a margin, of which the last is left', () =>
     ],
     ['Second caption'],
   ))
+
+test('a panel whose entry and width layer set the same colour', () =>
+  prints(
+    [
+      block(
+        'set',
+        'column',
+        {},
+        [
+          block(
+            'bar',
+            'row',
+            {},
+            ['one', 'two'].map(
+              to =>
+                ({
+                  ...node(`t${to}`, 'button'),
+                  props: { label: `Tab ${to}`, tabs: 'tab' },
+                  on: [{ on: 'click', do: { set: 'plan', to } }],
+                }) as Node,
+            ),
+            { props: { tabs: 'list' } },
+          ),
+          ...['one', 'two'].map(is =>
+            block(
+              `p${is}`,
+              'column',
+              {
+                base: { hidden: true, color: '#111111' },
+                tablet: { color: '#ffeecc' },
+                when: [
+                  {
+                    state: 'plan',
+                    is,
+                    decl: { hidden: false, bg: NAVY, color: WHITE },
+                  },
+                ],
+              },
+              [say(`w${is}`, `Panel ${is}`)],
+              { props: { tabs: 'panel' } },
+            ),
+          ),
+        ],
+        { state: plan },
+      ),
+    ],
+    ['Tab one', 'Tab two', 'Panel one', 'Panel two'],
+  ))

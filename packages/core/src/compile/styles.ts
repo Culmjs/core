@@ -1284,6 +1284,7 @@ export function prepareStyles(
     }
     // Print shows or hides whatever another layer, a state or the kind says, so its display is `!important`.
     const printed = [st.base, st.tablet, st.md]
+    const wider: [from: number, css: string][] = []
     const floats = printed.some(d => d?.pin || d?.position === 'fixed')
     if (ctx.print && ctx.mode === 'live') {
       // `!important`, as a state or a width written with more weight may be on when the page is printed
@@ -1303,21 +1304,30 @@ export function prepareStyles(
         )
       }
       // what is in a panel of tabs prints in the look of the entry that shows the panel; a width layer or `print` that says the same comes after it
-      // shortcut: a key the width layers set too keeps its base value on a sheet on its side, write it under a width of its own when a page needs that
-      const later = Object.assign({}, st.tablet, st.md, st.print) as Decl
+      // a key that a width layer sets too is the entry's on a sheet too wide for that layer
+      const holds = (k: keyof Decl) =>
+        st.tablet?.[k] !== undefined ? 1025 : st.md?.[k] !== undefined ? 768 : 0
       for (const x of Array.isArray(st.when) ? st.when : []) {
         if (!x?.is || panels!.get(w.id)?.get(x.state) !== x.is) continue
         for (const [part, said] of whenDecls(x)) {
           if (part !== 'decl' && !(part === 'dark' && ctx.look.dark === 'dark'))
             continue
-          const d = pick(
-            said,
-            keysOf.filter(k => k !== 'hidden' && later[k] === undefined),
-          )
-          if (TF.some(k => d[k] !== undefined))
-            Object.assign(d, pick(st.base, TF), pick(said, TF))
-          const css = layerCss(d, true)
-          if (css) r.print.push(important(css))
+          for (const from of [0, 768, 1025]) {
+            const d = pick(
+              said,
+              keysOf.filter(
+                k =>
+                  k !== 'hidden' &&
+                  st.print?.[k] === undefined &&
+                  holds(k) === from,
+              ),
+            )
+            if (TF.some(k => d[k] !== undefined))
+              Object.assign(d, pick(st.base, TF), pick(said, TF))
+            const css = layerCss(d, true)
+            if (css && !from) r.print.push(important(css))
+            else if (css) wider.push([from, important(css)])
+          }
         }
       }
       if (declsOf(st).some(d => d.clampLines) && !st.print?.clampLines)
@@ -1969,6 +1979,17 @@ export function prepareStyles(
       })
     const ink = inkRules(w.id)
     if (ink.length) more.push(inkExtra(ink)!)
+    if (wider.length)
+      more.push({
+        key: `wider|${wider.join('|')}`,
+        rules: cls =>
+          wider
+            .map(
+              ([from, css]) =>
+                `@media print and (min-width:${from}px){.${cls}{${css}}}`,
+            )
+            .join(''),
+      })
     const ownAll = more.reduce<typeof own>(
       (acc, x) => ({
         key: `${acc?.key ?? ''}|${x.key}`,
