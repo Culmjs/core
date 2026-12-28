@@ -886,7 +886,7 @@ export function fileEdits(
       sync(
         file,
         [],
-        { icon: '', on: true, inMenu: true, inFooter: false, ...own },
+        { icon: '', on: true, inMenu: false, inFooter: false, ...own },
         aFields,
       )
     syncNode(file, ['root'], bRoot, aRoot, undefined)

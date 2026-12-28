@@ -168,7 +168,7 @@ const HOME = {
         children: [
           {
             kind: 'column',
-            id: 'words',
+            id: 'introtext',
             style: {
               base: {
                 width: 'fill',

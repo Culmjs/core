@@ -449,6 +449,27 @@ test('dnsPrefetch round-trips through setPage and setSite, false included, and n
   assert.ok(!('dnsPrefetch' in (await fileOf(gone.dir, 'site.json'))))
 })
 
+test('a page file without inMenu is not in the menu, and putting the page there writes the key', async () => {
+  const silent = async (dir: string) => {
+    const f = join(dir, 'pages/menu.json')
+    const was = await readFile(f, 'utf8')
+    await writeFile(f, was.replace(/\s*"inMenu": \w+,/, ''))
+  }
+  const page = (r: Awaited<ReturnType<typeof run>>) =>
+    r.again.doc!.pages.find(p => p.id === 'menu')!
+  const raw = async (dir: string) =>
+    parseFile(await read(dir, 'pages/menu.json')).value as object
+  const renamed = await run(
+    [{ op: 'setPage', page: 'menu', title: 'Food' }],
+    silent,
+  )
+  assert.equal(page(renamed).inMenu, false)
+  assert.ok(!('inMenu' in (await raw(renamed.dir))))
+  const put = await run([{ op: 'setPage', page: 'menu', inMenu: true }], silent)
+  assert.equal(page(put).inMenu, true)
+  assert.equal(((await raw(put.dir)) as { inMenu?: boolean }).inMenu, true)
+})
+
 test('print round-trips through setSite, and null removes the key', async () => {
   const site = async (dir: string) =>
     parseFile(await read(dir, 'site.json')).value as { print?: unknown }

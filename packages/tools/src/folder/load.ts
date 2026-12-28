@@ -935,7 +935,7 @@ async function build(
     pages.push({
       icon: '',
       on: true,
-      inMenu: true,
+      inMenu: false,
       inFooter: false,
       ...fields,
       root,

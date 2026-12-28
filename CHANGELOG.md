@@ -79,6 +79,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **Breaking: a page file without `inMenu` is not in the menu.** It was in the header menu, while a page added by an operation was not. Before you upgrade, write `"inMenu": true` in each page file that leaves the key out and should stay listed; a menu that loses its last link is not drawn. Pages made by `culm init` and by a write state the key.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
 - **A CSS value read only in part is refused.** `border: "1px solid var(--brand)"` became the line colour, `flex: "1 1 300px"` lost its basis, `row-reverse` became `row`, and a fifth shadow was dropped, each with a note or none. `thin`, `medium`, `thick`, `oblique` and `line-through` are now carried over, and `border: "none"` or `shadow: "none"` in a layer or a patch takes the border or shadow away.
 - **`style` and a style written as an attribute add up.** `<Column gap={24} style={{ padding: 8 }}>` lost the gap. A key given twice is refused.
