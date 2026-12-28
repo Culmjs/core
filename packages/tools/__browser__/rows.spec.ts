@@ -98,6 +98,19 @@ const until = (p: Page, js: string) =>
   p.evaluate(
     `new Promise((ok, no) => { const end = Date.now() + 5000, look = () => (${js}) ? ok(1) : Date.now() > end ? no(Error('never')) : setTimeout(look, 20); look() })`,
   )
+/** The same across a page load, which ends what is evaluated in the page that goes. */
+const arrive = async (p: Page, path: string) => {
+  for (let i = 0; i < 100; i++) {
+    const there = await p
+      .evaluate(
+        `location.pathname == '${path}' && document.readyState == 'complete'`,
+      )
+      .catch(() => false)
+    if (there) return
+    await new Promise(ok => setTimeout(ok, 50))
+  }
+  assert.fail(`never at ${path}`)
+}
 /** A key press on what holds the focus, as a person at a keyboard makes it. */
 const key = async (p: Page, k: 'Enter' | 'Escape') => {
   await p.key(k, true)
@@ -691,6 +704,16 @@ test('after a change of page in place each press does one thing, and no listener
     [
       choice('find', { input: 'search' }, { filter: 'trains', field: 'code' }),
       pressing('Price', { sort: 'trains', field: 'price' }),
+      // it starts on an order, also on a page that came in place
+      choice(
+        'by',
+        {
+          input: 'select',
+          value: 'price desc',
+          options: [{ label: 'Dear', value: 'price desc' }],
+        },
+        { sort: 'trains' },
+      ),
       counting,
       trains([said('t', 'code'), details({ id: 'open' })]),
       sheet([
@@ -702,7 +725,7 @@ test('after a change of page in place each press does one thing, and no listener
     ],
     { site: { navigation: 'swap' } },
   )
-  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+  assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
   await p.evaluate(
     `(() => { window.was = 1; window.added = 0; const add = window.addEventListener; window.addEventListener = function (...a) { window.added++; return add.apply(this, a) }; const a = document.createElement('a'); a.href = '/b'; a.id = 'go'; document.querySelector('main').append(a) })()`,
   )
@@ -716,7 +739,7 @@ test('after a change of page in place each press does one thing, and no listener
     )
     // the same window: the page was not loaded in full
     assert.equal(await p.evaluate('window.was'), 1)
-    assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
+    assert.equal(await seen(p), 'N1,N3,N2 3 of 3')
     // a press wired twice would sort up and turn round
     await press(p, 'Price')
     assert.equal(await seen(p), 'N2,N3,N1 3 of 3')
@@ -1211,13 +1234,19 @@ for (const live of [false, true])
       await settled('ready')
       assert.deepEqual(await p.evaluate(now), ['To Århus page', 'ready', 'S2'])
       calls.length = 0
+      wait[stop(1)] = 200
       await press(0)
       for (let i = 0; i < 100 && !calls.length; i++)
         await new Promise(ok => setTimeout(ok, 20))
       wait[stop(2)] = -1
+      // a list that follows its value asks again only after 300 ms, and that answer comes before
+      await p.evaluate(
+        `window.drawn = 0, new MutationObserver(m => window.drawn += m.flatMap(x => [...x.addedNodes]).length).observe(document.querySelector('dialog ul'), { childList: true })`,
+      )
       assert.deepEqual(await press(1), ['To Århus page', 'loading'])
       await settled('error')
       await new Promise(ok => setTimeout(ok, 600))
+      assert.equal(await p.evaluate('window.drawn'), 0)
       assert.deepEqual(await p.evaluate(now), ['To Århus page', 'error'])
       // another row with the same question keeps the answer it has
       wait[stop(1)] = 0
@@ -1305,15 +1334,9 @@ test('after Back the rows follow what the fields show again', async t => {
   await p.evaluate(`document.querySelector('input[type=checkbox]').click()`)
   assert.equal(await seen(p), 'N3,N2 2 of 3')
   await p.evaluate(`location.href = '/b'`)
-  await until(
-    p,
-    `location.pathname == '/b' && document.readyState == 'complete'`,
-  )
+  await arrive(p, '/b')
   await p.evaluate(`history.back()`)
-  await until(
-    p,
-    `location.pathname == '/' && document.readyState == 'complete'`,
-  )
+  await arrive(p, '/')
   // whichever way the browser brings the page back, with what was typed or without it
   const shown = () =>
     p.evaluate(
@@ -1652,6 +1675,16 @@ test('a second run changes nothing, a count is written only when it changes, and
     ),
     pressing('Late', { value: 'train', to: 'late' }),
     counting,
+    choice(
+      'by',
+      {
+        input: 'select',
+        label: 'Sort',
+        placeholder: 'As built',
+        options: [{ label: 'Last', value: 'code desc' }],
+      },
+      { sort: 'trains' },
+    ),
     {
       ...node('trains', 'table', [
         node('hr', 'table-row', [
@@ -1677,7 +1710,11 @@ test('a second run changes nothing, a count is written only when it changes, and
   await p.evaluate(
     `window.counted = 0, new MutationObserver(m => window.counted += m.length).observe(document.querySelector('[role=status]'), { subtree: true, childList: true, characterData: true })`,
   )
+  await write(p, 'select', 'code desc')
   await p.evaluate(ROWS_SCRIPT)
+  // a second one would take this order for the one the page was built in
+  await write(p, 'select', '')
+  assert.equal(await seen(p), 'N1,N2,N3 3 of 3')
   await press(p, 'Code')
   await press(p, 'Code')
   assert.equal(await seen(p), 'N3,N2,N1 3 of 3')
