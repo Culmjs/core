@@ -156,7 +156,7 @@ const SIGNS: Record<string, [string, ...[string, string][]]> = {
       'be bs ca de doi en en-ae en-as en-bi en-gu en-jp en-mh en-mp en-ph en-pr en-um en-us en-vi es-us et fa fi fil fr-ca ga ha he hu ig ja ks lb lv mi ml or ru sd-deva sd-in sl sr su ta th tr uk vi xh yue',
     ],
     ['JPY', 'bg en-au eo es fr hr it ka lt mk nb nn no pl ro sk sv ti'],
-    ['JP¥', 'en-001 ks-deva'],
+    ['JP¥', 'en-001 ks-deva yue-hans'],
   ],
   CNY: [
     'CN¥',

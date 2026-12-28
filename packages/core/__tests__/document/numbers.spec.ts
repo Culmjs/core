@@ -60,7 +60,7 @@ const seen = (s: string) => s.replace(/[\u200e\u200f\u061c]/g, '')
 /** Where a yen is JP¥ and CLDR has ¥: its readers may take that for the yuan. And Kurmanji in Iraq, as below. */
 const SIGNS_DIFFER = [
   'ku-Latn-IQ USD',
-  ...['yue-CN', 'yue-Hans-CN', 'yue-Hant-CN'].map(l => `${l} JPY`),
+  ...['yue-CN', 'yue-Hans', 'yue-Hans-CN', 'yue-Hant-CN'].map(l => `${l} JPY`),
   ...['zh-HK', 'zh-MO', 'zh-TW', 'zh-Hant', 'zh-Hant-HK', 'zh-Hant-MO'].map(
     l => `${l} JPY`,
   ),

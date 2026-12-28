@@ -182,6 +182,13 @@ test('a chart in a group is named by its own label: a group is one image, so it 
   )
   assert.match(svg(group('Rye', bare)), /aria-label="Rye"/)
   assert.match(svg(group(undefined, bare)), /aria-hidden="true"/)
+  // a text is said once: the group's own again, or a wide and a narrow drawing of one chart
+  const loaves = chart({}, { slot })
+  assert.match(svg(group('Loaves', loaves)), /aria-label="Loaves"/)
+  assert.match(
+    svg(group(undefined, loaves, { ...loaves, id: 'd' })),
+    /aria-label="Loaves"/,
+  )
   // a group in a group
   const inner = { ...group(undefined, chart({}, { slot })), id: 'h', slot }
   assert.match(svg(group(undefined, inner)), /aria-label="Loaves"/)

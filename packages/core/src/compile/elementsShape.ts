@@ -783,7 +783,7 @@ export function shapeElement(b: Build): HtmlNode {
   )
   const geo = geometry(w, p, g, pt, undefined, 'own', b.ctx)
   const label =
-    [p.label, ...(g.type === 'group' ? chartLabels(w) : [])]
+    [...new Set([p.label, ...(g.type === 'group' ? chartLabels(w) : [])])]
       .filter(l => typeof l === 'string' && l)
       .join(', ') || undefined
   const allDefs = [...(pt.defItems ?? []), ...geo.defs]
