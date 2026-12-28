@@ -679,11 +679,11 @@ const lies = (w: Node) =>
   [w.style?.base, w.style?.tablet].some(
     d => d?.position === 'absolute' || d?.position === 'fixed',
   )
-/** Whether a block is drawn up over the one before it by a margin. */
+/** Whether a block is drawn up over the one before it by a margin of a line or more; less is a nudge, which covers nothing. */
 const drawnUp = (w: Node) => {
   const m = w.style?.base?.margin
   const top = Array.isArray(m) ? m[0] : m
-  return typeof top === 'number' && top < 0
+  return typeof top === 'number' && top <= -16
 }
 /** How many letters a printed page has of a block. */
 const letters = (w: Node): number =>
