@@ -17,7 +17,7 @@ import {
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
 import { joinsFirst } from '../document/names.ts'
-import { panelShows, tabsOf } from '../document/tabs.ts'
+import { panelLooks, panelShows, tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
@@ -126,6 +126,7 @@ import {
   turnedAt,
   turnedLines,
   FIT_CSS,
+  important,
   isRow,
   fitSize,
   fitsExactly,
@@ -418,6 +419,7 @@ export function prepareStyles(
     ctx.print && ctx.mode === 'live'
       ? printInk(t, ctx.look, siteStyles)
       : undefined
+  const panels = ctx.print && ctx.mode === 'live' ? panelLooks(t) : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
     string,
@@ -1264,6 +1266,24 @@ export function prepareStyles(
           `${minHeight === undefined ? 'min-height:auto' : declCss({ minHeight }, declStyle)}!important`,
           `${padding === undefined ? 'padding-bottom:0' : declCss({ padding }, declStyle)}!important`,
         )
+      }
+      // what is in a panel of tabs prints in the look of the entry that shows the panel; a width layer or `print` that says the same comes after it
+      // shortcut: a key the width layers set too keeps its base value on a sheet on its side, write it under a width of its own when a page needs that
+      const later = Object.assign({}, st.tablet, st.md, st.print) as Decl
+      for (const x of Array.isArray(st.when) ? st.when : []) {
+        if (!x?.is || panels!.get(w.id)?.get(x.state) !== x.is) continue
+        for (const [part, said] of whenDecls(x)) {
+          if (part !== 'decl' && !(part === 'dark' && ctx.look.dark === 'dark'))
+            continue
+          const d = pick(
+            said,
+            keysOf.filter(k => k !== 'hidden' && later[k] === undefined),
+          )
+          if (TF.some(k => d[k] !== undefined))
+            Object.assign(d, pick(st.base, TF), pick(said, TF))
+          const css = layerCss(d, true)
+          if (css) r.print.push(important(css))
+        }
       }
       if (declsOf(st).some(d => d.clampLines) && !st.print?.clampLines)
         r.print.push(

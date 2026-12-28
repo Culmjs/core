@@ -534,6 +534,10 @@ export const FIT_CSS =
 export const isRow = (w: Node): boolean =>
   (w.style?.base?.direction ?? w.kind) === 'row'
 
+/** Declarations written so that they win over a state, a width or an animation. */
+export const important = (css: string) =>
+  css.replace(/;(?![^()]*\))|$/g, m => `!important${m}`)
+
 /** A details marker drawn in CSS: a plus that turns to a cross, or a chevron that turns over, at the end of the summary. `slide` (the details' `transition.opening`) slides the content's height, before the fold rules so a fold wins. `foldOn` keeps the content shown (and the summary inert) where the browser can show a closed details' content: past the end of the width layer it names, everywhere for "never". */
 export const detailsRules =
   (

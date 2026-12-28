@@ -40,6 +40,27 @@ export function panelShows(w: Node): { state: string; is: string } | undefined {
     : undefined
 }
 
+/** The states a printed panel stands for, by node id: the panel is in the look of the entry that shows it, and so is each block inside that reads the same state. */
+export function panelLooks(
+  root: Node,
+): Map<string, ReadonlyMap<string, string>> {
+  const out = new Map<string, ReadonlyMap<string, string>>()
+  const visit = (w: Node, held: ReadonlyMap<string, string>) => {
+    const own = (Array.isArray(w.state) ? w.state : []).map(s => s?.name)
+    const shows = tabsOf(w) === 'panel' ? panelShows(w) : undefined
+    let is = held
+    if (shows || own.some(name => held.has(name)))
+      is = new Map([
+        ...[...held].filter(([name]) => !own.includes(name)),
+        ...(shows ? [[shows.state, shows.is] as const] : []),
+      ])
+    if (is.size) out.set(w.id, is)
+    for (const c of Array.isArray(w.children) ? w.children : []) visit(c, is)
+  }
+  visit(root, new Map())
+  return out
+}
+
 export type TabAttrs = Record<string, string | number>
 
 /**

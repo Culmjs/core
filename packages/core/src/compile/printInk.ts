@@ -10,7 +10,7 @@ import type {
   Style,
   When,
 } from '../document/index.ts'
-import { tabsOf } from '../document/tabs.ts'
+import { panelLooks, tabsOf } from '../document/tabs.ts'
 import { walk } from '../document/tree.ts'
 import { effectivePlacement } from '../layout/placement.ts'
 import { contrast, mix, siteColors } from '../style/colors.ts'
@@ -96,6 +96,7 @@ export function printInk(
   const dark = scheme === 'dark'
   // the values a layer that paints asks of each state, and the widths
   const asked = new Map<string, Set<string | number>>()
+  const panels = panelLooks(tree)
   const ask = (k: string, v: string | number) =>
     asked.set(k, (asked.get(k) ?? new Set()).add(v))
   const whens = (st: Style) => (Array.isArray(st.when) ? st.when : [])
@@ -130,6 +131,7 @@ export function printInk(
     const is = new Map(h.is)
     for (const s of w.state ?? []) is.delete(s.name)
     if (st.base?.queryWidth) is.delete('')
+    for (const [name, value] of panels.get(w.id) ?? []) is.set(name, value)
     let all = [is]
     const fork = (k: string) => {
       const values = [k ? 'any other' : 0, ...asked.get(k)!]
@@ -295,7 +297,15 @@ export function printInk(
     else if (w.kind === 'list')
       // the browser's own marker, and one the sheet draws; a list of two rules, as `:is()` takes no pseudo-element
       for (const tail of ['>::marker', '>::before']) colour(tail, plain)
-    if (tabsOf(w) === 'panel') colour('::before', plain)
+    // nobody sees a panel's name on the screen: it is judged by the sheet alone
+    if (tabsOf(w) === 'panel' && !own)
+      colour(
+        '::before',
+        inkFor(
+          views.map(v => ({ ...v, screen: undefined })),
+          v => [v.color],
+        ),
+      )
     if (rules.length) out.set(w.id, rules)
   }
   const visit = (w: Node, held: Held[]) => {
