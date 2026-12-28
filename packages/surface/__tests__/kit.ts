@@ -84,6 +84,44 @@ export function registry(): Registry {
   return r
 }
 
+/** A map the page draws, and `P` with it. */
+export const TRIP: Plugin = {
+  name: 'trip',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  islands: [
+    {
+      name: 'map',
+      drawn: 'host',
+      size: { h: 320 },
+      settings: [
+        { key: 'places', label: 'Place ids, with commas', type: 'text' },
+        { key: 'zoom', label: 'Zoom', type: 'number', min: 1, max: 18 },
+        { key: 'more', label: 'More', type: 'link' },
+      ],
+    },
+  ],
+}
+export const trip = (more: Partial<SurfaceOptions> = {}) => {
+  const r = registry()
+  r.use(TRIP)
+  return make({ registry: r, profile: { ...P, islands: ['map'] }, ...more })
+}
+export const mapNode = (settings: object = { places: 'louvre', zoom: 13 }) => ({
+  id: 'm',
+  kind: 'island',
+  props: { island: 'map', settings },
+  children: [
+    {
+      id: 'mf',
+      kind: 'text',
+      props: { runs: [{ text: 'They are 15 minutes apart on foot.' }] },
+    },
+  ],
+})
+
 export const text = (id: string, words: string, more: object = {}) =>
   ({
     op: 'add',
@@ -185,6 +223,7 @@ const WEB = 'https://example.com/'
 const EVERY_PROFILE: SurfaceProfile = {
   ...P,
   kinds: [...PROFILE.kinds, 'icon'],
+  islands: ['map'],
   elements: 100000,
   depth: 100,
 }
@@ -448,6 +487,10 @@ function byHand(): Node[] {
         }),
       ],
     }),
+    n('map', 'island', {
+      props: mapNode().props,
+      children: [word('mfall', [{ text: 'Map' }])],
+    }),
     shape('s1', { type: 'rect', radius: [1, 2, 3, 4] }),
     shape('s2', { type: 'ellipse' }),
     shape('s3', { type: 'polygon', sides: 5 }),
@@ -554,6 +597,7 @@ export function everything(): {
   options: SurfaceCompileOptions
 } {
   const reg = registry()
+  reg.use(TRIP)
   const doc = surfaceDoc(...generated(reg), ...byHand(), ...blocks(reg))
   return {
     doc,
@@ -607,6 +651,11 @@ export const HOSTILE_PATCHES: {
   patch: unknown
   reason: RegExp
 }[] = [
+  {
+    name: "a slot of the page's own",
+    patch: holding({ a: el('slot', { name: 'title' }) }),
+    reason: /an attribute that is not allowed: name/,
+  },
   ...[null, [], { a: 'x' }, { a: 1.5 }].map(reset => ({
     name: `reset ${JSON.stringify(reset)}`,
     patch: holding({ a: el('p') }, { reset }),

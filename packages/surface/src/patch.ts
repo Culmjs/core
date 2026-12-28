@@ -50,7 +50,7 @@ export function changed(
 
 /** What the mount of 0.0.1-beta.10 refuses, and a drawing can do without: a page that was open over the server's update runs it. An attribute or a tag that the mount learns later goes here too. */
 const NEW_ATTRS = new Set(
-  'aria-describedby aria-invalid aria-pressed aria-sort clip-rule data-row fill-opacity fill-rule filterunits max min opacity scope step stroke-dasharray stroke-miterlimit stroke-opacity transform'.split(
+  'aria-describedby aria-invalid aria-pressed aria-sort clip-rule data-i data-i-c data-row fill-opacity fill-rule filterunits max min opacity scope step stroke-dasharray stroke-miterlimit stroke-opacity transform'.split(
     ' ',
   ),
 )
@@ -63,6 +63,7 @@ const OLD_TAG: Record<string, string> = {
   figcaption: 'div',
   figure: 'div',
   polyline: 'g',
+  slot: 'div',
   thead: 'tbody',
 }
 /** What that mount would report wrong or never: its entry stays as it is, so the mount refuses it and the page can reload. */
@@ -75,7 +76,10 @@ const isNewControl = (e: PatchElement): boolean =>
 const older = (e: PatchElement): PatchElement => ({
   tag: OLD_TAG[e.tag] ?? e.tag,
   attrs: Object.fromEntries(
-    Object.entries(e.attrs).filter(([name]) => !NEW_ATTRS.has(name)),
+    Object.entries(e.attrs).filter(
+      ([name]) =>
+        !NEW_ATTRS.has(name) && !(e.tag === 'slot' && name === 'name'),
+    ),
   ),
   content: e.content.map(c =>
     typeof c !== 'string' && 'tag' in c ? older(c) : c,

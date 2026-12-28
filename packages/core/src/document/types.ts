@@ -985,6 +985,8 @@ export type SurfaceProfile = {
   depth: number
   /** Ids of the components (package pieces) the surface may hold and draw as instances. Absent: none. */
   pieces?: string[]
+  /** Names of the islands the surface may hold, each registered with `drawn: "host"` and drawn by the page that mounts it. Absent: none. */
+  islands?: string[]
 }
 
 export type Node = {

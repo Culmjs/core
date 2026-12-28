@@ -38,6 +38,18 @@ export function islandElement(b: Build): HtmlNode {
   const where = def ? runsIn(def, p) : 'refused'
   const reserve = (h: number) =>
     `${attrs.style ? attrs.style + ';' : ''}min-height:${h}px`
+  // the mount puts the element the product draws in at the slot; until then, and without it, the slot shows the fallback
+  if (ctx.surface)
+    return el(
+      'div',
+      {
+        ...a,
+        ...(def && { style: reserve(def.size.h) }),
+        'data-i': p.island as string,
+        'data-i-c': JSON.stringify(p.settings ?? {}),
+      },
+      [el('slot', { name: `i-${attrs['data-id'] as string}` }, b.kids())],
+    )
   // Fails closed: only an island that runs in the page is given to the page's script, and only one that runs framed gets a frame. Validation says why for the rest.
   if (def && where === 'page') {
     a.style = reserve(def.size.h)

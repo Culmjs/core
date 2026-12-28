@@ -53,7 +53,7 @@ const made = createSurface({
 - The profile does not list `instance` in `kinds`: an instance is allowed when its component is in `profile.pieces`.
 - A name in `profile.pieces` that the product did not supply is refused at `createSurface` (`INVALID_DOCUMENT`, path `profile.pieces`). Two supplied pieces with one id are refused (`INVALID_DOCUMENT`, path `pieces`). A document with components is refused (`surface.document`).
 - A supplied piece the profile does not name is refused when an instance of it is added (`surface.piece`).
-- A piece holding an island is refused (`surface.island`). A surface runs no island.
+- A piece holding an island is refused (`surface.island`). The product draws the islands a surface may hold, see [What the page draws itself](#what-the-page-draws-itself).
 - The generating agent may place a supplied piece (an `instance` node) and set its settings and overrides. Those are checked on the unrolled tree, with the same rules as a plain node, so a link file, a layer, a fixed position, an image `src` or a password field cannot come in through an override. The agent never edits the piece's own tree: an operation aimed at `{ component: <id> }` is refused (`surface.piece`), and so is an operation on any page but `home`.
 - In a stream the outline spelling places a piece as `instance.i2 $component=<id>`; the `$` form sets the node's own field (`component=<id>` would be a setting, and is refused). The core spelling is `{ "op": "add", ..., "node": { "id": "i2", "kind": "instance", "component": "<id>" } }`. `describeSurface` does not teach either spelling; tell the model in your own prompt.
 - The parts of an instance are drawn with ids `<instance>.<part>` (`c1.title`), and a press on a part's button reports that id as `node`.
@@ -146,7 +146,7 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` and `path` where a
 | `surface.fieldKey`     | A field of a form with an action that has no key                                                                                                                                                                                                                               |
 | `surface.formRepeat`   | A form with an action that repeats its fields or submit buttons                                                                                                                                                                                                                |
 | `surface.height`       | A size written in `vh`, because a surface has no set height                                                                                                                                                                                                                    |
-| `surface.island`       | An island                                                                                                                                                                                                                                                                      |
+| `surface.island`       | An island, unless the profile's `islands` names it and it is registered with `drawn: "host"`; one in repeated rows or in a piece                                                                                                                                               |
 | `surface.kind`         | A kind its profile does not list                                                                                                                                                                                                                                               |
 | `surface.math`         | Math in a text run                                                                                                                                                                                                                                                             |
 | `surface.motion`       | Motion on a node, and custom effects on the document                                                                                                                                                                                                                           |
@@ -269,6 +269,66 @@ A `move` has the row and the keys of the rows it is between now. Put the rows in
 
 `v` and `revision` say which state the person was looking at. Pass `revision` on, and a batch that answers an event made on an older document is refused: `apply(ops, { baseRevision: event.revision })`. `v` also changes when only the rows, the layout or the scheme did. `surface.revision`, `surface.v` and `surface.id` read the present ones. A mount before 0.0.1-beta.11 sends neither.
 
+## What the page draws itself
+
+A map, a chart library or a player has code of its own, and a surface runs none. An island with `drawn: "host"` is a place for it: the product declares it, and the page that mounts the surface draws it.
+
+```ts
+registry.use({
+  name: 'trip',
+  version: 1,
+  api: [API_VERSION],
+  runs: ['build'],
+  trust: 'declarative',
+  islands: [
+    {
+      name: 'map',
+      drawn: 'host',
+      size: { h: 320 },
+      settings: [
+        { key: 'places', label: 'Place ids, with commas', type: 'text' },
+        { key: 'zoom', label: 'Zoom', type: 'number', min: 1, max: 18 },
+      ],
+    },
+  ],
+})
+const profile = { kinds, blocks, layout, elements, depth, islands: ['map'] }
+```
+
+```json
+{
+  "id": "m",
+  "kind": "island",
+  "props": { "island": "map", "settings": { "places": "louvre,orsay" } },
+  "children": [
+    {
+      "id": "mf",
+      "kind": "text",
+      "props": { "runs": [{ "text": "The two are 15 minutes apart on foot." }] }
+    }
+  ]
+}
+```
+
+```ts
+mountSurface(el, {
+  onAction,
+  islands: {
+    map(box, settings, ctx) {
+      const map = drawMap(box, settings)
+      ctx.on('settings', next => map.update(next))
+      return () => map.remove()
+    },
+  },
+})
+```
+
+`profile.islands` names every island this surface may hold; any other is refused (`surface.island`), and so is a name in it that is not registered with `drawn: "host"` (`INVALID_DOCUMENT`). `island` need not be in `profile.kinds`. Such an island has no `module`, `budget` or `load`, and a page of a site cannot hold it.
+
+`box` is an element of the page's own DOM, shown through a slot, so the page's style sheets and scripts reach it and nothing else of the surface. It is as high as `size.h`. New settings go to the `settings` listener, or, without one, the function runs again after its clean-up. The clean-up also runs when the island goes and on `destroy`. The children show when the page has no function of that name, as in an MCP Apps host and with a mount before 0.0.1-beta.11, or when it throws.
+
+The model may have chosen the settings: they are of the declared types and inside their bounds, and are otherwise only text. Do not put them into markup, or take one for an address you have not checked.
+
 ## Rows
 
 A data source may declare `key`, naming a text or number field. Key values are checked only when a surface is compiled. Site builds ignore `key`.
@@ -342,14 +402,16 @@ A full state is reconciled with the elements already there, so typed text surviv
 
 A generating model chooses what a surface holds, and the surface runs inside the product's page. Each row has a passing test.
 
-| Threat                                                            | Control                                                                                                                   | Test                                                                                                                                                                                                                                                                                    |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Generated UI injects markup or script                             | Operations are validated. The mount never parses markup and accepts only listed tags, attribute names and address schemes | `packages/surface/__browser__/surface.spec.ts`: `security: injected markup and script are refused`. `packages/surface/__browser__/mount.spec.ts`: `a refused patch throws and changes nothing`                                                                                          |
-| Generated UI navigates the product page                           | Links, submits and `goTo` never navigate. They are reported                                                               | `packages/surface/__browser__/surface.spec.ts`: `CUJ 9: a link reaches onAction and the page stays; a form with no action goes nowhere`. `packages/surface/__browser__/mount.spec.ts`: `a goTo trigger reaches onAction and the page stays`                                             |
-| Generated UI imitates a sign-in form                              | Password fields are refused. A profile can leave out fields                                                               | `packages/core/__tests__/validate/surface.spec.ts` (`surface.password`)                                                                                                                                                                                                                 |
-| A surface reads or writes the page's storage or styles            | No script that touches storage runs. Shadow root                                                                          | `packages/surface/__browser__/surface.spec.ts`: `CUJ 9 and security: the page storage and styles are untouched`                                                                                                                                                                         |
-| Generated UI sends data out, or calls the product's own addresses | `src` is refused. Every document file address goes through `links.file`                                                   | `packages/core/__tests__/compile/surface.spec.ts`: `the only file addresses are the ones links.file gave`. `packages/surface/__browser__/surface.spec.ts`: `CUJ 9 and security: hostile values load only what links.file returned, and nothing escapes the host`                        |
-| Generated UI draws over the product page                          | Pinned, fixed, popover and dialog content is refused. The host is contained                                               | `packages/surface/__browser__/surface.spec.ts`: `CUJ 9 and security: hostile values load only what links.file returned, and nothing escapes the host`. `packages/core/__tests__/validate/surface.spec.ts`: `a surface refuses what a generated panel must not hold` (`surface.overlay`) |
+| Threat                                                            | Control                                                                                                                                      | Test                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Generated UI injects markup or script                             | Operations are validated. The mount never parses markup and accepts only listed tags, attribute names and address schemes                    | `packages/surface/__browser__/surface.spec.ts`: `security: injected markup and script are refused`. `packages/surface/__browser__/mount.spec.ts`: `a refused patch throws and changes nothing`                                                                                          |
+| Generated UI navigates the product page                           | Links, submits and `goTo` never navigate. They are reported                                                                                  | `packages/surface/__browser__/surface.spec.ts`: `CUJ 9: a link reaches onAction and the page stays; a form with no action goes nowhere`. `packages/surface/__browser__/mount.spec.ts`: `a goTo trigger reaches onAction and the page stays`                                             |
+| Generated UI imitates a sign-in form                              | Password fields are refused. A profile can leave out fields                                                                                  | `packages/core/__tests__/validate/surface.spec.ts` (`surface.password`)                                                                                                                                                                                                                 |
+| A surface reads or writes the page's storage or styles            | No script that touches storage runs. Shadow root                                                                                             | `packages/surface/__browser__/surface.spec.ts`: `CUJ 9 and security: the page storage and styles are untouched`                                                                                                                                                                         |
+| Generated UI sends data out, or calls the product's own addresses | `src` is refused. Every document file address goes through `links.file`                                                                      | `packages/core/__tests__/compile/surface.spec.ts`: `the only file addresses are the ones links.file gave`. `packages/surface/__browser__/surface.spec.ts`: `CUJ 9 and security: hostile values load only what links.file returned, and nothing escapes the host`                        |
+| Generated UI draws over the product page                          | Pinned, fixed, popover and dialog content is refused. The host is contained                                                                  | `packages/surface/__browser__/surface.spec.ts`: `CUJ 9 and security: hostile values load only what links.file returned, and nothing escapes the host`. `packages/core/__tests__/validate/surface.spec.ts`: `a surface refuses what a generated panel must not hold` (`surface.overlay`) |
+| Generated UI runs the product's own drawing code as it likes      | Only an island named in `profile.islands` is placed, with settings of its declared types. No code, address or markup comes from the document | `packages/surface/__tests__/create.spec.ts`: `a surface holds an island the page draws, only one its profile lists, and nothing else of an island`                                                                                                                                      |
+| Generated UI agrees to something for the person                   | A field with `required` cannot be `checked` by the document, and no schema of an action offers it                                            | `packages/surface/__tests__/create.spec.ts`: `a box that must be ticked is ticked by the person alone`                                                                                                                                                                                  |
 
 ## Not prevented
 

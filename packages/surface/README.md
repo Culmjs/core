@@ -189,6 +189,10 @@ How a patch gets from the server to `view.patch` is the product's own transport.
 
 Behaviour of the patch and the mount: [the patch](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-patch), [the mount](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#the-mount).
 
+## A map, or anything the page draws itself
+
+List an island in `profile.islands`, register it with `drawn: 'host'`, and give `mountSurface` the function that draws it: `mountSurface(el, { onAction, islands: { map(box, settings, ctx) { ... } } })`. The model can only place an island you listed and choose settings of the types you declared. See [surfaces.md](https://github.com/Culmjs/core/blob/main/docs/app/surfaces.md#what-the-page-draws-itself).
+
 ## Client mode
 
 Load the module when it is first needed (the path is wherever your product serves `client.js`):

@@ -71,7 +71,9 @@ const profileOk = (p: unknown) =>
   Number.isInteger(p.elements) &&
   Number.isInteger(p.depth) &&
   (p.pieces === undefined ||
-    (Array.isArray(p.pieces) && p.pieces.every(x => typeof x === 'string')))
+    (Array.isArray(p.pieces) && p.pieces.every(x => typeof x === 'string'))) &&
+  (p.islands === undefined ||
+    (Array.isArray(p.islands) && p.islands.every(x => typeof x === 'string')))
 
 /** Writes the tree as a renderer that takes no markup needs it: icons as elements, `vw` as pixels, and each style attribute as a class (`styles` maps the style to it, in the order first seen). */
 function finish(e: HtmlNode, width: number, styles: Map<string, string>) {

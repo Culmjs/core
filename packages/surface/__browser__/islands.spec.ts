@@ -1,0 +1,128 @@
+// What the page itself draws in a surface: a map, a chart library, anything with code of its own.
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { mapNode, trip } from '../__tests__/kit.ts'
+import { openProduct, type Product } from './fixtures/page.ts'
+
+let p: Product
+before(async () => {
+  p = await openProduct()
+})
+after(async () => {
+  await p?.close()
+})
+const ok = <T extends { ok: boolean }>(c: T) => {
+  assert.ok(c.ok, JSON.stringify(c))
+  return c as Extract<T, { ok: true }>
+}
+const add = (node: object) => ({
+  op: 'add' as const,
+  parent: 'homeroot',
+  index: 0,
+  node: node as never,
+})
+/** Mounts with `map` as the page's own code. */
+const mount = (map: string) =>
+  p.page.evaluate(`{
+    window.log = []
+    const el = document.querySelector('#host')
+    window.views.host = mountSurface(el, { onAction: e => events.push(e), islands: { map: ${map} } })
+    window.root = el.shadowRoot
+  }`)
+const log = () => p.page.evaluate<unknown[]>('window.log.splice(0)')
+const settings = (places: string) => ({
+  op: 'setProps' as const,
+  id: 'm',
+  props: { settings: { places } },
+})
+const fallback = () =>
+  p.page.evaluate(
+    `window.root.querySelector('[data-id=mf]')?.checkVisibility() ?? null`,
+  )
+const DRAWS = `(box, settings, ctx) => {
+  box.className = 'map'
+  box.textContent = settings.places
+  log.push(['draw', settings])
+  ctx.on('settings', next => { box.textContent = next.places; log.push(['settings', next]) })
+  return () => log.push('end')
+}`
+
+test('the page draws the island in its own DOM, in the place and the height the surface keeps for it', async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load({ rules: '.map{height:100%;background:rgb(1,2,3)}' })
+  await mount(DRAWS)
+  await p.send(s.snapshot())
+  assert.deepEqual(await log(), [['draw', { places: 'louvre', zoom: 13 }]])
+  assert.equal(await fallback(), false)
+  assert.deepEqual(
+    await p.page.evaluate(`(() => {
+      const b = document.querySelector('#host > .map'), r = b.getBoundingClientRect(), i = window.root.querySelector('[data-id=m]').getBoundingClientRect()
+      return [getComputedStyle(b).backgroundColor, r.height, r.top - i.top, r.width === i.width]
+    })()`),
+    ['rgb(1, 2, 3)', 320, 0, true],
+  )
+  // another patch leaves it alone; new settings are told
+  await p.send(ok(s.apply([add({ id: 't', kind: 'divider' })])).patch)
+  assert.deepEqual(await log(), [])
+  await p.send(ok(s.apply([settings('orsay')])).patch)
+  assert.deepEqual(await log(), [['settings', { places: 'orsay' }]])
+  // it goes with its block, and with the view
+  await p.send(ok(s.apply([{ op: 'remove', id: 'm' }])).patch)
+  assert.deepEqual(await log(), ['end'])
+  assert.equal(await p.page.evaluate(`document.querySelector('.map')`), null)
+  await p.send(ok(s.apply([add(mapNode())])).patch)
+  await p.page.evaluate('views.host.destroy()')
+  assert.deepEqual((await log()).at(-1), 'end')
+  assert.equal(
+    await p.page.evaluate(`document.querySelector('#host').childNodes.length`),
+    0,
+  )
+})
+
+test('without a listener new settings draw it again, after its end', async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load()
+  await mount(
+    `(box, { places }) => { log.push(places); return () => log.push('end ' + places) }`,
+  )
+  await p.send(s.snapshot())
+  await p.send(ok(s.apply([settings('orsay')])).patch)
+  assert.deepEqual(await log(), ['louvre', 'end louvre', 'orsay'])
+  assert.equal(
+    await p.page.evaluate(`document.querySelectorAll('#host > div').length`),
+    1,
+  )
+})
+
+test("the fallback shows when the page has no such function or it throws, and the throw is the page's to see", async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load()
+  await p.mount()
+  await p.send(s.snapshot())
+  assert.equal(await fallback(), true)
+  await p.load()
+  await p.page.evaluate(
+    `addEventListener('error', e => { log.push(e.message); e.preventDefault() })`,
+  )
+  await mount(`() => { throw new Error('no tiles') }`)
+  assert.equal(await p.send(s.snapshot()), true)
+  assert.equal(await fallback(), true)
+  assert.deepEqual(await log(), ['Uncaught Error: no tiles'])
+  // drawn once, not at every patch; new settings try again
+  await p.send(ok(s.apply([add({ id: 't', kind: 'divider' })])).patch)
+  assert.deepEqual(await log(), [])
+  await p.send(ok(s.apply([settings('orsay')])).patch)
+  assert.deepEqual(await log(), ['Uncaught Error: no tiles'])
+})
+
+test('the mount of beta.10 shows the fallback', async () => {
+  const s = trip()
+  ok(s.apply([add(mapNode())]))
+  await p.load({ mount: 'beta.10' })
+  await p.mount()
+  assert.equal(await p.send(s.snapshot()), true)
+  assert.equal(await fallback(), true)
+})

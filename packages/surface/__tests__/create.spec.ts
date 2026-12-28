@@ -11,7 +11,18 @@ import {
 import { createRegistry, plan } from '../../core/src/index.ts'
 import { createSurface } from '../src/index.ts'
 import type { Surface } from '../src/index.ts'
-import { home, listDoc, make, merge, P, registry, rows, text } from './kit.ts'
+import {
+  P,
+  home,
+  listDoc,
+  make,
+  mapNode,
+  merge,
+  registry,
+  rows,
+  text,
+  trip,
+} from './kit.ts'
 
 const create = (more: object = {}) =>
   createSurface({
@@ -1775,5 +1786,91 @@ test('a button moves its row only where a row has a key', () => {
   ] as const) {
     const p = refusal(fresh(), [op])
     assert.deepEqual([p.message, p.path], [message, path])
+  }
+})
+
+test('a surface holds an island the page draws, only one its profile lists, and nothing else of an island', () => {
+  const surface = trip()
+  const add = (node: object) => put('m', 'island', node)
+  const map = (settings?: object) => {
+    const node: Record<string, unknown> = { ...mapNode(settings) }
+    delete node.id
+    delete node.kind
+    return node
+  }
+  accepted(surface, [add(map())])
+  const { nodes, newer } = surface.snapshot()
+  assert.equal(newer!.m!.attrs['data-i'], 'map')
+  assert.deepEqual(JSON.parse(newer!.m!.attrs['data-i-c']!), {
+    places: 'louvre',
+    zoom: 13,
+  })
+  assert.deepEqual(nodes.m!.content, [
+    { tag: 'div', attrs: {}, content: [{ id: 'mf' }] },
+  ])
+  assert.deepEqual(newer!.m!.content, [
+    { tag: 'slot', attrs: { name: 'i-m' }, content: [{ id: 'mf' }] },
+  ])
+  const island = (props: object) => add({ props })
+  const listed =
+    'A surface cannot have an island its profile does not list. Use one of the allowed islands.'
+  for (const [op, message, path] of [
+    [island({ island: 'other' }), listed, 'props.island'],
+    [island({ island: '__proto__' }), listed, 'props.island'],
+    [
+      island({ island: 'map', settings: { nope: 1 } }),
+      'Island "map" has no setting "nope".',
+      'props.settings.nope',
+    ],
+    [
+      island({ island: 'map', run: 'in-page' }),
+      'The host draws it, so it has no run: remove run.',
+      'props.run',
+    ],
+    [
+      put('l', 'list', {
+        repeat: { source: 'tasks' },
+        children: [{ id: 'row', kind: 'box', children: [mapNode()] }],
+      }),
+      'A surface cannot have an island in repeated rows. Move it out of them.',
+      'kind',
+    ],
+  ] as const) {
+    const p = refusal(trip(), [op])
+    assert.deepEqual([p.message, p.path], [message, path])
+  }
+  assert.deepEqual(refusal(trip(), [island({ island: 'other' })]).allowed, [
+    'map',
+  ])
+  for (const settings of [
+    { zoom: 99 },
+    { zoom: 'x' },
+    { places: { a: 1 } },
+    { places: 'x'.repeat(501) },
+    { more: { url: 'javascript:alert(1)' } },
+    JSON.parse('{"__proto__":{"zoom":1}}') as object,
+  ])
+    refusal(trip(), [add(map(settings))])
+  // markup in a text is only text
+  accepted(trip(), [add(map({ places: '<img onerror=alert(1)>' }))])
+  // no profile that lists it, no island: the sentence of before
+  assert.equal(
+    refusal(make(), [add(map())]).message,
+    'A surface cannot have an island. Use one of the allowed kinds.',
+  )
+  for (const [r, islands] of [
+    [registry(), ['map']],
+    [registry(), ['stock']],
+    [registry(), [5]],
+    [registry(), 'map'],
+  ] as const) {
+    const bad = createSurface({
+      registry: r,
+      profile: { ...P, islands: islands as never },
+      look: LOOK,
+    })
+    assert.ok(!bad.ok)
+    assert.equal(bad.problems[0]!.code, 'INVALID_DOCUMENT')
+    assert.match(bad.problems[0]!.path!, /^profile/)
   }
 })

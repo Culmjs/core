@@ -231,6 +231,7 @@ function kindsOf(registry: Registry, profile: SurfaceProfile): string[] {
       kindSpec(k, registry.kinds()),
   )
   if (profile.pieces?.length) kinds.push('instance')
+  if (profile.islands?.length) kinds.push('island')
   return [...new Set(kinds)].slice(0, 50)
 }
 
@@ -412,6 +413,15 @@ export function surfaceProblems(
     repeat.group === undefined &&
     !!registry.source(repeat.source)?.key
 
+  const hosted = profile.islands ?? []
+  for (const name of hosted)
+    if (registry.island(name)?.drawn !== 'host')
+      refuse(
+        'island',
+        `The profile lists the island "${name.slice(0, 40)}", which is not registered with drawn "host".`,
+        undefined,
+        { code: 'INVALID_DOCUMENT', path: 'profile.islands' },
+      )
   const kinds = kindsOf(registry, profile)
   const check = (w: Obj, around: Around) => {
     const id = idOf(w)
@@ -429,8 +439,25 @@ export function surfaceProblems(
       })
     const { kind } = w
     const OTHER = 'Use one of the allowed kinds.'
-    if (kind === 'island') no('island', 'an island', 'kind', OTHER, kinds)
-    else if (kind === 'embed')
+    if (kind === 'island' && (!hosted.length || around.piece))
+      no('island', 'an island', 'kind', OTHER, kinds)
+    else if (kind === 'island') {
+      if (!hosted.includes((w.props as Obj | undefined)?.island as string))
+        no(
+          'island',
+          'an island its profile does not list',
+          'props.island',
+          'Use one of the allowed islands.',
+          hosted.slice(0, 50),
+        )
+      else if (around.repeat)
+        no(
+          'island',
+          'an island in repeated rows',
+          'kind',
+          'Move it out of them.',
+        )
+    } else if (kind === 'embed')
       no(
         'embed',
         'an embed',

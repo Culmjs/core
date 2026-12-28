@@ -4,6 +4,24 @@ export type MountOptions = {
   onAction(event: SurfaceEvent): void
   /** `false`: the words a patch changes are not read out, for a product that says so itself. */
   announce?: boolean
+  /**
+   * What draws each island of the surface's profile, by name: it gets an element of the page's own DOM, inside the surface, and the
+   * settings, which the model may have chosen. What it returns, if a function, runs when the island goes.
+   */
+  islands?: Record<
+    string,
+    (
+      box: HTMLElement,
+      settings: Record<string, unknown>,
+      ctx: {
+        /** Later settings, in place of a new call. */
+        on(
+          event: 'settings',
+          listener: (settings: Record<string, unknown>) => void,
+        ): void
+      },
+    ) => void | (() => void)
+  >
   /** The surface is at least as high as `el`, which has a `height` or a `min-height` of the page. */
   fill?: boolean
 }
