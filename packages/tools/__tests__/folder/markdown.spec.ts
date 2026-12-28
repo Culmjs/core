@@ -704,6 +704,52 @@ test('a text, a table, a page or a nesting past its limit is refused at its line
   )
 })
 
+test('a text that changes its style too often is refused at its line, in the words of a writer', async () => {
+  const said = (body: string) => refusals({ pages: { 'a.md': T + body } })
+  const names = (n: number) => '`a_b` and '.repeat(n)
+  const why = (line: number, what: string, n: number, then: string) => [
+    `pages/a.md:${line} This ${what} changes its style too often: ${n} pieces of code, bold, italic, links or line breaks, and about 25 fit with words between them. ${then}`,
+  ]
+  const item = 'Split it into two items.'
+  for (const [body, ...rest] of [
+    [names(26), 4, 'paragraph', 26, 'Split it into two paragraphs or a list.'],
+    [
+      `> a\n\n${'**a** _b_ [c](/) ~~d~~ '.repeat(7)}`,
+      6,
+      'paragraph',
+      28,
+      'Split it into two paragraphs or a list.',
+    ],
+    [
+      `a\n\n## ${names(26)}`,
+      6,
+      'heading',
+      26,
+      'Make it plainer, and put the rest in a paragraph below it.',
+    ],
+    [`- a\n- ${names(26)}`, 5, 'list item', 26, item],
+    // the box of a task is one more
+    [`- [x] ${names(25)}`, 4, 'list item', 25, item],
+    [`- [x] ${names(26)}`, 4, 'list item', 26, item],
+    [
+      `|a|\n|-|\n|b|\n|${names(26)}|`,
+      7,
+      'table cell',
+      26,
+      'Split it into two cells or rows, or write the table as a list.',
+    ],
+  ] as [string, number, string, number, string][])
+    assert.deepEqual(await said(body), why(...rest), body.slice(0, 12))
+  for (const body of [
+    names(25),
+    `## ${names(25)}`,
+    `- ${names(25)}`,
+    `|a|\n|-|\n|${names(25)}|`,
+    `- [x] ${names(24)}`,
+  ])
+    assert.deepEqual(await said(body), [], body.slice(0, 12))
+})
+
 test('a mark in code, in an address or inside a word is not counted, and one beside them is', async () => {
   const counted = async (body: string) =>
     /This text has ([\d,]+) groups/.exec(

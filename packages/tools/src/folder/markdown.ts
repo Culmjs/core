@@ -46,6 +46,15 @@ export const MD_LIMITS = {
   /** lists, quotes and styles inside each other */
   depth: 32,
 }
+/** The runs a text holds (`runs` of the text block): each change of style starts one. */
+const MAX_RUNS = 50
+const SPLIT = {
+  paragraph: 'Split it into two paragraphs or a list.',
+  heading: 'Make it plainer, and put the rest in a paragraph below it.',
+  'list item': 'Split it into two items.',
+  'table cell':
+    'Split it into two cells or rows, or write the table as a list.',
+}
 const count = (n: number) => n.toLocaleString('en')
 
 /** A value as a line holds it: `true`, `false`, a number, JSON, or else the text itself. Throws on broken JSON. */
@@ -488,6 +497,17 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     }
     return out
   }
+  /** The runs of one text, refused in a writer's words where they are more than a text holds. */
+  function fit(runs: Run[], line: number, what: keyof typeof SPLIT): Run[] {
+    if (runs.length <= MAX_RUNS) return runs
+    const pieces = runs.filter(r => 'br' in r || r.code || r.link || r.style)
+    no(
+      `This ${what} changes its style too often: ${pieces.length} pieces of code, bold, italic, links or line breaks, and about ${MAX_RUNS / 2} fit with words between them. ${SPLIT[what]}`,
+      line,
+    )
+    // refused once, not again as a block
+    return runs.slice(0, MAX_RUNS / 2)
+  }
   const plain = (runs: Run[]) =>
     runs.map(r => ('text' in r ? r.text : ' ')).join('')
 
@@ -747,7 +767,12 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
         if (item.task) {
           const box = { text: item.checked ? '☑ ' : '☐ ' }
           const first = children[0] as { props?: { runs?: Run[] } } | undefined
-          if (first?.props?.runs) first.props.runs.unshift(box)
+          if (first?.props?.runs)
+            first.props.runs = fit(
+              [box, ...first.props.runs],
+              start,
+              'list item',
+            )
           else
             children.push(
               text([...at, 'children', children.length], start, 'p', [box], {
@@ -786,7 +811,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
               kind: 'table-row',
               children: row.map((cell, c) => {
                 const its = [...own, 'children', c]
-                const runs = runsOf(cell.tokens, here)
+                const runs = fit(runsOf(cell.tokens, here), here, 'table cell')
                 return node(its, here, {
                   kind: 'table-cell',
                   style: {
@@ -875,7 +900,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
         case 'def':
           break
         case 'heading': {
-          const runs = runsOf(t.tokens ?? [], start)
+          const runs = fit(runsOf(t.tokens ?? [], start), start, 'heading')
           const level = `h${(t as Tokens.Heading).depth}`
           out.push(
             text(path, start, level, runs, {
@@ -915,7 +940,17 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
           }
           out.push(
             (inline.length === 1 && picture(path, start, inline[0]!)) ||
-              text(path, start, 'p', runsOf(inline, start), styleFor(...words)),
+              text(
+                path,
+                start,
+                'p',
+                fit(
+                  runsOf(inline, start),
+                  start,
+                  words[0] === 'list' ? 'list item' : 'paragraph',
+                ),
+                styleFor(...words),
+              ),
           )
           break
         }
