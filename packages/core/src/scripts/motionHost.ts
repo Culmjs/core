@@ -598,6 +598,11 @@ export function hostMotion(
           )[0] as PerformanceNavigationTiming
           if (nav && nav.type === 'navigate') show(':target')
         }
+        const watch = (el: Element, at: string, f: () => void) => {
+          const mo = new MO(f)
+          mo.observe(el, { attributeFilter: [at] })
+          abort(scope, () => disc(mo))
+        }
         if (scrub) {
           if (pointer)
             on(
@@ -611,8 +616,12 @@ export function hostMotion(
           syncView()
         } else if (tr === 'hover') {
           const sync = () =>
-            owner.matches(':hover,:focus-visible') ? play() : stop()
+            owner.matches(':is(:hover,:focus-visible):not(:disabled)')
+              ? play()
+              : stop()
           on(owner, 'mouseenter mouseleave focus blur', sync)
+          // a button may be switched under a pointer that rests on it
+          if (MO) watch(owner, 'disabled', sync)
           sync()
         } else if (tr === 'press') {
           type Input = KeyboardEvent & PointerEvent
@@ -634,6 +643,7 @@ export function hostMotion(
           on(owner, 'pointerdown keydown', ((k: Input) => {
             if (
               (k.key ? !k.repeat && /^(Enter| )$/.test(k.key) : !k.button) &&
+              !(owner as HTMLButtonElement).disabled &&
               held.add(id(k))
             )
               play()
@@ -645,10 +655,8 @@ export function hostMotion(
             h = locate(id, true)
           if (!h) return
           const sync = () =>
-              (active = h.getAttribute(at) === val) ? play() : stop(),
-            mo = new MO(sync)
-          mo.observe(h, { attributeFilter: [at] })
-          abort(scope, () => disc(mo))
+            (active = h.getAttribute(at) === val) ? play() : stop()
+          watch(h, at, sync)
           sync()
         }
       }

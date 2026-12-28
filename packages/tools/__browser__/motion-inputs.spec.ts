@@ -1571,3 +1571,89 @@ test('when a pointer owner collapses, restore its normal rendering until measura
     )
   })
 })
+
+for (const host of [false, true])
+  for (const trigger of ['hover', 'press'] as const)
+    test(`a button that a state has off at the start moves on ${trigger} once it is on, and not before${host ? ', on the script' : ''}`, async () => {
+      const go: Node = {
+        ...node('go', 'button'),
+        props: { label: 'Go on' },
+        style: {
+          when: [{ state: 'step', is: 'one', props: { disabled: true } }],
+        },
+        motion: {
+          trigger,
+          ...(host && { host: true }),
+          steps: [
+            {
+              target: 'self',
+              from: { opacity: 0.9 },
+              to: { opacity: 0.5 },
+              durationMs: 10000,
+            },
+          ],
+        },
+      }
+      const next: Node = {
+        ...node('next', 'button'),
+        props: { label: 'Choose' },
+        on: [{ on: 'click', do: { set: 'step', to: 'two' } }],
+      }
+      const r = compilePage(
+        siteWith([
+          {
+            ...node('box', 'column', [next, go]),
+            state: [{ name: 'step', values: ['one', 'two'], initial: 'one' }],
+          },
+        ]),
+        'home',
+        { registry: sampleRegistry() },
+      )
+      assert.ok(r.ok, JSON.stringify(r.problems))
+      const p = await browser.newPage()
+      try {
+        await p.setReducedMotion(false)
+        await p.answer(async url =>
+          new URL(url).pathname === '/'
+            ? { type: 'text/html', body: r.html }
+            : undefined,
+        )
+        assert.ok((await p.goto('https://site.culm.invalid/', 15000)).ok)
+        const at = (i: number) =>
+          p.evaluate<{ x: number; y: number }>(
+            `(()=>{const r=document.querySelectorAll('button')[${i}].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`,
+          )
+        const moves = `document.querySelectorAll('button')[1].getAnimations().filter(a=>a.playState==='running').length`
+        const go = await at(1)
+        const tryIt = async () => {
+          await p.pointer(1, 890)
+          await p.pointer(go.x, go.y, trigger === 'press' ? 'down' : undefined)
+          await p.evaluate(`new Promise(r=>setTimeout(r,80))`)
+          const n = await p.evaluate<number>(moves)
+          if (trigger === 'press') await p.pointer(go.x, go.y, 'up')
+          return n
+        }
+        assert.equal(await tryIt(), 0)
+        const { x, y } = await at(0)
+        await p.pointer(x, y, true)
+        assert.equal(
+          await p.evaluate(`document.querySelectorAll('button')[1].disabled`),
+          false,
+        )
+        assert.equal(await tryIt(), 1)
+        // switched off and on again under a pointer that rests on it
+        if (trigger === 'press') return
+        const turn = async (to: string) => {
+          await p.evaluate(
+            `document.querySelector('[data-id=box],[data-s-step]').dataset.sStep='${to}';new Promise(r=>setTimeout(r,80))`,
+          )
+          return p.evaluate<unknown[]>(
+            `[document.querySelectorAll('button')[1].disabled,${moves}]`,
+          )
+        }
+        assert.deepEqual(await turn('one'), [true, 0])
+        assert.deepEqual(await turn('two'), [false, 1])
+      } finally {
+        await p.close()
+      }
+    })

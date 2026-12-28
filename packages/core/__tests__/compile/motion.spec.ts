@@ -1309,3 +1309,39 @@ test('a subtree split out of a sheet with shared keyframes keeps them', () => {
   assert.match(kept, /\.cm-t2\{animation:cm-k1-0 700ms/)
   assert.doesNotMatch(kept, /\.cm-t1/)
 })
+
+test('a button that a when entry or its row disables keeps its hover and press motion for the time it is on; one that is off for good has none', () => {
+  const written = (trigger: 'hover' | 'press', go: Partial<Node>) => {
+    const button: Node = {
+      ...node('go', 'button'),
+      props: { label: 'Go on' },
+      motion: { trigger, steps: [fades()] },
+      ...go,
+    }
+    const box: Node = {
+      ...node('box', 'column', [button]),
+      state: [{ name: 'step', values: ['one', 'two'], initial: 'one' }],
+    }
+    return page(siteWith([box])).css
+  }
+  const when = (is: string, disabled: boolean) => ({
+    style: { when: [{ state: 'step', is, props: { disabled } }] },
+  })
+  const off = { props: { label: 'Go on', disabled: true } }
+  for (const [trigger, held] of [
+    ['hover', ':is(:hover,:focus-visible)'],
+    ['press', ':active'],
+  ] as const) {
+    for (const go of [
+      when('one', true),
+      when('two', true),
+      { ...off, ...when('two', false) },
+    ])
+      assert.ok(
+        written(trigger, go).includes(`:not(:disabled)${held}`),
+        JSON.stringify(go),
+      )
+    assert.ok(!written(trigger, off).includes(held))
+    assert.ok(!written(trigger, {}).includes(':not(:disabled)'))
+  }
+})
