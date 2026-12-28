@@ -36,6 +36,7 @@ async function open(
   run: (p: Page) => Promise<void>,
   more: Partial<SiteDocument> = {},
   hash = '',
+  reduce = false,
 ) {
   const of = (mode: 'measure' | 'live') => {
     const c = compilePage({ ...siteWith(nodes), ...more }, 'home', {
@@ -58,7 +59,7 @@ async function open(
           }
         : { type: 'image/x-icon', body: '' },
     )
-    await p.setReducedMotion(false)
+    await p.setReducedMotion(reduce)
     await p.setViewport(width, 800)
     assert.ok((await p.goto('https://site.culm.invalid/' + hash, 30000)).ok)
     await p.evaluate(`(()=>{${scripts.join('\n;')}})()`)
@@ -339,6 +340,33 @@ test('a row that the browser moved, as find in page does, is put back when the p
     )
   })
 })
+
+for (const off of [true, false])
+  test(`with motion off ${off ? 'from the start' : 'after a while'} the row stays where the visitor scrolled it`, async () => {
+    await open(
+      scene('scroll-x', [slide]),
+      1200,
+      async p => {
+        const slid = () =>
+          p.evaluate<number>(
+            `(async()=>{get('win').scrollLeft=800;scrollBy({top:100,behavior:'instant'});for(let i=0;i<10;i++)await tick();return get('win').scrollLeft})()`,
+          )
+        await p.evaluate(`scrollTo({top:700,behavior:'instant'})`)
+        if (!off) {
+          assert.equal(await slid(), 0)
+          await p.setReducedMotion(true)
+          await p.evaluate(SEEN('go1'))
+        }
+        assert.equal(await slid(), 800)
+        await p.evaluate(`void(location.hash='room3')`)
+        const s = await p.evaluate<Seen>(SEEN('room3'))
+        assert.ok(s.left >= -1 && s.right <= 1201, JSON.stringify(s))
+      },
+      {},
+      '',
+      off,
+    )
+  })
 
 test('the focus waits for a block that is unseen until late in the scene, and one in sight moves nothing', async () => {
   const steps: Step[] = [

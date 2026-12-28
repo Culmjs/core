@@ -716,18 +716,16 @@ test('two linked block heroes share one worker context behind the unchanged fore
         assert.equal(requests, 0)
         assert.equal(await p.evaluate(`obs.workers`), 0)
         assert.deepEqual(await pixels(p), poster)
-        if (mode === 'save')
-          await p.evaluate(
-            `navigator.connection.saveData=false;navigator.connection.dispatchEvent(new Event('change'))`,
-          )
-        else await p.setReducedMotion(false)
-        await wait(p, `${active}===2`)
-        if (mode === 'save')
-          await p.evaluate(
-            `navigator.connection.saveData=true;navigator.connection.dispatchEvent(new Event('change'))`,
-          )
-        else await p.setReducedMotion(true)
-        await wait(p, `${active}===0`)
+        // the second time nothing draws, so only the news of the change brings them back
+        for (const still of [false, true, false, true]) {
+          if (mode === 'save')
+            await p.evaluate(
+              `navigator.connection.saveData=${still};navigator.connection.dispatchEvent(new Event('change'))`,
+            )
+          else await p.setReducedMotion(still)
+          await wait(p, `${active}===${still ? 0 : 2}`)
+          await p.evaluate(paint)
+        }
       } else {
         await wait(
           p,
