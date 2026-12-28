@@ -414,3 +414,47 @@ test('a light label in a drawing is dark in print where its ground is not printe
     { Peak: [WHITE, INK] },
     'fill',
   ))
+
+test('where a chosen fill is left out, the chosen card alone is outlined, in the colour of its words', () =>
+  openDoc(
+    browser,
+    [
+      {
+        ...styled(
+          node('band', 'box', [
+            ...['free', 'pro'].map(is =>
+              styled(node(is, 'box', [light(`t${is}`, `Plan ${is}`)]), {
+                when: [{ state: 'plan', is, decl: { bg: '#112233' } }],
+              }),
+            ),
+          ]),
+          LOST,
+        ),
+        state: PLAN,
+      } as Node,
+    ],
+    { site: { print: true, look: { ...LOOK, dark: 'light' } }, registry },
+    async p => {
+      const lines = async () => {
+        const got: string[] = []
+        for (const is of ['free', 'pro']) {
+          const c = await css(p, `${at(`Plan ${is}`)}.parentElement`, [
+            'outlineWidth',
+            'outlineStyle',
+            'outlineColor',
+          ])
+          got.push(
+            c.outlineStyle === 'none' || c.outlineWidth === '0px'
+              ? 'none'
+              : `${c.outlineWidth} ${c.outlineColor}`,
+          )
+        }
+        return got
+      }
+      assert.deepEqual(await lines(), ['none', 'none'])
+      await p.setPrint(true)
+      assert.deepEqual(await lines(), [`2px ${INK}`, 'none'])
+      await p.evaluate(choose('pro'))
+      assert.deepEqual(await lines(), ['none', `2px ${INK}`])
+    },
+  ))

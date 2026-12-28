@@ -1,4 +1,4 @@
-import { NOT_PRINTED, printInk } from './printInk.ts'
+import { LASTING, NOT_PRINTED, hasFill, printInk } from './printInk.ts'
 import { split } from '../document/motionSteps.ts'
 import {
   KINDS,
@@ -415,11 +415,21 @@ export function prepareStyles(
     pluginStyles,
   )
   const textStyles = siteStyles.text
-  const inks =
-    ctx.print && ctx.mode === 'live'
-      ? printInk(t, ctx.look, siteStyles)
+  const prints = ctx.print && ctx.mode === 'live'
+  const inks = prints ? [{ at: '', ...printInk(t, ctx.look, siteStyles) }] : []
+  const inkRules = (id: string) =>
+    inks.flatMap(({ at, rules }) =>
+      (rules.get(id) ?? []).map(([tail, css]) => [at, tail, css] as const),
+    )
+  const inkExtra = (ink: ReturnType<typeof inkRules>) =>
+    ink.length
+      ? {
+          key: `ink|${ink.join('|')}`,
+          rules: (cls: string) =>
+            `@media print{${ink.map(([at, tail, css]) => `${at}.${cls}${tail}{${css}}`).join('')}}`,
+        }
       : undefined
-  const panels = ctx.print && ctx.mode === 'live' ? panelLooks(t) : undefined
+  const panels = prints ? panelLooks(t) : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
     string,
@@ -976,6 +986,11 @@ export function prepareStyles(
           k => d[k] !== undefined,
         ),
       )
+    const bare = inks.some(x => x.bare.has(w.id))
+    if (bare) r.base.push('--s-mk:0px')
+    /** A look whose fill a printed page leaves out is outlined there instead: how wide the line is. */
+    const mark = (css: string, d: Decl) =>
+      bare && hasFill(d) ? [css, '--s-mk:2px'].filter(Boolean).join(';') : css
     // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
     const layerCss = (d: Decl, over: boolean) => {
       // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient
@@ -1049,6 +1064,7 @@ export function prepareStyles(
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
       let s = layerCss(d, v !== 'base')
+      if ((LASTING as readonly string[]).includes(v)) s = mark(s, d)
       if (v !== 'base' && ownList(d) && holds) s = holds(s)
       if (s) r[v].push(s)
       if (w.kind === 'details')
@@ -1440,7 +1456,7 @@ export function prepareStyles(
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
-        if (shows) css = withBeside(css, x.d, under)
+        if (shows) css = mark(withBeside(css, x.d, under), x.d)
         if (shows && layered && part === 'decl')
           css = [...letGo(x.d, st.base), css].filter(Boolean).join(';')
         const turn = shows && turnOf(x.d)
@@ -1932,13 +1948,8 @@ export function prepareStyles(
         key: `unithover|${!!uh.color}`,
         rules: unitHoverRules(!!uh.color),
       })
-    const ink = inks?.get(w.id)
-    if (ink)
-      more.push({
-        key: `ink|${ink.join('|')}`,
-        rules: cls =>
-          `@media print{${ink.map(([tail, css]) => `.${cls}${tail}{${css}}`).join('')}}`,
-      })
+    const ink = inkRules(w.id)
+    if (ink.length) more.push(inkExtra(ink)!)
     const ownAll = more.reduce<typeof own>(
       (acc, x) => ({
         key: `${acc?.key ?? ''}|${x.key}`,
@@ -2643,14 +2654,18 @@ export function prepareStyles(
             declStyle,
             true,
           )
-        const ink = inks?.get(`${w.id}:run${i}`)
+        const ink = inkExtra(inkRules(`${w.id}:run${i}`))
         if (s || override || ink)
-          add(`${w.id}:run${i}`, 'run', {
-            ...noRules(),
-            base: s ? [s] : [],
-            phone: override ? [override] : [],
-            print: ink ? [ink[0]![1]] : [],
-          })
+          add(
+            `${w.id}:run${i}`,
+            'run',
+            {
+              ...noRules(),
+              base: s ? [s] : [],
+              phone: override ? [override] : [],
+            },
+            ink && { key: ink.key, base: ink.rules },
+          )
       })
     }
   })

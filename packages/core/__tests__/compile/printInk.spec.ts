@@ -7,7 +7,12 @@ import { LOOK, node, text } from '../kit.ts'
 
 const NAVY = '#112233'
 const LOST: Style = { base: { bg: NAVY }, print: { bg: '#ffffff' } }
-const DROPPED = [['', 'background:none!important']]
+const DROPPED = [
+  [
+    '',
+    'background:none!important;outline:var(--s-mk) solid var(--s-ink)!important;outline-offset:-2px!important',
+  ],
+]
 const INK = [['', 'color:var(--s-ink)!important']]
 const on = (is: string, decl: Decl, more = {}) => ({
   state: 'plan',
@@ -26,7 +31,7 @@ const inks = (tree: Node, look: Partial<Look> = {}) =>
       tree,
       { ...LOOK, dark: 'light', ...look },
       { colors: [], text: [] },
-    ),
+    ).rules,
   )
 
 test('layers of one state hold together, whichever block names a value', () => {

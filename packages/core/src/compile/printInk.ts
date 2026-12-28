@@ -62,7 +62,7 @@ const PAINTS = [
 const paints = (d: Decl | undefined) =>
   !!d && PAINTS.some(k => d[k] !== undefined)
 /** The state layers a printed page can be in; a hover, a press and a focus pass. */
-const LASTING = [
+export const LASTING = [
   'current',
   'open',
   'expanded',
@@ -71,7 +71,7 @@ const LASTING = [
   'disabled',
 ] as const
 
-const filled = (d: Decl) => !!(d.bg || d.gradient || d.bgImage)
+export const hasFill = (d: Decl) => !!(d.bg || d.gradient || d.bgImage)
 const isPicture = (w: Node) => w.kind === 'image' || w.kind === 'shape'
 
 /**
@@ -87,7 +87,7 @@ export function printInk(
   tree: Node,
   look: Look,
   styles: Pick<SiteStyles, 'colors' | 'text' | 'links'>,
-): Map<string, InkRules> {
+): { rules: Map<string, InkRules>; bare: ReadonlySet<string> } {
   const out = new Map<string, InkRules>()
   const scheme = look.dark === 'dark' ? 'dark' : 'light'
   const pal = siteColors(look)[scheme]
@@ -193,7 +193,7 @@ export function printInk(
     if (off)
       return {
         gone:
-          (video || isPicture(w) || filled(d)) &&
+          (video || isPicture(w) || hasFill(d)) &&
           !d.hidden &&
           (!floats || behind),
         unknown: false,
@@ -210,6 +210,19 @@ export function printInk(
   const varied: string[] = []
   const bare = new Set<string>()
   const fresh = new Set<string>()
+  /** The colour that reads on the grounds of every look, or reads best. */
+  const bestOn = (views: View[]) => {
+    const grounds = views.flatMap(v => v.left ?? [])
+    const score = (hex: string) => worst({ hex, alpha: 1 }, grounds)
+    const tries = [pal.ink, '#000000', WHITE]
+    const best =
+      tries.find(x => score(x) >= MIN) ??
+      tries.reduce((a, b) => (score(b) > score(a) ? b : a))
+    return {
+      css: best === pal.ink ? 'var(--s-ink)' : best,
+      reads: score(best) >= MIN,
+    }
+  }
   /** The colour for words of these paints, or undefined where they keep their own. */
   const inkFor = (
     views: View[],
@@ -224,20 +237,21 @@ export function printInk(
           (!v.screen || worst(c, v.left) < worst(c, v.screen)),
       )
     if (!views.some(poor)) return
-    const grounds = views.flatMap(v => v.left ?? [])
-    const score = (hex: string) => worst({ hex, alpha: 1 }, grounds)
-    const tries = [pal.ink, '#000000', WHITE]
-    const best =
-      tries.find(x => score(x) >= MIN) ??
-      tries.reduce((a, b) => (score(b) > score(a) ? b : a))
-    const lose = score(best) < MIN && varied.findLast(id => !bare.has(id))
+    const { css, reads } = bestOn(views)
+    const lose = !reads && varied.findLast(id => !bare.has(id))
     if (lose) fresh.add(lose)
-    return best === pal.ink ? 'var(--s-ink)' : best
+    return css
   }
   /** What a block's own words need. A colour is put on the words and never on what holds other blocks, which would inherit it on grounds of their own. */
   const inkOf = (w: Node, views: View[], own: boolean) => {
     const rules: InkRules = bare.has(w.id)
-      ? [['', 'background:none!important']]
+      ? // the look that has the fill is outlined (`--s-mk`), or nothing would say which it is
+        [
+          [
+            '',
+            `background:none!important;outline:var(--s-mk) solid ${bestOn(views).css}!important;outline-offset:-2px!important`,
+          ],
+        ]
       : []
     const colour = (tail: string, c: string | undefined) => {
       if (c) rules.push([tail, `color:${c}!important`])
@@ -327,7 +341,7 @@ export function printInk(
         if (on.hidden && !shown) continue
         const printed: Decl = { ...on, ...st.print }
         const now: View = { ...at, printed }
-        if (filled(on) || filled(printed)) {
+        if (hasFill(on) || hasFill(printed)) {
           now.screen = over(h.screen, on)
           now.left = bare.has(w.id) ? h.left : over(h.left, printed)
         }
@@ -365,7 +379,7 @@ export function printInk(
         lies &&
         layered(i) &&
         !k.children?.length &&
-        filled(seen(k.style ?? {})),
+        hasFill(seen(k.style ?? {})),
     )
     for (const [i, k] of kids.entries()) {
       const others = grounds.filter((_, j) => j !== i)
@@ -408,5 +422,5 @@ export function printInk(
       },
     ])
   } while (fresh.size)
-  return out
+  return { rules: out, bare }
 }
