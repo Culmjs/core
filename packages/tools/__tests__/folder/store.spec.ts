@@ -945,7 +945,7 @@ for (const [damage, hurt] of damages)
     const h = await s.head(SITE)
     assert.ok('problems' in h, JSON.stringify(h))
     assert.equal((h.problems[0] as { file?: string }).file, file)
-    assert.match(h.problems[0].message, /delete \.culm\//)
+    assert.match(h.problems[0].message, /delete \.culm to/)
     assert.equal(await s.get(SITE, r0), undefined)
     const r = await apply(s, registry, req(r0 + 1, 'b', [set('t1', 'B')]))
     assert.ok(!r.ok)
@@ -1147,7 +1147,7 @@ test('a revision record that names a path outside the project is damage; restore
     JSON.stringify(r.problems).includes(`.culm/revisions/${n}.json`),
     JSON.stringify(r.problems),
   )
-  assert.match(JSON.stringify(r.problems), /delete \.culm\//)
+  assert.match(JSON.stringify(r.problems), /delete \.culm to/)
   assert.ok(!existsSync(join(dir, '..', 'evil.json')))
   rmSync(join(dir, '..', 'evil.json'), { force: true })
 })

@@ -210,7 +210,7 @@ test('a commit under way is undone only from blobs that are plain files with the
     const said = await acts.mcp(dir)
     assert.ok(!existsSync(join(dir, 'pages/notes.md')))
     assert.match(said, says)
-    assert.match(said, /delete \.culm\/ to start a new history/)
+    assert.match(said, /delete \.culm to start a new history/)
     assert.equal(
       readFileSync(join(dir, '.culm/journal.json'), 'utf8'),
       journal,
@@ -296,7 +296,10 @@ test('a revision record that is a link is a damaged history', async t => {
   put(readFileSync(record, 'utf8'), out, 'r.json')
   rmSync(record)
   link(join(out, 'r.json'), record)
-  assert.match(await acts.mcp(dir), /is missing or unreadable.*delete \.culm\//)
+  assert.match(
+    await acts.mcp(dir),
+    /is missing or unreadable.*delete \.culm to/,
+  )
 })
 
 test('files in .culm that Culm did not name stay: at the start, after an edit and after an undone commit', async () => {
