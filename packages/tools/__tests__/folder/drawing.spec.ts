@@ -148,21 +148,24 @@ test('a marker counts at each point, and with the paint of the group it stands i
   )
 })
 
-test('a filter counts by what its steps cost: soft shadows on many shapes pass, big ones many times over do not', () => {
+test('a filter counts by what its steps cost: soft shadows on some shapes pass, big ones many times over do not', () => {
   const on = (steps: string, shapes: number, more = '') =>
     bad(
       `<svg viewBox="0 0 800 600"><filter id="f">${steps}</filter><g ${more}>${'<rect filter="url(#f)"/>'.repeat(shapes)}</g></svg>`,
     )
   const shadow =
     '<feGaussianBlur stdDeviation="4"/><feOffset dy="2"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>'
-  assert.equal(on(shadow, 35), undefined)
+  // a card has four or five of them
+  assert.equal(on(shadow, 14), undefined)
   const drop = (deviation: string) =>
     `<feDropShadow stdDeviation="${deviation}"/>`
-  assert.equal(on(drop('4'), 60), undefined)
-  // the same shadow drawn much larger than it is written, and the larger of two numbers, and one nobody can read
-  assert.equal(on(drop('4'), 60, 'transform="scale(50)"'), OVER)
-  assert.equal(on(drop('4 100'), 60), OVER)
-  assert.equal(on(drop('4px'), 60), OVER)
+  assert.equal(on(drop('4'), 18), undefined)
+  // however small it is written, a transform can enlarge it
+  assert.equal(on(drop('4'), 20), OVER)
+  assert.equal(on(drop('4'), 18, 'transform="scale (50)"'), undefined)
+  // the larger of two numbers, and one nobody can read
+  assert.equal(on(drop('4 101'), 6), OVER)
+  assert.equal(on(drop('4px'), 6), OVER)
   assert.equal(on('<feTurbulence numOctaves="3"/>', 15), undefined)
   assert.equal(on('<feTurbulence numOctaves="99"/>', 1), OVER)
   assert.equal(on('<feTurbulence numOctaves="x"/>', 1), OVER)

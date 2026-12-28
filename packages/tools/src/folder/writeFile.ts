@@ -17,7 +17,7 @@ import { drawing } from './drawing.ts'
 import { readPackages } from '../packages/read.ts'
 import { isObj } from '../shared.ts'
 import { parseFile } from './jsonc.ts'
-import { linkedFolder, linkedHistory } from './links.ts'
+import { linkedFolder, linkedHistory, notPlain } from './links.ts'
 import { loadFiles, readFolder, type Loaded } from './load.ts'
 import { loadPlugins } from './plugins.ts'
 import { stamp, withFolderLock, writeAtomic } from './store.ts'
@@ -251,9 +251,7 @@ export async function writeFolderFile(
     const kept = `${KEPT}/${path}.${was}`
     const barred = old && !same && (await linkedFolder(dir, dirname(kept)))
     if (barred)
-      return no(
-        `${path} is not written: its copy goes under ${barred}, which is a symbolic link or is not a folder. Remove only the link: "rm ${barred}", with no slash at the end. Then write again.`,
-      )
+      return { ok: false, problems: [await notPlain(dir, barred, 'folder')] }
     if (!same) {
       const staged = `.culm/tmp/${randomUUID()}`
       try {

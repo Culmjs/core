@@ -68,7 +68,6 @@ const LIGHT = words(`feBlend feColorMatrix feComponentTransfer feComposite
 /** What belongs to another step. */
 const PARTS = words(`feFuncR feFuncG feFuncB feFuncA feDistantLight feMergeNode
   fePointLight feSpotLight`)
-const BLURS = words('feGaussianBlur feDropShadow')
 const numbers = (s = '') => s.match(/\d*\.\d+|\d+/g)?.length ?? 0
 /** No fewer than there are: a point has two numbers, but for one of `h` or `v`, and the end of a closed shape has none. */
 const pointsOf = (s = '') =>
@@ -85,27 +84,12 @@ const most = (s: string | undefined, none: number) =>
           .map(n => (n === '' || isNaN(+n) ? Infinity : +n)),
       )
 
-/** How much larger than written a length may be drawn, in a drawing shown 2,000 px wide. */
-const enlargedBy = (text: string) => {
-  if (/scale\w*\(|matrix\(|objectBoundingBox|viewBox[^]*viewBox/.test(text))
-    return Infinity
-  const box = /viewBox\s*=\s*["']\s*[^\s,]+[\s,]+[^\s,]+[\s,]+([\d.]+)/.exec(
-    text,
-  )
-  return box ? 2000 / Number(box[1]) : 1
-}
-
 /**
  * What an element counts as. A filter step goes over each pixel of its area: over 2,000 x 2,000 pixels Chrome takes about 0.1 s for a
  * blur of a few pixels, 0.5 s for a wider one or nine octaves of noise, 1.5 s for one over 100 px, 12 s for a wide `feMorphology` and 0.08 s for each number of a kernel. A
  * radius is no bound for `feMorphology`, since a transform makes it larger. A long path counts by its length, and so do words.
  */
-const weight = (
-  tag: string,
-  at: Map<string, string>,
-  points: number,
-  enlarged: number,
-) => {
+const weight = (tag: string, at: Map<string, string>, points: number) => {
   if (!tag.startsWith('fe') || PARTS.has(tag)) return 1 + points / LONG
   if (LIGHT.has(tag)) return 50
   if (tag === 'feMorphology') return 4500
@@ -113,9 +97,7 @@ const weight = (
     return 500 + 100 * numbers(at.get('kernelMatrix'))
   if (tag === 'feTurbulence')
     return Math.max(500, 100 * most(at.get('numOctaves'), 1))
-  if (!BLURS.has(tag)) return 500
-  const wide = (most(at.get('stdDeviation'), 0) || 1) * enlarged
-  return wide > 100 ? 1500 : wide > 20 ? 500 : 150
+  return most(at.get('stdDeviation'), 0) > 100 ? 1500 : 500
 }
 /** So many points or letters take as long as one more element. */
 const LONG = 100
@@ -239,7 +221,6 @@ export function drawing(text: string): { svg: string } | { bad: string } {
   const stray = notXml(rest)
   if (stray) return { bad: stray }
   rest = rest.replace(/^<\?xml\s[^>]*\?>/, '')
-  const enlarged = enlargedBy(rest)
   const open: string[] = []
   let svg = ''
   let done = false
@@ -304,7 +285,7 @@ export function drawing(text: string): { svg: string } | { bad: string } {
     const shape: Shape = {
       tag: tag!,
       up: shapes.at(-1),
-      weight: weight(tag!, seen, points, enlarged),
+      weight: weight(tag!, seen, points),
       points,
       id: seen.get('id'),
       kids: [],

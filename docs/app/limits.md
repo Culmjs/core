@@ -601,22 +601,21 @@ The consent prompt (Ruling 29, [policy.md](policy.md#consent)) is the reason `_c
 
 The `file` op of `write` refuses an SVG that draws as much as 10,000 elements (`MAX_DRAWN` in `packages/tools/src/folder/drawing.ts`). Each `use`, pattern, mask and marker counts each time it is drawn.
 
-| Part                                                                                                    | Counts as                                                  |
-| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| An element                                                                                              | 1, and 1 more for each 100 points of a path or 100 letters |
-| A gradient                                                                                              | 1 for each element it colours                              |
-| A `marker-mid`                                                                                          | once for each point                                        |
-| A mask                                                                                                  | 50, and what it holds                                      |
-| A step that only moves, mixes or recolours (`feOffset`, `feMerge`, `feColorMatrix`)                     | 50                                                         |
-| A blur or drop shadow up to 1% of the width of the drawing                                              | 150                                                        |
-| A wider one, light, displacement                                                                        | 500                                                        |
-| A blur over 5% of the width, or one in a drawing with a `scale(…)`, a `matrix(…)` or a second `viewBox` | 1,500                                                      |
-| `feTurbulence`                                                                                          | 100 for each octave, at least 500                          |
-| `feMorphology`                                                                                          | 4,500                                                      |
-| `feConvolveMatrix`                                                                                      | 500, and 100 for each number of the kernel                 |
+| Part                                                                                | Counts as                                                  |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| An element                                                                          | 1, and 1 more for each 100 points of a path or 100 letters |
+| A gradient                                                                          | 1 for each element it colours                              |
+| A `marker-mid`                                                                      | once for each point                                        |
+| A mask                                                                              | 50, and what it holds                                      |
+| A step that only moves, mixes or recolours (`feOffset`, `feMerge`, `feColorMatrix`) | 50                                                         |
+| A blur, a drop shadow, light, displacement                                          | 500                                                        |
+| A blur with a written `stdDeviation` over 100                                       | 1,500                                                      |
+| `feTurbulence`                                                                      | 100 for each octave, at least 500                          |
+| `feMorphology`                                                                      | 4,500                                                      |
+| `feConvolveMatrix`                                                                  | 500, and 100 for each number of the kernel                 |
 
-So 60 shapes may have a soft drop shadow, and one may have `feMorphology`. A part named by one filter on a group counts once.
+So 18 shapes may have a drop shadow of their own, and one may have `feMorphology`. A part named by one filter on a group counts once.
 
-The heaviest of the 287 drawings in the example sites that pass counts as 245. Just under the limit, at 2,000 x 2,000 pixels, headless Chrome took 0.3 to 8 s of processor time on an Apple M4 Max under load, by kind of drawing, and 12 s for a `feMorphology` with a radius of 500.
+The heaviest of the 287 drawings in the example sites that pass counts as 245. Just under the limit, at 2,000 x 2,000 pixels, headless Chrome took 0.4 to 8 s of processor time on an Apple M4 Max under load, by kind of drawing. 12 s went to a `feMorphology` with a radius of 500, and a small blur that a transform enlarges 50 times takes about 1.3 s for each shape.
 
 This is a guard and not a promise: a drawing shown much larger takes longer, and there are slow drawings that the count does not see. Look at a drawing in the browser before you publish it.
