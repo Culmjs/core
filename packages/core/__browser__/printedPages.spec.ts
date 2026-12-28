@@ -661,7 +661,32 @@ test('cards and captions in one place, which their author lays out for a printed
           step({ id: 'p2' }, { opacity: 0 }, { opacity: 1 }),
         ],
       ),
+      block(
+        'lines',
+        'column',
+        {},
+        [
+          say('l1', 'Line one', { size: 28 }),
+          say(
+            'l2',
+            'Line two',
+            { size: 28, margin: [-45, 0, 0, 0] },
+            { print: { margin: 0 } },
+          ),
+        ],
+        scroll([
+          step({ id: 'l1' }, { opacity: 1 }, { opacity: 0 }),
+          step({ id: 'l2' }, { opacity: 0 }, { opacity: 1 }),
+        ]),
+      ),
     ],
-    ['The card below', 'The card above', 'Caption one', 'Caption two'],
+    [
+      'The card below',
+      'The card above',
+      'Caption one',
+      'Caption two',
+      'Line one',
+      'Line two',
+    ],
   )
 })

@@ -639,9 +639,14 @@ test('a caption drawn up by less than a line of its own does not take the place 
       texts,
     )[0]!.end.opacity
   }
-  const up = (margin: number, more: Style['base'] = {}): Node =>
+  const up = (
+    margin: number,
+    more: Style['base'] = {},
+    print?: Style['print'],
+  ): Node =>
     styled(text('b', 'Second'), {
       base: { margin: [margin, 0, 0, 0], ...more },
+      ...(print && { print }),
     })
   const big = { id: 'big', name: 'Big', decl: { size: 40 } }
   const named = (n: Node): Node => ({
@@ -661,6 +666,12 @@ test('a caption drawn up by less than a line of its own does not take the place 
         ),
       ),
       'no size': left(up(-20)),
+      'a margin that `print` takes away': left(
+        up(-45, { size: 28 }, { margin: 0 }),
+      ),
+      'a margin that only `print` has': left(
+        up(0, {}, { margin: [-45, 0, 0, 0] }),
+      ),
     },
     {
       'as much as a line': 0,
@@ -669,6 +680,8 @@ test('a caption drawn up by less than a line of its own does not take the place 
       'a line of its text style': 0,
       'less than a line of what is in it': 1,
       'no size': 0,
+      'a margin that `print` takes away': 1,
+      'a margin that only `print` has': 0,
     },
   )
 })

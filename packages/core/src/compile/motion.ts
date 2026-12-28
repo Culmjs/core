@@ -687,7 +687,7 @@ const lies = (w: Node) => {
 }
 /** Whether a block is drawn up over the one before it by a margin of `by` px or more; less is a nudge, which covers nothing. */
 const drawnUp = (w: Node, by = 16) => {
-  const m = w.style?.base?.margin
+  const m = w.style?.print?.margin ?? w.style?.base?.margin
   const top = Array.isArray(m) ? m[0] : m
   return typeof top === 'number' && top <= -by
 }
