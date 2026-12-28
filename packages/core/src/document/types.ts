@@ -970,6 +970,8 @@ export type Node = {
   style?: Style
   children?: Node[]
   repeat?: Repeat
+  /** On a popover or a dialog outside every list: the source whose rows open it. The blocks inside read the row whose button did (`from: "item"`). */
+  each?: string
   bind?: Record<string, Ref>
   /** The block shows when this field has a value. A missing value, null, '', false, 0 and [] are not a value; any other, `{}` and '0' included, is. Item, site and value references follow the same rule. */
   showIf?: Ref
@@ -1003,6 +1005,8 @@ export type Node = {
   action?: SurfaceAction
   /** Set by `expand` on a block of a row: the places in `style.when` of the layers that hold for that row. Never stored. */
   rowLayers?: number[]
+  /** Set by `expand` on a published copy of a row: the row, and the name of its source. Never stored. */
+  rowOf?: { row: Record<string, unknown>; source?: string }
 }
 
 /** A change to one part of a component: used by looks, and by an instance for its own overrides. */

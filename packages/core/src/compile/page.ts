@@ -121,7 +121,7 @@ import { href, knownMedia, type Alternate, type Links } from './links.ts'
 import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { TOOLS_CSS } from './stylesRules.ts'
-import { lowerRows } from './rows.ts'
+import { lowerRows, rowMarks } from './rows.ts'
 import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -639,6 +639,9 @@ export function prepare(
     ...r,
     surface: !!surface,
     shell,
+    ...(r.mode === 'live' && !surface
+      ? { rows: rowMarks(shell, r.links.file) }
+      : {}),
     trees: shell.children!,
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
@@ -760,6 +763,7 @@ export function siteElement(
     // the editor shows the address as written; its page has no script to join it, and nor has a surface
     ...(mode === 'live' && !p.surface ? { mail } : {}),
     current: page.id,
+    ...(p.rows ? { rows: p.rows } : {}),
     targets: pageTargets([header, root, footer], asked?.get(page.slug)),
     ...marks,
   }

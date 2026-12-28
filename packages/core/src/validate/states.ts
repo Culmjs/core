@@ -23,6 +23,7 @@ import {
   only,
   OTHER_ROW,
   otherRow,
+  sheetBad,
   type Ctx,
   type Entry,
   type Obj,
@@ -513,6 +514,8 @@ export function triggerBad(
       if (typeof layer !== 'string' || !LAYERS.includes(layer))
         return `A trigger ${verb}s a node that is not a popover or dialog in this tree.`
       if (otherRow(t, e, id as string)) return OTHER_ROW
+      const no = verb === 'open' && sheetBad(t, e, id as string)
+      if (no) return no
       if (trig.on === 'click') {
         const p = isObj(w.props) ? w.props : {}
         const commands = (w.on ?? []).filter(

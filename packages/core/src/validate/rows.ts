@@ -9,6 +9,7 @@ import { ROW_FILLED } from '../document/kinds.ts'
 import { applyOverride } from '../document/components.ts'
 import { isObj } from '../document/rules.ts'
 import { openingPlan } from '../style/openingPlan.ts'
+import { itemRefs } from '../document/app.ts'
 import { templateIndex } from '../document/tree.ts'
 import { partsOf } from './components.ts'
 import { TOGGLE } from './surface.ts'
@@ -52,6 +53,7 @@ const hasPatchInterest = (patch: unknown): boolean =>
         hasRunValue(o.props.runs)),
   )
 const hasNodeInterest = (w: Node): boolean => {
+  if (w.each !== undefined) return true
   if (w.live !== undefined && w.repeat !== undefined) return true
   const p = isObj(w.props) ? w.props : {}
   if (w.kind === 'menu' && p.toggle !== undefined) return true
@@ -109,6 +111,16 @@ const rowLayer = (source: unknown) =>
   `A live list copies its row, so a layer in it would repeat its id. Put one layer outside the list, give it "each": "${String(source).slice(0, 40)}", and open it from the row's button.`
 const ROW_SET =
   'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.'
+const SHEET_LIST =
+  'A sheet is filled when it opens, so it cannot repeat a list of its row. Set a site value from the row and load a live list with it.'
+const SHEET_IF =
+  'A sheet is filled when it opens, so a show condition on the row is not judged. Hide the block with a when layer on item.<field> that sets hidden.'
+const SHEET_CODE =
+  'This code block shows a field of the row, but a sheet fills only paragraph text, so the code would stay empty. Use a paragraph for the field.'
+const SHEET_OUTER =
+  "A live list's row reads the row of the sheet around it, which is not known when the list is written. Return the field with the list's own rows."
+const sheetBind = (k: string) =>
+  `This block binds "${k}" to a field of the row, but a sheet fills only the words of a paragraph, a button's label, the link of a button, an image, a row, a column or a box, and an image's source and alt, so "${k}" would stay empty. Remove the binding and write "${k}" on the block instead.`
 const ROW_OPENING =
   'Its transition opening would play again each time the list reloads, because a live list draws its rows anew: remove opening, or move the block out of the list.'
 /** Whether a block of a row would play its opening again with each load. */
@@ -412,8 +424,8 @@ export function checkComposedRows(
         if (tree === t.root) add(c, w, message, path, UC)
         else addComposed(c, t, authored, tree, w, message, path, UC)
       }
-      // `row`: the source of the live list whose row this is in
-      const go = (w: Node, row?: unknown) => {
+      // `row`: the source of the live list whose row this is in; `sheet`: inside a layer with `each`
+      const go = (w: Node, row?: unknown, sheet = w.each !== undefined) => {
         for (const x of wrongs(c, w, row !== undefined))
           say(w, x.message, x.path, x.tag)
         if (row !== undefined) {
@@ -451,11 +463,36 @@ export function checkComposedRows(
               if (isObj(d) && 'to' in d && fromItem(d.to) && x.on !== 'click')
                 say(w, ROW_SET, `on.${i}`, 'row-set')
             })
+        } else if (sheet) {
+          if (w.repeat !== undefined && w.live === undefined)
+            say(w, SHEET_LIST, 'repeat', 'sheet-repeat')
+          if (fromItem(w.showIf)) say(w, SHEET_IF, 'showIf', 'sheet-showIf')
+          if (Array.isArray(w.showIfAny) && w.showIfAny.some(fromItem))
+            say(w, SHEET_IF, 'showIfAny', 'sheet-showIfAny')
+          if (
+            w.props?.level === 'code' &&
+            runsHave(
+              w.props.runs,
+              x => fromItem(x.bind) || fromItem(x.bindHref),
+            )
+          )
+            say(w, SHEET_CODE, 'props.runs', 'sheet-code')
+          for (const [k, x] of Object.entries(isObj(w.bind) ? w.bind : {}))
+            if (
+              fromItem(x) &&
+              !(
+                ROW_FILLED[w.kind]?.includes(k) ||
+                (w.kind === 'image' && k === 'alt')
+              )
+            )
+              say(w, sheetBind(k), `bind.${k}`, `sheet-bind.${k}`)
         }
+        if (sheet && row !== undefined && itemRefs(w).some(r => r.outer === 1))
+          say(w, SHEET_OUTER, 'bind', 'sheet-outer')
         const list = w.live !== undefined && w.repeat !== undefined
         const tpl = list ? w.children?.[templateIndex(w)] : undefined
         for (const k of w.children ?? [])
-          go(k, k === tpl ? (w.repeat?.source ?? '') : row)
+          go(k, k === tpl ? (w.repeat?.source ?? '') : row, sheet || undefined)
       }
       go(tree)
     } finally {

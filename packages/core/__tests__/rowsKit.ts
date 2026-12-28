@@ -94,6 +94,18 @@ export const trains = (
   repeat: { source: 'trains' },
   ...list,
 })
+/** A dialog outside the list, filled from the row of the button that opens it. */
+export const sheet = (children: Node[], more: Partial<Node> = {}): Node => ({
+  ...node('sheet', 'column', children),
+  each: 'trains',
+  props: { layer: 'dialog', closedBy: 'any' },
+  ...more,
+})
+export const details = (more: Partial<Node> = {}): Node => ({
+  ...node('details', 'button'),
+  props: { label: 'Details', opens: 'sheet', command: 'show-modal' },
+  ...more,
+})
 /** The same list filled in the page, by a live source. */
 export const LIVE_SITE = {
   backends: [{ name: 'api', url: 'https://api.example.com' }],

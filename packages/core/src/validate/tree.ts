@@ -69,6 +69,7 @@ import {
   only,
   OTHER_ROW,
   otherRow,
+  sheetBad,
   placeOf,
   specOf,
   toldBefore,
@@ -121,8 +122,8 @@ import {
   slotPart,
 } from './components.ts'
 
-// `rowLayers` is `expand`'s own, so a stored node may not hold it
-export const NODE_KEYS = fieldsOf<Omit<Node, 'rowLayers'>>({
+// `rowLayers` and `rowOf` are `expand`'s own, so a stored node may not hold them
+export const NODE_KEYS = fieldsOf<Omit<Node, 'rowLayers' | 'rowOf'>>({
   id: true,
   kind: true,
   name: true,
@@ -131,6 +132,7 @@ export const NODE_KEYS = fieldsOf<Omit<Node, 'rowLayers'>>({
   style: true,
   children: true,
   repeat: true,
+  each: true,
   bind: true,
   showIf: true,
   showIfAny: true,
@@ -276,6 +278,9 @@ export function collect(
       )
       return null
     }
+    // a sheet and what is in it read the row that opened it
+    const sheet = isStr(e.w.each) ? c.reg.source(e.w.each)?.fields : undefined
+    if (sheet) e.items = [sheet, ...e.items]
     entries.push(e)
     const ch = (e.w as { children?: unknown }).children
     if (ch === undefined) continue
@@ -2836,6 +2841,10 @@ export function checkSettings(
           'props.command',
         )
       else if (otherRow(t, e, pr.opens)) say(OTHER_ROW, 'props.opens')
+      else if (pr.command !== 'close' && pr.command !== 'hide-popover') {
+        const no = sheetBad(t, e, pr.opens)
+        if (no) say(no, 'props.opens')
+      }
     }
   }
 }

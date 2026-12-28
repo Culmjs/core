@@ -117,3 +117,44 @@ A block with a `layer` may sit in a row, beside the button that opens it. Each r
 ```
 
 The button and the layer go in the same row. Everything in a layer counts toward the 2,000 elements of a page, once for each row, so a long list shares one layer instead. A live list has no layer in its row.
+
+## One sheet for every row
+
+A long list shares one dialog or popover. `each` on a block with a `layer`, outside every list, names the source whose rows open it, and the blocks inside read the row whose button was pressed.
+
+```json fragment
+{
+  "id": "sheet",
+  "kind": "column",
+  "each": "fleet",
+  "props": { "layer": "dialog", "closedBy": "any" },
+  "children": [
+    {
+      "id": "sheethead",
+      "kind": "text",
+      "props": {
+        "level": "h2",
+        "runs": [
+          { "text": "Bus " },
+          { "text": "", "bind": { "from": "item", "field": "bus" } }
+        ]
+      }
+    },
+    {
+      "id": "sheetclose",
+      "kind": "button",
+      "props": { "label": "Close", "opens": "sheet", "command": "close" }
+    }
+  ]
+}
+```
+
+The button sits in a row of a list or table that repeats the same source, in the page or live: `"props": { "label": "Details", "opens": "sheet", "command": "show-modal" }`.
+
+- **What follows the row:** the words and link of a text run, a button's `label` and `link`, an image's `src`, `alt` and `link`, the `link` of a row, column or box, `when` layers on `item.<field>`, and a button's `disabled`, `current` and `pressed`. A button in the sheet may set a site value from the row too.
+- **What a row carries:** each row of the page holds the fields the sheet reads, and no others, in a `data-r` attribute. Anyone can read them there, as they can in the sheet.
+- **A list in the sheet:** the sheet cannot repeat a list of its row. Let the row's button set a site value and `load` a live list inside the sheet that sends it.
+- **With scripts off** the button does nothing. A page that must work without scripts puts a layer in each row.
+- An `anchor` needs one button, so a sheet that every row opens has none.
+
+The operation that sets it is `bindData`, with `each` beside `repeat`; in JSX it is `each="fleet"`.

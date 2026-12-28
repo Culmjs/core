@@ -440,6 +440,13 @@ export function surfaceProblems(
     if (w.tool !== undefined || w.acts !== undefined)
       no('tool', 'tools', w.tool !== undefined ? 'tool' : 'acts')
     if (w.live !== undefined) no('backend', 'live data', 'live')
+    if (w.each !== undefined)
+      no(
+        'backend',
+        'a layer filled by the page script',
+        'each',
+        'Send the row to show as values, and open the layer from an action.',
+      )
     // the children are visited on their own
     const vh = vhPath({ ...w, children: undefined })
     if (vh !== undefined) refuse('height', noHeight, id, { path: vh })

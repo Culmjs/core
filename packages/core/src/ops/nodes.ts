@@ -551,12 +551,19 @@ const setFields =
   }
 
 const list = (v: unknown) => Array.isArray(v)
+const isText = (v: unknown) => typeof v === 'string'
 
 export const bindData: OpFn<'bindData'> = (doc, _registry, op) =>
   edit(
     doc,
     op,
-    setFields({ repeat: isObj, bind: isObj, showIf: isObj, showIfAny: list }),
+    setFields({
+      repeat: isObj,
+      each: isText,
+      bind: isObj,
+      showIf: isObj,
+      showIfAny: list,
+    }),
   )
 
 export const setStates: OpFn<'setStates'> = (doc, _registry, op) =>

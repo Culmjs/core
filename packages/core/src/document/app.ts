@@ -1,4 +1,4 @@
-import type { Node, Page, SiteDocument } from './types.ts'
+import type { Node, Page, Ref, Run, SiteDocument } from './types.ts'
 import { UNSAFE_FIELDS, isObj } from './rules.ts'
 import { walk } from './tree.ts'
 
@@ -141,4 +141,21 @@ export function hasSignIn(doc: SiteDocument, page?: Page): boolean {
     return hit
   }
   return roots.some(holds)
+}
+
+/** Every reference of one node (not of its children) to a field of a row: its bindings, its runs, its `when` layers and what a click sets from the row. */
+export function itemRefs(w: Node): Ref[] {
+  const runs = Array.isArray(w.props?.runs) ? (w.props.runs as Run[]) : []
+  return [
+    ...Object.values(isObj(w.bind) ? w.bind : {}),
+    ...runs.flatMap(r => (isObj(r) ? [r.bind, r.bindHref] : [])),
+    ...(Array.isArray(w.style?.when) ? w.style.when : []).flatMap(x =>
+      itemStateOk(x?.state)
+        ? [{ from: 'item' as const, field: x.state.slice(5) }]
+        : [],
+    ),
+    ...(Array.isArray(w.on) ? w.on : []).flatMap(t =>
+      isObj(t?.do) && 'to' in t.do && isObj(t.do.to) ? [t.do.to as Ref] : [],
+    ),
+  ].filter((r): r is Ref => isObj(r) && r.from === 'item')
 }

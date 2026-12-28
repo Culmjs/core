@@ -6,11 +6,13 @@ import test, { after, before, type TestContext } from 'node:test'
 import type { Node, SiteDocument } from '@culmjs/core'
 import { node } from '../../core/__tests__/kit.ts'
 import {
+  details,
   item,
   LIVE,
   LIVE_SITE,
   page,
   said,
+  sheet,
   TRAINS,
   trains,
 } from '../../core/__tests__/rowsKit.ts'
@@ -82,6 +84,17 @@ const all = <T>(p: Page, selector: string, read: string) =>
   p.evaluate<T[]>(
     `[...document.querySelectorAll(${JSON.stringify(selector)})].map(e => ${read})`,
   )
+
+/** Waits until a page's expression is true. */
+const until = (p: Page, js: string) =>
+  p.evaluate(
+    `new Promise((ok, no) => { const end = Date.now() + 5000, look = () => (${js}) ? ok(1) : Date.now() > end ? no(Error('never')) : setTimeout(look, 20); look() })`,
+  )
+/** A key press on what holds the focus, as a person at a keyboard makes it. */
+const key = async (p: Page, k: 'Enter' | 'Escape') => {
+  await p.key(k, true)
+  await p.key(k, false)
+}
 
 test('rows are dressed by their data with no script, and so is the control of a field in one', async t => {
   const row: Partial<Node> = {
@@ -258,5 +271,141 @@ test('a menu in each row opens at its own button with scripts off', async t => {
       `[e.id, e.textContent, Math.round(e.getBoundingClientRect().top - document.querySelectorAll('main li > button')[1].getBoundingClientRect().bottom)]`,
     ),
     [['w-menu~1', 'N2', 4]],
+  )
+})
+
+const SHEET = [
+  {
+    ...node('sh', 'text'),
+    props: {
+      level: 'h2',
+      runs: [
+        { text: 'To ' },
+        { text: '', bind: item('to') },
+        { text: ' page', bindHref: item('link') },
+      ],
+    },
+  },
+  {
+    ...node('photo', 'image'),
+    bind: { src: item('photo'), alt: item('to') },
+  },
+  {
+    ...node('book', 'button'),
+    props: { label: 'Book' },
+    bind: { disabled: item('full') },
+    style: {
+      when: [{ state: 'item.status', is: 'Delayed', decl: { opacity: 0.5 } }],
+    },
+  },
+] as Node[]
+const readSheet = `(() => { const s = document.querySelector('dialog'), b = s.querySelector('button'), i = s.querySelector('img'), a = s.querySelector('h2 a');
+  return [s.open, s.querySelector('h2').textContent, a?.getAttribute('href') ?? null, i?.getAttribute('src') ?? null, i?.alt, b.disabled, getComputedStyle(b).opacity] })()`
+
+for (const live of [false, true])
+  test(`a sheet shows the row of the button that opened it, by keyboard, and gives the focus back: ${live ? 'a live' : 'a static'} list`, async t => {
+    const rows = TRAINS.map((x, i) => ({
+      ...x,
+      link: i ? 'https://example.com/' + x.code : 'javascript:alert(1)',
+      photo: 'https://example.com/' + x.code + '.jpg',
+    }))
+    const { p } = await open(
+      t,
+      [trains([details()], {}, live ? LIVE : {}), sheet(SHEET)],
+      live ? { answers: { '/trains': rows } } : { rows },
+    )
+    const buttons = `[...document.querySelectorAll('main li > button')]`
+    await until(p, `${buttons}.filter(b => b.command).length == 3`)
+    const press = async (i: number) => {
+      await p.evaluate(`${buttons}[${i}].focus()`)
+      await key(p, 'Enter')
+      return p.evaluate(readSheet)
+    }
+    assert.deepEqual(await press(0), [
+      true,
+      'To Wien page',
+      null,
+      'https://example.com/N1.jpg',
+      'Wien',
+      true,
+      '0.5',
+    ])
+    await key(p, 'Escape')
+    assert.deepEqual(
+      await p.evaluate(
+        `[document.querySelector('dialog').open, ${buttons}.indexOf(document.activeElement)]`,
+      ),
+      [false, 0],
+    )
+    assert.deepEqual(await press(1), [
+      true,
+      'To Århus page',
+      'https://example.com/N2',
+      'https://example.com/N2.jpg',
+      'Århus',
+      false,
+      '1',
+    ])
+  })
+
+test('a button in a sheet acts on the row it shows, a live list in it keeps its own rows, and with scripts off no empty sheet opens', async t => {
+  const nodes: Node[] = [
+    trains([details()]),
+    sheet([
+      SHEET[0]!,
+      {
+        ...node('book', 'button'),
+        props: { label: 'Book' },
+        on: [
+          { on: 'click', do: { value: 'train', to: item('code') } },
+          { on: 'click', do: { load: 'sent' } },
+        ],
+      },
+      {
+        ...node('sent', 'box', [node('dv', 'divider')]),
+        live: {
+          source: 'book',
+          load: 'trigger',
+          send: { code: { value: 'train' } },
+        },
+      },
+      trains([said('p', 'code')], { id: 'inrow' }, { ...LIVE, id: 'inner' }),
+    ]),
+  ]
+  const { p, calls } = await open(t, nodes)
+  const buttons = `[...document.querySelectorAll('main ul:not(dialog ul) > li > button')]`
+  await until(p, `document.querySelector('dialog')`)
+  await p.evaluate(`${buttons}[1].click()`)
+  await until(p, `document.querySelectorAll('dialog li').length == 3`)
+  assert.deepEqual(await all(p, 'dialog li', 'e.textContent'), [
+    'N1',
+    'N2',
+    'N3',
+  ])
+  await p.evaluate(
+    `document.querySelector('dialog').close(), ${buttons}[2].click()`,
+  )
+  assert.equal(
+    await p.evaluate(`document.querySelector('dialog h2').textContent`),
+    'To Berlin page',
+  )
+  assert.deepEqual(await all(p, 'dialog li', 'e.textContent'), [
+    'N1',
+    'N2',
+    'N3',
+  ])
+  await p.evaluate(`document.querySelector('dialog button').click()`)
+  await until(p, `document.querySelector('dialog [data-s-live=ready]:not(ul)')`)
+  assert.deepEqual(
+    calls.filter(c => c.body),
+    [{ path: '/book', body: { code: 'N3' } }],
+  )
+
+  const off = await open(t, nodes, { scripts: false })
+  assert.deepEqual(
+    await off.p.evaluate(
+      `(() => { document.querySelector('main li > button').click(); return document.querySelector('dialog').open })()`,
+    ),
+    false,
   )
 })

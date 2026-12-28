@@ -311,6 +311,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
       typeof r.field === 'string'
     )
       out[ROW_ATTR[k]!] = r.field
+  // a sheet is empty until a row's button fills it
+  if (ctx.rows) out['data-r'] = w.each === undefined ? ctx.rows.data.get(w) : ''
   // and what the rows script judges for each: the layers that follow a field, and a button's own settings
   const when = Array.isArray(w.style?.when) ? w.style.when : []
   if (!w.rowLayers && when.some(x => itemStateOk(x?.state)))
@@ -321,6 +323,8 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
     const r = w.kind === 'button' ? w.bind?.[k] : undefined
     return r?.from === 'item' ? [[k, r.field]] : []
   })
+  if (w.kind === 'image' && w.bind?.alt?.from === 'item')
+    props.push(['alt', w.bind.alt.field])
   if (props.length)
     out['data-r-prop'] = JSON.stringify(Object.fromEntries(props))
   return out

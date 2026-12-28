@@ -839,6 +839,7 @@ export const OPERATIONS: readonly Entry[] = [
       tree,
       id,
       repeat: ['object|null', true],
+      each: ['string|null', true],
       bind: ['object|null', true],
       showIf: ['object|null', true],
       showIfAny: ['list|null', true],

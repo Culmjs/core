@@ -86,6 +86,11 @@ const held = (c: Pass, r: Ref | undefined): Ref | undefined =>
 
 function node(w: Node, c: Pass, depth: number): Node | null {
   if (depth > DEPTH_GUARD) return ((c.seen.over = true), null)
+  // a sheet: the page's script fills it as it does a live row, and the editor draws it with the first row of its source
+  if (typeof w.each === 'string')
+    c = c.lower
+      ? { ...c, row: true }
+      : { ...c, items: [c.data.rows[w.each]?.[0] ?? {}, ...c.items] }
   const scope = { items: c.items, values: c.values, app: c.app }
   // `showIf` and `showIfAny` together read as "or": the node goes when every one of those fields is empty.
   const conds = [w.showIf, ...(Array.isArray(w.showIfAny) ? w.showIfAny : [])]
@@ -229,6 +234,13 @@ function node(w: Node, c: Pass, depth: number): Node | null {
       const copy = node(tpl, { ...c, items: [rows[n], ...c.items] }, depth + 1)
       if (!copy) continue
       const row = rows[n]
+      if (c.lower)
+        copy.rowOf = {
+          row,
+          ...(typeof repeat.source === 'string' && !repeat.group
+            ? { source: repeat.source }
+            : {}),
+        }
       const hex = key && Object.hasOwn(row, key) ? keyHex(row[key]) : undefined
       // a missing or unusable key keeps its position; distinct keys are `checkRows(…, true)`'s to ensure, before this
       out.children.push(suffix(copy, hex === undefined ? String(n) : `k${hex}`))

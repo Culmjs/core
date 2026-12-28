@@ -67,6 +67,8 @@ export type ElementCtx = {
   current?: string
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */
   targets?: ReadonlyMap<string, Node>
+  /** What the page's rows carry for the rows script, and the layers it fills (`rowMarks`). */
+  rows?: { data: ReadonlyMap<Node, string>; sheets: ReadonlySet<string> }
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
   holds?: boolean
   /** Inside the site's header, where a button that links to the open page is marked. */

@@ -627,6 +627,7 @@ const NODE_KEYS: Record<string, Schema> = {
   slot,
   children: { type: 'array', items: ref('node') },
   repeat,
+  each: str,
   bind: { type: 'object', additionalProperties: ref('ref') },
   showIf: ref('ref'),
   showIfAny: { type: 'array', minItems: 1, maxItems: 8, items: ref('ref') },

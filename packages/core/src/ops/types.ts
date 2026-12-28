@@ -84,6 +84,7 @@ export type Op =
   | ({
       op: 'bindData'
       repeat?: Repeat | null
+      each?: string | null
       bind?: Record<string, Ref> | null
       showIf?: Ref | null
       showIfAny?: Ref[] | null

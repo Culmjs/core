@@ -14,6 +14,7 @@ import {
 } from '../document/index.ts'
 import { isObj } from '../document/rules.ts'
 import { ID_RE } from '../document/kinds.ts'
+import { templateIndex } from '../document/tree.ts'
 import { type FieldType, type Registry } from '../registry/index.ts'
 import type { checkApp, imageOriginProblems } from './app.ts'
 import type { checkAnchor } from './anchors.ts'
@@ -174,6 +175,22 @@ export const otherRow = (t: TCtx, e: Entry, id: string): boolean => {
   )
     if (a.w.repeat !== undefined && !around.has(a.w)) return true
   return false
+}
+
+/** Why `e` cannot open the node `id` when that is a sheet (`each`): it is in no row of the sheet's source, so there is no row to show. */
+export const sheetBad = (t: TCtx, e: Entry, id: string): string | undefined => {
+  const source = t.here.get(id)?.each
+  if (source === undefined) return undefined
+  let at = e
+  while (at.parent && at.parent.w.repeat === undefined) at = at.parent
+  const list = at.parent?.w
+  if (
+    list?.repeat?.source === source &&
+    !list.repeat.group &&
+    list.children?.[templateIndex(list)] === at.w
+  )
+    return undefined
+  return `This button opens "${id.slice(0, 40)}", which shows a row of "${String(source).slice(0, 40)}", but the button is in no row of "${String(source).slice(0, 40)}".`
 }
 
 export const add = (
