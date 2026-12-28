@@ -31,7 +31,7 @@ const computed = () =>
       const c = getComputedStyle(e, box)
       if (box && c.content === 'none') continue
       out[i + ' ' + e.localName + (box ?? '') + ' ' + (e.getAttribute('data-id') ?? '')] =
-        [...c].filter(k => k !== '--s-label' && !k.startsWith('--s-label-')).map(k => k + ':' + c.getPropertyValue(k)).join(';')
+        [...c].filter(k => !/^--s-(label(-.*)?|lu|lv)$/.test(k)).map(k => k + ':' + c.getPropertyValue(k)).join(';')
     }
   })
   return out
@@ -119,7 +119,9 @@ test('no block, drawn alone, has an element that a base rule left out would dres
         return flat(sheet.cssRules)
       }
       const own = new Set(rules(${JSON.stringify(own)}))
-      const bare = rules(${JSON.stringify(whole)}).filter(s => !own.has(s) &&
+      // it sets two variables, which only the link rules after it read
+      const inert = ':where(.s-site) :where(header, nav)'
+      const bare = rules(${JSON.stringify(whole)}).filter(s => !own.has(s) && s !== inert &&
         window.root.querySelector(s.replace(/::[a-z-]+(\\([^)]*\\))?|:(hover|focus-visible|focus|active)\\b/g, '') || '*'))
       return { seen: [...new Set([...window.root.querySelectorAll('*')].map(e => e.localName))], bare }
     })()`)
