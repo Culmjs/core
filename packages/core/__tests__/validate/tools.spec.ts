@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { Ajv2020 } from 'ajv/dist/2020.js'
 import { walk } from '../../src/document/tree.ts'
 import { toolPlans, toolsOf, validateSite } from '../../src/index.ts'
+import { unseenValues } from '../../src/validate/sentValues.ts'
 import type { Node, SiteDocument } from '../../src/index.ts'
 import { counter, island, registryWith } from '../islandKit.ts'
 import { DEMO_PLUGIN, node, siteWith, text, twoPages } from '../kit.ts'
@@ -2127,6 +2128,145 @@ test('the form and what is around it do not cut the text off', () => {
     const on = waiting([says('code')], true, { style: style as never })
     assert.equal(unseen(app([on])), cuts, `on ${JSON.stringify(style)}`)
   }
+})
+
+test('a clip cuts the text off where any block from it to the text has a limited height', () => {
+  const tall = { height: { n: 90, unit: 'px' } }
+  const clip = { overflow: 'clip' }
+  /** `outer` around the form, `on` it, `stack` in it and `line` on the text. */
+  const page = (
+    outer: object,
+    on: object = {},
+    stack: object = {},
+    line: object = {},
+  ) =>
+    app([
+      {
+        ...node('o', 'column', [
+          waiting(
+            [
+              {
+                ...node('st', 'column', [
+                  { ...says('code'), style: line as never },
+                ]),
+                style: stack as never,
+              },
+            ],
+            true,
+            { style: on as never },
+          ),
+        ]),
+        style: outer as never,
+      },
+    ])
+  const cases: [string, SiteDocument, boolean][] = [
+    ['height on the form', page({ base: clip }, { base: tall }), true],
+    ['on a stack in it', page({ base: clip }, {}, { base: tall }), true],
+    ['on the text', page({ base: clip }, {}, {}, { base: tall }), true],
+    ['clip on the form', page({}, { base: clip }, { base: tall }), true],
+    ['clip on a phone', page({ phone: clip }, { base: tall }), true],
+    ['height in the dark', page({ base: clip }, { dark: tall }), true],
+    ['height above the clip', page({ base: tall }, { base: clip }), false],
+    ['fills', page({ base: { ...clip, height: 'fill' } }), true],
+    ['fills, with no clip', page({ base: { height: 'fill' } }), false],
+  ]
+  for (const [what, doc, cuts] of cases) assert.equal(unseen(doc), cuts, what)
+})
+
+test('a motion that can leave the text faded, moved or scaled is no proof, and an entrance is', () => {
+  const ms = { durationMs: 300 }
+  const step = (to: object, from: object = {}, target: unknown = 'self') => ({
+    target,
+    from: { ...from },
+    to: { ...to },
+    ...ms,
+  })
+  const plays = (steps: object[], trigger = 'load', more: object = {}) =>
+    ({ motion: { trigger, steps, ...more } }) as never as Partial<Node>
+  const out = step({ opacity: 0 }, { opacity: 1 })
+  const into = step({ opacity: 1, yPx: 0 }, { opacity: 0, yPx: 20 })
+  const cases: [string, Partial<Node>, boolean][] = [
+    ['entrance', plays([into]), false],
+    ['entrance in sight', plays([into], 'enter-view'), false],
+    ['fades out', plays([out]), true],
+    ['nearly', plays([step({ opacity: 0.05 }, { opacity: 1 })]), true],
+    ['fades out in sight', plays([out], 'enter-view'), true],
+    ['scaled away', plays([step({ scale: 0 }, { scale: 1 })]), true],
+    ['moved away', plays([step({ xPx: 900 }, { xPx: 0 })]), true],
+    [
+      'out and in again',
+      plays([out, step({ opacity: 1 }, { opacity: 0 })]),
+      false,
+    ],
+    ['loops', plays([into], 'load', { repeat: 'loop' }), true],
+    ['scrolls', plays([into], 'scroll'), true],
+  ]
+  for (const [what, x, strays] of cases) {
+    const line = { ...says('code'), ...x }
+    assert.equal(unseen(app([waiting([line])])), strays, `text ${what}`)
+    const box = { ...node('bx', 'column', [says('code')]), ...x }
+    assert.equal(unseen(app([waiting([box])])), strays, `box ${what}`)
+    assert.equal(
+      unseen(app([waiting([says('code')], true, x)])),
+      strays,
+      `form ${what}`,
+    )
+  }
+  // set off from further out
+  const far = (target: unknown) =>
+    app([
+      {
+        ...node('o', 'column', [
+          waiting([says('code')]),
+          node('x', 'column', [text('xt', 'x')]),
+        ]),
+        ...plays([step({ opacity: 0 }, { opacity: 1 }, target)]),
+      },
+    ])
+  assert.ok(unseen(far('children')))
+  assert.ok(unseen(far({ id: says('code').id })))
+  assert.ok(!unseen(far({ id: 'x' })))
+  // a named effect, also one that names a block by the id it had before it was inserted
+  const effect = (name: string, target: unknown, end: number) => ({
+    name,
+    tier: 1 as const,
+    settings: {},
+    steps: () =>
+      [step({ opacity: end }, { opacity: 1 - end }, target)] as never,
+  })
+  const fx = registryWith(counter(), 'in-page', {
+    effects: [
+      effect('gone', 'self', 0),
+      effect('come', 'self', 1),
+      effect('far', { id: 'line' }, 0),
+    ],
+  })
+  const named = (name: string) =>
+    unseenValues(
+      app([
+        waiting([
+          {
+            ...node('box', 'column', [says('code')]),
+            motion: { trigger: 'load', effect: name },
+          },
+        ]),
+      ]),
+      fx,
+    ).length
+  assert.deepEqual(['gone', 'come', 'far'].map(named), [1, 0, 1])
+  // in a piece, whose blocks have ids of their own
+  const piece = (to: number) =>
+    Object.assign(
+      app([waiting([use('u1')])]),
+      card({
+        ...node('part', 'column', [says('code')]),
+        ...plays([
+          step({ opacity: to }, { opacity: 1 - to }, { id: says('code').id }),
+        ]),
+      }),
+    )
+  assert.ok(unseen(piece(0)))
+  assert.ok(!unseen(piece(1)))
 })
 
 test('the text may be in a piece, but the piece in the form', () => {

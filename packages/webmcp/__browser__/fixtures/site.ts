@@ -28,6 +28,8 @@ export async function serveSite(
   options: {
     prepare?(dir: string): Promise<void>
     delay?: Record<string, number>
+    /** Changes a page after the build has accepted it: what a build rule refuses, to see what the browser would do. */
+    patch?(html: string): string
   } = {},
 ) {
   const backend = await startBackend({ delay: options.delay })
@@ -60,7 +62,9 @@ export async function serveSite(
     if (path === '/favicon.ico') return void res.writeHead(204).end()
     if (path.includes('..')) return void res.writeHead(404).end()
     try {
-      const body = await readFile(join(built.out, path.slice(1)))
+      let body: Buffer | string = await readFile(join(built.out, path.slice(1)))
+      if (options.patch && extname(path) === '.html')
+        body = options.patch(body.toString())
       res
         .setHeader('content-type', MIME[extname(path)] ?? 'text/html')
         .setHeader('content-security-policy', header)

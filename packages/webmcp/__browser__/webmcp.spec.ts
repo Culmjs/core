@@ -2036,34 +2036,57 @@ test('a form that waits and does not show a site value it sends is refused', asy
   )
 })
 
-/** A tall block, then `low`, which does `on` as it comes into sight, on the page of `puttable`. */
-const below =
-  (on: object[], ...more: object[]) =>
+/** The page of `puttable` with `nodes` at its end. */
+const ending =
+  (...nodes: object[]) =>
   async (dir: string) => {
     await puttable(true)(dir)
-    for (const node of [
-      {
-        id: 'tall',
-        kind: 'column',
-        style: { base: { height: { n: 2000, unit: 'px' } } },
-        children: [],
-      },
-      {
-        id: 'low',
-        kind: 'column',
-        on: on.map(d => ({ on: 'enter-view', do: d })),
-        children: [
-          {
-            id: 'lowt',
-            kind: 'text',
-            props: { level: 'p', runs: [{ text: 'low' }] },
-          },
-        ],
-      },
-      ...more,
-    ])
+    for (const node of nodes)
       await edit(dir, 'pages/account.json', ['root', 'children', 99], node)
   }
+/** Does `on` as it comes into sight. */
+const low = (on: object[]) => ({
+  id: 'low',
+  kind: 'column',
+  on: on.map(d => ({ on: 'enter-view', do: d })),
+  children: [
+    {
+      id: 'lowt',
+      kind: 'text',
+      props: { level: 'p', runs: [{ text: 'low' }] },
+    },
+  ],
+})
+const tall = {
+  id: 'tall',
+  kind: 'column',
+  style: { base: { height: { n: 2000, unit: 'px' } } },
+  children: [],
+}
+const below = (on: object[], ...more: object[]) =>
+  ending(tall, low(on), ...more)
+/** A form that posts `sent` by itself, and a button elsewhere that loads it too. */
+const second = (sent: object) => [
+  {
+    id: 'second',
+    kind: 'form',
+    required: false,
+    live: { source: 'save', load: 'submit', send: { kept: sent } },
+    children: [{ id: 'secondgo', kind: 'button', props: { label: 'Second' } }],
+  },
+  {
+    id: 'also',
+    kind: 'button',
+    props: { label: 'Also' },
+    on: [{ on: 'click', do: { load: 'second' } }],
+  },
+]
+/** Puts a trigger in the page as built: one thing for another, once. */
+const swap = (html: string, a: string, b: string) => {
+  assert.equal(html.split(a).length, 2, `${a} is not there once`)
+  return html.replace(a, b)
+}
+const secondId = (html: string) => / id="([^"]*second)"/.exec(html)![1]!
 const scrollDown = `[...document.querySelectorAll('p')].find(e => e.textContent === 'low').scrollIntoView({ behavior: 'instant' })`
 /** A search with no trigger of its own. */
 const plainSearch = {
@@ -2112,24 +2135,14 @@ test('a block that scrolls into sight while a form waits: what it sets stands in
 })
 
 /** `book` with a trigger on its first field that keeps its words, and a form that sends them. */
-const keeps = (low: object[]) => async (dir: string) => {
+const keeps = (on: object[]) => async (dir: string) => {
   await edit(dir, 'site.json', ['values', 99], {
     name: 'kept',
     type: 'text',
     initial: '',
     keep: 'view',
   })
-  await below(low, {
-    id: 'second',
-    kind: 'form',
-    required: false,
-    live: {
-      source: 'save',
-      load: 'submit',
-      send: { kept: { value: 'kept' } },
-    },
-    children: [{ id: 'secondgo', kind: 'button', props: { label: 'Second' } }],
-  })(dir)
+  await below(on, ...second({ value: 'kept' }))(dir)
   const file = join(dir, 'pages/account.json')
   const page = getNodeValue(parseTree(await readFile(file, 'utf8'))!)
   const find = (n: {
@@ -2171,21 +2184,165 @@ test('a call that fills a waiting form sends nothing through a trigger of its fi
 
 test('a form that a trigger loads is sent by scrolling alone', async t => {
   const site = await serveSite(t, {
-    prepare: below([{ load: 'second' }], {
-      id: 'second',
-      kind: 'form',
-      required: false,
-      live: { source: 'save', load: 'submit', send: { x: { text: 'x' } } },
-      children: [
-        { id: 'secondgo', kind: 'button', props: { label: 'Second' } },
-      ],
-    }),
+    prepare: below([{ load: 'second' }], ...second({ text: 'x' })),
   })
   const p = await openPage(t, site.origin + '/account/')
   assert.deepEqual(saves(site), [])
   await p.evaluate(scrollDown)
   await until(() => saves(site).length, 'scrolling sent nothing')
-  assert.deepEqual(saves(site), [{ x: 'x' }])
+  assert.deepEqual(saves(site), [{ kept: 'x' }])
+})
+
+// each page below is accepted, then given what the build refuses: the words of a waiting form leave with no press
+test('with the rules off, a field’s trigger and a scroll send the words of a waiting form', async t => {
+  const field = await serveSite(t, {
+    prepare: keeps([]),
+    patch: html =>
+      html.includes('from:table')
+        ? swap(
+            html,
+            'input:value:kept:from:table',
+            `input:value:kept:from:table change:load:${secondId(html)}`,
+          )
+        : html,
+  })
+  const p = await openPage(t, field.origin + '/account/')
+  await call(p, 'book', { table: 'bar' })
+  await until(() => saves(field).length, 'the field’s trigger sent nothing')
+  assert.deepEqual(saves(field)[0], { kept: 'bar' })
+
+  const scroll = await serveSite(t, {
+    prepare: keeps([{ value: 'chosen', to: 'x' }]),
+    patch: html =>
+      html.includes('from:table')
+        ? swap(
+            html,
+            'enter-view:value:chosen:to:x',
+            `enter-view:load:${secondId(html)}`,
+          )
+        : html,
+  })
+  await go(p, scroll.origin + '/account/')
+  await call(p, 'book', { table: 'bar' })
+  assert.deepEqual(saves(scroll), [])
+  await p.evaluate(scrollDown)
+  await until(() => saves(scroll).length, 'scrolling sent nothing')
+  assert.deepEqual(saves(scroll)[0], { kept: 'bar' })
+})
+
+type Entry = { n?: string; h?: object; m?: Entry }
+test('a search that moves the page is busy while a form waits; marked as read, its answer would send a form that comes into sight', async t => {
+  // the answer hides the tall block, and what is below it comes into sight
+  const moves = {
+    ...plainSearch,
+    children: [
+      ...plainSearch.children,
+      {
+        ...tall,
+        style: {
+          base: { height: { n: 2000, unit: 'px' } },
+          when: ['ready', 'error'].map(is => ({
+            state: 'live',
+            is,
+            decl: { hidden: true },
+          })),
+        },
+      },
+    ],
+  }
+  for (const off of [false, true]) {
+    const site = await serveSite(t, {
+      prepare: ending(
+        moves,
+        low([{ load: 'second' }]),
+        ...second({ text: 'x' }),
+      ),
+      patch: html =>
+        html.replace(
+          /(id="culm-tools">)(.*?)(<\/script>)/s,
+          (all, a, json, z) => {
+            if (!off) return all
+            const table = JSON.parse(json) as Entry[]
+            const plain = table.map(e => e.m ?? e).find(e => e.n === 'plain')
+            if (plain) plain.h = { readOnlyHint: true }
+            return a + JSON.stringify(table).replaceAll('<', '\\u003c') + z
+          },
+        ),
+    })
+    const p = await openPage(t, 'about:blank')
+    await p.setViewport(1280, 1900)
+    await go(p, site.origin + '/account/')
+    assert.deepEqual(await call(p, 'book', { password: 'R' }), {
+      pending: 'visitor',
+    })
+    assert.deepEqual(saves(site), [], 'in sight before the search')
+    const answer = await call(p, 'plain', { q: 'x' })
+    if (off) {
+      await until(() => saves(site).length, 'the search sent nothing')
+      assert.deepEqual(saves(site)[0], { kept: 'x' })
+    } else {
+      assert.deepEqual(answer, BUSY)
+      await sleep(600)
+      assert.deepEqual(saves(site), [])
+    }
+  }
+})
+
+test('a clip around a form with a limited height cuts its text off while the button shows, and the build refuses it as proof', async t => {
+  const cut = (sent: boolean) =>
+    ending({
+      id: 'outer',
+      kind: 'column',
+      style: { base: { overflow: 'clip' } },
+      children: [
+        {
+          id: 'cutform',
+          kind: 'form',
+          required: false,
+          tool: { name: 'cut', description: 'Sends.', confirm: 'visitor' },
+          live: {
+            source: 'save',
+            load: 'submit',
+            send: {
+              a: { field: 'a' },
+              ...(sent && { c: { value: 'chosen' } }),
+            },
+          },
+          style: { base: { height: { n: 120, unit: 'px' } } },
+          children: [
+            { id: 'cutgo', kind: 'button', props: { label: 'Cut' } },
+            {
+              id: 'cuta',
+              kind: 'field',
+              required: false,
+              props: { key: 'a', label: 'A', required: false },
+            },
+            {
+              id: 'cuttext',
+              kind: 'text',
+              style: { base: { margin: [200, 0, 0, 0] } },
+              props: {
+                level: 'p',
+                runs: [{ text: '', bind: { from: 'value', field: 'chosen' } }],
+              },
+            },
+          ],
+        },
+      ],
+    })
+  // not sent, so no rule asks for the text
+  const site = await serveSite(t, { prepare: cut(false) })
+  const p = await openPage(t, site.origin + '/account/')
+  const shows = (what: string) =>
+    p.evaluate(
+      `{const e = document.querySelector('[data-t=cut] ${what}'); e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(); e.contains(document.elementFromPoint(r.x + 3, r.y + r.height / 2))}`,
+    )
+  assert.equal(await shows('p'), false, 'the text is not cut')
+  assert.equal(await shows('button'), true, 'the button does not show')
+  await assert.rejects(
+    serveSite(t, { prepare: cut(true) }),
+    /sends the site value ..?chosen/,
+  )
 })
 
 test('neither a text in the last step nor the field that set a value shows what the press sends', async t => {
