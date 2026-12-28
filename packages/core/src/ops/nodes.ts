@@ -11,7 +11,9 @@ import {
   parentOf,
   remove as removeNode,
   replace as replaceNode,
+  SLOT_KEYS,
   slotFor,
+  slotIn,
   walk,
 } from '../document/tree.ts'
 import { an } from '../validate/tree.ts'
@@ -432,11 +434,10 @@ export const replace: OpFn<'replace'> = (doc, registry, op, ctx) => {
       w.required = old.required
   })
   if (kids.length) {
-    // a row and a column place their children alike; under any other kind a child starts with the slot of a new one
-    const slots = [was, node].map(p => Object.keys(slotFor(p.kind, was)).join())
+    // a row and a column place their children alike; under another kind a child keeps what that one takes
     node.children = kids.map(c =>
-      slots[0] !== slots[1]
-        ? { ...c, slot: slotFor(node.kind, c) }
+      SLOT_KEYS[was.kind]?.join() !== SLOT_KEYS[node.kind]?.join()
+        ? { ...c, slot: slotIn(node.kind, c) }
         : node.kind === 'instance'
           ? c
           : landed(c),

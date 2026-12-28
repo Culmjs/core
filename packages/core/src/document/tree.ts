@@ -128,7 +128,11 @@ export function move(
   const same = at === undefined && parentOf(root, id)?.id === parentId
   const moved = {
     ...structuredClone(w),
-    slot: same ? structuredClone(w.slot) : slotFor(parent.kind, w, at),
+    slot: same
+      ? structuredClone(w.slot)
+      : at
+        ? slotFor(parent.kind, w, at)
+        : slotIn(parent.kind, w),
   }
   // Index counts positions after the node leaves its old place.
   return edit(root, copy => {
@@ -138,6 +142,24 @@ export function move(
     ;(next.children ??= []).splice(index, 0, moved)
   })
 }
+
+const FLOW = ['grow', 'basis', 'align']
+/** The keys of a slot each kind of parent takes; every other kind takes none. */
+export const SLOT_KEYS: Record<string, string[] | undefined> = {
+  free: ['x', 'y', 'w', 'h', 'z', 'tablet', 'phone'],
+  row: FLOW,
+  column: FLOW,
+  list: FLOW,
+  form: FLOW,
+  grid: ['cols', 'rows'],
+}
+/** The slot of `w` under a parent of this kind: the usual one, with what `w` has that means the same there. */
+export const slotIn = (parentKind: Kind, w: Node): Slot => ({
+  ...slotFor(parentKind, w),
+  ...Object.fromEntries(
+    Object.entries(w.slot).filter(([k]) => SLOT_KEYS[parentKind]?.includes(k)),
+  ),
+})
 
 export function slotFor(parentKind: Kind, w: Node, at?: At): Slot {
   switch (parentKind) {

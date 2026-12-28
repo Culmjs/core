@@ -395,3 +395,51 @@ test('a live block in a replace is told that the site has no live data, as in an
       op.op,
     )
 })
+
+test('a move names what the new parent does not take of a slot, and keeps the rest', async () => {
+  const text = (id: string, slot: Obj) => ({
+    ...{ id, kind: 'text', name: id, slot },
+    props: { runs: [{ text: id }] },
+  })
+  const flow = { grow: 0, align: 'stretch' }
+  const kids = (slot: Obj) => [
+    ...[
+      { id: 'from', kind: 'column', children: [text('t1', slot)] },
+      { id: 'side', kind: 'row' },
+      {
+        id: 'cells',
+        kind: 'grid',
+        children: [text('g', { cols: 1, rows: 1 })],
+      },
+    ].map(n => ({ name: n.id, slot: flow, ...n })),
+  ]
+  const gone = (keys: string) =>
+    `"t1" moved into "cells" (grid), which does not take these settings of its slot, so they are gone: ${keys}.`
+  const cases: [Obj, Obj, string][] = [
+    [{ grow: 3, align: 'center' }, { parent: 'side' }, ''],
+    [{ grow: 3, align: 'center' }, { parent: 'cells' }, gone('grow, align')],
+    // the usual slot says nothing
+    [flow, { parent: 'cells' }, ''],
+  ]
+  for (const [slot, to, said] of cases)
+    for (const jsonOps of [true, false]) {
+      const send = await connect(jsonOps, kids(slot))
+      const op = { op: 'move', id: 't1', index: 0, ...to }
+      assert.equal(
+        jsonOps
+          ? await send('write', { page: 'home', ops: [op] })
+          : await send('apply', {
+              key: 'k',
+              ops: [{ ...op, tree: { page: 'home' } }],
+            }),
+        said,
+      )
+    }
+  // the write that says what the slot is loses nothing
+  const send = await connect(true, kids({ grow: 3 }))
+  const ops = [
+    { op: 'move', id: 't1', index: 0, parent: 'cells' },
+    { op: 'update', id: 't1', slot: { cols: 2 } },
+  ]
+  assert.equal(await send('write', { page: 'home', ops }), '')
+})

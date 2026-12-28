@@ -1160,6 +1160,11 @@ test('replace changes the kind of a block and keeps its id, place, slot, name, c
   // under a grid a row's slot means nothing: the children start as new ones do
   const grid = ok(swap('c', { kind: 'grid' }, doc))
   assert.deepEqual(nodeOf(grid.doc, 't1').slot, { cols: 1, rows: 1 })
+  // a list places its children as a row does, and a box takes no place at all
+  const list = ok(swap('c', { kind: 'list' }, doc))
+  assert.deepEqual(nodeOf(list.doc, 't1').slot, { grow: 1 })
+  const box = ok(swap('c', { kind: 'box' }, list.doc))
+  assert.deepEqual(nodeOf(box.doc, 't1').slot, {})
 })
 test('replace gives a block with no name of its own the word for its new kind', () => {
   const r = ok(

@@ -1,6 +1,7 @@
 import {
   find,
   kindSpec,
+  parentOf,
   walk,
   type Node,
   type Problem,
@@ -11,7 +12,7 @@ import { listSaid, WHOLE_LISTS, type Entry } from '../jsx/tree.ts'
 import { isObj } from '../shared.ts'
 import { rootOf } from './protect.ts'
 
-/** What a replaced block keeps, what has a sentence of its own (`accept`, `required`), and what is read part by part. */
+/** What a replaced block keeps, what is told apart (`accept`, `required`), and what is read part by part. A setting that is not here is named when it goes. */
 const APART = [
   'id',
   'kind',
@@ -144,16 +145,26 @@ const mustTick = (n: Node) =>
   n.kind === 'field' &&
   n.props?.input === 'checkbox' &&
   n.props.required === true
+/** The usual slot: losing one of these changes nothing. */
+const USUAL: Obj = { grow: 0, align: 'stretch', cols: 1, rows: 1, z: 0 }
+/** What a block had of its slot that its new parent does not take. */
+const lostSlot = (was: Node, now: Node): string[] =>
+  Object.entries(was.slot)
+    .filter(([k, v]) => v !== USUAL[k] && !Object.hasOwn(now.slot, k))
+    .map(([k]) => k)
 /** How many blocks inside a replaced one a warning names. */
 const NAMED = 5
 const AGAIN = 'Write them again if they should stay.'
 const UNTICKED = 'It was a box a visitor had to tick, and the new one is not.'
 
 /**
- * One warning for each block these operations replaced, naming the settings it had that the new block does not give, and one for the
- * blocks inside that were written again with less. A field a page write leaves without its `required`, `input` or `name` is named too, and a box that no longer must be ticked is told in words.
+ * What a write took from the blocks it kept, by comparing them before and after: the one place for it. (What a language of the site loses
+ * is a note of `setSite`.) One warning for each block these operations replaced, naming the settings it had that the new block does not
+ * give, and one for the blocks inside that were written again with less; the findings they no longer accept; and what a new parent does
+ * not take of a slot. A field a page write leaves without its `required`, `input` or `name` is named too, and a box that no longer must
+ * be ticked is told in words.
  */
-export function replacedLosses(
+export function writeLosses(
   entries: Pick<Entry, 'op' | 'want'>[],
   before: SiteDocument,
   after: SiteDocument,
@@ -168,6 +179,25 @@ export function replacedLosses(
     entries.filter(e => isReplace(e.op)).map(e => e.op.id),
   )
   for (const { op, want } of entries) {
+    // a page write gives each block its slot
+    if (op.op === 'move' && !want) {
+      const was = at(before, op)
+      const now = at(after, op)
+      const root = rootOf(after, op.tree)
+      const parent = root && now && parentOf(root, now.id)
+      const given =
+        op.slot !== undefined ||
+        entries.some(
+          ({ op: o }) => o.op === 'setSlot' && o.id === op.id && o.slot,
+        )
+      const gone = was && now && !given ? lostSlot(was, now) : []
+      if (parent && gone.length)
+        out.set(
+          `${now!.id} slot`,
+          `"${now!.id}" moved into "${parent.id}" (${parent.kind}), which does not take these settings of its slot, so they are gone: ${gone.join(', ')}.`,
+        )
+      continue
+    }
     if (op.op !== 'replace' && !(op.op === 'setProps' && want)) continue
     const was = at(before, op)
     const now = at(after, op)
@@ -216,7 +246,7 @@ export function replacedLosses(
       )
   }
   return [...out].map(([id, message]) => ({
-    nodeId: id.replace(' inside', ''),
+    nodeId: id.split(' ')[0]!,
     message,
   }))
 }
