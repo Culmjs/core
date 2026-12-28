@@ -126,3 +126,18 @@ test('the mount of beta.10 shows the fallback', async () => {
   assert.equal(await p.send(s.snapshot()), true)
   assert.equal(await fallback(), true)
 })
+
+test('hostile settings reach the page as the text they are', async () => {
+  const places = `<img src=x onerror=alert(1)> javascript:alert(1) "'& \\ud83d half \ud83d end`
+  const s = trip()
+  ok(s.apply([add(mapNode({ places }))]))
+  await p.load()
+  await mount(`(box, settings) => { log.push(settings) }`)
+  assert.equal(await p.send(s.snapshot()), true)
+  const [got] = (await log()) as { places: string }[]
+  assert.deepEqual(Object.keys(got!), ['places'])
+  assert.equal(
+    got!.places.replace(/[\ud800-\udfff]|\ufffd/g, '?'),
+    places.replace(/[\ud800-\udfff]/g, '?'),
+  )
+})
