@@ -949,7 +949,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     places.set(JSON.stringify([key]), line)
     places.set(JSON.stringify(['root', key]), line)
   }
-  if (page.title === undefined && !front.problems.length)
+  if ((page.title ?? '') === '' && !front.problems.length)
     no(
       'A Markdown page starts with its title: "title: …" between two lines of three dashes.',
       1,

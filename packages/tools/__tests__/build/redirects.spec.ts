@@ -201,6 +201,22 @@ test('a disk that ignores case, or a twin, makes one file of two: that is said b
   }
 })
 
+test('two old addresses that a disk takes for one name are refused where each would be a file', async () => {
+  for (const [a, b] of [
+    ['ß', 'ẞ'],
+    ['\u0390', '\u1fd3'],
+    ['é', 'E\u0301'],
+  ] as const) {
+    const old = {
+      [`/${encodeURIComponent(a)}`]: '/about',
+      [`/${encodeURIComponent(b)}`]: '/about',
+    }
+    const r = await buildSite(await openProject(await site(undefined, old)))
+    assert.ok(!r.ok, a)
+    assert.match(r.problems[0]!.message, /would be one file/)
+  }
+})
+
 test('the writer of the output refuses every path that leaves its folder', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'culm-out-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

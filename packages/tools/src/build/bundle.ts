@@ -272,7 +272,7 @@ const oldFile = (from: string) => {
 }
 /** A path as a disk that ignores case, or how an accent is written, reads it. */
 const onDisk = (path: string) =>
-  path.normalize('NFC').toUpperCase().toLowerCase()
+  path.toLowerCase().toUpperCase().normalize('NFC').toLowerCase()
 /** The hosts that read redirects from a file of their own; any other gets a page at each old address. */
 const TOLD: Project['config']['host'][] = [
   'vercel',

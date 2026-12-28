@@ -197,6 +197,7 @@ test('a new address on the site itself in full is refused only in a loop', () =>
     `${at}/old/index.html`,
     `${at}/%6fld?a=b#c`,
     `${at}:443/old`,
+    `${at}./old`,
     'https://SITE.example/x/../old',
   ])
     assert.deepEqual(said({ '/old': to }, at), [loop('/old', to)])

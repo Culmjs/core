@@ -390,7 +390,7 @@ Call `resolve` with **both** values. See [storage](../api/storage.md#limits).
 > Both sides get the same answer.
 ```
 
-The lines between the two lines of dashes hold `key: value`, one each: the keys of a page, and `layout`. A value is text, `true`, `false`, a number, or JSON on one line. It is not YAML: there are no lists of dashes and no values of several lines. Put a text in double quotes when it reads as one of the others (`title: "404"`) or starts with a quote or a bracket. `title` must be there. Without `slug` the address is the path of the file without `.md`, and for `index.md` its folder; without `id` the id comes from the path.
+The lines between the two lines of dashes hold `key: value`, one each: the keys of a page, and `layout`. A value is text, `true`, `false`, a number, or JSON on one line. It is not YAML: there are no lists of dashes and no values of several lines. Put a text in double quotes when it reads as one of the others (`title: "404"`) or starts with a quote or a bracket. `title` must be there and is the `h1` of a page with no layout, so start the words with `##`, not with a second `# Title`. Without `slug` the address is the path of the file without `.md`, and for `index.md` its folder; without `id` the id comes from the path.
 
 | Markdown                                                                           | Becomes                                                                                                                                           |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |

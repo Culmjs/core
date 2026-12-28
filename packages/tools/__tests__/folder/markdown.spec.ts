@@ -371,6 +371,52 @@ test('a link to an address with no page is told as in a JSON page, and one that 
     assert.deepEqual(await said(href), [], href)
 })
 
+test('a callout reads the link addresses given outside it, a column its side, a picture its own size, and an entity no character has a mark', async () => {
+  const page = async (md: string) => {
+    const l = await load({ pages: { 'a.md': T + md } })
+    assert.deepEqual(l.problems, [])
+    const all: Node[] = []
+    walk(l.doc!.pages.find(p => p.id === 'a')!.root, w => void all.push(w))
+    return all
+  }
+  const runs = (all: Node[]) =>
+    all.flatMap(w => (w.props?.runs as { text: string; link?: object }[]) ?? [])
+  for (const md of ['> [!NOTE]\n> [a][r]', '> [!NOTE] [t][r]\n> [a][r]'])
+    assert.deepEqual(
+      runs(await page(`${md}\n\n[r]: https://x.org\n`)).flatMap(
+        r => r.link ?? [],
+      ),
+      [{ url: 'https://x.org' }],
+      md,
+    )
+  const cells = await page('|a|b|c|d|\n|-|:-|:-:|-:|\n|1|2|3|4|\n')
+  assert.deepEqual(
+    cells
+      .filter(w => w.style?.base?.textAlign)
+      .map(w => w.style!.base!.textAlign),
+    ['start', 'start', 'center', 'end', 'start', 'start', 'center', 'end'],
+  )
+  assert.equal(
+    runs(await page('a&#0;b&#xD800;c&#x110000;d&#65;')).at(-1)!.text,
+    'a\ufffdb\ufffdc\ufffddA',
+  )
+  // the first line of a fence is read by Culm alone
+  assert.equal(
+    runs(await page('```js title="a&#0;b&#xD800;c&#x110000;d"\nx\n```')).at(-2)!
+      .text,
+    'a\ufffdb\ufffdc\ufffdd',
+  )
+  assert.ok(
+    runs(await page('> [!NOTE] the [t][r]\n> a\n\n[r]: https://x.org\n')).some(
+      r => r.text === 'the t',
+    ),
+  )
+  const image = (await page('![a](../assets/a.png)')).find(
+    w => w.kind === 'image',
+  )
+  assert.deepEqual(image!.slot, { grow: 0, align: 'start' })
+})
+
 test('an anchor is one Culm takes, whatever the words of the heading are', async () => {
   const heads = [
     'Top',
@@ -384,6 +430,10 @@ test('an anchor is one Culm takes, whatever the words of the heading are', async
     'Limits',
     'Limits',
     'Limits 2',
+    // its number is taken by a heading of these very words
+    'Part',
+    'Part 2',
+    'Part',
     'x'.repeat(90),
   ]
   const nodes = (await body(heads.map(h => `## ${h}`).join('\n\n'))) as {
@@ -403,6 +453,9 @@ test('an anchor is one Culm takes, whatever the words of the heading are', async
       'limits',
       'limits-2',
       'limits-2-2',
+      'part',
+      'part-2',
+      'part-3',
       'x'.repeat(50),
     ],
   )
@@ -719,6 +772,9 @@ test('front matter, the list of pages and the pieces are refused at their place'
     'pages/a.md:1 The front matter is not closed: add a line of three dashes.',
   ])
   assert.deepEqual(await one('# x\n'), [
+    'pages/a.md:1 A Markdown page starts with its title: "title: …" between two lines of three dashes.',
+  ])
+  assert.deepEqual(await one('---\ntitle:\n---\n# x\n'), [
     'pages/a.md:1 A Markdown page starts with its title: "title: …" between two lines of three dashes.',
   ])
   assert.deepEqual(await one('---\ntitle: T\nlead: L\n---\n'), [
