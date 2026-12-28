@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { DataSource, Problem, Registry } from '@culmjs/core'
+import type { Data } from '@culmjs/core/data'
 import { drawing } from './drawing.ts'
 import { readPackages } from '../packages/read.ts'
 import { loadFiles, readFolder } from './load.ts'
@@ -29,6 +30,8 @@ export type FileWritten =
       stamps: { before: string; after: string }
       /** What a data file now declares. */
       source?: DataSource
+      /** The rows the pages were drawn with before a data file changed, and are now. */
+      data?: { before: Data; after: Data }
     }
   | { ok: false; problems: Problem[] }
 
@@ -138,6 +141,9 @@ export async function writeFolderFile(
           }
         : {}),
       ...(source ? { source } : {}),
+      ...(after === before
+        ? {}
+        : { data: { before: before.data, after: after.data } }),
       stamps: { before: stamp(before.files), after: stamp(after.files) },
     }
   })

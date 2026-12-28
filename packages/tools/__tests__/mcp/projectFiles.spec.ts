@@ -13,6 +13,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { parse } from 'jsonc-parser'
 import { openProject } from '../../src/folder/project.ts'
+import { writeFolderFile } from '../../src/folder/writeFile.ts'
 import { folderMcpOptions } from '../../src/mcp/folderOptions.ts'
 import { createMcpServer, servedText } from '../../src/mcp/server.ts'
 import { copyFixture } from '../fixtures.ts'
@@ -470,4 +471,27 @@ test('theme.text works beside jsx, and by itself, in --full', async () => {
     22,
   )
   assert.equal(await send({ theme: theme(24) }), 24)
+})
+
+test('a data write gives the rows of before and after it, and putting the old file back gives them the other way round', async () => {
+  const dir = await copyFixture('site-basic')
+  const { registry } = await openProject(dir)
+  const path = 'data/menu.json'
+  const old = readFileSync(join(dir, path), 'utf8')
+  const less = JSON.stringify({
+    fields: { name: 'text', text: 'text', price: 'text', image: 'text' },
+    rows: [],
+  })
+  const counts = async (text: string, replaces: string) => {
+    const w = await writeFolderFile(dir, registry, {
+      path,
+      text,
+      replaces: sha(replaces),
+    })
+    assert.ok(w.ok, JSON.stringify(w))
+    const { before, after } = w.data!
+    return [before.rows.menu!.length, after.rows.menu!.length]
+  }
+  assert.deepEqual(await counts(less, old), [4, 0])
+  assert.deepEqual(await counts(old, less), [0, 4])
 })
