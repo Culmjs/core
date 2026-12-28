@@ -45,6 +45,8 @@ type Held = {
 type View = Held & { printed: Decl }
 /** The most looks a block is read in. */
 const MOST = 64
+/** The name under which `Held.is` holds which width layers apply: 2 for `tablet` and `md` (a sheet stood up), 1 for `tablet`, any other for none (one on its side). */
+const SHEET = '@sheet'
 /** What a layer can say that matters here. */
 const PAINTS = [
   'bg',
@@ -95,7 +97,9 @@ export function printInk(
   }
   const dark = scheme === 'dark'
   // the values a layer that paints asks of each state, and the widths
-  const asked = new Map<string, Set<string | number>>()
+  const asked = new Map<string, Set<string | number>>([
+    [SHEET, new Set([1, 2])],
+  ])
   const panels = panelLooks(tree)
   const ask = (k: string, v: string | number) =>
     asked.set(k, (asked.get(k) ?? new Set()).add(v))
@@ -107,13 +111,13 @@ export function printInk(
     for (const x of whens(st)) if (whenPaints(x)) ask(x.state, x.is)
     for (const x of widths(st)) if (paints(x.decl)) ask('', x.min)
   })
-  // a printed page is as wide as a tablet
   const seen = (
     st: Style,
     layer?: (typeof LASTING)[number],
     is?: Held['is'],
-  ): Decl =>
-    Object.assign(
+  ): Decl => {
+    const sheet = is?.get(SHEET) ?? 2
+    return Object.assign(
       {},
       st.base,
       layer !== 'disabled' && layer && st[layer],
@@ -123,9 +127,10 @@ export function printInk(
         is?.get(x.state) === x.is ? [x.decl, dark && x.dark] : [],
       ),
       ...widths(st).map(x => x.min <= Number(is?.get('') ?? 0) && x.decl),
-      st.tablet,
-      st.md,
+      (sheet === 1 || sheet === 2) && st.tablet,
+      sheet === 2 && st.md,
     )
+  }
   /** The looks of a block in one look of what is round it. */
   const looks = (w: Node, st: Style, h: Held): [Decl, Held][] => {
     const is = new Map(h.is)
@@ -140,6 +145,7 @@ export function printInk(
     }
     for (const x of whens(st)) if (whenPaints(x)) fork(x.state)
     if (widths(st).some(x => paints(x.decl))) fork('')
+    if (paints(st.tablet) || paints(st.md)) fork(SHEET)
     const layers = LASTING.filter(l => paints(st[l]))
     return all.flatMap(m =>
       [undefined, ...layers].map((l): [Decl, Held] => [
