@@ -117,11 +117,15 @@ The press of a form with `confirm: "visitor"` also sends the site values its `se
 - **Every site value the form sends needs one,** also where nothing on the page changes it: a value kept for the `tab` may come from another page.
 - **It is the value itself,** bound as above. A label for it does not count: a form that shows a name and sends an id is refused until the id itself stands in the form too, for example "Train: Night Express (N3)". Or send the value that is shown, and let the server look up the id.
 - **The text is always there with the form, and whole:** not hidden in a width, in the dark or by a state, not in a layer, a `details` that folds, a list, an island (its module empties it) or a block with `showIf`, and without `clampLines`, `nowrap` or an `overflow` that scrolls on it or between it and the form. In a form of steps it stands outside the steps, before or after them: Enter in the first step sends the form, and the visitor never comes to the last one. A piece may hold it, if the piece stands in the form. The text and every block around it have no `clip`, `cut`, `mask` or `fade`, and no `overflow: "clip"` where the same block, or one between it and the text, has a `height` or `maxHeight` in numbers or `rows` of a fixed size, or where the same block has `height: "fill"`. A card with round corners that clips and grows with its words is fine, and the form and what is around it may scroll.
-- **No style takes it out of sight,** on the text or on a block between it and the form, in any layer. Allowed are:
-  - `move`, and a negative `margin` or `inset`, up to 24 px, 10 %, or 2 `ch`, `vw` or `vh`; a positive `inset` up to 200 px, 50 %, 20 `ch`, or 50 `vw` or `vh`;
+- **No style takes it out of sight,** on the words, on the text or on a block between it and the form, in any layer. Allowed are:
+  - `move`, and a negative `margin` or `inset`, up to 24 px, 10 %, or 2 `ch`, `vw` or `vh`, and a negative `margin` at the left or right up to 40 px, for a row that goes out to the edges of a card; a positive `inset` up to 200 px, 50 %, 20 `ch`, or 50 `vw` or `vh`;
   - `rotate` and `skew` up to 5 degrees either way, and `scale` from 0.75 to 1.05 (a text as wide as the page grows from its middle, so its first letters would leave the window);
   - `opacity`, `filter.brightness`, and the alpha of `color` and `textFill` from 0.5;
   - a `z` of 0 or more, and no `flip`.
+
+  So `inset` 50 % with a `move` of -50 %, which centres a block, is refused: on a phone a wide text would lose half. Centre it with the layout.
+
+  In a form without padding at the very edge of the window, these limits can still cut words off: a value of a letter or two that is moved 24 px or pulled out 40 px by a margin, or the ends of a text as wide as the window that turns or grows. Give such a form padding.
 
   Where blocks stand inside each other, their `opacity` is multiplied, and so is a `scale` under 1, with the ends of their motions.
 
@@ -129,7 +133,8 @@ The press of a form with `confirm: "visitor"` also sends the site values its `se
 - **A field does not count,** also not the one that sets the value: it does not follow a value that something else sets, and it is empty on the next page while the value lives on. To send what a field holds, send the field. Nor does a list that asks with the value count: it shows what the server answered.
 - **An island that listens to a value must not send it by itself while a form waits.** The build cannot see what an island does.
 - **A `GET` is not refused.** Where a field's `change` trigger makes a block read with `GET`, the words an agent filled in reach the site's own server before the press. So a `GET` there must change nothing on the server. In the same way the `GET` of a `read` tool can carry what the visitor typed into a waiting form, when a field of the form sets a value that the search sends.
-- **Not checked:** a text scrolled out of a dialog, tiny or in the colour of its ground; one covered by another block, also one pulled over it by a negative margin, or by a fixed bar; where a slot of a `free` block puts it; shifts and turns of several blocks that add up; an entrance with a long delay, which hides the text for that time while the button may show, so keep it short; an empty value, which shows as nothing (put a word before it, such as "Train: "); and a value that changes just before the press.
+- **Not checked:** a text scrolled out of a dialog, or tiny; one that is hard to read by a colour from the form or above it, by low contrast, a strong `brightness` or a stroke; one that moves with the pointer (`follow`); one covered by another block, also one pulled over it by a negative margin, or by a fixed bar; where a slot of a `free` block puts it; shifts and turns of several blocks that add up; an entrance with a long delay, which hides the text for that time while the button may show, so keep it short; an empty value, which shows as nothing (put a word before it, such as "Train: "); and a value that changes just before the press.
+- **Run `culm check` too.** It reads the contrast of the text as the page draws it, with a colour that comes from above, and so finds words in a colour too faint to read. It does not read `brightness`, and it passes over a value that is empty while it runs: words before the value in the same colour are read in its place.
 - **It proves that the visitor could see the value, not that they noticed that it changed.**
 
 ## A tool that asks a list

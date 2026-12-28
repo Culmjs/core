@@ -14,6 +14,8 @@ import { compose } from './origins.ts'
 
 /** How far a style or a motion may take the text from its place, at most, and still leave it to be seen. */
 const NEAR = { px: 24, '%': 10, ch: 2, vw: 2, vh: 2 }
+/** The same for a margin at the sides, which takes a block out to the edges of a card with padding. */
+const SIDE = { ...NEAR, px: 40 }
 /** How far in from an edge an `inset` may put it: further in, it is out again on a small window. */
 const INSIDE = { px: 200, '%': 50, ch: 20, vw: 50, vh: 50 }
 /** A text as wide as the page turns and grows from its middle, so its first letters go furthest. */
@@ -25,13 +27,17 @@ const FAINTEST = 0.5
 const turned = (deg = 0) => Math.abs(deg - 360 * Math.round(deg / 360)) > TURN
 const sized = (x = 1) => x < SMALLEST || x > LARGEST
 /** Whether a length, a number of px or one of the site's spacing steps takes the text too far back, or forward if `max` says how far. */
-const far = (x: unknown, max?: Record<string, number>): boolean => {
+const far = (
+  x: unknown,
+  max?: Record<string, number>,
+  back = NEAR,
+): boolean => {
   if (x === 'fill') return max !== undefined
   const { n, unit } = (typeof x === 'number' ? { n: x, unit: 'px' } : x) as {
     n?: number
     unit?: keyof typeof NEAR
   }
-  return n !== undefined && (n < -NEAR[unit!] || (!!max && n > max[unit!]!))
+  return n !== undefined && (n < -back[unit!] || (!!max && n > max[unit!]!))
 }
 const faint = (c: Color | undefined, alpha = 1) =>
   alpha *
@@ -47,7 +53,9 @@ const displaced = (d: Decl) =>
   Object.values(d.inset ?? {}).some(x => far(x, INSIDE)) ||
   far(d.move?.x ?? 0, NEAR) ||
   far(d.move?.y ?? 0, NEAR) ||
-  [d.margin ?? 0].flat().some(x => far(x)) ||
+  [d.margin ?? 0]
+    .flat()
+    .some((x, i) => far(x, undefined, i % 2 ? SIDE : NEAR)) ||
   turned(d.rotate) ||
   turned(d.skew?.x) ||
   turned(d.skew?.y) ||
@@ -204,7 +212,8 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
           !r.math &&
           isObj(r.bind) &&
           r.bind.from === 'value' &&
-          r.bind.field === value,
+          r.bind.field === value &&
+          !displaced((r.style ?? {}) as Decl),
       ) &&
       at >= 0 &&
       up.slice(0, at).every(a => drawn(a.node)) &&

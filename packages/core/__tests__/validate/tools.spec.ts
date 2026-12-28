@@ -2215,6 +2215,11 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     shift(len(2000)),
     shift(len(0), len(-90, 'vh')),
     { margin: [0, 0, 0, -400] },
+    { margin: [0, 0, 0, -41] },
+    { margin: [0, -41, 0, 0] },
+    { margin: [-32, 0, 0, 0] },
+    { margin: [0, 0, -32, 0] },
+    { margin: -32 },
     { margin: { n: -100, unit: '%' } },
     { rotate: 90 },
     { rotate: -180 },
@@ -2236,6 +2241,9 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     shift(len(3), len(-4)),
     { margin: -8 },
     { margin: [40, 0, 0, -8] },
+    // out to the edges of a card
+    { margin: [0, -32, 0, -32] },
+    { margin: [-24, -40, -24, -40] },
     { rotate: 2 },
     { rotate: 358 },
     { scale: 0.9 },
@@ -2268,6 +2276,14 @@ test('a style that takes the text out of sight is no proof, and a small one is',
         `around: ${what}`,
       )
     }
+  // on the words themselves
+  const onRun = (style: object) => {
+    const said = says('code')
+    Object.assign((said.props!.runs as object[])[0]!, { style })
+    return unseen(app([waiting([said])]))
+  }
+  assert.ok(onRun({ color: '#11223300' }))
+  assert.ok(!onRun({ color: '#112233cc', weight: 700 }))
   // in one width or scheme only
   assert.ok(unseen(app([waiting([onText({ phone: { opacity: 0.05 } })])])))
   assert.ok(unseen(app([waiting([onText({ dark: { rotate: 90 } })])])))
