@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   cp,
@@ -9,15 +9,28 @@ import {
   truncate,
   writeFile,
 } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { compileSite } from '@culmjs/core'
-import { pagesInMemory } from '../../src/build/pageCache.ts'
-import { buildSite } from '../../src/build/bundle.ts'
+import {
+  coreHash,
+  pagesInMemory,
+  pagesOnDisk,
+} from '../../src/build/pageCache.ts'
+import { buildPreflight, buildSite } from '../../src/build/bundle.ts'
+import { BLANK_SITE } from '../../src/cli/blank.ts'
 import { main } from '../../src/cli/main.ts'
 import { openProject } from '../../src/folder/project.ts'
+import { guarded } from '../../../core/__tests__/reuseGuard.ts'
+import { sampleApp } from '../../__browser__/fixtures/sample-app.ts'
 import { edit } from '../cuj/kit.ts'
 import { attachedGpuFolder } from '../fixtures/shader.ts'
-import { copyFixture, goodPlugin, siteWithPlugins } from '../fixtures.ts'
+import {
+  copyFixture,
+  goodPlugin,
+  siteWithPlugins,
+  toolSite,
+} from '../fixtures.ts'
 
 const KEPT = 'node_modules/.cache/culm/pages'
 
@@ -88,6 +101,12 @@ const EDITS: [string, number, (dir: string) => Promise<unknown>][] = [
     'a language',
     0,
     dir => edit(dir, 'site.json', ['languages'], [{ code: 'fr' }]),
+  ],
+  [
+    'where a form posts',
+    0,
+    dir =>
+      edit(dir, 'culm.json', ['forms'], { order: 'https://forms.example/f' }),
   ],
   ['a limit', 0, dir => edit(dir, 'culm.json', ['limits'], { css: 40_000 })],
   [
@@ -209,3 +228,119 @@ test('dev: the pages of the build before are taken from memory, and a build that
   await edit(dir, 'pages/about.json', [...HERO, 'props', 'level'], 'h2')
   assert.equal((await make()).reused, 2)
 })
+
+test('the kept pages are of these forms, these plug-ins and this code of Culm', async t => {
+  const dir = await folder()
+  const project = await openProject(dir)
+  const salt = async (p: typeof project) => (await pagesOnDisk(p))!.salt
+  const was = await salt(project)
+  assert.equal(await salt(await openProject(dir)), was)
+  assert.ok(was.includes(await coreHash()))
+  const forms = {
+    ...project,
+    config: {
+      ...project.config,
+      forms: new Map([['order', { to: 'https://forms.example/f' }]]),
+    },
+  } as typeof project
+  assert.notEqual(await salt(forms), was)
+  const memory = (p: typeof project) => pagesInMemory()(p).salt
+  assert.notEqual(memory(forms), memory(project))
+  const coded = (hash: string, npmVersion = '1.0.0') =>
+    memory({
+      ...project,
+      plugins: { loaded: [{ name: 'x', npmVersion, hash }] },
+    } as never)
+  assert.equal(coded('a'), coded('a'))
+  assert.notEqual(coded('a'), coded('b'))
+  assert.notEqual(coded('a'), coded('a', '1.0.1'))
+  // the hash of core: the text and the name of each file of code, and nothing else
+  const root = await folder()
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const put = (name: string, text: string) => writeFile(join(root, name), text)
+  await put('a.js', '1')
+  const one = await coreHash(root)
+  await put('a.d.ts', 'x')
+  assert.equal(await coreHash(root), one)
+  await put('a.js', '2')
+  const two = await coreHash(root)
+  assert.notEqual(two, one)
+  await put('b.js', '2')
+  const both = await coreHash(root)
+  assert.notEqual(both, two)
+  await rm(join(root, 'b.js'))
+  await put('c.js', '2')
+  assert.notEqual(await coreHash(root), both)
+})
+
+/** Folder sites that between them use what a folder can hold. */
+const FOLDERS: [string, (t: TestContext) => Promise<string>][] = [
+  ['site-basic', () => copyFixture('site-basic')],
+  [
+    'the site culm init writes',
+    async () => {
+      const dir = await copyFixture('site-basic')
+      for (const name of await readdir(dir))
+        await rm(join(dir, name), { recursive: true })
+      for (const [name, text] of Object.entries(BLANK_SITE)) {
+        await mkdir(dirname(join(dir, name)), { recursive: true })
+        await writeFile(join(dir, name), text)
+      }
+      return dir
+    },
+  ],
+  [
+    'a guide in Markdown',
+    async () => {
+      const dir = await copyFixture('site-basic')
+      const from = fileURLToPath(
+        new URL('../fixtures/markdown', import.meta.url),
+      )
+      await cp(from, join(dir, 'pages'), { recursive: true })
+      const site = JSON.parse(
+        (await readFile(join(dir, 'site.json'), 'utf8')).replace(
+          /^\s*\/\/.*$/gm,
+          '',
+        ),
+      ) as { pages: string[] }
+      const names = (await readdir(from, { recursive: true }))
+        .filter(n => n.endsWith('.md'))
+        .sort()
+      // these keys are of the layout the guide has, which this site has not
+      for (const n of names) {
+        const file = join(dir, 'pages', n)
+        const text = await readFile(file, 'utf8')
+        await writeFile(file, text.replace(/^(?:nav|summary):.*\n/gm, ''))
+      }
+      site.pages.push(...names)
+      await writeFile(join(dir, 'site.json'), JSON.stringify(site))
+      return dir
+    },
+  ],
+  [
+    'a shader',
+    async () => {
+      const dir = await copyFixture('site-basic')
+      await attachedGpuFolder(dir)
+      return dir
+    },
+  ],
+  ['a tool script', () => toolSite()],
+  [
+    'the sample application, with its tools',
+    t => sampleApp(t, { tools: true }),
+  ],
+]
+for (const [what, make] of FOLDERS)
+  test(`no page of a folder site reads what its key leaves out: ${what}`, async t => {
+    const project = await openProject(await make(t))
+    assert.deepEqual(project.loaded.problems, [])
+    const reuse = guarded()
+    const { problems, site } = await buildPreflight(project, { reuse })
+    assert.deepEqual(reuse.reads, [])
+    assert.deepEqual(problems, [])
+    const { reused, ...rest } = site
+    assert.equal(reused, 0)
+    assert.equal(reuse.pages, site.manifest.pages.length)
+    assert.deepEqual(rest, (await buildPreflight(project)).site)
+  })

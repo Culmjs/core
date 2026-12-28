@@ -197,10 +197,11 @@ export function compileSite(
       const own = new Set<string>()
       const modules = new Map<string, Omit<WasmModule, 'pages'>>()
       try {
+        const [from, how] = more?.reuse?.watch?.(page, doc, live) ?? [doc, live]
         r = build(
-          doc,
+          from,
           page,
-          live,
+          how as typeof live,
           effects,
           own,
           modules as Map<string, WasmModule>,
@@ -211,7 +212,7 @@ export function compileSite(
         // inside the try: a twin that cannot be written is this page's problem, like any other page failure
         if (r.ok) {
           const { tree } = keep
-          const to = searches && href({ page: page.slug }, doc, links)
+          const to = searches && href({ page: page.slug }, from, links)
           one = {
             page: r,
             hashes: [...own],

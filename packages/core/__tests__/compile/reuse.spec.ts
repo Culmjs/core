@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { validateOnce } from '../../src/ops/projection.ts'
 import {
@@ -8,7 +9,19 @@ import {
   type Node,
   type SiteDocument,
 } from '../../src/index.ts'
-import { itemsRegistry, node, siteWith, text } from '../kit.ts'
+import { pageKeys } from '../../src/compile/reuse.ts'
+import { idsOn } from '../../src/document/sections.ts'
+import { examplesFixture } from '../islandKit.ts'
+import {
+  agentRegistry,
+  itemsRegistry,
+  node,
+  pressTool,
+  siteWith,
+  text,
+} from '../kit.ts'
+import { guarded } from '../reuseGuard.ts'
+import { FIXTURES } from './fixtures.ts'
 
 type Site = {
   doc: SiteDocument
@@ -314,4 +327,294 @@ test('the document a loader has just checked is not checked again, and any other
   const other = build({ ...s, doc: structuredClone(s.doc) })
   assert.ok(read > checks)
   assert.equal(once.text, other.text)
+})
+
+/** Sites with what `site()` has not: a new feature that reads something of the site belongs in one of these. */
+const MORE: [string, () => Pick<Site, 'doc' | 'options'>][] = [
+  [
+    'pages made from rows, beside a source no page names',
+    () => {
+      const doc = siteWith([text('h1', 'Home')])
+      doc.pages.push({
+        ...doc.pages[0]!,
+        id: 'item',
+        slug: '/items/{title}',
+        title: '{title}',
+        each: 'items',
+        root: node('ir', 'column', [
+          bound('it', { from: 'item', field: 'title' }),
+        ]),
+      } as never)
+      const registry = itemsRegistry()
+      registry.use({
+        name: 'more',
+        version: 1,
+        api: [2],
+        runs: ['build'],
+        trust: 'declarative',
+        sources: [{ name: 'unnamed', fields: { title: 'text' }, sample: [] }],
+      } as never)
+      const rows = {
+        items: [
+          { title: 'oak', themes: [] },
+          { title: 'elm', themes: [] },
+        ],
+        unnamed: [{ title: 'x' }],
+      }
+      return { doc, options: { registry, data: { rows } } }
+    },
+  ],
+  [
+    'the menus of a set of pages, code, states and a swap',
+    () => {
+      const doc = siteWith([text('h1', 'Home')], { navigation: 'swap' })
+      const menu = (id: string, which: string) =>
+        ({ ...node(id, 'menu'), props: { which } }) as Node
+      doc.header.children = [menu('all', 'groups')]
+      for (const id of ['a', 'b'])
+        doc.pages.push({
+          ...doc.pages[0]!,
+          id,
+          slug: `/${id}`,
+          group: 'Guide',
+          root: {
+            ...node(`r${id}`, 'column', [
+              heading(`h${id}`, 'Part'),
+              menu(`n${id}`, 'next'),
+              menu(`p${id}`, 'page'),
+              link(`l${id}`, { url: '/a#ha' }),
+              text(`c${id}`, 'const a = 1', {
+                props: {
+                  level: 'code',
+                  language: 'js',
+                  runs: [{ text: 'const a = 1' }],
+                },
+              }),
+            ]),
+            state: [{ name: `s${id}`, values: 'on-off', initial: 'off' }],
+          } as Node,
+        })
+      return { doc, options: { registry: itemsRegistry() } }
+    },
+  ],
+  [
+    'a form and an island',
+    () => {
+      const { registry, doc } = examplesFixture()
+      doc.pages.push({
+        ...doc.pages[0]!,
+        id: 'two',
+        slug: '/two',
+        root: node('r2', 'column', [text('t2', 'Two')]),
+      })
+      return { doc, options: { registry } }
+    },
+  ],
+  [
+    'tools',
+    () => {
+      const doc = siteWith([pressTool('go')], { agents: { tools: true } })
+      doc.pages.push({
+        ...doc.pages[0]!,
+        id: 'two',
+        slug: '/two',
+        root: node('r2', 'column', [pressTool('on')]),
+      })
+      return { doc, options: { registry: agentRegistry('0') } }
+    },
+  ],
+]
+
+test('no page reads what its key leaves out', () => {
+  const sites: [string, Omit<Site, 'salt'>][] = [
+    ['the site', site()],
+    ...EDITS.map(([what, , edit]): [string, Site] => {
+      const s = site()
+      edit(s)
+      return [what, s]
+    }),
+    ...MORE.map(([what, make]): [string, Omit<Site, 'salt'>] => [
+      what,
+      { ...make(), more: { llms: true } },
+    ]),
+    // each document of the page tests, with a page beside it
+    ...FIXTURES.map(([what, doc, options]): [string, Omit<Site, 'salt'>] => [
+      what,
+      {
+        doc: {
+          ...doc,
+          pages: [
+            ...doc.pages,
+            {
+              ...doc.pages[0]!,
+              id: 'beside',
+              slug: '/beside',
+              root: node('besideroot', 'column', [text('besidetext', 'x')]),
+            },
+          ],
+        },
+        options,
+        more: { llms: true },
+      },
+    ]),
+  ]
+  for (const [what, s] of sites) {
+    const reuse = guarded()
+    const { reused, ...out } = compileSite(s.doc, s.options, {
+      ...s.more,
+      reuse,
+    })
+    assert.deepEqual(reuse.reads, [], what)
+    assert.equal(reused, 0)
+    assert.ok(reuse.pages > 1, what)
+    // and what is taken away changes nothing
+    assert.deepEqual(out, compileSite(s.doc, s.options, s.more), what)
+    assert.deepEqual(
+      out.problems.filter(p => p.message.includes('compiled')),
+      [],
+      what,
+    )
+  }
+})
+
+test('the guard notices a read of another page, of rows and of the registry that is not in the key', () => {
+  const s = site()
+  const [page, other] = s.doc.pages
+  const g = guarded()
+  const [doc, options] = g.watch!(page!, s.doc, s.options)
+  assert.equal(doc.pages[0], page)
+  assert.ok(idsOn(doc, other!.slug).size)
+  assert.deepEqual(g.reads, [])
+  for (const read of [
+    () => doc.pages[1]!.root,
+    () => (doc.pages[1] as { row?: unknown }).row,
+    () => options.data!.rows.items,
+    () => options.registry.source('items')!.sample,
+    () => options.registry.rules(),
+  ])
+    assert.throws(read, /is not in the key of the page/)
+  assert.equal(g.reads.length, 5)
+})
+
+type Keys = Parameters<typeof pageKeys>
+/** The key of the page `sync`, for a site changed by `change`. */
+function key(change: (k: Keys) => void = () => {}, keys = pageKeys): string {
+  const { doc, options } = site()
+  // the site has a value, two parts of `sync` to name, and rows of a source `sync` does not name
+  options.data = { rows: options.data!.rows, values: { open: 'yes' } }
+  const k: Keys = [
+    doc,
+    options,
+    { page: x => x, form: () => 'https://forms.example/f' },
+    {
+      salt: 's',
+      also: [true],
+      asked: new Map([['/sync', new Set(['merge'])]]),
+      states: { held: new Set(['a']), swaps: false },
+    },
+  ]
+  change(k)
+  return keys(...k)(k[0].pages[1]!)
+}
+/** A registry that answers `name` in another way. */
+const answers =
+  (name: string, value: unknown) =>
+  ([, options]: Keys) =>
+    void (options.registry = Object.create(options.registry, {
+      [name]: { value },
+    }) as typeof options.registry)
+/** The key of `sync` changes when the part of `deux` that `where` links to goes. */
+const gone = (where: (d: SiteDocument, o: Keys[1]) => void) => {
+  const at = (there: boolean) =>
+    key(k => {
+      where(k[0], k[1])
+      const { root } = k[0].pages.find(p => p.id === 'deux')!
+      root.children = [there ? heading('part', 'Deux') : text('d1', 'Deux')]
+    })
+  assert.notEqual(at(true), at(false))
+}
+
+test('the key of a page holds each thing its compile reads', () => {
+  assert.equal(key(), key())
+  const changes: Record<string, (k: Keys) => void> = {
+    salt: k => void (k[3].salt = 't'),
+    also: k => void (k[3].also = [false]),
+    asked: k => void (k[3].asked = new Map([['/sync', new Set(['s1'])]])),
+    'a held state': k =>
+      void (k[3].states = { ...k[3].states, held: new Set() }),
+    'a state that swaps': k =>
+      void (k[3].states = { ...k[3].states, swaps: true }),
+    'a site value': k => void (k[1].data!.values = { open: 'no' }),
+    'the address of a page': k => void (k[2].page = x => `/docs${x}`),
+    'what the links answer': k =>
+      void (k[1].links = { page: x => x, file: x => `/f/${x}` }),
+    'where forms post': k => void (k[2].form = () => undefined),
+    'an option': k => void (k[1].lang = 'fr'),
+    'a part of the site': k => void (k[0].name = 'Other'),
+    'the title of another page': k => void (k[0].pages[2]!.title = 'Other'),
+    plugins: answers('plugins', () => [{ name: 'x', version: 1 }]),
+    kinds: answers('kinds', () => new Map([['x-kind', {}]])),
+    sources: answers('sources', () => []),
+    effects: answers('effects', () => [{ name: 'x' }]),
+    islands: answers('islands', () => [{ name: 'x' }]),
+    styles: answers('styles', () => ({ colors: [], shadows: [{ id: 'x' }] })),
+    toolScript: answers('toolScript', () => ({ code: '1' })),
+    limits: answers('limits', { css: 1 }),
+    gpu: answers('gpu', { enabled: true, x: 1 }),
+  }
+  for (const [what, change] of Object.entries(changes))
+    assert.notEqual(key(change), key(), what)
+  // what it does not read leaves it: the blocks of another page, and rows no block of it names
+  assert.equal(
+    key(k => void (k[0].pages[2]!.root.children = [])),
+    key(),
+  )
+  assert.equal(
+    key(k => void (k[1].data!.rows = { items: [] })),
+    key(),
+  )
+})
+
+test('the key holds whether a part of another page is there, whoever links to it', () => {
+  const to = { url: '/deux#part' }
+  gone(d => void d.header.children!.push(link('hl', to)))
+  gone(d => void (d.footer.children = [link('fl', to)]))
+  gone(d => void (d.components[0]!.root.children = [link('cl', to)]))
+  gone(d => void d.pages[1]!.root.children!.push(link('pl', to)))
+  gone(
+    (_, o) =>
+      void (o.data = { rows: { other: [{ url: to.url }] }, values: {} }),
+  )
+  gone((_, o) => void (o.data!.values = { at: to.url }))
+  gone(d => void ((d as { extra?: unknown }).extra = to))
+})
+
+test('the key holds the version of Culm and the digest of its scripts', async () => {
+  for (const [file, name] of [
+    ['identity', 'FRAMEWORK_VERSION'],
+    ['scriptsMin', 'SCRIPTS_DIGEST'],
+  ]) {
+    // the same module, with another constant
+    const hook = registerHooks({
+      resolve: (at, context, next) =>
+        at.endsWith(`/${file}.ts`) && context.parentURL?.endsWith(`?${file}`)
+          ? {
+              url: `data:text/javascript,export const ${name} = 'other'`,
+              shortCircuit: true,
+            }
+          : next(at, context),
+    })
+    try {
+      const other = (await import(
+        `${new URL('../../src/compile/reuse.ts', import.meta.url).href}?${file}`
+      )) as { pageKeys: typeof pageKeys }
+      assert.notEqual(key(undefined, other.pageKeys), key(), name)
+    } finally {
+      hook.deregister()
+    }
+  }
+  const same = (await import(
+    `${new URL('../../src/compile/reuse.ts', import.meta.url).href}?same`
+  )) as { pageKeys: typeof pageKeys }
+  assert.equal(key(undefined, same.pageKeys), key())
 })

@@ -31,6 +31,15 @@ export type PageReuse = {
   salt: string
   get(key: string): KeptPage | undefined
   set(key: string, page: KeptPage): void
+  /**
+   * For tests: what the compile of `page` is given in place of the site and its options, so a test can notice a read that is not in the
+   * key (`__tests__/reuseGuard.ts`).
+   */
+  watch?(
+    page: BuiltPage,
+    doc: SiteDocument,
+    options: CompileOptions,
+  ): [SiteDocument, CompileOptions]
 }
 
 const hash = (s: string) => sha256BytesHex(new TextEncoder().encode(s))

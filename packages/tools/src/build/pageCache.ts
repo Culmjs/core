@@ -45,8 +45,9 @@ export function pagesInMemory(): (project: Project) => PageReuse {
 }
 
 /** The code of core as one hash: two builds of Culm may have one version. */
-async function coreHash(): Promise<string> {
-  const root = dirname(fileURLToPath(import.meta.resolve('@culmjs/core')))
+export async function coreHash(
+  root = dirname(fileURLToPath(import.meta.resolve('@culmjs/core'))),
+): Promise<string> {
   const names = (await readdir(root, { recursive: true }))
     .filter(n => /\.[jt]s$/.test(n) && !n.endsWith('.d.ts'))
     .sort()

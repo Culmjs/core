@@ -1,0 +1,112 @@
+import type { KeptPage, PageReuse } from '../src/index.ts'
+
+/** What the key of a page holds of the registry (compile/reuse.ts), and the same by one name. */
+const REGISTRY = new Set<PropertyKey>([
+  'plugins',
+  'kinds',
+  'sources',
+  'source',
+  'effects',
+  'effect',
+  'islands',
+  'island',
+  'styles',
+  'toolScript',
+  'limits',
+  'gpu',
+])
+
+/**
+ * Compiles every page with what its key leaves out taken away: the blocks and the row of every other page, the rows of a source it does
+ * not name, a source's sample and what else the registry answers. A read of one throws, so the page fails, and is in `reads`.
+ *
+ * A failure here means that a kept page would go stale after an edit. Put what is read into the key in `pageKeys`, as an answer where the
+ * whole would compile every page, and add the edit to `EDITS` in `compile/reuse.spec.ts`.
+ */
+export function guarded(): PageReuse & { reads: string[]; pages: number } {
+  const reads: string[] = []
+  const no = (what: string): never => {
+    reads.push(what)
+    throw new Error(`${what} is read and is not in the key of the page`)
+  }
+  const kept: KeptPage[] = []
+  return {
+    salt: '',
+    reads,
+    get pages() {
+      return kept.length
+    },
+    get: () => undefined,
+    set: (_, page) => void kept.push(page),
+    watch(page, doc, options) {
+      // `idsOn` alone may read the blocks of another page: its answers are in the key
+      const byIds = () =>
+        /^\s*at idsOn /.test(new Error().stack!.split('\n')[3] ?? '')
+      const named = JSON.stringify([
+        page,
+        doc.header,
+        doc.footer,
+        doc.components,
+      ])
+      const pages = doc.pages.map(p =>
+        p === page
+          ? p
+          : Object.defineProperties(
+              { ...p },
+              {
+                root: {
+                  enumerable: true,
+                  get: () =>
+                    /* pages made from rows share one tree */ p.root ===
+                      page.root || byIds()
+                      ? p.root
+                      : no(`"${page.id}": the blocks of "${p.id}"`),
+                },
+                row: {
+                  enumerable: 'row' in p,
+                  get: () => no(`"${page.id}": the row of "${p.id}"`),
+                },
+              },
+            ),
+      )
+      const given = options.data?.rows ?? {}
+      const rows = Object.defineProperties(
+        {},
+        Object.fromEntries(
+          Object.entries(given).map(([name, list]) => [
+            name,
+            {
+              enumerable: true,
+              get: () =>
+                named.includes(JSON.stringify(name))
+                  ? list
+                  : no(`"${page.id}": the rows of "${name}"`),
+            },
+          ]),
+        ),
+      )
+      const unsampled = <T extends object | undefined>(s: T): T =>
+        s &&
+        Object.defineProperty({ ...s }, 'sample', {
+          enumerable: true,
+          get: () => no(`"${page.id}": the sample of a source`),
+        })
+      const registry = new Proxy(options.registry, {
+        get(r, k) {
+          if (!REGISTRY.has(k)) no(`"${page.id}": registry.${String(k)}`)
+          if (k === 'source') return (n: string) => unsampled(r.source(n))
+          if (k === 'sources') return () => r.sources().map(unsampled)
+          return Reflect.get(r, k) as unknown
+        },
+      })
+      return [
+        { ...doc, pages },
+        {
+          ...options,
+          registry,
+          ...(options.data && { data: { ...options.data, rows } }),
+        },
+      ]
+    },
+  }
+}
