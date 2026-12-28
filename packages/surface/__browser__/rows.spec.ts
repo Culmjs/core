@@ -148,64 +148,229 @@ test('a row that a change of data dresses anew keeps its element, so the focus s
   assert.deepEqual(await seen(), ['0.25', true, true])
 })
 
-test('a required question that its row hides does not hold the form back, and does once a change of data shows it', async () => {
-  const hide = (is: string, hidden: boolean) => ({
-    when: [{ state: 'item.title', is, decl: { hidden } }],
-  })
-  const ask = (id: string, more: object = {}) =>
-    n(id, 'field', {
-      props: { name: 'subject', label: id, key: id, required: true },
+const VISIBLE = { decl: { hidden: true }, dark: { hidden: false } }
+const WIDE = [{ min: 300, decl: { hidden: false } }]
+/** A form in each row; `asked` says for rows A and B whether the question shows. */
+const HIDDEN: [
+  name: string,
+  style: object,
+  scheme: 'light' | 'dark',
+  asked: [boolean, boolean],
+  state?: true,
+][] = [
+  ['the row', { when: [{ decl: { hidden: true } }] }, 'light', [false, true]],
+  [
+    'all but one row',
+    { base: { hidden: true }, when: [{ decl: { hidden: false } }] },
+    'light',
+    [true, false],
+  ],
+  ['the row, in light', { when: [VISIBLE] }, 'light', [false, true]],
+  ['the row, not in dark', { when: [VISIBLE] }, 'dark', [true, true]],
+  [
+    'the row, not this wide',
+    { when: [{ decl: { hidden: true } }], atWidth: WIDE },
+    'light',
+    [true, true],
+  ],
+  [
+    'the row, not as wide as it would have to be',
+    {
+      when: [{ decl: { hidden: true } }],
+      atWidth: [{ min: 1500, decl: { hidden: false } }],
+    },
+    'light',
+    [false, true],
+  ],
+  [
+    'the row, neither in dark nor this wide',
+    { when: [VISIBLE], atWidth: WIDE },
+    'dark',
+    [true, true],
+  ],
+  [
+    'a state',
+    { when: [{ state: 'more', is: 'on', decl: { hidden: true } }] },
+    'light',
+    [true, true],
+    true,
+  ],
+]
+const asking = (props: object, style: object, block: boolean) => {
+  const when = (style as { when: object[] }).when.map(x => ({
+    state: 'item.title',
+    is: 'A',
+    ...x,
+  }))
+  const field = (more: object) =>
+    n('q', 'field', {
+      props: { label: 'Q', key: 'q', required: true, ...props },
       ...more,
     })
+  const by = { style: { ...style, when } }
+  return surfaceDoc(
+    n('l', 'list', {
+      repeat: { source: 'tasks' },
+      children: [
+        n('row', 'column', {
+          style: { base: { queryWidth: true } },
+          children: [
+            n('fm', 'form', {
+              state: [{ name: 'more', values: 'on-off', initial: 'off' }],
+              action: { name: 'save', description: 'Save the row' },
+              children: [
+                block
+                  ? n('box', 'column', { ...by, children: [field({})] })
+                  : field(by),
+                n('hide', 'button', {
+                  props: { label: 'Hide' },
+                  on: [{ on: 'click', do: { toggle: 'more' } }],
+                }),
+                n('b', 'button', { props: { label: 'Send' } }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    }),
+  )
+}
+const el = (id: string, row: string) =>
+  `window.root.querySelector('[data-id="${id}~k6${row}"]')`
+const press = async (id: string, row: string) => {
+  const before = (await p.events()).length
+  await p.page.evaluate(`${el(id, row)}.click()`)
+  return (await p.events())
+    .slice(before)
+    .filter(e => (e as { kind: string }).kind === 'submit')
+    .map(e => (e as { input: object }).input)
+}
+
+for (const consent of [false, true])
+  test(`a required ${consent ? 'box of consent holds the form back, hidden or not, and is told of' : 'question holds the form back when it shows, and only then'}`, async () => {
+    const props = consent
+      ? { name: 'message', input: 'checkbox' }
+      : { name: 'subject' }
+    const input = (row: string) =>
+      `${el('fm', row)}.querySelector('label input')`
+    try {
+      for (const [name, style, scheme, asked, state] of HIDDEN)
+        for (const block of [false, true]) {
+          const at = `${name}${block ? ', on a block around it' : ''}`
+          const s = make({
+            look: undefined,
+            document: asking(props, style, block),
+            data: rows(A, B),
+          })
+          await p.page.setScheme(scheme)
+          await p.load()
+          await p.mount()
+          await p.send(s.snapshot())
+          const shown = () =>
+            p.page.evaluate(
+              `[${input('1')}, ${input('2')}].map(i => i.checkVisibility())`,
+            )
+          assert.deepEqual(await shown(), asked, at)
+          const answers = async (say: boolean[]) => {
+            for (const [i, row] of ['1', '2'].entries())
+              assert.deepEqual(
+                await press('b', row),
+                consent || say[i] ? [] : [{}],
+                `${at}, row ${row}`,
+              )
+          }
+          await answers(asked)
+          if (state) {
+            await press('hide', '1')
+            assert.deepEqual(await shown(), [false, true])
+            await answers([false, true])
+          }
+        }
+      const s = make({
+        look: undefined,
+        document: asking(props, HIDDEN[0]![1], false),
+        data: rows(A, B),
+      })
+      await p.page.setScheme('light')
+      await p.load()
+      await p.mount()
+      await p.send(s.snapshot())
+      // an answer given in time goes, and one that a change of data hides does not
+      const fill = `(i => { i.type == 'checkbox' ? i.click() : (i.value = 'x') })(${input('2')})`
+      await p.page.evaluate(fill)
+      assert.deepEqual(await press('b', '2'), [{ q: consent || 'x' }])
+      const r = s.setData(rows(['a', 'B'], ['b', 'A']))
+      assert.ok(r.ok)
+      await p.send(r.patch)
+      assert.deepEqual(await press('b', '1'), [])
+      // ticked while it showed, hidden now: it is valid, and is still not given
+      assert.deepEqual(await press('b', '2'), [{}])
+    } finally {
+      await p.page.setScheme('light')
+    }
+  })
+
+test('a question folded away in a closed details still holds the form back, and a wrong answer is marked', async () => {
   const s = make({
     look: undefined,
     document: surfaceDoc(
-      n('l', 'list', {
-        repeat: { source: 'tasks' },
+      n('fm', 'form', {
+        action: { name: 'save', description: 'Save it' },
         children: [
-          n('row', 'column', {
+          n('mail', 'field', {
+            props: {
+              name: 'email',
+              input: 'email',
+              label: 'Mail',
+              key: 'mail',
+            },
+          }),
+          n('wrap', 'box', {
             children: [
-              n('fm', 'form', {
-                action: { name: 'save', description: 'Save the row' },
+              n('d', 'details', {
+                props: { summary: 'More' },
                 children: [
-                  // hidden itself, in a hidden block, and shown by a row only
-                  ask('own', { style: hide('A', true) }),
-                  n('box', 'column', {
-                    style: hide('A', true),
-                    children: [ask('deep')],
+                  n('in', 'box', {
+                    children: [
+                      n('q', 'field', {
+                        props: {
+                          name: 'subject',
+                          label: 'Q',
+                          key: 'q',
+                          required: true,
+                        },
+                      }),
+                    ],
                   }),
-                  ask('off', {
-                    style: { base: { hidden: true }, ...hide('B', false) },
-                  }),
-                  n('b', 'button', { props: { label: 'Send' } }),
                 ],
               }),
             ],
           }),
+          n('b', 'button', { props: { label: 'Send' } }),
         ],
       }),
     ),
-    data: rows(A, B),
   })
   await p.load()
   await p.mount()
   await p.send(s.snapshot())
-  const send = async (row: string) => {
-    const before = (await p.events()).length
-    await p.page.evaluate(
-      `window.root.querySelector('[data-id="b~k6${row}"]').click()`,
-    )
-    return (await p.events()).slice(before)
+  const at = (id: string) => `window.root.querySelector('[data-id="${id}"]')`
+  const send = async () => {
+    await p.page.evaluate(`${at('b')}.click()`)
+    return (await p.events()).filter(
+      e => (e as { kind: string }).kind === 'submit',
+    ).length
   }
-  const sent = (row: string, input: object) => [
-    { host: 'host', kind: 'submit', node: 'fm', row, action: 'save', input },
-  ]
-  assert.deepEqual(await send('1'), sent('a', {}))
-  assert.deepEqual(await send('2'), [])
-  // the rows change places in what they say, so what was hidden is asked and the other way round
-  const r = s.setData(rows(['a', 'B'], ['b', 'A']))
-  assert.ok(r.ok)
-  await p.send(r.patch)
-  assert.deepEqual(await send('1'), [])
-  assert.deepEqual(await send('2'), sent('b', {}))
+  assert.equal(await send(), 0)
+  await p.page.evaluate(`${at('q')}.querySelector('input').value = 'x'`)
+  await p.page.evaluate(`${at('mail')}.querySelector('input').value = 'no'`)
+  assert.equal(await send(), 0)
+  assert.deepEqual(
+    await p.page.evaluate(
+      `(i => [i.matches(':user-invalid'), window.root.activeElement === i])(${at('mail')}.querySelector('input'))`,
+    ),
+    [true, true],
+  )
+  await p.page.evaluate(`${at('mail')}.querySelector('input').value = 'a@b.co'`)
+  assert.equal(await send(), 1)
 })

@@ -69,7 +69,7 @@ A layer of `style.when` may follow a field of the row, `item.<field>`, as it fol
 - The field is one of the nearest row. `is` is a text of 1 to 100 characters, a number or a boolean, of the type of the field, and is compared exactly. For a `list` field it means "holds".
 - Any block of the row may have such a layer, with `hover`, `dark`, `darkHover` and `hidden` as in any layer.
 - A `button` takes `disabled`, `current` and `pressed` from a field that is true or false.
-- A question that such a layer hides, or a block with questions in it, is not asked: it is not sent, and `required` does not hold the form back until the row shows it.
+- A question that such a layer hides, or a block with questions in it, is not asked: it is not sent, and `required` does not hold the form back until the row shows it. On a [surface](app/surfaces.md) a required checkbox or switch is a consent and still does.
 - Any kind with a `tip` takes it from a field, `"bind": { "tip": { "from": "item", "field": "name" } }`: the tooltip and the description a screen reader reads, cut at 120 characters, and none where the field is empty. A chart or another `shape` takes its `label` so, but not in a live list.
 
 For rows that are in the page, the build writes which layers hold, so it needs no script, and every row shares one class. The rows of a [live list](app/live-data.md) are dressed in the browser before they are seen, by one more script, `rows.js` (its size is in the build's report as `rows`, and it does not count against `appScripts`). On a surface a change of the data changes the same element, so the focus stays where it is.

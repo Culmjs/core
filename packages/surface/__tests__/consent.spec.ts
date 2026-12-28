@@ -237,3 +237,60 @@ test('a plug-in block whose default would tick a required box leaves it empty, a
   ] as SurfaceOp[])
   says(set, TICKED, 'props.checked', 'b.agree')
 })
+
+test('a required box in a form that a state or a row can hide opens the surface with a notice, once', () => {
+  const says = (by: string) =>
+    `The required box "I agree" can be hidden by "${by}". While it is hidden its form cannot be sent, and nothing says why. Hide the whole form instead, or keep the box shown.`
+  const hidden = (state: string, is: string, dark = false) => ({
+    style: {
+      when: [
+        { state, is, decl: {}, [dark ? 'dark' : 'decl']: { hidden: true } },
+      ] as object[],
+    },
+  })
+  const more = [{ name: 'more', values: 'on-off', initial: 'off' }]
+  const inRows = (...children: Node[]) =>
+    n('l', 'list', {
+      repeat: { source: 'tasks' },
+      children: [n('row', 'column', { children })],
+    })
+  const told = (node: Node) => {
+    const r = create({
+      document: surfaceDoc(node),
+      data: rows(['a', 'A'], ['b', 'B']),
+    })
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.notices?.map(x => [x.rule, x.path, x.message])
+  }
+  const told1 = (by: string) => [
+    ['surface.consent', 'props.required', says(by)],
+  ]
+  const must = { required: true }
+  assert.deepEqual(
+    told(inRows(form(box(must, hidden('item.title', 'A'))))),
+    told1('item.title'),
+  )
+  assert.deepEqual(
+    told(inRows(form(box(must, hidden('item.title', 'A', true))))),
+    told1('item.title'),
+  )
+  assert.deepEqual(
+    told({
+      ...form(
+        n('c', 'column', { children: [box(must)], ...hidden('more', 'on') }),
+      ),
+      state: more,
+    } as Node),
+    told1('more'),
+  )
+  // a box nobody has to tick, one that always shows, and a form that is hidden whole
+  assert.equal(
+    told(inRows(form(box({}, hidden('item.title', 'A'))))),
+    undefined,
+  )
+  assert.equal(told(form(box(must))), undefined)
+  assert.equal(
+    told(inRows({ ...form(box(must)), ...hidden('item.title', 'A') } as Node)),
+    undefined,
+  )
+})

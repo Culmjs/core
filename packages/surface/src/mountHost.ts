@@ -917,6 +917,14 @@ export function mountSurface(
     e.preventDefault()
     const action = attr(form, 'data-a')
     if (!action) return
+    // the browser would refuse the form for a question nobody sees; only a box that gives consent, or a question folded away, still holds it back
+    const wrong = [...(form as HTMLFormElement).elements].find(
+      c =>
+        (c.checkVisibility() ||
+          c.matches('[type=checkbox],details:not([open]) *')) &&
+        !(c as HTMLInputElement).checkValidity(),
+    ) as HTMLInputElement | undefined
+    if (wrong) return void wrong.reportValidity()
     const input: [string, string | number | boolean][] = []
     for (const i of form.querySelectorAll('[data-key]'))
       if (
@@ -971,6 +979,12 @@ export function mountSurface(
   )
   on('click', (e, t) => {
     link(e, t)
+    // for this press the `submit` above judges what the form holds
+    const f = t.closest('button')?.form
+    if (f) {
+      f.noValidate = true
+      setTimeout(() => (f.noValidate = false))
+    }
     const b = t.closest('button[data-a]')
     if (b && !b.matches('[data-move]')) {
       const value = attr(b, 'value')

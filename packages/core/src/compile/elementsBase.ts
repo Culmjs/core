@@ -121,8 +121,6 @@ export type Inner = ElementCtx & {
   /** Inside a kept island's fallback: every node whose id is safe carries its DOM id, so the module finds it. */
   stableIds?: boolean
   inForm?: boolean
-  /** Inside a block that its row hides (`hiddenByRow`). */
-  rowHid?: boolean
   /** Inside a block with `current: "auto"`: each link marks itself (`currentAttrs`). */
   marks?: boolean
 }

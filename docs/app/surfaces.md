@@ -181,9 +181,10 @@ Surface refusals carry `rule: 'surface.<name>'`, and `nodeId` and `path` where a
 
 - an `up:` font that is used and not in `fonts` (path `fonts.<slug>`), or whose entry cannot be read (the path of the first field that is wrong, as `fonts.literata.files.0.file`). The system font is drawn, of the entry's `kind` when that can be read;
 - a `cat:` or `up:` font that is used with no `fontBase` (path `fontBase`);
-- an icon of a block that has no drawing here, neither in core's table nor in `icons` (`nodeId` and the path of the setting).
+- an icon of a block that has no drawing here, neither in core's table nor in `icons` (`nodeId` and the path of the setting);
+- a required checkbox or switch in a form that a state or a field of the row can hide (rule `surface.consent`, `nodeId`, path `props.required`): while it is hidden and not ticked, its form cannot be sent, and nothing says why. Hide the whole form instead.
 
-They are for the product, not for the model: it cannot pass a font or an icon.
+Those of fonts and icons are for the product, not for the model: it cannot pass a font or an icon.
 
 ## Required content
 
@@ -263,6 +264,8 @@ export type SurfaceEvent = {
 ```
 
 `node` is the stored node id, and `row` is the row key of the keyed row the node is in. `action` is the action's name. A `number` or `range` input gives a number, a checkbox or a switch `true` or `false`, and everything else text. An empty optional number, and a radio with no choice made, are left out. Only visible fields with a key are read. Check every value again on your server.
+
+A question the person cannot see is not asked: hidden by a state, by a field of its row, by the width or by the scheme, it is not sent, and `required` does not hold the form back. Two kinds still hold it back: a required question folded away in a closed `details`, and a required checkbox or switch that is not ticked. Such a box is a consent, so it is never skipped, and a notice tells you where a layer can hide one. A box that was ticked and is hidden now is left out too. **Read a missing key as not given**, never as agreed.
 
 A `change` has the field's value: text, a number, `true` or `false`, or `null` for an emptied number. A text, number, date or range tells it when it has rested for 300 ms, and at once when the person leaves it or presses Enter; the others tell it at once. Nothing is told while an input method composes a word, the same value is never told twice, and what waits is told before the next `press` or `submit`, and when a patch takes the field away or the view is destroyed. Its `v` and `revision` are those of the last key, not of a patch that came while it rested. A `state` has the name of the state (`open` for a details, `on` or `off`) and its new value. What a patch changes is reported by neither.
 
