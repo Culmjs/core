@@ -2176,6 +2176,24 @@ test('a clip cuts the text off where any block from it to the text has a limited
     ['a round card around', page({ base: { ...clip, radius: 12 } }), false],
     ['a low card in it', page({}, {}, { base: { ...clip, ...tall } }), true],
     ['fills, with no clip', page({ base: { height: 'fill' } }), false],
+    ['a shape', page({}, {}, { base: { ...clip, aspect: 4 } }), true],
+    ['a shape, with no clip', page({}, {}, { base: { aspect: 4 } }), false],
+    // out of the flow, the clip does not grow with it
+    [
+      'absolute',
+      page({ base: clip }, {}, { base: { position: 'absolute' } }),
+      true,
+    ],
+    [
+      'a fixed text',
+      page({}, {}, { base: clip }, { phone: { position: 'fixed' } }),
+      true,
+    ],
+    [
+      'relative',
+      page({ base: clip }, {}, { base: { position: 'relative' } }),
+      false,
+    ],
   ]
   for (const [what, doc, cuts] of cases) assert.equal(unseen(doc), cuts, what)
   const rows = (row: unknown) =>

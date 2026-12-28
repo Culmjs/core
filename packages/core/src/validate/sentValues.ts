@@ -106,9 +106,13 @@ function drawn(n: Node): boolean {
   )
 }
 
+/** Whether a clip on or around the block may not grow with the text in it. */
 const limits = (d: Decl) =>
   isObj(d.height) ||
   isObj(d.maxHeight) ||
+  d.aspect !== undefined ||
+  d.position === 'absolute' ||
+  d.position === 'fixed' ||
   d.rows?.some(
     row => isObj(row) && ('n' in row || ('max' in row && isObj(row.max))),
   )
