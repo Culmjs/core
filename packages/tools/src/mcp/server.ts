@@ -55,7 +55,7 @@ import { measureReply, said } from './measureReply.ts'
 import { createHash } from 'node:crypto'
 import { canonicalJson, choices, json } from '@culmjs/core/internal/projection'
 import { emit } from '../jsx/tree.ts'
-import { lostLists, writeLosses } from './replaced.ts'
+import { comparable, lostLists, writeLosses } from './replaced.ts'
 import { contrastHint, diagnose, locate as locateJsx } from '../jsx/write.ts'
 import { MAX_OPS, buildRequest, dataOnly } from '../jsx/batch.ts'
 import { buildFiles, unheldFonts } from '../build/bundle.ts'
@@ -946,7 +946,7 @@ export function createMcpServer(o: McpOptions): Server {
     const doc = await store.get(site, r.revision)
     const over = await overLimits(doc, r.revision, ops)
     const sent = Array.isArray(ops) ? (ops as Obj[]) : []
-    const before = sent.some(op => op.op === 'replace' || op.op === 'move')
+    const before = sent.some(comparable)
       ? await store.get(site, from as number)
       : undefined
     const warns = [

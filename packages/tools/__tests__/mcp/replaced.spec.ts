@@ -13,8 +13,9 @@ after(async () => {
   for (const c of closers) await c()
 })
 
-async function connect(jsonOps = false, kids?: Obj[]) {
+async function connect(jsonOps = false, kids?: Obj[], components?: Obj[]) {
   const site = { ...emptySite('Ada', LOOK), styles: STYLES }
+  if (components) site.components = components as never
   if (kids) site.pages[0]!.root.children = kids as Node[]
   const server = createMcpServer({
     store: memoryStore({ s: site }),
@@ -512,4 +513,82 @@ test('a move names what the new parent does not take of a slot, and keeps the re
     { op: 'update', id: 't1', slot: { cols: 2 } },
   ]
   assert.equal(await send('write', { page: 'home', ops }), '')
+})
+
+test('a box that had to be ticked and no longer must is told on every way of writing, once', async () => {
+  const TICK = 'It was a box a visitor had to tick, and the new one is not.'
+  const slot = { grow: 0, align: 'stretch' }
+  const field = (props: Obj = {}) => ({
+    id: 'yes',
+    kind: 'field',
+    name: 'yes',
+    slot,
+    props: {
+      label: 'I agree',
+      name: 'subject',
+      input: 'checkbox',
+      required: true,
+      ...props,
+    },
+  })
+  const form = (child: Obj) => ({
+    id: 'fm',
+    kind: 'form',
+    name: 'fm',
+    slot,
+    children: [child],
+  })
+  const tree = { page: 'home' }
+  const ways: [boolean, 'write' | 'apply', (props: Obj) => Obj][] = [
+    [
+      true,
+      'write',
+      props => ({ page: 'home', ops: [{ op: 'update', id: 'yes', props }] }),
+    ],
+    [false, 'write', props => ({ patch: [{ id: 'yes', props }] })],
+    [
+      false,
+      'apply',
+      props => ({
+        key: 'k',
+        ops: [{ op: 'setProps', tree, id: 'yes', props }],
+      }),
+    ],
+  ]
+  for (const [jsonOps, tool, args] of ways) {
+    const said = async (props: Obj, child = field()) =>
+      (await connect(jsonOps, [form(child)]))(tool, args(props))
+    assert.equal(await said({ required: false }), `"yes": ${TICK}`)
+    assert.equal(await said({ input: 'text' }), `"yes": ${TICK}`)
+    // it still must be ticked, or never had to
+    assert.equal(await said({ label: 'Yes' }), '')
+    assert.equal(await said({ label: 'Yes' }, field({ required: false })), '')
+    assert.equal(await said({ required: false }, field({ input: 'text' })), '')
+  }
+  // in one use of a piece
+  const use = { id: 'u', kind: 'instance', name: 'u', slot, component: 'ask' }
+  const piece = { id: 'ask', name: 'Ask', props: [], variants: [] }
+  const send = await connect(
+    false,
+    [use],
+    [{ ...piece, root: { ...form(field()), slot: {} } }],
+  )
+  const set = (props: Obj) => ({
+    key: JSON.stringify(props),
+    ops: [{ op: 'setInstance', tree, id: 'u', overrides: { yes: { props } } }],
+  })
+  assert.equal(await send('apply', set({ label: 'Yes' })), '')
+  assert.equal(
+    await send('apply', set({ required: false })),
+    `"u.yes": ${TICK}`,
+  )
+  // and in the piece itself
+  const own = { op: 'setProps', tree: { component: 'ask' }, id: 'yes' }
+  assert.equal(
+    await send('apply', {
+      key: 'own',
+      ops: [{ ...own, props: { required: false } }],
+    }),
+    `"yes": ${TICK}`,
+  )
 })

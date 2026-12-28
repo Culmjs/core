@@ -146,6 +146,27 @@ const mustTick = (n: Node) =>
   n.kind === 'field' &&
   n.props?.input === 'checkbox' &&
   n.props.required === true
+/** The operations, beside `replace`, that can make such a box optional: on the field, on a block with fields in it, or on a use of a piece. */
+const UNTICKS = ['setProps', 'setInstance', 'setBlockSetting', 'updateBlock']
+export const comparable = (op: Obj): boolean =>
+  ['replace', 'move', ...UNTICKS].includes(op.op as string)
+/** Every field in a block by id, those of the pieces it uses among them, and whether it is such a box. */
+// shortcut: a use is read with its own overrides, not with its looks or a piece inside the piece; read it unrolled if a look ever sets `required`
+const boxes = (doc: SiteDocument, block: Node): Map<string, boolean> => {
+  const out = new Map<string, boolean>()
+  walk(block, n => {
+    if (n.kind === 'field') out.set(n.id, mustTick(n))
+    if (n.kind !== 'instance') return
+    const piece = doc.components.find(c => c.id === n.component)
+    if (piece)
+      walk(piece.root, p => {
+        if (p.kind !== 'field') return
+        const props = { ...p.props, ...n.overrides?.[p.id]?.props }
+        out.set(`${n.id}.${p.id}`, mustTick({ ...p, props }))
+      })
+  })
+  return out
+}
 /** The usual slot: losing one of these changes nothing. */
 const USUAL: Obj = { grow: 0, align: 'stretch', cols: 1, rows: 1, z: 0 }
 /** What a block had of its slot that its new parent does not take. */
@@ -204,10 +225,17 @@ export function writeLosses(
         )
       continue
     }
-    if (op.op !== 'replace' && !(op.op === 'setProps' && want)) continue
+    if (op.op !== 'replace' && !UNTICKS.includes(op.op as string)) continue
     const was = at(before, op)
     const now = at(after, op)
     if (!was || !now) continue
+    if (op.op !== 'replace' && !(op.op === 'setProps' && want)) {
+      const still = boxes(after, now)
+      for (const [id, must] of boxes(before, was))
+        if (must && still.get(id) === false && !out.has(id))
+          out.set(id, `"${id}": ${UNTICKED}`)
+      continue
+    }
     const written = want
       ? [partsOf(want as unknown as Obj), op.node]
       : [op.node]
