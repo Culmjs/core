@@ -34,6 +34,23 @@ function written(
   return into
 }
 
+/** Where each marked element leads: its own link, the link it is in, or the address its click goes to. */
+function addresses(
+  e: HtmlNode | string,
+  within?: string,
+  into = new Map<string, string>(),
+): Map<string, string> {
+  if (typeof e === 'string') return into
+  const { href, 'data-t': names, 'data-s-on': does } = e.attrs ?? {}
+  const to = e.tag === 'a' && typeof href === 'string' ? href : within
+  const goes = /(?:^| )click:goTo:(\S+)/.exec(String(does ?? ''))?.[1]
+  const at = goes === undefined ? to : decodeURIComponent(goes)
+  if (typeof names === 'string' && at !== undefined)
+    for (const n of names.split(' ')) into.set(n, at)
+  for (const c of e.children ?? []) addresses(c, to, into)
+  return into
+}
+
 /** Keeps in each mark only the names in `listed`; a mark left empty is removed. */
 function prune(e: HtmlNode | string, listed: Set<string>) {
   if (typeof e === 'string') return
@@ -55,10 +72,14 @@ const hints = (p: ToolPlan) => ({
   ...((p.kind === 'act' || p.returns) && { untrustedContentHint: true }),
 })
 
-const entry = (p: ToolPlan, trap: string) => {
-  const e = entryOf(p, trap)
+const entry = (p: ToolPlan, trap: string, to?: string) => {
+  const e = {
+    ...entryOf(p, trap),
+    // the address the call answers, known before the page goes
+    ...(p.goes && { g: to }),
+  }
   // what only the second script can run is wrapped: the first one passes over it, and the second unwraps it when it starts
-  return e.v || e.o ? { m: e } : e
+  return e.v || e.o || e.g ? { m: e } : e
 }
 
 const entryOf = (p: ToolPlan, trap: string) => ({
@@ -102,13 +123,17 @@ export function lowerTools(
 ): { node: HtmlNode; bytes: number; more: boolean } | undefined {
   const tools = written(root, 'data-t')
   const fires = written(root, 'data-tf')
-  // a trigger-loaded tool cannot be run without its firing element
+  const to = addresses(root)
+  // a trigger-loaded tool cannot be run without its firing element, nor a link that leads nowhere (to a page that is off)
   const kept = plans.filter(
-    p => tools.has(p.name) && (p.fire === undefined || fires.has(p.name)),
+    p =>
+      tools.has(p.name) &&
+      (p.fire === undefined || fires.has(p.name)) &&
+      (!p.goes || to.has(p.name)),
   )
   prune(root, new Set(kept.map(p => p.name)))
   if (!kept.length) return
-  const table = kept.map(p => entry(p, trap))
+  const table = kept.map(p => entry(p, trap, to.get(p.name)))
   const content = JSON.stringify(table)
   return {
     /** A tool needs the second script. */

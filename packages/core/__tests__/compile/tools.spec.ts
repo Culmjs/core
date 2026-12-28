@@ -525,6 +525,49 @@ test('the second tool script is on the pages that need it only, before the first
   )
 })
 
+test('a tool that follows a link holds the address the page writes, and is left out with a link that leads nowhere', () => {
+  const link = { page: '/about' }
+  const goes = (id: string, x: Partial<Node>) =>
+    kinded(id, 'button', {
+      tool: { name: id, description: 'Go.' },
+      ...x,
+      props: { label: id, ...x.props },
+    })
+  const home = [
+    goes('linked', { props: { link } }),
+    goes('part', { props: { link: { url: '#w-linked' } } }),
+    goes('click', { on: [{ on: 'click', do: { goTo: link } }] }),
+    kinded('box', 'box', {
+      tool: { name: 'box', description: 'Go.' },
+      props: { link },
+    }),
+    kinded('pic', 'image', {
+      tool: { name: 'pic', description: 'Go.' },
+      props: { link, src: '/a.png', alt: 'A' },
+    }),
+  ]
+  const both = agentRegistry(SCRIPT, 'void 1')
+  const at = (doc: SiteDocument) => {
+    const s = site(doc, both)
+    const table = /id="culm-tools">(.*?)<\/script>/.exec(file(s, 'index.html'))
+    return table
+      ? (JSON.parse(table[1]!) as { m: { n: string; g: string } }[]).map(
+          ({ m }) => [m.n, m.g],
+        )
+      : []
+  }
+  assert.deepEqual(at(toolSite(home)), [
+    ['linked', '/about'],
+    ['part', '#w-linked'],
+    ['click', '/about'],
+    ['box', '/about'],
+    ['pic', '/about'],
+  ])
+  const dark = toolSite(home)
+  dark.pages[1]!.on = false
+  assert.deepEqual(at(dark), [['part', '#w-linked']])
+})
+
 test('a header or footer tool is on every page, and every page loads in full', () => {
   for (const strip of ['header', 'footer'] as const) {
     const doc = toolSite([text('t', 'Hi')])

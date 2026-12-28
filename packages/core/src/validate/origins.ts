@@ -4,6 +4,7 @@
  */
 import {
   walk,
+  type Link,
   type Node,
   type SiteDocument,
   type Tool,
@@ -12,6 +13,7 @@ import { LAYERS, isOff } from '../document/kinds.ts'
 import { nameOk } from '../document/app.ts'
 import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
+import { pathOf } from '../document/sections.ts'
 import {
   fieldRole,
   fieldType,
@@ -39,7 +41,10 @@ export type Origin =
       left: Node[]
       class: 'read' | 'send'
     }
+  /** A click trigger, or the button's own command, that only changes the page. */
   | { kind: 'clickTrigger'; node: Node }
+  /** A link, or a click that does `goTo`, to a page of the site. */
+  | { kind: 'link'; node: Node }
   | { kind: 'islandActs'; node: Node; acts: IslandAct[] }
 
 export type Reason =
@@ -48,6 +53,10 @@ export type Reason =
   /** Its triggers or form setting make none of the origins. */
   | 'notOffered'
   | 'secondTrigger'
+  /** Its link leads to a file, an email or another site. */
+  | 'linkAway'
+  /** Its link is a field of the data. */
+  | 'linkBound'
   | 'noFire'
   | 'manyFires'
   | 'fireSecondTrigger'
@@ -133,6 +142,8 @@ export type ToolPlan = ToolEntry & {
   state?: string
   /** An island's act: the name the island hears. */
   act?: string
+  /** It goes to another page or part, whose address the call answers. */
+  goes?: true
   /** The site values it answers with: those `then` stores, and those `else` does. */
   values?: [string[], string[]]
 }
@@ -387,6 +398,16 @@ function originOf(
 
   const on = triggers(node)
   const clicks = on.filter(t => t.on === 'click')
+  const goes = clicks
+    .map(t => t.do)
+    .find((d): d is { goTo: Link } => isObj(d) && 'goTo' in d)
+  const links = node.props?.link !== undefined || node.bind?.link !== undefined
+  // beside a click trigger, a command of its own is one thing more than the tool runs
+  const commands =
+    !clicks.length &&
+    node.kind === 'button' &&
+    node.props?.opens !== undefined &&
+    node.props.command !== undefined
   const isForm = node.kind === 'form'
   const kinds = [
     isForm && node.live?.load === 'submit' && 'liveForm',
@@ -396,13 +417,32 @@ function originOf(
       !spots.some(s => s.node.live !== undefined && chain(s).includes(spot)) &&
       'staticForm',
     node.live?.load === 'trigger' && 'triggerLoaded',
-    clicks.some(t => offered(t.do, node, spots)) && 'clickTrigger',
+    (commands || clicks.some(t => offered(t.do, node, spots))) &&
+      'clickTrigger',
+    (goes || (links && !clicks.length && !commands)) && 'link',
   ].filter(k => typeof k === 'string') as Origin['kind'][]
   if (kinds.length > 1) return { reason: 'manyOrigins' }
   const kind = kinds[0]
   if (!kind) return { reason: on.length ? 'notOffered' : 'noOrigin' }
 
-  if (kind === 'clickTrigger' && isOff(node)) return { reason: 'off' }
+  if ((kind === 'clickTrigger' || kind === 'link') && isOff(node))
+    return { reason: 'off' }
+  if (kind === 'link') {
+    if (
+      clicks.length > 1 ||
+      node.props?.command !== undefined ||
+      (goes && alsoActs(node, goes))
+    )
+      return { reason: 'secondTrigger' }
+    if (!goes && node.bind?.link !== undefined) return { reason: 'linkBound' }
+    return onSite(goes ? goes.goTo : node.props!.link, doc)
+      ? { origin: { kind, node } }
+      : { reason: 'linkAway' }
+  }
+  if (commands)
+    return links || node.props!.type === 'submit'
+      ? { reason: 'secondTrigger' }
+      : { origin: { kind: 'clickTrigger', node } }
   if (kind === 'clickTrigger')
     return clicks.length > 1 || alsoActs(node, clicks[0]!.do)
       ? { reason: 'secondTrigger' }
@@ -509,6 +549,18 @@ function originOf(
   return radio ? { reason: 'unfillable', field: radio } : judged
 }
 
+/** Whether a link leads to a page of the site, or to a part of one. */
+const onSite = (link: unknown, doc: SiteDocument) => {
+  if (!isObj(link)) return false
+  if (typeof link.page === 'string') return true
+  const { url } = link
+  return (
+    typeof url === 'string' &&
+    (url.startsWith('#') ||
+      (/^\/(?!\/)/.test(url) && doc.pages.some(p => p.slug === pathOf(url))))
+  )
+}
+
 /** Whether a click doing `d` only changes the page. */
 function offered(d: unknown, node: Node, spots: Spot[]): boolean {
   if (!isObj(d)) return false
@@ -534,7 +586,8 @@ function offered(d: unknown, node: Node, spots: Spot[]): boolean {
 
 /** A form tool's parameters: the name each is called by, its field, and the key the tool table finds that field by. */
 function paramsOf(o: Origin): { name: string; field: Node; key: string }[] {
-  if (o.kind === 'clickTrigger' || o.kind === 'islandActs') return []
+  if (o.kind === 'clickTrigger' || o.kind === 'link' || o.kind === 'islandActs')
+    return []
   if (o.kind === 'staticForm')
     return o.fields.map(field => {
       const name = postedName({ ...field.props })
@@ -656,7 +709,7 @@ function entries(f: Found): ToolEntry[] {
       name: tool.name,
       description: tool.description,
       class:
-        o.kind === 'clickTrigger'
+        o.kind === 'clickTrigger' || o.kind === 'link'
           ? 'page'
           : o.kind === 'triggerLoaded'
             ? o.class
@@ -765,6 +818,7 @@ function entries(f: Found): ToolEntry[] {
 
 const KINDS = {
   clickTrigger: 'click',
+  link: 'click',
   liveForm: 'form',
   staticForm: 'form',
   triggerLoaded: 'trigger',
@@ -773,12 +827,9 @@ const KINDS = {
 
 /** The state the click trigger of a click tool sets, toggles or steps. */
 function stateOf(node: Node): string | undefined {
-  const d = triggers(node).find(t => t.on === 'click')!.do as {
-    set?: unknown
-    toggle?: unknown
-    step?: unknown
-  }
-  const name = d.set ?? d.toggle ?? d.step
+  const d = triggers(node).find(t => t.on === 'click')?.do as
+    { set?: unknown; toggle?: unknown; step?: unknown } | undefined
+  const name = d?.set ?? d?.toggle ?? d?.step
   return typeof name === 'string' ? name : undefined
 }
 
@@ -810,6 +861,7 @@ function plans(f: Found): ToolPlan[] {
     params,
     ...(state === undefined ? {} : { state }),
     ...(live && Array.isArray(returns) && { values }),
+    ...(o.kind === 'link' && { goes: true as const }),
     ...(o.kind === 'islandActs' && { act: entry.name }),
   }))
 }

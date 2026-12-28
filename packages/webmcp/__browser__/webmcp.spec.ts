@@ -1345,3 +1345,45 @@ test('a form that waits answers what came back after the visitor’s press, and 
   })
   assert.equal(saves(site).length, 1)
 })
+
+test('a link’s tool answers the address it goes to, and a button’s command opens its layer', async t => {
+  const button = (id: string, props: object) => ({
+    id,
+    kind: 'button',
+    props: { label: id, ...props },
+    tool: { name: id, description: 'Presses it.' },
+  })
+  const site = await serveSite(t, {
+    prepare: async dir => {
+      for (const node of [
+        button('leave', { link: { page: '/items' } }),
+        button('menu', { opens: 'layer', command: 'toggle-popover' }),
+        {
+          id: 'layer',
+          kind: 'column',
+          props: { layer: 'popover-auto' },
+          children: [button('part', { link: { url: '#w-leave' } })],
+        },
+      ])
+        await edit(dir, 'pages/account.json', ['root', 'children', 99], node)
+    },
+  })
+  const p = await openPage(t, site.origin + '/account/')
+  const listed = async () => (await names(p)).includes('part')
+  assert.equal(await listed(), false)
+  assert.deepEqual(await call(p, 'menu'), {})
+  await within(listed, 'the tool in the open layer is not listed')
+  assert.deepEqual(await call(p, 'part'), { goTo: '#w-leave' })
+  assert.equal(await p.evaluate('location.hash'), '#w-leave')
+  // held: this test's caller lives in the page, and a fast server can end it before its answer is read
+  await p.evaluate(
+    `addEventListener('click', e => e.preventDefault(), { once: true })`,
+  )
+  assert.deepEqual(await call(p, 'leave'), { goTo: '/items' })
+  await p.evaluate(`${calling('leave', {})}; 0`)
+  await until(
+    () =>
+      p.evaluate<boolean>(`location.pathname === '/items'`).catch(() => false),
+    'the link was not followed',
+  )
+})

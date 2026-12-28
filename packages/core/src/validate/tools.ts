@@ -44,9 +44,13 @@ const WHY: Record<Exclude<Reason, Elsewhere>, string> = {
   manyOrigins:
     'It could run a tool in more than one way; it needs exactly one.',
   notOffered:
-    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, filter, more, turn or scheme), or a form that posts with no submit trigger or live part.',
+    'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, goTo, filter, more, turn or scheme), a link, a button that opens or closes a layer, or a form that posts with no submit trigger or live part.',
   secondTrigger:
     'It does more than the one thing the tool runs: a second trigger on the event, a link or a command of its own (on a live form, any submit trigger).',
+  linkAway:
+    'A tool can follow a link to a page of this site only, not a file, an email or another site.',
+  linkBound:
+    'Its link comes from data, so a tool cannot say where it goes: give it a page.',
   noFire: 'No trigger loads it, so nothing can run the tool.',
   manyFires: 'More than one node loads it; the tool needs exactly one.',
   fireSecondTrigger:

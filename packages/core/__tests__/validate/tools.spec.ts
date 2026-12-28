@@ -30,7 +30,7 @@ const plansOf = (doc: SiteDocument, registry = reg) =>
     const plans = toolPlans(doc, registry, p.id)
     assert.deepEqual(
       plans.map(p =>
-        without(p, 'kind', 'live', 'params', 'state', 'act', 'values'),
+        without(p, 'kind', 'live', 'params', 'state', 'act', 'values', 'goes'),
       ),
       toolsOf(doc, registry, p.id),
     )
@@ -119,7 +119,14 @@ test('a declaration with no single origin is refused, on its node', () => {
   const cases: [Node[], string][] = [
     [[text('t', 'x', { tool: tool('a') })], 't'],
     [[press('b', { live: { source: 'read', load: 'trigger' } }), lazy()], 'b'],
-    [[press('b', { on: [{ on: 'click', do: { goTo: { page: '/' } } }] })], 'b'],
+    [
+      [
+        press('b', {
+          on: [{ on: 'click', do: { goTo: { url: 'https://x.org/' } } }],
+        }),
+      ],
+      'b',
+    ],
     [[press('b', { on: [scroll, scroll] })], 'b'],
     [[lazy()], 'out'],
     [
@@ -1004,6 +1011,114 @@ test('a firing node that repeats or is never shown refuses the tool', () => {
   }
   const row = { children: [node('row', 'column', [g()])] }
   assert.deepEqual(slotted(row, rows), inRepeat)
+})
+
+test('a link, or a click that goes to a page, is a tool when it leads to a page of the site', () => {
+  const linked = (link: unknown, more: Partial<Node> = {}) =>
+    site([
+      x,
+      button('b', {
+        tool: tool('b'),
+        props: { label: 'b', ...(link ? { link } : {}) } as never,
+        ...more,
+      }),
+    ])
+  const goes = (goTo: unknown) =>
+    linked(undefined, { on: [{ on: 'click', do: { goTo } as never }] })
+  const says = (doc: SiteDocument) =>
+    validateSite(doc, reg)
+      .filter(p => p.path === 'tool')
+      .map(p => p.message)
+  for (const link of [
+    { page: '/' },
+    { url: '#w-x' },
+    { url: '/#w-x' },
+    { url: '/' },
+  ])
+    for (const doc of [linked(link), goes(link)]) {
+      assert.deepEqual(says(doc), [], JSON.stringify(link))
+      const [plan] = plansOf(doc)
+      assert.deepEqual(
+        [plan!.class, plan!.kind, plan!.goes, plan!.input.properties],
+        ['page', 'click', true, {}],
+      )
+    }
+  const away = [
+    'A tool can follow a link to a page of this site only, not a file, an email or another site.',
+  ]
+  for (const link of [
+    { url: 'https://x.org/' },
+    { url: '/files/a.pdf' },
+    { url: 'mailto:a@b.org' },
+    { email: 'a@b.org' },
+  ]) {
+    assert.deepEqual(says(linked(link)), away, JSON.stringify(link))
+    assert.deepEqual(says(goes(link)), away, JSON.stringify(link))
+  }
+  // no address at all, refused before the tool is looked at
+  assert.notDeepEqual(validateSite(linked({ url: '//x.org/' }), reg), [])
+  assert.deepEqual(
+    says(linked(undefined, { bind: { link: { from: 'site', field: 'url' } } })),
+    [
+      'Its link comes from data, so a tool cannot say where it goes: give it a page.',
+    ],
+  )
+  // a link beside a click trigger, and two clicks, are more than one thing
+  const click = { on: 'click' as const, do: { goTo: { page: '/' } } }
+  for (const more of [
+    { on: [click] },
+    { on: [{ ...click, do: { scrollTo: 'x' } }] },
+    { props: { label: 'b', link: { page: '/' }, command: 'close' } as never },
+  ])
+    assert.ok(
+      validateSite(linked({ page: '/' }, more), reg).some(
+        p => p.nodeId === 'b',
+      ),
+      JSON.stringify(more),
+    )
+  assert.match(
+    says(linked(undefined, { on: [click, click] }))[0]!,
+    /more than the one/,
+  )
+})
+
+test('a button whose command opens or closes a layer is a tool, also when it opens on hover', () => {
+  const doc = (props: Record<string, unknown>, more: Partial<Node> = {}) =>
+    site([
+      x,
+      {
+        ...node('menu', 'column', [text('mt', 'x')]),
+        props: { layer: 'popover-auto' },
+      },
+      button('b', {
+        tool: tool('b'),
+        props: { label: 'b', opens: 'menu', ...props } as never,
+        ...more,
+      }),
+    ])
+  for (const props of [
+    { command: 'toggle-popover' },
+    { command: 'show-popover' },
+    { command: 'hide-popover' },
+    { command: 'toggle-popover', openOn: 'hover' },
+  ]) {
+    assert.deepEqual(found(doc(props)), [], JSON.stringify(props))
+    const [plan] = plansOf(doc(props))
+    assert.deepEqual(
+      [plan!.class, plan!.kind, plan!.goes],
+      ['page', 'click', undefined],
+    )
+  }
+  const command = 'toggle-popover'
+  for (const broken of [
+    doc({ command, link: { page: '/' } }),
+    doc({ command, type: 'submit' }),
+    doc({ command }, { on: [{ on: 'click', do: { scrollTo: 'x' } }] }),
+  ])
+    assert.ok(
+      validateSite(broken, reg).some(p => p.nodeId === 'b'),
+      JSON.stringify(broken.pages[0]!.root.children!.at(-1)),
+    )
 })
 
 test('confirm on a tool that is not a form’s is refused', () => {
