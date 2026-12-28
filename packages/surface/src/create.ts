@@ -278,7 +278,10 @@ const listeners = new WeakMap<Surface, (patch: Patch) => void>()
 /** The patches of a surface as they are made, beside the product's own `onChange`; one listener at a time. */
 export const listen = (surface: Surface, f: (patch: Patch) => void) => {
   listeners.set(surface, f)
-  return () => void listeners.delete(surface)
+  // one that stops late leaves the listener after it
+  return () => {
+    if (listeners.get(surface) === f) listeners.delete(surface)
+  }
 }
 
 const randomId = () =>

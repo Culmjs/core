@@ -313,3 +313,30 @@ test('an event belongs to the surface it was made on: about another one it is no
     name: 'TypeError',
   })
 })
+
+test('a stuck onEvent that ends late takes no patch from the request after it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ends: Record<string, () => void> = {}
+  const surface = make()
+  const answer = answerPage({
+    open: () => surface,
+    onEvent: (_, e) => new Promise<void>(r => (ends[e.id!] = r)),
+  })
+  const [s] = await answer(first)
+  const at = { ...first, surface: s!.surface, v: s!.v }
+  const turn = () => new Promise(r => setImmediate(r))
+  const stuck = answer({ ...at, event: press(1, { id: 'stuck' }) })
+  const next = answer({ ...at, event: press(1, { id: 'next' }) })
+  await turn()
+  t.mock.timers.tick(60_000)
+  await turn()
+  words(surface, 'n1', 'one')
+  ends.stuck!()
+  await stuck
+  words(surface, 'n2', 'two')
+  ends.next!()
+  assert.deepEqual(
+    (await next).map(p => p.v),
+    [s!.v + 1, s!.v + 2],
+  )
+})

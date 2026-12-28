@@ -144,6 +144,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- **An `onEvent` that ends after its minute no longer takes the patches of the request after it** (`answerPage`): the page showed the older text until its next request.
 - **What was done on one surface is never done on the next one in its place.** Each event has the `id` of its surface as `event.surface`. After a change of person that the page cannot see, or a restart of the server, events that waited and a text at rest were given to `onEvent` with the new surface. The page now drops them, and `answerPage` too; after a restart it also clears what was typed, as it cannot know whose it was.
 - **What your page draws in an island of a surface keeps its own links, forms, keys and drags.** The surface cancelled them, and reported a link, or a form with `data-a`, as its own. An island in a form of the surface is drawn too: only its fallback showed.
 - **A second move of a row is not undone by the answer to the first**, nor is a row thrown back that is being dragged.
