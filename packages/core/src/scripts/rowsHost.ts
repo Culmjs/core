@@ -139,8 +139,10 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
   }
 
   /** Writes a row into a sheet, as the live script writes one into its copy; for a row of the `page` a link is what the build makes of it. */
-  const fill = (s: J, o: J, page: boolean) => {
+  const fill = (s: J, o: J, r: Element | null) => {
+    const page = !!r?.getAttribute('data-r')
     s._R = o
+    s._from = r
     at(s, 'data-l-text', (e, v) => (e.textContent = txt(own(o, v))))
     for (const a of ['href', 'src'])
       at(s, 'data-l-' + a, (e, v) => {
@@ -397,7 +399,11 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
           to.set(n!, decodeURIComponent(x!))
       }
     // What a live node shows, or still waits for, is of the row before when this press changes what it sends, and so is a form or a write in a sheet that another row opens.
-    const other = sheet && JSON.stringify(sheet._R) != JSON.stringify(o),
+    // Two rows of the page may say the same; a live row is drawn anew by each answer, and is then known by what it says.
+    const other =
+        sheet &&
+        (JSON.stringify(sheet._R) != JSON.stringify(o) ||
+          (sheet._from?.isConnected && sheet._from != b.closest('[data-r]'))),
       old = nodes().filter(
         x =>
           Object.values(x._c?.send || {}).some(
@@ -485,7 +491,7 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
       sheet
         .querySelectorAll('form')
         .forEach((f: J) => w.HTMLFormElement.prototype.reset.call(f))
-    if (sheet) fill(sheet, o, !!b.closest('[data-r]')?.getAttribute('data-r'))
+    if (sheet) fill(sheet, o, b.closest('[data-r]'))
   }
   for (const k of ['click', 'auxclick']) d.addEventListener(k, press, true)
   new MutationObserver(ms => {

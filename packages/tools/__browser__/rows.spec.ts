@@ -2217,6 +2217,162 @@ test('what was typed in the form of a sheet for one row is gone when another row
   }
 })
 
+test('two rows that say the same are two rows to the form of a sheet', async t => {
+  const rows = [TRAINS[0]!, { ...TRAINS[0]! }, TRAINS[2]!]
+  for (const live of [LIVE, {}]) {
+    const { p } = await open(
+      t,
+      [trains([details()], {}, live), sheet([heading, asks({})])],
+      { rows, answers: { '/trains': rows } },
+    )
+    await three(p)
+    const typed = async (row: number) => {
+      await p.evaluate(`document.querySelector('dialog').close()`)
+      await click(p, inRow(row, 'Details'))
+      return p.evaluate(`document.querySelector('dialog [name=why]').value`)
+    }
+    await typed(0)
+    await write(p, 'dialog [name=why]', 'Berlin')
+    assert.equal(await typed(0), 'Berlin')
+    assert.equal(await typed(1), '')
+    assert.deepEqual(p.errors, [])
+  }
+})
+
+test('another row finds the form of a sheet as built: choices made in advance, a site value, and what Back remembers', async t => {
+  const fields: Node = {
+    ...node('fm', 'form', [
+      {
+        ...node('more', 'field'),
+        props: { label: 'More', post: 'more', input: 'checkbox' },
+      },
+      {
+        ...node('note', 'field'),
+        props: { label: 'Note', post: 'note', value: 'Pre' },
+        style: {
+          base: { hidden: true },
+          when: [{ state: 'asked', is: 'on', decl: { hidden: false } }],
+        },
+      },
+      {
+        ...node('who', 'field'),
+        props: { label: 'Who', post: 'who' },
+        bind: { value: { from: 'value', field: 'train' } },
+      },
+    ]),
+    state: [
+      { name: 'asked', values: 'on-off', initial: 'off', follows: 'more' },
+    ],
+    required: false,
+    props: { formId: 'F' },
+  }
+  const { p } = await open(t, [
+    pressing('Set', { value: 'train', to: 'N9' }),
+    trains([details()]),
+    sheet([heading, fields]),
+  ])
+  await three(p)
+  await press(p, 'Set')
+  // the follow script takes a reset up a moment later
+  const now = async () => {
+    await pause(50)
+    return p.evaluate(
+      `(f => [f.more.checked, f.note.disabled, f.note.value, f.who.value, (history.state?.f ?? []).length])(document.querySelector('dialog form').elements)`,
+    )
+  }
+  const show = async (row: number) => {
+    await p.evaluate(`document.querySelector('dialog').close()`)
+    await click(p, inRow(row, 'Details'))
+  }
+  await show(0)
+  assert.deepEqual(await now(), [false, true, '', 'N9', 0])
+  await write(p, 'dialog [name=more]', true)
+  assert.deepEqual(await now(), [true, false, 'Pre', 'N9', 1])
+  await write(p, 'dialog [name=note]', 'Mine')
+  await write(p, 'dialog [name=who]', 'Me')
+  await show(0)
+  assert.deepEqual(await now(), [true, false, 'Mine', 'Me', 3])
+  await show(1)
+  assert.deepEqual(await now(), [false, true, '', 'N9', 0])
+  await write(p, 'dialog [name=more]', true)
+  assert.deepEqual(await now(), [true, false, 'Pre', 'N9', 1])
+  assert.deepEqual(p.errors, [])
+})
+
+for (const live of [false, true])
+  test(`words that were refused stay for their own row, and go with no other: ${live ? 'a live' : 'a static'} list`, async t => {
+    const wait: Record<string, number> = { '/book': -1 }
+    const { p, calls } = await open(
+      t,
+      [
+        trains([details({ on: [act[0]!] })], {}, live ? LIVE : {}),
+        sheet([
+          heading,
+          {
+            ...node('fm', 'form', [
+              {
+                ...node('why', 'field'),
+                props: { label: 'Why', key: 'why' },
+              },
+              { ...node('go', 'button'), props: { label: 'Send' } },
+            ]),
+            required: false,
+            live: {
+              source: 'book',
+              load: 'submit',
+              send: { code: { value: 'train' }, why: { field: 'why' } },
+            },
+          } as Node,
+        ]),
+      ],
+      { wait },
+    )
+    await three(p)
+    const form = `document.querySelector('dialog form')`
+    const now = () =>
+      p.evaluate(
+        `[${form}.dataset.sLive, ${form}.querySelector('[data-key=why]').value]`,
+      )
+    const show = async (row: number) => {
+      await p.evaluate(`document.querySelector('dialog').close()`)
+      await click(p, inRow(row, 'Details'))
+    }
+    await show(0)
+    await write(p, 'dialog [data-key=why]', 'one')
+    await click(p, inDialog('Send'))
+    await until(p, `${form}.dataset.sLive == 'error'`)
+    await show(0)
+    assert.deepEqual(await now(), ['error', 'one'])
+    // sent again, it is on its way: no other row takes the form from under it
+    wait['/book'] = 400
+    await click(p, inDialog('Send'))
+    await show(1)
+    assert.deepEqual(await now(), ['sending', 'one'])
+    await until(p, `${form}.dataset.sLive == 'ready'`)
+    wait['/book'] = -1
+    await show(0)
+    await write(p, 'dialog [data-key=why]', 'two')
+    await click(p, inDialog('Send'))
+    await until(p, `${form}.dataset.sLive == 'error'`)
+    await show(1)
+    assert.deepEqual(await now(), ['loading', ''])
+    wait['/book'] = 0
+    await write(p, 'dialog [data-key=why]', 'three')
+    await click(p, inDialog('Send'))
+    await until(p, `${form}.dataset.sLive == 'ready'`)
+    assert.deepEqual(sentTo(calls), [
+      { code: 'N1', why: 'one' },
+      { code: 'N1', why: 'one' },
+      { code: 'N1', why: 'two' },
+      { code: 'N2', why: 'three' },
+    ])
+    // the two refusals, and nothing else
+    assert.deepEqual(
+      p.errors.filter(e => !/status of 500/.test(e)),
+      [],
+    )
+  })
+
 test('a button of a row with no value to send stays off whatever a when entry says, and the others follow it', async t => {
   const rows = [HASHED[0]!, { to: 'Oslo' }]
   const site = {
