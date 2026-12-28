@@ -224,3 +224,23 @@ test('letters that a state fills with light colours are dark in print where thei
   )
   assert.match(JSON.stringify(got), /text-fill-color:currentcolor/)
 })
+
+test('a shader gives words no ground on a printed page, alone or in a list after another motion', () => {
+  const shader = { trigger: 'enter-view', gpu: 'contours' }
+  const rise = {
+    trigger: 'load',
+    steps: [
+      { target: 'self', from: { yPx: 9 }, to: { yPx: 0 }, durationMs: 300 },
+    ],
+  }
+  const rules = (motion: unknown) =>
+    inks({
+      ...node('b', 'box', [
+        styled(text('t', 'White'), { base: { color: '#ffffff' } }),
+      ]),
+      motion,
+    } as Node).t
+  assert.deepEqual(rules(shader), [['', 'color:var(--s-ink)!important']])
+  assert.deepEqual(rules([rise, shader]), rules(shader))
+  assert.equal(rules(rise), undefined)
+})

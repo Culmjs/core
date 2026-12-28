@@ -897,3 +897,56 @@ test('letters that are a gradient, with a ground from a motion, from print or no
     ],
   )
 })
+
+test('the colour that print gives, a chosen card and the light look of a dark site hold beside a motion', async () => {
+  await prints(
+    [
+      block('d1', 'box', { base: { bg: PALE, padding: 20 } }, [
+        moving(
+          say('d1t', 'Red in print', {}, { print: { color: '#aa0000' } }),
+          [step('self', { color: NAVY }, { color: WHITE })],
+        ),
+      ]),
+      block(
+        'd2',
+        'box',
+        {},
+        [
+          moving(
+            block(
+              'd2c',
+              'box',
+              {
+                base: { padding: 20, bg: PALE },
+                when: [
+                  {
+                    state: 'plan',
+                    is: 'one',
+                    decl: { bg: NAVY, color: WHITE },
+                  },
+                ],
+              },
+              [say('d2t', 'Chosen')],
+            ),
+            [step('self', { bg: '#dddddd' }, { bg: PALE })],
+          ),
+        ],
+        { state: plan },
+      ),
+    ],
+    ['Red in print', 'Chosen'],
+  )
+  await prints(
+    [
+      scheme('light'),
+      block('d3', 'box', { base: { position: 'relative', padding: 20 } }, [
+        video,
+        moving(say('d3t', 'White over a film'), [
+          step('self', { color: 'muted' }, { color: WHITE }),
+        ]),
+      ]),
+    ],
+    ['White over a film'],
+    { look: { dark: 'dark' }, act: press },
+  )
+})
