@@ -32,7 +32,7 @@ const FILES = ['head', 'journal.json', 'lock', 'lock.takeover']
 export async function linkedHistory(dir: string): Promise<Located | undefined> {
   const no = (file: string, kind: string): Located => ({
     code: 'POLICY_VIOLATION',
-    message: `${file} is a symbolic link or is not a ${kind}, and Culm reads, writes and deletes nothing through one. Delete it, or put a real ${kind} in its place, then run this again.`,
+    message: `${file} is a symbolic link or is not a ${kind}, and Culm reads, writes and deletes nothing through one: delete it, or put a real ${kind} in its place.`,
     file,
   })
   for (const name of FOLDERS) {

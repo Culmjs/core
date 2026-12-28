@@ -132,7 +132,7 @@ const cases: {
     files: FULL,
     plant: (d, t) => link(t, d, '.culm'),
     acts: [...OPENERS, 'schema'],
-    says: /\.culm is a symbolic link or is not a folder.*Delete it/,
+    says: /\.culm is a symbolic link or is not a folder.*: delete it/,
   },
   ...['revisions', 'blobs', 'tmp', 'replaced'].map(n => ({
     what: `.culm/${n} is a link`,
@@ -217,6 +217,42 @@ test('a commit under way is undone only from blobs that are plain files with the
       'the journal stays',
     )
   }
+})
+
+test('a restore takes no text from a stored file that is a link or was changed', async t => {
+  const out = standIn(t)
+  put('{ "name": "SECRET" }', out, 'tax.txt')
+  for (const kind of ['link', 'other text']) {
+    const dir = await copyFixture('site-basic')
+    await edit(dir, 'One')
+    const one = Number(readFileSync(join(dir, '.culm/head'), 'utf8'))
+    const old = readFileSync(join(dir, 'site.json'), 'utf8')
+    await edit(dir, 'Two')
+    const two = readFileSync(join(dir, 'site.json'), 'utf8')
+    const blob = join(dir, '.culm/blobs', sha(old))
+    rmSync(blob)
+    if (kind === 'link') link(join(out, 'tax.txt'), blob)
+    else put(old.replace('One', 'SECRET'), blob)
+    const call = await open(dir, false)
+    const r = await call('restore', { baseRevision: one + 1, to: one, key: 'r' }) // prettier-ignore
+    assert.ok(r.error, kind)
+    assert.match(JSON.stringify(r.json), /does not hold revision/)
+    assert.doesNotMatch(JSON.stringify(r.json), /SECRET/)
+    assert.equal(readFileSync(join(dir, 'site.json'), 'utf8'), two, kind)
+  }
+})
+
+test('a link with the name of a staging folder is removed, never what it leads to', async t => {
+  const dir = await copyFixture('site-basic')
+  const out = standIn(t, 'tax.txt', 'previous/a.txt')
+  link(out, dir, '.culm/tmp/add-abcdef')
+  await edit(dir)
+  assert.deepEqual(tree(out), [
+    'previous/',
+    'previous/a.txt=MINE',
+    'tax.txt=MINE',
+  ])
+  assert.ok(!existsSync(join(dir, '.culm/tmp')))
 })
 
 test('a revision record that is a link is a damaged history', async t => {
