@@ -11,7 +11,10 @@ import { join } from 'node:path'
 import * as shipped from '@culmjs/core'
 import { candidateCompiler } from './gpu-flash/compiler.ts'
 import { node, siteWith, text } from '../packages/core/__tests__/kit.ts'
-import { openBrowser } from '../packages/tools/src/measure/browser.ts'
+import {
+  openBrowser,
+  type Page,
+} from '../packages/tools/src/measure/browser.ts'
 import { renderGpuWorker, RELEASE_CHECKED } from './gen-scripts.ts'
 
 const sha = (data: string | Uint8Array) =>
@@ -25,6 +28,14 @@ const fileHash = async (file: string) => {
   const h = createHash('sha256')
   for await (const part of createReadStream(file)) h.update(part)
   return h.digest('hex')
+}
+// The page is held still between two pictures. On a busy computer a drawing can reach it late, so it is looked at until two looks are the same.
+const settled = async (p: Page) => {
+  for (let last = await p.screenshot(); ;) {
+    const now = await p.screenshot()
+    if (Buffer.compare(now, last) === 0) return now
+    last = now
+  }
 }
 const red = process.argv.includes('--red')
 const channel = 'float(int(u_time*30.0+0.5)/3%2)'
@@ -91,6 +102,8 @@ try {
       const code =
         variant === 'control' ? worker.replace(clamp, 'u_O=true?') : worker
       const observer =
+        // the answer waits until the drawing task has ended and its picture is on the way to the page
+        'const post=postMessage.bind(self);postMessage=m=>{setTimeout(post,0,m)};' +
         "const get=OffscreenCanvas.prototype.getContext;OffscreenCanvas.prototype.getContext=function(...args){const g=get.apply(this,args),ext=g.getExtension('WEBGL_debug_renderer_info');postMessage({gl:g.getParameter(g.VERSION),renderer:ext&&g.getParameter(ext.UNMASKED_RENDERER_WEBGL)});return g};"
       await p.evaluate(`(()=>{
         const raf=requestAnimationFrame.bind(window);let tick,worker,template,resolve,reject;
@@ -118,7 +131,7 @@ try {
         window.step=async n=>{const submitted=performance.now();
           const msg=template.slice();msg[3]=n/30;
           await wait(()=>worker.postMessage(msg));
-          const ack=performance.now();await new Promise(r=>raf(()=>raf(r)));
+          const ack=performance.now();for(let k=0;k<2;k++){await new Promise(r=>raf(()=>raf(r)));if(!k)await new Promise(r=>setTimeout(r,50))}
           return {submitted,ack,paint:performance.now()}}})()`)
       await p.evaluate(compiled.assets![0].content)
       await p.evaluate('prepare()')
@@ -126,7 +139,7 @@ try {
       const start = performance.now()
       for (let n = 0; n < 180; n++) {
         const timing = await p.evaluate<object>(`step(${n})`)
-        const png = await p.screenshot()
+        const png = await settled(p)
         const filename = `${String(n).padStart(3, '0')}.png`
         await writeFile(join(dir, filename), png)
         frames.push({

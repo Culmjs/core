@@ -52,6 +52,15 @@ For frame `n`, time is `n/30` seconds; `floor(n/3) % 2` requests black or white.
 
 **Pixel evidence, not analyzer output.** Every decoded frame hash matched a uniform 1024×768 raster and its control or quantized oracle code. No dropped/duplicate PTS. Control codes started `0,0,0,255,255,255,0,0,0`; 120 adjacent identical pictures. Limited codes started `0,0,0,1,2,3,2,1,0,1,2,3`; maximum 6, peak `|ΔY|=0.000303527`, 16 adjacent identical pictures. These low-grey values are not a tolerance for bright pixels.
 
+## What counts as a flash
+
+The thresholds are those of [WCAG 2.2](https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds) (W3C, October 2023), "general flash and red flash thresholds". A flash is a pair of opposing changes, and more than three in one second fail.
+
+- **Light**: a change of 0.1 or more of relative luminance, where the darker side is under 0.8.
+- **Red**: a change to or from a saturated red, which is a red with `R / (R + G + B) >= 0.8` in linear light. WCAG 2.2 counts such a change when it is more than 0.2 in the CIE 1976 diagram. IRIS, and the count at single pixels here, use the older measure, `(R - G - B) x 320 > 20`, which small changes of a bright red reach sooner.
+
+IRIS also sets every pixel that is not a saturated red to 0. So for IRIS a step of one code across that line is a full change of red.
+
 ## What the corrected limiter bounds
 
 The candidate keeps the **presentation/history grid fixed** for a stationary viewport, independently of the shader work resolution. The real owner background stays painted below the plane; ordinary in-flow content paints above it. For a solid opaque fallback the first sample is its checked CSS colour. Otherwise the first real shader sample starts at **zero framework coverage** over the original poster. On an earned step the pass can change coverage or move the straight colour toward the live shader, never both. Up to one in four steps can track a changing colour during the dissolve. No poster texture is fetched and no DOM or GL pixels are read by the renderer.
@@ -61,6 +70,8 @@ The retained nominal target is **0.25 linear-light units/channel/s**, elapsed ca
 A single frame may spend credit earned earlier: one code at white (`254→255`) is **0.00889790 linear**, about **0.006815 more** than one unquantized 120 Hz allowance. In a stationary interval the step count is at most the earned total plus one carried code. This quantization is material. Chromium tests checked at most **one displayed code per sampled channel per step**, with genuine movement at all three rates, through a half-white foreground and at antialiased text edges. A work downshift over alternating neighbouring colours produced `0,255,0,255 → 0,254,1,255`. Complex or overlapping foregrounds and unsafe placement can remain static.
 
 On the survey SVG fixture in a 392×800 viewport, the first valid seed ACK preceded the marker. Of 40 sampled poster pixels, 12 had changed by the third synthetic 60 Hz opportunity; motion was toward the checked contour in both light and dark schemes. A separate owner's dark/light bands remained distinct during the transition. These are functional screenshot checks, not cold-load, hardware or phone timings.
+
+**Stops.** When something stops a region, its canvas goes at once and the region shows its own background, so what the slow climb gained is lost in one picture. Since 0.0.1-beta.11 a region that was stopped waits 500 ms before it starts again, whatever the other regions do. So one region makes at most two stops and two starts in a second, four changes at most. Before, a loop over a region that lay beside another one could stop it more than four times a second, which from a light red gave ten changes of red. [The captures](iris-analysis.md#pages-that-move-and-single-pixels).
 
 Fix-2 separates the seed check before exposure from continuity of an already displayed region. Changing `main` behind an opaque owner no longer restores its poster. The candidate declines authored descendant z-order that it cannot preserve, including a positioned `z:-1` grandchild; authored stacking states take precedence over foreground promotion. A single drawable neighbour is enough to keep tracking the device's frame intervals. A slow flag is written only for a still-eligible effect that participated in every completed draw of the terminal slow window. If there is no such effect, the page still returns to static without persisting a label.
 

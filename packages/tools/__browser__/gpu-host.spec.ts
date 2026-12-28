@@ -1053,7 +1053,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
     Object.values(c.stats.scriptBytes).reduce((a, b) => a + b),
     inline + host,
   )
-  assert.equal(host, 9510)
+  assert.equal(host, 9221)
   // 19,337 + 83: STATES_SCRIPT grew 3,122 to 3,205 B in Task 1.32
   // and 248 more, 3,205 to 3,453 B, in Task 2.7; the page's timeline grew 5,121 to 5,848 B (727) in Task 1.46
   // and 223 more in beta.11: STATES_SCRIPT keeps `aria-pressed` at what the state is
@@ -1062,7 +1062,7 @@ test('the real mixed page pays for one host for builtin and checked custom owner
   // and 120 more: the page has a hidden mail address, and EMAIL_SCRIPT, now 397 B, writes it as the page loads
   // and 114 more: the timeline text for motions that play once grew 5,963 to 6,077 B
   // and 304 fewer: the pattern script and its separator, on a page with no pattern field
-  assert.equal(host + inline, 20931)
+  assert.equal(host + inline, 20642)
   assert.equal(c.html.match(/"builtin":/g)?.length, 1)
   assert.deepEqual(
     [...c.html.matchAll(/ data-gpu-run="([^"]+)"/g)].map(m => m[1]),

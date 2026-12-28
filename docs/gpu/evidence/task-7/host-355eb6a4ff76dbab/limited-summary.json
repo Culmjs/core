@@ -1,7 +1,7 @@
 {
   "browser": "HeadlessChrome/156.0.8078.4",
   "workerBodySha256": "38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348",
-  "host": "4fd37ff8ee5de17dddfa34ac6883f93936df65cb0af4f23339f350706a67afaa",
+  "host": "355eb6a4ff76dbab3af7f8054f7058990799422f587b0b41519d30e471f63f26",
   "ffmpeg": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
   "ffprobe": "ffprobe version 9.1 Copyright (c) 2007-2026 the FFmpeg developers",
   "fixture": "achromatic",
@@ -12,7 +12,7 @@
   "variant": "limited",
   "shader": "vec4 shade(vec2 uv){return vec4(vec3(float(int(u_time*30.0+0.5)/3%2)),1.0);}",
   "fixtureWorkerBodySha256": "38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348",
-  "instrumentedBlobSha256": "f1b303539f7218dbb1781d2135611e96ccab511f3807e1412b1444e5de8a1c68",
+  "instrumentedBlobSha256": "6beefd3cd090b35bd5b03bdbae160731d3ba215be4df6796b7008eae1a01a1ce",
   "argv": [
     "-y",
     "-loglevel",
@@ -22,7 +22,7 @@
     "-start_number",
     "0",
     "-i",
-    ".superpowers/gpu-flash/host-4fd37ff8ee5de17d/limited/%03d.png",
+    ".superpowers/gpu-flash/host-355eb6a4ff76dbab/limited/%03d.png",
     "-frames:v",
     "180",
     "-an",
@@ -30,7 +30,7 @@
     "rawvideo",
     "-pix_fmt",
     "bgr24",
-    ".superpowers/gpu-flash/host-4fd37ff8ee5de17d/limited/clip.avi"
+    ".superpowers/gpu-flash/host-355eb6a4ff76dbab/limited/clip.avi"
   ],
   "clipSha256": "620774fdd60defeac2f467b699b9fc2953dc9ef7cc27894b4c4ece0f4fbb19a8",
   "probe": {

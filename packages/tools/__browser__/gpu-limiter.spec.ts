@@ -139,6 +139,8 @@ test('changed reviewed shader: independently limited composited owners, resume a
       await p.evaluate(
         `delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))`,
       )
+      // a region that was stopped waits half a second of the real clock
+      await p.evaluate('{const now=Date.now;Date.now=()=>now()+500}')
       await step(60000)
       await step(1000 / hz)
       assert.deepEqual(await sample(p), first)

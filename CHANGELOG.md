@@ -343,6 +343,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A resize keeps the visitor's place in a pinned scene.
 - Letters of a scaled text are split.
 - An icon with a link and no drawing, such as one of a set the site does not hold, took its link away. The link stays and shows its label, its tip or its address. A linked block that holds only such an icon shows the same words. An icon button with an empty label does the same with its tip or the icon's name.
+- A shader that something stops again and again, such as a block that moves over it in a loop, no longer flashes: it waits half a second after each stop before it starts again. The wait held only when no other shader on the page was drawing.
 
 ### Compatibility
 

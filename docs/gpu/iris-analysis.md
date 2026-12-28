@@ -2,9 +2,36 @@
 
 [EA IRIS](https://github.com/electronicarts/IRIS/tree/d96978ac1107f3463b77f69a9c1b1ec5d45291a0) is the independent analyzer used for this release decision on macOS. PEAT did not run. The original achromatic checks are retained below.
 
-## Production host `4fd37ff8ee5de17d` (beta.11)
+## Production host `355eb6a4ff76dbab` (beta.11)
 
-The beta.11 host `4fd37ff8ee5de17dddfa34ac6883f93936df65cb0af4f23339f350706a67afaa` keeps the worker `38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348`, which holds the limiter. All four 180-frame captures were recorded and analyzed again. Every captured frame has the same PNG hash as for `host-c3f76b6df86ca585`, and all four IRIS frame reports are byte-identical. The AVI hashes differ because the clips were written with FFmpeg 9.1 instead of 9.0.2. IRIS was built again from the same commit and settings with OpenCV 4.12.0, FFmpeg 7.1.1, spdlog 1.17.0 (its bundled fmt) and nlohmann/json 3.12.0; the executable SHA-256 is `f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7`. Both controls fail and both limited clips pass all 180 frames on both channels. See [summary.json](evidence/iris/host-4fd37ff8ee5de17d/summary.json) and [capture metadata](evidence/task-7/host-4fd37ff8ee5de17d/).
+The beta.11 host `355eb6a4ff76dbab3af7f8054f7058990799422f587b0b41519d30e471f63f26` keeps the worker `38d52b3f5cf4e3f7e82c937d1ce2e3be7c1781d71ed7eeadedf7bbe3b6f98348`, which holds the limiter. All four 180-frame captures were recorded and analyzed again. The two achromatic and the two red clips fail as controls and pass all 180 frames on both channels as shipped. IRIS was built from the same commit and settings with OpenCV 4.12.0, FFmpeg 7.1.1, spdlog 1.17.0 (its bundled fmt) and nlohmann/json 3.12.0; the executable SHA-256 is `f84820bf69b9d6121239f41e8363c5354814b1e3e10de4cc738f5616313d25c7`. See [summary.json](evidence/iris/host-355eb6a4ff76dbab/summary.json) and [capture metadata](evidence/task-7/host-355eb6a4ff76dbab/).
+
+### Pages that move, and single pixels
+
+IRIS weighs the light of the whole picture. Two halves that flash in opposite phase, or a flash in a part of the window, can be lost in that mean. So each clip below is also read pixel by pixel: how many opposing changes the worst single pixel of the window makes in any one second. Three flashes are six changes; more than six fails. The thresholds are in [what counts as a flash](flash-analysis.md#what-counts-as-a-flash).
+
+Each clip has 360 pictures at 60 a second (`scripts/gpu-flash-scenes.ts`, `scripts/gpu-flash/analyze-scenes.py`). A control goes without the part of the host that the scene is about. The host's clock is that of the clip, and a picture is taken when two looks at the page are the same, so the load of the computer does not change a clip. Each cell gives the verdict of IRIS, then the most changes at one pixel, with the part of the window that is over the limit. The last column is the largest change of a region pixel between two pictures, in codes of 255; a stop shows the region's own background again, and in `scroll` the picture moves.
+
+<!-- scenes -->
+
+| Scene          | What it shows                                             | Control                        | As shipped                                             | Largest step |
+| -------------- | --------------------------------------------------------- | ------------------------------ | ------------------------------------------------------ | ------------ |
+| `scroll`, grey | A region leaves by the top and comes back, over a picture | FAIL, 132 fail; 20 over 84.1%  | PASS; 14 over 0.1% (never started: PASS; 14 over 0.1%) | 3            |
+| `scroll`, red  | A region leaves by the top and comes back, over a picture | FAIL, 132 fail; 15 over 77.1%  | PASS; 0 (never started: PASS; 0)                       | 3            |
+| `pair`, grey   | Two regions, one above the other, in opposite phase       | PASS; 10 over 100.0%           | PASS; 0                                                | 1            |
+| `pair`, red    | Two regions, one above the other, in opposite phase       | PASS; 10 over 100.0%           | PASS; 0                                                | 1            |
+| `stop`, grey   | One light shader, stopped every 14 pictures               | PASS; 0                        | PASS; 0                                                | 6            |
+| `stop`, red    | One light shader, stopped every 14 pictures               | FAIL, 306 fail; 10 over 100.0% | PASS WITH WARNING, 119 warn; 4                         | 6            |
+| `stops`, grey  | The same beside a region that is not stopped              | PASS; 1                        | PASS; 1                                                | 6            |
+| `stops`, red   | The same beside a region that is not stopped              | PASS; 10 over 50.0%            | PASS; 4                                                | 6            |
+
+<!-- /scenes -->
+
+IRIS warns, and does not fail, from four changes in a second: a region that is stopped again and again makes up to four. In light the same stops change too little to count, with or without the wait, so that control passes too. [All results](evidence/iris/host-355eb6a4ff76dbab/scenes/summary.json).
+
+In `scroll` a detailed picture moves under the window, which by itself changes a few pixels more than six times a second. So that page is captured a third time with a shader that never starts, and what ships must not be over the limit in more pixels than that; the control must.
+
+Not captured: a real GPU, a real display, Firefox and Safari.
 
 ## Earlier host `c3f76b6df86ca585`
 
