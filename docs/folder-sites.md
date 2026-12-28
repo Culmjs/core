@@ -222,7 +222,7 @@ The header and the footer are written once, in the site's first language. `overr
 }
 ```
 
-A change is `props`, `style`, `hide`, `text` (short for one plain run) or, on a use of a piece, `set`; everything not named stays as written. A language takes up to 100. The header and the footer are checked once more in each language that changes them, so a language cannot hide a required block, and a problem is told at its line under `overrides`. An agent writes it with the `language` op of `write`, or with `setSite`: a list of languages that leaves out the `overrides` a language has is refused, and `"overrides": {}` removes them.
+A change is `props`, `style`, `hide`, `text` (short for one plain run) or, on a use of a piece, `set`; everything not named stays as written. A language takes up to 100. The header and the footer are checked once more in each language that changes them, on the pages of that language, so a language cannot hide a required block, and a problem is told at its line under `overrides`. An agent writes it with the `language` op of `write`, or with `setSite`: a list of languages that leaves out the `overrides` a language has is refused, and `"overrides": {}` removes them.
 
 `"agents": { "tools": true }` in `site.json` turns the site's declared tools on; `culm agents on` writes it and `culm agents off` takes it away. A node in a page file may carry `tool` or `acts`, and a field's props a `description`. See [app/actions.md](app/actions.md).
 

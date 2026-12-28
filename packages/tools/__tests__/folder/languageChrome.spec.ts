@@ -81,6 +81,7 @@ async function load(
   footer: Obj[] = [text('foot', 'foot')],
   more: Obj = {},
   home: Obj[] = [],
+  english: Obj[] = [],
 ) {
   const site = parseFile(BLANK_SITE['site.json']!).value as Obj
   const files = new Map<string, string>(
@@ -98,7 +99,12 @@ async function load(
         ...more,
       }),
       'pages/home.json': page('home', '/', {}, home),
-      'pages/en.json': page('en', '/en', { lang: 'en', translationOf: 'home' }),
+      'pages/en.json': page(
+        'en',
+        '/en',
+        { lang: 'en', translationOf: 'home' },
+        english,
+      ),
       'pieces/cta.json': J(cta),
     }) as [string, string][],
   )
@@ -472,6 +478,39 @@ test('what a language changes is refused where it cannot be, with the place in s
     Array.from({ length: 101 }, (_, i) => [`a${i}`, { text: 'x' }]),
   )
   assert.match((await load(many, nav)).problems[0]!.message, /at most 100/)
+})
+
+test('an anchor of the header is judged on the pages that draw that header', async () => {
+  const heading = (id: string, anchor?: string) =>
+    text(id, id, {
+      props: { level: 'h2', runs: [{ text: id }], ...(anchor && { anchor }) },
+    })
+  const prices = { hh: { props: { anchor: 'prices' } } }
+  const problems = async (...a: Parameters<typeof load>) =>
+    (await load(...a)).problems.map(p => [p.message.slice(0, 32), p.path])
+  const twice = '"hh" has the anchor "prices" on '
+  // the English header is on English pages only
+  const faPage = [heading('ph', 'prices')]
+  assert.deepEqual(
+    await problems(prices, [heading('hh')], undefined, {}, faPage),
+    [],
+  )
+  // the same page as the header that has it, is refused
+  assert.deepEqual(
+    await problems(prices, [heading('hh')], undefined, {}, [], faPage),
+    [[twice, 'languages.1.overrides.hh.props.anchor']],
+  )
+  // the anchor of the header as written, on a page whose language gives it another
+  const written = [heading('hh', 'prices')]
+  const other = { hh: { props: { anchor: 'rates' } } }
+  assert.deepEqual(
+    await problems(other, written, undefined, {}, [], faPage),
+    [],
+  )
+  assert.deepEqual(
+    (await problems(other, written, undefined, {}, faPage)).length,
+    1,
+  )
 })
 
 test('an agent writes it with setSite, is told of a link it broke, and an id it names is written in the header', async () => {

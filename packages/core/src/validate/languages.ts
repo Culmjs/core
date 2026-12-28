@@ -4,6 +4,7 @@ import {
   changedLanguages,
   changedNode,
   chromeNodes,
+  langOf,
   languageProblem,
   MAX_LANGUAGE_CHANGES,
 } from '../document/languages.ts'
@@ -96,8 +97,8 @@ function shapeProblems(doc: SiteDocument): Problem[] {
 }
 
 /**
- * Asked of a site with no other problem. `check` is the check of a whole site.
- * shortcut: the whole site is checked once more for each language that changes something; check only its header, footer and pages when a site of many languages is slow.
+ * Asked of a site with no other problem. `check` is the check of a whole site. Each language is judged on its own pages, since no other
+ * page draws its header: the others are there without what is in them.
  */
 export function languageProblems(
   doc: SiteDocument,
@@ -107,7 +108,15 @@ export function languageProblems(
   const shape = shapeProblems(doc)
   if (shape.length) return shape
   const languages = doc.languages.map(l => ({ ...l, overrides: undefined }))
-  return changedLanguages(doc).flatMap(l =>
-    check({ ...l.doc, languages }).map(p => languageProblem(l, p)),
-  )
+  return changedLanguages(doc).flatMap(l => {
+    const { code } = doc.languages![l.index]!
+    const pages = doc.pages.map(p =>
+      langOf(doc, p) === code ? p : { ...p, root: { ...p.root, children: [] } },
+    )
+    let found = check({ ...l.doc, languages, pages })
+    // a page whose top block may not be empty is refused for that alone, which may hide a real problem: then all pages are judged whole
+    if (found.length && check({ ...doc, languages, pages }).length)
+      found = check({ ...l.doc, languages })
+    return found.map(p => languageProblem(l, p))
+  })
 }

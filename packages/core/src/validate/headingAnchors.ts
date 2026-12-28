@@ -1,4 +1,5 @@
-import type { Node } from '../document/index.ts'
+import type { Node, SiteDocument } from '../document/index.ts'
+import { langOf } from '../document/languages.ts'
 import { ANCHOR_RE, isHeading } from '../document/sections.ts'
 import { addComposed, type Ctx, type Tree } from './common.ts'
 
@@ -10,7 +11,15 @@ export function checkHeadingAnchors(
   c: Ctx,
   trees: Tree[],
   composed: (t: Tree) => { tree: Node; over: boolean },
+  doc: SiteDocument,
 ): void {
+  // a page whose language changes the header is judged with the header of that language, by `languageProblems`
+  const changed = (doc.languages ?? []).filter(l => l.overrides)
+  const later = new Set(
+    doc.pages
+      .filter(p => changed.some(l => l.code === langOf(doc, p)))
+      .map(p => p.id),
+  )
   const read = (t: Tree | undefined) => {
     const found: { t: Tree; tree: Node; w: Node; repeats: boolean }[] = []
     const ids = new Set<string>()
@@ -29,7 +38,8 @@ export function checkHeadingAnchors(
   const strips = [read(c.header), read(c.footer)]
   const told = new Set<string>()
   for (const t of trees) {
-    if (t.comp || t === c.header || t === c.footer) continue
+    if (t.comp || t === c.header || t === c.footer || later.has(t.page!))
+      continue
     const all = [...strips, read(t)]
     const first = new Map<string, Node>()
     for (const { t, tree, w, repeats } of all.flatMap(x => x.found)) {
