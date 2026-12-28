@@ -84,6 +84,7 @@ e.preventDefault();a[f].focus({focusVisible:true})
  * A browser cannot point at a wrong field that does not show, and then does nothing at all: before it tries, the first wrong field is shown: from the
  * outermost block that hides it inwards, a dialog, a popover or a details opens, and a state takes the first value some control around it (a step, a tab, a
  * toggle) gives it that shows the block, or the one it had before the first press (a form with no way back names it nowhere). The states script does the write (`_P`), so every control stays in step.
+ * The second tool script sends the event to the label of a field with words the visitor has yet to see: it is shown, and nothing is said of it.
  * A button with `data-valid` acts only when the fields of its form that show are right.
  */
 export const FORM_SOURCE = `;document._A||(document._A=1,(function(){
@@ -104,7 +105,7 @@ if(!shows(t)&&(!p||shows(p)))t.localName=="dialog"?t.showModal():t.popover?t.sho
 return shows(t)
 };
 on("invalid",e=>{
-var t=e.target,f=t.form,m=f&&f.getAttribute(t.validity.valueMissing?"data-missing":"data-wrong");
+var t=e.target,f=t.validity&&t.form,m=f&&f.getAttribute(t.validity.valueMissing?"data-missing":"data-wrong");
 if(m&&(t.validity.valueMissing||!t.validity.customError))t.setCustomValidity(m);
 if(!told&&(shows(t)||show(t))){told=1;setTimeout(()=>told=0)}
 });

@@ -9,100 +9,123 @@
 export function hostMore(d: Document, w: Window) {
   const LIVE = 'data-s-live',
     has = Object.hasOwn,
-    isObj = (x: any) => x && typeof x == 'object' && !Array.isArray(x),
     // a control's name can stand in the way of its form's own methods
     own = HTMLElement.prototype as any,
-    get = (x: Element, n: string) => own.getAttribute.call(x, n),
-    fail = (reason: string, more?: any) => ({ ok: false, reason, ...more }),
-    find = (mark: string, n: string) =>
-      d.querySelector('[data-t' + mark + '~="' + n + '"]') as any
-  // the form that waits for the visitor `x`, with its tool's entry `e`: until it is sent or its page goes.
-  // `b`: its button, while there are words in a step the visitor has yet to reach
-  let wait: any
-  // the calls on their way that are no reading
-  const acting = new Set<any>(),
-    shown = (c: any) => c?.checkVisibility(),
-    // on the screen: not transparent, and the page's topmost element at its own middle once it is scrolled there, which nothing is that is
-    // not displayed, has no size, lies off the page or is covered.
+    fail = (reason: string, more?: any) => ({ ok: false, reason, ...more })
+  // The call whose form waits for the visitor: its entry, the form `x`, and how to find a control `at`. `u`: the parameters whose words they
+  // have yet to see. `c`: the words are checked. `y`: a press before that was stopped. `z`: true once it is sent and answered, false
+  // from when it is on its way, and after an error. None of these is a key of an entry
+  let wait: any = {}
+  // the calls, each with `z` once it ended; a reading one never counts
+  const acting: any[] = [],
+    shown = (c: any) => c && c.checkVisibility(),
+    // on the screen: not transparent, and the page's topmost element at its own middle (`to`: once it is scrolled there), which nothing is
+    // that is not displayed, has no size, lies off the page or is covered.
     // shortcut: a cover that takes no clicks, or words in the colour of their ground, cannot be told
-    seen = (c: any) => {
-      c.scrollIntoView({ block: 'center', behavior: 'instant' })
+    seen = (c: any, to?: any) => {
+      if (to) c.scrollIntoView({ block: 'center', behavior: 'instant' })
       const r = c.getBoundingClientRect()
       return (
         c.checkVisibility({ opacityProperty: 1 }) &&
         d.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) == c
       )
+    },
+    // takes off what is seen now; a form that left with its page ends its open call
+    look = (to?: any) => {
+      if (wait.u?.[0])
+        // `_L` keeps the live script from sending, whatever asks it to, such as a button elsewhere
+        wait.x._L = (wait.u = wait.u.filter(
+          (k: string) => wait.at(k) && !seen(wait.at(k), to),
+        ))[0]
+      if (!wait.x?.isConnected) wait.j?.()
     }
+  setInterval(look, 99)
   w.addEventListener(
     'submit',
     (ev: any) => {
-      if (ev.target != wait?.x) return
-      // Enter in an earlier step presses the button that does not show
-      if (shown(wait.b) == false) {
-        ev.preventDefault()
-        ev.stopImmediatePropagation()
-      } else wait = null
+      const me = wait
+      if (ev.target == me.x && !me.z)
+        if ((look(1), me.c && !me.u[0]))
+          // a later listener may stop it. A live form is always stopped, and says in its state what came of it
+          setTimeout(() => ev.defaultPrevented || (me.z = 1))
+        else {
+          me.y = true
+          ev.preventDefault()
+          ev.stopImmediatePropagation()
+          // as for a wrong field, the page opens the step that hides it
+          const c = me.at(me.u[0])
+          c?.parentNode.dispatchEvent(new Event('invalid'))
+          c?.focus()
+        }
     },
     true,
   )
-  ;(w as any)._culmTool = (e: any, run: any) => {
+  ;(w as any)._culmTool = (e: any, run: any, act: any) => {
     // a form that waits: called by the first script once every answer is written and right.
     // `at` finds the control of a parameter, `refuse` puts every field back
     if (e.w)
       e.w = async (x: any, input: any, at: any, refuse: any, kept: any) => {
-        const before = wait,
+        const before = wait.x == x && !wait.z ? wait : {},
           b = own.querySelector.call(x, '[type=submit]'),
-          me = (wait = { e, x, b })
-        // what the press would send and the visitor cannot see: the agent's words, and what a field left out holds.
-        // One that is displayed may be about to fade in
-        let unseen = Object.keys(input).concat(kept || []),
-          n = 9
+          // what the press would send and the visitor cannot see: the agent's words, and what a field left out holds
+          me: any = (wait = { ...e, x, at, u: Object.keys(input).concat(kept) })
+        let n = 9
+        // one that is displayed may be about to fade in, and words that take the place of others get as long to be read
         while (
-          (unseen = unseen.filter(k => at(k) && !seen(at(k)))).some(k =>
-            shown(at(k)),
-          ) &&
+          (look(1), before.x || me.u.some((k: string) => shown(at(k)))) &&
           n--
         )
           await new Promise(r => setTimeout(r, 99))
-        // meanwhile the visitor sent it, or it left with its page
-        if (wait != me || !x.isConnected)
-          return fail('timeout', { sent: !wait })
-        // with the button in sight, or a field that comes later, they may never come to it; in a form of steps they pass it on their way
-        const missed = unseen.filter(
-          k =>
-            has(input, k) &&
-            (!b ||
-              shown(b) ||
-              Object.keys(e.p).some(
-                n => shown(at(n)) && at(k).compareDocumentPosition(at(n)) & 4,
-              )),
-        )
+        const unseen = me.u,
+          given = unseen.filter((k: string) => has(input, k)),
+          // one that is displayed is of no other step, and with the button in sight, or none, they may never come to it
+          missed = given.filter((k: string) => shown(b) != 0 || shown(at(k)))
         if (missed[0]) {
           wait = before
-          return refuse(missed.join())
+          x._L = 0
+          return refuse(missed + '')
         }
-        me.b = unseen[0] && b
+        x._L = (me.u = given.concat(before.u))[0]
+        me.c = 1
+        new MutationObserver(() => {
+          const state = own.getAttribute.call(x, LIVE)
+          // ready or empty
+          me.z = /y$/.test(state)
+          // the call that stays open
+          if (me.z || state == 'error') me.f?.({ state, kept })
+        }).observe(x, { attributeFilter: [LIVE] })
         b?.focus()
-        return { pending: 'visitor', kept, unseen: unseen[0] && unseen }
+        // that call can no longer say what comes of the form
+        before.j?.()
+        return {
+          pending: 'visitor',
+          kept,
+          unseen: unseen[0] && unseen,
+          stopped: me.y,
+        }
       }
     return async (input: any) => {
       // while a form waits, nothing that acts may change what its press will send; nor may what is still on its way when it begins to
       const reads = e.h.readOnlyHint,
         other =
           !reads &&
-          ([...acting].find(o => o.w || e.w) ||
-            (wait?.x.isConnected && wait.e.n != e.n && wait.e))
+          [...acting, wait].find(
+            o =>
+              o.x?.isConnected &&
+              !o.z &&
+              (o.w || e.w) &&
+              (o != wait || o.n != e.n),
+          )
       if (other) return fail('busy', { tool: other.n })
-      const x = find('', e.n),
-        live = x?._c,
-        // as the page wrote it, also while another call has put its questions there
-        send = live && (x._Q ||= live.send || {})
+      const x = d.querySelector('[data-t~="' + e.n + '"]') as any
       // the tool's own questions: each checked as the browser checks a field of its kind, then sent by this one press.
-
       if (e.q) {
+        const live = x?._c
         if (!live) return fail('not-ready')
-        const asked: any = {}
-        for (const k in Object(input))
+        // as the page wrote it, also while another call has put its questions there
+        const send = (x._Q ||= live.send || {}),
+          asked: any = {}
+        for (const k in input)
           if (has(e.q, k)) {
             const i = Object.assign(d.createElement('input'), e.q[k])
             i.value = input[k]
@@ -111,47 +134,31 @@ export function hostMore(d: Document, w: Window) {
             asked[k] = { text: input[k] }
           }
         live.send = { ...send, ...asked }
+        // the press reads it before any other task, so before one of the visitor's
+        setTimeout(() => (live.send = send))
       }
-      // the press comes a moment after the fields are filled, and has read `send` when it says that it asks
-      const back = () => {
-          if (live) live.send = send
-          sent.disconnect()
-        },
-        sent = new MutationObserver(back)
-      if (e.q) sent.observe(x, { attributeFilter: [LIVE] })
-      // an entry of its own for each call, as one tool may be called twice
-      const job = { ...e }
-      if (!reads) acting.add(job)
-      let r: any
-      try {
-        r = await run(input)
-      } finally {
-        back()
-        acting.delete(job)
-      }
+      // an entry of its own for each call, as one tool may be called twice. It goes with the reply itself, which may come after `run` gave
+      // up; a live request ends in a minute, and so does the wait for an island
+      const job = { ...e, x, z: reads },
+        off = () => {
+          job.z = 1
+        }
+      acting.push(job)
+      setTimeout(off, 6e4)
+      let r = await run(input, act(e, input).finally(off))
       if (!r || r.ok == false) return r
       // the address is known before the page goes
       if (e.g) return { goTo: e.g }
-      if (r.pending && e.o)
+      if (e.o)
         r = await new Promise(res => {
-          // a later call filled the form anew, so this one can no longer say what comes of it
-          x._T?.()
-          const end = (v: any) => {
-              o.disconnect()
-              res(v)
-            },
-            o = new MutationObserver(() => {
-              const state = get(x, LIVE)
-              // ready, empty or error
-              if (/[yr]$/.test(state!)) end({ state, kept: r.kept })
-            }),
+          const me = wait
+          me.f = res
+          setTimeout(
             // once the visitor has sent it, it waits for nobody
-            left = (x._T = () =>
-              end(wait?.x == x ? r : fail('timeout', { sent: true })))
-          w.setTimeout(left, 3e5)
-          o.observe(x, { attributeFilter: [LIVE] })
-          // the form left with its page
-          d.addEventListener('culm:nav', left, { once: true })
+            (me.j = () =>
+              res(me.z == null ? r : fail('timeout', { sent: true }))),
+            3e5,
+          )
         })
       if (r.state) {
         if (e.v)
@@ -167,7 +174,7 @@ export function hostMore(d: Document, w: Window) {
           const all = own.checkVisibility.call(x)
             ? Reflect.get(own, 'innerText', x).replace(e.x, '')
             : ''
-          r.text = all.slice(0, 4e3).replace(/[\uD800-\uDBFF]$/, '')
+          r.text = all.slice(0, 4e3).replace(/\p{Cs}$/u, '')
           r.truncated = all.length > 4e3
         }
       }
@@ -176,22 +183,24 @@ export function hostMore(d: Document, w: Window) {
   }
   // The table gets the unwrapped entries, and one for each thing an island offers now; the first script sees it change and lists its tools again
   const draw = () => {
-    const table = d.getElementById('culm-tools') as any
+    const table = d.querySelector('#culm-tools') as any
     if (!table) return
     const own: any[] = (table._T ||= JSON.parse(table.textContent).map(
         (e: any) => e.m || e,
       )),
       list = own.filter(e => e.k != 'm')
     for (const e of own) {
-      const x = e.k == 'm' && find('m', e.n)
+      const x =
+        e.k == 'm' && (d.querySelector('[data-tm~="' + e.n + '"]') as any)
       if (!x) continue
+      const data = x.dataset
       let now: any
       try {
-        now = JSON.parse(get(x, 'data-acts')!)
+        now = JSON.parse(data.acts)
       } catch {
         // it offers nothing
       }
-      const names = (get(x, 'data-t') || '')
+      const names = (data.t || '')
         .split(' ')
         // the acts it always has, as they stand: one that a `when` took off stays off
         .filter((n: string) => n && !n.startsWith(e.n + '.'))
@@ -209,15 +218,14 @@ export function hostMore(d: Document, w: Window) {
                   untrustedContentHint: true,
                 }
         if (
-          // a name outside the grammar would break the search for its element
+          // a name outside the grammar would break the search for its element, and the browser itself refuses one that is too long
           a?.name?.match?.(/^[\w.-]{1,99}$/) &&
-          // the browser takes no longer one
-          n.length < 129 &&
           // from JSON, so only a string has it
           a.description?.trim?.() &&
           !names.includes(n) &&
-          isObj(a.input ?? {}) &&
-          isObj(p) &&
+          // both are objects
+          /^\[o.+,\[o/.test('' + [a.input || {}, p]) &&
+          !Array.isArray(p) &&
           Object.values(p).every(
             (v: any) =>
               /^(string|number|boolean)$/.test(v?.type) &&
@@ -237,7 +245,7 @@ export function hostMore(d: Document, w: Window) {
           })
         }
       }
-      x.setAttribute('data-t', names.join(' '))
+      data.t = names.join(' ')
     }
     const text = JSON.stringify(list)
     if (table.textContent != text) table.textContent = text

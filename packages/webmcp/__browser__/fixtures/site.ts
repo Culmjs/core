@@ -102,11 +102,17 @@ export async function loaded(p: Page) {
 /** Chrome 158 needs both features for `document.modelContext`; 156 needs only the first. */
 export const WEBMCP_FLAGS = ['--enable-features=WebMCPTesting,WebMCP']
 
-export const chromium = () => openBrowser({ addArgs: [...WEBMCP_FLAGS] })
+export const chromium = (initScript?: string) =>
+  openBrowser({ addArgs: [...WEBMCP_FLAGS], initScript })
 
 /** A new browser on `url` at 1280 wide, with no request answered by the driver. */
-export async function openPage(t: TestContext, url: string): Promise<Page> {
-  const b = await chromium()
+/** `before` runs in each document ahead of the page's own scripts. */
+export async function openPage(
+  t: TestContext,
+  url: string,
+  before?: string,
+): Promise<Page> {
+  const b = await chromium(before)
   assert.ok(b.ok, JSON.stringify(b))
   t.after(() => b.browser.close())
   const p = await b.browser.newPage()

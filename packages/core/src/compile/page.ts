@@ -1036,12 +1036,17 @@ export function build(
     const moves = anyElement(site, e =>
       /:(set|toggle|step):/.test(String(e.attrs?.['data-s-on'] ?? '')),
     )
+    // a form whose tool waits for the visitor: a press leads them to words they have not seen, the way it leads them to a wrong field
+    const waits = new Set(
+      plans?.filter(p => p.confirm === 'visitor').map(p => p.name),
+    )
     // a form with a field a browser may refuse, on a page whose controls show and hide things or with its language's own words for it
     const forms = anyElement(
       site,
       e =>
         e.tag === 'form' &&
-        e.attrs?.novalidate === undefined &&
+        (e.attrs?.novalidate === undefined ||
+          waits.has(`${e.attrs['data-t']}`)) &&
         (moves ||
           anyElement(
             e,
@@ -1052,7 +1057,7 @@ export function build(
           ) ||
           e.attrs?.['data-missing'] !== undefined ||
           e.attrs?.['data-wrong'] !== undefined) &&
-        anyElement(e, refusable),
+        (waits.has(`${e.attrs?.['data-t']}`) || anyElement(e, refusable)),
     )
     // what would lose the keyboard's place: a dialog opened from a popover, a menu folded into a details, a button that a `when` hides or shows
     const layers =

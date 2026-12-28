@@ -160,7 +160,7 @@ export function hostAgent(d: Document, w: Window) {
           // a checkbox (a switch is one) or a radio
           tick = (f: any) => /kb|di/.test(f.type)
         // an answer may open the question of another, whatever their order: each is written once, when its question is there, until no more open
-        let left = Object.keys(input),
+        let left = Object.keys(props),
           n
         // no other call may fill it meanwhile
         ;(x as any)._s = 1
@@ -169,12 +169,14 @@ export function hostAgent(d: Document, w: Window) {
           left = left.filter(k => {
             const f = at(k),
               given = input[k]
+            // in the order of the tool's own list, whatever order they were given in
             return (
-              !f ||
-              (tick(f)
-                ? // pressed as a visitor presses it, so only one they can see, and only when that changes it
-                  f.checked != !!given && (!seen(f) || f.click())
-                : ((f.value = given), tell(f), 0))
+              has(input, k) &&
+              (!f ||
+                (tick(f)
+                  ? // pressed as a visitor presses it, so only one they can see, and only when that changes it
+                    f.checked != !!given && (!seen(f) || f.click())
+                  : ((f.value = given), tell(f), 0)))
             )
           })
           // the page may answer a change a moment later (a mutation observer)
@@ -247,16 +249,23 @@ export function hostAgent(d: Document, w: Window) {
                 description: e.d,
                 inputSchema: e.i,
                 annotations: e.h,
-                execute: ((w as any)._culmTool || ((_: any, f: any) => f))(
+                execute: (
+                  (w as any)._culmTool ||
+                  // the browser gives a second argument of its own
+                  ((_: any, f: any) => (i: any) => f(i))
+                )(
                   e,
-                  async (input: any) =>
+                  // the second script makes the call itself, to know when it ends
+                  async (input: any, reply = act(e, input)) =>
                     Pr.race([
-                      act(e, input),
-                      new Pr(r => setTimeout(() => r(fail('timeout')), 10000)),
+                      reply,
+                      new Pr(r => setTimeout(r, 1e4, fail('timeout'))),
                     ]),
+                  act,
                 ),
               },
-              { signal: ctl!.signal },
+              // it has the `signal` the browser asks for
+              ctl,
             ),
           ),
         ).catch(() => 0)
