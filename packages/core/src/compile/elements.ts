@@ -42,7 +42,7 @@ import {
 } from './elementsBase.ts'
 import { formElement } from './elementsForm.ts'
 import { shapeElement } from './elementsShape.ts'
-import { currentAttrs, textElement } from './elementsText.ts'
+import { textElement } from './elementsText.ts'
 import { type HtmlNode } from './html.ts'
 import { addressWords, href, linkProps } from './links.ts'
 
@@ -194,7 +194,8 @@ function draw(
   grand: Kind | null,
   head: Head,
 ): HtmlNode | null {
-  const { mode, classOf } = ctx
+  const { classOf } = ctx
+  const mode = ctx.mode
   if (w.kind === 'instance') return null
   if (mode === 'live' && LAYOUT_WORDS.every(l => !shownOn(w, l))) return null
   const spec = kindSpec(w.kind, ctx.kinds)
@@ -213,6 +214,11 @@ function draw(
     // an act is a tool, which a page has only when the site turns them on
     ...((ctx.tools?.has(w.id) && ctx.follow?.acts.get(w.id)) || []),
   ]
+  const data = dataAttrs(w, ctx)
+  // a button of a live row that has nothing to send stays off, whatever a `when` entry says; until the rows script knows the row it has nothing
+  const waits =
+    data['data-r-set'] !== undefined && followed.some(x => 'd' in x[2])
+  if (waits) followed.push(['s-scope', 'none', { d: 1 }])
   const attrs: Attrs = {
     class: classOf.get(w.id),
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
@@ -231,7 +237,8 @@ function draw(
       (p.pressed !== undefined || w.action?.moves) && {
         'aria-pressed': String(p.pressed === true),
       }),
-    ...dataAttrs(w, ctx),
+    ...data,
+    'data-s-scope': waits ? 'none' : undefined,
     // the order the list is built in, which a sort button turns round
     'data-r-by':
       ctx.rows?.sorted.has(w.id) && w.repeated?.sort
@@ -560,7 +567,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       ...says,
       ...off,
       ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
-      ...(to === undefined ? {} : currentAttrs(b, to)),
+      ...(to === undefined ? {} : ctx.parts?.currentAttrs(b, to)),
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
       'data-track': ctx.surface
         ? undefined

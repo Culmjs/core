@@ -21,15 +21,17 @@ const hosts = [
  * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost`, `islandsHost`, `rowsHost` and the share and tabs scripts in `base`
  * - `_N` on a row: the rows script's filters leave it out; `_V` on the document: the list tools' draw, which that script calls for a list they
  *   work on (`_b`), with the tag it is filtered by (`_D`)
- * - `_R`: the data of a row, which `liveHost` puts on the row it draws and `rowsHost` reads
+ * - `_R`: the data of a row, which `liveHost` puts on the row it draws and `rowsHost` reads; on the document the run-once mark of the reading part of `base`
  * - `_a`, `_c`, `_d`, `_L` on a live node: its request, its setting, the rows drawn and whether a write is on its way, by which `rowsHost` empties
  *   a live node of a sheet that another row opens
+ * - `_L`, `_k`: on the document the run-once marks of the layer and keys parts of `base`, on an element a write on its way and the tools
+ *   script's own; they never meet. (`_K` is the same inside `base`: the days part's on the document, the keys part's on a popover.)
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
  */
 const shared: Record<string, string[]> = {
   _r: ['statesHost.ts', 'navHost.ts'],
-  _P: ['statesHost.ts', 'liveHost.ts', 'base.ts'],
+  _P: ['statesHost.ts', 'liveHost.ts', 'base.ts', 'mountHost.ts'],
   _a: ['liveHost.ts', 'base.ts', 'rowsHost.ts'],
   _c: ['liveHost.ts', 'base.ts', 'rowsHost.ts'],
   _d: ['liveHost.ts', 'base.ts', 'rowsHost.ts'],
@@ -41,8 +43,9 @@ const shared: Record<string, string[]> = {
     'rowsHost.ts',
     'base.ts',
   ],
-  _R: ['liveHost.ts', 'rowsHost.ts'],
-  _L: ['liveHost.ts', 'rowsHost.ts'],
+  _R: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
+  _L: ['liveHost.ts', 'rowsHost.ts', 'base.ts'],
+  _k: ['toolsHost.ts', 'base.ts'],
   _N: ['toolsHost.ts', 'rowsHost.ts'],
   _V: ['toolsHost.ts', 'rowsHost.ts'],
   _b: ['toolsHost.ts', 'rowsHost.ts'],
@@ -63,8 +66,7 @@ test('no two host scripts write the same custom DOM, document, or window propert
     const src = readFileSync(new URL(f, root), 'utf8')
     const file = f.split('/').pop()!
     const names = new Set<string>()
-    for (const m of src.matchAll(/\b[\w)\]]\.(__?[A-Za-z]\w*)/g))
-      names.add(m[1]!)
+    for (const m of src.matchAll(/[\w)\]]\.(__?[A-Za-z]\w*)/g)) names.add(m[1]!)
     for (const m of src.matchAll(/\b(__?[A-Za-z]\w*)\??:/g)) names.add(m[1]!)
     for (const m of src.matchAll(
       /(?:Document|Window|HTMLElement|Element|HTMLFormElement|Node)\s*&\s*\{([^{}]+)\}/g,

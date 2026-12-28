@@ -10,43 +10,95 @@ const OWN_ICONS = ['check', 'menu']
 const ICON_TABLE =
   /Object\.freeze\(\{\n[\s\S]*?\n\} satisfies Record<string, string>\)/
 
+/** `source` with a piece swapped, which must be there: a renamed one would come back into the client unseen. */
+const replaced = (source: string, what: string | RegExp, by: () => string) => {
+  const out = source.replace(what, by)
+  if (out === source) throw new Error(`build-client: ${what} is not found.`)
+  return out
+}
+
 /**
  * What a surface never reaches, by file of core: a picture's size set is planned for a published page alone, and no surface runs a GPU
  * effect, so the shader of a plug-in is judged in Node, where the site is built. The icons keep their names, which validation reads.
  */
 const LEFT_OUT: Record<string, (source: string) => string> = {
   'document/icons.ts': source => {
-    if (!ICON_TABLE.test(source)) throw new Error('No icon table found.')
     const names = Object.entries(ICONS).map(([k, v]) => [
       k,
       OWN_ICONS.includes(k) ? v : '',
     ])
-    return source.replace(ICON_TABLE, () =>
+    return replaced(source, ICON_TABLE, () =>
       JSON.stringify(Object.fromEntries(names)),
     )
   },
   'document/shader/check.ts': () => `
     const ok = () => ({ ok: true, cost: { passes: 0, reads: 0, ops: 0, bytes: 0 } })
-    export { ok as checkEffectShader, ok as checkShader }`,
+    export { ok as checkEffectShader, ok as checkShader }
+    export const refusal = () => ''`,
+  // the hash of a plug-in's tool script is for the tag of a built page: SHA-256 stays out, and a registry of the client says so to a build
+  'registry/registry.ts': source =>
+    replaced(
+      source,
+      'integrity: integrityOf(data),',
+      () =>
+        `get integrity(): string { throw new Error('Build a site with a registry of @culmjs/core: one of @culmjs/surface/client has no integrity for a tool script.') },`,
+    ),
   'compile/pictures.ts': () => `
     export const planPictures = () => new Map()
     export const pictureAttrs = () => undefined`,
 }
+/**
+ * What `ctx` always is where a surface is drawn (`compileSurface`), and the `site` of its checks: written into the code as constants, so
+ * esbuild drops the branches of a page and of the editor. `build-client.spec.ts` holds the answers to those of the source.
+ */
+const SURFACE_CTX: Record<string, string> = {
+  mode: "'live'",
+  surface: 'true',
+  ...Object.fromEntries(
+    [
+      'parts',
+      'print',
+      'moved',
+      'exactFit',
+      'still',
+      'follow',
+      'mail',
+      'tools',
+      'fires',
+      'rows',
+      'pictures',
+      'picturePlans',
+      'rendered',
+      'fits',
+    ].map(k => [k, 'undefined']),
+  ),
+}
+const asSurface = (file: string, source: string) =>
+  file.startsWith('compile/')
+    ? source.replace(/(?<![\w.])(?:b\.)?ctx\.(\w+)/g, (all, key: string) =>
+        Object.hasOwn(SURFACE_CTX, key) ? SURFACE_CTX[key]! : all,
+      )
+    : file.startsWith('validate/')
+      ? source.replace(/(?<![\w.])c\.site\b/g, 'undefined')
+      : source
+
 const surfaceOnly: Plugin = {
   name: 'surface-only',
   setup(b) {
     b.onLoad({ filter: /[\\/]core[\\/]src[\\/]/ }, a => {
       const file = a.path.replaceAll('\\', '/').split('/core/src/').pop()!
-      const swap = LEFT_OUT[file]
-      return swap
-        ? { contents: swap(readFileSync(a.path, 'utf8')), loader: 'ts' }
-        : undefined
+      const source = readFileSync(a.path, 'utf8')
+      return {
+        contents: asSurface(file, LEFT_OUT[file]?.(source) ?? source),
+        loader: 'ts',
+      }
     })
   },
 }
 
-async function render(entry: string, plugins: Plugin[] = []): Promise<string> {
-  const r = await build({
+const bundle = (entry: string, plugins: Plugin[] = [], minify = true) =>
+  build({
+    absWorkingDir: fileURLToPath(new URL('..', import.meta.url)),
     entryPoints: [
       fileURLToPath(
         new URL(`../packages/surface/src/${entry}`, import.meta.url),
@@ -56,7 +108,8 @@ async function render(entry: string, plugins: Plugin[] = []): Promise<string> {
     format: 'esm',
     target: 'es2022',
     platform: 'browser',
-    minify: true,
+    minify,
+    metafile: true,
     conditions: ['@culmjs/source'],
     legalComments: 'none',
     // both files hold shapes of core's icon table, and products copy them to their own path
@@ -66,10 +119,30 @@ async function render(entry: string, plugins: Plugin[] = []): Promise<string> {
     plugins,
     write: false,
   })
-  return r.outputFiles![0]!.text
+const textOf = (r: Awaited<ReturnType<typeof bundle>>) => r.outputFiles[0]!.text
+export const renderClient = async () =>
+  textOf(await bundle('client.ts', [surfaceOnly]))
+export const renderClientIcons = async () =>
+  textOf(await bundle('clientIcons.ts'))
+
+/** What the client is made of: each file with code in it, the files in it that import that one, the files that hold what only a site needs, and the bundle with its names kept. */
+export async function clientParts() {
+  const r = await bundle('client.ts', [surfaceOnly], false)
+  const inputs = Object.values(r.metafile.outputs)[0]!.inputs
+  const used = Object.keys(inputs).filter(f => inputs[f]!.bytesInOutput > 0)
+  const files = new Map(
+    used.map(f => [
+      f,
+      used.filter(by => r.metafile.inputs[by]!.imports.some(i => i.path === f)),
+    ]),
+  )
+  const homes = new Set(
+    ['compile/siteParts.ts', 'validate/siteChecks.ts'].flatMap(f =>
+      r.metafile.inputs[`packages/core/src/${f}`]!.imports.map(i => i.path),
+    ),
+  )
+  return { files, homes, text: textOf(r) }
 }
-export const renderClient = () => render('client.ts', [surfaceOnly])
-export const renderClientIcons = () => render('clientIcons.ts')
 
 if (
   process.argv[1] &&

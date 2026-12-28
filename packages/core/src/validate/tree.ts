@@ -453,29 +453,7 @@ export function checkTrees(
   for (const t of trees)
     checkTree(c, t, t.which === 'component' ? new Map() : seen)
   if (out.length) return
-  // Only the private composition/render view contains expanded effects. Keep authored
-  // entries for diagnostics and the original document for plug-in rules and callers.
-  if (c.effects.size) {
-    const project = (w: Node): Node => {
-      const motion = c.effects.get(w)
-      const children = w.children?.map(project)
-      if (!motion && !children?.some((n, i) => n !== w.children![i])) return w
-      return { ...w, ...(motion && { motion }), ...(children && { children }) }
-    }
-    const roots = new Map(trees.map(t => [t.root, project(t.root)]))
-    for (const t of trees) t.root = roots.get(t.root)!
-    doc = {
-      ...doc,
-      header: roots.get(doc.header)!,
-      footer: roots.get(doc.footer)!,
-      pages: doc.pages.map(p => ({ ...p, root: roots.get(p.root)! })),
-      components: doc.components.map(comp => ({
-        ...comp,
-        root: roots.get(comp.root)!,
-      })),
-    }
-    c.comps = new Map(doc.components.map(comp => [comp.id, comp]))
-  }
+  doc = c.site?.withEffects?.(c, trees, doc) ?? doc
   const components = [...c.comps.values()]
   const env = { fonts: doc.fonts, styles: c.styles, kinds: c.kinds }
   const compMemo = new Map<Tree, { tree: Node; over: boolean }>()
@@ -517,34 +495,7 @@ export function checkTrees(
   c.site?.checkFollows?.(c, trees, composed, components)
   c.site?.checkComposedStarts?.(c, trees, composed, components)
   checkComposedQuery(c, trees, composed, components)
-  if (c.site?.toolProblems || c.site?.postNameProblems) {
-    // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
-    const authored = new Map<string, Node>()
-    const treeOf = new Map<string, Tree>()
-    for (const t of trees)
-      if (!t.comp)
-        for (const e of t.entries) {
-          authored.set(e.w.id, e.w)
-          treeOf.set(e.w.id, t)
-        }
-    const saySite = (w: Node, message: string, path?: string, code?: Code) => {
-      const before = c.out.length
-      addComposed(
-        c,
-        c.header!,
-        authored,
-        c.header!.root,
-        w,
-        message,
-        path,
-        code,
-      )
-      const ot = treeOf.get(c.out[before]?.nodeId ?? '')
-      if (ot) c.site?.own?.(c.out, before, ot.origRoot ?? ot.root)
-    }
-    c.site.toolProblems?.(doc, reg, saySite)
-    c.site.postNameProblems?.(doc, reg, saySite)
-  }
+  c.site?.checkTools?.(c, trees, doc, reg)
   return doc
 }
 

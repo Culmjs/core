@@ -38,7 +38,7 @@ import {
   onSurface,
   surfaceProblems,
 } from './surface.ts'
-import { checkCustomEffects, checkedRegistrations } from './gpu.ts'
+import { checkCustomEffects, type CheckedEffect } from './gpu.ts'
 import { SITE } from './siteChecks.ts'
 
 export const TOP_KEYS = fieldsOf<SiteDocument>({
@@ -260,7 +260,10 @@ export function checkDocument(
   surface: SurfaceProfile | undefined,
   site: SiteChecks | undefined,
 ) {
-  const effects = checkedRegistrations(registry, out)
+  // a surface plays no effect, and registration has checked each one
+  const effects =
+    site?.checkedRegistrations?.(registry, out) ??
+    new Map<string, CheckedEffect>()
   const beforeDocument = out.length
   const bad = (message: string, path?: string) =>
     void out.push({

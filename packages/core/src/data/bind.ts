@@ -208,6 +208,14 @@ function node(w: Node, c: Pass, depth: number): Node | null {
     delete out.props.link
     delete out.bind?.link
     delete out.rowSets
+    // nor does a `when` entry switch it on
+    if (out.style?.when)
+      out.style = {
+        ...out.style,
+        when: out.style.when.map(x =>
+          x.props ? { ...x, props: { ...x.props, disabled: undefined } } : x,
+        ),
+      }
   }
   // which `when` layers on a field of the row hold; in a template the page's script says it for each row
   const when = Array.isArray(w.style?.when) ? w.style.when : []

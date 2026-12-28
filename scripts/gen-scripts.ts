@@ -200,7 +200,7 @@ export function render(checked = RELEASE_CHECKED): string {
     'liveHost',
     'hostLive',
     'document,window',
-    false,
+    true,
     'es2020',
   )
   // one more file of its own, on a page whose rows follow their data in the page: its own reported row (`rows`), outside `appScripts`

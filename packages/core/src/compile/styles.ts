@@ -1,5 +1,4 @@
 import { drawsItems } from '../document/tree.ts'
-import { LASTING, NOT_PRINTED, hasFill, printInk } from './printInk.ts'
 import {
   KINDS,
   walk,
@@ -15,11 +14,11 @@ import {
   type Run,
   type SiteStyles,
 } from '../document/index.ts'
-import { itemStateOk, siteStateOk } from '../document/app.ts'
+import { itemStateOk, setsFromRow, siteStateOk } from '../document/app.ts'
 import type { SiteParts } from './siteParts.ts'
 import { joinsFirst } from '../document/names.ts'
-import { panelLooks, panelShows, tabsOf } from '../document/tabs.ts'
-import { gpuMotion, splitsText, stepMotions } from '../document/tree.ts'
+import { tabsOf } from '../document/tabs.ts'
+import { gpuMotion } from '../document/tree.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
 import {
@@ -80,7 +79,6 @@ import { SAFE_ID, domId } from './elementsBase.ts'
 import { markColours } from './tickMark.ts'
 import { shareRules, type RuleItem } from './shareRules.ts'
 import { shapeRefs } from './elementsShape.ts'
-import { motionColours } from './motionTracks.ts'
 import { ANCHORED } from './anchor.ts'
 import {
   OPEN,
@@ -129,11 +127,8 @@ import {
   divideRules,
   turnedAt,
   turnedLines,
-  FIT_CSS,
-  important,
   isRow,
   fitSize,
-  fitsExactly,
   linkHoverRules,
   unitHoverRules,
   markerRules,
@@ -381,7 +376,7 @@ export function prepareStyles(
   // on a page that marks its own links the current layer also follows a part being read
   let marksLinks = false
   walk(t, w => {
-    marksLinks ||= w.props?.current === 'auto'
+    marksLinks ||= !!ctx.parts && w.props?.current === 'auto'
   })
   /** The layers a link or a submit opens on hover: it names its layer by `data-hover` and not by `commandfor`. */
   const hoverLinks = new Set<string>()
@@ -395,48 +390,10 @@ export function prepareStyles(
     pluginStyles,
   )
   const textStyles = siteStyles.text
-  const prints = ctx.print && ctx.mode === 'live'
-  // a site that is dark, on which a button makes it light: the sheet is light too then, and each scheme has colours of its own
-  let turns = false
-  if (prints && ctx.look.dark === 'dark')
-    walk(t, w => void (turns ||= !!w.on?.some(x => 'scheme' in x.do)))
-  const inks = prints
-    ? [
-        {
-          at: turns ? '.s-scheme-dark ' : '',
-          ...printInk(t, ctx.look, siteStyles, undefined, ctx.moved),
-        },
-        ...(turns
-          ? [
-              {
-                at: '.s-site:not(.s-scheme-dark) ',
-                ...printInk(t, ctx.look, siteStyles, 'light', ctx.moved),
-              },
-            ]
-          : []),
-      ]
-    : []
-  const inkRules = (id: string) => {
-    const moved = ctx.moved?.get(id)
-    return [
-      // `!important`, or the motion that is still running wins; first, as what reads on the sheet comes over it
-      ...(moved
-        ? [['', '', important(declCss(moved, declStyle))] as const]
-        : []),
-      ...inks.flatMap(({ at, rules }) =>
-        (rules.get(id) ?? []).map(([tail, css]) => [at, tail, css] as const),
-      ),
-    ]
-  }
-  const inkExtra = (ink: ReturnType<typeof inkRules>) =>
-    ink.length
-      ? {
-          key: `ink|${ink.join('|')}`,
-          rules: (cls: string) =>
-            `@media print{${ink.map(([at, tail, css]) => `${at}.${cls}${tail}{${css}}`).join('')}}`,
-        }
+  const print =
+    ctx.print && ctx.mode === 'live'
+      ? ctx.parts?.sitePrint(t, ctx.look, siteStyles, declStyle, ctx.moved)
       : undefined
-  const panels = prints ? panelLooks(t) : undefined
   // `extra` writes more base rules for the class, right after its own; its `key` puts what they depend on in the dedup key.
   const classes = new Map<
     string,
@@ -483,12 +440,23 @@ export function prepareStyles(
   const offKinds = new Set<string>()
   const tails = new Map(STATE_SEL)
   const off = ctx.mode === 'edit' ? '[data-off]' : ':disabled'
+  // a press that takes its row is stopped while a write is on its way, and always on a link whose row has no value: the rows script says so
+  let rowed = false
+  if (ctx.mode === 'live')
+    walk(t, w => {
+      rowed ||=
+        w.each !== undefined ||
+        w.rowSets !== undefined ||
+        (w.kind === 'button' && setsFromRow(w))
+    })
   const offSel = (k: CompileKind) =>
-    k === 'button' || ON_CONTROL.has(k)
-      ? off
-      : FIELD_WRAPS.has(k)
-        ? `:has(${off})`
-        : '[data-off]'
+    k === 'button' && rowed
+      ? ':is(:disabled,[aria-disabled=true])'
+      : k === 'button' || ON_CONTROL.has(k)
+        ? off
+        : FIELD_WRAPS.has(k)
+          ? `:has(${off})`
+          : '[data-off]'
   // a hover or press look, on a page that holds a disabled node of the kind, leaves that node out: the class may be an enabled one's too
   const answers = (v: Variant, k: CompileKind) => {
     const own = tails.get(v)!
@@ -654,7 +622,9 @@ export function prepareStyles(
     const reversed = props.reversed === true
     // `expand` runs before compiling, so the children are the real items.
     const count = w.children?.length ?? 0
+    // `ctx.parts`: a surface takes no embed, layer, site value or open page, so its client needs none of this (scripts/build-client.ts)
     const embed =
+      ctx.parts &&
       w.kind === 'embed' &&
       typeof props.provider === 'string' &&
       Object.hasOwn(EMBEDS, props.provider)
@@ -893,7 +863,7 @@ export function prepareStyles(
     // Where a `when` layer applies: a site value reads from the page root, where the live script mirrors it as `data-v-<name>`. A name or value that fails the grammar writes nothing, even if a tree skipped the save check.
     // A field of the row: `data-row` on the block lists the places of the entries that hold, so rows share one class and no value of theirs is in the CSS.
     const whenAt = (x: NonNullable<typeof st.when>[number]) => {
-      const site = siteStateOk(x?.state)
+      const site = !!ctx.parts && siteStateOk(x?.state)
       const state: unknown = x?.state
       if (itemStateOk(state))
         return { site, at: `[data-row~="${st.when!.indexOf(x)}"]` }
@@ -975,7 +945,7 @@ export function prepareStyles(
         ? openingPlan(w.kind, props, st, spec.styles)
         : undefined
     const opening = plan?.plays ? st.base!.transition : undefined
-    const isLayer = !!plan?.plays && plan.layer
+    const isLayer = !!ctx.parts && !!plan?.plays && plan.layer
     // the looks a block opens to (each with where it applies) and what each starts from
     const looks = plan?.plays
       ? plan.looks.flatMap(l => {
@@ -1001,11 +971,7 @@ export function prepareStyles(
     const ownTransition =
       plays && declsOf(st).some(d => d !== st.base && ownList(d))
     const hasBox = !!st.base?.textFill && hasOwnBox(st)
-    const bare = inks.some(x => x.bare.has(w.id))
-    if (bare) r.base.push('--s-pf:0px')
-    /** A look whose fill a printed page leaves out is outlined there instead: how wide the line is. */
-    const mark = (css: string, d: Decl) =>
-      bare && hasFill(d) ? [css, '--s-pf:2px'].filter(Boolean).join(';') : css
+    if (print?.bare(w.id)) r.base.push('--s-pf:0px')
     // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
     const layerCss = (d: Decl, over: boolean) => {
       // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient
@@ -1079,7 +1045,7 @@ export function prepareStyles(
         Object.assign(d, ...from.map(x => pick(x, TF)), pick(st[v], TF))
       }
       let s = layerCss(d, v !== 'base')
-      if ((LASTING as readonly string[]).includes(v)) s = mark(s, d)
+      if (print) s = print.mark(w.id, s, d, v)
       if (v !== 'base' && ownList(d) && holds) s = holds(s)
       if (s) r[v].push(s)
       if (w.kind === 'details')
@@ -1100,38 +1066,22 @@ export function prepareStyles(
       if (reset.length) r.base.splice(resetAt, 0, reset.join(';'))
     }
     if (st.base?.fitWidth) {
-      const exact = !!ctx.exactFit && fitsExactly(w, st)
+      const exact = ctx.exactFit
+        ? ctx.parts?.fitExact(w, st, shader, ctx)
+        : undefined
       r.base.push(
         fitSize(
           wordsOf(w).length,
           !!st.base.upper ||
             (/[A-Z]/.test(wordsOf(w)) &&
               wordsOf(w) === wordsOf(w).toUpperCase()),
-          exact,
+          !!exact,
         ),
       )
       fitted.push(w.id)
       if (exact) {
-        // split letters read an element's words as part of the line, and a shader refuses them in any case
-        fits.set(w.id, shader && !splitsText(w))
-        const level = String(props.level)
-        const loose =
-          ctx.styles?.textRange?.displayMax === undefined
-            ? undefined
-            : { h1: '-.035em', h2: '-.025em' }[level]
-        // what the look's rules give the block, said again: an em is worked out where it is declared
-        const track =
-          w.kind === 'button'
-            ? 'var(--s-label-track,normal)'
-            : !/^h[1-6]$/.test(level)
-              ? undefined
-              : ctx.look.headingTracking !== undefined
-                ? 'var(--s-head-track)'
-                : loose
-        if (track) r.base.push(`--s-ls:${track}`)
-        for (const v of VARIANTS)
-          if (st[v]?.letterSpacing !== undefined)
-            r[v].push(`--s-ls:${st[v].letterSpacing}em`)
+        fits.set(w.id, exact.element)
+        for (const [v, css] of exact.track) r[v].push(css)
       }
     }
     // A list (or a repeating column) laid out as a column and aligned centre or end moves its rows as one block: they share the widest row's width and
@@ -1271,76 +1221,12 @@ export function prepareStyles(
       }
     }
     // Print shows or hides whatever another layer, a state or the kind says, so its display is `!important`.
-    const printed = [st.base, st.tablet, st.md]
-    const wider: [from: number, css: string][] = []
-    const floats = printed.some(d => d?.pin || d?.position === 'fixed')
-    if (ctx.print && ctx.mode === 'live') {
-      // `!important`, as a state or a width written with more weight may be on when the page is printed
-      if (floats || printed.some(d => d?.sticky || d?.position === 'sticky'))
-        r.print.push('position:relative!important;inset:auto!important')
-      // the script holds the way of a pin as a least height and a padding, which only `!important` beats: the block's own are said again
-      // (the padding for WebKit, which does not work it out again when `motion.ts` takes the way out of it)
-      if (stepMotions(w).some(m => m.pinPx)) {
-        const { minHeight, padding } = Object.assign(
-          {},
-          ...printed,
-          st.print,
-        ) as Decl
-        r.print.push(
-          `${minHeight === undefined ? 'min-height:auto' : declCss({ minHeight }, declStyle)}!important`,
-          `${padding === undefined ? 'padding-bottom:0' : declCss({ padding }, declStyle)}!important`,
-        )
-      }
-      // what is in a panel of tabs prints in the look of the entry that shows the panel; a width layer or `print` that says the same comes after it
-      // a key that a width layer sets too is the entry's on a sheet too wide for that layer
-      const holds = (k: keyof Decl) =>
-        st.tablet?.[k] !== undefined ? 1025 : st.md?.[k] !== undefined ? 768 : 0
-      for (const x of Array.isArray(st.when) ? st.when : []) {
-        if (!x?.is || panels!.get(w.id)?.get(x.state) !== x.is) continue
-        for (const [part, said] of whenDecls(x)) {
-          if (part !== 'decl' && !(part === 'dark' && ctx.look.dark === 'dark'))
-            continue
-          for (const from of [0, 768, 1025]) {
-            const d = pick(
-              said,
-              keysOf.filter(
-                k =>
-                  k !== 'hidden' &&
-                  st.print?.[k] === undefined &&
-                  holds(k) === from,
-              ),
-            )
-            if (TF.some(k => d[k] !== undefined))
-              Object.assign(d, pick(st.base, TF), pick(said, TF))
-            const css = layerCss(d, true)
-            if (css && !from) r.print.push(important(css))
-            else if (css) wider.push([from, important(css)])
-          }
-        }
-      }
-      if (declsOf(st).some(d => d.clampLines) && !st.print?.clampLines)
-        r.print.push(
-          '-webkit-line-clamp:none!important;overflow:visible!important',
-        )
-      if (declsOf(st).some(scrollsBy) && !st.print?.overflow)
-        r.print.push(
-          'overflow:visible!important;height:auto!important;max-height:none!important;flex-wrap:wrap!important',
-        )
-    }
-    // every panel of a set of tabs prints, each under its tab's name (`data-tab`), which stands over a row and not beside its first block
-    const panel =
-      ctx.print &&
-      ctx.mode === 'live' &&
-      tabsOf(w) === 'panel' &&
-      !!panelShows(w)
-    if (panel && isRow(w)) r.print.push('flex-wrap:wrap!important')
-    if (
-      st.print?.hidden ??
-      (ctx.print && ctx.mode === 'live' && (floats || NOT_PRINTED.has(w.kind)))
-    )
+    const printed = print?.block(w, st, keysOf, layerCss)
+    if (printed) r.print.push(...printed.rules)
+    if (st.print?.hidden ?? printed?.hidden)
       r.print.push('display:none!important')
     else if (
-      panel ||
+      printed?.panel ||
       (st.print?.hidden === false &&
         (w.hide || declsOf(st).some(d => d.hidden)))
     )
@@ -1474,7 +1360,8 @@ export function prepareStyles(
         // a switch's thumb follows its track's height here too (see `--s-mh` in the control's rules)
         if (props.input === 'switch' && d.input?.height !== undefined)
           css += `${css ? ';' : ''}--s-mh:${d.input.height - 4}px`
-        if (shows) css = mark(withBeside(css, x.d, under), x.d)
+        if (shows) css = withBeside(css, x.d, under)
+        if (shows && print) css = print.mark(w.id, css, x.d)
         if (shows && layered && part === 'decl')
           css = [...letGo(x.d, st.base), css].filter(Boolean).join(';')
         const turn = shows && turnOf(x.d)
@@ -1997,19 +1884,7 @@ export function prepareStyles(
         key: `unithover|${!!uh.color}`,
         rules: unitHoverRules(!!uh.color),
       })
-    const ink = inkRules(w.id)
-    if (ink.length) more.push(inkExtra(ink)!)
-    if (wider.length)
-      more.push({
-        key: `wider|${wider.join('|')}`,
-        rules: cls =>
-          wider
-            .map(
-              ([from, css]) =>
-                `@media print and (min-width:${from}px){.${cls}{${css}}}`,
-            )
-            .join(''),
-      })
+    for (const x of [print?.ink(w.id), printed?.more]) if (x) more.push(x)
     const ownAll = more.reduce<typeof own>(
       (acc, x) => ({
         key: `${acc?.key ?? ''}|${x.key}`,
@@ -2023,7 +1898,7 @@ export function prepareStyles(
         ? (cls: string) => holdRules(cls, opening, isLayer, ownTransition)
         : undefined
     // a dialog's `::backdrop`: its `backdrop` fill, and a fade that follows the plan above (the one judge of whether `opening` plays); the editor draws a layer in place, which has none
-    const dialog = ctx.mode === 'live' && props.layer === 'dialog'
+    const dialog = ctx.parts && ctx.mode === 'live' && props.layer === 'dialog'
     const dim = dialog ? st.base?.backdrop : undefined
     const fade = dialog && plays
     const light = (id: string) => {
@@ -2709,7 +2584,7 @@ export function prepareStyles(
             declStyle,
             true,
           )
-        const ink = inkExtra(inkRules(`${w.id}:run${i}`))
+        const ink = print?.ink(`${w.id}:run${i}`)
         if (s || override || ink)
           add(
             `${w.id}:run${i}`,
@@ -2842,7 +2717,7 @@ export function prepareStyles(
       css += `:has(${clsOf(fitted)
         .map(c => `>.${c}`)
         .join(',')}){container-type:inline-size}`
-    if (fits.size) css += FIT_CSS
+    if (fits.size) css += ctx.parts!.FIT_CSS
     // a details' summary: the state is the summary's own, except `open`, which is the item's
     const summaryOf = (v: Variant, c: string) =>
       v === 'open'
@@ -3108,8 +2983,7 @@ export function prepareStyles(
     let inlineRefs = ''
     walk(t, w => {
       if (w.kind === 'shape' && w.props) inlineRefs += shapeRefs(w.props)
-      for (const m of stepMotions(w))
-        if ('steps' in m) inlineRefs += motionColours(m.steps)
+      inlineRefs += ctx.parts?.motionRefs(w) ?? ''
     })
     return {
       css:

@@ -143,6 +143,9 @@ export function pageAttrs(w: Node, ctx: Inner, out: Attrs): Attrs {
   const own: string[] = []
   // a click that sets a value from a live row: all its actions, which the rows script runs with the words of the row
   const click: (string | string[])[] = []
+  // one that a `when` entry switches is off only for now: the drawn tree holds what it is at the start
+  const off =
+    isOff(w) && !w.style?.when?.some(x => x.props?.disabled !== undefined)
   for (const t of Array.isArray(w.on) ? w.on : []) {
     const d =
       isObj(t) && typeof t.on === 'string' && EVENTS.has(t.on) && isObj(t.do)
@@ -150,7 +153,7 @@ export function pageAttrs(w: Node, ctx: Inner, out: Attrs): Attrs {
         : undefined
     if (!d) continue
     // the browser holds back a disabled button's click and nothing else: its other triggers are not written, nor the pointer's on a disabled text or block
-    if (isOff(w) && (w.kind === 'button' ? t.on !== 'click' : t.on === 'hover'))
+    if (off && (w.kind === 'button' ? t.on !== 'click' : t.on === 'hover'))
       continue
     if (
       t.on === 'click' &&
@@ -166,7 +169,7 @@ export function pageAttrs(w: Node, ctx: Inner, out: Attrs): Attrs {
         t.on === 'click' &&
         isObj(d.to) &&
         nameOk(d.value) &&
-        (!isOff(w) || w.bind?.disabled)
+        (!off || w.bind?.disabled)
       )
         click.push([
           d.value,
@@ -680,4 +683,23 @@ export function finish(element: HtmlNode, w: Node, ctx: Inner) {
     const quoted = url.replace(/["<>\s]/gu, c => encodeURIComponent(c))
     attrs.style = `${attrs.style ? attrs.style + ';' : ''}background-image:url("${quoted}");background-size:cover`
   }
+}
+
+/** The id of a part as an address writes it, `#top` apart. */
+const SAFE_PART = /^(?!top$)[\w.~-]+$/
+/** With `current: "auto"` on the block or one around it: a link to the open page says so, and one to a part of it is marked for the base script, which says which part is being read. */
+export function currentAttrs({ p, ctx }: Build, to: string): Attrs {
+  const page =
+    (p.current === 'auto' || ctx.marks) && !ctx.surface
+      ? ctx.doc.pages.find(pg => pg.id === ctx.current)
+      : undefined
+  if (!page) return {}
+  const bare = (x: string) => x.replace(/(.)\/$/, '$1')
+  const [path, id] = to.split('#')
+  const here =
+    !path ||
+    [ctx.links.page(page.slug), page.slug].some(x => bare(x) === bare(path))
+  if (!here) return {}
+  if (id === undefined) return { 'aria-current': 'page' }
+  return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-read': true } : {}
 }

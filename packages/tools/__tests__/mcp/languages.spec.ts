@@ -428,3 +428,66 @@ test('the sections profile, which has no apply, names no operation it does not t
     /First a person takes that change out of site\.json, or culm mcp --full does with setSite\.$/,
   )
 })
+
+test('a language, a page write or a restore that makes a box optional says so', async () => {
+  const props = {
+    label: 'I agree',
+    name: 'subject',
+    input: 'checkbox',
+    required: true,
+  }
+  const at = { kind: 'field' as const, name: 'ok', slot: {}, props }
+  const TICK =
+    '"I agree" (id "ok") in the header: a visitor had to tick this box, and need not now.'
+  const start = (jsonOps: boolean) =>
+    connect(jsonOps, { logo: HI }, doc => {
+      const form = { kind: 'form' as const, name: 'fm', slot: {} }
+      doc.header.children!.push({
+        ...form,
+        id: 'fm',
+        children: [{ ...at, id: 'ok' }],
+      })
+      doc.pages.push({
+        ...structuredClone(doc.pages[0]!),
+        id: 'en',
+        slug: '/en',
+        lang: 'en',
+        root: { ...doc.pages[0]!.root, id: 'enroot', children: [] },
+      })
+      return {}
+    })
+  const free = { logo: HI, ok: { props: { required: false } } }
+  const compact = await start(true)
+  const op = { op: 'site', languages: [{ code: 'en', overrides: free }] }
+  const r = await compact.send('write', {
+    baseRevision: 0,
+    page: 'header',
+    ops: [op],
+  })
+  assert.equal(r.warning, `${TICK} That is on the pages in "en".`)
+
+  const full = await start(false)
+  const { languages } = await full.send('describe', { languages: true })
+  const list = [languages[0], { ...languages[1], overrides: free }]
+  const set = (languages: Obj[], baseRevision: number) =>
+    full.send('apply', {
+      baseRevision,
+      key: `k${baseRevision}`,
+      ops: [{ op: 'setSite', languages }],
+    })
+  assert.equal(
+    (await set(list, 0)).warning,
+    `${TICK} That is on the pages in "en".`,
+  )
+  // as it was, then back to where it was optional
+  assert.equal((await set(languages, 1)).warning, undefined)
+  const back = await full.send('restore', { baseRevision: 2, key: 'r', to: 1 })
+  assert.equal(back.warning, `${TICK} That is on the pages in "en".`)
+  const patch = [{ id: 'ok', props: { disabled: true } }]
+  const page = await full.send('write', {
+    baseRevision: 3,
+    page: 'header',
+    patch,
+  })
+  assert.ok(JSON.stringify(page).includes(JSON.stringify(TICK).slice(1, -1)))
+})

@@ -152,7 +152,7 @@ import { planPictures, type Picture } from './pictures.ts'
 import { prepareStyles } from './styles.ts'
 import { SEARCH_CSS, TOOLS_CSS, type classNames } from './stylesRules.ts'
 import { lowerRows, writeCounts } from './rows.ts'
-import { motionCss, printedColours } from './motion.ts'
+import { motionCss } from './motion.ts'
 import { lowerGpu } from './gpu.ts'
 import { printsWhite } from './printInk.ts'
 import type { CheckedEffect } from '../validate/gpu.ts'
@@ -706,7 +706,7 @@ export function prepare(
     print: doc.print,
     moved:
       doc.print && r.mode === 'live'
-        ? printedColours(shell, o.registry, {
+        ? parts?.printedColours(shell, o.registry, {
             rtl: r.rtl,
             texts: doc.styles?.text,
           })

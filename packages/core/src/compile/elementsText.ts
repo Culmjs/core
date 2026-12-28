@@ -6,7 +6,7 @@ import { LANG_RE } from '../document/languages.ts'
 import { isObj, urlOk } from '../document/rules.ts'
 import { codeLanguage } from '../document/codeLanguages.ts'
 import { wordings, type WordRun } from '../document/whenProps.ts'
-import { codeRunKey, wordsOf } from './stylesRules.ts'
+import { codeRunKey } from './stylesRules.ts'
 import { submits } from '../validate/surface.ts'
 import {
   SAFE_ID,
@@ -29,25 +29,6 @@ import { pictureAttrs } from './pictures.ts'
 /** The language of a text, a run or a button, where it says one; a surface writes none (`surface.lang`). */
 const langAttr = (v: unknown, ctx: Build['ctx']) =>
   !ctx.surface && typeof v === 'string' && LANG_RE.test(v) ? v : undefined
-
-/** The id of a part as an address writes it, `#top` apart. */
-const SAFE_PART = /^(?!top$)[\w.~-]+$/
-/** With `current: "auto"` on the block or one around it: a link to the open page says so, and one to a part of it is marked for the base script, which says which part is being read. */
-export function currentAttrs({ p, ctx }: Build, to: string): Attrs {
-  const page =
-    (p.current === 'auto' || ctx.marks) && !ctx.surface
-      ? ctx.doc.pages.find(pg => pg.id === ctx.current)
-      : undefined
-  if (!page) return {}
-  const bare = (x: string) => x.replace(/(.)\/$/, '$1')
-  const [path, id] = to.split('#')
-  const here =
-    !path ||
-    [ctx.links.page(page.slug), page.slug].some(x => bare(x) === bare(path))
-  if (!here) return {}
-  if (id === undefined) return { 'aria-current': 'page' }
-  return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-read': true } : {}
-}
 
 function runs(b: Build): (HtmlNode | string)[] {
   const { w, p, ctx } = b
@@ -111,7 +92,7 @@ function runs(b: Build): (HtmlNode | string)[] {
           lang,
           ...a.props,
           ...(r.external ? { rel: 'noopener nofollow ugc' } : {}),
-          ...currentAttrs(b, to),
+          ...b.ctx.parts?.currentAttrs(b, to),
           ...onLink,
         },
         [inLink(a.text)],
@@ -169,23 +150,6 @@ const hangMark = (list: (HtmlNode | string)[]): (HtmlNode | string)[] => {
     : list
 }
 
-/** A line of `fitWidth` in the two boxes `FIT_CSS` measures it with, and its words for the hidden copy. */
-const fit = (
-  { w, ctx, attrs }: Build,
-  body: (HtmlNode | string)[],
-): [Attrs, (HtmlNode | string)[]] => {
-  const element = ctx.fits?.get(w.id)
-  if (element === undefined || attrs['data-l-text'] !== undefined)
-    return [{}, body]
-  const line = el('span', {}, [el('span', {}, body)])
-  return element
-    ? [
-        { 'data-fit': '' },
-        [line, el('span', { 'aria-hidden': 'true' }, [wordsOf(w)])],
-      ]
-    : [{ 'data-fit': wordsOf(w) }, [line]]
-}
-
 export const FILE_NAME = /^\w[\w./ -]*\.\w+$/
 
 /** The kinds that draw their own content: text, image, icon, video and button. */
@@ -207,7 +171,7 @@ export function textElement(b: Build): HtmlNode | null {
       if (anchor && attrs.id) body.unshift(el('span', { id: anchor }))
       const tag = kindSpec('text')!.tag(parent, w, grand)
       const safe = TAGS.has(tag) ? tag : 'div'
-      const [copy, line] = fit(b, body)
+      const [copy, line] = ctx.parts?.fit(b, body) ?? [{}, body]
       return el(
         safe,
         {
@@ -330,10 +294,11 @@ export function textElement(b: Build): HtmlNode | null {
           src: f,
           poster,
           // the film script starts it, and writes this state: the browser's own autoplay would ignore reduced motion
-          ...(p.autoplay === true && {
-            'data-auto': p.playing ? `data-s-${str(p.playing)}` : '',
-            preload: poster ? 'none' : 'metadata',
-          }),
+          ...(ctx.parts &&
+            p.autoplay === true && {
+              'data-auto': p.playing ? `data-s-${str(p.playing)}` : '',
+              preload: poster ? 'none' : 'metadata',
+            }),
           // the browser is told of no autoplay, so without controls a visitor could not start it: only an explicit `false` takes them off
           controls: p.controls === false ? undefined : '',
           loop: p.loop ? '' : undefined,
@@ -523,14 +488,15 @@ function button(b: Build): HtmlNode {
             ]),
           ]
         : says
-  const [copy, label] = fit(b, [
+  const inner = [
     ...shapes,
     ...(svg
       ? p.iconAfter === true
         ? [...words, svg]
         : [svg, ...words]
       : words),
-  ])
+  ]
+  const [copy, label] = ctx.parts?.fit(b, inner) ?? [{}, inner]
   Object.assign(outerAttrs, copy)
   const real = (more: Attrs = {}) =>
     el('button', { ...outerAttrs, ...more, type: 'button', disabled }, label)
@@ -591,9 +557,11 @@ function button(b: Build): HtmlNode {
       ...mail.props,
       ...ctx.parts?.onHover(b),
       download: p.download ? '' : undefined,
+      // as the button is `disabled`: followed before its row is known, it would open a page that names the row pressed before
+      inert: attrs['data-r-set'] !== undefined ? '' : undefined,
       'aria-current':
         here && to === ctx.links.page(here.slug) ? 'page' : current,
-      ...(to === undefined ? {} : currentAttrs(b, to)),
+      ...(to === undefined ? {} : ctx.parts?.currentAttrs(b, to)),
     },
     mail.text !== undefined && mail.text !== name && !worded.length
       ? [
