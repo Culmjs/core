@@ -2301,6 +2301,7 @@ test('a style that takes the text out of sight is no proof, and a small one is',
     return unseen(app([waiting([said])]))
   }
   assert.ok(onRun({ color: '#11223300' }))
+  assert.ok(onRun({ nowrap: true }))
   assert.ok(!onRun({ color: '#112233cc', weight: 700 }))
   // in one width or scheme only
   assert.ok(unseen(app([waiting([onText({ phone: { opacity: 0.05 } })])])))

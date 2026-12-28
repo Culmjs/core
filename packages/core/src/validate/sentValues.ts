@@ -217,6 +217,7 @@ const shows = (form: Spot, spots: Spot[], value: string, registry: Registry) =>
           isObj(r.bind) &&
           r.bind.from === 'value' &&
           r.bind.field === value &&
+          !(r.style as Decl | undefined)?.nowrap &&
           !displaced((r.style ?? {}) as Decl),
       ) &&
       at >= 0 &&
