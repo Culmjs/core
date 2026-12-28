@@ -5,6 +5,7 @@ import { madeFromRow } from '../document/each.ts'
 import type { Node, Problem, SiteDocument } from '../document/index.ts'
 import { ICONS } from '../document/icons.ts'
 import { declPaths } from '../document/layers.ts'
+import { JOINED, joinsFirst } from '../document/names.ts'
 import { isObj, shown } from '../document/rules.ts'
 import { hasAddress, idsOn, sectionOf } from '../document/sections.ts'
 import { walk } from '../document/tree.ts'
@@ -16,7 +17,6 @@ import { submitsForm } from '../validate/origins.ts'
 /** The kinds drawn as a flex box, which `column-count` does nothing to. */
 const FLEX = ['row', 'column', 'list']
 /** The scripts whose letters join: the page's motion script leaves their text whole (`motionText.ts`). */
-const JOINED = /[\u0600-\u08ff\u1800-\u18af]/
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 
 /** A document's own text as a message may hold it: in quotes, cut, and with every character that is not shown as an escape. */
@@ -214,6 +214,14 @@ export function silentLosses(
               `${path}.links`,
               `links does nothing on a ${w.kind}: it is for the links in the words of a text.${w.kind === 'menu' ? ' A menu takes "linkHover", and "links": "inherit" in its props.' : ''}`,
             )
+      const cap = declPaths(w.style).find(
+        ([, d]) => d.dropCap && d.dropCap !== 'none',
+      )
+      if (cap && joinsFirst(textIn(w)))
+        say(
+          `${cap[0]}.dropCap`,
+          'dropCap does nothing here: the letters of this script join, so the first letter cannot stand apart.',
+        )
       const spans = declPaths(w.style).find(([, d]) => d.spanColumns)
       if (spans) {
         // columns reach the blocks inside plain boxes; a row, a column, a list or a grid lays out its own

@@ -331,3 +331,60 @@ test('links: a colour and a line for the site, another in a dark column, at rest
       }
     },
   ))
+
+/** Where each line of a text starts, and its first letters, from the page. */
+const STARTS = `(e => {
+  const r = document.createRange(), w = document.createTreeWalker(e, 4), lines = []
+  for (let n; (n = w.nextNode()); )
+    for (let i = 0; i < n.length; i++) {
+      if (!n.data[i].trim()) continue
+      r.setStart(n, i); r.setEnd(n, i + 1)
+      const b = r.getBoundingClientRect(), last = lines[lines.length - 1]
+      if (b.height < 40 && (!last || b.top - last.top > 8)) lines.push({ top: b.top, x: b.left - e.getBoundingClientRect().left })
+    }
+  return lines.map(l => Math.round(l.x))
+})`
+test('a drop cap is as tall as its lines, which start beside it; none takes it back on a phone', async () => {
+  const words =
+    'The tide comes in twice a day and nobody in the village has ever asked it to. It arrives under the doors, over the wall, along the lane, and leaves again before the bread is baked.'
+  const doc = [
+    styled(
+      text('d', words),
+      { width: px(300), dropCap: { lines: 3, color: 'brand' } },
+      { phone: { dropCap: 'none' } },
+    ),
+  ]
+  await openDoc(browser, doc, {}, async p => {
+    const x = await p.evaluate<number[]>(`${STARTS}(${at('The tide')})`)
+    // the letter itself, then the three lines beside it and the fourth under it
+    assert.ok(x[1]! > 20 && x[1] === x[2] && x[2] === x[3], x.join())
+    assert.equal(x[4], 0, x.join())
+    const [cap, rest] = [
+      await css(p, at('The tide'), ['color'], '::first-letter'),
+      await css(p, at('The tide'), ['color']),
+    ]
+    assert.notDeepEqual(cap, rest)
+  })
+  await openDoc(browser, doc, { width: 390 }, async p => {
+    const x = await p.evaluate<number[]>(`${STARTS}(${at('The tide')})`)
+    assert.deepEqual(new Set(x), new Set([0]))
+  })
+})
+
+test('a hanging quote mark leaves the first word at the edge, and stands in the line again where a layer says false', async () => {
+  const doc = [
+    styled(
+      text('q', '“Nobody asked the tide to come in.”'),
+      { hangQuotes: true, size: 40 },
+      { phone: { hangQuotes: false } },
+    ),
+  ]
+  const word = `(e => { const r = document.createRange(), t = e.childNodes[1]; r.setStart(t, 0); r.setEnd(t, 1); return r.getBoundingClientRect().left - e.getBoundingClientRect().left })(${at('“Nobody')})`
+  await openDoc(browser, doc, {}, async p => {
+    const x = await p.evaluate<number>(word)
+    assert.ok(Math.abs(x) < 1, String(x))
+  })
+  await openDoc(browser, doc, { width: 390 }, async p => {
+    assert.ok((await p.evaluate<number>(word)) > 5)
+  })
+})

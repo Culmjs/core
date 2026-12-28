@@ -363,6 +363,11 @@ export const DECL_SCHEMAS = {
   ),
   keepWhole: { const: true },
   spanColumns: { const: true },
+  dropCap: any(
+    { const: 'none' },
+    obj({ lines: num(2, 6), color, font: matches(FONT_RE) }, ['lines']),
+  ),
+  hangQuotes: bool,
   indent: num(0, 8),
   hyphens: word('hyphens'),
   clampLines: num(1, 10),

@@ -14,6 +14,7 @@ import {
   type SiteStyles,
 } from '../document/index.ts'
 import { siteStateOk } from '../document/app.ts'
+import { joinsFirst } from '../document/names.ts'
 import { tabsOf } from '../document/tabs.ts'
 import { EMBEDS } from '../document/embed.ts'
 import { checkIconSize } from '../document/icons.ts'
@@ -142,6 +143,8 @@ import {
   rowRules,
   withTextStyle,
   wordsOf,
+  dropCapCss,
+  HANG_QUOTES,
   selectBox,
   underArrow,
   type CompileKind,
@@ -433,11 +436,13 @@ export function prepareStyles(
   const iconSized: string[] = []
   const grainy: string[] = [],
     filled: string[] = [],
+    capped: string[] = [],
     // the textFill blocks that have a fill of their own on any layer, or clip it (bgClip)
     boxed: string[] = [],
     fitted: string[] = []
   let edgeFaded = false
   let hyphenated = false
+  let hung = false
   // blocks that appear after scrolling, a pinned footer, any tooltip, and any link back to the top of the page: also shared rules
   const appearing = new Map<number, string[]>(),
     revealed: string[] = [],
@@ -557,6 +562,8 @@ export function prepareStyles(
       delete st.base?.unitHover
       for (const d of declsOf(st)) if (d.cursor === 'pointer') delete d.cursor
     }
+    // a first letter cut from a word whose letters join would break the word (measure/silent.ts says so)
+    if (joinsFirst(wordsOf(w))) for (const d of declsOf(st)) delete d.dropCap
     // the layer a button opens; its `expanded` layer has nothing to follow without one
     const opens = openedBy(w).find(id => SAFE_ID.test(id))
     if (opens && opensOnHover(w)) hoverLinks.add(opens)
@@ -2022,6 +2029,8 @@ export function prepareStyles(
     if (decls.some(d => d.grain !== undefined)) grainy.push(w.id)
     if (decls.some(d => d.edgeFade)) edgeFaded = true
     if (decls.some(d => d.hyphens)) hyphenated = true
+    if (decls.some(d => d.dropCap)) capped.push(w.id)
+    hung ||= decls.some(d => d.hangQuotes !== undefined)
     if (st.base?.textFill) (hasBox ? boxed : filled).push(w.id)
     if (ctx.mode === 'live') {
       if (st.base?.appearAfter !== undefined)
@@ -2611,6 +2620,13 @@ export function prepareStyles(
       css += `:where(${g.map(c => `.${c}`).join(',')}){position:relative;isolation:isolate}${g.map(c => `.${c}::before`).join(',')}{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:${GRAIN};mix-blend-mode:overlay;opacity:var(--s-grain,0)}`
     }
     if (edgeFaded) css += EDGE_FADE
+    if (hung) css += HANG_QUOTES
+    if (capped.length) {
+      const c = clsOf(capped)
+        .map(x => `.${x}::first-letter`)
+        .join(',')
+      css += dropCapCss(c)
+    }
     // the base sheet gives every button the hand; no weight, so a cursor the author chooses wins (the editor disables every button)
     if (offKinds.has('button') && ctx.mode !== 'edit')
       css += ':where(.s-site button:disabled){cursor:default}'

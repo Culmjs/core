@@ -435,6 +435,15 @@ const DARK_HI =
   'oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))'
 const DARK_MID = `color-mix(in oklch,${DARK_HI},currentColor 50%)`
 export const SHIMMER_DARK = `background-image:linear-gradient(110deg,currentColor calc(50% - 3ch - 40px),${DARK_MID} calc(50% - 1.5ch - 20px),${DARK_HI} 50%,${DARK_MID} calc(50% + 1.5ch + 20px),currentColor calc(50% + 3ch + 40px))`
+/**
+ * The first letter of the texts with a `dropCap`: `sel` is their `::first-letter`. The block's layers set --s-di (the lines) and --s-df, and with no --s-di
+ * every value here is invalid, which leaves the letter as it was. An em there is the text's own, whatever the lines. Firefox has no `initial-letter`: a float as tall as the lines, its numbers tuned there.
+ */
+export const dropCapCss = (sel: string) =>
+  `${sel}{-webkit-initial-letter:var(--s-di);initial-letter:var(--s-di);margin-inline-end:calc(.1em*var(--s-di));color:var(--s-dc,inherit);font-family:var(--s-dt,inherit)}@supports not ((initial-letter:3) or (-webkit-initial-letter:3)){${sel}{float:var(--s-df);font-size:calc(((var(--s-di) - 1)*1lh + .7em)/.7);line-height:calc(.62 + 0*var(--s-di));margin-inline-end:calc(.06em + 0em*var(--s-di));margin-block-start:calc(.09em + 0em*var(--s-di))}}`
+/** The mark that opens a text with `hangQuotes`: with no width of its own it stands outside the edge. */
+export const HANG_QUOTES =
+  '.s-hq{display:inline-flex;width:var(--s-hq,auto);justify-content:flex-end}'
 /** The words a text or button shows, after bound data was filled in (expand), for sizing a line to its parent. */
 export const wordsOf = (w: Node) =>
   w.kind === 'button'

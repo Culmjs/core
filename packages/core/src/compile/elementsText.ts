@@ -213,6 +213,25 @@ const fileOf = (b: Build, id: unknown, prop = 'assetId') => {
   return f
 }
 
+/** The marks that open a quotation. */
+const OPENS_QUOTE = /^\s*([“‘"'«‹„‚「『])/
+/** The words of a text with its opening quote mark in an element of its own, which `hangQuotes` moves out. Words the live script writes keep theirs. */
+const hangMark = (list: (HtmlNode | string)[]): (HtmlNode | string)[] => {
+  const [first, ...rest] = list
+  if (typeof first !== 'string') {
+    const a = first?.attrs
+    return !first?.children ||
+      a?.['data-l-text'] !== undefined ||
+      a?.['data-v-text'] !== undefined
+      ? list
+      : [{ ...first, children: hangMark(first.children) }, ...rest]
+  }
+  const m = OPENS_QUOTE.exec(first)
+  return m
+    ? [el('span', { class: 's-hq' }, [m[1]]), first.slice(m[0].length), ...rest]
+    : list
+}
+
 const FILE_NAME = /^\w[\w./ -]*\.\w+$/
 
 /** The kinds that draw their own content: text, image, icon, video and button. */
@@ -220,7 +239,12 @@ export function textElement(b: Build): HtmlNode | null {
   const { w, p, ctx, attrs, parent, grand } = b
   switch (w.kind) {
     case 'text': {
-      const body = runs(b)
+      const words = runs(b)
+      const body =
+        attrs['data-l-text'] === undefined &&
+        declsOf(w.style).some(d => d.hangQuotes)
+          ? hangMark(words)
+          : words
       // the heading's own address is its id; one that has an id already (a layer it names, a link to the block) holds a mark with it
       const anchor =
         !ctx.surface && isHeading(p.level) && ANCHOR_RE.test(str(p.anchor))

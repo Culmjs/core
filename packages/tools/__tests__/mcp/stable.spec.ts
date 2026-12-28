@@ -96,7 +96,8 @@ test('the five list replies guide, kinds, operations, recipes and blocks on the 
   for (const what of ['guide', 'kinds', 'operations', 'recipes', 'blocks'])
     total += (await call('catalogue', { what })).length
   assert.ok(total <= 11500, `${total}`)
-  assert.equal(total, 10422)
+  // beta.11: setSite names hideEmails and the word all, setSiteStyles names links
+  assert.equal(total, 10455)
 })
 
 test('the tools README states the real tool counts', async () => {

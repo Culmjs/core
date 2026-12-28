@@ -3,6 +3,12 @@ import { isObj } from './rules.ts'
 import { orderedChildren } from './tree.ts'
 import { shownOn } from './visibility.ts'
 
+/** A script whose letters join: the first cannot stand apart from its word, nor can each move by itself. */
+export const JOINED = /[\u0600-\u08ff\u1800-\u18af]/
+/** Whether the first letter of `text` is of such a script. */
+export const joinsFirst = (text: string): boolean =>
+  JOINED.test(/\p{L}/u.exec(text)?.[0] ?? '')
+
 const HEADING = /^h[1-6]$/
 const LAYOUTS = ['desktop', 'tablet', 'phone'] as const
 

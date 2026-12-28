@@ -55,6 +55,12 @@ test('what a page would leave out without a word is said, with the block and the
       /^style\.base\.spanColumns: .*no textColumns/,
     ],
     [
+      n('k', 'text', words('«سلام دنیا'), {
+        style: { base: { dropCap: { lines: 3 } } },
+      }),
+      /^style\.base\.dropCap: .*letters of this script join/,
+    ],
+    [
       n('p', 'text', words('سلام دنیا'), {
         motion: {
           trigger: 'enter-view',

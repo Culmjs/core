@@ -90,6 +90,8 @@ import {
 import { checkComposedQuery } from './query.ts'
 import { checkFocusMarks } from './focusMark.ts'
 import { checkAnimates } from './animate.ts'
+import { declFonts } from '../style/fonts.ts'
+import { checkLettering } from './lettering.ts'
 import { checkSummaries, checkSummary } from './summary.ts'
 import { checkDisabled, closesBar, OPEN_BAR } from './disabled.ts'
 import { checkLinked } from './linked.ts'
@@ -466,6 +468,7 @@ export function checkTrees(
   checkSummaries(c, trees, composed)
   checkOpenings(c, trees, composed, components)
   checkAnimates(c, trees, composed, components)
+  checkLettering(c, trees, composed, components)
   checkLayerDecls(c, trees, composed, components)
   checkLinked(c, trees, composed, components)
   checkDisabled(c, trees, composed, components)
@@ -1104,9 +1107,8 @@ export function styleBad(
           'Its transition opening applies on the base layer only: move it to base.',
         path: `${path}.transition`,
       })
-  for (const d of declsOf(r.style)) {
-    const f = d.font as unknown
-    if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
+  for (const f of declsOf(r.style).flatMap(declFonts)) {
+    if (!f.startsWith('sys:') && !c.fonts.has(f))
       out.push({
         message: `Its style uses the font ${choices([f])}, which the site does not have: it takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...c.fonts].filter((x, i, a) => a.indexOf(x) === i))}.`,
         path: 'style',

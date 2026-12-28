@@ -1,5 +1,6 @@
-import type { FontRef, Node, SiteDocument } from '../document/index.ts'
+import type { Decl, FontRef, Node, SiteDocument } from '../document/index.ts'
 import { STATES, whenDecls } from '../document/layers.ts'
+import { isObj } from '../document/rules.ts'
 
 export const SYSTEM_STACKS: Record<'sans' | 'serif' | 'mono', string> = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -544,6 +545,12 @@ export function checkSiteFont(v: unknown): SiteFont | undefined {
   return { family, kind, licence, source, files: out }
 }
 
+/** The fonts one layer names: its own, and its drop cap's. */
+export const declFonts = (d: Decl): FontRef[] =>
+  [d.font, isObj(d.dropCap) ? d.dropCap.font : undefined].filter(
+    (f): f is FontRef => typeof f === 'string',
+  )
+
 /** The fonts a block names itself: in its style's states and `when` rules, its text style, its runs and its marks. */
 export function nodeFonts(
   doc: Pick<SiteDocument, 'styles'>,
@@ -552,13 +559,13 @@ export function nodeFonts(
   const fonts: FontRef[] = []
   const s = w.style
   for (const k of STATES) {
-    const f = s?.[k]?.font
-    if (f) fonts.push(f)
+    const d = s?.[k]
+    if (d) fonts.push(...declFonts(d))
   }
   for (const x of s?.when ?? [])
-    for (const [, d] of whenDecls(x)) if (d.font) fonts.push(d.font)
+    for (const [, d] of whenDecls(x)) fonts.push(...declFonts(d))
   for (const x of [...(s?.atWidth ?? []), ...(s?.has ?? [])])
-    if (x.decl.font) fonts.push(x.decl.font)
+    fonts.push(...declFonts(x.decl))
   const ts =
     w.kind === 'text'
       ? doc.styles?.text.find(x => x.id === w.props?.textStyle)?.decl.font

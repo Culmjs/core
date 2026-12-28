@@ -557,6 +557,8 @@ export const ANCHOR_LAYERS = [
   'style.sm',
   'style.phone',
 ]
+/** The layers that may dress the start of a text: a pointer or a state does not lay its lines out again. */
+const START_LAYERS = [...ANCHOR_LAYERS, 'style.dark']
 
 export const PROPS = {
   width: sz('width'),
@@ -1644,6 +1646,36 @@ export const PROPS = {
     css: (v: number) =>
       `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${v};overflow:hidden`,
   },
+  // Custom properties only: the text's own `::first-letter` rule (styles.ts) reads them, and `initial` leaves each at the browser's value.
+  dropCap: {
+    forms: `{"lines":2 to 6,"color"?:${COLOR_FORMS},"font"?:the forms of font}, or "none"`,
+    example: { lines: 3 },
+    check: (v: unknown) => {
+      if (v === 'none') return v
+      if (!isObj(v) || !only(v, ['lines', 'color', 'font'])) return undefined
+      const [lines, c, font] = [
+        int(v.lines, 2, 6),
+        color(v.color),
+        PROPS.font.check(v.font),
+      ]
+      return lines === undefined ||
+        (v.color !== undefined && c === undefined) ||
+        (v.font !== undefined && font === undefined)
+        ? undefined
+        : { lines, ...(c && { color: c }), ...(font && { font }) }
+    },
+    css: (v: NonNullable<Decl['dropCap']>, ctx: StyleCtx): string => {
+      if (v === 'none') return '--s-di:initial;--s-df:none'
+      const font = v.font && ctx.fontFamily(v.font)
+      return `--s-di:${v.lines};--s-df:inline-start${v.color === undefined ? '' : `;--s-dc:${colorCss(v.color)}`}${font ? `;--s-dt:${font}` : ''}`
+    },
+  } as Prop,
+  hangQuotes: {
+    forms: 'true or false',
+    example: true,
+    check: bool,
+    css: (v: boolean) => `--s-hq:${v ? '0px' : 'auto'}`,
+  },
   indent: {
     forms: 'a number from 0 to 8, in em, for the first line',
     example: 1.5,
@@ -2283,6 +2315,14 @@ export function checkStyle(
       else if (k === 'anchor' && !ANCHOR_LAYERS.includes(label))
         problems.push(
           `${label}.anchor applies in the base, tablet, md, sm and phone layers only: move it to one of them`,
+        )
+      else if (
+        (k === 'dropCap' || k === 'hangQuotes') &&
+        allowed.has(k) &&
+        !START_LAYERS.includes(label)
+      )
+        problems.push(
+          `${label}.${k} applies in the base, tablet, md, sm, phone and dark layers only: move it to one of them`,
         )
       else if (!allowed.has(k))
         problems.push(
