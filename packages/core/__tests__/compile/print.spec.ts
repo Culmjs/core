@@ -426,6 +426,17 @@ test('a cover prints opened, and words that leave print', () => {
         [{ xPx: 0 }, { xPx: 400 }],
       ),
     ],
+    ['a fill over a chart', true, opened([node('t', 'island'), box(over)])],
+    [
+      'a card over another, which `print` lays out one after the other',
+      false,
+      opened([
+        words('t', 'The card below'),
+        box({ ...over, print: { position: 'relative' } }, [
+          words('in', 'The card above'),
+        ]),
+      ]),
+    ],
     [
       'a fill over a formula',
       true,

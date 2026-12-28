@@ -677,11 +677,14 @@ const unseen = (f: Frame) =>
   [f.opacity, f.scale, f.scaleX, f.draw].some(x => x === 0)
 const away = (f: Frame) => !!(f.xPx || f.yPx || f.xPercent)
 /** Whether a block lies over what is beside it, and not after it. */
-const lies = (w: Node) =>
-  floating(w) ||
-  [w.style?.base, w.style?.tablet].some(
-    d => d?.position === 'absolute' || d?.position === 'fixed',
-  )
+const lies = (w: Node) => {
+  const over = (d?: Decl) =>
+    d?.position === 'absolute' || d?.position === 'fixed'
+  // where `print` sets a position, its author has laid the page out: that one decides
+  return w.style?.print?.position
+    ? over(w.style.print)
+    : floating(w) || [w.style?.base, w.style?.tablet].some(over)
+}
 /** Whether a block is drawn up over the one before it by a margin of `by` px or more; less is a nudge, which covers nothing. */
 const drawnUp = (w: Node, by = 16) => {
   const m = w.style?.base?.margin

@@ -624,3 +624,44 @@ test('words that leave are on the sheet where what they lie over is not all cove
     ],
   )
 })
+
+test('cards and captions in one place, which their author lays out for a printed page', () => {
+  const zero = { n: 0, unit: 'px' } as const
+  const inset = { top: zero, right: zero, bottom: zero, left: zero }
+  const laid = { print: { position: 'relative' } } as const
+  const card = (id: string, words: string) =>
+    block(
+      id,
+      'box',
+      { base: { position: 'absolute', inset, bg: NAVY, padding: 20 }, ...laid },
+      [say(`${id}t`, words, { color: WHITE })],
+    )
+  const caption = (id: string, words: string) =>
+    say(id, words, { position: 'absolute', inset }, laid)
+  const deck = (id: string, kids: Node[], steps: Step[]) =>
+    block(
+      id,
+      'box',
+      { base: { position: 'relative', minHeight: px(120) } },
+      kids,
+      scroll(steps),
+    )
+  return prints(
+    [
+      deck(
+        'deck',
+        [card('k1', 'The card below'), card('k2', 'The card above')],
+        [step({ id: 'k2' }, { opacity: 1 }, { opacity: 0 })],
+      ),
+      deck(
+        'caps',
+        [caption('p1', 'Caption one'), caption('p2', 'Caption two')],
+        [
+          step({ id: 'p1' }, { opacity: 1 }, { opacity: 0 }),
+          step({ id: 'p2' }, { opacity: 0 }, { opacity: 1 }),
+        ],
+      ),
+    ],
+    ['The card below', 'The card above', 'Caption one', 'Caption two'],
+  )
+})
