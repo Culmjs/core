@@ -20,7 +20,12 @@ import {
 } from '@culmjs/core'
 import { apply, restore } from '@culmjs/core/ops'
 import { loadFiles, loadFolder, readFolder } from '../../src/folder/load.ts'
-import { editFront, readFront } from '../../src/folder/markdown.ts'
+import {
+  editFront,
+  MD_LIMITS,
+  readFront,
+  readMarkdown,
+} from '../../src/folder/markdown.ts'
 import { loadPlugins } from '../../src/folder/plugins.ts'
 import { fileStore } from '../../src/folder/store.ts'
 import { openProject } from '../../src/folder/project.ts'
@@ -541,6 +546,136 @@ test('what a Markdown page cannot hold is refused at its line', async () => {
     [
       'pages/a.md:6 HTML is not read in a Markdown page: "<hr>". Use a culm block for it.',
     ],
+  )
+})
+
+test('a text, a table, a page or a nesting past its limit is refused at its line, in one sentence', async () => {
+  const at = (body: string) => refusals({ pages: { 'a.md': T + body } })
+  const long = 'a'.repeat(MD_LIMITS.text)
+  const marks = '_x='.repeat(MD_LIMITS.marks)
+  const held = await at(`${marks}\n\nb`)
+  assert.deepEqual(held, [])
+  assert.deepEqual(await at(`a\n\n${long}b\n`), [
+    'pages/a.md:6 This text has 20,001 characters with its marks and addresses; a paragraph, a heading or a cell is read up to 20,000, and draws 5,000. Split it with an empty line.',
+  ])
+  assert.doesNotMatch((await at(long)).join(), /This text has/)
+  const many =
+    /^pages\/a\.md:(\d+) This text has 201 groups of "\*", "_" or "~"/
+  for (const [body, line] of [
+    [`a\n\n${marks}_`, 6],
+    [`# ${marks}_`, 4],
+    [`> - a\n> - ${marks}_`, 5],
+    [`|a|\n|-|\n|b|\n|${marks}_|`, 7],
+    [`> [!NOTE] ${marks}_\n> a`, 4],
+    [`> [!NOTE]\n> ${marks}_`, 5],
+  ] as const)
+    assert.equal(many.exec((await at(body)).join())?.[1], String(line), body)
+  assert.deepEqual(
+    await at(
+      `a\n\n${'a|'.repeat(80)}\n${'-|'.repeat(80)}\n${'a|\n'.repeat(80)}`,
+    ),
+    [
+      'pages/a.md:6 This table has about 6,642 cells; one holds 2,000 at most. Make smaller tables of it.',
+    ],
+  )
+  const page = 'a\n\n'.repeat(MD_LIMITS.file / 3)
+  assert.deepEqual(await at(page), [
+    'pages/a.md:1 This page has 500,015 characters; a Markdown page holds 500,000 at most. Make two pages of it.',
+  ])
+  assert.deepEqual(await at(`[a](/${'b'.repeat(2000)})`), [
+    'pages/a.md:4 This address has more than 2,000 characters.',
+  ])
+  const deep = (line: number) => [
+    `pages/a.md:${line} This is nested more than 32 deep. Put fewer lists, quotes or styles inside each other.`,
+  ]
+  for (const n of [40, 1200, 20_000]) {
+    assert.deepEqual(await at(`a\n\n${'> '.repeat(n)}b`), deep(6))
+    assert.deepEqual(await at(`a\n\n${'- '.repeat(n)}b`), deep(6))
+  }
+  // each callout is read anew, and still counts
+  const callouts = Array.from(
+    { length: 60 },
+    (_, i) => `${'> '.repeat(i + 1)}[!NOTE]`,
+  )
+  assert.match(
+    (await at(callouts.join('\n'))).join(),
+    /nested more than 32 deep/,
+  )
+  assert.deepEqual(await at('```culm\n' + '[\n'.repeat(5000) + '\n```'), [
+    'pages/a.md:205 Invalid JSON: it is nested more than 200 deep, so put fewer blocks inside each other.',
+  ])
+  // what a page cannot draw, but the reader can hold, is told by the page itself
+  assert.match(
+    (await at(`${'> '.repeat(20)}b`)).join(),
+    /^pages\/a\.md:4 .*more than 12 deep/,
+  )
+})
+
+test('a JSON page nested too deep is refused at its line, not by the stack', async () => {
+  const page = (n: number) =>
+    `{"id":"a","title":"A","slug":"/a","root":\n${'{"id":"x","kind":"column","children":[\n'.repeat(n)}${']}'.repeat(n)}}`
+  for (const n of [150, 3000, 100_000])
+    assert.deepEqual(await refusals({ pages: { 'a.json': page(n) } }), [
+      'pages/a.json:101 Invalid JSON: it is nested more than 200 deep, so put fewer blocks inside each other.',
+    ])
+  // as deep as a site may allow, and more
+  assert.match(
+    (await refusals({ pages: { 'a.json': page(90) } })).join(),
+    /more than 12 deep/,
+  )
+})
+
+test('the time to read a page grows in a line with its length, whatever is repeated in it', () => {
+  const site = {
+    text: {},
+    slugOf: () => undefined,
+    hasPage: () => false,
+  }
+  /** The least of three reads, in time of this process alone. */
+  const cost = (body: string) =>
+    Math.min(
+      ...[1, 2, 3].map(() => {
+        const from = process.cpuUsage()
+        readMarkdown('pages/a.md', readFront(T + body), site)
+        const { user, system } = process.cpuUsage(from)
+        return user + system
+      }),
+    )
+  const fill = (part: string, n: number) =>
+    part.repeat(Math.ceil(n / part.length)).slice(0, n)
+  const SIZE = 40_000
+  // texts as full of marks as one may be, the slowest that are read
+  const worst = (unit: string, n: number) => {
+    const marks = unit.match(/[*_~]+/g)!.length
+    return fill(`${unit.repeat(MD_LIMITS.marks / marks)}\n\n`, n)
+  }
+  const UNITS = ['~a~~ ', '~~a~ ', '__a_ ', '***a** ', 'x=***', '_x=', '0)***']
+  let most = 0
+  for (const unit of UNITS) {
+    const one = cost(worst(unit, SIZE))
+    const two = cost(worst(unit, SIZE * 2))
+    most = Math.max(most, one)
+    // a square would give 4
+    assert.ok(two < one * 3, `${unit}: ${one} and ${two}`)
+  }
+  // on one line they are refused, in less time than those took
+  for (const unit of UNITS)
+    assert.ok(cost(fill(unit, MD_LIMITS.text)) < most, `${unit}, one text`)
+  for (const unit of [
+    ...UNITS,
+    '<!--',
+    '<!-- ',
+    '> ',
+    '- a\n> ',
+    ':::tabs\n\n',
+  ])
+    assert.ok(cost(fill(unit, SIZE)) < most, unit)
+  // the whole of a comment was searched from each of its starts
+  assert.ok(cost(fill('<!--', MD_LIMITS.file - 99)) < most, 'a long comment')
+  assert.ok(
+    cost(`${'a|'.repeat(9000)}\n${'-|'.repeat(9000)}\n${'a|\n'.repeat(7000)}`) <
+      most,
+    'a wide table',
   )
 })
 

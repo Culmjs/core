@@ -1,5 +1,12 @@
 import { posix } from 'node:path'
-import { Lexer, Marked, type Token, type Tokens, type TokensList } from 'marked'
+import {
+  Lexer,
+  Marked,
+  Tokenizer,
+  type Token,
+  type Tokens,
+  type TokensList,
+} from 'marked'
 import { CODE_NAMES, type ComponentProp } from '@culmjs/core'
 import { ANCHOR_RE, PAGE_KEYS } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
@@ -15,6 +22,25 @@ const KEY_LINE = /^([A-Za-z][\w-]*)[ \t]*:[ \t]*(.*?)[ \t]*$/
 const isRule = (line: string | undefined) => line?.trimEnd() === '---'
 const linesOf = (text: string) =>
   text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
+
+/**
+ * What a Markdown page may hold. The time to read a text grows with its length times its marks, so both have an end; a page of the
+ * longest text is read in seconds. The longest text of this repo's docs has 11,177 characters, the longest file 311,000, the most marks
+ * in one text are 36, and the pages of the example sites are far below that.
+ */
+export const MD_LIMITS = {
+  /** characters of the file */
+  file: 500_000,
+  /** characters of a paragraph, a heading or a cell */
+  text: 20_000,
+  /** groups of `*`, `_` and `~` in one */
+  marks: 200,
+  /** cells of a table: a page holds as many blocks */
+  cells: 2000,
+  /** lists, quotes and styles inside each other */
+  depth: 32,
+}
+const count = (n: number) => n.toLocaleString('en')
 
 /** A value as a line holds it: `true`, `false`, a number, JSON, or else the text itself. Throws on broken JSON. */
 const readValue = (v: string): unknown =>
@@ -33,6 +59,13 @@ export function readFront(text: string): Front {
   const out: Front = { fields: new Map(), body: '', bodyLine: 1, problems: [] }
   const no = (message: string, line: number) =>
     void out.problems.push({ message, line })
+  if (text.length > MD_LIMITS.file) {
+    no(
+      `This page has ${count(text.length)} characters; a Markdown page holds ${count(MD_LIMITS.file)} at most. Make two pages of it.`,
+      1,
+    )
+    return out
+  }
   if (!isRule(lines[0])) return { ...out, body: lines.join('\n') }
   const end = lines.findIndex((l, i) => i > 0 && isRule(l))
   if (end < 0) {
@@ -170,6 +203,82 @@ const linesIn = (s: string) => s.split('\n').length - 1
 const px = (n: number) => ({ n, unit: 'px' })
 const CALLOUT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)(?:\n|$)/i
 
+/** What the reader leaves unread, in place of its tokens: `runsOf` and `blocks` refuse it at its line. */
+const unread = (raw: string, why: string): Token =>
+  ({ type: 'unread', raw, text: why }) as Tokens.Generic
+
+/** The lexer of `marked`, which reads no text it would take long over and goes no deeper than a page can. */
+class Reader extends Lexer {
+  constructor(
+    /** how deep the text it reads already is */
+    private level: number,
+    links?: TokensList['links'],
+  ) {
+    // `marked.use` elsewhere in this process changes its shared defaults, not these
+    super({ ...new Marked().defaults, tokenizer: new Tables() })
+    if (links) this.tokens.links = links
+  }
+  override blockTokens(
+    src: string,
+    tokens = [] as unknown as TokensList,
+    clipped?: boolean,
+  ) {
+    return this.deeper(
+      src,
+      tokens,
+      () => super.blockTokens(src, tokens, clipped) as TokensList,
+    )
+  }
+  override inlineTokens(src: string, tokens: Token[] = []) {
+    const marks = src.match(/[*_~]+/g)?.length ?? 0
+    const why =
+      src.length > MD_LIMITS.text
+        ? `This text has ${count(src.length)} characters with its marks and addresses; a paragraph, a heading or a cell is read up to ${count(MD_LIMITS.text)}, and draws 5,000. Split it with an empty line.`
+        : marks > MD_LIMITS.marks
+          ? `This text has ${count(marks)} groups of "*", "_" or "~"; a paragraph, a heading or a cell holds ${MD_LIMITS.marks} at most. Split it with an empty line, or put it in a fence.`
+          : undefined
+    if (why === undefined)
+      return this.deeper(src, tokens, () => super.inlineTokens(src, tokens))
+    tokens.push(unread(src, why))
+    return tokens
+  }
+  private deeper<T extends Token[]>(src: string, tokens: T, read: () => T): T {
+    if (this.level >= MD_LIMITS.depth) {
+      tokens.push(
+        unread(
+          src,
+          `This is nested more than ${MD_LIMITS.depth} deep. Put fewer lists, quotes or styles inside each other.`,
+        ),
+      )
+      return tokens
+    }
+    this.level++
+    try {
+      return read()
+    } finally {
+      this.level--
+    }
+  }
+}
+/** A row of a table is filled up to the cells of its head, so a wide head over many rows is counted before a cell is made. */
+class Tables extends Tokenizer {
+  override table(src: string) {
+    // the line of dashes, which is cheap to look for
+    if (!/^.*\n[ \t|:-]+(?:\n|$)/.test(src)) return undefined
+    const raw = this.rules.block.table.exec(src)?.[0]
+    const cells =
+      raw === undefined
+        ? 0
+        : raw.split('\n', 1)[0]!.split('|').length * linesIn(raw)
+    return cells > MD_LIMITS.cells
+      ? (unread(
+          raw!,
+          `This table has about ${count(cells)} cells; one holds ${count(MD_LIMITS.cells)} at most. Make smaller tables of it.`,
+        ) as Tokens.Table)
+      : super.table(src)
+  }
+}
+
 /**
  * A Markdown page as the page object its JSON file would hold, with the place of each part. It is made from the lexer's tokens alone:
  * `marked` never writes HTML here, and a token this does not know is refused, so nothing of the file reaches the page unread.
@@ -185,13 +294,9 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     at(path: JsonPath): Place | undefined
   }[] = []
 
-  // `marked.use` elsewhere in this process changes its shared defaults, not these
-  const lexer = (links?: TokensList['links']) => {
-    const l = new Lexer(new Marked().defaults)
-    if (links) l.tokens.links = links
-    return l
-  }
-  const tokens = lexer().lex(front.body)
+  const tokens = new Reader(0).lex(front.body)
+  /** How many callouts the words being read stand in: each is read by a reader of its own. */
+  let callouts = 0
 
   const node = (path: JsonPath, line: number, rest: Raw): Raw => {
     places.set(JSON.stringify(path), line)
@@ -220,6 +325,10 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     }
   }
   function linkOf(typed: string, line: number): Raw | undefined {
+    if (typed.length > 2000) {
+      no('This address has more than 2,000 characters.', line)
+      return undefined
+    }
     const href = decoded(typed)
     if (/^(https?:|mailto:|#)/i.test(href)) return { url: href }
     if (/^\/(?!\/)/.test(href))
@@ -245,7 +354,7 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
   }
   const html = (raw: string, line: number) =>
     no(
-      `HTML is not read in a Markdown page: "${(/<[^>]*>/.exec(raw)?.[0] ?? raw.trim()).slice(0, 40)}". Use a culm block for it.`,
+      `HTML is not read in a Markdown page: "${(/<[^>]*>/.exec(raw.slice(0, 200))?.[0] ?? raw.trim()).slice(0, 40)}". Use a culm block for it.`,
       line,
     )
 
@@ -305,6 +414,9 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
           break
         case 'html':
           html(t.raw, line)
+          break
+        case 'unread':
+          no(t.text as string, line)
           break
         case 'image':
           no(
@@ -451,8 +563,13 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
     title: string | undefined,
     rest: string,
   ): Raw {
-    const inner: Inner = (into, first) =>
-      blocks(lexer(tokens.links).lex(rest), line + 1, into, ['p'], first)
+    const inner: Inner = (into, first) => {
+      callouts++
+      const read = new Reader(callouts, tokens.links).lex(rest)
+      const out = blocks(read, line + 1, into, ['p'], first)
+      callouts--
+      return out
+    }
     if (site.callout)
       return inPiece(site.callout, path, line, { type, title }, inner)
     const into = [...path, 'children']
@@ -715,14 +832,13 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
         case 'paragraph': {
           const inline = t.tokens ?? [t]
           if (t.raw.startsWith(':::')) {
-            const end = list_.findIndex(
-              (x, n) => n > i && x.raw.trim() === ':::',
-            )
-            const between = list_.slice(i + 1, end < 0 ? i + 1 : end)
+            let end = i + 1
+            while (['code', 'space'].includes(list_[end]?.type ?? '')) end++
+            const between = list_.slice(i + 1, end)
             if (
               t.raw.trim() !== ':::tabs' ||
-              between.filter(x => x.type === 'code').length < 2 ||
-              between.some(x => x.type !== 'code' && x.type !== 'space')
+              list_[end]?.raw.trim() !== ':::' ||
+              between.filter(x => x.type === 'code').length < 2
             ) {
               no(
                 'Only ":::tabs" is read here: that line, then two fences of code or more, then a line of ":::" with an empty line after it.',
@@ -764,7 +880,10 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
                 m[1]!.toLowerCase(),
                 title
                   ? plain(
-                      runsOf(lexer(tokens.links).inlineTokens(title), start),
+                      runsOf(
+                        new Reader(callouts, tokens.links).inlineTokens(title),
+                        start,
+                      ),
                     ).trim()
                   : undefined,
                 inside.slice(m[0].length),
@@ -794,6 +913,9 @@ export function readMarkdown(file: string, front: Front, site: MdSite) {
           break
         case 'html':
           html(t.raw, start)
+          break
+        case 'unread':
+          no((t as Tokens.Generic).text as string, start)
           break
         default:
           no(`"${t.type}" is not read in a Markdown page.`, start)

@@ -18,6 +18,10 @@ export type Place = { offset: number; line: number; column: number }
 // jsonc-parser's SyntaxKind is a const enum, unusable under isolatedModules
 const COMMA = 5
 const EOF = 17
+const OPEN = [1, 3]
+const CLOSE = [2, 4]
+/** Brackets inside each other in a file: a page as deep as Culm takes, 32 blocks, has about 80. */
+const MAX_NESTING = 200
 const BOM = '﻿'
 const split = (text: string) =>
   text.startsWith(BOM) ? ([BOM, text.slice(1)] as const) : (['', text] as const)
@@ -45,6 +49,16 @@ const placesOf = (body: string, bom: number) => {
   }
 }
 
+/** Where a text is nested deeper than `MAX_NESTING`, found with no recursion: the parser of a deeper one would run out of stack. */
+function tooDeep(body: string): number | undefined {
+  const sc = createScanner(body, true)
+  let depth = 0
+  for (let k: number = sc.scan(); k !== EOF; k = sc.scan())
+    if (OPEN.includes(k) && ++depth > MAX_NESTING) return sc.getTokenOffset()
+    else if (CLOSE.includes(k)) depth--
+  return undefined
+}
+
 /** `at` points at the key when the path ends in a key, at the value when it ends in an index. */
 export function parseFile(
   text: string,
@@ -55,9 +69,21 @@ export function parseFile(
   errors: (Place & { message: string })[]
 } {
   const [bom, body] = split(text)
+  const placeOf = placesOf(body, bom.length)
+  const deep = tooDeep(body)
+  if (deep !== undefined)
+    return {
+      value: undefined,
+      at: () => undefined,
+      errors: [
+        {
+          ...placeOf(deep),
+          message: `it is nested more than ${MAX_NESTING} deep, so put fewer blocks inside each other`,
+        },
+      ],
+    }
   const errs: ParseError[] = []
   const tree = parseTree(body, errs, { allowTrailingComma: true })
-  const placeOf = placesOf(body, bom.length)
   const errors = errs.slice(0, errorLimit).map(e => ({
     ...placeOf(e.offset),
     message: printParseErrorCode(e.error),

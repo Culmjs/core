@@ -120,6 +120,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A JSON file nested thousands deep is refused with its file and line. `culm build` said only `Maximum call stack size exceeded`.
 - **`culm dev` no longer stops at the sixth page of a site with `navigation: "swap"`.** Each change of page opened one more event stream, and a browser allows six connections to one server.
 - **A script file that a change of page adds and that fails to load is asked for again** by the next page that needs it. Its buttons did nothing until a full load. `nav.js` is 2,497 bytes, and its list of files that may be added holds the names of the agents' tool scripts.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
