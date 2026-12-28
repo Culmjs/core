@@ -19,7 +19,7 @@
       "observed": "none",
       "expected": "the brand colour once below the hero",
       "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
-      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.",
       "key": "no-accent|home|homeroot|1280|light|ltr",
       "advice": true
     },
@@ -123,7 +123,7 @@
       "observed": "none",
       "expected": "the brand colour once below the hero",
       "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
-      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.",
       "key": "no-accent|menu|menuroot|1280|light|ltr",
       "advice": true
     },
@@ -186,7 +186,7 @@
       "observed": "none",
       "expected": "the brand colour once below the hero",
       "fix": "Use the brand colour once below the hero: on a large heading, a divider, a short bar above a heading, or a button.",
-      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape or large heading.",
+      "message": "Nothing below the hero of this page uses the brand colour: no brand background, border, divider, shape, link or large heading.",
       "key": "no-accent|about|aboutroot|1280|light|ltr",
       "advice": true
     },
