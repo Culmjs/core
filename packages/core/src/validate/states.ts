@@ -16,7 +16,7 @@ import {
   toolEvent,
   type ListTool,
 } from '../document/listTools.ts'
-import { RESERVED, STATE_NAME, stateNameOk } from '../style/decl.ts'
+import { RESERVED, STATE_NAME, lastsOk, stateNameOk } from '../style/decl.ts'
 import {
   MAX_TRIGGERS,
   add,
@@ -31,6 +31,8 @@ import {
 } from './common.ts'
 import { linkBad } from './tree.ts'
 import { valueTriggerBad } from './live.ts'
+import { runLists } from '../document/whenProps.ts'
+import { followable, followedAs, hides, valuesOf } from '../document/follows.ts'
 
 export const EVENTS = [
   'click',
@@ -249,6 +251,57 @@ export function stateWordProblems(
   })
 }
 
+/** Why nothing but its field may set a state, if it follows one. */
+export const followsField = (s: StateDecl | undefined): string | undefined =>
+  s?.follows === undefined
+    ? undefined
+    : `The state "${s.name}" follows a field, so nothing else can set it: change the field.`
+
+/** Why a state may not follow the node it names: it is not inside the holder, is drawn more than once, or has other values. */
+function followsBad(
+  c: Ctx,
+  t: Tree,
+  e: Entry,
+  s: StateDecl,
+): string | undefined {
+  const says = `The state "${s.name}"`
+  const named = `${says} follows "${String(s.follows).slice(0, 40)}"`
+  const inside = t.entries.find(x => x.w.id === s.follows)
+  let copied = false
+  let a: Entry | null | undefined = inside
+  for (; a && a.w !== e.w; a = a.parent) copied ||= a.w.repeat !== undefined
+  if (!inside || !a || inside.w === e.w)
+    return `${named}, which is not inside this block: put the state on a block that holds the field.`
+  if (copied)
+    return `${named}, which is drawn more than once: follow a field that is there once.`
+  if (!followable(inside.w))
+    return `${named}, which is neither a field nor a block with fields: a row, column, grid, box or form.`
+  const { w } = inside
+  const as = followedAs(w)
+  const p = isObj(w.props) ? w.props : {}
+  if (as !== 'pick' && s.values !== 'on-off')
+    return `${says} follows a ${w.kind === 'field' ? (as === 'tick' ? String(p.input) : 'field that is filled or not') : 'block'}, so its values are "on-off".`
+  if (as === 'right') return
+  let starts = p.checked === true ? 'on' : 'off'
+  if (as === 'pick') {
+    const options = (Array.isArray(p.options) ? p.options : []).map(o =>
+      isObj(o) ? (o as Obj).value : undefined,
+    )
+    const odd = valuesOf(s).find(x => x !== s.initial && !options.includes(x))
+    if (odd !== undefined)
+      return `${says} follows a field with no option "${odd}": its values are the field's options, and one more for "none chosen".`
+    starts = valuesOf(s).find(x => x === p.value) ?? s.initial
+  }
+  // a value the page brings is there only when it runs
+  const bound = isObj(w.bind) && (w.bind.value ?? w.bind.checked)
+  // a question asked after another starts with nothing chosen (validate/follows.ts)
+  let asked = false
+  for (a = inside; a; a = a.parent)
+    asked ||= hides(a.w).some(name => stateIn(c, t, a!, name)?.s.follows)
+  if (!bound && !asked && starts !== s.initial)
+    return `${says} starts as "${s.initial}", but its field starts as "${starts}".`
+}
+
 export function checkStates(
   c: Ctx,
   t: TCtx,
@@ -297,7 +350,7 @@ export function checkStates(
         }
         if (
           !isObj(s) ||
-          !only(s, ['name', 'values', 'initial']) ||
+          !only(s, ['name', 'values', 'initial', 'follows', 'lasts']) ||
           !stateNameOk(s.name) ||
           !values ||
           typeof s.initial !== 'string' ||
@@ -341,6 +394,17 @@ export function checkStates(
           const m = heldBad(e, name)
           if (m) say(m, 'state')
         }
+        const lost =
+          s.follows !== undefined &&
+          followsBad(c, t, e, s as unknown as StateDecl)
+        if (lost) say(lost, 'state')
+        if (s.lasts !== undefined)
+          if (!lastsOk(s.lasts)) say('A state lasts 3000 to 60000 ms.', 'state')
+          else if (s.follows !== undefined)
+            say(
+              `The state "${name}" follows a field, so it cannot also have lasts.`,
+              'state',
+            )
         names.add(name)
       }
     }
@@ -466,6 +530,10 @@ export function triggerBad(
     if (a?.w.props?.validate === 'server')
       return 'valid asks the browser to check the fields, and this form leaves that to the server: remove valid, or validate.'
   }
+  if (oneOf(verb, ['set', 'toggle', 'step'])) {
+    const m = followsField(stateIn(c, t, e, d[verb])?.s)
+    if (m) return m
+  }
   switch (verb) {
     case 'set': {
       const st = only(d, ['set', 'to', 'valid'])
@@ -546,7 +614,7 @@ export function triggerBad(
     case 'value':
     case 'clear':
     case 'load':
-      return valueTriggerBad(c, t, e, d)
+      return valueTriggerBad(c, t, e, d, trig.on)
     default:
       return 'A trigger has an action this site does not know.'
   }
@@ -716,9 +784,8 @@ export function checkTabs(c: Ctx, t: Tree) {
         else if (
           x.w.kind === 'button' ||
           (x.w.kind === 'text' &&
-            Array.isArray(x.w.props?.runs) &&
-            (x.w.props.runs as { link?: unknown }[]).some(
-              r => isObj(r) && r.link !== undefined,
+            runLists(x.w).some(([, runs]) =>
+              runs.some(r => isObj(r) && r.link !== undefined),
             ))
         )
           loose = true

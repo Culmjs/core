@@ -40,6 +40,10 @@ export type SiteValue = {
   initial: string | number | boolean
   keep: 'view' | 'tab' | 'visits'
   secret?: { backend: string }
+  /** The name of the part of the page's address that gives the value: `n` for `/track?n=12`. */
+  query?: string
+  /** A regular expression the whole text from the address must match. */
+  pattern?: string
 }
 /** A request a page may make: a path under a declared backend. */
 export type LiveSource = {
@@ -54,6 +58,8 @@ export type Grant = { island: string; source: string }
 /** What happens with an answer: keep a field in a value, clear a value, set a state, or go to a page. */
 export type Reply = (
   | { store: string; field: string }
+  // a whole record at once: the name of each value, and the field of the answer it keeps
+  | { store: Record<string, string>; field?: never }
   | { clear: string }
   | { show: string; is: string }
   | { close: true }
@@ -65,6 +71,13 @@ export type Reply = (
 /** One thing a request sends: a value, a form field read at send time, or a fixed text. */
 export type Sent =
   { value: string } | { field: string } | { text: string | number | boolean }
+/** The replies of a list with each `store` map written out as `{ store, field }` entries, which is what the live script reads. */
+export const flatReplies = (list: readonly unknown[]): unknown[] =>
+  list.flatMap(r =>
+    isObj(r) && isObj(r.store)
+      ? Object.entries(r.store).map(([store, field]) => ({ store, field }))
+      : [r],
+  )
 export type Live = {
   source: string
   load: 'view' | 'enter-view' | 'trigger' | 'submit' | { every: number }

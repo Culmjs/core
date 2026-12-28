@@ -4,6 +4,7 @@ import {
   compilePage,
   validateSite,
   type Node,
+  type Registry,
   type SiteDocument,
 } from '../src/index.ts'
 import { sampleRegistry, siteWith } from '../__tests__/kit.ts'
@@ -15,7 +16,12 @@ export type Opening = {
   scheme?: 'light' | 'dark'
   forced?: boolean
   centre?: boolean
+  /** The page as it is with scripts off: none is in it. */
+  scripts?: false
+  /** An image at the end of the page that takes so many ms, so the page is there well before it has loaded. */
+  slow?: number
   site?: Partial<SiteDocument>
+  registry?: Registry
 }
 
 export async function openDoc(
@@ -28,22 +34,34 @@ export async function openDoc(
     ...o.site,
     ...(o.centre ? { centreMaxWidth: true } : {}),
   })
-  const registry = sampleRegistry()
+  const registry = o.registry ?? sampleRegistry()
   assert.deepEqual(validateSite(doc, registry), [])
   const r = compilePage(doc, 'home', { registry, mode: 'live' })
   assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
   const files = new Map((r.assets ?? []).map(a => [URL + a.path, a.content]))
   const p = await browser.newPage()
   try {
-    await p.answer(async u =>
-      u === URL
-        ? { type: 'text/html', body: r.html }
+    let asked = 0
+    await p.answer(async u => {
+      if (u.startsWith(URL + 'slow'))
+        await new Promise(r => setTimeout(r, o.slow))
+      return u === URL
+        ? {
+            type: 'text/html',
+            body: (o.scripts === false
+              ? r.html.replace(/<script[^>]*>.*?<\/script>/gs, '')
+              : r.html
+            ).replace(
+              '</body>',
+              o.slow ? `<img src="/slow${asked++}.png"></body>` : '</body>',
+            ),
+          }
         : files.has(u)
           ? { type: 'text/javascript', body: files.get(u)! }
-          : u === URL + 'favicon.ico'
+          : u === URL + 'favicon.ico' || u.startsWith(URL + 'slow')
             ? { type: 'image/x-icon', body: '' }
-            : undefined,
-    )
+            : undefined
+    })
     await p.setViewport(o.width ?? 1200, 800)
     await p.setReducedMotion(false)
     await p.setScheme(o.scheme ?? 'light')

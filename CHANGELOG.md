@@ -20,6 +20,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **`forms` in `culm.json` gives each static form the address it posts to**, by its `formId`: `"forms": { "Contact": "https://...", "Sign in": { "to": "/sign-in", "passwords": true } }`. A folder site had no way to say it, so its forms posted to their own page. The page's policy allows each address, and `culm build` and `culm check` name a form that has none.
 - **`links.form(id)` is asked for each form**, and `links.passwords` may be a function of the same id. One address was used for every form of a site.
 - **A reply in `else` may name a `status`**, so 401 can go to sign-in while other refusals say why; `0` is no answer. `{ store, field }` in `else` now reads the body of a refusal, which was thrown away, and always as text.
+- **`store` in a reply takes a map**, `{ "store": { "eta": "arrives", "status": "status" } }`: one live node and one request keep a whole record, up to 32 values, as one of the 8 replies.
+- **A backend may be a path of the site**, `{ "name": "api", "url": "/api" }`, so one build works on every host.
+- **A text takes `visuallyHidden`**, for words only a screen reader says, on sites and surfaces.
+- **A field takes `dir`**, the direction of what is typed: a phone number in a page that runs from right to left.
+- **A radio field's style takes `legend`**, for the words of its question apart from its choices.
+- **A `when` entry takes `props`**: other words for a text (`runs`) or a button (`label`) while a state has a value, on sites and surfaces. `setStyle` takes them as `props`.
+- **A state may follow a field**: `"follows": "<id>"` on a state. A question then shows for the answer that asks for it, and while it is hidden its answer is not sent, not checked and not required. A state may also follow a block, and is `on` when every field in it is right.
+- **A `when` entry takes `disabled` and `current`** in its `props`: a button that waits for its step, one row of sizes for every colour, the current step of a list.
+- **An island's act may depend on a state**: `{ "act": "bookVisit", "when": { "state": "site.signed", "is": "yes" } }` in `acts` offers it only while that holds.
+- **A field takes `bind`**, on `value` or `checked`: it follows a site value until the visitor changes or clears it, also after Back, or is filled from its row, on sites and surfaces.
+- **A block takes `announce` and a state takes `lasts`**: a screen reader says a price or a message when it changes, and a message leaves by itself after the time given.
+- **A site value takes `query` and `pattern`**: `/track/?n=PW-4471` fills it before the first request, if the text matches.
+- **A date field takes `"today"` as `min` or `max`, and `days`**, the days of the week that can be chosen. The label `wrongDay` is what it says of another.
+- **A date field takes `"calendar": "persian"`**: day, month and year in lists, sent as `YYYY-MM-DD`.
 - **`{ close: true }` is a reply**: a form that saved closes the dialog or popover it is in.
 - **`sending` is a value of the state `live`**, while the `POST` of a form or a trigger is on its way. A form still starts at `loading`.
 - **A field takes `on: "change"`**, to keep what was chosen in a site value (a range shows its number while it is dragged), clear one, or load a live node.
@@ -93,6 +107,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - **A page carries less that it does not use.** The script of a pattern that follows the pointer (304 bytes) is only on a page with one, so a plain page has no script at all. A page with an island, a host script or page tools gets the base rules of the elements that script's text makes (dialogs and popovers, forms, table headers, quotes), where it got all of them, about 2,500 bytes. An island says what its text does not show with `creates`.
 - **A page with a scheme, copy, progress, filter, `more` or `turn` button changes in place on a site with `navigation: "swap"`.** Any of them made the page load in full, so a site with a scheme button in its header had no page that changed in place. A page whose scripts would pass `appScripts` with `nav.js` still loads in full.
 - **The list tools are three files, and a page loads one.** `_culm/page.js` (1,480 bytes) holds copy, progress and scheme, `_culm/list-tools.js` (2,505) filter, `more` and `turn`, and `_culm/tools.js` (3,625, was 3,717) both. A page with live data, an island and a scheme button has 2,373 bytes for the island's module; it had 136. The manifest lists them as `page`, `list-tools` and `tools`; `scriptBytes.tools` is their price as before.
+- **Open tabs share a `keep: "visits"` value**, on sites that exist too: a change or a clear in one tab shows in the others, and a live block that sends the value asks again in every open tab. In the other tabs its rows go first, since another person may be behind the change. A return to `initial` always asks; another text that a tab had less than a minute ago, while no visitor does anything, shows the `error` state until the visitor acts. A field being typed in keeps its text; a secret is never shared.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
 - **A CSS value read only in part is refused.** `border: "1px solid var(--brand)"` became the line colour, `flex: "1 1 300px"` lost its basis, `row-reverse` became `row`, and a fifth shadow was dropped, each with a note or none. `thin`, `medium`, `thick`, `oblique` and `line-through` are now carried over, and `border: "none"` or `shadow: "none"` in a layer or a patch takes the border or shadow away.
 - **`style` and a style written as an attribute add up.** `<Column gap={24} style={{ padding: 8 }}>` lost the gap. A key given twice is refused.
@@ -121,6 +136,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A problem in a piece is reported in that piece's file, also when another piece has a part with the same id. A setting or look of a component has the path `props.<n>` or `variants.<n>` (was `props`, `variants`), and a style value the path of the key inside it.
 - A refusal over MCP says that a person releases required content in the file, and MCP replies write direction, zero-width and control characters as `\uXXXX`.
 - The heading of a new site is not required content.
+- **A required checkbox or switch may not start ticked.** `"required": true` with `"checked": true` is refused, also where a look or a use of a component sets one of the two: only the visitor gives consent. Remove `checked`, or make the box not required. A surface refuses it too (`surface.consent`), and a binding of `checked` on such a box: a stored surface that holds one is no longer opened by `createSurface` until it is corrected.
 - A required checkbox or switch is the visitor's to set: a tool on its form needs `confirm: "visitor"`, and the tool's schema names the box.
 - A tool's input schema names each required field that only the visitor can set.
 - A second call while a form is still sending is `busy`.
@@ -164,6 +180,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - A JSON file nested thousands deep is refused with its file and line. `culm build` said only `Maximum call stack size exceeded`.
 - **`culm dev` no longer stops at the sixth page of a site with `navigation: "swap"`.** Each change of page opened one more event stream, and a browser allows six connections to one server.
 - **A script file that a change of page adds and that fails to load is asked for again** by the next page that needs it. Its buttons did nothing until a full load. `nav.js` is 2,497 bytes, and its list of files that may be added holds the names of the agents' tool scripts.
+- **After a sign-out, Back no longer shows the signed-in page.** A page with a secret, with a value kept for the tab or between visits, or with a source that sends cookies stays hidden when the browser brings it back from its cache, until it knows that nothing changed. Otherwise it loads again, and a page whose source sends cookies always does. When it cannot load, the visitor sees the browser's error page or a link to the page, never a blank one. A typed password is emptied.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
 - **Two outline streams open at once on a surface, or a stream and an `apply`, no longer give two nodes one name.** The second was refused. A node without an id takes the next free name.
 - **A `$slot=` after an outline line's text is refused**, as a style there is. It was printed on the page.

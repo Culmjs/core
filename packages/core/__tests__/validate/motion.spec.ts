@@ -665,7 +665,7 @@ test('hover clamping cannot reveal a pin child that has no box to hover', () => 
     { state: 'mode', is: 'on', decl: { clampLines: 1, hidden: true } },
   ]
   assert.deepEqual(validateSite(doc, reg), [])
-  delete extra.style.when[0].decl.hidden
+  delete extra.style.when[0].decl!.hidden
   refused(doc, 'motion.pinPx', 'panel') // the declared state, not hover, supplies a box
 })
 

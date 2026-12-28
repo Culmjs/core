@@ -3,6 +3,7 @@ import { isLinked } from '../document/kinds.ts'
 import { isObj } from '../document/rules.ts'
 import { type Ctx, type Tree } from './common.ts'
 import { judge } from './opening.ts'
+import { runLists } from '../document/whenProps.ts'
 
 /** A node, or the patch of a look or an instance, that gives a block a `link`. */
 const sets = (o: unknown) =>
@@ -41,13 +42,13 @@ export function control(w: Node): string | undefined {
       return hasLink(w) ? 'a link' : undefined
     case 'text':
       return hasLink(w) ||
-        (Array.isArray(p.runs) &&
-          // an address a live row fills (`bindHref`) is drawn as a link too
-          p.runs.some(
-            r =>
-              (r as Run | null)?.link !== undefined ||
-              (r as Run | null)?.bindHref !== undefined,
-          ))
+        // an address a live row fills (`bindHref`) is drawn as a link too
+        runLists(w).some(([, runs]) =>
+          runs.some(
+            (r: Run | null) =>
+              r?.link !== undefined || r?.bindHref !== undefined,
+          ),
+        )
         ? 'a link'
         : undefined
   }

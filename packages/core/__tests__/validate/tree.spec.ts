@@ -1740,6 +1740,42 @@ test('one node carries at most one of a tip, a spotlight and a cursor pattern, e
   ])
 })
 
+test('a visually hidden text takes no link and no motion', () => {
+  const t = (more: object, props: object = {}) =>
+    validateSite(
+      put({
+        id: 't1',
+        kind: 'text',
+        name: 'T',
+        slot: fs(),
+        props: {
+          level: 'span',
+          runs: [{ text: 'Opens in a new tab' }],
+          visuallyHidden: true,
+          ...props,
+        },
+        ...more,
+      } as never),
+      reg,
+    ).map(p => [p.path, p.message])
+  assert.deepEqual(t({}), [])
+  assert.deepEqual(
+    t({}, { runs: [{ text: 'x', link: { url: 'https://a.example' } }] }),
+    [
+      [
+        'props.visuallyHidden',
+        'A keyboard would land on a link nobody sees: show the text.',
+      ],
+    ],
+  )
+  assert.deepEqual(
+    t({
+      motion: { trigger: 'enter-view' },
+    })[0],
+    ['motion', 'Nobody sees this text move: remove the motion.'],
+  )
+})
+
 test("a text's direction is auto, ltr or rtl", () => {
   const t = (dir: unknown) =>
     put({

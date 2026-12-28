@@ -17,6 +17,7 @@ import type {
   Look,
   Motion,
   Node,
+  Offered,
   UseOverride,
   Placement,
   Problem,
@@ -28,6 +29,7 @@ import type {
   Slot,
   StateDecl,
   StyleLayer,
+  When,
   Tool,
   Trigger,
   SurfaceAction,
@@ -81,9 +83,12 @@ export type Op =
               layer?: 'hover' | 'dark' | 'darkHover'
             }
           }
+      /** May be left out beside `props` or `list`. */
       decl?: Nullable<Decl>
       /** The whole list of the layer `atWidth` or `has`, in place of `decl`; null or an empty list removes it. */
       list?: AtWidth[] | Has[] | null
+      /** A `when` entry's own: the props it changes while it holds; null removes them. */
+      props?: Nullable<NonNullable<When['props']>> | null
     } & At)
   | ({ op: 'setHidden'; layout: Layout; hidden: boolean } & At)
   | ({ op: 'setSlot'; slot?: Slot; placement?: Placement | null } & At)
@@ -194,7 +199,7 @@ export type Op =
   | { op: 'setGrants'; grants: Grant[] }
   | { op: 'setAgents'; agents: Agents | null }
   | ({ op: 'setTool'; tool: Tool | null } & At)
-  | ({ op: 'setActs'; acts: string[] | null } & At)
+  | ({ op: 'setActs'; acts: Offered[] | null } & At)
 
 export type ChangeRequest = {
   site: string

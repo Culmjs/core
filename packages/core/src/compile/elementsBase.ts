@@ -9,9 +9,10 @@ import {
   type SurfaceProfile,
 } from '../document/index.ts'
 import { LAYERS } from '../document/kinds.ts'
+import type { Follow } from '../document/follows.ts'
 import { isObj } from '../document/rules.ts'
 import { type TabAttrs } from '../document/tabs.ts'
-import { STATE_NAME, stateNameOk } from '../style/decl.ts'
+import { STATE_NAME, lastsOk, stateNameOk } from '../style/decl.ts'
 import { type HtmlNode } from './html.ts'
 import type { SiteParts } from './siteParts.ts'
 import { ICONS } from './icons.ts'
@@ -79,6 +80,8 @@ export type ElementCtx = {
   pageTree?: Node
   /** Nodes a trigger points at, across the page, header and footer; without it the tree's own are used. */
   targets?: ReadonlyMap<string, Node>
+  /** What follows a field or a state in this page (`followIn`). */
+  follow?: Follow
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
   holds?: boolean
   /** Inside the site's header, where a button that links to the open page is marked. */
@@ -108,6 +111,7 @@ export const domId = (id: string) => `w-${id}`
  */
 export function stateAttrs(w: Node): Record<string, string> {
   const out: Record<string, string> = {}
+  const ends: string[] = []
   for (const s of Array.isArray(w.state) ? w.state : []) {
     const ok =
       isObj(s) &&
@@ -117,8 +121,11 @@ export function stateAttrs(w: Node): Record<string, string> {
       (s.values === 'on-off'
         ? s.initial === 'on' || s.initial === 'off'
         : Array.isArray(s.values) && s.values.includes(s.initial))
-    if (ok) out[`data-s-${s.name}`] = s.initial as string
+    if (!ok) continue
+    out[`data-s-${s.name}`] = s.initial as string
+    if (lastsOk(s.lasts)) ends.push(`${s.name}:${s.lasts}:${s.initial}`)
   }
+  if (ends.length) out['data-ls'] = ends.join(' ')
   return out
 }
 
@@ -138,6 +145,7 @@ export const UI = {
   searchFailed: 'The search did not load. Type again to retry.',
   skip: 'Skip to main content',
   trap: 'Leave this empty',
+  wrongDay: 'Choose {days}.',
   name: 'Name',
   email: 'Email',
   message: 'Message',
@@ -150,6 +158,7 @@ export const UI = {
 export const refusable = ({ tag, attrs }: HtmlNode): boolean =>
   ['input', 'select', 'textarea'].includes(tag) &&
   (attrs?.required !== undefined ||
+    attrs?.['data-req'] !== undefined ||
     ['email', 'number', 'date'].includes(String(attrs?.type)))
 
 /** A word of the markup in the page's language: the language's own label, else the English one. */

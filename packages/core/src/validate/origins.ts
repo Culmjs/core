@@ -13,12 +13,14 @@ import { nameOk } from '../document/app.ts'
 import { resolveHas } from '../document/has.ts'
 import { isObj } from '../document/rules.ts'
 import {
+  actName,
   fieldRole,
   fieldType,
   postedName,
   settingType,
 } from '../document/tools.ts'
 import { shownAtLayout } from '../document/visibility.ts'
+import { valuesOf } from '../document/follows.ts'
 import type { Registry } from '../registry/index.ts'
 import { islandProblems, runsIn, type IslandAct } from '../registry/island.ts'
 import { unrollEnv, unrollInstances, type Budget } from './unroll.ts'
@@ -30,6 +32,7 @@ export type Origin =
       form: Node
       fields: Node[]
       left: Node[]
+      asked?: ReadonlyMap<Node, Asked>
     }
   | {
       kind: 'triggerLoaded'
@@ -37,6 +40,7 @@ export type Origin =
       fire: Node
       fields: Node[]
       left: Node[]
+      asked?: ReadonlyMap<Node, Asked>
       class: 'read' | 'send'
     }
   | { kind: 'clickTrigger'; node: Node }
@@ -357,6 +361,57 @@ const alsoActs = (n: Node, d: unknown) =>
   (n.props?.command !== undefined &&
     !(isObj(d) && ('open' in d || 'close' in d)))
 
+/** A field that a state following another field hides: the fields that state looks at, and in words when the field is asked. */
+type Asked = { after: Node[]; when: string }
+function askedOf(form: Node, fields: Spot[], spots: Spot[]) {
+  const asked = new Map<Node, Asked>()
+  for (const s of fields)
+    for (const a of chain(s)) {
+      const hides = (
+        Array.isArray(a.node.style?.when) ? a.node.style.when : []
+      ).filter(x => x.decl?.hidden !== undefined)
+      for (const name of new Set(hides.map(x => x.state))) {
+        const holder = chain(a).find(h =>
+          h.node.state?.some(x => x.name === name),
+        )
+        const state = holder?.node.state?.find(x => x.name === name)
+        const by = spots.find(
+          x => x.node.id === state?.follows && chain(x).includes(holder!),
+        )
+        if (!state || !by) continue
+        const shows = valuesOf(state).filter(
+          v =>
+            !(
+              hides.findLast(x => x.state === name && x.is === v)?.decl
+                ?.hidden ?? a.node.style?.base?.hidden === true
+            ),
+        )
+        const had = asked.get(s.node)
+        const after = spots
+          .filter(x => x.node.kind === 'field' && chain(x).includes(by))
+          .map(x => x.node)
+        const when =
+          by.node.kind === 'field'
+            ? `${wordOf(form, by.node)} is ${shows.join(' or ')}`
+            : 'the questions before it are answered'
+        asked.set(s.node, {
+          after: [...(had?.after ?? []), ...after],
+          when: had ? `${had.when} and ${when}` : when,
+        })
+      }
+    }
+  return asked
+}
+/** What a tool calls a field: the name it is sent under, else its label. */
+const wordOf = (form: Node, field: Node): string => {
+  const sent = isObj(form.live)
+    ? Object.entries(form.live.send ?? {}).find(
+        ([, v]) => isObj(v) && 'field' in v && v.field === field.props?.key,
+      )?.[0]
+    : postedName({ ...field.props })
+  return sent ?? `"${describe(field) ?? ''}"`
+}
+
 function originOf(
   doc: SiteDocument,
   registry: Registry,
@@ -379,7 +434,7 @@ function originOf(
       return { reason: 'actsNotIsland' }
     if (islandProblems(def).length) return { reason: 'badIsland' }
     const acts = Array.isArray(node.acts)
-      ? node.acts.map(name => def.acts?.find(a => a.name === name))
+      ? node.acts.map(x => def.acts?.find(a => a.name === actName(x)))
       : [undefined]
     return acts.every(a => a !== undefined)
       ? { origin: { kind: 'islandActs', node, acts } }
@@ -483,6 +538,9 @@ function originOf(
       left: [],
     }
 
+  const asked = askedOf(node, inForm, spots)
+  if (asked.size) origin = { ...origin, asked } as Origin
+
   const names = new Set<string>()
   const keys = new Set<string>()
   for (const { name, field, key } of paramsOf(origin)) {
@@ -534,7 +592,23 @@ function offered(d: unknown, node: Node, spots: Spot[]): boolean {
 }
 
 /** A form tool's parameters: the name each is called by, its field, and the key the tool table finds that field by. */
-function paramsOf(o: Origin): { name: string; field: Node; key: string }[] {
+function paramsOf(o: Origin): FormParam[] {
+  const params = declared(o)
+  const asked = 'asked' in o ? o.asked : undefined
+  if (!asked) return params
+  // a question goes before the fields its answer shows, whatever the order they are sent in: one that does not show cannot be filled
+  const out = new Set<FormParam>()
+  const put = (p: FormParam, above: FormParam[] = []) => {
+    if (above.includes(p)) return
+    for (const f of asked.get(p.field)?.after ?? [])
+      for (const x of params) if (x.field === f) put(x, [...above, p])
+    out.add(p)
+  }
+  for (const p of params) put(p)
+  return [...out]
+}
+type FormParam = { name: string; field: Node; key: string }
+function declared(o: Origin): FormParam[] {
   if (o.kind === 'clickTrigger' || o.kind === 'islandActs') return []
   if (o.kind === 'staticForm')
     return o.fields.map(field => {
@@ -652,6 +726,7 @@ function entries(f: Found): ToolEntry[] {
             value,
             checked,
           } = field.props!
+          const asked = 'asked' in o ? o.asked?.get(field) : undefined
           // a slider with no bound of its own still has one: the browser's
           const slider = input === 'range'
           const min = low ?? (slider ? 0 : undefined)
@@ -684,6 +759,9 @@ function entries(f: Found): ToolEntry[] {
             days && `every ${days} days from ${min || value || '1970-01-01'}`,
             date && !days && typeof min === 'string' && `from ${min}`,
             date && typeof max === 'string' && `to ${max}`,
+            date &&
+              Array.isArray(field.props!.days) &&
+              `on ${(field.props!.days as string[]).join(', ')}`,
             stepped &&
               !multiple &&
               `steps of ${stepped}${from || typeof low === 'number' ? ` from ${from}` : ''}`,
@@ -704,8 +782,9 @@ function entries(f: Found): ToolEntry[] {
             description:
               describe(field)! +
               (note.length ? ` (${note.join(' ')})` : '') +
-              (open ? ' Left out, the visitor chooses.' : ''),
-            required: !!field.props!.required && !open,
+              (open ? ' Left out, the visitor chooses.' : '') +
+              (asked ? ` Asked only when ${asked.when}.` : ''),
+            required: !!field.props!.required && !open && !asked,
             ...(choices && {
               // the blank first choice: an optional select can be cleared, a radio group cannot
               enum: [
@@ -718,12 +797,15 @@ function entries(f: Found): ToolEntry[] {
             ...(date && { format: 'date' as const }),
             ...(mail && { format: 'email' as const }),
             ...(multiple && { multipleOf: multiple }),
-            ...(tick
-              ? { default: checked === true }
-              : value !== undefined &&
-                value !== '' && {
-                  default: num ? Number(value) : String(value),
-                }),
+            // one that follows a site value has no start value a tool could know
+            ...(!field.bind?.value &&
+              !field.bind?.checked &&
+              (tick
+                ? { default: checked === true }
+                : value !== undefined &&
+                  value !== '' && {
+                    default: num ? Number(value) : String(value),
+                  })),
             // the browser checks it only for what is typed
             ...(fieldRole({ ...field.props }) === 'subject' &&
               type === 'string' &&

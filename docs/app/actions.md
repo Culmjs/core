@@ -16,6 +16,8 @@ All keys are optional and live in the site document at schema version 2.
 | A `field`      | `props.description`                               | The description of its parameter                                                                                                                                                                                                        |
 | An island      | `acts: [{ name, description, class, input? }]`    | The acts it has, in its descriptor ([islands.md](islands.md))                                                                                                                                                                           |
 
+An entry of a node's `acts` is the name of an act, or that name with a condition: `{ "act": "bookVisit", "when": { "state": "site.signed", "is": "yes" } }`. The page then offers the act only while a state around the island, or a site value, has that value; a secret value is `set` or `unset`. **It is not a guard**: anyone can change a page in their own browser, so the server behind the act still checks who asks.
+
 A `name` is 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop. A `description` is plain text: not empty after trimming, with no `<` and no `>`. Culm sets no length limit on a description, no limit on how many tools a page has, and does not refuse control characters in it.
 
 `acts` is not called `actions`, because a block's setting actions already have that name.
@@ -114,7 +116,7 @@ With `INVALID_NODE`:
 - a declaration inside a repeating node, inside a component used more than once on the page, on a component use itself, or on a node hidden on every layout;
 - a `tool` with a key other than `name`, `description`, `confirm` and `returns`; a name outside the grammar above; a description that is empty or not plain text; `confirm` on anything but a form's tool; `returns` other than `"text"`, or on anything but a live form without `confirm` or a trigger-loaded node;
 - two tools or acts of one name on a page;
-- `acts` on a node that is not an in-page island, beside a `tool`, empty, or naming an act the island does not declare.
+- `acts` on a node that is not an in-page island, beside a `tool`, empty, or naming an act the island does not declare; a `when` of an act that names a state not held around the island, a value the site has not declared, or a value that one does not have.
 
 With `POLICY_VIOLATION`:
 

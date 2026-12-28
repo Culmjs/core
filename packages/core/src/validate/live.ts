@@ -15,12 +15,14 @@ import {
   type TCtx,
   type Tree,
 } from './common.ts'
-import { stateIn } from './states.ts'
+import { followsField, stateIn } from './states.ts'
 
 const LIVE_KEYS = ['source', 'load', 'send', 'rows', 'then', 'else']
 const LOADS = ['view', 'enter-view', 'trigger', 'submit']
 const MAX_REPLIES = 8
 const MAX_SEND = 16
+/** The most values one `store` map keeps. */
+const MAX_STORE = 32
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 /** A name of a field of an answer: plain, and never one that reaches a prototype. */
 const fieldNameOk = (v: unknown): v is string =>
@@ -85,6 +87,30 @@ export function siteWhenBad(
 }
 
 type Say = (message: string, path?: string, code?: Code) => void
+
+/** Why what a node does for a state (its style, or an act it offers) names one it cannot see, or a value that one does not have. */
+export function whenBad(
+  c: Ctx,
+  t: TCtx,
+  e: Entry,
+  x: { state: string; is: string },
+  what: 'style' | 'act' = 'style',
+): { message: string; allowed?: string[] } | null {
+  if (siteStateOk(x.state)) {
+    const m = siteWhenBad(c, x.state, x.is)
+    return m && { ...m, message: m.message.replace('Its style', `Its ${what}`) }
+  }
+  const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
+  if (!st)
+    return {
+      message: `Its ${what} reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
+    }
+  return st.values.includes(x.is)
+    ? null
+    : {
+        message: `Its ${what} reacts to "${x.state}" being "${x.is}", which is not a value of that state.`,
+      }
+}
 
 /** The `when` layers of a style that read a site value wrongly (a secret by anything but set or unset, a value never declared), each as a problem on `w` at `at`. */
 export function siteWhenProblems(c: Ctx, w: Node, style: unknown, at: string) {
@@ -193,6 +219,8 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
   if (live.rows !== undefined && !fieldNameOk(live.rows))
     say('rows names the field of the answer that holds the rows.', at('rows'))
   checkSend(c, w, live.send, say)
+  if (load !== 'submit' && load !== 'trigger' && linkWrites(c, w))
+    say(LINK_WRITES, at('load'), 'POLICY_VIOLATION')
   for (const key of ['then', 'else'] as const)
     if (live[key] !== undefined) checkReplies(c, t, e, live[key], key, say)
   if (
@@ -217,6 +245,22 @@ export function checkLive(c: Ctx, t: TCtx, e: Entry, say: Say) {
       )
   }
 }
+
+/** Whether what a live node asks for is a write with the visitor's own cookies that sends a value any link can set. */
+export function linkWrites(c: Ctx, w: Node | undefined): boolean {
+  const live = w?.live as unknown
+  if (!isObj(live) || !isObj(live.send)) return false
+  const s = c.app.sources.get(String(live.source))
+  return (
+    s?.method === 'POST' &&
+    s.cookies === true &&
+    Object.values(live.send).some(
+      x => isObj(x) && c.app.values.get(String(x.value))?.query !== undefined,
+    )
+  )
+}
+export const LINK_WRITES =
+  'A link could make this request as the visitor: load it on submit.'
 
 function checkSend(c: Ctx, w: Node, send: unknown, say: Say) {
   if (send === undefined) return
@@ -280,6 +324,16 @@ function checkReplies(
     )
   const goTos = new Set<unknown>()
   let viewStore: string | undefined
+  // the values stored so far, and whether a map stored each: two single entries for one value are allowed, as before maps
+  const kept = new Map<string, boolean>()
+  const store = (name: string, at: string, map: boolean) => {
+    const v = c.app.values.get(name)
+    if (!v) return say('It stores into a value the site has not declared.', at)
+    if (kept.has(name) && (map || kept.get(name)))
+      say(`${key} stores into the value "${name}" twice.`, at)
+    kept.set(name, map || !!kept.get(name))
+    if (v.keep === 'view') viewStore ??= at
+  }
   list.forEach((reply: unknown, i) => {
     const at = `${base}.${i}`
     if (!isObj(reply)) return say('A reply must be an object.', at)
@@ -298,13 +352,31 @@ function checkReplies(
           : 'status is the status of the refusal, 300 to 599, or 0 for no answer or one that cannot be read.',
         `${at}.status`,
       )
-    if ('store' in r) {
+    if ('store' in r && isObj(r.store)) {
+      const pairs = Object.entries(r.store)
+      if (r.field !== undefined)
+        say('A store map names its fields itself: remove field.', `${at}.field`)
+      else if (!only(r, ['store']) || !pairs.length || pairs.length > MAX_STORE)
+        say(
+          `A store map is { store: { value: field } }, with 1 to ${MAX_STORE} values and nothing beside it.`,
+          at,
+        )
+      else if (status !== undefined)
+        say(
+          'A reply for one status stores one value: { status, store, field }.',
+          `${at}.status`,
+        )
+      else
+        for (const [name, field] of pairs) {
+          const here = `${at}.store.${name.slice(0, 40)}`
+          if (!fieldNameOk(field))
+            say('A store map gives each value a field of the answer.', here)
+          else store(name, here, true)
+        }
+    } else if ('store' in r) {
       if (!only(r, ['store', 'field']) || !fieldNameOk(r.field))
         say('A store reply is { store, field }.', at)
-      else if (typeof r.store !== 'string' || !c.app.values.has(r.store))
-        say('It stores into a value the site has not declared.', `${at}.store`)
-      else if (c.app.values.get(r.store)!.keep === 'view')
-        viewStore ??= `${at}.store`
+      else store(String(r.store), `${at}.store`, false)
     } else if ('clear' in r) {
       if (!only(r, ['clear'])) say('A clear reply is { clear }.', at)
       else if (typeof r.clear !== 'string' || !c.app.values.has(r.clear))
@@ -320,6 +392,10 @@ function checkReplies(
         )
       else if (!st.values.includes(r.is))
         say('It sets a state to a value it does not have.', `${at}.is`)
+      else {
+        const m = followsField(st.s)
+        if (m) say(m, `${at}.show`)
+      }
     } else if ('close' in r) {
       if (!only(r, ['close']) || r.close !== true)
         say('A close reply is { close: true }.', at)
@@ -364,6 +440,7 @@ export function valueTriggerBad(
   t: TCtx,
   e: Entry,
   d: Record<string, unknown>,
+  on: unknown,
 ): string | { message: string; code: Code } | null {
   if ('clear' in d)
     return only(d, ['clear']) &&
@@ -374,9 +451,13 @@ export function valueTriggerBad(
   if ('load' in d) {
     const target =
       typeof d.load === 'string' ? t.targets.get(d.load) : undefined
-    return only(d, ['load']) && isObj(target?.live)
-      ? null
-      : 'A trigger loads a node that has no live setting in this tree.'
+    if (!only(d, ['load']) || !isObj(target?.live))
+      return 'A trigger loads a node that has no live setting in this tree.'
+    // these fire with no press of the visitor's
+    return ['enter-view', 'leave-view', 'hover'].includes(on as string) &&
+      linkWrites(c, target)
+      ? { message: LINK_WRITES, code: 'POLICY_VIOLATION' }
+      : null
   }
   const v = typeof d.value === 'string' ? c.app.values.get(d.value) : undefined
   if (!v) return 'A trigger changes a value the site has not declared.'

@@ -4,6 +4,7 @@ import { CHECK_IDS, NEVER_ACCEPTED } from '../document/checkIds.ts'
 import type { CheckId } from '../document/checkIds.ts'
 import { CODE_NAMES } from '../document/codeLanguages.ts'
 import { LANG_RE } from '../document/languages.ts'
+import { runLists, WHEN_PROPS } from '../document/whenProps.ts'
 import {
   KINDS,
   MAX_NODES,
@@ -18,11 +19,17 @@ import {
   type SiteStyles,
   type Style,
 } from '../document/index.ts'
-import { holdsSignIn, siteStateOk } from '../document/app.ts'
+import { holdsSignIn } from '../document/app.ts'
 import { EMBEDS, embedIdOk } from '../document/embed.ts'
 import { ICONS } from '../document/icons.ts'
 import { isTextarea } from '../document/tools.ts'
-import { ID_RE, SHAPE_LIMITS, isLinked, isOff } from '../document/kinds.ts'
+import {
+  ID_RE,
+  SHAPE_LIMITS,
+  WEEKDAYS,
+  isLinked,
+  isOff,
+} from '../document/kinds.ts'
 import { expandMarks, MAX_MARKS, tooNarrow } from '../document/scene.ts'
 import { templateIndex, walk } from '../document/tree.ts'
 import { intoOf, landed } from '../document/components.ts'
@@ -103,7 +110,6 @@ import {
   heldBad,
   listRead,
   listReadSaid,
-  stateIn,
   stateWordProblems,
   tagProblems,
   triggerBad,
@@ -116,8 +122,7 @@ import {
   checkComposedLive,
   checkLive,
   checkVariantWhen,
-  liveStateIn,
-  siteWhenBad,
+  whenBad,
 } from './live.ts'
 import {
   componentBad,
@@ -487,6 +492,8 @@ export function checkTrees(
   c.site?.checkHeadingAnchors?.(c, trees, composed, doc)
   c.site?.checkPageMenus?.(c, trees, doc)
   c.site?.checkSearch?.(c, trees, composed)
+  c.site?.checkFollows?.(c, trees, composed, components)
+  c.site?.checkComposedStarts?.(c, trees, composed, components)
   checkComposedQuery(c, trees, composed, components)
   if (c.site?.toolProblems || c.site?.postNameProblems) {
     // ids are unique across the header, footer and pages, so one map finds the authored node a composed one came from
@@ -1147,8 +1154,10 @@ export function styleBad(
           'Its transition opening applies on the base layer only: move it to base.',
         path: `${path}.transition`,
       })
-  for (const d of declsOf(r.style)) {
-    const f = d.font as unknown
+  for (const f of declsOf(r.style).flatMap(d => [
+    d.font as unknown,
+    d.legend?.font,
+  ])) {
     if (typeof f === 'string' && !f.startsWith('sys:') && !c.fonts.has(f))
       out.push({
         message: `Its style uses the font ${choices([f])}, which the site does not have: it takes ${choices(['sys:sans', 'sys:serif', 'sys:mono', ...c.fonts].filter((x, i, a) => a.indexOf(x) === i))}.`,
@@ -1949,6 +1958,18 @@ export function propBad(
     }
     case 'bound':
       return boundOk(v) ? null : bad('is not a number or a YYYY-MM-DD date.')
+    case 'days': {
+      const list = Array.isArray(v) ? (v as unknown[]) : []
+      if (list.some(d => !oneOf(d, WEEKDAYS)))
+        return bad(
+          'has a day it does not know. Days are mon, tue, wed, thu, fri, sat and sun.',
+        )
+      return list.length > 0 &&
+        list.length < 7 &&
+        new Set(list).size === list.length
+        ? null
+        : bad('is not a choice of days. Name 1 to 6 days, or leave days out.')
+    }
     case 'scalar':
       return (typeof v === 'number' && Number.isFinite(v)) ||
         (typeof v === 'string' && v.length <= (f.maxLength ?? 5000))
@@ -1966,12 +1987,13 @@ export function propBad(
 }
 
 const boundOk = (v: unknown) =>
-  typeof v === 'number'
-    ? Number.isFinite(v)
-    : typeof v === 'string' &&
-      /^\d{4}-\d\d-\d\d$/.test(v) &&
-      // `toJSON` is null for a month or day no date has, where `toISOString` throws
-      !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
+  typeof v === 'number' ? Number.isFinite(v) : v === 'today' || isDay(v)
+/** A day of the calendar, written YYYY-MM-DD. */
+const isDay = (v: unknown) =>
+  typeof v === 'string' &&
+  /^\d{4}-\d\d-\d\d$/.test(v) &&
+  // `toJSON` is null for a month or day no date has, where `toISOString` throws
+  !!new Date(`${v}T00:00:00Z`).toJSON()?.startsWith(v)
 
 const TICK_MARK =
   'Its mark is drawn only when the control is: set style.base.appearance to "none", or make the input a switch.'
@@ -2063,6 +2085,11 @@ function checkTickStyle(
       say(SIZING_ONLY, `${at}.fieldSizing`)
     if (d.resize !== undefined && !isTextarea(p))
       say(RESIZE_ONLY, `${at}.resize`)
+    if (d.legend !== undefined && p.input !== 'radio')
+      say(
+        'legend styles the question of a radio: on this field use size.',
+        `${at}.legend`,
+      )
     // a select, a date, a tick box and a slider show no placeholder
     if (
       d.placeholder !== undefined &&
@@ -2162,10 +2189,28 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
           ? 'number'
           : 'string'
         : ''
+  const today = p.input !== 'date' && [p.min, p.max].indexOf('today')
+  if (today === 0 || today === 1)
+    say('Only a date field can start today.', `props.${['min', 'max'][today]}`)
+  if (p.calendar !== undefined && p.input !== 'date')
+    say('Only a date field takes a calendar.', 'props.calendar')
+  if (p.days !== undefined && p.input !== 'date')
+    say('Only a date field takes days.', 'props.days')
+  else if (Array.isArray(p.days) && typeof p.value === 'string') {
+    const day = WEEKDAYS[new Date(p.value).getUTCDay()]
+    if (day && !(p.days as unknown[]).includes(day))
+      say(`Its value is a ${day}, which its days leave out.`, 'props.value')
+  }
   for (const k of ['min', 'max', 'step'])
-    if (boundOk(p[k]) && typeof p[k] !== want(k))
+    if (p[k] === 'today' && k !== 'step') continue
+    else if (boundOk(p[k]) && typeof p[k] !== want(k))
       say(`Its ${k} does not fit its input.`, `props.${k}`)
-  if (typeof p.min === typeof p.max && p.min! > p.max!)
+  if (
+    typeof p.min === typeof p.max &&
+    p.min !== 'today' &&
+    p.max !== 'today' &&
+    p.min! > p.max!
+  )
     say('Its min is above its max.', 'props.min')
   // a range with one bound runs to the other's default, 0 or 100
   else if (
@@ -2204,6 +2249,14 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
         ? 'A radio or a select field names the choice it starts with in value, not checked: use value, and remove checked.'
         : 'Only a checkbox or a switch field takes checked. Remove checked, or make the input a checkbox or a switch.',
       'props.checked',
+    )
+  if (
+    p.dir !== undefined &&
+    oneOf(p.input, ['checkbox', 'radio', 'switch', 'range'])
+  )
+    say(
+      'This control has no text of its own: set the direction on its block.',
+      'props.dir',
     )
   if (typeof p.rows === 'number' && !isTextarea(p)) say(ROWS_ONLY, 'props.rows')
   checkTickStyle(w.style, p, say)
@@ -2299,7 +2352,7 @@ function checkField(e: Entry, say: (message: string, path?: string) => void) {
       p.input === 'date' &&
       typeof p.value === 'string' &&
       p.value !== '' &&
-      !boundOk(p.value)
+      !isDay(p.value)
     )
       say(
         'Its value is not a day: a date field starts on a day written YYYY-MM-DD, for example "2026-12-17".',
@@ -2719,6 +2772,27 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       const m = shapeShadowProblem(c, pr)
       if (m) say(m, 'props.shadow')
     }
+    if (w.kind === 'text' && pr.visuallyHidden === true) {
+      if (
+        runLists(w).some(([, runs]) =>
+          runs.some(
+            r => isObj(r) && (r.link !== undefined || r.bindHref !== undefined),
+          ),
+        ) ||
+        (isObj(w.bind) && w.bind.link !== undefined)
+      )
+        say(
+          'A keyboard would land on a link nobody sees: show the text.',
+          'props.visuallyHidden',
+        )
+      if (w.motion !== undefined)
+        say('Nobody sees this text move: remove the motion.', 'motion')
+    }
+    if (pr.announce === true && pr.alert === true)
+      say(
+        'One block is either announced or an alert: remove one.',
+        'props.announce',
+      )
     if (w.kind === 'field') checkField(e, say)
     checkSettings(c, t, e, pr, say)
   }
@@ -2749,32 +2823,19 @@ export function checkNode(c: Ctx, t: TCtx, e: Entry) {
       say("Side belongs on the header's top blocks only.", 'style')
     for (const b of sb) say(b.message, b.path)
     if (!sb.length) checkFollowStyle(t, e, say)
+    if (!sb.length) checkWhenProps(c, e, say, refs)
     // A layer reacts only to a state this node or a node around it holds, and only to a value that state has.
     if (!sb.length && Array.isArray(w.style.when))
       for (const x of w.style.when) {
-        if (siteStateOk(x.state)) {
-          const m = siteWhenBad(c, x.state, x.is)
-          if (m)
-            c.out.push({
-              code: 'INVALID_NODE',
-              message: m.message,
-              nodeId: idOf(w),
-              path: 'style.when',
-              ...(m.allowed ? { allowed: m.allowed } : {}),
-            })
-          continue
-        }
-        const st = stateIn(c, t, e, x.state) ?? liveStateIn(e, x.state)
-        if (!st)
-          say(
-            `Its style reacts to "${x.state}", a state that this node and the nodes around it do not hold.`,
-            'style.when',
-          )
-        else if (!st.values.includes(x.is))
-          say(
-            `Its style reacts to "${x.state}" being "${x.is}", which is not a value of that state.`,
-            'style.when',
-          )
+        const m = whenBad(c, t, e, x)
+        if (m)
+          c.out.push({
+            code: 'INVALID_NODE',
+            message: m.message,
+            nodeId: idOf(w),
+            path: 'style.when',
+            ...(m.allowed ? { allowed: m.allowed } : {}),
+          })
       }
   }
 
@@ -3110,18 +3171,97 @@ export function checkPlacement(
   }
 }
 
+/** The words a `when` entry puts in place of a block's own: only what the kind takes, each held to the checks of the prop it replaces. */
+function checkWhenProps(
+  c: Ctx,
+  e: Entry,
+  say: (message: string, path?: string) => void,
+  refs: Refs,
+): void {
+  const { w } = e
+  const p = isObj(w.props) ? w.props : {}
+  const bind = isObj(w.bind) ? w.bind : {}
+  const all = Object.keys(WHEN_PROPS)
+  for (const [i, x] of (w.style?.when ?? []).entries())
+    for (const [k, v] of Object.entries(x.props ?? {})) {
+      const at = `style.when[${i}].props.${k}`
+      const kinds = Object.hasOwn(WHEN_PROPS, k) ? WHEN_PROPS[k] : undefined
+      if (!kinds)
+        say(
+          `A when entry can change ${all.slice(0, -1).join(', ')} and ${all.at(-1)}, not "${k.slice(0, 40)}".`,
+          at,
+        )
+      else if (!kinds.includes(w.kind))
+        say(`A ${w.kind} takes no "${k}" in a when entry.`, at)
+      else if (k === 'current' && typeof v !== 'boolean')
+        say('A when entry sets current to true or false.', at)
+      else if (
+        k === 'current' &&
+        currentProblem({ ...w, props: { ...p, current: v } })
+      )
+        say(currentProblem({ ...w, props: { ...p, current: v } })!, at)
+      else if (
+        k === 'disabled' &&
+        w.kind === 'button' &&
+        (p.link !== undefined || bind.link !== undefined)
+      )
+        say('A link cannot be disabled: hide it, or use a button.', at)
+      else if ((k === 'disabled' || k === 'current') && bind[k] !== undefined)
+        say(`Both bind and a when entry set ${k}: keep one.`, at)
+      else if (
+        k === 'runs' &&
+        ([p.runs, v].some(
+          l =>
+            Array.isArray(l) &&
+            l.some((r: unknown) => isObj(r) && (r.bind || r.bindHref)),
+        ) ||
+          bind.text !== undefined ||
+          splitsText(c, w, ['lines', 'words', 'letters']))
+      )
+        say(
+          'These words come from data (or are split by motion), so a when entry cannot replace them: use two texts.',
+          at,
+        )
+      else if (
+        k === 'label' &&
+        (p.done !== undefined ||
+          p.busy !== undefined ||
+          bind.label !== undefined)
+      )
+        say(
+          'The script rewrites this label, so a when entry cannot: remove done and busy, or use two buttons.',
+          at,
+        )
+      else {
+        const wrong = propBad(
+          c,
+          KINDS[w.kind as keyof typeof KINDS].props[k]!,
+          v,
+          k,
+          refs,
+          p.level === 'code',
+        )
+        if (wrong) say(`Its ${k} ${wrong.message}`, at)
+      }
+    }
+}
+
 /** The units a per-unit hover styles exist only once a motion splits the text. A surface runs this too: it has no rule of its own for `unitHover`. */
 function unitHoverSplit(c: Ctx, e: Entry): void {
   const st: unknown = e.w.style
   if (!isObj(st) || !isObj(st.base) || st.base.unitHover === undefined) return
-  const m: unknown = e.w.motion
+  if (!splitsText(c, e.w, ['letters', 'words']))
+    add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
+}
+
+/** Whether a step of the text's motion, its own or its effect's, targets one of these units of it. */
+function splitsText(c: Ctx, w: Node, units: string[]): boolean {
+  const m: unknown = w.motion
   const steps: unknown =
     isObj(m) && Object.hasOwn(m, 'steps')
       ? m.steps
-      : (c.effects.get(e.w) as { steps?: unknown } | undefined)?.steps
-  if (
-    !Array.isArray(steps) ||
-    !steps.some(s => isObj(s) && oneOf(s.target, ['letters', 'words']))
+      : (c.effects.get(w) as { steps?: unknown } | undefined)?.steps
+  return (
+    Array.isArray(steps) && steps.some(s => isObj(s) && oneOf(s.target, units))
   )
-    add(c, e.w, UNIT_HOVER, 'style.base.unitHover')
 }

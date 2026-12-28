@@ -296,3 +296,17 @@ test('the twins hold neither the row template nor its slots', () => {
   const md = file(build(docs(), true), 'index.html.md')!
   assert.doesNotMatch(md, /_culm/)
 })
+
+test('a site whose values an address may give shares no mark with a search list', () => {
+  const doc = siteWith([text('t1', 'Words of the page')])
+  doc.values = [
+    { name: 'parcel', type: 'text', initial: '', query: 'n' },
+  ] as unknown as typeof doc.values
+  const r = compileSite(doc, { registry: itemsRegistry() }, { llms: true })
+  assert.deepEqual(r.problems, [])
+  const of = (path: string) =>
+    String(r.files.find(f => f.path === path)?.content)
+  assert.match(of('index.html'), / data-share=/)
+  assert.doesNotMatch(of('index.html'), /_culm\/search\.js/)
+  assert.match(of('index.md'), /Words of the page/)
+})

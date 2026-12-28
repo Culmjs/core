@@ -10,6 +10,8 @@ import {
   checkRawDialog,
 } from './dialogs.ts'
 import type { SiteChecks } from './common.ts'
+import { checkComposedStarts } from './consent.ts'
+import { checkFollows } from './follows.ts'
 import { checkHeadingAnchors } from './headingAnchors.ts'
 import { checkPageMenus } from './pageMenus.ts'
 import { checkSearch } from './search.ts'
@@ -42,4 +44,6 @@ export const SITE: SiteChecks = {
   languageProblems,
   checkPageMenus,
   checkSearch,
+  checkFollows,
+  checkComposedStarts,
 }

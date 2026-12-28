@@ -813,6 +813,7 @@ export const OPERATIONS: readonly Entry[] = [
       layer: [LAYER, false],
       decl: [UNSET, true],
       list: ['list|null', true],
+      props: ['object | null', true],
     },
     {
       op: 'setStyle',

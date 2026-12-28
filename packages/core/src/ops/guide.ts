@@ -14,15 +14,15 @@ export const GUIDE: readonly string[] = [
 
 /** The rows for operations a site that declares backends, live sources or values may use; `catalogue guide` adds them for such a site only, before the last row. */
 export const LIVE_GUIDE: readonly string[] = [
-  'setValues [{name,type:"text"|"number"|"boolean",initial,keep:"view"|"tab"|"visits",secret?:{backend}}] holds what outlives a view; a secret is never shown. Change one with on {value,to|from|by} or {clear} (on:"change" on a field); read it by bind {from:"value",field} on the words of a paragraph (no other prop) or a when layer on state "site.<name>".',
+  'setValues [{name,type:"text"|"number"|"boolean",initial,keep:"view"|"tab"|"visits",secret?:{backend},query?,pattern?}] holds what outlives a view; a secret is never shown. Change one with on {value,to|from|by} or {clear} (on:"change" on a field); read it by bind {from:"value",field} on the words of a paragraph or a field\'s value or checked (no other prop) or a when layer on state "site.<name>".',
   'setLiveSources [{name,backend,path,method?}] names requests to a backend a person declared.',
-  'setLive {tree,id,live:{source,load:"view"|"enter-view"|"trigger"|"submit"|{every:5},send?,then?,else?:[{store,field}|{clear}|{show,is}|{close:true}|{goTo:pageId}]}} fetches in the browser; null clears. With repeat it is a live list (max only). In else a reply may take status (401; 0 is no answer). State live: loading, sending (a POST), ready, empty or error, styled by when layers. In a live row only paragraph text, an image source and a button label and link can read a field of the row; a condition on a row field, row state and a state-changing trigger are refused.',
+  'setLive {tree,id,live:{source,load:"view"|"enter-view"|"trigger"|"submit"|{every:5},send?,then?,else?:[{store,field}|{store:{value:field}}|{clear}|{show,is}|{close:true}|{goTo:pageId}]}} fetches in the browser; null clears. With repeat it is a live list (max only). In else a reply may take status (401; 0 is no answer). State live: loading, sending (a POST), ready, empty or error, styled by when layers. In a live row only paragraph text, an image source and a button label and link can read a field of the row; a condition on a row field, row state and a state-changing trigger are refused.',
   'setGrants [{island,source}]: GET sources a framed island may read; a person sets it.',
 ]
 
 /** The row for declared tools; `catalogue guide` adds it only for a site that has `agents` or a tool, before the last row. */
 export const TOOLS_GUIDE: readonly string[] = [
-  'setAgents {agents:{tools:true}|null} turns tools on or off; a person turns them on. setTool {tree,id,tool:{name,description,confirm?:"visitor",returns?:"text"}|null} declares a tool on a submit form, static form, trigger-loaded live node or click-trigger node; name unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >; null clears; a field takes props.description. setActs {tree,id,acts:[name]|null} offers an island\'s declared acts.',
+  'setAgents {agents:{tools:true}|null} turns tools on or off; a person turns them on. setTool {tree,id,tool:{name,description,confirm?:"visitor",returns?:"text"}|null} declares a tool on a submit form, static form, trigger-loaded live node or click-trigger node; name unique on the page, 1 to 128 of A-Z a-z 0-9 _ - .; description has no < or >; null clears; a field takes props.description. setActs {tree,id,acts:[name|{act,when:{state,is}}]|null} offers an island\'s declared acts.',
 ]
 
 /** The row for GPU effects; `catalogue guide` adds it only when the registry has the GPU capability, before the last row. */

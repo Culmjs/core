@@ -20,6 +20,8 @@ import type { checkApp, imageOriginProblems } from './app.ts'
 import type { hasSignIn } from '../document/app.ts'
 import type { checkAnchor } from './anchors.ts'
 import type { checkBarOff } from './disabled.ts'
+import type { checkComposedStarts } from './consent.ts'
+import type { checkFollows } from './follows.ts'
 import type { checkHeadingAnchors } from './headingAnchors.ts'
 import type { checkPageMenus } from './pageMenus.ts'
 import type { checkSearch } from './search.ts'
@@ -109,6 +111,8 @@ export type SiteChecks = {
   languageProblems?: typeof languageProblems
   checkPageMenus?: typeof checkPageMenus
   checkSearch?: typeof checkSearch
+  checkFollows?: typeof checkFollows
+  checkComposedStarts?: typeof checkComposedStarts
 }
 export const MAX_TRIGGERS = 8
 export type Ctx = {

@@ -17,6 +17,7 @@ import { templateIndex } from '../document/tree.ts'
 import { ASSET_RE } from '../style/decl.ts'
 import type { Registry } from '../registry/index.ts'
 import { idOf, type Obj } from './common.ts'
+import { startBad } from './consent.ts'
 import {
   ANCHOR_ONLY,
   anchorsOf,
@@ -25,6 +26,7 @@ import {
   EXPANDED_ONLY,
 } from './opening.ts'
 import { unrollEnv, unrollInstances } from './unroll.ts'
+import { runLists } from '../document/whenProps.ts'
 
 /** What `unitHover` is refused with on a text no motion splits. */
 export const UNIT_HOVER =
@@ -238,11 +240,13 @@ export const isMoot = (p: Problem, own: readonly Problem[]) =>
     o =>
       o.nodeId !== undefined &&
       o.nodeId === p.nodeId &&
-      // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
-      (o.path === 'kind'
-        ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
-        : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
-          MOOT.test(p.message)),
+      // the binding of a required box, which the tree's checks refuse in the same words
+      ((o.rule === 'surface.consent' && o.path === p.path) ||
+        // a node whose kind has to change is not told to complete that kind; a form in a form keeps its kind: it moves
+        (o.path === 'kind'
+          ? o.rule !== 'surface.nestedForm' && p.path?.startsWith('props.')
+          : /^surface\.(overlay|trigger|cursor)$/.test(o.rule ?? '') &&
+            MOOT.test(p.message))),
   )
 
 /** The list of choices in a sentence without those a surface refuses. */
@@ -442,6 +446,31 @@ export function surfaceProblems(
     if (w.tool !== undefined || w.acts !== undefined)
       no('tool', 'tools', w.tool !== undefined ? 'tool' : 'acts')
     if (w.live !== undefined) no('backend', 'live data', 'live')
+    if (objects(w.state).some(s => s.follows !== undefined))
+      refuse(
+        'trigger',
+        'A surface runs no form script, so a state there cannot follow a field: set it with a button.',
+        id,
+        { path: 'state' },
+      )
+    if (objects(w.state).some(s => s.lasts !== undefined))
+      refuse(
+        'trigger',
+        'A surface runs no timer, so a state there cannot have lasts: set it back with a button.',
+        id,
+        { path: 'state' },
+      )
+    if (isObj(w.style))
+      objects(w.style.when).forEach((x, i) => {
+        for (const k of ['disabled', 'current'])
+          if (isObj(x.props) && x.props[k] !== undefined)
+            refuse(
+              'trigger',
+              'A surface runs no script for this: show one of two buttons with hidden.',
+              id,
+              { path: `style.when.${i}.props.${k}` },
+            )
+      })
     // the children are visited on their own
     const vh = vhPath({ ...w, children: undefined })
     if (vh !== undefined) refuse('height', noHeight, id, { path: vh })
@@ -555,10 +584,10 @@ export function surfaceProblems(
       )
     /** Where a run holds one of these keys. */
     const inRun = (key: string) => {
-      const i = Array.isArray(p.runs)
-        ? p.runs.findIndex(r => isObj(r) && r[key] !== undefined)
-        : -1
-      return i < 0 ? undefined : `props.runs.${i}.${key}`
+      for (const [at, runs] of runLists(w as unknown as Node)) {
+        const i = runs.findIndex(r => isObj(r) && key in r)
+        if (i >= 0) return `${at}.${i}.${key}`
+      }
     }
     if (kind === 'field' && p.input === 'password')
       no(
@@ -567,6 +596,10 @@ export function surfaceProblems(
         'props.input',
         'Remove the field: a password is asked for on a page of the product.',
       )
+    else {
+      const start = startBad(w as unknown as Node)
+      if (start) refuse('consent', start[1], id, { path: start[0] })
+    }
     // a surface posts nothing, so a post name has nowhere to go
     if (kind === 'field' && p.post !== undefined)
       refuse(
@@ -575,6 +608,19 @@ export function surfaceProblems(
         id,
         { path: 'props.post' },
       )
+    if (kind === 'field' && p.calendar !== undefined)
+      refuse(
+        'trigger',
+        "A surface runs no date script, so a field there takes the browser's calendar: remove calendar.",
+        id,
+        { path: 'props.calendar' },
+      )
+    if (kind === 'field')
+      for (const k of ['days', 'min', 'max'])
+        if (k === 'days' ? p.days !== undefined : p[k] === 'today')
+          refuse('trigger', 'A surface runs no date script: give a date.', id, {
+            path: `props.${k}`,
+          })
     // a surface's mount takes no `dir` (surface/describe.ts leaves it out), so a text's direction would do nothing
     if (kind === 'text' && p.dir !== undefined)
       refuse(
@@ -593,6 +639,13 @@ export function surfaceProblems(
           { path },
         )
     }
+    if (p.announce !== undefined)
+      refuse(
+        'trigger',
+        'A surface announces its own changes: remove announce.',
+        id,
+        { path: 'props.announce' },
+      )
     if (kind === 'text' && p.anchor !== undefined)
       refuse(
         'anchor',
@@ -619,8 +672,10 @@ export function surfaceProblems(
       notAsset(p.poster) && 'props.poster',
       badFile(p.link) && 'props.link.file',
       badFile(p.viewAll) && 'props.viewAll.file',
-      ...(Array.isArray(p.runs) ? p.runs : []).map(
-        (r, i) => isObj(r) && badFile(r.link) && `props.runs.${i}.link.file`,
+      ...runLists(w as unknown as Node).flatMap(([at, runs]) =>
+        runs.map(
+          (r, i) => isObj(r) && badFile(r.link) && `${at}.${i}.link.file`,
+        ),
       ),
     ].find(x => typeof x === 'string')
     const FILE =

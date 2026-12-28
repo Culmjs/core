@@ -54,13 +54,20 @@ import {
 } from '../style/fonts.ts'
 import type { FontRef } from '../document/index.ts'
 import {
+  BACK_SCRIPT,
   BASE_SCRIPT,
+  CALENDAR_SCRIPT,
+  DAYS_SCRIPT,
   EMAIL_SCRIPT,
+  FOLLOW_SCRIPT,
   FORM_SCRIPT,
   KEYS_SCRIPT,
   LAYER_SCRIPT,
   OPEN_SCRIPT,
+  SAY_SCRIPT,
+  SHARE_SCRIPT,
   STATES_SCRIPT,
+  TABS_SCRIPT,
   TIMELINE_SCRIPT,
   GPU_HOST_SCRIPT,
   GPU_LOADER_SCRIPT,
@@ -140,7 +147,13 @@ import {
   withPolicy,
   type PageScript,
 } from './gpuPolicy.ts'
-import { countElements, lowerLive } from './live.ts'
+import {
+  addressValues,
+  countElements,
+  isLive,
+  lowerLive,
+  sourceOf,
+} from './live.ts'
 import {
   islandAssets,
   islandScripts,
@@ -153,6 +166,8 @@ import { siteStateOk } from '../document/app.ts'
 import { formSource, sitePolicy } from './policy.ts'
 import { lowerTools, toolMarks } from './tools.ts'
 import { toolPlans } from '../validate/index.ts'
+import { withWordings } from '../document/whenProps.ts'
+import { followIn, offers } from '../document/follows.ts'
 
 export type CompileOptions = {
   registry: Registry
@@ -638,13 +653,20 @@ export function prepare(
   // A published page leaves out untouched sample content; the editor keeps it, it says what to write.
   if (r.mode === 'live') for (const d of done) d.tree = dropSamples(d.tree)
   // a `has` entry is resolved once here, over the whole page, so every reader of the tree sees one base layer
-  const shell = resolveHas({
-    id: SHELL,
-    kind: 'box',
-    name: 'Shell',
-    slot: {},
-    children: done.map(d => d.tree),
-  })
+  const worded = withWordings(
+    resolveHas({
+      id: SHELL,
+      kind: 'box',
+      name: 'Shell',
+      slot: {},
+      children: done.map(d => d.tree),
+    }),
+  )
+  const following = surface
+    ? undefined
+    : followIn(worded, worded.children![1], doc.values)
+  const shell = following?.tree ?? worded
+  const follow = following?.follow
   parts?.colourCode(shell, doc.look, styles)
   const stylesForPage = prepareStyles(shell, {
     look: doc.look,
@@ -656,6 +678,7 @@ export function prepare(
     dir: r.rtl ? 'rtl' : undefined,
     kinds: r.kinds,
     parts,
+    ...(follow && { follow }),
     prefix,
     style: {
       fileUrl: r.links.file,
@@ -669,6 +692,7 @@ export function prepare(
     layout: surface?.layout,
     parts,
     shell,
+    ...(follow && { follow }),
     trees: shell.children!,
     ...stylesForPage,
     depth: Math.max(...done.map(d => d.depth)),
@@ -774,6 +798,7 @@ export function siteElement(
     availableMedia: p.availableMedia,
     ...(p.pictures ? { pictures: p.pictures } : {}),
     ...(plan ? { picturePlans: plan.plans, pictureMarks: plan.marks } : {}),
+    ...(p.follow ? { follow: p.follow } : {}),
     ...(missingMedia ? { missingMedia } : {}),
     ...(barred ? { barred } : {}),
     ...(formTo ? { formTo } : {}),
@@ -815,6 +840,9 @@ export function siteElement(
       class: `s-site s-scheme-${doc.look.dark}${mode === 'live' ? ' s-site--live' : ''}`,
       // The header root's states are site-wide, so they sit on this wrapper; the page and footer hold their own where they are.
       ...stateAttrs(header),
+      'data-sf': p.follow?.holds.get(header.id),
+      'data-share':
+        mode === 'live' && !p.surface ? addressValues(doc) : undefined,
     },
     [
       skip &&
@@ -962,6 +990,10 @@ export function build(
       walk(tree, w => {
         for (const x of w.style?.when ?? [])
           if (siteStateOk(x.state)) readValues.add(x.state.slice(5))
+        // what is left of a field's binding once the page is filled reads a site value
+        if (w.kind === 'field')
+          for (const r of [w.bind?.value, w.bind?.checked])
+            if (r?.from === 'value') readValues.add(r.field)
         if (w.kind === 'embed' && typeof w.props?.provider === 'string')
           embeds.add(w.props.provider)
         if (w.motion) {
@@ -976,6 +1008,12 @@ export function build(
       ? options.registry.toolScript()
       : undefined
   const agent = p.ids ? undefined : asked
+  if (agent)
+    for (const tree of p.trees)
+      walk(tree, w => {
+        for (const { when } of offers(w))
+          if (siteStateOk(when.state)) readValues.add(when.state.slice(5))
+      })
   const plans = agent && toolPlans(doc, options.registry, page.id)
   const missingMedia = new Map<string, Problem>()
   const barred: Problem[] = []
@@ -1040,8 +1078,35 @@ export function build(
         )
       : undefined
   const tools =
-    plans && lowerTools(site, plans, labelOf({ doc, lang: p.lang }, 'trap'))
+    plans &&
+    lowerTools(
+      site,
+      plans,
+      labelOf({ doc, lang: p.lang }, 'trap'),
+      p.follow?.held,
+    )
   if (keep) keep.tree = site
+  // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
+  const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
+  // a frame is granted the sources a person wrote for it, and no more: the page's grant table and the sources the live script then knows
+  const frames = mode === 'live' && !p.ids ? usedFrames(site, p.islands) : []
+  const grants = new Map(
+    frames.flatMap(f => {
+      const mine = (doc.grants ?? [])
+        .filter(g => g.island === f.def.name)
+        .map(g => g.source)
+      return mine.length ? [[f.def.name, mine] as const] : []
+    }),
+  )
+  const hasIslands = islands.length > 0 || frames.length > 0
+  // only an island in the page can read the site: a frame's origin is opaque
+  const fetchSelf = islands.some(u => u.def.fetch === 'self')
+  const islandSources = [
+    ...islands.flatMap(u => u.def.sources ?? []),
+    ...[...grants.values()].flat(),
+  ]
+  // the page needs the live script for more than what is written on it
+  const liveUsed = readValues.size > 0 || islandSources.length > 0
   const scripts: PageScript[] = []
   const timeline = motion?.playbackOnly
     ? PLAYBACK_TIMELINE_SCRIPT
@@ -1098,6 +1163,28 @@ export function build(
             anyElement(e, x => x.attrs?.command === 'show-modal')) ||
           e.attrs?.class === 's-dd',
       ) || swaps
+    // a state that follows a field, what a `when` entry switches off or marks, and a field that follows a site value
+    const follows = anyElement(site, e =>
+      ['data-sf', 'data-w', 'data-vf'].some(k => e.attrs?.[k] !== undefined),
+    )
+    const says = anyElement(
+      site,
+      e => !!e.attrs?.['data-say'] || !!e.attrs?.['data-ls'],
+    )
+    // on a page whose live script holds the site's values: one that is kept between visits, and one that a page the browser keeps for Back may show too long, as it may what a source answered to the visitor's cookies
+    const holds = !p.ids && (liveUsed || anyElement(site, isLive))
+    const tabs =
+      holds && !!doc.values?.some(v => v.keep === 'visits' && !v.secret)
+    const cookied = new Set(
+      doc.liveSources?.flatMap(s => (s.cookies ? [s.name] : [])),
+    )
+    const back =
+      holds &&
+      (!!doc.values?.some(v => v.keep !== 'view' || v.secret) ||
+        islandSources.some(s => cookied.has(s)) ||
+        anyElement(site, e => cookied.has(sourceOf(e) ?? '')))
+    const days = anyElement(site, e => !!e.attrs?.['data-day'])
+    const calendar = anyElement(site, e => !!e.attrs?.['data-cal'])
     const pattern = anyElement(
       site,
       e => e.attrs?.['data-s-pattern'] !== undefined,
@@ -1109,7 +1196,14 @@ export function build(
       (keys ? KEYS_SCRIPT : '') +
       (hover ? HOVER_SCRIPT : '') +
       (forms ? FORM_SCRIPT : '') +
-      (layers ? LAYER_SCRIPT : '')
+      (layers ? LAYER_SCRIPT : '') +
+      (follows ? FOLLOW_SCRIPT : '') +
+      (says ? SAY_SCRIPT : '') +
+      (site.attrs?.['data-share'] ? SHARE_SCRIPT : '') +
+      (tabs ? TABS_SCRIPT : '') +
+      (back ? BACK_SCRIPT : '') +
+      (days ? DAYS_SCRIPT : '') +
+      (calendar ? CALENDAR_SCRIPT : '')
     if (code) scripts.push({ name: 'base', code })
     if (states) scripts.push({ name: 'states', code: STATES_SCRIPT })
     // a picture that waits in a block that scrolls or opens; a measured page has none
@@ -1195,25 +1289,6 @@ export function build(
   const canSwap = nav && !cannotSwap.length
   // The live script and what it reads. A measured page has the markup and none of it: no script, no config.
   const siteValues = new Map((doc.values ?? []).map(v => [v.name, v]))
-  // The islands the page draws, from what was written. An island that loads from a source needs the live script and its config.
-  const islands = mode === 'live' && !p.ids ? usedIslands(site, p.islands) : []
-  // a frame is granted the sources a person wrote for it, and no more: the page's grant table and the sources the live script then knows
-  const frames = mode === 'live' && !p.ids ? usedFrames(site, p.islands) : []
-  const grants = new Map(
-    frames.flatMap(f => {
-      const mine = (doc.grants ?? [])
-        .filter(g => g.island === f.def.name)
-        .map(g => g.source)
-      return mine.length ? [[f.def.name, mine] as const] : []
-    }),
-  )
-  const hasIslands = islands.length > 0 || frames.length > 0
-  // only an island in the page can read the site: a frame's origin is opaque
-  const fetchSelf = islands.some(u => u.def.fetch === 'self')
-  const islandSources = [
-    ...islands.flatMap(u => u.def.sources ?? []),
-    ...[...grants.values()].flat(),
-  ]
   const favicon = faviconHref(options)
   const prefetch =
     mode === 'live' && !p.ids
@@ -1290,7 +1365,7 @@ export function build(
             // the config and the script tag
             2,
           {
-            used: readValues.size > 0 || islandSources.length > 0,
+            used: liveUsed,
             sources: islandSources,
             grants,
             pageHref: slug => href({ page: slug }, doc, p.links),

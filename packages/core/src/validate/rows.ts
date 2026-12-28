@@ -92,6 +92,8 @@ const ROW_CONDITION =
   'This block has a show condition on a field of the row, but a live list copies every row without judging it, so the condition would be ignored. Remove the condition and let the source return only the rows that should show.'
 const ROW_CODE =
   'This code block shows a field of the row, but a live list writes row fields into paragraph text only, so the code would stay empty. Use a paragraph for the field.'
+const ROW_ANNOUNCE =
+  'A live list draws its rows anew with each load, so a row cannot say what changed: put announce on a block around the list.'
 const ROW_STATE =
   'A live list copies its row after the page scripts have run, so a row cannot hold its own state. Move the state to a block outside the list.'
 /** The trigger verbs of `data-s-on` that the list tools do not own (a list action in a row is refused by `checkComposedLive`). */
@@ -338,7 +340,8 @@ export function checkComposedRows(
       const reportedValue = new Set<string>()
       for (const { w } of t.entries)
         for (const [k, ref] of Object.entries(isObj(w.bind) ? w.bind : {})) {
-          if (!fromValue(ref)) continue
+          // a field follows its value by a script of its own
+          if (!fromValue(ref) || w.kind === 'field') continue
           const comp =
             w.kind === 'instance'
               ? c.comps.get(w.component as string)
@@ -425,13 +428,22 @@ export function checkComposedRows(
                 ROW_FILLED[w.kind]!.includes(k)
               )
             )
-              say(w, rowBind(k), `bind.${k}`, `row-bind.${k}`)
+              say(
+                w,
+                w.kind === 'field'
+                  ? 'A live row cannot fill a field: store the record in values and bind the field to them.'
+                  : rowBind(k),
+                `bind.${k}`,
+                `row-bind.${k}`,
+              )
           if (
             w.props?.pressed !== undefined &&
             Array.isArray(w.on) &&
             w.on.some(x => isObj(x) && isObj(x.do) && 'value' in x.do)
           )
             say(w, ROW_PRESSED, 'props.pressed', 'row-pressed')
+          if (w.props?.announce === true)
+            say(w, ROW_ANNOUNCE, 'props.announce', 'row-announce')
           if (Array.isArray(w.state) && w.state.length)
             say(w, ROW_STATE, 'state', 'row-state')
           if (Array.isArray(w.on))

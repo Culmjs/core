@@ -153,6 +153,8 @@ import {
   appearRange,
   appearTrack,
 } from './appear.ts'
+import type { Follow } from '../document/follows.ts'
+import { wordings } from '../document/whenProps.ts'
 
 const DISPLAY = /^[a-z]+(-[a-z]+)*( [a-z]+(-[a-z]+)*)?$/
 /** A plug-in kind's display value, written only if it is a display keyword (or two); anything else is `block`. The plug-in is outside code. */
@@ -214,12 +216,14 @@ const ON = {
   thumbWk: '::-webkit-slider-thumb',
   thumbMz: '::-moz-range-thumb',
   ph: '::placeholder',
+  legend: '>legend',
 } as const
 /** The compile kinds of a field's own wrapper (its label or, for a radio group, its fieldset). */
 const FIELD_WRAPS = new Set<CompileKind>([
   'field',
   'field-row',
   'field-group',
+  'field-legend',
   'field-pick',
 ])
 const CENTRED = new Set<string>([
@@ -349,6 +353,8 @@ export function prepareStyles(
     plugin?: Pick<SiteStyles, 'colors' | 'shadows'>
     dir?: 'rtl'
     prefix?: string
+    /** Where a state that follows a choice has its values (`followIn`). */
+    follow?: Follow
     /** The kinds a registry's plug-ins add; a node of one is styled like any other node. */
     kinds?: ReadonlyMap<string, KindSpec>
     /** What only a site draws; absent on a surface. */
@@ -831,7 +837,8 @@ export function prepareStyles(
             site,
             at: site
               ? `:where(:root[data-v-${x.state.slice(5)}="${x.is}"])`
-              : `[data-s-${x.state}="${x.is}"]`,
+              : (ctx.follow?.at.get(w.id)?.get(`${x.state}=${x.is}`) ??
+                `[data-s-${x.state}="${x.is}"]`),
           }
     }
     // `:where()` keeps both forms at 0,1,0: the block inside the holder, and the holder itself; a site value is the root's, so only the descendant form exists.
@@ -1381,7 +1388,7 @@ export function prepareStyles(
     const isList = w.kind === 'list' || (w.kind === 'column' && !!w.repeat)
     const atRules = (
       keys: readonly (keyof Decl)[],
-      on?: 'mark' | 'thumbWk' | 'thumbMz' | 'ph',
+      on?: Exclude<keyof typeof ON, 'summary'>,
       own = false,
     ): {
       min: number
@@ -1612,6 +1619,26 @@ export function prepareStyles(
       })
     if (placed && aligned(''))
       more.push({ key: `aligned|${aligned('')}`, rules: aligned })
+    // the words of a `when` entry in place of the block's own, each wording in a span: a later entry wins
+    const worded = wordings(w).flatMap(({ i }, k) => {
+      const where = whenAt(st.when![i]!)
+      return where ? [{ ...where, k: k + 1 }] : []
+    })
+    if (worded.length)
+      more.push({
+        key: `words|${JSON.stringify(worded)}`,
+        rules: cls =>
+          `.${cls} .s-w:not(.s-w0){display:none}` +
+          worded
+            .map(({ at, site, k }) => {
+              const to = (tail: string) =>
+                whenSels(at, site, cls)
+                  .map(s => `${s} .s-w${tail}`)
+                  .join(',')
+              return `${to(`:not(.s-w${k})`)}{display:none}${to(`.s-w${k}`)}{display:inline}`
+            })
+            .join(''),
+      })
     // the browser gives `code` a font of its own, so the block's would not reach the words
     if (isCode)
       more.push({
@@ -2207,31 +2234,31 @@ export function prepareStyles(
           : undefined,
       )
       // the placeholder is the control's `::placeholder`, a class of its own so each layer, state and `when` is written by the one machinery
+      // the question of a radio group is written the same way, from the group's own class
+      const legend =
+        props.input === 'radio' && declsOf(st).some(d => d.legend !== undefined)
       if (
-        !ticked &&
-        !range &&
-        props.input !== 'select' &&
-        (!!props.placeholder ||
-          declsOf(st).some(d => d.placeholder !== undefined))
+        legend ||
+        (!ticked &&
+          !range &&
+          props.input !== 'select' &&
+          (!!props.placeholder ||
+            declsOf(st).some(d => d.placeholder !== undefined)))
       ) {
+        const on: 'legend' | 'ph' = legend ? 'legend' : 'ph'
+        const kind = `field-${on}` as const
+        const keys = [legend ? 'legend' : 'placeholder'] as const
         const ph = noRules()
         for (const v of VARIANTS) {
           if (!OWN(spec, v)) continue
-          const s = declCss(
-            pick(st[v], ['placeholder']),
-            declStyle,
-            v !== 'base',
-          )
+          const s = declCss(pick(st[v], keys), declStyle, v !== 'base')
           if (s) ph[v].push(s)
         }
-        const pw = whenRules(['placeholder'], false).map(x => ({
-          ...x,
-          on: 'ph' as const,
-        }))
-        const pa = atRules(['placeholder'], 'ph')
+        const pw = whenRules(keys, false, kind).map(x => ({ ...x, on }))
+        const pa = atRules(keys, on)
         add(
-          `${w.id}:ph`,
-          'field-ph',
+          `${w.id}:${on}`,
+          kind,
           ph,
           pw.length || pa.length
             ? {
@@ -2623,7 +2650,7 @@ export function prepareStyles(
           ? `.${c}${marked}`
           : // a tick box's or radio group's wrapper is never `:checked` or `:user-invalid` itself; a select's `option` always is `:checked`
             (v === 'checked' || v === 'invalid') &&
-              (k === 'field-row' || k === 'field-group')
+              (k === 'field-row' || k === 'field-group' || k === 'field-legend')
             ? `.${c}:where(:has(input${tails.get(v)!.slice(7, -1)}))`
             : // a text field's label is never invalid itself: its control inside is
               v === 'invalid' && (k === 'field' || k === 'field-pick')

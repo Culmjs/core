@@ -60,6 +60,7 @@ export type CompileKind =
   | 'field-rthumb'
   | 'field-gthumb'
   | 'field-ph'
+  | 'field-legend'
   | 'field-pick'
   | 'pattern'
   | 'run'
@@ -138,6 +139,7 @@ export const PSEUDO: Partial<Record<CompileKind, string>> = {
   'field-rthumb': '::-webkit-slider-thumb',
   'field-gthumb': '::-moz-range-thumb',
   'field-ph': '::placeholder',
+  'field-legend': '>legend',
 }
 /** The kinds of a field's control element (a rule of a state it is in, not its row's): the native box, a drawn one, a switch, and their marks. */
 export const ON_CONTROL = new Set<CompileKind>([

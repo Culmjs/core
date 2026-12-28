@@ -15,7 +15,7 @@ A node in a file is `{ "id", "kind", "props"?, "style"?, "children"? }`, and may
 | `table`                | `table-row`                                                       | `header`, `rowHeader`, `caption`                                                                                             |
 | `table-row`            | `table-cell`                                                      |                                                                                                                              |
 | `table-cell`           | Anything                                                          | `span`                                                                                                                       |
-| `text`                 |                                                                   | `level` (`h1` to `h6`, `p`, `span`, `code`), `language`, `runs`, `textStyle`, `anchor`, `lang`                               |
+| `text`                 |                                                                   | `level` (`h1` to `h6`, `p`, `span`, `code`), `language`, `runs`, `textStyle`, `anchor`, `lang`, `visuallyHidden`             |
 | `image`                |                                                                   | `assetId` or `src`, `alt`, `fit`, `width`, `height`, `link`                                                                  |
 | `icon`                 |                                                                   | `name`, `label`, `link`                                                                                                      |
 | `button`               | Up to 4 `shape`                                                   | `label`, `link`, `icon`, `iconAfter`, `iconOnly`, `opens`, `command`, `type`, `tabs`                                         |
@@ -59,6 +59,8 @@ The words of a `text` are `runs`, each a piece with its own style or link:
 ```
 
 A run's `style` takes `weight` (100 to 900 in hundreds), `italic`, `underline`, `strike`, `upper`, `smallCaps`, `color`, `size`, `font`, `letterSpacing`, `bg`, `radius`, `baseline` (`super` or `sub`), `underlineColor`, `underlineOffset` and `nowrap`. `{ "br": true }`, a run of its own, starts a new line. Beside `text`, a run may have `link`, `bind`, `bindHref`, `code` and `lang`. A run with `math`, plain MathML, has no `text`.
+
+`"visuallyHidden": true` on a text keeps its words for a screen reader and draws nothing: "Opens in a new tab" beside an icon, or the name a dialog's `labelledBy` points at. It takes no link and no motion.
 
 Some styles for a printed page, in `style.base` of a text:
 
@@ -196,7 +198,7 @@ A `list` or a `table` with `repeat` draws one child for each row. Inside it, `bi
 - `from` is `item` (the row), `site` (a value the host passes in `data.values`) or `value` (a value of [live-data.md](app/live-data.md)). `outer: 1` reads the row of the list around this one.
 - `repeat` takes `source`, `filter`, `exclude`, `sort`, `skip`, `max` (at most 200) and `group`.
 - **A table repeats its last row.** Put `repeat` on the `table`. The rows before the last one are drawn once, so they are the head.
-- What takes a `bind`: `link` of a `box`, `row`, `column`, `icon`, `image` and `button`; `src`, `alt` and `fallback` of an `image`; `label` of a `button`; `summary` of a `details`; the settings of a piece, on a use; and `tag` of a block a filter button looks at. A chart takes none.
+- What takes a `bind`: `link` of a `box`, `row`, `column`, `icon`, `image` and `button`; `src`, `alt` and `fallback` of an `image`; `label` of a `button`; `summary` of a `details`; `value` and `checked` of a [`field`](forms.md#a-field-that-starts-from-data); the settings of a piece, on a use; and `tag` of a block a filter button looks at. A chart takes none.
 
 ## A place in the parent
 

@@ -1,4 +1,5 @@
 import { postedName, walk, type Link } from '../document/index.ts'
+import { WEEKDAYS } from '../document/kinds.ts'
 import { fieldRole, isTextarea } from '../document/tools.ts'
 import { nameOk } from '../document/app.ts'
 import { langOf } from '../document/languages.ts'
@@ -342,6 +343,9 @@ function unname(
     }
 }
 
+/** The controls with no words of their own, which take no `dir`. */
+const NO_TEXT = ['checkbox', 'radio', 'switch', 'range']
+
 function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
   // a link or a trigger that points at the field lands on its control, which takes the focus (the first choice of a radio group)
   const { id: target, ...attrs } = all
@@ -396,13 +400,25 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
         : str(p.placeholder) || undefined,
     // a field with a placeholder and no label shows none; the placeholder names it for a screen reader
     'aria-label': bare ? str(p.placeholder) : undefined,
-    required: p.required ? '' : undefined,
+    // while a followed state hides it, a field must not hold the form back: the script says `required` when it shows
+    required: p.required && !ctx.follow?.asked.has(w.id) ? '' : undefined,
+    'data-req': p.required && ctx.follow?.asked.has(w.id) ? '' : undefined,
+    dir:
+      !NO_TEXT.includes(p.input as string) &&
+      (p.dir === 'ltr' || p.dir === 'rtl')
+        ? p.dir
+        : undefined,
     // the editor disables every control; `data-off` marks the one whose prop is on, which the `disabled` layer follows there
     disabled: ctx.mode === 'edit' || p.disabled === true ? '' : undefined,
     'data-off': ctx.mode === 'edit' && p.disabled === true ? '' : undefined,
     // the name a live form sends this field under
     'data-key': nameOk(p.key) ? p.key : undefined,
   }
+  // A question that waits for an answer holds no choice made in advance: with scripts off it would be sent though nobody was asked. The script sets it when the question
+  // first shows. A range keeps its own, since a browser sends some number for it in any case, and a field that follows a site value takes that.
+  const later = ctx.mode !== 'edit' && !!ctx.follow?.asked.has(w.id)
+  const first = (v: string | undefined | false) =>
+    later && v && attrs['data-vf'] === undefined ? v : undefined
   // what a browser may fill a select or a message with; an input writes its own, below
   const fill = {
     autocomplete: ctx.surface ? undefined : str(p.autocomplete) || undefined,
@@ -429,14 +445,14 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       // the icon (if any) is drawn beside the select, in a holder that places it
       withIcon(
         // the blank first choice holds the placeholder: a required select with nothing chosen is invalid
-        el('select', { ...input, ...fill }, [
+        el('select', { ...input, ...fill, 'data-pre': first(str(p.value)) }, [
           el('option', { value: '' }, [str(p.placeholder)]),
           ...options.reduce<HtmlNode[]>((out, o) => {
             const opt = el(
               'option',
               {
                 value: str(o.value),
-                selected: start(o.value) ? '' : undefined,
+                selected: !later && start(o.value) ? '' : undefined,
               },
               [str(o.label)],
             )
@@ -461,7 +477,8 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
           ...input,
           type: 'checkbox',
           role: choice === 'switch' ? 'switch' : undefined,
-          checked: p.checked === true ? '' : undefined,
+          checked: !later && p.checked === true ? '' : undefined,
+          'data-pre': first(p.checked === true && 'true'),
         },
       },
       more ? el('span', { class: 's-words' }, [label, ...under]) : label,
@@ -471,6 +488,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       'fieldset',
       {
         ...attrs,
+        class:
+          [attrs.class, ctx.classOf.get(`${w.id}:legend`)]
+            .filter(Boolean)
+            .join(' ') || undefined,
         'aria-label': input['aria-label'],
         'aria-describedby': described['aria-describedby'],
       },
@@ -486,7 +507,8 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
                 'aria-label': undefined,
                 type: 'radio',
                 value: str(o.value),
-                checked: start(o.value) ? '' : undefined,
+                checked: !later && start(o.value) ? '' : undefined,
+                'data-pre': first(start(o.value) && str(o.value)),
               },
             },
             str(o.label),
@@ -500,6 +522,7 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
       ? INPUT[p.input]
       : undefined
   const bound = (k: string) =>
+    p[k] !== 'today' &&
     kind &&
     (p.input === 'number' || p.input === 'date' || p.input === 'range') &&
     p[k] !== undefined
@@ -515,9 +538,10 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             ...input,
             rows: typeof p.rows === 'number' ? p.rows : 3,
             ...fill,
+            'data-pre': first(str(p.value)),
           },
           // an HTML parser drops one newline straight after the tag, so a page writes a text that starts with one with another; a surface builds its elements with no parser
-          typeof p.value === 'string' && p.value
+          !later && typeof p.value === 'string' && p.value
             ? [(p.value[0] === '\n' && !ctx.surface ? '\n' : '') + p.value]
             : [],
         )
@@ -526,6 +550,11 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
           attrs: {
             ...input,
             type: kind?.type ?? (role === 'email' ? 'email' : undefined),
+            'data-cal':
+              kind?.type === 'date' && p.calendar === 'persian' && !ctx.surface
+                ? 'persian'
+                : undefined,
+            'data-day': kind?.type === 'date' ? dayRule(p, ctx) : undefined,
             min: bound('min'),
             max: bound('max'),
             // a surface takes any number where none is set: the browser's own step of 1 would refuse 12.5
@@ -536,9 +565,15 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
             value:
               p.input === 'range'
                 ? bound('value')
-                : typeof p.value === 'string' && p.input !== 'password'
+                : !later &&
+                    typeof p.value === 'string' &&
+                    p.input !== 'password'
                   ? p.value
                   : undefined,
+            'data-pre':
+              p.input === 'range' || p.input === 'password'
+                ? undefined
+                : first(str(p.value)),
             // Only a `name` the author wrote: a field with none also posts as `name`, and may hold anything. A surface sends nothing, and its host takes no `autocomplete`.
             autocomplete: ctx.surface
               ? undefined
@@ -553,6 +588,18 @@ function field({ p, attrs: all, ctx, w }: Build): HtmlNode {
         },
     ...under,
   ])
+}
+
+/** What the days part of the page script reads of a date field. The build reads no clock: with scripts off the server judges the day. */
+function dayRule(p: Build['p'], ctx: Build['ctx']): string | undefined {
+  if (ctx.surface) return
+  const days = Array.isArray(p.days) ? p.days.map(d => WEEKDAYS.indexOf(d)) : []
+  const rule = {
+    ...(p.min === 'today' && { min: 1 }),
+    ...(p.max === 'today' && { max: 1 }),
+    ...(days.length && { days, say: labelOf(ctx, 'wrongDay') }),
+  }
+  return Object.keys(rule).length ? JSON.stringify(rule) : undefined
 }
 
 function details({ w, p, attrs, cls, kids, ctx }: Build): HtmlNode {

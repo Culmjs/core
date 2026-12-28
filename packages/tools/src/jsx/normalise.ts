@@ -1251,7 +1251,14 @@ export function normalise(wants: Want[], c: Cx): void {
       for (const [key, setting] of Object.entries(spec.props))
         if (setting.type === 'link' && w.props[key] !== undefined)
           w.props[key] = linkValue(w.props[key])
-    if (Array.isArray(w.props.runs)) {
+    // the words of a `when` entry are read as the text's own
+    for (const p of [
+      w.props,
+      ...(Array.isArray(w.layers.when) ? (w.layers.when as Obj[]) : []).map(
+        e => (isObj(e) ? e.props : undefined),
+      ),
+    ]) {
+      if (!isObj(p) || !Array.isArray(p.runs)) continue
       const t: Want = {
         ...w,
         kind: 'text',
@@ -1260,7 +1267,7 @@ export function normalise(wants: Want[], c: Cx): void {
         layers: {},
         children: [],
       }
-      w.props.runs = (w.props.runs as Obj[]).map(r =>
+      p.runs = (p.runs as Obj[]).map(r =>
         isObj(r)
           ? {
               ...r,

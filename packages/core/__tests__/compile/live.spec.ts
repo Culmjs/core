@@ -294,7 +294,8 @@ test('every row binding is marked in the template or refused by validation', () 
   let marked = 0
   for (const [kind, spec] of Object.entries(KINDS))
     for (const key of spec.bindable) {
-      if (!Object.hasOwn(spec.props, key)) continue
+      // a field stands in a form: `boundFields.spec.ts` holds its refusal
+      if (!Object.hasOwn(spec.props, key) || kind === 'field') continue
       const bound: Node = {
         ...node('b', kind as Node['kind']),
         props: Object.fromEntries(
@@ -429,6 +430,33 @@ test('secret_never_in_html', () => {
   assert.deepEqual(configOf(r.html).v.token, ['text', '', 'view', 'api'])
   assert.deepEqual(configOf(r.html).v.theme, ['text', 'light', 'tab'])
   assert.match(r.html, /<html [^>]*data-v-token="unset"/)
+})
+
+test('a store map is written out as single entries, which the live script reads', () => {
+  const node = (then: unknown[]) =>
+    ({
+      ...liveList(),
+      live: { source: 'items', load: 'view', rows: 'rows', then },
+    }) as Node
+  const values = [THEME, { ...THEME, name: 'eta' }]
+  const last = { clear: 'theme' }
+  assert.equal(
+    compile(
+      withApp([node([{ store: { theme: 'a', eta: 'b' } }, last])], { values }),
+    ).html,
+    compile(
+      withApp(
+        [
+          node([
+            { store: 'theme', field: 'a' },
+            { store: 'eta', field: 'b' },
+            last,
+          ]),
+        ],
+        { values },
+      ),
+    ).html,
+  )
 })
 
 test('form_has_no_action', () => {

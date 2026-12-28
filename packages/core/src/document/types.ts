@@ -481,6 +481,15 @@ export type Decl = Partial<{
     size?: number
     weight?: number
   }
+  // Radio fields only. The words of the question (the `legend`), apart from its choices.
+  legend: {
+    size?: number
+    weight?: number
+    color?: Color
+    font?: FontRef
+    lineHeight?: number
+    letterSpacing?: number
+  }
   // Text, email, password, search and number fields and a message (not a date, checkbox, radio, switch, range or select). The colour of the placeholder, in every layer a field takes: the pseudo-element is its own class on the control. The text is the field's `props.placeholder`.
   placeholder: Color
   // A field's control and a button. The colour scheme the browser draws its own parts in (a date's picker, a number's spin buttons, a link's focus ring): `light` or `dark` whatever the page's, or `normal`, the browser's default (light unless the page has a `color-scheme` meta); leave it unset to follow the page.
@@ -506,11 +515,18 @@ export type Decl = Partial<{
     lag?: number
   }
 }>
+/** An act an island offers: its name in the island's own list, or that name and the state or site value it is offered for. */
+export type Offered =
+  string | { act: string; when?: { state: string; is: string } }
 /** A state a block holds: on or off, or one of a list. Names and values match `^[a-z0-9-]{1,32}$`; `"on-off"` has the values `on` and `off`. */
 export type StateDecl = {
   name: string
   values: string[] | 'on-off'
   initial: string
+  /** The id of a field, or of a block with fields, inside the block that holds the state: its value follows what is chosen there, or whether it is right. */
+  follows?: string
+  /** After this many ms (3000 to 60000) any other value goes back to `initial`; setting it again starts the time again. */
+  lasts?: number
 }
 /** `scroll` takes `progress` only; `change` goes on a field and changes or clears a site value, or reloads a live node. */
 export type TriggerEvent =
@@ -557,10 +573,18 @@ export type Trigger = { on: TriggerEvent; do: TriggerDo }
 export type When = {
   state: string
   is: string
-  decl: Decl
+  /** May be left out beside `props`. */
+  decl?: Decl
   hover?: Decl
   dark?: Decl
   darkHover?: Decl
+  /** What the block says while the entry holds: other words on a text (`runs`) or a button (`label`). */
+  props?: {
+    disabled?: boolean
+    current?: boolean
+    label?: string
+    runs?: Run[]
+  }
 }
 
 /** A layer that applies while the nearest block above with `queryWidth` is at least `min` px wide (120 to 2000, a whole number). Later entries win. */
@@ -1008,7 +1032,7 @@ export type Node = {
   live?: Live
   tool?: Tool
   /** In-page island only: names of acts the island declares. */
-  acts?: string[]
+  acts?: Offered[]
   /**
    * This node must stay in the site: it is not hidden, and operations refuse to remove it. A `form` and a `field` count as required unless marked `false`.
    * Unrelated to the `required` setting of a `field` node (in `props`), which makes the input mandatory for a visitor. Both can be present.
@@ -1128,6 +1152,8 @@ export type Language = {
     /** What a browser says at a field left empty, and at one filled in wrongly; the browser's own words, in the visitor's language, when unset. */
     missing?: string
     wrong?: string
+    /** What a date field says of a day that is not one of its `days`; `{days}` is where their names go. */
+    wrongDay?: string
     /** The cookie prompt of a site that loads a vendor script: its region's name, its sentence (ending where the vendors' names follow), and the two buttons. */
     consent?: string
     consentText?: string

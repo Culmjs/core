@@ -52,7 +52,7 @@ const BAD: [string, SiteDocument, string][] = [
     // a surface keeps the list-shape refusal, so the row needs one only checkApp gives
     'a backend with an ftp address',
     siteWith([], { backends: [{ name: 'api', url: 'ftp://x.example.org' }] }),
-    'A backend address is https://host[:port][/base], or http://localhost[:port], with no user name, query, fragment or wildcard.',
+    'A backend address is https://host[:port][/base], http://localhost[:port], or a path of this site such as /api, with no user name, query, fragment or wildcard.',
   ],
   [
     'an image outside its origins',

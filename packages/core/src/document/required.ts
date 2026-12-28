@@ -9,6 +9,7 @@ import type {
   SiteStyles,
   Style,
 } from './types.ts'
+import { runLists } from './whenProps.ts'
 
 /** Whether the node must stay in the site: marked `true`, or a form or field not marked `false` (a field also needs its form not marked `false`). With `explicitOnly`, only marked `true`. */
 export function isRequired(
@@ -229,12 +230,11 @@ export function* nodeSizes(n: Node): Iterable<{ size: number; path: string }> {
           ],
       ),
     ),
-    ...arr(isObj(n.props) ? n.props.runs : undefined).map(
-      (r, i) =>
-        [`props.runs.${i}.style`, isObj(r) ? r.style : undefined] as [
-          string,
-          unknown,
-        ],
+    ...runLists(n).flatMap(([at, runs]) =>
+      runs.map((r, i): [string, unknown] => [
+        `${at}.${i}.style`,
+        isObj(r) ? r.style : undefined,
+      ]),
     ),
   ]
   for (const [at, d] of decls) yield* sizesOf(d, at)

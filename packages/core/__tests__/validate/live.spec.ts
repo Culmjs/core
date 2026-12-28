@@ -431,6 +431,42 @@ test('a reply stores into, or clears, a declared value; show sets a state it can
   )
 })
 
+test('a store map keeps a whole record, and is refused where it is unclear', () => {
+  const values = [
+    TOKEN,
+    ...['status', 'eta'].map((name): SiteValue => ({
+      name,
+      type: 'text',
+      initial: '',
+      keep: 'view',
+    })),
+  ]
+  const sends = (then: unknown[], key = 'then') =>
+    site([form({ ...SIGN_IN, then: [], [key]: then })], { values })
+  const map = { store: { status: 'status', eta: 'arrives' } }
+  assert.deepEqual(found(sends([map])), [])
+  assert.deepEqual(found(sends([map], 'else')), [])
+  const bad = (then: unknown[], path: string, words: RegExp, key?: string) => {
+    const ps = validateSite(sends(then, key), reg)
+    assert.deepEqual(
+      ps.map(p => [p.code, p.path]),
+      [['INVALID_NODE', path]],
+    )
+    assert.match(ps[0]!.message, words)
+  }
+  bad([{ ...map, field: 'x' }], 'live.then.0.field', /remove field/)
+  bad([{ store: {} }], 'live.then.0', /1 to 32/)
+  const many = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, 'x']))
+  bad([{ store: many(33) }], 'live.then.0', /1 to 32/)
+  bad([{ store: { nope: 'x' } }], 'live.then.0.store.nope', /not declared/)
+  bad([{ store: { eta: '__proto__' } }], 'live.then.0.store.eta', /field/)
+  bad([map, { store: 'eta', field: 'b' }], 'live.then.1.store', /"eta" twice/)
+  bad([{ ...map, status: 401 }], 'live.else.0.status', /one value/, 'else')
+  // a value kept for the view is lost by a full load, in a map as in a single entry
+  bad([map, { goTo: 'home' }], 'live.then.0.store.status', /full/)
+})
+
 test('send takes a value, a field or a text; a field only on a form with that key', () => {
   const n: Node = {
     ...text('t', 'x'),

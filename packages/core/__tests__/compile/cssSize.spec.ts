@@ -52,6 +52,8 @@ const LONG_FORM =
   ':where(.s-site) :where(blockquote){margin:0}:where(.s-site) :where(th,caption){text-align:inherit}'
 const PICTURE =
   ':where(.s-pic,.s-pic-w){height:auto}:where(.s-pic-w){width:auto}'
+const CALENDAR =
+  ':where(.s-cal){display:flex;flex-wrap:wrap;gap:8px}.s-cal>select{width:auto;flex:1 1 auto;min-width:0}'
 const TWO =
   ':where(.s-two){--s-ar:var(--s-ar-w)}:where(.s-two>svg:last-of-type){display:none}@media (max-width:600px){:where(.s-two){--s-ar:var(--s-ar-p)}:where(.s-two>svg:first-of-type){display:none}:where(.s-two>svg:last-of-type){display:inline}}'
 // code reads left to right on a right-to-left page (beta.11)
@@ -79,6 +81,7 @@ test("baseCss with every group equals beta.3's BASE_CSS, and the form link's rul
   // the skip rule (beta.9) and a field's help and error code among words a linked button's label, quotes and table heads, a picture's own size and the two views of a chart (beta.11) are groups of their own; beta.3 had none
   const everyRule = baseCss(all)
     .replace(SKIP, '')
+    .replace(CALENDAR, '')
     .replace(HELP, '')
     .replace(CODE, '')
     .replace(LABEL, '')

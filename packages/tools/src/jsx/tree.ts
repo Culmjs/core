@@ -599,7 +599,7 @@ const some = (o: Obj) => Object.keys(o).length > 0
 function updateWhen(
   from: Obj[],
   to: Obj[],
-  set: (when: Obj, decl: Obj) => void,
+  set: (when: Obj, change: Obj) => void,
   say: (message: string) => void,
 ) {
   if (canon(from) === canon(to)) return
@@ -609,7 +609,8 @@ function updateWhen(
     return say(
       `when names the state "${twice.state as string}" being "${twice.is as string}" twice: write one entry for each state and value.`,
     )
-  const parts = (e: Obj) => WHEN_PARTS.filter(p => some((e[p] as Obj) ?? {}))
+  const all = [...WHEN_PARTS, 'props'] as const
+  const parts = (e: Obj) => all.filter(p => some((e[p] as Obj) ?? {}))
   // an entry that sets nothing draws nothing, and no operation can store one
   const kept = to.filter(e => parts(e).length)
   const among = (list: Obj[], e: Obj) => list.find(x => key(x) === key(e))
@@ -626,24 +627,26 @@ function updateWhen(
   const at = (e: Obj, part: string) => ({
     state: e.state,
     is: e.is,
-    ...(part !== 'decl' && { layer: part }),
+    ...(part !== 'decl' && part !== 'props' && { layer: part }),
   })
+  const field = (part: string) => (part === 'props' ? 'props' : 'decl')
   for (const e of gone) {
     const held = parts(e)
     for (const part of held.length ? held : ['decl'])
-      set(
-        at(e, part),
-        Object.fromEntries(
+      set(at(e, part), {
+        [field(part)]: Object.fromEntries(
           Object.keys((e[part] as Obj) ?? {}).map(k => [k, null]),
         ),
-      )
+      })
   }
   for (const e of kept) {
     const was = gone.includes(among(from, e)!) ? undefined : among(from, e)
-    const changes = WHEN_PARTS.map(part => ({
-      part,
-      decl: delta((was?.[part] as Obj) ?? {}, (e[part] as Obj) ?? {}),
-    })).filter(x => some(x.decl))
+    const changes = all
+      .map(part => ({
+        part,
+        decl: delta((was?.[part] as Obj) ?? {}, (e[part] as Obj) ?? {}),
+      }))
+      .filter(x => some(x.decl))
     // what sets something goes before what only clears, so the entry never passes through empty and keeps its place
     const sets = (x: { decl: Obj }) =>
       Object.values(x.decl).some(v => v !== null)
@@ -651,7 +654,7 @@ function updateWhen(
       ...changes.filter(sets),
       ...changes.filter(x => !sets(x)),
     ])
-      set(at(e, part), decl)
+      set(at(e, part), { [field(part)]: decl })
   }
 }
 
@@ -692,7 +695,7 @@ function update(
   updateWhen(
     (s.when as Obj[] | undefined) ?? [],
     (w.layers.when as Obj[] | undefined) ?? [],
-    (when, decl) => push({ op: 'setStyle', layer: { when }, decl }),
+    (when, change) => push({ op: 'setStyle', layer: { when }, ...change }),
     said => errs.push(new JsxError(said, w.at, w.path)),
   )
   const x = o as unknown as Obj

@@ -51,9 +51,11 @@ In a kept island, every element of the fallback whose node id is plain (lowercas
 
 `fetch: "self"` says the module reads files of its own site, with `fetch('/…')`. A page that draws such an island in the page puts `'self'` in `connect-src` ([policy.md](policy.md)). The policy is one text for the whole site, so every page of a site that draws one anywhere has it. It opens only the site's own origin: other origins stay closed unless the site declares them as backends. A framed island ignores `fetch`: its frame has an opaque origin, so the site is not its own, and the policy does not open for it.
 
+Culm does not see what such a `fetch` brings, so it alone does not make a page [check itself on Back](live-data.md#a-page-that-comes-back): for personal data, declare the address as a live source with `cookies: true`, name it in the island's `sources` and load it with `ctx.load`, or let the module call `location.reload()` on a `pageshow` event whose `persisted` is true.
+
 ### Acts
 
-An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node ([actions.md](actions.md)). A framed island offers none.
+An in-page island can declare **acts**, which a page offers as tools with `acts: ["name"]` on the island node, each always or [while a state or a site value holds](actions.md). A framed island offers none.
 
 ```json fragment
 "acts": [

@@ -77,7 +77,7 @@ export function renderedFacts(
       String(el.attrs?.class).split(' ').includes(cls)
     const s = styled ? w.style : undefined
     const native = scrollingLayer(el)
-    const rules = (s?.when ?? []).flatMap(({ decl, state, is }) => {
+    const rules = (s?.when ?? []).flatMap(({ decl = {}, state, is }) => {
       const scroll = overflow(decl)
       return scroll !== undefined || decl.hidden !== undefined
         ? [{ decl, scroll, guard: guard(w, state, is) }]

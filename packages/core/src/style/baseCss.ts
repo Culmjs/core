@@ -15,6 +15,7 @@ export const BASE_GROUPS = [
   'marker',
   'form',
   'skip',
+  'calendar',
   'help',
   'code',
   'label',
@@ -143,6 +144,11 @@ const RULES: readonly (readonly [rule: string, group?: BaseGroup])[] = [
   [
     ':where(.s-site) :where(form button[type=submit]){display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.6em 1.2em;border:1px solid currentColor;border-radius:var(--s-radius,6px);background:color-mix(in srgb,currentColor 8%,transparent);font-weight:600}',
     'form',
+  ],
+  // the three lists of a date in another calendar: their own class may be as wide as the block
+  [
+    ':where(.s-cal){display:flex;flex-wrap:wrap;gap:8px}.s-cal>select{width:auto;flex:1 1 auto;min-width:0}',
+    'calendar',
   ],
   // the words under a control: help in the text's own colour, an error in a red mixed with it, so it reads on a light or a dark page
   [

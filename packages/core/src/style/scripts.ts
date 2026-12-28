@@ -1,4 +1,5 @@
 import type { FontRef, Node } from '../document/index.ts'
+import { runLists, wordings } from '../document/whenProps.ts'
 import { heldFont, type SiteFont, type SiteFonts } from './fonts.ts'
 
 const hex = (s: string, fill: string) => parseInt(s.replaceAll('?', fill), 16)
@@ -51,16 +52,16 @@ const SCRIPTS: Record<
 }
 
 /**
- * Every text a node shows, joined by spaces: a text's runs, a button's label and the words it shows while it works and once done, a field's
+ * Every text a node shows, joined by spaces: a text's runs, a button's label and the words it shows while it works and once done, the words either has for a state, a field's
  * label, placeholder, choices and the groups of the choices, a details block's summary, and the strings an instance sets. An icon's or a shape's label is only read aloud.
  */
 export const textOf = (n: Node): string => {
   const p = n.props ?? {}
-  const runs = Array.isArray(p.runs)
-    ? (p.runs as { text?: string }[]).map(r => r.text ?? '').join('')
-    : ''
   return [
-    runs,
+    ...runLists(n).map(([, runs]) =>
+      (runs as { text?: string }[]).map(r => r.text ?? '').join(''),
+    ),
+    ...wordings(n).map(x => x.label),
     n.kind === 'icon' || n.kind === 'shape' ? '' : p.label, // an icon's or a shape's label is read aloud (aria-label), not drawn
     p.placeholder,
     p.busy,

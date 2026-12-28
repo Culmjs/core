@@ -10,12 +10,19 @@ import {
   CONTOURS_SOURCE,
 } from '../packages/core/src/registry/gpuBuiltins.ts'
 import {
+  BACK_SOURCE,
   BASE_SOURCE,
+  CALENDAR_SOURCE,
+  DAYS_SOURCE,
   EMAIL_SOURCE,
   FORM_SOURCE,
   KEYS_SOURCE,
   LAYER_SOURCE,
+  FOLLOW_SOURCE,
   OPEN_SOURCE,
+  SAY_SOURCE,
+  SHARE_SOURCE,
+  TABS_SOURCE,
 } from '../packages/core/src/scripts/base.ts'
 
 const dir = new URL('../packages/core/src/scripts/', import.meta.url)
@@ -233,6 +240,13 @@ export function render(checked = RELEASE_CHECKED): string {
     KEYS_SCRIPT: minify(KEYS_SOURCE),
     FORM_SCRIPT: minify(FORM_SOURCE),
     LAYER_SCRIPT: minify(LAYER_SOURCE),
+    FOLLOW_SCRIPT: minify(FOLLOW_SOURCE),
+    CALENDAR_SCRIPT: minify(CALENDAR_SOURCE),
+    DAYS_SCRIPT: minify(DAYS_SOURCE),
+    SAY_SCRIPT: minify(SAY_SOURCE),
+    SHARE_SCRIPT: minify(SHARE_SOURCE),
+    TABS_SCRIPT: minify(TABS_SOURCE),
+    BACK_SCRIPT: minify(BACK_SOURCE),
     HOVER_SCRIPT: ';' + shipHost('hoverHost', 'hostHover', 'document'),
     STATES_SCRIPT: shipHost(),
     PICTURES_SCRIPT: shipHost('picturesHost', 'hostPictures'),

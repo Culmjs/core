@@ -10,7 +10,7 @@ import {
 } from '../document/index.ts'
 import { CLOSEDBY, LAYERS, isLinked, isOff } from '../document/kinds.ts'
 import { orderedChildren, targetOf } from '../document/tree.ts'
-import { nameOk } from '../document/app.ts'
+import { flatReplies, nameOk } from '../document/app.ts'
 import {
   dialogName,
   droppedSampleText,
@@ -289,7 +289,12 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   if (own.length) out['data-l-on'] = own.join(' ')
   // a live node: its setting for the live script, the state it holds, and (for a list) the most rows the repeat asks for
   if (isObj(w.live)) {
-    out['data-l'] = JSON.stringify(w.live)
+    const { live } = w
+    out['data-l'] = JSON.stringify({
+      ...live,
+      ...(Array.isArray(live.then) ? { then: flatReplies(live.then) } : {}),
+      ...(Array.isArray(live.else) ? { else: flatReplies(live.else) } : {}),
+    })
     out['data-s-live'] = 'loading'
     const max = w.repeat?.max
     if (typeof max === 'number' && Number.isInteger(max) && max >= 0)
@@ -416,6 +421,11 @@ function draw(
     typeof p.tip === 'string' && p.tip && Object.hasOwn(spec.props, 'tip')
       ? p.tip.slice(0, 120)
       : undefined
+  const followed = [
+    ...(ctx.follow?.tables.get(w.id) ?? []),
+    // an act is a tool, which a page has only when the site turns them on
+    ...((ctx.tools?.has(w.id) && ctx.follow?.acts.get(w.id)) || []),
+  ]
   const attrs: Attrs = {
     class: classOf.get(w.id),
     'data-id': mode === 'edit' || ctx.ids ? w.id : undefined,
@@ -454,6 +464,14 @@ function draw(
         : true,
     // a surface host reads which action was pressed here; only validated surfaces have one, and a disabled button none
     'data-a': ctx.surface && !isOff(w) ? w.action?.name : undefined,
+    // what the page's follow part reads: the node a state follows, the states that follow one, and what a `when` entry switches
+    'data-fo': ctx.follow?.followed.has(w.id) ? w.id : undefined,
+    'data-vf':
+      w.kind === 'field'
+        ? (w.bind?.value ?? w.bind?.checked)?.field
+        : undefined,
+    'data-sf': ctx.holds ? undefined : ctx.follow?.holds.get(w.id),
+    'data-w': followed.length ? JSON.stringify(followed) : undefined,
     'data-t': ctx.tools?.get(w.id),
     'data-tf': ctx.fires?.get(w.id),
     // a tooltip (CSS only) and the words a screen reader reads as the node's description
@@ -735,6 +753,10 @@ function container(b: Build, spec: KindSpec): HtmlNode {
     p.alert === true && ctx.mode === 'live' && !ctx.surface && !layer
       ? { role: 'alert', tabindex: -1, autofocus: '' }
       : {}
+  const says: Attrs =
+    p.announce === true && ctx.mode === 'live' && !ctx.surface
+      ? { 'data-say': true }
+      : {}
   // A disabled block is a group a screen reader hears as disabled. One with a tag or role of its own keeps it, and ARIA takes `aria-disabled` on a group or a tab list only.
   const role = named.role ?? attrs.role ?? (tag === 'div' ? 'group' : undefined)
   const off: Attrs = isOff(w)
@@ -760,6 +782,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
           : undefined,
       ...named,
       ...alarm,
+      ...says,
       ...off,
       ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.

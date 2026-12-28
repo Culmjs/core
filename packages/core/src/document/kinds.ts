@@ -112,6 +112,9 @@ export const STYLE_GROUPS: Record<
   MOTION: ['transition', 'animate'],
 }
 
+/** The days of a date field's `days`, in the order `Date` counts them. */
+export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+
 export type PropField = {
   type:
     | 'number'
@@ -134,6 +137,7 @@ export type PropField = {
     | 'track'
     | 'options'
     | 'bound'
+    | 'days'
     | 'scalar'
     | 'addresses'
     | 'levels'
@@ -296,6 +300,8 @@ const lang = { type: 'text', maxLength: 35, unlisted: true } as const
 
 /** What a page says first when it comes back with something wrong: it takes the focus and is read out. */
 const alert = { type: 'switch' } as const
+/** What a screen reader says each time the block's shown words change, without taking the focus. */
+const announce = { type: 'switch', unlisted: true } as const
 
 const flowTag = (parent: Kind | null, w: Node) =>
   parent === 'list'
@@ -386,6 +392,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       keys,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -425,6 +432,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       keys,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -458,6 +466,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       keys,
       labelledBy: { type: 'id' },
       alert,
+      announce,
       disabled,
       ...LAYER_PROPS,
     },
@@ -487,6 +496,7 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       divide: { type: 'switch' },
       track,
       tag,
+      announce,
       disabled,
     },
     styles: [
@@ -606,6 +616,9 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       // a heading's own address on the page (`/guide#old-history`), written as given
       anchor: { type: 'text', maxLength: 64, unlisted: true },
       lang,
+      // words for a screen reader only (the class `s-vh`): validate/tree.ts refuses a link in them, and a motion
+      visuallyHidden: { type: 'switch', unlisted: true },
+      announce,
       // Provenance (`sample` is true until the words are edited and false after; `chrome` is the block's own wording).
       sample: { type: 'switch' },
       chrome: { type: 'switch' },
@@ -891,6 +904,13 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       min: { type: 'bound' },
       max: { type: 'bound' },
       step: { type: 'bound' },
+      // the days of the week a date field takes; `min` and `max` of one may also be "today", the visitor's own day
+      days: {
+        type: 'days',
+        options: [...WEEKDAYS],
+        hint: 'a date field only: 1 to 6 of the days that can be chosen',
+        unlisted: true,
+      },
       // `disabled` leaves the control out of every reader of the form; `checked` starts a checkbox or a switch ticked; `value` is the option a radio or a select starts on (text), the number a range starts at or the text another input starts with (not a password, checkbox or switch): all checked with `input` in validate/tree.ts; `value` is left out of the surface's describe text in surface/src/describe.ts
       disabled: { type: 'switch', hint: 'left out of what the form sends' },
       checked: {
@@ -903,6 +923,10 @@ export const KINDS: Record<CoreKind, KindSpec> = {
         maxLength: 5000,
         hint: 'a radio or a select: the option it starts on, one of its options; a range: the number it starts at; a text, email, search, number or date input or a message: the text it starts with (a tool and a live send read a range or a number as a number, the others as text)',
       },
+      // the direction of what is typed, on the control: a phone number or an email in a page that runs from right to left
+      dir: { ...sel(['ltr', 'rtl']), unlisted: true },
+      // a date field only: chosen in this calendar, sent as YYYY-MM-DD all the same
+      calendar: { ...sel(['persian']), unlisted: true },
       // a message field's textarea shows this many lines (default 3): checked with `input` in validate/tree.ts
       rows: {
         type: 'number',
@@ -930,13 +954,14 @@ export const KINDS: Record<CoreKind, KindSpec> = {
       'mark',
       'gap',
       'direction',
+      'legend',
       'placeholder',
       'colorScheme',
       'fieldSizing',
       'resize',
     ],
     states: ['focus', 'checked', 'invalid', 'disabled'],
-    bindable: [],
+    bindable: ['value', 'checked'],
     label: 'Field',
     icon: 'text-cursor',
   }),
@@ -1085,8 +1110,14 @@ const OFF_KINDS: readonly Kind[] = [
   'button',
 ]
 /** Whether a text, a row, column, box or grid, or a button has `disabled` on (a field's is its control's own). */
-export const isOff = (w: Pick<Node, 'kind' | 'props'>): boolean =>
-  OFF_KINDS.includes(w.kind) && w.props?.disabled === true
+export const isOff = (w: Pick<Node, 'kind' | 'props' | 'style'>): boolean =>
+  OFF_KINDS.includes(w.kind) &&
+  w.props?.disabled === true &&
+  // one that a `when` entry switches on is off only for now
+  !(
+    Array.isArray(w.style?.when) &&
+    w.style.when.some(x => x?.props?.disabled === false)
+  )
 
 const linkedSpecs = new WeakMap<KindSpec, KindSpec>()
 /**

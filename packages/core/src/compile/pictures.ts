@@ -82,7 +82,7 @@ function showsAtOnce(
   if (dark && st?.dark?.hidden) hidden = true
   for (const x of st?.when ?? [])
     if (opening.has(`${x.state}=${x.is}`))
-      hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl.hidden ?? hidden
+      hidden = (dark ? x.dark?.hidden : undefined) ?? x.decl?.hidden ?? hidden
   // how wide its block is, is not known here, so an entry that shows or hides counts both ways
   if (st?.atWidth?.some(x => x.decl.hidden !== undefined)) hidden = !at
   return !hidden
@@ -140,7 +140,7 @@ function movedIn(trees: Node[]): Set<Node> {
   const moved = new Set<Node>()
   for (const tree of trees)
     walk(tree, w => {
-      if (w.style?.when?.some(x => x.decl.move)) moved.add(w)
+      if (w.style?.when?.some(x => x.decl?.move)) moved.add(w)
       const m = w.motion
       if (!m || 'gpu' in m) return
       const targets: Step['target'][] =
@@ -269,9 +269,9 @@ function opensOf(
   const found = (w.style?.when ?? []).flatMap(({ state, is, decl, dark }) =>
     sudden.has(state) || state.startsWith('site.')
       ? []
-      : (decl.hidden ?? dark?.hidden) === false
+      : (decl?.hidden ?? dark?.hidden) === false
         ? [`${state}:${is}`]
-        : decl.hidden
+        : decl?.hidden
           ? (choices.get(state) ?? [])
               .filter(v => v !== is)
               .map(v => `${state}:${v}`)
@@ -318,7 +318,7 @@ export function planPictures(
   ) => {
     const opening = openingOf(w, above)
     const shuts =
-      !!w.style?.when?.some(x => x.decl.hidden !== undefined) &&
+      !!w.style?.when?.some(x => x.decl?.hidden !== undefined) &&
       !VIEWS.every(view => showsAtOnce(w, view, opening))
     closed ||= shuts
     for (const s of w.state ?? [])

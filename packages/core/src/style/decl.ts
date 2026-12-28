@@ -323,6 +323,14 @@ const SUMMARY_KEYS = [
   'gap',
   'transition',
 ] as const
+const LEGEND_KEYS = [
+  'size',
+  'weight',
+  'color',
+  'font',
+  'lineHeight',
+  'letterSpacing',
+] as const
 const only = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every(k => keys.includes(k))
 /** A px offset or blur written as numbers only; colour goes through colorCss. */
@@ -813,6 +821,25 @@ export const PROPS = {
       ]
         .filter(Boolean)
         .join(';'),
+  },
+  // Written on the `legend` of a radio group, a class of its own like the placeholder's.
+  legend: {
+    forms:
+      '{"size"?,"weight"?,"color"?,"font"?,"lineHeight"?,"letterSpacing"?}, each in the form of its own decl, at least one; a radio field only',
+    example: { size: 24, weight: 700 },
+    check: (v: unknown): Record<string, unknown> | undefined => {
+      if (!isObj(v) || !Object.keys(v).length || !only(v, [...LEGEND_KEYS]))
+        return undefined
+      const out: Record<string, unknown> = {}
+      for (const k of LEGEND_KEYS) {
+        if (v[k] === undefined) continue
+        const x: unknown = PROPS[k].check(v[k])
+        if (x === undefined) return undefined
+        out[k] = x
+      }
+      return out
+    },
+    css: (v: NonNullable<Decl['legend']>, c: StyleCtx) => declCss(v as Decl, c),
   },
   // Written on the `::placeholder` of the control, a class of its own (compile/styles.ts), so each layer of it is written by the one machinery.
   placeholder: {
@@ -2088,6 +2115,9 @@ export const RESERVED = new Set([
   'scope',
   'pattern',
 ])
+/** How long a state may last before it goes back to its `initial`, in ms: under 3 s nobody has read it. */
+export const lastsOk = (v: unknown): v is number =>
+  Number.isInteger(v) && (v as number) >= 3000 && (v as number) <= 60000
 /** A state's name: the grammar, and not a reserved word. */
 export const stateNameOk = (v: unknown): v is string =>
   typeof v === 'string' && STATE_NAME.test(v) && !RESERVED.has(v)
@@ -2273,9 +2303,12 @@ export function checkStyle(
       const when: When[] = []
       s.when.forEach((w, i) => {
         const label = `style.when[${i}]`
-        if (isObj(w) && w.decl === undefined && whenDecls(w).length)
+        const props = isObj(w) ? w.props : undefined
+        if (isObj(w) && w.decl === undefined && props === undefined)
           return void problems.push(
-            `${label} has no decl: give it one, which may be empty, as "decl": {}`,
+            whenDecls(w).length
+              ? `${label} has no decl: give it one, which may be empty, as "decl": {}`
+              : `${label} needs decl or props`,
           )
         if (
           !isObj(w) ||
@@ -2283,14 +2316,15 @@ export function checkStyle(
             k =>
               k !== 'state' &&
               k !== 'is' &&
+              k !== 'props' &&
               !WHEN_PARTS.includes(k as WhenPart),
           ) ||
-          !isObj(w.decl)
+          !(isObj(w.decl) || (w.decl === undefined && isObj(props)))
         )
           return void problems.push(
             `${label} is not a state, a value and a style`,
           )
-        for (const k of WHEN_PARTS)
+        for (const k of [...WHEN_PARTS, 'props'])
           if (w[k] !== undefined && !isObj(w[k]))
             return void problems.push(`${label}.${k} must be an object`)
         if (
@@ -2311,6 +2345,7 @@ export function checkStyle(
               layer(`${label}.${k}`, d as Record<string, unknown>),
             ]),
           ),
+          ...(isObj(props) && { props }),
         })
       })
       style.when = when

@@ -25,6 +25,13 @@ import { UMAMI_PATH, UMAMI_WEBSITE, VENDOR_IDS } from '../folder/trackers.ts'
 
 type Schema = Record<string, unknown>
 
+/** The props a `when` entry may change, by kind (core/document/whenProps.ts). */
+const WHEN_PROPS: Record<string, string[]> = {
+  button: ['disabled', 'current', 'label'],
+  field: ['disabled'],
+  text: ['current', 'runs'],
+}
+
 const ref = (name: string): Schema => ({
   $ref: `#/$defs/${encodeURIComponent(name.replace(/~/g, '~0').replace(/\//g, '~1'))}`,
 })
@@ -259,16 +266,23 @@ const states: Schema = {
   description:
     'The states the block holds, each with the values it may have and the one it starts at.',
   maxItems: 8,
-  items: declaration({
-    name: word,
-    values: {
-      anyOf: [
-        { const: 'on-off' },
-        { type: 'array', minItems: 2, maxItems: 16, items: word },
-      ],
+  items: {
+    type: 'object',
+    properties: {
+      name: word,
+      values: {
+        anyOf: [
+          { const: 'on-off' },
+          { type: 'array', minItems: 2, maxItems: 16, items: word },
+        ],
+      },
+      initial: word,
+      follows: str,
+      lasts: { type: 'integer', minimum: 3000, maximum: 60000 },
     },
-    initial: word,
-  }),
+    required: ['name', 'values', 'initial'],
+    additionalProperties: false,
+  },
 }
 const range = (minimum: number, maximum: number): Schema => ({
   type: 'number',
@@ -468,8 +482,17 @@ const actions: Schema[] = [
   declaration({ scheme: { enum: ['light', 'dark', 'auto', 'toggle'] } }),
 ]
 // a live node's reply; one in `else` may name the one status it runs for
-const replies = (more: Record<string, Schema> = {}): Schema[] =>
-  [
+const replies = (more: Record<string, Schema> = {}): Schema[] => [
+  // a whole record: each site value, and the field of the answer it keeps
+  declaration({
+    store: {
+      type: 'object',
+      minProperties: 1,
+      maxProperties: 32,
+      additionalProperties: str,
+    },
+  }),
+  ...[
     { store: str, field: str },
     { clear: str },
     { show: str, is: str },
@@ -478,7 +501,8 @@ const replies = (more: Record<string, Schema> = {}): Schema[] =>
   ].map(p => ({
     ...declaration({ ...p, ...more }),
     required: Object.keys(p),
-  }))
+  })),
+]
 const trigger = declaration({
   on: {
     enum: [
@@ -803,7 +827,23 @@ const NODE_KEYS: Record<string, Schema> = {
     required: ['name', 'description'],
     additionalProperties: false,
   },
-  acts: { type: 'array', items: str },
+  acts: {
+    type: 'array',
+    items: {
+      anyOf: [
+        str,
+        {
+          type: 'object',
+          properties: {
+            act: str,
+            when: declaration({ state: str, is: str }),
+          },
+          required: ['act'],
+          additionalProperties: false,
+        },
+      ],
+    },
+  },
 }
 
 const propSchema = (f: KindSpec['props'][string]): Schema =>
@@ -826,38 +866,48 @@ const propSchema = (f: KindSpec['props'][string]): Schema =>
                     required: ['value', 'label'],
                   },
                 }
-              : f.type === 'bound' || f.type === 'scalar'
-                ? { anyOf: [num, str] }
-                : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
-                      f.type,
-                    )
-                  ? str
-                  : f.type === 'link'
-                    ? shortLink
-                    : f.type === 'geometry'
-                      ? ref(f.type)
-                      : f.type === 'addresses'
-                        ? { anyOf: [str, { type: 'array', items: str }] }
-                        : f.type === 'levels'
-                          ? { type: 'array', items: whole(2, 6) }
-                          : f.type === 'search'
-                            ? {
-                                type: 'object',
-                                properties: {
-                                  field: str,
-                                  max: whole(1, 50),
-                                  under: {
-                                    anyOf: [str, { type: 'array', items: str }],
+              : f.type === 'days'
+                ? {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: 6,
+                    items: { enum: [...f.options!] },
+                  }
+                : f.type === 'bound' || f.type === 'scalar'
+                  ? { anyOf: [num, str] }
+                  : ['text', 'textarea', 'url', 'date', 'id', 'asset'].includes(
+                        f.type,
+                      )
+                    ? str
+                    : f.type === 'link'
+                      ? shortLink
+                      : f.type === 'geometry'
+                        ? ref(f.type)
+                        : f.type === 'addresses'
+                          ? { anyOf: [str, { type: 'array', items: str }] }
+                          : f.type === 'levels'
+                            ? { type: 'array', items: whole(2, 6) }
+                            : f.type === 'search'
+                              ? {
+                                  type: 'object',
+                                  properties: {
+                                    field: str,
+                                    max: whole(1, 50),
+                                    under: {
+                                      anyOf: [
+                                        str,
+                                        { type: 'array', items: str },
+                                      ],
+                                    },
+                                    keys: {
+                                      type: 'array',
+                                      items: { enum: ['/', 'mod+k'] },
+                                    },
                                   },
-                                  keys: {
-                                    type: 'array',
-                                    items: { enum: ['/', 'mod+k'] },
-                                  },
-                                },
-                                required: ['field'],
-                                additionalProperties: false,
-                              }
-                            : {}
+                                  required: ['field'],
+                                  additionalProperties: false,
+                                }
+                              : {}
 
 // one definition for each kind, which every layer of it names
 const declDef = (spec: KindSpec, paintOnly = false): Schema => ({
@@ -928,6 +978,13 @@ function kindDef(kind: string, spec: KindSpec): Schema {
           hover: decl,
           dark: decl,
           darkHover: ref(`decl.${kind}.darkHover`),
+          props: {
+            type: 'object',
+            additionalProperties: false,
+            properties: Object.fromEntries(
+              (WHEN_PROPS[kind] ?? []).map(k => [k, props[k]]),
+            ),
+          },
         },
       },
     },
@@ -1121,6 +1178,7 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
                   trap: label,
                   missing: label,
                   wrong: label,
+                  wrongDay: label,
                   consent: label,
                   consentText: { ...label, maxLength: 200 },
                   accept: label,
@@ -1157,6 +1215,8 @@ export function authoringSchema(registry: Registry): Record<string, unknown> {
               type: { enum: ['text', 'number', 'boolean'] },
               initial: { type: ['string', 'number', 'boolean'] },
               keep: { enum: ['view', 'tab', 'visits'] },
+              query: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,32}$' },
+              pattern: { type: 'string', minLength: 1, maxLength: 200 },
               secret: {
                 type: 'object',
                 properties: { backend: str },

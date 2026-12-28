@@ -1,16 +1,19 @@
 import type { Code, Node, PropField, Problem } from '../document/index.ts'
 import { walk } from '../document/tree.ts'
 import { isObj } from '../document/rules.ts'
+import { actName } from '../document/tools.ts'
 import { islandProblems, type Setting } from '../registry/index.ts'
 import { isKept, runsIn, withMountAsValue } from '../registry/island.ts'
 import {
   idOf,
+  only,
   type Bad,
   type Ctx,
   type Entry,
   type Tree,
   type TCtx,
 } from './common.ts'
+import { whenBad } from './live.ts'
 
 type Say = (message: string, path?: string, code?: Code) => void
 /** The check of one prop value against a field, as the tree checks give it. */
@@ -123,9 +126,9 @@ export function islandBad(
     if (where !== 'page') say('Only an in-page island can offer acts.', 'acts')
     else
       for (const a of w.acts)
-        if (!def.acts?.some(d => d.name === a))
+        if (!def.acts?.some(d => d.name === actName(a)))
           say(
-            `Island "${shown}" has no act "${typeof a === 'string' ? a.slice(0, 40) : '?'}".`,
+            `Island "${shown}" has no act "${String(actName(a) ?? '?').slice(0, 40)}".`,
             'acts',
           )
   }
@@ -150,6 +153,30 @@ export function checkIsland(c: Ctx, t: TCtx, e: Entry, say: Say, check: Check) {
       say('A node has acts or a tool, not both.', 'acts')
     else if (!Array.isArray(acts) || !acts.length)
       say('Its acts must be a list of at least one act name.', 'acts')
+    else
+      acts.forEach((a: unknown, i) => {
+        if (!isObj(a)) return
+        const when = a.when
+        if (
+          !only(a, ['act', 'when']) ||
+          typeof a.act !== 'string' ||
+          (when !== undefined &&
+            !(
+              isObj(when) &&
+              only(when, ['state', 'is']) &&
+              typeof when.state === 'string' &&
+              typeof when.is === 'string'
+            ))
+        )
+          return say(
+            'An act it offers is its name, or { act, when: { state, is } }.',
+            `acts.${i}`,
+          )
+        const m =
+          isObj(when) &&
+          whenBad(c, t, e, when as { state: string; is: string }, 'act')
+        if (m) say(m.message, `acts.${i}.when`)
+      })
   }
   if (w.kind !== 'island') return
   if (

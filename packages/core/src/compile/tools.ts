@@ -73,6 +73,8 @@ export function lowerTools(
   root: HtmlNode,
   plans: ToolPlan[],
   trap = UI.trap,
+  /** Acts the page starts without: the table lists them, and the page's follow part marks the island when their time comes. */
+  held: ReadonlySet<string> = new Set(),
 ): { node: HtmlNode; bytes: number } | undefined {
   const tools = written(root, 'data-t')
   const fires = written(root, 'data-tf')
@@ -80,7 +82,7 @@ export function lowerTools(
   const kept = plans.filter(
     p => tools.has(p.name) && (p.fire === undefined || fires.has(p.name)),
   )
-  prune(root, new Set(kept.map(p => p.name)))
+  prune(root, new Set(kept.map(p => p.name).filter(n => !held.has(n))))
   if (!kept.length) return
   const content = JSON.stringify(kept.map(p => entry(p, trap)))
   return {
