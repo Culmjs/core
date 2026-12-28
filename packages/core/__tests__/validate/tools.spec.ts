@@ -2329,6 +2329,31 @@ test('a clip cuts the text off where any block from it to the text has a limited
       page({ base: clip }, {}, { base: { position: 'relative' } }),
       false,
     ],
+    ['float', page({ base: clip }, {}, { base: { float: 'start' } }), true],
+    ['pin', page({ base: clip }, {}, { base: { pin: 'top' } }), true],
+    // a panel at the side that is itself out of the flow grows with its words
+    [
+      'a fixed panel',
+      page({ base: { ...clip, radius: 12, position: 'fixed' } }),
+      false,
+    ],
+    ['a pinned panel', page({ base: { ...clip, pin: 'top' } }), false],
+    ['a floating panel', page({ base: { ...clip, float: 'start' } }), false],
+    [
+      'an absolute text in a fixed panel',
+      page(
+        { base: { ...clip, position: 'fixed' } },
+        {},
+        {},
+        { base: { position: 'absolute' } },
+      ),
+      true,
+    ],
+    [
+      'a low fixed panel',
+      page({ base: { ...clip, ...tall, position: 'fixed' } }),
+      true,
+    ],
   ]
   for (const [what, doc, cuts] of cases) assert.equal(unseen(doc), cuts, what)
   const rows = (row: unknown) =>
