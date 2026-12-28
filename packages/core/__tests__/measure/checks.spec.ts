@@ -1585,6 +1585,49 @@ test('no-accent clears with a brand bg block, a 2 px brand border, a shape with 
   fires(base({ border: { width: 1, style: 'solid', color: 'brand' } }))
 })
 
+test('no-accent clears with a link in running text below the hero, unless it is drawn in a colour of its own', () => {
+  const linkIn = (
+    links?: object,
+    run?: object,
+    site: Partial<SiteDocument> = {},
+  ) =>
+    kinds(
+      designOf(
+        page(
+          sect('s1'),
+          sect('s2', links ? { links } : {}, [
+            text('p', 'Read the guide', {
+              props: {
+                level: 'p',
+                runs: [
+                  { text: 'Read ' },
+                  {
+                    text: 'the guide',
+                    link: { url: '#s1' },
+                    ...(run ? { style: run } : {}),
+                  },
+                ],
+              },
+            }),
+          ]),
+          sect('s3'),
+        ),
+        site,
+      ),
+    )
+  assert.deepEqual(linkIn(), [])
+  assert.deepEqual(linkIn({ color: '#666666' }), ['no-accent'])
+  assert.deepEqual(linkIn({ color: 'inherit' }), ['no-accent'])
+  assert.deepEqual(linkIn({ color: '#666666' }, { color: 'brand' }), [])
+  assert.deepEqual(linkIn(undefined, { color: '#666666' }), ['no-accent'])
+  assert.deepEqual(
+    linkIn(undefined, undefined, {
+      styles: { ...defaultSiteStyles(LOOK), links: { color: 'ink' } },
+    }),
+    ['no-accent'],
+  )
+})
+
 test('a site colour within 20 degrees of the brand hue counts as accent; 21 degrees does not; look.accent equal to ink stands down', () => {
   const brandHue = 217.5
   const tint = (deg: number) =>
