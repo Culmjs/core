@@ -1,4 +1,5 @@
-import type { Frame, Step } from '../document/index.ts'
+import type { Frame, Node, Step } from '../document/index.ts'
+import { stepMotions } from '../document/tree.ts'
 import { colorCss, EASES } from '../style/decl.ts'
 import { cssEase } from '../scripts/motionEase.ts'
 import type { PackedTrack, Scene } from '../scripts/motionHost.ts'
@@ -61,9 +62,10 @@ export const clipFrames = (from: string, to: string): [string, number][] => [
   [to, 1],
 ]
 
-/** The colours a motion animates to, as the look's variables are found by them. */
-export const motionColours = (steps: Step[]): string =>
-  steps
+/** The colours the motions of a block animate to, as the look's variables are found by them. */
+export const motionRefs = (w: Node): string =>
+  stepMotions(w)
+    .flatMap(m => ('steps' in m ? m.steps : []))
     .flatMap(s => [s.from, s.to])
     .flatMap(f => [f.color, f.bg])
     .map(c => (c === undefined ? '' : colorCss(c)))

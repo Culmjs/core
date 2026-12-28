@@ -42,7 +42,7 @@ import {
 } from './elementsBase.ts'
 import { formElement } from './elementsForm.ts'
 import { shapeElement } from './elementsShape.ts'
-import { currentAttrs, textElement } from './elementsText.ts'
+import { textElement } from './elementsText.ts'
 import { type HtmlNode } from './html.ts'
 import { addressWords, href, linkProps } from './links.ts'
 
@@ -560,7 +560,7 @@ function container(b: Build, spec: KindSpec): HtmlNode {
       ...says,
       ...off,
       ...(to === undefined ? {} : linkProps(to, ctx.mail).props),
-      ...(to === undefined ? {} : currentAttrs(b, to)),
+      ...(to === undefined ? {} : ctx.parts?.currentAttrs(b, to)),
       // the pointer script writes the pointer's place on it (scripts/pointerHost.ts); `page` for a pointer anywhere on the page. A surface runs no page script.
       'data-track': ctx.surface
         ? undefined

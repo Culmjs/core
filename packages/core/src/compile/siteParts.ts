@@ -3,6 +3,7 @@ import { PAGE_MENU_BASE, pageMenu, pageMenuRules } from './pageMenus.ts'
 import { SEARCH_SLOTS, searchRows } from './search.ts'
 import {
   builtOrder,
+  currentAttrs,
   firstRows,
   ghost,
   pageAttrs,
@@ -18,6 +19,10 @@ import {
 import { valueChoices } from '../document/choices.ts'
 import { followIn } from '../document/follows.ts'
 import { rowMarks } from './rows.ts'
+import { fit, FIT_CSS, fitExact } from './fitExact.ts'
+import { printedColours } from './motion.ts'
+import { motionRefs } from './motionTracks.ts'
+import { sitePrint } from './sitePrint.ts'
 import { siteIsland } from './islands.ts'
 import { mathRun } from './math.ts'
 import {
@@ -39,6 +44,7 @@ export const SITE_PARTS = {
   SEARCH_SLOTS,
   searchRows,
   builtOrder,
+  currentAttrs,
   firstRows,
   ghost,
   pageAttrs,
@@ -48,6 +54,12 @@ export const SITE_PARTS = {
   followIn,
   rowMarks,
   mathRun,
+  fit,
+  FIT_CSS,
+  fitExact,
+  motionRefs,
+  printedColours,
+  sitePrint,
   siteIsland,
   anchored,
   appearPulses,

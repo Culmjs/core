@@ -681,3 +681,22 @@ export function finish(element: HtmlNode, w: Node, ctx: Inner) {
     attrs.style = `${attrs.style ? attrs.style + ';' : ''}background-image:url("${quoted}");background-size:cover`
   }
 }
+
+/** The id of a part as an address writes it, `#top` apart. */
+const SAFE_PART = /^(?!top$)[\w.~-]+$/
+/** With `current: "auto"` on the block or one around it: a link to the open page says so, and one to a part of it is marked for the base script, which says which part is being read. */
+export function currentAttrs({ p, ctx }: Build, to: string): Attrs {
+  const page =
+    (p.current === 'auto' || ctx.marks) && !ctx.surface
+      ? ctx.doc.pages.find(pg => pg.id === ctx.current)
+      : undefined
+  if (!page) return {}
+  const bare = (x: string) => x.replace(/(.)\/$/, '$1')
+  const [path, id] = to.split('#')
+  const here =
+    !path ||
+    [ctx.links.page(page.slug), page.slug].some(x => bare(x) === bare(path))
+  if (!here) return {}
+  if (id === undefined) return { 'aria-current': 'page' }
+  return SAFE_PART.test(id) && ctx.mode === 'live' ? { 'data-read': true } : {}
+}
