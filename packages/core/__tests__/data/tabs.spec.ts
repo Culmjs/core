@@ -90,7 +90,12 @@ test('a page that asks a source with cookies looks again too, from a block or an
     const page = html([child], [], {
       more: {
         liveSources: [
-          { name: 'items', backend: 'api', path: '/items', cookies },
+          {
+            name: 'items',
+            backend: 'api',
+            path: '/items',
+            ...(cookies && { cookies }),
+          },
           // the site has it, and this page asks it nothing
           { name: 'mine', backend: 'api', path: '/mine', cookies: true },
         ],
