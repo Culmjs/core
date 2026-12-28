@@ -136,6 +136,7 @@ type Call = {
     method?: string
     headers: Record<string, string>
     credentials: string
+    keepalive?: boolean
     body?: string
     signal: AbortSignal
   }
@@ -550,6 +551,9 @@ test('credentials follow the source, and a POST sends its JSON', async () => {
   assert.equal(post.init.method, 'POST')
   assert.equal(post.init.headers['Content-Type'], 'application/json')
   assert.deepEqual(JSON.parse(post.init.body!), { a: 'hello', k: 3, n: 0 })
+  // it outlives the page; a read does not
+  assert.equal(post.init.keepalive, true)
+  assert.equal(r.calls[0]!.init.keepalive, false)
 })
 
 test('by_never_below_zero', () => {

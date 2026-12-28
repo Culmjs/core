@@ -37,7 +37,7 @@ These are fixed. Each one is a limit on what a site can say.
 - **A reply in `else` may name one `status`**, 300 to 599, and then runs for that status alone; `0` is no answer, or one that cannot be read. `else: [{ "status": 401, "goTo": "sign-in" }, { "store": "why", "field": "error" }]` sends an ended session to sign in, and keeps the `error` text of the body of any refusal in the value `why`. The text is written as text, never as HTML, and a refusal that gives none clears the value. A tool that returns the text of the form returns it too, when the form shows the value.
 - **What an error is.** A network error, a status outside 200 to 299, a body that is not JSON, or a `rows` that is not a list sets the node's state to `error` and runs `else`. A live list keeps the rows of its last good answer, except on a 401 or a 403, which clears them, and until a value that it sends goes back to `initial`: they may no longer be the visitor's to see. An HTML answer is an error and none of it enters the page.
 - **Superseded replies are dropped.** A new request of a node aborts the one in flight, and a reply to any but the latest is ignored.
-- **A `POST` from a form or a trigger is sent once.** Until its answer comes, a second press sends nothing, and a click that would load that block again does nothing at all, on whatever button: no value is set and no dialog opens, so the page goes on naming what was sent.
+- **A `POST` from a form or a trigger is sent once.** Until its answer comes, a second press sends nothing, and a click that would load that block again does nothing at all, on whatever button: no value is set and no dialog opens, so the page goes on naming what was sent. It is sent to its end also when the visitor leaves the page, if what it sends is short (up to about 4,000 characters, where one outside ASCII counts for more). The next page may ask before the server has it.
 - **A value change reloads once, after 300 ms.** A live node reloads when a value named in its `send` changes, 300 ms after the last change. A form does not: it waits for its own submit. Nor does a `POST` loaded by a trigger: it is sent only when the trigger fires.
 - **`every` is in seconds, at least 5.** Validation refuses less. A timer stops when its node leaves the document.
 - **`{ value, by }` never goes below 0.**
@@ -138,7 +138,7 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 | Script                                                    | Bytes |
 | --------------------------------------------------------- | ----: |
-| live                                                      | 5,108 |
+| live                                                      | 5,094 |
 | navigation                                                | 2,499 |
 | islands (+broker)                                         | 2,852 |
 | pointer (`track`)                                         | 1,036 |
@@ -151,8 +151,8 @@ A page pays for these scripts only when it uses them. Raw minified UTF-8 bytes, 
 
 `rows.js` ([lists and rows](../lists.md)) is outside `appScripts`, as the states script is.
 
-The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,173 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,868 with navigation (5,108 + 2,499 + 2,852 + 409 for its chart module). With a `more` list button it is 10,943 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,124.
+The scripts, the frame runtimes and the island modules a page loads count together against `appScripts`, 12,073 (12,000 until 0.0.1-beta.9). A page with live, navigation, islands and one frame is 11,159 before any module; each further frame adds 714 and its module. In the sample application the items page is 10,854 with navigation (5,094 + 2,499 + 2,852 + 409 for its chart module). With a `more` list button it is 10,929 without navigation, and loads in full, since navigation would take it over the ceiling. With a scheme button it is 10,110.
 
-A page with live data, an island and a scheme button has 2,358 bytes for the island's module (5,108 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 420, and 145 with a scheme button. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
+A page with live data, an island and a scheme button has 2,372 bytes for the island's module (5,094 + 2,852 + 1,480 + 275 are the rest). Live, islands and `tools.js` leave 434, and 159 with a scheme button. Such a page is reported with `RESOURCE_LIMIT_EXCEEDED` at `appScripts` when it adds more: `compilePage` still returns the page with that problem, and `culm build` refuses it. A host that offers such pages raises `limits.appScripts` (to at most 48,000) in `createRegistry` ([overview.md](../overview.md#plug-ins)); a folder site sets `limits.appScripts` in `culm.json` ([limits.md](limits.md)).
 
 A plug-in's tool script (`_culm/agent.js`, [actions.md](actions.md)) has its own ceiling, `toolScript`, 3,456 bytes, outside `appScripts`. A page with tools also has two fewer elements of room for live rows under the 2,000-element ceiling: one for the tool table and one for the tool script's tag.

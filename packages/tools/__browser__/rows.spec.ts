@@ -43,8 +43,10 @@ async function open(
     /** Changes the page as it is served. */
     edit?: (html: string) => string
   } = {},
-): Promise<{ p: Page; calls: Call[]; html: string }> {
+): Promise<{ p: Page; calls: Call[]; ended: string[]; html: string }> {
   const calls: Call[] = []
+  // the addresses whose request was still there when the server had its answer
+  const ended: string[] = []
   const files = new Map<string, string>()
   const server = createServer(async (req, res) => {
     const file = files.get(req.url!)
@@ -63,6 +65,7 @@ async function open(
     const ms = o.wait?.[req.url!] ?? 0
     if (ms < 0) return void res.writeHead(500).end()
     if (ms) await new Promise(ok => setTimeout(ok, ms))
+    if (!res.destroyed) ended.push(req.url!)
     res
       .writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify(o.answers?.[req.url!] ?? TRAINS))
@@ -86,7 +89,7 @@ async function open(
   await p.setReducedMotion(true)
   if (o.scripts === false) await p.setScripts(false)
   assert.ok((await p.goto(url, 15000)).ok)
-  return { p, calls, html: r.html }
+  return { p, calls, ended, html: r.html }
 }
 const all = <T>(p: Page, selector: string, read: string) =>
   p.evaluate<T[]>(
@@ -226,6 +229,36 @@ test('a live row is dressed when its first answer comes at once, and its button 
     [{ code: 'N2' }, { code: 'N3' }],
   )
   assert.deepEqual(p.errors, [])
+})
+
+test('a press that sends a POST and leaves the page loses it no more, and a large POST is sent as before', async t => {
+  const { p, calls, ended } = await open(t, [trains([choose]), book], {
+    wait: { '/book': 500 },
+  })
+  // more than a browser takes with `keepalive`
+  const long = 'x'.repeat(70000)
+  await p.evaluate(`__culm.set('train', '${long}')`)
+  const id = await p.evaluate<string>(
+    `document.querySelector('[data-l*=book]').id`,
+  )
+  await p.evaluate(
+    `(() => { const b = document.createElement('p'), i = document.createElement('i'); i.setAttribute('data-l-on', 'x:load:${id}'); b.append(i); __culm.scan(b); i.dispatchEvent(new Event('x')) })()`,
+  )
+  await until(
+    p,
+    `document.querySelector('[data-l*=book]').dataset.sLive == 'ready'`,
+  )
+  assert.deepEqual(calls.at(-1)!.body, { code: long })
+  ended.length = 0
+  await p
+    .evaluate(
+      `document.querySelectorAll('main li button')[1].click(); location.href = '/b'`,
+    )
+    .catch(() => 0)
+  await arrive(p, '/b')
+  await new Promise(ok => setTimeout(ok, 900))
+  assert.deepEqual(calls.at(-1), { path: '/book', body: { code: 'N2' } })
+  assert.deepEqual(ended, ['/book'])
 })
 
 test('a live row takes its tooltip from its data, and has none where the field is empty', async t => {

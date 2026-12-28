@@ -118,8 +118,8 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
 
   /** One request to a source of this page: a secret goes only as Authorization, only to its own backend. */
   const call = async (s: string, p: J, signal?: AbortSignal): Promise<J> => {
-    if (!has(C.s, s)) throw Error(s)
-    const a = C.s[s],
+    // a source the page does not have throws here
+    const a = own(C.s, s),
       get = a[2] == 'GET',
       h: Record<string, string> = get
         ? {}
@@ -133,7 +133,9 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
       headers: h,
       credentials: a[3] ? 'same-origin' : 'omit',
       signal,
-      body: get ? undefined : JSON.stringify(p),
+      body: get ? null : JSON.stringify(p),
+      // a write goes on when the page is left. A browser refuses such a request above 64 KiB, all of a page together, so only a small one asks for it (`q` is ASCII and about as long as the body)
+      keepalive: !get && !q[4e3],
     })
     if (r.ok) return r.json()
     // a refusal may say why: its status and, where it is JSON, its body
@@ -292,7 +294,7 @@ export function hostLive(d: Document, w: Window & typeof globalThis): void {
         const j = JSON.parse(cfg.textContent!)
         ;['b', 's', 'pages'].forEach(k => Object.assign(C[k], j[k]))
         for (const n in j.v)
-          if (!has(C.v, n)) {
+          if (!vd(n)) {
             const v = (C.v[n] = j.v[n])
             let x = init(v)
             try {
