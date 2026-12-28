@@ -261,6 +261,19 @@ test('a press that sends a POST and leaves the page loses it no more, and a larg
   assert.deepEqual(ended, ['/book'])
 })
 
+test('an island sends a large object, and many texts at once', async t => {
+  const { p, calls } = await open(t, [trains([choose]), book])
+  const sent = () => calls.filter(c => c.path === '/book').map(c => c.body)
+  // together or alone above what a browser takes with `keepalive`
+  const large = { a: { b: 'x'.repeat(70000) } }
+  await p.evaluate(`__culm.load('book', ${JSON.stringify(large)})`)
+  assert.deepEqual(sent(), [large])
+  await p.evaluate(
+    `Promise.all(Array.from({ length: 30 }, (_, i) => __culm.load('book', { i, text: 'x'.repeat(3900) })))`,
+  )
+  assert.equal(sent().length, 31)
+})
+
 test('a live row takes its tooltip from its data, and has none where the field is empty', async t => {
   // the mark is written by hand: the setting that writes it is not in the format yet
   const { p } = await open(
