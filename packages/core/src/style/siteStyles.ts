@@ -1,4 +1,11 @@
-import { hint, missingRefs, PROPS, SPACE_STEPS, STYLE_ID_RE } from './decl.ts'
+import {
+  hint,
+  MAX_TEXT,
+  missingRefs,
+  PROPS,
+  SPACE_STEPS,
+  STYLE_ID_RE,
+} from './decl.ts'
 import {
   type Decl,
   type Look,
@@ -76,6 +83,7 @@ export function defaultSiteStyles(look: Look): SiteStyles {
 const TEXT_KEYS = [
   'font',
   'size',
+  'fluidSize',
   'weight',
   'lineHeight',
   'letterSpacing',
@@ -129,7 +137,7 @@ export function checkSiteStyles(
           (r.displayMax === undefined ||
             (Number.isInteger(r.displayMax) &&
               (r.displayMax as number) >= (r.max as number) &&
-              (r.displayMax as number) <= 240))
+              (r.displayMax as number) <= MAX_TEXT))
         ? {
             min: r.min as number,
             max: r.max as number,
@@ -138,7 +146,7 @@ export function checkSiteStyles(
               : {}),
           }
         : (problems.push(
-            'styles.textRange needs a whole min and max, from 1 to 400, with min not above max; optional displayMax is a whole number from max to 240',
+            'styles.textRange needs a whole min and max, from 1 to 400, with min not above max; optional displayMax is a whole number from max to 600',
           ),
           undefined)
   const list = (key: 'colors' | 'text' | 'shadows') => {

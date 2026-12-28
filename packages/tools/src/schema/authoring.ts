@@ -594,6 +594,7 @@ const styles: Schema = {
           [
             'font',
             'size',
+            'fluidSize',
             'weight',
             'lineHeight',
             'letterSpacing',
@@ -616,7 +617,7 @@ const styles: Schema = {
       properties: {
         min: whole(1, 400),
         max: whole(1, 400),
-        displayMax: whole(1, 240),
+        displayMax: whole(1, 600),
       },
       required: ['min', 'max'],
       additionalProperties: false,

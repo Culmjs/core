@@ -274,9 +274,18 @@ export function withTextStyle(
     w.kind === 'text' && typeof w.props?.textStyle === 'string'
       ? styles.find(x => x.id === w.props!.textStyle)
       : undefined
-  return ts
-    ? { ...w.style, base: { ...ts.decl, ...w.style?.base } }
-    : (w.style ?? {})
+  if (!ts) return w.style ?? {}
+  const own = w.style?.base
+  const { fluidSize, ...decl } = ts.decl
+  return {
+    ...w.style,
+    // `fluidSize` is written after `size`: the text style's would win over the block's own size
+    base: {
+      ...decl,
+      ...(fluidSize && own?.size === undefined && { fluidSize }),
+      ...own,
+    },
+  }
 }
 
 export const pick = (

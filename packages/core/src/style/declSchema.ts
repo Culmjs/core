@@ -13,6 +13,7 @@ import {
   EASES,
   FILTERS,
   FONT_RE,
+  MAX_TEXT,
   NAME_RE,
   OFFSET_RANGE,
   POINTS,
@@ -256,7 +257,7 @@ export const DECL_SCHEMAS = {
   opacity: num(0, 1),
   label: { const: true },
   font: matches(FONT_RE),
-  size: num(8, 240),
+  size: num(8, MAX_TEXT),
   weight: num(100, 900),
   lineHeight: num(0.8, 4),
   letterSpacing: num(-0.1, 0.5),
@@ -351,10 +352,10 @@ export const DECL_SCHEMAS = {
     ['shape', 'size'],
   ),
   appearAfter: num(10, 400),
-  fluidSize: obj({ min: num(8, 240), max: num(8, 240), vw: num(0, 100) }, [
-    'min',
-    'max',
-  ]),
+  fluidSize: obj(
+    { min: num(8, MAX_TEXT), max: num(8, MAX_TEXT), vw: num(0, 100) },
+    ['min', 'max'],
+  ),
   textColumns: any(
     num(1, 4),
     obj({ count: num(1, 4), gap: any(...space(0, 200)), rule: sideBorder }, [

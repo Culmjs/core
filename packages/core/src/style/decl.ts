@@ -560,6 +560,9 @@ export const ANCHOR_LAYERS = [
 /** The layers that may dress the start of a text: a pointer or a state does not lay its lines out again. */
 const START_LAYERS = [...ANCHOR_LAYERS, 'style.dark']
 
+/** The largest text, in px: a word across a wide window. A control's own text (`input.size`) keeps 240. */
+export const MAX_TEXT = 600
+
 export const PROPS = {
   width: sz('width'),
   minWidth: sz('min-width'),
@@ -1079,7 +1082,7 @@ export const PROPS = {
       return f ? `font-family:${f}` : ''
     },
   },
-  size: px('font-size', 8, 240, 16),
+  size: px('font-size', 8, MAX_TEXT, 16),
   weight: {
     forms: '100 to 900 in steps of 100',
     example: 700,
@@ -1588,7 +1591,7 @@ export const PROPS = {
   },
   fluidSize: {
     forms:
-      '{"min":8 to 240,"max":8 to 240} px, max at least min, optional vw (0 to 100) for the preferred size',
+      '{"min":8 to 600,"max":8 to 600} px, max at least min, optional vw (0 to 100) for the preferred size',
     example: { min: 24, max: 48 },
     check: (v: unknown) => {
       if (
@@ -1597,7 +1600,7 @@ export const PROPS = {
         (v.vw !== undefined && num(v.vw, 0, 100) === undefined)
       )
         return undefined
-      const [min, max] = [num(v.min, 8, 240), num(v.max, 8, 240)]
+      const [min, max] = [num(v.min, 8, MAX_TEXT), num(v.max, 8, MAX_TEXT)]
       return min === undefined || max === undefined || max < min
         ? undefined
         : { min, max, ...(v.vw !== undefined ? { vw: v.vw as number } : {}) }

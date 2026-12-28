@@ -18,6 +18,9 @@ import { WHEN_PARTS, type Want } from './tree.ts'
 import { linkOf } from './parse.ts'
 import { OFFSET, transformDecl } from './css-layout.ts'
 
+/** The largest text size core takes, in px (`size` and `fluidSize`). */
+const MAX_TEXT = 600
+
 type Obj = Record<string, unknown>
 export type Warning = {
   message: string
@@ -688,7 +691,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
       const fluid =
         typeof v === 'string' &&
         (vw
-          ? ['', '8', vw[1], '240']
+          ? ['', '8', vw[1], `${MAX_TEXT}`]
           : /^clamp\(\s*([\d.]+)px\s*,\s*([\d.]+)vw\s*,\s*([\d.]+)px\s*\)$/i.exec(
               trimmed,
             ))
@@ -705,7 +708,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
           clampN(
             +s,
             Math.max(8, range?.min ?? 8),
-            Math.min(240, range?.max ?? 240),
+            Math.min(MAX_TEXT, range?.max ?? MAX_TEXT),
           )
         x.out.fluidSize = {
           min: bound(fluid[1]!),
@@ -721,7 +724,7 @@ function fix(x: Ctx, k: string, v: unknown): Out {
         return x.lose(`size ${quote(v)} is not a length`)
       }
       const r = textRangeFor(x.c.doc.styles, x.w.kind, x.w.props.level)
-      const [lo, hi] = r ? [r.min, r.max] : [8, 240]
+      const [lo, hi] = r ? [r.min, r.max] : [8, MAX_TEXT]
       const n = clampN(Math.round(p * 100) / 100, lo, hi)
       if (n !== p)
         x.note(

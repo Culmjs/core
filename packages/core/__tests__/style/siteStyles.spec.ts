@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Look } from '../../src/document/index.ts'
 import { checkSiteStyles, defaultSiteStyles } from '../../src/style/index.ts'
+import { compilePage } from '../../src/compile/index.ts'
 import { lookCss } from '../../src/style/look.ts'
+import { sampleRegistry, siteWith, text } from '../kit.ts'
 
 const look: Look = {
   id: 'look',
@@ -97,4 +99,54 @@ test('styles.links: a colour, a line and a hover pass; a site whose links look l
     said({ color: 'inherit', underline: false }),
     /^With no colour and no line of their own/,
   )
+})
+
+test('a text style takes fluidSize to 600 px, a size of the block wins over it, and textRange.displayMax goes to 600', () => {
+  const look = { headingFont: 'sys:sans' } as Look
+  const base = defaultSiteStyles(look)
+  const styles = {
+    ...base,
+    text: [
+      ...base.text,
+      { id: 'hero', name: 'Hero', decl: { fluidSize: { min: 48, max: 600 } } },
+    ],
+    textRange: { min: 11, max: 96, displayMax: 600 },
+  }
+  assert.deepEqual(checkSiteStyles(styles).problems, [])
+  assert.match(
+    checkSiteStyles({
+      ...styles,
+      textRange: { min: 11, max: 96, displayMax: 601 },
+    }).problems.join(),
+    /from max to 600/,
+  )
+  const cssOf = (own: object) =>
+    compilePage(
+      siteWith(
+        [
+          {
+            ...text('t', 'Undertow', {
+              props: {
+                level: 'h1',
+                textStyle: 'hero',
+                runs: [{ text: 'Undertow' }],
+              },
+            } as never),
+            style: { base: own },
+          },
+        ],
+        // a named text style stays under `max`, so the page has no range
+        { styles: { ...styles, textRange: undefined } } as never,
+      ),
+      'home',
+      { registry: sampleRegistry(), mode: 'live' },
+    )
+  const css = (own: object) => {
+    const r = cssOf(own)
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.problems))
+    return r.css
+  }
+  assert.match(css({}), /font-size:clamp\(48px,[^;]*600px\)/)
+  assert.doesNotMatch(css({ size: 30 }), /600px/)
+  assert.match(css({ size: 30 }), /font-size:30px/)
 })

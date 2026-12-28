@@ -176,6 +176,7 @@ export type SiteStyles = {
       Decl,
       | 'font'
       | 'size'
+      | 'fluidSize'
       | 'weight'
       | 'lineHeight'
       | 'letterSpacing'
