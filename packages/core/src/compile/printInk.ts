@@ -31,11 +31,9 @@ type Paint = { hex: string; alpha: number }
 /** Rules of a block for print: what follows its class in the selector, and the declarations. */
 export type InkRules = [tail: string, css: string][]
 type Held = {
-  /** The ground on the screen, and what is left of it in print. */
+  /** The ground on the screen (undefined over a video or a shader as well), and what is left of it in print. */
   screen: Ground
   left: Ground
-  /** Whether the words may have lost their ground. */
-  lost: boolean
   color: Paint | undefined
   links: Color | 'inherit'
 }
@@ -122,10 +120,10 @@ export function printInk(
   }
   /** The colour for words of these paints, or undefined where they keep their own. */
   const inkFor = (
-    { screen, left, lost }: Held,
+    { screen, left }: Held,
     words: (Paint | undefined)[],
   ): string | undefined => {
-    if (!lost || !left) return
+    if (!left) return
     const poor = (c: Paint | undefined) =>
       c &&
       worst(c, left) < MIN &&
@@ -207,15 +205,8 @@ export function printInk(
     if (filled(on) || filled(printed)) {
       now.screen = over(h.screen, on)
       now.left = over(h.left, printed)
-      // a fill nothing shows through is the words' own ground, and prints; one that `print` changes is lost
-      if (st.print?.bg || st.print?.gradient) now.lost = true
-      else if (JSON.stringify(now.screen) === JSON.stringify(now.left))
-        now.lost = false
     }
-    if (shader) {
-      now.screen = undefined
-      now.lost = true
-    }
+    if (shader) now.screen = undefined
     if (printed.color) now.color = paint(printed.color)
     if (printed.links?.color) now.links = printed.links.color
     inkOf(w, printed, now, !!st.print?.color)
@@ -246,16 +237,13 @@ export function printInk(
               (g, v) => over(g, { ...seen(v.style ?? {}), ...v.style?.print }),
               now.left,
             ),
-          lost: true,
         })
       else visit(k, now)
     }
   }
-  const white = printsWhite(look)
   visit(tree, {
     screen: [pal.bg],
-    left: [white ? WHITE : pal.bg],
-    lost: white,
+    left: [printsWhite(look) ? WHITE : pal.bg],
     color: { hex: pal.ink, alpha: 1 },
     links: styles.links?.color ?? 'brand',
   })

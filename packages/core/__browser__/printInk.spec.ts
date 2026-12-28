@@ -163,6 +163,7 @@ test('words that stood on the ground of the page are dark in print: a text, a li
         props: { summary: 'Fold' },
         style: { base: { color: '#ffffff' } },
       },
+      over('hero', picture, [light('gp', 'On a picture there')]),
       light('g', 'Gradient', {
         textFill: { from: '#ffffff', to: '#ddffdd', angle: 90 },
       }),
@@ -177,6 +178,7 @@ test('words that stood on the ground of the page are dark in print: a text, a li
       Fold: [WHITE, BLACK],
       Inside: [WHITE, BLACK],
       'On a band': [WHITE, WHITE],
+      'On a picture there': [WHITE, WHITE],
       Gradient: ['rgba(0, 0, 0, 0)', BLACK],
     },
   ))
@@ -241,8 +243,21 @@ test('a fill that print replaces takes its words along, and a colour print sets 
         ]),
         { base: { bg: '#112233' }, print: { bg: '#ffffff' } },
       ),
+      styled(
+        node('band', 'box', [
+          styled(node('in', 'box', [light('c', 'Lost in a band')]), {
+            base: { bg: '#223344' },
+            print: { bg: '#ffffff' },
+          }),
+        ]),
+        { base: { bg: '#112233' } },
+      ),
     ],
-    { Lost: [WHITE, INK], Said: [WHITE, 'rgb(204, 204, 204)'] },
+    {
+      Lost: [WHITE, INK],
+      'Lost in a band': [WHITE, INK],
+      Said: [WHITE, 'rgb(204, 204, 204)'],
+    },
   ))
 
 test('a light label in a drawing is dark in print where its ground is not printed', () =>
