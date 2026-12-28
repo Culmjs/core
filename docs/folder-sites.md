@@ -360,16 +360,19 @@ Setting motion on a `block` shorthand or one of its children via MCP expands tha
 
 Each entry of `settings` names one thing a use may change. `part` is the id of a node of the piece, and `field` says what of that node is set. A setting that points at a node needs both.
 
-| `type`   | `field`                               | A use gives                                                                   |
-| -------- | ------------------------------------- | ----------------------------------------------------------------------------- |
-| `text`   | `text`, `label`, `alt`, `fallback`    | Text                                                                          |
-| `link`   | `link`                                | A link, such as `{ "page": "/menu" }`                                         |
-| `image`  | `asset`                               | The name of a file in `assets/`                                               |
-| `color`  | `color`, `background`                 | A colour                                                                      |
-| `number` | `fontSize`, `gap`, `padding`, `limit` | A number. `limit` is the most rows of a list                                  |
-| `toggle` | `hidden`                              | `true` shows the node, `false` hides it                                       |
-| `choice` | none, and no `part`                   | One of `options`. Each entry of `variants` says what a choice changes         |
-| `slot`   | none; `part` is a container           | Nothing: the `children` of the use go into that container. One for each piece |
+| `type`   | `field`                                       | A use gives                                                                   |
+| -------- | --------------------------------------------- | ----------------------------------------------------------------------------- |
+| `text`   | `text`, `label`, `alt`, `fallback`, `summary` | Text. `summary` is the line of a `details`                                    |
+| `text`   | `icon`, `opens` of a button                   | The name of an icon, or the id of the popover or dialog it opens              |
+| `link`   | `link`                                        | A link, such as `{ "page": "/menu" }`                                         |
+| `image`  | `asset`                                       | The name of a file in `assets/`                                               |
+| `color`  | `color`, `background`                         | A colour                                                                      |
+| `number` | `fontSize`, `gap`, `padding`, `limit`         | A number. `limit` is the most rows of a list                                  |
+| `toggle` | `hidden`                                      | `true` shows the node, `false` hides it                                       |
+| `choice` | none, and no `part`                           | One of `options`. Each entry of `variants` says what a choice changes         |
+| `slot`   | none; `part` is a container                   | Nothing: the `children` of the use go into that container. One for each piece |
+
+A button of a piece may have a `command` and leave out `opens` when a setting with `"field": "opens"` points at it. Each use then gives the id, a part of the piece or a block of the page, unless the setting has a `default`. A row of data can fill `summary`; it cannot fill `icon` or `opens`.
 
 With `run`, a whole number from 0, a `text` or `link` setting sets one run of a text and leaves the others. A `patch` of a variant names nodes by id, and gives each `style`, `props` or `hide`.
 

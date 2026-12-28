@@ -57,6 +57,7 @@ import { stylesOf } from '../style/siteStyles.ts'
 import {
   add,
   addComposed,
+  givesOpens,
   bad,
   choices,
   fieldsOf,
@@ -805,7 +806,9 @@ function checkComposedTrees(
         )
           say(
             'It points at a node that cannot take that command.',
-            'props.command',
+            givesOpens(c, t, authored, tree, w)
+              ? 'props.opens'
+              : 'props.command',
           )
       }
       const scope = { w, parent: (parent && scopes.get(parent)) ?? null }
@@ -2805,7 +2808,13 @@ export function checkSettings(
     if (submitDropped(w, t.which === 'component' ? undefined : inForm(e)))
       say(SUBMIT_ONLY, 'props.type')
     if (openOnDropped(w)) say(OPEN_ON, 'props.openOn')
-    if ((pr.command === undefined) !== (pr.opens === undefined))
+    // a piece may leave the target to a setting: each use is held to giving it
+    const asked =
+      pr.command !== undefined &&
+      t.comp?.props.some(
+        p => isObj(p) && p.field === 'opens' && p.part === w.id,
+      )
+    if (!asked && (pr.command === undefined) !== (pr.opens === undefined))
       say('Its command and its target go together.', 'props.command')
     else if (typeof pr.opens === 'string' && typeof pr.command === 'string') {
       // a close button follows its link too: the states script shuts the dialog, the browser follows the link

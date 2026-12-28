@@ -111,7 +111,11 @@ function write(
     o = (o[k] ??= {}) as Record<string, unknown>
   // A default or instance value belongs to the stored document. Later bindings can edit its runs.
   o[path.at(-1)!] = typeof val === 'object' ? structuredClone(val) : val
-  if (given && (p.field === 'text' || p.field === 'label') && part.props)
+  if (
+    given &&
+    (p.field === 'text' || p.field === 'label' || p.field === 'summary') &&
+    part.props
+  )
     part.props = touched(part.props)
 }
 

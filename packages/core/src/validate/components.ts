@@ -274,6 +274,21 @@ export function layerBad(
   return found
 }
 
+/** The settings that name what a button of the component opens and have no default, by key: the button has a command and no target, so a use must give one. */
+const needsOpens = (c: Ctx, comp: Component): Map<string, Node> =>
+  new Map(
+    propsOf(comp).flatMap(p => {
+      const b = p.part ? partsOf(c, comp).get(p.part) : undefined
+      return p.field === 'opens' &&
+        p.default === undefined &&
+        b?.kind === 'button' &&
+        b.props?.command !== undefined &&
+        b.props.opens === undefined
+        ? [[p.key, b] as const]
+        : []
+    }),
+  )
+
 export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
   const w = e.w
   const comp =
@@ -345,6 +360,16 @@ export function instanceBad(c: Ctx, e: Entry, refs: Refs): Bad | null {
         )
     }
   }
+  for (const [key, b] of needsOpens(c, comp))
+    if (
+      w.set?.[key] === undefined &&
+      w.overrides?.[b.id]?.props?.opens === undefined
+    )
+      return bad(
+        `"${key}" is not set, and the button "${b.id}" has a command that needs it. Give the id of the block it opens.`,
+        undefined,
+        `set.${key}`,
+      )
   let repeated = false
   for (let a = e.parent; a; a = a.parent)
     if (a.w.repeat !== undefined) repeated = true

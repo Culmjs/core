@@ -102,12 +102,13 @@ export function makeSourceMap(r: Recorded): SourceMap {
     if (!hit) return undefined
     const { o, exact } = hit
     if (!exact || o.form === 'in-short' || !field) return spot(o.file, o.path)
-    return spot(
-      o.file,
-      o.form === 'short' || o.form === 'use'
-        ? [...o.path, field]
-        : [...o.path, ...steps(field)],
-    )
+    return spot(o.file, [
+      ...o.path,
+      ...(o.form === 'short'
+        ? [field]
+        : // a use writes its values beside `use`, not in `set`
+          steps(o.form === 'use' ? field.replace(/^set\./, '') : field)),
+    ])
   }
   // Ids are expected unique across header, footer and pages, though duplicates are preserved to avoid clobbering.
   const treesOf = (id: string): TreeRef[] => {

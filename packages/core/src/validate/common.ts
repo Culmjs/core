@@ -173,6 +173,28 @@ export const add = (
     ...(path === undefined ? {} : { path }),
   })
 
+/** The setting of a use that gave this composed button what it opens, as a path of the use. */
+export function givesOpens(
+  c: Ctx,
+  t: Tree,
+  authored: ReadonlyMap<string, Node>,
+  tree: Node,
+  w: Node,
+): string | undefined {
+  const { local, used } = placeOf(c, t, authored, tree, w)
+  if (!used) return undefined
+  let id = local
+  while (!authored.has(id)) id = id.slice(0, id.lastIndexOf('.'))
+  const use = authored.get(id)!
+  const part = used.slice(used.indexOf('|') + 1)
+  const key = c.comps
+    .get(use.component as string)
+    ?.props.find(p => p.field === 'opens' && p.part === part)?.key
+  return key !== undefined && use.set?.[key] !== undefined
+    ? `set.${key}`
+    : undefined
+}
+
 /** Map a problem found on a composed unrolled node back to the authored node (or enclosing component instance) that contributed it. */
 export function addComposed(
   c: Ctx,
@@ -195,7 +217,14 @@ export function addComposed(
       : id === localId
         ? path
         : `parts.${localId.slice(id.length + 1)}.${path}`
-  add(c, authored.get(id) ?? w, message, resolvedPath, code)
+  add(
+    c,
+    authored.get(id) ?? w,
+    message,
+    (path === 'props.opens' && givesOpens(c, t, authored, tree, w)) ||
+      resolvedPath,
+    code,
+  )
   c.site?.own?.(c.out, before, t.origRoot ?? t.root)
 }
 

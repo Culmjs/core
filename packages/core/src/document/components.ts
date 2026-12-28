@@ -15,6 +15,9 @@ export const CONTROL_FIELDS: Record<
   asset: { type: 'asset', path: ['props', 'assetId'] },
   alt: { type: 'text', path: ['props', 'alt'] },
   fallback: { type: 'text', path: ['props', 'fallback'] },
+  summary: { type: 'text', path: ['props', 'summary'] },
+  icon: { type: 'text', path: ['props', 'icon'] },
+  opens: { type: 'text', path: ['props', 'opens'] },
   color: { type: 'color', path: ['style', 'base', 'color'] },
   background: { type: 'color', path: ['style', 'base', 'bg'] },
   fontSize: { type: 'number', path: ['style', 'base', 'size'] },
@@ -29,6 +32,7 @@ export const BIND_KEY: Partial<Record<ControlField, string>> = {
   link: 'link',
   alt: 'alt',
   fallback: 'fallback',
+  summary: 'summary',
   asset: 'src',
 }
 /** The change a value for `field` makes to a part, shaped like an override, so one check holds it to the part's own limits. */
