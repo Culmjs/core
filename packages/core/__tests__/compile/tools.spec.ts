@@ -929,3 +929,14 @@ test("an act input's enum and bounds reach the table", () => {
     },
   })
 })
+
+test('the scheme a tool sets is read from the root, with no rows script', () => {
+  const button = kinded('dark', 'button', {
+    props: { label: 'Dark' },
+    tool: { name: 'dark', description: 'Make it dark.' },
+    on: [{ on: 'click', do: { scheme: 'dark' } }],
+  })
+  const html = file(site(toolSite([button])), 'index.html')
+  assert.match(html, /"k":"c","s":"data-scheme"/)
+  assert.ok(!html.includes('rows.js'))
+})

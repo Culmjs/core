@@ -484,7 +484,7 @@ test('a tool inside a closed details is neither listed nor callable', async t =>
   assert.equal(await p.evaluate(attr('[data-s-menu]', 'data-s-menu')), 'off')
 })
 
-test('a scheme button with a tool sets the scheme as the visitor’s press does, and returns {}', async t => {
+test('a scheme button with a tool sets the scheme as the visitor’s press does, and returns it', async t => {
   const site = await serveSite(t, {
     prepare: dir =>
       // appended to the about page's top-level children, after the sample's own
@@ -500,7 +500,7 @@ test('a scheme button with a tool sets the scheme as the visitor’s press does,
   const scheme = `document.querySelector('.s-site').className.match(/s-scheme-\\w+/)[0]`
   assert.notEqual(await p.evaluate(scheme), 's-scheme-dark')
   await untilTrue(p, `!!document.querySelector('[data-t=goDark]')`)
-  assert.deepEqual(await run(p, 'goDark'), {})
+  assert.deepEqual(await run(p, 'goDark'), { state: 'dark' })
   assert.equal(await p.evaluate(scheme), 's-scheme-dark')
   assert.equal(await p.evaluate(`localStorage.getItem('culm-scheme')`), 'dark')
 })
@@ -938,8 +938,80 @@ test('a more tool returns once its rows show', async t => {
   const site = await serveSite(t, { prepare: paged })
   const p = await openPage(t, site.origin + '/items/')
   assert.equal(await p.evaluate<number>(SHOWN), 2)
-  assert.deepEqual(await call(p, 'moreRows'), {})
+  assert.deepEqual(await call(p, 'moreRows'), { shown: 4, total: 5 })
   assert.equal(await p.evaluate<number>(SHOWN), 4)
+})
+
+test('a filter, a sort and a turn tool answer with how many rows show', async t => {
+  const button = (id: string, does: object) => ({
+    id,
+    kind: 'button',
+    props: { label: id },
+    tool: { name: id, description: 'Presses it.' },
+    on: [{ on: 'click', do: does }],
+  })
+  const row = (id: string) => ({
+    id,
+    kind: 'column',
+    children: [
+      {
+        id: `${id}t`,
+        kind: 'text',
+        props: {
+          level: 'p',
+          runs: [{ text: '', bind: { from: 'item', field: 'title' } }],
+        },
+      },
+    ],
+  })
+  const site = await serveSite(t, {
+    prepare: async dir => {
+      await paged(dir)
+      for (const node of [
+        {
+          id: 'plain',
+          kind: 'list',
+          repeat: { source: 'pg' },
+          children: [row('plainrow')],
+        },
+        button('onlytwo', { filter: 'plain', field: 'title', is: 'Two' }),
+        button('allrows', { filter: 'plain', field: 'title' }),
+        button('bytitle', { sort: 'plain', field: 'title', dir: 'asc' }),
+        button('turnpage', { turn: 'pgrows', by: 1 }),
+        button('along', { turn: 'plain', by: 1 }),
+      ])
+        await edit(dir, 'pages/items.json', ['root', 'children', 99], node)
+    },
+  })
+  const p = await openPage(t, site.origin + '/items/')
+  const titles = () =>
+    p.evaluate<string>(
+      `[...document.getElementById('w-plain').children].filter(r => !r.hidden).map(r => r.textContent).join()`,
+    )
+  assert.deepEqual(await call(p, 'onlytwo'), { shown: 1, total: 5 })
+  assert.equal(await titles(), 'Two')
+  assert.deepEqual(await call(p, 'allrows'), { shown: 5, total: 5 })
+  assert.deepEqual(await call(p, 'bytitle'), { shown: 5, total: 5 })
+  assert.equal(await titles(), 'Five,Four,One,Three,Two')
+  // a strip that scrolls answers when it stands still: two steps from the start to the end of it
+  await p.evaluate(
+    `{const s = document.getElementById('w-plain'); s.style.cssText = 'display:flex;flex-flow:row nowrap;width:300px;overflow:auto;gap:0'; for (const r of s.children) r.style.cssText = 'flex:none;width:100px'}`,
+  )
+  await within(
+    async () => (await names(p)).includes('along'),
+    'not listed once the strip can move',
+  )
+  const at = `document.getElementById('w-plain').scrollLeft`
+  assert.deepEqual(await call(p, 'along'), { shown: 5, total: 5, end: false })
+  assert.equal(await p.evaluate(at), 100)
+  assert.deepEqual(await call(p, 'along'), { shown: 5, total: 5, end: true })
+  assert.equal(await p.evaluate(at), 200)
+  // a window of two rows goes round, so it has no end
+  assert.deepEqual(await call(p, 'turnpage'), {
+    shown: 2,
+    total: 5,
+    end: false,
+  })
 })
 
 test('an exhausted more tool is unregistered', async t => {

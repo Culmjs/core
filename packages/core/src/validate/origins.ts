@@ -147,6 +147,8 @@ export type ToolPlan = ToolEntry & {
   params: { name: string; by: 'key' | 'name'; value: string }[]
   /** The state a click changes. */
   state?: string
+  /** What a click does to the rows of a list (`filter`, `more`, `turn`, `sort`), or `scheme`. */
+  verb?: string
   /** An island's act: the name the island hears. */
   act?: string
   /** The tool's own questions, each as the input that checks it. */
@@ -583,20 +585,16 @@ const onSite = (link: unknown, doc: SiteDocument) => {
   )
 }
 
+/** The clicks that change which rows of a list show, or their order: their tools answer with counts. */
+const LIST_VERBS = ['filter', 'more', 'turn', 'sort']
+
 /** Whether a click doing `d` only changes the page. */
 function offered(d: unknown, node: Node, spots: Spot[]): boolean {
   if (!isObj(d)) return false
   if (
-    [
-      'set',
-      'toggle',
-      'step',
-      'scrollTo',
-      'filter',
-      'more',
-      'turn',
-      'scheme',
-    ].some(k => k in d)
+    ['set', 'toggle', 'step', 'scrollTo', ...LIST_VERBS, 'scheme'].some(
+      k => k in d,
+    )
   )
     return true
   // `open` and `close`: only as the browser's own command on a button (see `nativeCommand` in compile)
@@ -879,6 +877,12 @@ function stateOf(node: Node): string | undefined {
   return typeof name === 'string' ? name : undefined
 }
 
+/** The verb of a click tool whose answer comes from the list or the scheme it changes. */
+const verbOf = (node: Node) => {
+  const d = triggers(node).find(t => t.on === 'click')?.do
+  return isObj(d) ? [...LIST_VERBS, 'scheme'].find(k => k in d) : undefined
+}
+
 /** The site values a list of replies stores. */
 export const storedBy = (replies: unknown): string[] =>
   (Array.isArray(replies) ? replies : []).flatMap(r =>
@@ -895,6 +899,7 @@ function plans(f: Found): ToolPlan[] {
     value: key,
   }))
   const state = o.kind === 'clickTrigger' ? stateOf(o.node) : undefined
+  const verb = o.kind === 'clickTrigger' ? verbOf(o.node) : undefined
   const { returns } = f.node.tool ?? {}
   const values = [f.node.live?.then, f.node.live?.else].map(replies => {
     const stored = storedBy(replies)
@@ -906,6 +911,7 @@ function plans(f: Found): ToolPlan[] {
     live,
     params,
     ...(state === undefined ? {} : { state }),
+    ...(verb && { verb }),
     ...(live && Array.isArray(returns) && { values }),
     ...(o.kind === 'link' && { goes: true as const }),
     ...(questionsOf(o).length && {

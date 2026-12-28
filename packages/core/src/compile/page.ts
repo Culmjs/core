@@ -1217,7 +1217,7 @@ export function build(
     })
   const about = pageTags(doc, page, p.links, options.head, p.availableMedia)
   // before the live script's own reading: its template is marked here
-  const rows = mode === 'live' && !p.ids && lowerRows(site)
+  const rows = mode === 'live' && !p.ids && (lowerRows(site) || !!tools?.rows)
   const live =
     mode === 'live' && !p.ids
       ? lowerLive(
@@ -1708,7 +1708,7 @@ export function build(
                 code: 'UNSUPPORTED_CAPABILITY' as const,
                 path: 'navigation',
                 message:
-                  'This page dresses, filters, sorts or counts rows by their data, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
+                  'This page dresses, filters, sorts or counts rows by their data, or has a tool that does, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
               },
             ]
           : []),

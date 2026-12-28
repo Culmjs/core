@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Node, TriggerDo } from '../../src/index.ts'
+import {
+  API_VERSION,
+  compilePage,
+  createRegistry,
+  type Node,
+  type TriggerDo,
+} from '../../src/index.ts'
 import { LIVE_SCRIPT, ROWS_SCRIPT } from '../../src/scripts/scriptsMin.ts'
-import { node } from '../kit.ts'
+import { node, siteWith } from '../kit.ts'
 import {
   item,
   LIVE,
@@ -64,7 +70,7 @@ test('a page changed in place cannot add the script, and the build says so', () 
   assert.deepEqual(
     r.notices?.map(n => n.message),
     [
-      'This page dresses, filters, sorts or counts rows by their data, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
+      'This page dresses, filters, sorts or counts rows by their data, or has a tool that does, which takes the script rows.js. A page change in place cannot add that script, so the first step to such a page loads it in full; after it, pages change in place again.',
     ],
   )
 })
@@ -91,4 +97,42 @@ test('in a live row a state is still refused, with the way to act on the row, an
   assert.deepEqual(act([{ on: 'hover', do: to }]), [
     'In a live list, only a click takes a value from the row: write "on": "click", or a fixed value in to.',
   ])
+})
+
+test('a tool on a list button loads the rows script, which answers it, also where nothing else needs that script', () => {
+  const r = createRegistry()
+  r.use({
+    name: 'agent',
+    version: 1,
+    api: [API_VERSION],
+    runs: ['build', 'browser'],
+    trust: 'in-page',
+    toolScript: { code: 'void 0', table: 2 },
+    sources: [
+      { name: 'trains', key: 'code', fields: { code: 'text' }, sample: [] },
+    ],
+  })
+  const go = (tool?: Node['tool']): Node => ({
+    ...node('go', 'button'),
+    props: { label: 'More' },
+    on: [{ on: 'click', do: { more: 'trains' } }],
+    ...(tool && { tool }),
+  })
+  const at = (button: Node) => {
+    const doc = siteWith(
+      [trains([said('t', 'code')], {}, { props: { chunk: 1 } }), button],
+      { agents: { tools: true } },
+    )
+    const out = compilePage(doc, 'home', {
+      registry: r,
+      mode: 'live',
+      data: { rows: { trains: [{ code: 'a' }, { code: 'b' }] } },
+    })
+    assert.ok(out.ok, JSON.stringify(!out.ok && out.problems))
+    return out.html
+  }
+  const html = at(go({ name: 'more_trains', description: 'Show more.' }))
+  assert.match(html, /"k":"a","a":\{"name":"more","rows":1\}/)
+  assert.match(html, /rows\.js.*list-tools\.js.*agent\.js/s)
+  assert.ok(!at(go()).includes('rows.js'))
 })

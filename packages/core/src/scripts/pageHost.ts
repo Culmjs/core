@@ -11,6 +11,7 @@ type E = HTMLElement
  * - progress: scrolling sizes this node's width to how far the reader is through the node (or the page's `main`).
  * - scheme: a click makes the site light, dark or automatic (`s-scheme-<which>` on `.s-site`, and `color-scheme` on the root), or flips it, and
  *   remembers the choice in `localStorage` under `culm-scheme`, which the inline script of `schemeHost.ts` applies again before a page that has a scheme button paints.
+ *   `data-scheme` on the root says which it is, for the tool on such a button.
  * A swap (`culm:nav`) runs `run` again: a button is wired once, and the listeners on the window and the document are added once.
  */
 
@@ -44,6 +45,8 @@ const draw = () =>
       if (v == 'scheme') {
         const c = now()
         root = c == 'auto' ? 'light dark' : c
+        // the answer of a tool that sets it
+        d.documentElement.dataset.scheme = c
         // a button that names one of the three says whether it is the chosen one; a toggle names none
         if (a != 'toggle') e.setAttribute('aria-pressed', (a == c) as never)
         if (fresh)

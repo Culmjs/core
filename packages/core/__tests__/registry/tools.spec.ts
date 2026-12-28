@@ -383,7 +383,7 @@ test('filter, more, turn and scheme buttons are page tools; copy is not', () => 
       [
         [
           'b1',
-          'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, goTo, filter, more, turn or scheme), a link, a button that opens or closes a layer, or a form that posts with no submit trigger or live part.',
+          'Its triggers or form setting cannot run a tool: that takes a click trigger that only changes the page (a set, toggle, step, scrollTo, goTo, filter, more, turn, sort or scheme), a link, a button that opens or closes a layer, or a form that posts with no submit trigger or live part.',
         ],
       ],
     )

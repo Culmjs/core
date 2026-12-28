@@ -83,14 +83,18 @@ const entry = (p: ToolPlan, trap: string, to?: string) => {
   return e.v || e.o || e.g || e.q || p.changes ? { m: e } : e
 }
 
+/** Whether the rows script answers it (scripts/rowsHost.ts), as an island answers an act. */
+const byRows = (p: ToolPlan) => p.verb !== undefined && p.verb !== 'scheme'
+
 const entryOf = (p: ToolPlan, trap: string) => ({
   n: p.name,
   d: p.description,
   i: p.input,
   h: hints(p),
-  k: p.changes ? 'm' : KIND[p.kind],
+  k: p.changes ? 'm' : byRows(p) ? 'a' : KIND[p.kind],
   // the name the island hears
   ...(p.act === undefined ? {} : { a: { name: p.act } }),
+  ...(byRows(p) && { a: { name: p.verb, rows: 1 } }),
   ...(p.confirm === 'visitor' ? { w: 1 } : {}),
   // the call stays open for what the visitor's press brings back
   ...(p.confirm === 'visitor' && p.returns ? { o: 1 } : {}),
@@ -107,6 +111,8 @@ const entryOf = (p: ToolPlan, trap: string) => ({
       }
     : {}),
   ...(p.state === undefined ? {} : { s: `data-s-${p.state}` }),
+  // on the root, where the page's own script writes it
+  ...(p.verb === 'scheme' && { s: 'data-scheme' }),
   // the script leaves these words out of the text it returns
   ...(p.returns === 'text' ? { x: trap || UI.trap } : {}),
   ...(p.values && { v: p.values }),
@@ -122,7 +128,7 @@ export function lowerTools(
   root: HtmlNode,
   plans: ToolPlan[],
   trap = UI.trap,
-): { node: HtmlNode; bytes: number; more: boolean } | undefined {
+): { node: HtmlNode; bytes: number; more: boolean; rows: boolean } | undefined {
   const tools = written(root, 'data-tm', written(root, 'data-t'))
   const fires = written(root, 'data-tf')
   const to = addresses(root)
@@ -140,6 +146,8 @@ export function lowerTools(
   return {
     /** A tool needs the second script. */
     more: table.some(e => 'm' in e),
+    /** A tool is answered by the rows script. */
+    rows: kept.some(byRows),
     node: {
       tag: 'script',
       attrs: { type: 'application/json', id: 'culm-tools' },

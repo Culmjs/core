@@ -278,6 +278,38 @@ export function hostRows(d: Document, w: Window & typeof globalThis): void {
     })
   }
 
+  // a tool on a list's button (packages/webmcp), sent as an island's act is: pressed as a visitor presses it, and answered with how many rows show
+  d.addEventListener(
+    'culm-act',
+    e => {
+      const b = e.target as Element,
+        { name, rows, reply } = (e as CustomEvent).detail
+      if (!rows) return
+      e.preventDefault()
+      const t = d.getElementById(
+        js(b, 'data-r-do')?.[0][1] ||
+          /click:\w+:([^: ]+)/.exec(ga(b, 'data-s-on')!)![1],
+      )
+      if (!t) return reply({ ok: false, reason: 'not-ready' })
+      if (b.hasAttribute('aria-busy'))
+        return reply({ ok: false, reason: 'busy' })
+      ;(b as HTMLElement).click()
+      // a strip starts to move a moment after the press, and has stopped when it is twice at one place
+      let x: number | undefined = name == 'turn' ? undefined : t.scrollLeft
+      const see = () => {
+        if (b.hasAttribute('aria-busy') || x != (x = t.scrollLeft))
+          return w.setTimeout(see, 100)
+        const all = [...t.children] as HTMLElement[]
+        reply({
+          shown: all.filter(r => !r.hidden).length,
+          total: all.length,
+          ...(name == 'turn' && { end: ga(b, 'aria-disabled') == 'true' }),
+        })
+      }
+      w.setTimeout(see, name == 'turn' ? 100 : 0)
+    },
+    true,
+  )
   // before the button's own listeners: what the click then loads sends this row
   d.addEventListener(
     'click',
