@@ -348,8 +348,23 @@ const leaning = () => {
       {
         id: 'post',
         kind: 'form',
-        children: [field('mail', { name: 'email' }), field('note', {})],
+        children: [
+          field('mail', { name: 'email' }),
+          { id: 'wrap', kind: 'column', children: [field('note', {})] },
+          {
+            ...field('kind', {
+              input: 'select',
+              options: [{ label: 'A', value: 'a' }],
+              icon: 'chevron-down',
+            }),
+            style: { base: { appearance: 'none' } },
+          },
+        ],
       },
+      text('huge', {
+        props: { level: 'h1', runs: [{ text: 'x' }] },
+        style: { base: { size: 130 } },
+      }),
     ]),
   }
 }
@@ -368,6 +383,15 @@ const ONE: [string, (n: Obj) => void, string][] = [
   ['who', n => ((n.props as Obj).layer = 'balloon'), 'props.layer'],
   ['who', n => ((n.props as Obj).name = 5), 'props.name'],
   ['mail', n => ((n.props as Obj).name = 5), 'props.name'],
+  ['form', n => (n.children = 'x'), 'children'],
+  ['post', n => (n.slot = { wobble: 1 }), 'slot'],
+  ['huge', n => ((n.props as Obj).level = 'h9'), 'props.level'],
+  // the style goes whole with a colour that is not there, and an icon of the field asks for a key of it
+  [
+    'kind',
+    n => ((n.style as Record<string, Obj>).base!.color = { style: 'no-such' }),
+    'style.base',
+  ],
   // `f` is the block of two pieces: the fault is in the second
   ['f', n => ((n.props as Obj).layer = 'balloon'), 'props.layer'],
 ]
@@ -426,6 +450,19 @@ test('a part of the site that is refused whole is told alone, whatever uses it',
           ],
         },
       }),
+      {
+        id: 'mark',
+        kind: 'shape',
+        props: {
+          geometry: { type: 'scene', view: [100, 100] },
+          marks: [
+            {
+              line: [0, 0, 20, 20],
+              stroke: { color: { style: 'reed' }, width: 2 },
+            },
+          ],
+        },
+      },
     ]),
   })
   assert.deepEqual(loaded.problems.map(formatLocated), [])
@@ -445,6 +482,7 @@ test('a part of the site that is refused whole is told alone, whatever uses it',
     ['styles', d => (d.styles = 5 as never)],
     ['look', d => (d.look = 5 as never)],
     ['look', d => delete d.look!.headingFont],
+    ['fonts', d => (d.fonts = 'x' as never)],
     ['values', d => (d.values = {})],
     ['liveSources', d => (d.liveSources = {})],
     ['backends', d => (d.backends = {})],

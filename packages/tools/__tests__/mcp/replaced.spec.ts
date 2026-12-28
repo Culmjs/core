@@ -388,6 +388,21 @@ test('a child that stays in a replaced block is not said to be gone with what it
   }
 })
 
+test('a page that leaves a block out of one it writes as another kind tells once what it accepted', async () => {
+  const slot = { grow: 0, align: 'stretch' }
+  const t1 = { id: 't1', kind: 'text', name: 't1', slot }
+  const props = { runs: [{ text: 'In' }] }
+  const box = { kind: 'column', id: 'box', name: 'box', slot }
+  const send = await connect(false, [
+    { ...box, children: [{ ...t1, props, accept: { contrast: 'Faint.' } }] },
+  ])
+  const said = await send('write', {
+    page: 'home',
+    jsx: '<Row id="box"><Text>Other</Text></Row>',
+  })
+  assert.equal(said.match(/the findings it accepted/g)?.length, 1, said)
+})
+
 test('a block inside that is written again as the same kind is said to lose a switch, a number or a choice', async () => {
   const at = { slot: { grow: 0, align: 'stretch' } }
   const words = { runs: [{ text: 'In' }] }

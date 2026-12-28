@@ -231,8 +231,9 @@ export function writeLosses(
     else if (tick) out.set(was.id, `"${was.id}":${tick}`)
     // the block of a page that took the place of one of another kind is told by the write itself
     if (isObj(op.node) && op.node.accept !== null) {
-      const root = rootOf(after, op.tree)!
+      // without new children the old ones stay, or have an operation of their own
       const drops = op.node.children !== undefined
+      const root = rootOf(after, op.tree)!
       walk(was, n => {
         const here = find(root, n.id)
         const accept = n === was || drops ? lostAccept(n, here) : []

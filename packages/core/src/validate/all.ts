@@ -659,10 +659,7 @@ function every(
     own(mine, 0, roots.get(root)!)
     return mine[0]!
   })
-  const all = found
   let clean = false
-  /** What the first run found that another of its problems leads to. */
-  let led: Problem[] = []
   for (let round = 0; round < ROUNDS; round++) {
     if (round) found = validateSite(copy, registry)
     if (!found.length) {
@@ -698,7 +695,6 @@ function every(
         names.set(at.node.id, placeOf(p, at))
       }
     }
-    if (!round) led = found.filter(follows)
     for (const p of mine) if (!follows(p)) tell(p)
     for (const k of fresh) told.add(k)
     fresh = []
@@ -719,11 +715,8 @@ function every(
   }
   // a fault that hides the rest is no reason to say less than one run says
   if (!clean)
-    for (const [i, p] of first.entries())
-      if (
-        !led.includes(all[i]!) &&
-        !problems.some(q => q.message === p.message && q.nodeId === p.nodeId)
-      )
+    for (const p of first)
+      if (!problems.some(q => q.message === p.message && q.nodeId === p.nodeId))
         problems.push(p)
   return { problems, ...(clean && { sound: copy }), follows }
 }
