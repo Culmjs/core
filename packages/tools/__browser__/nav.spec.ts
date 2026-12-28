@@ -1909,9 +1909,11 @@ test('tabs: a sign-out always takes the rows off every tab, whoever signed in an
   await until(other, `__culm.get('q') === 'Grace'`)
   assert.deepEqual(await drawn(other), [0, 'loading'])
   await until(other, `window.answer`)
+  // the list asks again 300 ms after the next change, which puts an answer of its own there
+  await other.evaluate(`void (window.old = answer)`)
   await store('')
   await until(other, `__culm.get('q') === ''`)
-  await other.evaluate(`answer()`)
+  await other.evaluate(`old()`)
   await sleep(50)
   assert.deepEqual(await drawn(other), [0, 'loading'])
 })
