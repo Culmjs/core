@@ -57,7 +57,7 @@ const fakeBrowser = () => {
 }
 
 // the `describe {}` reply of the test site, characters (the guide is JSON-escaped inside it; the outline is the empty site's header, footer and home)
-const DESCRIBE_REPLY = 4828
+const DESCRIBE_REPLY = 4634
 const NAME = 'Zorbquux Bakery'
 const ID = 'site-id-q7x'
 
@@ -317,7 +317,7 @@ test('served_budget: the characters served to an agent match the pinned numbers;
     },
     codexListing: 8842,
   })
-  // the one place the guide is read: the `describe {}` reply, a tool result (4651, and 4828 with the text presets of `theme`)
+  // the one place the guide is read: the `describe {}` reply, a tool result
   assert.equal((await describeReply(client)).length, DESCRIBE_REPLY)
 })
 
@@ -407,7 +407,7 @@ const FEATURE_SIZES: Record<string, Record<string, number[]>> = {
     'add_package.schema': [105, 105, 105, 105],
     'render.description': [187, 187, 187, 187],
     'render.schema': [394, 394, 394, 394],
-    'describe reply': [4828, 4488, 3710, 4806],
+    'describe reply': [4634, 4294, 3516, 4612],
   },
   full: {
     instructions: [7915, 7834, 7915, 7915],
@@ -461,7 +461,7 @@ Object.assign(FEATURE_SIZES, {
     ...FEATURE_SIZES.default,
     'write.description': [1274, 1268, 1177, 1166],
     'write.schema': [5129, 5051, 5048, 4345],
-    'describe reply': [4852, 4512, 3734, 4830],
+    'describe reply': [4658, 4318, 3540, 4636],
   },
   'full gpu': {
     ...FEATURE_SIZES.full,
