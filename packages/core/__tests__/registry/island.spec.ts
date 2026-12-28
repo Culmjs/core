@@ -74,6 +74,23 @@ test('an act select with a duplicate or empty value is refused', () => {
   ])
 })
 
+test('one act of an island may change, with no input of its own', () => {
+  const now = act({ name: 'now', changes: true, input: undefined })
+  assert.deepEqual(check([act(), now]), [])
+  assert.deepEqual(check([now, act({ ...now, name: 'then' })]), [
+    ['INVALID_NODE', 'acts.1.changes'],
+  ])
+  assert.deepEqual(check([act({ changes: 'yes' })]), [
+    ['INVALID_NODE', 'acts.0.changes'],
+  ])
+  assert.deepEqual(
+    check([
+      act({ changes: true, input: [{ key: 'n', label: 'N', type: 'number' }] }),
+    ]),
+    [['INVALID_NODE', 'acts.0.input']],
+  )
+})
+
 test('two acts of one name are refused', () => {
   assert.deepEqual(check([act(), act()]), [['INVALID_NODE', 'acts.1.name']])
 })
@@ -184,7 +201,7 @@ test('an act description and input labels are non-blank text, and an act has no 
       [
         [
           'acts.0',
-          'An act is a name, a description, a class and an input, and nothing else.',
+          'An act is a name, a description, a class and an input or "changes": true, and nothing else.',
         ],
       ],
       JSON.stringify(more),

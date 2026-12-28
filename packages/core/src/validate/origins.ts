@@ -134,6 +134,8 @@ export type ToolEntry = {
   fire?: string
   confirm?: 'visitor'
   returns?: 'text' | string[]
+  /** It stands for acts an island offers while the page is open: each is a tool named `<name>.<act>`, which nothing can list before. */
+  changes?: true
 }
 
 /** A tool and how it is performed on its page. */
@@ -808,6 +810,7 @@ function entries(f: Found): ToolEntry[] {
       description: a.description,
       class: a.class,
       node: node.id,
+      ...(a.changes && { changes: a.changes }),
       // `badIsland` has left out every input whose type has no row
       input: schema(
         (a.input ?? []).map(s => ({

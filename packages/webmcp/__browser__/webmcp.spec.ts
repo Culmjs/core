@@ -1484,3 +1484,92 @@ test('an act with another name on the page reaches the island under its own', as
   assert.ok(!(await names(p)).includes('highlight'))
   assert.deepEqual(await run(p, 'mark_row', { row: 0 }), { found: true })
 })
+
+test('an island offers the acts of the moment: listed, called, refused by their own input, and gone when they are', async t => {
+  const site = await serveSite(t, {
+    prepare: charting([{ act: 'panel', name: 'quiz' }, 'highlight'], {
+      'islands/chart.json': text =>
+        text.replace(
+          '"acts": [',
+          '"acts": [{ "name": "panel", "description": "What it can do now.", "class": "send", "changes": true },',
+        ),
+      'islands/chart.js': text =>
+        text.replace(
+          "if (name != 'highlight') return",
+          "if (name == 'panel') { e.preventDefault(); return reply({ item: e.detail.item, input }) }\n    if (name != 'highlight') return",
+        ),
+    }),
+  })
+  const p = await openPage(t, site.origin + '/')
+  await items(p, site)
+  const quiz = async () =>
+    (await names(p)).filter(n => n.startsWith('quiz')).sort()
+  const offer = (list: unknown) =>
+    p.evaluate(
+      `document.querySelector('[data-i=chart]').setAttribute('data-acts', ${JSON.stringify(typeof list === 'string' ? list : JSON.stringify(list))})`,
+    )
+  const now = async (...want: string[]) =>
+    within(
+      async () => (await quiz()).join() === want.join(),
+      `not listed: ${want.join()}`,
+    )
+  // the act itself is no tool, and nothing is offered before the island says so
+  assert.deepEqual(await quiz(), [])
+  const n = { type: 'number', minimum: 0, maximum: 90 }
+  await offer([
+    { name: 'pick', description: 'Answer: Vega' },
+    {
+      name: 'angle',
+      description: 'Set the angle',
+      input: { properties: { n }, required: ['n'] },
+    },
+    { name: 'read', description: 'What it shows', class: 'read' },
+    // none of these is a tool, and the rest stay
+    null,
+    'x',
+    { name: 'mute' },
+    { description: 'No name' },
+    { name: 5, description: 'A number' },
+    { name: 'mute', description: ' ' },
+    { name: 'a b', description: 'A name with a space' },
+    { name: 'a"]', description: 'A name that breaks a selector' },
+    { name: 'x'.repeat(100), description: 'A long name' },
+    { name: 'pick', description: 'The same name again' },
+    { name: 'odd', description: 'D', input: 'n' },
+    { name: 'odd', description: 'D', input: { properties: [n] } },
+    { name: 'odd', description: 'D', input: { properties: { n: null } } },
+    { name: 'odd', description: 'D', input: { properties: {}, required: 'n' } },
+    {
+      name: 'odd',
+      description: 'D',
+      input: { properties: { n: { enum: 1 } } },
+    },
+  ])
+  await now('quiz.angle', 'quiz.pick', 'quiz.read')
+  assert.deepEqual(
+    await p.evaluate(
+      `document.modelContext.getTools().then(all => all.filter(t => t.name.startsWith('quiz')).map(t => [t.name, t.description, !!t.annotations.readOnlyHint, !!t.annotations.consequentialHint, !!t.annotations.untrustedContentHint]).sort())`,
+    ),
+    [
+      ['quiz.angle', 'Set the angle', false, true, true],
+      ['quiz.pick', 'Answer: Vega', false, true, true],
+      ['quiz.read', 'What it shows', true, false, true],
+    ],
+  )
+  assert.deepEqual(await call(p, 'quiz.pick'), { item: 'pick', input: {} })
+  assert.deepEqual(await call(p, 'quiz.angle', { n: 45 }), {
+    item: 'angle',
+    input: { n: 45 },
+  })
+  for (const bad of [{ n: 91 }, { n: '4' }, {}])
+    assert.deepEqual(await call(p, 'quiz.angle', bad), failed('invalid', 'n'))
+  // the act it always has is still there
+  assert.deepEqual(await call(p, 'highlight', { row: 0 }), { found: true })
+  await offer([{ name: 'next', description: 'The next question' }])
+  await now('quiz.next')
+  for (const none of ['not json', '{}', 'null', []]) {
+    await offer(none)
+    await now()
+  }
+  assert.ok((await names(p)).includes('highlight'))
+})

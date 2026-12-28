@@ -27,6 +27,8 @@ export type IslandAct = {
   description: string
   input?: Setting[]
   class: 'read' | 'page' | 'send'
+  /** It stands for the acts of the moment, which the module writes as JSON in `data-acts` on its element: each becomes a tool named `<this name>.<its name>`. One of them to an island, with no `input` of its own. */
+  changes?: true
 }
 
 /**
@@ -249,18 +251,19 @@ function settingProblems(list: unknown, path: string, what: string, bad: Bad) {
   })
 }
 
-const ACT_KEYS = ['name', 'description', 'class', 'input']
+const ACT_KEYS = ['name', 'description', 'class', 'input', 'changes']
 
 function actProblems(acts: unknown, bad: Bad) {
   if (!Array.isArray(acts)) return bad('Its acts are a list.', 'acts')
   const seen = new Set<unknown>()
+  let changing = false
   acts.forEach((x: unknown, i) => {
     const at = `acts.${i}`
     if (!isObj(x))
       return bad('An act needs a "name", a "description" and a "class".', at)
     if (Object.keys(x).some(k => !ACT_KEYS.includes(k)))
       bad(
-        'An act is a name, a description, a class and an input, and nothing else.',
+        'An act is a name, a description, a class and an input or "changes": true, and nothing else.',
         at,
       )
     if (!isToolName(x.name)) bad(TOOL_NAME_RULE, `${at}.name`)
@@ -273,6 +276,17 @@ function actProblems(acts: unknown, bad: Bad) {
     seen.add(x.name)
     if (!['read', 'page', 'send'].includes(x.class as string))
       bad('An act "class" is read, page or send.', `${at}.class`)
+    if (x.changes !== undefined) {
+      if (x.changes !== true)
+        bad('An act "changes" is true, or left out.', `${at}.changes`)
+      else if (x.input !== undefined)
+        bad(
+          'An act that changes has no input: each of its tools brings its own.',
+          `${at}.input`,
+        )
+      if (changing) bad('An island has one act that changes.', `${at}.changes`)
+      changing = true
+    }
     if (x.input === undefined) return
     settingProblems(x.input, `${at}.input`, 'An act input is', bad)
     if (Array.isArray(x.input))

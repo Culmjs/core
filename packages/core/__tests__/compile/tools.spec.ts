@@ -745,7 +745,11 @@ test('pins of API version 2: what core writes and the tool script reads', () => 
     's',
     'x',
   ])
-  assert.deepEqual(Object.keys(toolMarks([]) as object), ['tools', 'fires'])
+  assert.deepEqual(Object.keys(toolMarks([]) as object), [
+    'tools',
+    'fires',
+    'changes',
+  ])
   const field = (id: string, props: Record<string, unknown>): Node => ({
     id,
     kind: 'field',

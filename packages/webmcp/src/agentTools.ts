@@ -104,10 +104,13 @@ export function hostMore(d: Document, w: Window) {
         const { properties: p = {}, required = [] } = Object(a?.input)
         if (
           // a name outside the grammar would break the search for its element
-          /^[\w.-]{1,99}$/.test(a?.name) &&
+          a?.name?.match?.(/^[\w.-]{1,99}$/) &&
+          // the browser takes no longer one
+          (e.n + a.name).length < 128 &&
           typeof a.description == 'string' &&
           a.description.trim() &&
           !names.includes(e.n + '.' + a.name) &&
+          isObj(a.input || {}) &&
           isObj(p) &&
           Object.values(p).every(
             (v: any) => isObj(v) && Array.isArray(v.enum || []),

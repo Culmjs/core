@@ -227,6 +227,8 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
   }
   for (const { doc: targetDoc, pageId } of pagesOf(doc)) {
     const names = new Set<string>()
+    // `<name>.` belongs to an act that changes: its acts of the moment are named so
+    const owned: string[] = []
     for (const f of originsOf(targetDoc, registry, pageId)) {
       const path = f.node.tool === undefined ? 'acts' : 'tool'
       if ('reason' in f) {
@@ -251,10 +253,14 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
         tell(f.node, bad[0], bad[1] ?? path)
         continue
       }
-      for (const name of f.origin.kind === 'islandActs'
-        ? f.origin.acts.map(a => a.name)
-        : [f.node.tool!.name]) {
-        if (names.has(name))
+      for (const { name, changes } of f.origin.kind === 'islandActs'
+        ? f.origin.acts
+        : [{ name: f.node.tool!.name, changes: undefined }]) {
+        if (
+          names.has(name) ||
+          owned.some(o => name.startsWith(o)) ||
+          (changes && [...names].some(n => n.startsWith(`${name}.`)))
+        )
           tell(
             f.node,
             `The name "${name.slice(0, 40)}" is already used by a tool or act on this page (the header and footer count).${
@@ -265,6 +271,7 @@ export function toolProblems(doc: SiteDocument, registry: Registry, say: Say) {
             path,
           )
         names.add(name)
+        if (changes) owned.push(`${name}.`)
       }
     }
   }

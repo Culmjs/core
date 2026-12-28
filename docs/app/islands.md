@@ -66,7 +66,7 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 ]
 ```
 
-`name` follows the [tool name grammar](actions.md), `description` is plain text with no `<` or `>`, and not empty (a blank one is refused), names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`, each with a `label` of the same kind of text. An act has these four keys and no other, so there is no key that asks the visitor to confirm: an island that needs the visitor's confirmation asks for it itself.
+`name` follows the [tool name grammar](actions.md), `description` is plain text with no `<` or `>`, and not empty (a blank one is refused), names are unique in the island, `class` is `read`, `page` or `send`, and `input` is a list of settings of any type but `link`, each with a `label` of the same kind of text. An act has these four keys, or `changes`, and no other, so there is no key that asks the visitor to confirm: an island that needs the visitor's confirmation asks for it itself.
 
 **The event an island answers.** The contract is below. The tool script of [`@culmjs/webmcp`](../../packages/webmcp/README.md) sends it when an offered act is called; a page's own code or a test can send it too.
 
@@ -74,7 +74,41 @@ An in-page island can declare **acts**, which a page offers as tools with `acts:
 - The island acknowledges by calling `preventDefault()` during the dispatch. The tool script returns `not-ready` for an act nobody acknowledged: the island has not mounted (its `load` timing has not come, or its mount failed), or does not listen for it.
 - The first `reply` call wins.
 - The reply is JSON data. The tool script copies it through JSON, and returns `null` for one that cannot be copied.
+- The call of an act of the moment (below) also has `detail.item`, that act's name.
 - An island adds its listener only once it can act, so a mount that fails acknowledges nothing. The sample `chart` adds it after the bars are drawn.
+
+**Acts that change while the page is open.** One act of an island can stand for others, for a game, a quiz or a panel whose choices come with time:
+
+```json fragment
+"acts": [{ "name": "practice", "description": "What the practice panel can do now.", "class": "send", "changes": true }]
+```
+
+The page offers it as any act, `"acts": ["practice"]` or `{ "act": "practice", "name": "quiz" }`. While it runs, the module writes the list of the moment on its element:
+
+```js
+el.setAttribute(
+  'data-acts',
+  JSON.stringify([
+    { name: 'pick_vega', description: 'Answer: Vega' },
+    {
+      name: 'set_angle',
+      description: 'Set the angle',
+      input: {
+        properties: { n: { type: 'number', minimum: 0, maximum: 90 } },
+        required: ['n'],
+      },
+    },
+    { name: 'read', description: 'What it shows now', class: 'read' },
+  ]),
+)
+```
+
+- Each is a tool named `<offered name>.<name>`, such as `quiz.pick_vega`, so no other tool or act of the page can have a name that starts with `quiz.`.
+- `input` is a JSON Schema object, as `toolsOf` writes one. Absent: no parameters. `class: "read"` marks an act that changes nothing; any other has the class of the declared act.
+- A call has `detail: { name: "practice", item: "pick_vega", input, reply }`.
+- An entry with no description, with a name outside `A-Z`, `a-z`, `0-9`, `_`, `-` and the full stop or over 99 characters, with a name already used in the list, or with an `input` that is no such schema is left out; the rest stay. With no attribute, an empty list or text that is no list, the island offers none.
+- An island has one act with `changes`, and that act has no `input` of its own.
+- `culm agents`, `culm check` and `culm approve` print it with `its tools change while the page is open`: the tools of the moment cannot be listed there.
 
 ## In-page islands
 

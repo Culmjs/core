@@ -1509,6 +1509,46 @@ test('an act has another name and description on a page, so two uses of one isla
   )
 })
 
+test('an act that changes stands for the tools of the moment, and owns the names that start with its own', () => {
+  const live = registryWith(
+    counter({
+      acts: [
+        { name: 'total', description: 'Read the total.', class: 'read' },
+        {
+          name: 'now',
+          description: 'What it can do now.',
+          class: 'send',
+          changes: true,
+        },
+      ],
+    }),
+  )
+  const doc = (acts: Node['acts'], ...more: Node[]) =>
+    site([x, ...more, island('chart', {}, { acts })])
+  const says = (d: SiteDocument) =>
+    validateSite(d, live).map(p => [p.nodeId, p.path])
+  const good = doc(['total', { act: 'now', name: 'quiz' }])
+  assert.deepEqual(says(good), [])
+  assert.deepEqual(
+    plansOf(good, live).map(p => [p.name, p.changes, p.act]),
+    [
+      ['total', undefined, 'total'],
+      ['quiz', true, 'now'],
+    ],
+  )
+  // whichever comes first
+  assert.deepEqual(says(doc(['now'], press('p', { tool: tool('now.go') }))), [
+    ['chart', 'acts'],
+  ])
+  const after = doc(['now'])
+  after.footer.children = [press('p', { tool: tool('now.go') })]
+  assert.deepEqual(says(after), [['p', 'tool']])
+  assert.deepEqual(
+    says(doc(['now'], press('p', { tool: tool('nowhere') }))),
+    [],
+  )
+})
+
 test('a document too broken to read has no plans', () => {
   assert.deepEqual(toolPlans({} as never, reg, 'home'), [])
 })

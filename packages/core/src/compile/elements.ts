@@ -517,6 +517,7 @@ function draw(
     'data-a': ctx.surface && !isOff(w) ? w.action?.name : undefined,
     'data-t': ctx.tools?.get(w.id),
     'data-tf': ctx.fires?.get(w.id),
+    'data-tm': ctx.changes?.get(w.id),
     // a tooltip (CSS only) and the words a screen reader reads as the node's description
     'data-tip': tip,
     'aria-description': tip,

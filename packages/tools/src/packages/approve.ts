@@ -5,6 +5,7 @@ import { withFolderLock } from '../folder/store.ts'
 import { shown } from '@culmjs/core/internal/projection'
 import type { Located } from '../folder/plugins.ts'
 import {
+  CHANGES,
   fileHashes,
   fingerprint,
   short,
@@ -84,7 +85,7 @@ export function factLines(f: Facts): string {
           'Acts its islands declare:',
           ...f.acts.map(
             a =>
-              `  ${line(a.island, 40)} ${line(a.name, 80)} (${line(a.class, 10)}): ${line(a.description, 300)}`,
+              `  ${line(a.island, 40)} ${line(a.name, 80)} (${line(a.class, 10)}${a.changes ? `, ${CHANGES}` : ''}): ${line(a.description, 300)}`,
           ),
         ]
       : []),

@@ -43,6 +43,7 @@ A static form posts each field under its `post` name, else one of four default n
 - **Visible field.** A field is visible when it is not hidden on every one of the three layouts (desktop, tablet, phone). The form's trap input (`website`) and a static form's hidden `form` input are never parameters. A live-form field with no `key` cannot be named by `send`, so it is never a parameter.
 - **A link's tool** presses the link and answers `{ "goTo": "/orders" }`, the address the page writes, as it leaves; the agent then finds the tools of the page it lands on. The address is `{ "page": … }`, or a `{ "url": … }` that starts with `#` or is the path of a page. A link to a file, an email or another site is refused, and so is one that comes from data. A link to a page that is off has no address, so its tool is left out. It runs in the second script.
 - **An act under another name.** An entry of `acts` is the act's name, or `{ "act": "read_practice", "name": "read_quiz", "description": "Read the quiz of this lesson." }`: `name` and `description` are what agents see on this page. So one island can be on a page twice. The island hears its own name (`detail.name` is `read_practice`), and no module has to change.
+- **Acts that change while the page is open.** An act declared with `changes: true` is no tool itself: the island writes what it offers now, and each is a tool named `<offered name>.<name>` ([islands.md](islands.md#acts)). `toolsOf` lists the declared act, with `changes: true`.
 - **Names are unique on a page.** Tools and offered acts share one namespace, counted over the page, the header and the footer.
 - A tool on a node hidden on some layouts is listed like any other. One hidden on every layout is refused.
 
@@ -75,7 +76,7 @@ A page carries something only when all of these hold: the build is of a publishe
 - **Marks.** `data-t="<name>"` on a tool's element (several acts of one island are separated by spaces) and `data-tf="<name>"` on the firing element of a trigger-loaded tool. A tool whose element is not drawn, or whose firing element is not, is left out.
 - **The table.** One inert `<script type="application/json" id="culm-tools">` with one entry for each tool: `n` name, `d` description, `i` input schema, `h` the hints the browser is given (`readOnlyHint` for a class `read` tool, `consequentialHint` for a class `send` one, `untrustedContentHint` when the answer can hold words from a server), `k` kind (`c` click, `f` form, `t` trigger-loaded, `a` island act); `a: { name }`, the name the island hears; `w: 1` when a form waits for the visitor; `l: 1` for a live form or a trigger-loaded tool; `p`, each parameter's name to the selector of its field, by its `data-key` (live) or its posted name (static), which passes over a field that is switched off; `s`, the attribute of the state a click changes (`data-s-menu`); `x` when a call also returns the node's text: the label of the form's spam trap, which is left out of it. This is table 2: a plug-in says that its script reads it with `toolScript.table: 2`, and is refused when it registers with another number or none. The table and the marks are experimental.
 - **The script.** `<script defer src="/_culm/agent.js">` with an `integrity` hash, which the site policy lists ([policy.md](policy.md)).
-- **The second script.** `_culm/agent-tools.js`, before the first, only on a page with a tool that needs it: one whose entry is written as `{ "m": { … } }`. Those are a tool with a list in `returns` (`v`: the names `then` stores and the names `else` stores), one with `returns` beside `confirm` (`o: 1`), a link's (`g`: its address), and one with `fields` (`q`). The plug-in supplies it as `toolScript.more`, at most 3,456 bytes like the first. A plug-in without one stops the build of a page that needs it. When any page needs it, the policy of every page lists its hash.
+- **The second script.** `_culm/agent-tools.js`, before the first, only on a page with a tool that needs it: one whose entry is written as `{ "m": { … } }`. Those are a tool with a list in `returns` (`v`: the names `then` stores and the names `else` stores), one with `returns` beside `confirm` (`o: 1`), a link's (`g`: its address), one with `fields` (`q`), and an act that changes (`k: "m"`, with `data-tm="<name>"` on its island). The plug-in supplies it as `toolScript.more`, at most 3,456 bytes like the first. A plug-in without one stops the build of a page that needs it. When any page needs it, the policy of every page lists its hash.
 - **Full loads.** On a `swap` site a page with a table is loaded in full, not changed in place.
 
 ## What a call answers
@@ -154,6 +155,7 @@ type ToolEntry = {
   fire?: string // the node whose trigger loads a live node
   confirm?: 'visitor'
   returns?: 'text' | string[]
+  changes?: true
 }
 ```
 

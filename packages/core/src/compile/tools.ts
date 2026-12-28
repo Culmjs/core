@@ -6,19 +6,20 @@ import { jsonText, type HtmlNode } from './html.ts'
 
 const KIND = { click: 'c', form: 'f', trigger: 't', act: 'a' }
 
-/** Node id to the tool names its element carries, and to the names it fires; space-separated. */
+/** Node id to the tool names its element carries, to the names it fires, and to the name of the act that stands for others; space-separated. */
 export function toolMarks(plans: ToolPlan[]) {
   const tools = new Map<string, string>()
   const fires = new Map<string, string>()
+  const changes = new Map<string, string>()
   const add = (to: Map<string, string>, id: string, name: string) => {
     const had = to.get(id)
     to.set(id, had === undefined ? name : `${had} ${name}`)
   }
   for (const p of plans) {
-    add(tools, p.node, p.name)
+    add(p.changes ? changes : tools, p.node, p.name)
     if (p.fire !== undefined) add(fires, p.fire, p.name)
   }
-  return { tools, fires }
+  return { tools, fires, changes }
 }
 
 /** The names written in one mark attribute anywhere in a drawn tree. */
@@ -54,7 +55,7 @@ function addresses(
 /** Keeps in each mark only the names in `listed`; a mark left empty is removed. */
 function prune(e: HtmlNode | string, listed: Set<string>) {
   if (typeof e === 'string') return
-  for (const attr of ['data-t', 'data-tf']) {
+  for (const attr of ['data-t', 'data-tf', 'data-tm']) {
     const names = e.attrs?.[attr]
     if (typeof names !== 'string') continue
     const kept = names.split(' ').filter(n => listed.has(n))
@@ -79,7 +80,7 @@ const entry = (p: ToolPlan, trap: string, to?: string) => {
     ...(p.goes && { g: to }),
   }
   // what only the second script can run is wrapped: the first one passes over it, and the second unwraps it when it starts
-  return e.v || e.o || e.g || e.q ? { m: e } : e
+  return e.v || e.o || e.g || e.q || p.changes ? { m: e } : e
 }
 
 const entryOf = (p: ToolPlan, trap: string) => ({
@@ -87,7 +88,7 @@ const entryOf = (p: ToolPlan, trap: string) => ({
   d: p.description,
   i: p.input,
   h: hints(p),
-  k: KIND[p.kind],
+  k: p.changes ? 'm' : KIND[p.kind],
   // the name the island hears
   ...(p.act === undefined ? {} : { a: { name: p.act } }),
   ...(p.confirm === 'visitor' ? { w: 1 } : {}),
@@ -122,7 +123,7 @@ export function lowerTools(
   plans: ToolPlan[],
   trap = UI.trap,
 ): { node: HtmlNode; bytes: number; more: boolean } | undefined {
-  const tools = written(root, 'data-t')
+  const tools = written(root, 'data-tm', written(root, 'data-t'))
   const fires = written(root, 'data-tf')
   const to = addresses(root)
   // a trigger-loaded tool cannot be run without its firing element, nor a link that leads nowhere (to a page that is off)
