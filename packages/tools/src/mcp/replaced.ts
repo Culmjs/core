@@ -117,12 +117,13 @@ function lostSettings(
       if (isObj(r))
         for (const v of [r.text, r.link]) inside.add(JSON.stringify(v))
   })
-  // a number, a switch or a choice is how a kind is laid out, not what it says; on a field it is what a visitor must give
+  // a number, a switch or a choice is how a kind is laid out, not what it says: it goes with the kind. On a field it is what a visitor must give
   const content = Object.entries(was.props ?? {}).filter(([k, v]) =>
     was.kind === 'field'
       ? !(k === 'input' && v === 'text')
-      : !['number', 'switch', 'select'].includes(fields[k]?.type ?? '') &&
-        !inside.has(JSON.stringify(v)),
+      : ['number', 'switch', 'select'].includes(fields[k]?.type ?? '')
+        ? was.kind === now.kind
+        : !inside.has(JSON.stringify(v)),
   )
   const full = (o: object | undefined) =>
     Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => holds(v)))

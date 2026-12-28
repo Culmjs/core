@@ -388,6 +388,50 @@ test('a child that stays in a replaced block is not said to be gone with what it
   }
 })
 
+test('a block inside that is written again as the same kind is said to lose a switch, a number or a choice', async () => {
+  const at = { slot: { grow: 0, align: 'stretch' } }
+  const words = { runs: [{ text: 'In' }] }
+  const t = { ...at, id: 't', name: 't', kind: 'text' }
+  const kids = [
+    {
+      ...{ ...at, id: 'c', name: 'c', kind: 'column', props: { as: 'main' } },
+      children: [
+        {
+          ...{ ...at, id: 'in', name: 'in', kind: 'column' },
+          props: { as: 'section' },
+          children: [{ ...t, props: { ...words, level: 'h2' } }],
+        },
+      ],
+    },
+  ]
+  const inside = { id: 't', kind: 'text', props: words }
+  const again = (inner: Obj) => ({
+    kind: 'row',
+    children: [{ id: 'in', ...inner, children: [inside] }],
+  })
+  const lost = (names: string) =>
+    `Blocks inside "c" were written again without settings they had, so those are gone: ${names}. Write them again if they should stay.`
+  for (const jsonOps of [true, false]) {
+    const says = async (node: Obj) => {
+      const send = await connect(jsonOps, kids)
+      const op = { op: 'replace', id: 'c', node }
+      return jsonOps
+        ? send('write', { page: 'home', ops: [op] })
+        : send('apply', { key: 'k', ops: [{ ...op, tree: { page: 'home' } }] })
+    }
+    assert.equal(
+      await says(again({ kind: 'column' })),
+      lost('"in" (as), "t" (level)'),
+    )
+    // of another kind, that is how the old one was laid out
+    assert.equal(await says(again({ kind: 'grid' })), lost('"t" (level)'))
+    assert.match(
+      await says({ kind: 'column', children: [] }),
+      /^"c" was replaced \(column to column\), .* gone: as\./,
+    )
+  }
+})
+
 test('a live block in a replace is told that the site has no live data, as in an insert', async () => {
   const send = await connect(true)
   const live = { source: 'orders', load: 'open' }
