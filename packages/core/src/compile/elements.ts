@@ -303,9 +303,9 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   }
   if (closesAlso(w, ctx))
     entries.push(`click:close:${domId(w.props!.opens as string)}`)
-  // a pressed button that sets a site value and no state: `click:value:<name>:<text>` tells the states script which value it follows
+  // a pressed button that sets a site value and no state, or one of several side by side: `click:value:<name>:<text>` tells the states script which value it follows
   if (
-    w.props?.pressed !== undefined &&
+    (w.props?.pressed !== undefined || ctx.valueChoices?.has(w.id)) &&
     !entries.some(x => /^click:(set|toggle):/.test(x))
   ) {
     const [, name, to] =

@@ -75,6 +75,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- **Existing pages change: buttons side by side that each set one text or boolean site value to a different word say which is chosen** (`aria-pressed`), with nothing written, as those of a state do. Such a page now loads the states script. A button with `pressed` or `current` keeps its own answer. The [overview](docs/overview.md#nodes) lists the buttons of which nothing is said.
 - **A page with a scheme, copy, progress, filter, `more` or `turn` button changes in place on a site with `navigation: "swap"`.** Any of them made the page load in full, so a site with a scheme button in its header had no page that changed in place. A page whose scripts would pass `appScripts` with `nav.js` still loads in full.
 - **The list tools are three files, and a page loads one.** `_culm/page.js` (1,480 bytes) holds copy, progress and scheme, `_culm/list-tools.js` (2,505) filter, `more` and `turn`, and `_culm/tools.js` (3,625, was 3,717) both. A page with live data, an island and a scheme button has 2,373 bytes for the island's module; it had 136. The manifest lists them as `page`, `list-tools` and `tools`; `scriptBytes.tools` is their price as before.
 - **A write that would lose something is refused.** A setting or a style a block does not take, or a value Culm cannot read, was left out with a warning that was often cut off. The refusal names every one. Pasted `html` still takes what it can, with warnings.
@@ -121,7 +122,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
-- **An address or a row's word that holds half of a character (a lone surrogate) no longer stops the build.** That half is written as `\ufffd`, as a file writes it.
+- **An address or a row's word that holds half of a character (a lone surrogate) no longer stops the build.** That half is written as U+FFFD, as a file writes it.
 - **A write that a trigger sent is not sent again when a value in it changes.** After a press on "Cancel order", choosing another order sent the cancel once more, for that one, with no press. A `GET` still loads again.
 - **Two outline streams open at once on a surface, or a stream and an `apply`, no longer give two nodes one name.** The second was refused. A node without an id takes the next free name.
 - **A `$slot=` after an outline line's text is refused**, as a style there is. It was printed on the page.

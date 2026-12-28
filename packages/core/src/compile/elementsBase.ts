@@ -69,6 +69,8 @@ export type ElementCtx = {
   targets?: ReadonlyMap<string, Node>
   /** What the page's rows carry for the rows script, and the layers it fills (`rowMarks`). */
   rows?: RowMarks
+  /** The buttons that are the choices of one site value (`valueChoices`). */
+  valueChoices?: ReadonlySet<string>
   /** This root's states are written on the site wrapper (the header's and the page's), not on the root itself. */
   holds?: boolean
   /** Inside the site's header, where a button that links to the open page is marked. */
