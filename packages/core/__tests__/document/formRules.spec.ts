@@ -389,7 +389,7 @@ test('each mistake has its own sentence', () => {
     ]),
     'legend styles the question of a radio: on this field use size.',
   )
-  for (const input of ['checkbox', 'switch', 'range'])
+  for (const input of ['checkbox', 'radio', 'switch', 'range'])
     has(
       said([form([field('q', { input, dir: 'ltr' })])]),
       'This control has no text of its own: set the direction on its block.',

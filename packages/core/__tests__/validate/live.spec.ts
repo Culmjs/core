@@ -456,6 +456,9 @@ test('a store map keeps a whole record, and is refused where it is unclear', () 
   }
   bad([{ ...map, field: 'x' }], 'live.then.0.field', /remove field/)
   bad([{ store: {} }], 'live.then.0', /1 to 32/)
+  const many = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`v${i}`, 'x']))
+  bad([{ store: many(33) }], 'live.then.0', /1 to 32/)
   bad([{ store: { nope: 'x' } }], 'live.then.0.store.nope', /not declared/)
   bad([{ store: { eta: '__proto__' } }], 'live.then.0.store.eta', /field/)
   bad([map, { store: 'eta', field: 'b' }], 'live.then.1.store', /"eta" twice/)
