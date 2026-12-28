@@ -595,7 +595,8 @@ function lowerChart(
       // it ends at the plot: with its right edge, or with its left one
       ...(ltr ? { anchor: 'start' as const, ltr } : { anchor: 'end' as const }),
       size: 11,
-      font: 'sys:mono',
+      // a monospace font has the digits 0 to 9 only, and what stands in for the others is too small to read
+      ...(!/[^\P{Nd}0-9]/u.test(ticks[i]!) && { font: 'sys:mono' as const }),
       fill: 'muted',
     })
   })

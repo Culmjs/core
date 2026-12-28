@@ -133,7 +133,7 @@ test('a range that is wrong, or that leaves a value or a bar’s 0 out, is refus
     assert.match(String(bad(g)), want, JSON.stringify(g))
 })
 
-const pageFigures = (g: Partial<Chart>, lang?: string) =>
+const pageFigures = (g: Partial<Chart>, lang?: string, font?: string) =>
   lowerSceneGeometry(
     { type: 'chart', chart: 'line', series: [{ values: [0, 21000] }], ...g },
     undefined,
@@ -141,7 +141,10 @@ const pageFigures = (g: Partial<Chart>, lang?: string) =>
     undefined,
     { lang },
   )!.primitives.flatMap(p =>
-    p.kind === 'text' && p.font === 'sys:mono' ? [p.text] : [],
+    // the numbers of the axis: of this font, or of either
+    p.kind === 'text' && p.size === 11 && (!font || p.font === font)
+      ? [p.text]
+      : [],
   )
 
 test('the figures follow the language of the page', () => {
@@ -150,6 +153,9 @@ test('the figures follow the language of the page', () => {
     pageFigures({}, 'fa').join(' '),
     '۰ ۵۰۰۰ ۱۰٬۰۰۰ ۱۵٬۰۰۰ ۲۰٬۰۰۰ ۲۵٬۰۰۰',
   )
+  // a monospace font has no digits but 0 to 9: the others are in the page's own font
+  assert.deepEqual(pageFigures({}, 'fa', 'sys:mono'), [])
+  assert.equal(pageFigures({}, 'de', 'sys:mono').length, 6)
   assert.equal(pageFigures(of(0, 2.4), 'de').join(' '), '0 0,5 1,0 1,5 2,0 2,5')
 })
 
