@@ -5,7 +5,7 @@ import { LOOK } from '../../core/__tests__/kit.ts'
 import { n, surfaceDoc } from '../../core/__tests__/surfaceKit.ts'
 import { createSurface } from '../src/index.ts'
 import type { SurfaceOptions } from '../src/index.ts'
-import { home, P, registry, rows } from './kit.ts'
+import { home, NOTES_PLUGIN, P, registry, rows } from './kit.ts'
 
 const TICKED =
   'Only the visitor ticks a required box: remove checked, or make the box not required.'
@@ -166,4 +166,74 @@ test('a use of a piece cannot make one either, and a piece that is one is refuse
       JSON.stringify(r.problems),
     )
   }
+})
+
+test('a plug-in block whose default would tick a required box leaves it empty, and its setting cannot tick it', () => {
+  const reg = registry()
+  const tick = (checked: boolean) => ({
+    write: { 'agree.props.checked': checked },
+  })
+  reg.use({
+    ...NOTES_PLUGIN,
+    name: 'asks',
+    blocks: [
+      {
+        id: 'ask',
+        version: 1,
+        name: 'Ask',
+        category: 'utility',
+        looks: [
+          {
+            id: 'default',
+            name: 'Default',
+            tree: n('root', 'column', {
+              children: [form(box({ required: true }))],
+            }),
+          },
+        ],
+        settings: [
+          {
+            key: 'start',
+            label: 'Starts',
+            type: 'select',
+            options: ['yes', 'no'].map(value => ({ label: value, value })),
+            actions: [
+              {
+                do: 'choose',
+                options: { yes: tick(true), no: tick(false) },
+                default: 'yes',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  })
+  const r = create({
+    registry: reg,
+    profile: { ...P, blocks: ['ask'] },
+    document: surfaceDoc(),
+  })
+  assert.ok(r.ok, JSON.stringify(r))
+  const s = r.surface
+  const put = s.apply([
+    {
+      op: 'insertBlock',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      block: 'ask',
+      look: 'default',
+      id: 'b',
+    },
+  ] as SurfaceOp[])
+  assert.ok(put.ok, JSON.stringify(put))
+  // neither the document nor what the host is sent says that it is ticked
+  assert.match(JSON.stringify(s.state().document), /"required":true/)
+  for (const x of [s.state().document, s.snapshot().nodes])
+    assert.doesNotMatch(JSON.stringify(x), /"checked"/)
+  const set = s.apply([
+    { op: 'setBlockSetting', tree: home, id: 'b', key: 'start', value: 'yes' },
+  ] as SurfaceOp[])
+  says(set, TICKED, 'props.checked', 'b.agree')
 })
