@@ -362,6 +362,7 @@ function dataAttrs(w: Node, ctx: Inner): Attrs {
   })
   if (w.kind === 'image' && w.bind?.alt?.from === 'item')
     props.push(['alt', w.bind.alt.field])
+  if (w.bind?.tip?.from === 'item') out['data-r-tip'] = w.bind.tip.field
   if (props.length)
     out['data-r-prop'] = JSON.stringify(Object.fromEntries(props))
   return out
@@ -456,8 +457,12 @@ function draw(
   const spec = kindSpec(w.kind, ctx.kinds)
   if (!spec) return null
   const p: Props = w.props ?? {}
+  // in a live row or a sheet the rows script writes it
   const tip =
-    typeof p.tip === 'string' && p.tip && Object.hasOwn(spec.props, 'tip')
+    w.bind?.tip === undefined &&
+    typeof p.tip === 'string' &&
+    p.tip &&
+    Object.hasOwn(spec.props, 'tip')
       ? p.tip.slice(0, 120)
       : undefined
   const attrs: Attrs = {

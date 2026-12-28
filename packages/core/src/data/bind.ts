@@ -145,7 +145,10 @@ function node(w: Node, c: Pass, depth: number): Node | null {
           c.lost.get(id)!.add(x)
         }
         ;(out.props ??= {}).tag = tagWords(v)
-      } else (out.props ??= {})[k] = scalar(v) as never
+      } else
+        (out.props ??= {})[k] = (
+          k === 'tip' || w.kind === 'shape' ? textOf(v) : scalar(v)
+        ) as never
       // a label or summary that comes from data is never a sample, whatever mark the stored node carries
       if ((k === 'label' || k === 'summary') && out.props?.sample === true)
         out.props.sample = false

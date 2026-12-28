@@ -2082,3 +2082,36 @@ test('a notice is told once, by the change that brings it, a line of a stream to
   })
   assert.deepEqual(summary?.[0]?.[0], 'props.summaryIcon.name')
 })
+
+test('five rows have five descriptions from their data, and a new title changes that row alone', () => {
+  const surface = make()
+  const added = surface.apply([
+    {
+      op: 'add',
+      tree: home,
+      parent: 'homeroot',
+      index: 0,
+      node: {
+        id: 'l',
+        kind: 'list',
+        repeat: { source: 'tasks' },
+        children: [
+          {
+            id: 'b',
+            kind: 'box',
+            bind: { tip: { from: 'item', field: 'title' } },
+          },
+        ],
+      },
+    },
+  ] as never)
+  assert.ok(added.ok, JSON.stringify(added))
+  const five = (third: string) =>
+    rows(['a', 'A'], ['b', 'B'], ['c', third], ['d', 'D'], ['e', 'E'])
+  const first = set(surface, five(''))
+  assert.match(surface.snapshot().css as string, /\[data-tip\]/)
+  const tips = (nodes: object) =>
+    [...JSON.stringify(nodes).matchAll(/"data-tip":"(.)"/g)].map(m => m[1])
+  assert.deepEqual(tips(first.patch.nodes).sort(), ['A', 'B', 'D', 'E'])
+  assert.deepEqual(tips(set(surface, five('C')).patch.nodes), ['C'])
+})

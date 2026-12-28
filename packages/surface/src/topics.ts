@@ -86,7 +86,7 @@ export const TOPICS: Readonly<Record<string, Topic>> = {
     prose: [
       'A list, a table or a grid with repeat draws its one child once for each row of a source (a table its last row). The product sends the rows: write one row, never the rows themselves.',
       'repeat also takes "max":5, "sort":{"field":"<field>","dir":"asc"}, "filter":{"field":"<field>","is":"open"} and "exclude", which is the same turned round.',
-      'A text shows a field through the bind of a run. bind on a node fills one of its settings from a field, such as the label or the link of a button.',
+      'A text shows a field through the bind of a run. bind on a node fills one of its settings from a field, such as its tip, or the label or the link of a button.',
       'showIf draws a node only in the rows where a field has a value.',
       'A when with "state":"item.<field>" gives a node a style in the rows where the field is that value.',
       'A row that holds a field, an action, a details or a state needs a source with a key.',

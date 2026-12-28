@@ -2027,8 +2027,7 @@ export function prepareStyles(
       if (st.base?.side) sided.push({ id: w.id, w: st.base.side })
     }
     if (
-      typeof props.tip === 'string' &&
-      props.tip &&
+      ((typeof props.tip === 'string' && props.tip) || w.bind?.tip) &&
       Object.hasOwn(spec.props, 'tip')
     )
       tips = true
