@@ -675,6 +675,13 @@ The reload and overlay code is added by the server to what it serves. It is in n
 
 ### `culm build`
 
+A page whose sources did not change since the last build is taken from that build, and is the same byte for byte. `culm build` then prints how many: `Reused 199 of 200 pages.`
+
+- A word, or a row of `data/`, compiles the pages that use it. A change of the header, the footer, a piece, the look, a font, an icon, a language, a limit, `assets/`, or the title or address of a page compiles every page, as every page may show it.
+- The checks of the whole site always run, so a link to a part you removed is reported on a page that was not compiled.
+- The pages are kept in `node_modules/.cache/culm/`. A site with no `node_modules` folder keeps none. Nor does one with a code plug-in, whose code can change with no new version.
+- `culm build --fresh` compiles every page. `culm dev` keeps its pages in memory, with a code plug-in too.
+
 `culm build` replaces an output folder only when its `culm-manifest.json` is a Culm manifest: a JSON object whose `build` is a 64-character hex hash. It refuses any other folder that is not empty, so it cannot clear a folder it did not write. It checks again just before the swap. It refuses an `out` that resolves, by real path, to a source folder, a parent of the project, or a symbolic link out, in any letter case on a case-insensitive disk. A site with no page at `/` is a problem. `build` and `dev` make no network request. `culm add` fetches a package. A `plan`, `apply` or `write` through `culm mcp`, and a render of a node (the `render` tool or `culm render`) that writes into the project, fetch a Google font, an Iconify icon or a generated image that the project does not hold yet (the hosts are listed under [Fonts and files](#fonts-and-files)).
 
 The build stages the whole output in a folder beside it, `.<out>-build-<six letters>` (`.dist-build-…`), and swaps it in at the end, so the earlier output stays whole until then. The staging folder holds a `.culm-staging` file that names the output. A build that is stopped part-way leaves that folder; the next build into that output removes it. Only a staging folder marked for this output is removed; a folder that only has the name stays. The one it keeps holds `previous`: the earlier output, when the swap itself failed, at the path the message names.

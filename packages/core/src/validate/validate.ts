@@ -207,6 +207,31 @@ export function checkedSite(
   return checkedCore(doc, registry, surface, SITE)
 }
 
+const judged = new WeakMap<
+  object,
+  {
+    registry: Registry
+    plugins: number
+    result: ReturnType<typeof checkedCore>
+  }
+>()
+/**
+ * `validateSite` for a caller that compiles this very object next, with this registry, and changes neither in between: the compile then
+ * takes this answer and does not check the site again.
+ */
+export function validateOnce(doc: SiteDocument, registry: Registry): Problem[] {
+  const result = checkedSite(doc, registry)
+  judged.set(doc, { registry, plugins: registry.plugins().length, result })
+  return result.problems
+}
+/** The answer `validateOnce` gave for this object and this registry. */
+export function judgedAlready(doc: unknown, registry: Registry) {
+  const was = isObj(doc) ? judged.get(doc) : undefined
+  return was?.registry === registry && was.plugins === registry.plugins().length
+    ? was.result
+    : undefined
+}
+
 /** `checkedSite` with the site's checks given: a surface's path passes none. */
 export function checkedCore(
   doc: unknown,

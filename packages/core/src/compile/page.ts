@@ -61,7 +61,7 @@ import {
   GPU_LOADER_SCRIPT,
   GPU_HOST_PATH,
 } from '../scripts/index.ts'
-import { checkedCore } from '../validate/validate.ts'
+import { checkedCore, judgedAlready } from '../validate/validate.ts'
 import type { SiteChecks } from '../validate/common.ts'
 import { SITE } from '../validate/siteChecks.ts'
 import {
@@ -268,7 +268,9 @@ export function checkedInputWith(
     ...optionProblems(options),
     ...alternateProblems(options.alternates, doc),
   ]
-  const checked = checkedCore(doc, registry, surface, site)
+  const checked =
+    (!surface && site === SITE && judgedAlready(doc, registry)) ||
+    checkedCore(doc, registry, surface, site)
   const problems = [...bad, ...checked.problems]
   if (problems.length || !checked.doc) return { doc, problems }
   const rows =
@@ -833,6 +835,38 @@ export function compilePage(
   }
 }
 
+/** What the blocks of the whole site say that each page's scripts are chosen by. */
+export type SiteStates = {
+  /** The names some block of the site holds as a state: `data-s-<name>` is then that state's attribute wherever it is written, as before the list tools. */
+  held: ReadonlySet<string>
+  /** A button that a `when` hides or shows, itself or with the block around it, may hide itself. */
+  swaps: boolean
+}
+export function statesOf(doc: SiteDocument): SiteStates {
+  const held = new Set<string>()
+  const pressable = (w: Node): boolean =>
+    (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
+  let swaps = false
+  // pages made from rows share one tree
+  for (const t of new Set([
+    doc.header,
+    doc.footer,
+    ...doc.pages.map(x => x.root),
+    ...doc.components.map(x => x.root),
+  ]))
+    walk(t, w => {
+      swaps ||=
+        Array.isArray(w.style?.when) &&
+        w.style.when.some(x =>
+          whenDecls(x).some(([, d]) => d.hidden !== undefined),
+        ) &&
+        pressable(w)
+      for (const x of Array.isArray(w.state) ? w.state : [])
+        if (isObj(x) && typeof x.name === 'string') held.add(x.name)
+    })
+  return { held, swaps }
+}
+
 export function build(
   doc: SiteDocument,
   page: BuiltPage,
@@ -851,6 +885,7 @@ export function build(
   >,
   keep?: { tree?: HtmlNode },
   parts = sectionsAsked(doc, options.data?.rows),
+  siteStates = statesOf(doc),
 ): CompiledPage {
   // what the host says wins: one that keeps a document for each language knows its pages' languages
   options = {
@@ -971,28 +1006,7 @@ export function build(
     // Decided from what was written, not from the source trees: a node that is not drawn writes nothing for the script to read.
     // Every `data-s-*` attribute is the script's (a state, or `data-s-on`) except the pattern cursor (the base script), `open`, and what
     // only the list tools read: their settings, and a `data-s-on` whose every entry is a list tool's.
-    // A name some node of the site holds as a state is that state's attribute wherever it is written, as before the list tools.
-    const held = new Set<string>()
-    // a button that a `when` hides or shows, itself or with the block around it, may hide itself
-    const pressable = (w: Node): boolean =>
-      (w.kind === 'button' && !!w.on?.length) || !!w.children?.some(pressable)
-    let swaps = false
-    for (const t of [
-      doc.header,
-      doc.footer,
-      ...doc.pages.map(x => x.root),
-      ...doc.components.map(x => x.root),
-    ])
-      walk(t, w => {
-        swaps ||=
-          Array.isArray(w.style?.when) &&
-          w.style.when.some(x =>
-            whenDecls(x).some(([, d]) => d.hidden !== undefined),
-          ) &&
-          pressable(w)
-        for (const x of Array.isArray(w.state) ? w.state : [])
-          if (isObj(x) && typeof x.name === 'string') held.add(x.name)
-      })
+    const { held, swaps } = siteStates
     const states = anyElement(site, e =>
       Object.entries(e.attrs ?? {}).some(
         ([k, v]) =>

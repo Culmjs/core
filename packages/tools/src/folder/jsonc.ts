@@ -22,13 +22,26 @@ const BOM = '﻿'
 const split = (text: string) =>
   text.startsWith(BOM) ? ([BOM, text.slice(1)] as const) : (['', text] as const)
 
-const placeOf = (body: string, offset: number, bom: number): Place => {
-  const before = body.slice(0, offset)
-  const line = before.split('\n').length
-  return {
-    offset: offset + bom,
-    line,
-    column: offset - (before.lastIndexOf('\n') + 1) + 1,
+/** The place of an offset of `body`: its lines are found once, as a load asks for the place of every block. */
+const placesOf = (body: string, bom: number) => {
+  let starts: number[] | undefined
+  return (offset: number): Place => {
+    if (!starts) {
+      starts = [0]
+      for (let i = body.indexOf('\n'); i >= 0; i = body.indexOf('\n', i + 1))
+        starts.push(i + 1)
+    }
+    let [low, high] = [0, starts.length - 1]
+    while (low < high) {
+      const mid = (low + high + 1) >> 1
+      if (starts[mid]! <= offset) low = mid
+      else high = mid - 1
+    }
+    return {
+      offset: offset + bom,
+      line: low + 1,
+      column: offset - starts[low]! + 1,
+    }
   }
 }
 
@@ -44,8 +57,9 @@ export function parseFile(
   const [bom, body] = split(text)
   const errs: ParseError[] = []
   const tree = parseTree(body, errs, { allowTrailingComma: true })
+  const placeOf = placesOf(body, bom.length)
   const errors = errs.slice(0, errorLimit).map(e => ({
-    ...placeOf(body, e.offset, bom.length),
+    ...placeOf(e.offset),
     message: printParseErrorCode(e.error),
   }))
   return {
@@ -60,7 +74,7 @@ export function parseFile(
       if (!node) return undefined
       const target =
         node.parent?.type === 'property' ? node.parent.children![0]! : node
-      return placeOf(body, target.offset, bom.length)
+      return placeOf(target.offset)
     },
   }
 }

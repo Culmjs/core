@@ -13,7 +13,6 @@ import {
   kindSpec,
   migrate,
   targetOf,
-  validateSite,
   walk,
 } from '@culmjs/core'
 import type {
@@ -38,7 +37,7 @@ import {
   packagesOf,
   type PackageState,
 } from '../packages/view.ts'
-import { ownerOf } from '@culmjs/core/internal/projection'
+import { ownerOf, validateOnce } from '@culmjs/core/internal/projection'
 import { derivedId } from './ids.ts'
 import { parseFile, type JsonPath } from './jsonc.ts'
 import { islandFile, islandModule } from './islands.ts'
@@ -1059,7 +1058,7 @@ async function build(
     ...(Array.isArray(site.languages)
       ? { languages: site.languages as SiteDocument['languages'] }
       : {}),
-    // carried as written: validateSite below judges them, so a bad value is a located problem and never dropped
+    // carried as written: validateOnce below judges them, so a bad value is a located problem and never dropped
     ...(site.backends !== undefined
       ? { backends: site.backends as SiteDocument['backends'] }
       : {}),
@@ -1102,7 +1101,8 @@ async function build(
   ])
   // the refusals of one id come in the order of its uses
   const repeated = new Map<string, number>()
-  for (const p of validateSite(doc, registry)) {
+  // the build that follows takes this answer, so the document may not change after this
+  for (const p of validateOnce(doc, registry)) {
     const root = ownerOf(p)
     const owner = root && treeOf.get(root)
     const key = `${owner && treeKey(owner)}|${p.nodeId}`

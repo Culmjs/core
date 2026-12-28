@@ -21,6 +21,7 @@ import {
   walk,
 } from '@culmjs/core'
 import type {
+  PageReuse,
   Problem,
   CompiledSite,
   Manifest,
@@ -47,6 +48,7 @@ import { LOCK_FILE } from '../packages/lock.ts'
 import { fileHashes as packageHashes } from '../packages/facts.ts'
 import { readPackages } from '../packages/read.ts'
 import { packagesOf } from '../packages/view.ts'
+import { pagesOnDisk } from './pageCache.ts'
 
 export const MANIFEST_FILE = 'culm-manifest.json'
 /** The file in a build's staging folder that names, by absolute path, the output it was made for. */
@@ -653,7 +655,7 @@ async function packageDrift(
  */
 export async function buildPreflight(
   project: Project,
-  opts?: { out?: string; checking?: true },
+  opts?: { out?: string; checking?: true; reuse?: PageReuse },
 ): Promise<{
   problems: Located[]
   site: CompiledSite
@@ -688,11 +690,10 @@ export async function buildPreflight(
 
   const { files, refused, hashes } = await media(dir)
   for (const [rel, why] of refused) problems.push(refusal(rel, why))
-  const site = compileSite(
-    doc,
-    siteOptions(project, hashes, loaded.data),
-    project.config.features,
-  )
+  const site = compileSite(doc, siteOptions(project, hashes, loaded.data), {
+    ...project.config.features,
+    ...(opts?.reuse && { reuse: opts.reuse }),
+  })
   problems.push(...site.problems.map(p => loaded.map.locateProblem(p)))
   problems.push(...fontProblems(site.files, hashes, loaded, project.held.fonts))
   return { problems, site, hashes, media: files }
@@ -730,7 +731,11 @@ export async function buildSite(
   project: Project,
   out?: string,
   // the media the caller's snapshot hashed: a build that finds others refuses, as nothing it was asked to build is on disk any more
-  opts?: { hashes?: { path: string; sha256: string }[] },
+  opts?: {
+    hashes?: { path: string; sha256: string }[]
+    /** Compile every page: take none from the last build. */
+    fresh?: boolean
+  },
 ): Promise<
   | {
       ok: true
@@ -743,6 +748,8 @@ export async function buildSite(
       tools: ShippedTools
       swap?: CompiledSite['swap']
       search?: CompiledSite['search']
+      /** How many of the site's pages were taken from the last build, when any was. */
+      reused?: { pages: number; of: number }
     }
   | { ok: false; problems: Located[] }
 > {
@@ -759,12 +766,18 @@ export async function buildSite(
         : [bad('The project could not be loaded.')],
     }
 
+  const reuse = await pagesOnDisk(project)
   const {
     problems,
     site,
     hashes,
     media: media_,
-  } = await buildPreflight(project, { out: target })
+  } = await buildPreflight(project, {
+    out: target,
+    ...(reuse && {
+      reuse: opts?.fresh ? { ...reuse, get: () => undefined } : reuse,
+    }),
+  })
   const held = packagesOf(registry)
   if (opts?.hashes && !sameMedia(hashes, opts.hashes))
     return { ok: false, problems: [staleRead] }
@@ -904,6 +917,7 @@ export async function buildSite(
     }
   })
   if (failed) return failed
+  await reuse?.keep()
 
   return {
     ok: true,
@@ -928,6 +942,9 @@ export async function buildSite(
     tools: shippedTools(doc, project, site),
     ...(site.swap && { swap: site.swap }),
     ...(site.search && { search: site.search }),
+    ...(site.reused && {
+      reused: { pages: site.reused, of: site.manifest.pages.length },
+    }),
     files: [
       ...written.map(f => f.path),
       ...sent.map(h => (h.path.startsWith('fonts/') ? `_${h.path}` : h.path)),

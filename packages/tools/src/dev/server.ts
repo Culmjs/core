@@ -21,6 +21,7 @@ import {
   redirectFileProblems,
   slugProblems,
 } from '../build/bundle.ts'
+import { pagesInMemory } from '../build/pageCache.ts'
 import { inside, media, refusal, resolveFile } from '../folder/files.ts'
 import { openProject, type Project } from '../folder/project.ts'
 import type { Located } from '../folder/plugins.ts'
@@ -125,6 +126,7 @@ export async function startDev(
       media.sort(),
     ])
   }
+  const reuse = pagesInMemory()
   let last = ''
   let notice: string | undefined
 
@@ -167,7 +169,7 @@ export async function startDev(
               : {}),
             ...trackerOptions(project.config),
           },
-          project.config.features,
+          { ...project.config.features, reuse: reuse(project) },
         )
         found = [
           ...slugProblems(loaded.doc, loaded),

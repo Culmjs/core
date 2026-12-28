@@ -66,15 +66,15 @@ export function idsOn(
   return ids
 }
 
-/** For each page, the parts of it that some page of the site links to by the page's address: that page gives them an id. `rows` is the data a link may come from. */
-export function sectionsAsked(
-  doc: SiteDocument,
-  rows?: unknown,
+/** The parts of the site's pages that the strings in `v` name by their address, by the slug of the page. */
+export function sectionsNamed(
+  v: unknown,
+  pages: SiteDocument['pages'],
 ): Map<string, Set<string>> {
   const asked = new Map<string, Set<string>>()
   const read = (v: unknown): void => {
     if (typeof v === 'string') {
-      const s = v.includes('#') ? sectionOf(v, doc.pages) : undefined
+      const s = v.includes('#') ? sectionOf(v, pages) : undefined
       if (!s) return
       const ids = asked.get(s.slug)
       if (ids) ids.add(s.id)
@@ -82,13 +82,23 @@ export function sectionsAsked(
     } else if (Array.isArray(v)) v.forEach(read)
     else if (isObj(v)) Object.values(v).forEach(read)
   }
-  // pages made from rows share one tree
-  read([
-    [...new Set(doc.pages.map(p => p.root))],
-    doc.header,
-    doc.footer,
-    doc.components,
-  ])
-  read(rows)
+  read(v)
   return asked
 }
+
+/** For each page, the parts of it that some page of the site links to by the page's address: that page gives them an id. `rows` is the data a link may come from. */
+export const sectionsAsked = (
+  doc: SiteDocument,
+  rows?: unknown,
+): Map<string, Set<string>> =>
+  sectionsNamed(
+    [
+      // pages made from rows share one tree
+      [...new Set(doc.pages.map(p => p.root))],
+      doc.header,
+      doc.footer,
+      doc.components,
+      rows,
+    ],
+    doc.pages,
+  )

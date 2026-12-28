@@ -1,6 +1,7 @@
 import { langOf } from '../document/languages.ts'
 import { searchOf } from '../document/search.ts'
 import { href } from './links.ts'
+import { pageKeys, type PageReuse } from './reuse.ts'
 import { searchEntries, searchPath, type SearchEntry } from './search.ts'
 import { pageSource } from '../data/index.ts'
 import { feedXml, FEED_PATH, type Feed } from './feed.ts'
@@ -25,6 +26,7 @@ import {
   type CompiledPage,
   type CompileOptions,
   resolve,
+  statesOf,
 } from './page.ts'
 
 export type Manifest = {
@@ -66,12 +68,16 @@ export type CompiledSite = {
   cache?: { path: string; value: string }[]
   /** The index of the search in each language that has a search list: its file, its bytes and its sections. */
   search?: { path: string; bytes: number; sections: number }[]
+  /** How many pages were taken from the last build as they were, when `reuse` is given. */
+  reused?: number
   /** What a page draws less of than it asks for; the site is still built. */
   notices?: Problem[]
   /** Each old address with its new one, written as the site links to it: what a host is told, in its own file. */
   redirects?: { from: string; to: string }[]
   problems: Problem[]
 }
+
+type WasmModule = NonNullable<Manifest['wasmModules']>[number]
 
 /** An index of more bytes than this is advised about. */
 const SEARCH_ADVISED = 1_000_000
@@ -90,7 +96,7 @@ const cacheControl = (c: boolean | number) =>
 export function compileSite(
   doc: SiteDocument,
   options: CompileOptions,
-  more?: { llms?: true; feed?: Feed },
+  more?: { llms?: true; feed?: Feed; reuse?: PageReuse },
 ): CompiledSite {
   const files: { path: string; content: string }[] = []
   const search: NonNullable<CompiledSite['search']> = []
@@ -133,10 +139,7 @@ export function compileSite(
   let loadedNav = false
   const embeds = new Set<string>()
   const formTo = new Set<string>()
-  const wasmModules = new Map<
-    string,
-    NonNullable<Manifest['wasmModules']>[number]
-  >()
+  const wasmModules = new Map<string, WasmModule>()
   const assets = new Map<string, string>()
   const toolPages: CompiledSite['toolPages'] = []
   const cache: NonNullable<CompiledSite['cache']> = []
@@ -173,20 +176,65 @@ export function compileSite(
   const index = new Map<string, SearchEntry[]>()
   const searched = new Set<string>()
   const asked = sectionsAsked(doc, options.data?.rows)
+  const states = statesOf(doc)
+  let reused = 0
+  const keyOf =
+    more?.reuse &&
+    pageKeys(doc, options, links, {
+      salt: more.reuse.salt,
+      also: [!!more.llms, searches],
+      asked,
+      states,
+    })
   for (const page of doc.pages) {
     if (!page.on) continue
     let r: CompiledPage
-    const keep: { tree?: HtmlNode } | undefined =
-      more?.llms || searches ? {} : undefined
-    let twin: string | undefined
-    try {
-      r = build(doc, page, live, effects, hashes, wasmModules, keep, asked)
-      // inside the try: a twin that cannot be written is this page's problem, like any other page failure
-      if (more?.llms && keep?.tree)
-        twin = writeMarkdown(keep.tree, { title: page.title })
-    } catch (e) {
-      r = { ok: false, problems: failed(page.id, e) }
+    const key = keyOf?.(page)
+    let one = key === undefined ? undefined : more!.reuse!.get(key)
+    if (one) reused++
+    else {
+      const keep: { tree?: HtmlNode } = {}
+      const own = new Set<string>()
+      const modules = new Map<string, Omit<WasmModule, 'pages'>>()
+      try {
+        r = build(
+          doc,
+          page,
+          live,
+          effects,
+          own,
+          modules as Map<string, WasmModule>,
+          keep,
+          asked,
+          states,
+        )
+        // inside the try: a twin that cannot be written is this page's problem, like any other page failure
+        if (r.ok) {
+          const { tree } = keep
+          const to = searches && href({ page: page.slug }, doc, links)
+          one = {
+            page: r,
+            hashes: [...own],
+            wasm: [...modules.values()].map(
+              ({ name, sha256, bytes, transportBytes }) => ({
+                name,
+                sha256,
+                bytes,
+                transportBytes,
+              }),
+            ),
+            ...(more?.llms && tree
+              ? { twin: writeMarkdown(tree, { title: page.title }) }
+              : {}),
+            ...(to && tree ? { search: searchEntries(page, to, tree) } : {}),
+          }
+          if (key !== undefined) more?.reuse?.set(key, one)
+        }
+      } catch (e) {
+        r = { ok: false, problems: failed(page.id, e) }
+      }
     }
+    r = one?.page ?? r!
     const at = (p: Problem): Problem => ({
       ...p,
       path:
@@ -195,7 +243,14 @@ export function compileSite(
           : `pages.${pageSource(page.id)}.${p.path}`,
     })
     problems.push(...r.problems.filter(once(page.id)).map(at))
-    if (!r.ok) continue
+    if (!r.ok || !one) continue
+    one.hashes.forEach(h => hashes.add(h))
+    for (const m of one.wasm) {
+      const id = `${m.name}:${m.sha256}`
+      const known = wasmModules.get(id)
+      if (known) known.pages.push(page.id)
+      else wasmModules.set(id, { ...m, pages: [page.id] })
+    }
     notices.push(...(r.notices ?? []).filter(once(page.id)).map(at))
     worker ||= r.scripts.some(s => s.worker)
     wasm ||= !!r.gpu?.usesWasm
@@ -214,18 +269,14 @@ export function compileSite(
     if (searches) {
       const lang = langOf(doc, page)
       if (r.scripts.some(s => s.name === 'search')) searched.add(lang)
-      const at = href({ page: page.slug }, doc, links)
-      if (keep?.tree && at !== undefined)
-        index.set(lang, [
-          ...(index.get(lang) ?? []),
-          ...searchEntries(page, at, keep.tree),
-        ])
+      if (one.search)
+        index.set(lang, [...(index.get(lang) ?? []), ...one.search])
     }
     if (r.fullLoad) full.push({ title: page.title, why: r.fullLoad })
     files.push({ path, content: r.html })
     if (!page.notFound) {
-      if (twin !== undefined)
-        twins.push({ path: twinPath(path), content: twin })
+      if (one.twin !== undefined)
+        twins.push({ path: twinPath(path), content: one.twin })
       titled.push({ title: page.title, path })
     }
     manifest.pages.push({ id: page.id, path })
@@ -349,6 +400,7 @@ export function compileSite(
     }),
     ...(cache.length && { cache }),
     ...(search.length && { search }),
+    ...(more?.reuse && { reused }),
     ...(doc.redirects && {
       redirects: Object.entries(doc.redirects).map(([from, to]) => {
         const at = to.startsWith('/') ? to.search(/#|$/) : 0
