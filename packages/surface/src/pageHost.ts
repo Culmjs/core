@@ -1,4 +1,5 @@
 // The module of an island that holds a surface in a Culm page. It ships as `page.js`, made by `npm run gen:scripts` with the mount in it.
+import type { SurfaceView } from './mount.js'
 import { mountSurface } from './mountHost.ts'
 import type { Patch, SurfaceEvent } from './types.ts'
 
@@ -40,6 +41,12 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
   const high = el.style.minHeight
   const layout = () =>
     ctx.size.w < 600 ? 'phone' : ctx.size.w < 900 ? 'tablet' : 'desktop'
+
+  /** For the script of tools, which a page loads before the islands: the view once it is drawn, and nothing when it goes. */
+  const tell = (view?: SurfaceView) =>
+    el.dispatchEvent(
+      new CustomEvent('culm:surface', { bubbles: true, detail: view }),
+    )
 
   /** The surface of one person: `leave` when its island goes, `end` when the person does. */
   const start = () => {
@@ -122,6 +129,7 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
       // what was typed last is told now, and what waits is still sent
       view.destroy()
       over = true
+      tell()
     }
     // the children stay until there is something to show in their place, and for good if there never is
     ask().then(
@@ -132,6 +140,7 @@ export default function mount(el: HTMLElement, settings: Settings, ctx: Ctx) {
         el.style.minHeight = high
         el.replaceChildren(host, line)
         follow()
+        tell(view)
       },
       () => {
         if (over) return

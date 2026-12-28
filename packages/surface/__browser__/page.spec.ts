@@ -1,5 +1,6 @@
 // A surface in a page of a Culm site: a folder with `"module": "@culmjs/surface/page"`, built, and served under its own policy.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -75,7 +76,7 @@ type Body = { layout: string; v?: number; surface?: string; event?: unknown }
 async function start(
   t: TestContext,
   islands = 1,
-  { home = false, kept = false, key = false } = {},
+  { home = false, kept = false, key = false, tools = '' } = {},
 ) {
   const api = {
     answer: newAnswer() as (body: unknown) => Promise<Patch[]>,
@@ -161,9 +162,25 @@ async function start(
   assert.deepEqual(project.loaded.problems, [])
   const built = await buildSite(project)
   assert.ok(built.ok, JSON.stringify(built))
-  const header = /Content-Security-Policy: (.+)\n/.exec(
+  let header = /Content-Security-Policy: (.+)\n/.exec(
     await readFile(join(built.out, '_headers'), 'utf8'),
   )![1]!
+  if (tools) {
+    // as the compiler will write it: a file of its own, which the policy lists, before the islands
+    const hash = createHash('sha256').update(tools).digest('base64')
+    await writeFile(join(built.out, 'tools.js'), tools)
+    header = header.replace('script-src ', `script-src 'sha256-${hash}' `)
+    const about = join(built.out, 'about/index.html')
+    await writeFile(
+      about,
+      (await readFile(about, 'utf8'))
+        .replace('script-src ', `script-src 'sha256-${hash}' `)
+        .replace(
+          '</head>',
+          `<script type="module" src="/tools.js" integrity="sha256-${hash}"></script></head>`,
+        ),
+    )
+  }
   let loads = 0
   const site = await listen(
     t,
@@ -597,4 +614,28 @@ test('a page the browser kept whole and shows again on Back loads again when the
   await p.evaluate(`{ sessionStorage.removeItem('culm-v-token'); ${back} }`)
   for (let n = 0; n < 200 && loads() < 2; n++) await rest(20)
   assert.equal(loads(), 2)
+})
+
+test('a script of tools hears of the view of a surface in the page when it is drawn, and when it goes', async t => {
+  const { p, go } = await start(t, 1, {
+    key: true,
+    tools: `document.addEventListener('culm:surface', e => (window.told ??= []).push([
+      e.target.dataset.i,
+      e.detail && e.detail.actions().map(a => a.name),
+      !!e.target.firstChild.shadowRoot,
+    ]))`,
+  })
+  await go()
+  await until(p, 'window.told')
+  assert.deepEqual(await p.evaluate('window.told'), [
+    ['practice', ['next'], true],
+  ])
+  // another person: the surface of the one before goes
+  await p.evaluate(sign('alice'))
+  await until(p, 'window.told.length === 3')
+  assert.deepEqual(await p.evaluate('window.told.map(x => x[1])'), [
+    ['next'],
+    null,
+    ['next'],
+  ])
 })

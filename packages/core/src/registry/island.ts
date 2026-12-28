@@ -13,7 +13,7 @@ import { sha256BytesHex } from './sha256.ts'
 /** The most bytes any island module may declare for itself (`BUDGETS.islandModule` is this). */
 export const ISLAND_MODULE_MAX = 20_000
 /** The most bytes the page module of `@culmjs/surface` may be (`BUDGETS.surface` is this). */
-export const SURFACE_MODULE_MAX = 30_000
+export const SURFACE_MODULE_MAX = 29_500
 /** The most bytes a plug-in's tool script may be (`BUDGETS.toolScript` is this). */
 export const TOOL_SCRIPT_MAX = 3_456
 export const ISLAND_LOADS = ['now', 'idle', 'visible', 'interact'] as const

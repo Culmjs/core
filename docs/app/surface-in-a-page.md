@@ -170,7 +170,7 @@ With a sign-in key the page ends the surface itself when the key changes ([below
 
 ## Size
 
-The module is 26,172 bytes (10,648 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 30,000, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
+The module is 29,172 bytes (11,788 with Brotli). It counts as `scriptBytes.surface`, with a ceiling of its own of 29,500, and not in `appScripts`; a page with several surfaces loads it once. `culm build` and `culm check` print its size when a page has a surface, and the `measure` tool returns it as `surface`. The live script and the islands script count in `appScripts` as always. See [limits.md](limits.md#a-surface-in-a-page).
 
 ## Not possible
 

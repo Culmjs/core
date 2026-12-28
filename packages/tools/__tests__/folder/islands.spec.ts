@@ -501,7 +501,7 @@ test('a descriptor that names the module of @culmjs/surface is an island with no
   const isl = p.registry.island('practice')!
   assert.equal(isl.surface, true)
   assert.equal(isl.keep, true)
-  assert.ok(isl.module.length > 20_000 && isl.module.length <= 30_000)
+  assert.ok(isl.module.length > 20_000 && isl.module.length <= BUDGETS.surface)
   const hashes = await islandHashes(dir, p.registry)
   assert.deepEqual(hashes, [
     { path: '@culmjs/surface/page', sha256: sha(isl.module) },

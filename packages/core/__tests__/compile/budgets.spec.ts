@@ -316,5 +316,5 @@ test('the page module of a surface has a ceiling of its own and is not part of a
   const [p, ...none] = checkBudgets(stats(BUDGETS.surface + 1))
   assert.deepEqual(none, [])
   assert.equal(p!.path, 'surface')
-  assert.equal(p!.limit, 30_000)
+  assert.equal(p!.limit, 29_500)
 })
