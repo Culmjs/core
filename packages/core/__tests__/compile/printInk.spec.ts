@@ -10,7 +10,7 @@ const LOST: Style = { base: { bg: NAVY }, print: { bg: '#ffffff' } }
 const DROPPED = [
   [
     '',
-    'background:none!important;outline:var(--s-mk) solid var(--s-ink)!important;outline-offset:-2px!important',
+    'background:none!important;outline:var(--s-pf) solid var(--s-ink)!important;outline-offset:-2px!important',
   ],
 ]
 const INK = [['', 'color:var(--s-ink)!important']]

@@ -245,11 +245,11 @@ export function printInk(
   /** What a block's own words need. A colour is put on the words and never on what holds other blocks, which would inherit it on grounds of their own. */
   const inkOf = (w: Node, views: View[], own: boolean) => {
     const rules: InkRules = bare.has(w.id)
-      ? // the look that has the fill is outlined (`--s-mk`), or nothing would say which it is
+      ? // the look that has the fill is outlined (`--s-pf`), or nothing would say which it is
         [
           [
             '',
-            `background:none!important;outline:var(--s-mk) solid ${bestOn(views).css}!important;outline-offset:-2px!important`,
+            `background:none!important;outline:var(--s-pf) solid ${bestOn(views).css}!important;outline-offset:-2px!important`,
           ],
         ]
       : []

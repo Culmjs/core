@@ -1006,10 +1006,10 @@ export function prepareStyles(
         ),
       )
     const bare = inks.some(x => x.bare.has(w.id))
-    if (bare) r.base.push('--s-mk:0px')
+    if (bare) r.base.push('--s-pf:0px')
     /** A look whose fill a printed page leaves out is outlined there instead: how wide the line is. */
     const mark = (css: string, d: Decl) =>
-      bare && hasFill(d) ? [css, '--s-mk:2px'].filter(Boolean).join(';') : css
+      bare && hasFill(d) ? [css, '--s-pf:2px'].filter(Boolean).join(';') : css
     // the css of a layer or an entry, with a divider's border kept to its top edge (an hr draws it twice as thick, and a `sides` list has no meaning there)
     const layerCss = (d: Decl, over: boolean) => {
       // a textFill block's own picture and clip are handed to its shared rule (below), which draws them under the letters' gradient

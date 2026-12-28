@@ -452,6 +452,13 @@ test('where a chosen fill is left out, the chosen card alone is outlined, in the
         return got
       }
       assert.deepEqual(await lines(), ['none', 'none'])
+      // the name the tick of a field reads its size from, which a card would hand down to a field in it
+      assert.equal(
+        await p.evaluate(
+          `getComputedStyle(${at('Plan free')}).getPropertyValue('--s-mk')`,
+        ),
+        '',
+      )
       await p.setPrint(true)
       assert.deepEqual(await lines(), [`2px ${INK}`, 'none'])
       await p.evaluate(choose('pro'))
