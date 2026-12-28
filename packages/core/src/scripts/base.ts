@@ -328,18 +328,26 @@ go(v[0],x);w.addEventListener("DOMContentLoaded",()=>go(v[0],x))
  * Added only for a page with the live script on a site that keeps a value for `visits`: such a value follows the other open tabs.
  * It reads what the storage holds now, not what the event says, so a tab never writes back a text that another tab has replaced:
  * `set` then finds the same text there, which makes no new event. A text of another type is not ours and changes nothing.
+ * Two tabs whose replies store different texts would make each other ask for ever. So what a visitor does in any tab is stamped in the storage (`culm-t`), and
+ * a text this tab was given before under the same stamp is set without a request: a live node with no `_a` is not asked again (liveHost's `set`).
  */
 export const TABS_SOURCE = `;(function(){
-var w=window,d=document;
+var w=window,d=document,Z,G;
 if(d._Q)return;
 d._Q=1;
+["click","input","submit"].map(n=>addEventListener(n,e=>{try{if(e.isTrusted)w.localStorage.setItem("culm-t",Date.now())}catch(e){}},true));
 addEventListener("storage",e=>{try{
-var s=w.localStorage,v=JSON.parse(d.getElementById("culm-live").textContent).v;
+var s=w.localStorage,z=s.getItem("culm-t"),v=JSON.parse(d.getElementById("culm-live").textContent).v;
+if(z!=Z||!G){Z=z;G={}}
 if(e.storageArea==s)for(let n in v)try{
 var k="culm-v-"+n,a=v[n],x=a[1],t=s.getItem(k);
 if(a[2]!="visits"||a[3]||e.key!=null&&e.key!=k)continue;
 if(t!=null){t=JSON.parse(t);if(typeof t!=typeof x||t===1/0||t===-1/0)continue;x=t}
-w.__culm.set(n,x)
+var g=k+x,q=G[g]?[...d.querySelectorAll("[data-s-live]")].map(i=>[i,i._a]):[];
+G[g]=1;
+q.map(i=>i[0]._a=0);
+w.__culm.set(n,x);
+q.map(i=>i[0]._a=i[1])
 }catch(e){}
 }catch(e){}})
 })()`

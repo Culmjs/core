@@ -59,6 +59,8 @@ A live node holds the reserved state `live` with values `loading`, `sending` (a 
 
 A field bound to a shared value keeps what the visitor typed in it. When two tabs change a value at the same time, both end with the text that was stored last. A page on which the name has another `type` or `keep` is not touched. `view` and `tab` values, and every secret, stay in their own tab.
 
+A reply may store a shared value that the block itself sends. Two tabs that get different answers, one in each language for example, would then make each other ask for ever. So a tab asks once for each text it is given; when the same text comes round again it takes the text and does not ask, until the visitor clicks, types or sends a form in one of the tabs. The time of that act is kept in `localStorage` as `culm-t`. A reply that stores a new text every time, such as a clock, has no end in one tab either: do not send a value that the reply writes.
+
 ### A value from the address
 
 `query` names the part of the address that gives the value, so a link opens the page on one record:

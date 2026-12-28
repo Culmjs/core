@@ -1280,6 +1280,49 @@ test('tabs: a live block that sends a shared value asks again in every open tab,
   await each(['?n=', '?n=ada', '?n='])
 })
 
+test('tabs: two tabs whose replies store different texts in one value settle, and ask again once a visitor acts', async t => {
+  const { doc, reg } = asking()
+  const list = doc.pages[0]!.root.children!.at(-1)!
+  list.live = { ...list.live!, then: [{ store: 'q', field: 'q' }] }
+  const { p, tab } = await open(t, doc, '/', reg)
+  const other = await tab('/')
+  const all = [p, other]
+  // each tab's backend answers in the tab's own words: the first a, the second b; "off" makes it answer nothing to store
+  for (const [x, own] of [
+    [p, 'a'],
+    [other, 'b'],
+  ] as const)
+    await x.evaluate(
+      `void (window.asks = [], window.fetch = async u => (asks.push(new URL(u, location).searchParams.get('n')), new Response(JSON.stringify({ rows: [], ...(!window.off && { q: '${own}' }) }))))`,
+    )
+  const asks = () => Promise.all(all.map(x => x.evaluate<string[]>(`asks`)))
+  const now = () => Promise.all(all.map(x => x.evaluate(`__culm.get('q')`)))
+  await p.evaluate(`__culm.set('q', 'go')`)
+  await sleep(4000)
+  const first = await asks()
+  assert.ok(first.flat().length <= 8, JSON.stringify(first))
+  assert.ok(first[1]!.includes('go'), 'the other tab asked for the new text')
+  await sleep(1500)
+  assert.deepEqual(await asks(), first, 'and then no more')
+  const [a, b] = await now()
+  assert.equal(a, b, 'both hold one text')
+  // a text that was there before: the other tab takes it, and asks only once a visitor did something
+  for (const x of all)
+    await x.evaluate(`void (window.off = 1, asks.length = 0)`)
+  const set = async (to: string) => {
+    await p.evaluate(`__culm.set('q', '${to}')`)
+    await sleep(700)
+    assert.deepEqual(await now(), [to, to])
+  }
+  await set('new')
+  await set('go')
+  assert.deepEqual((await asks())[1], ['new'])
+  await p.pointer(5, 5, true)
+  await set('new')
+  await set('go')
+  assert.deepEqual((await asks())[1], ['new', 'new', 'go'])
+})
+
 /** A form with a text and a password, on a site whose links load in full. */
 const typing = (more: Partial<SiteDocument> = {}) => {
   const doc = kept(more)

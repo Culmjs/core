@@ -17,6 +17,7 @@ const hosts = [
  * Names shared across scripts on purpose:
  * - `_r`: `document` marker `navHost` clears so a swapped-in page re-runs `statesHost`
  * - `_P`: state write hook `statesHost` exposes, and `liveHost` and the form script in `base` call
+ * - `_a`: the latest request of a live node, which the tabs script in `base` takes away while it sets a value that is not to ask again
  * - `__culm`: `window` live runtime handle `liveHost` exposes for `navHost`, `islandsHost` and the share and tabs scripts in `base`
  * - `__culmBeaconLocal`: `window` localhost test seam read by `beaconHost` and `vendorsHost`
  * - `culmGpu`: `document` handle written by the mutually exclusive `gpuHost` / `gpuTrustedHost` builds
@@ -24,6 +25,7 @@ const hosts = [
 const shared: Record<string, string[]> = {
   _r: ['statesHost.ts', 'navHost.ts'],
   _P: ['statesHost.ts', 'liveHost.ts', 'base.ts'],
+  _a: ['liveHost.ts', 'base.ts'],
   __culm: ['liveHost.ts', 'navHost.ts', 'islandsHost.ts', 'base.ts'],
   __culmBeaconLocal: ['beaconHost.ts', 'vendorsHost.ts'],
   culmGpu: ['gpuHost.ts', 'gpuTrustedHost.ts'],
