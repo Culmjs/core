@@ -2,7 +2,13 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { createRegistry, emptySite, type Node } from '@culmjs/core'
+import {
+  API_VERSION,
+  createRegistry,
+  emptySite,
+  type Node,
+  type Plugin,
+} from '@culmjs/core'
 import { memoryStore } from '@culmjs/core/ops'
 import { LOOK, STYLES } from '../../src/cli/blank.ts'
 import { createMcpServer } from '../../src/mcp/server.ts'
@@ -13,13 +19,20 @@ after(async () => {
   for (const c of closers) await c()
 })
 
-async function connect(jsonOps = false, kids?: Obj[], components?: Obj[]) {
+async function connect(
+  jsonOps = false,
+  kids?: Obj[],
+  components?: Obj[],
+  plugin?: Plugin,
+) {
   const site = { ...emptySite('Ada', LOOK), styles: STYLES }
   if (components) site.components = components as never
   if (kids) site.pages[0]!.root.children = kids as Node[]
+  const registry = createRegistry()
+  if (plugin) registry.use(plugin)
   const server = createMcpServer({
     store: memoryStore({ s: site }),
-    registry: createRegistry(),
+    registry,
     site: 's',
     data: { rows: {} },
     jsonOps,
@@ -591,4 +604,75 @@ test('a box that had to be ticked and no longer must is told on every way of wri
     }),
     `"yes": ${TICK}`,
   )
+})
+
+test('a block setting or a new version of a block that makes such a box optional says it too', async () => {
+  const slot = { grow: 0, align: 'stretch' }
+  const form = (id: string, required: boolean, more: Obj): Obj => ({
+    id,
+    kind: 'form',
+    name: 'Ask',
+    ...more,
+    children: [
+      {
+        id: id === 'root' ? 'yes' : `${id}.yes`,
+        kind: 'field',
+        name: 'yes',
+        slot,
+        props: {
+          label: 'I agree',
+          name: 'subject',
+          input: 'checkbox',
+          required,
+        },
+      },
+    ],
+  })
+  const said = async (version: number, op: Obj) => {
+    const must = {
+      key: 'must',
+      label: 'Must agree',
+      type: 'switch' as const,
+      actions: [{ do: 'set' as const, path: 'yes.props.required' }],
+    }
+    const plugin: Plugin = {
+      name: 'ask',
+      version: 1,
+      api: [API_VERSION],
+      runs: ['build'],
+      trust: 'declarative',
+      blocks: [
+        {
+          id: 'ask',
+          version,
+          name: 'Ask',
+          category: 'utility',
+          looks: [
+            {
+              id: 'default',
+              name: 'Default',
+              tree: form('root', version === 1, { slot: {} }) as Node,
+            },
+          ],
+          // version 2 has no such setting, and its box is optional
+          settings: version === 1 ? [must] : [],
+        },
+      ],
+    }
+    const origin = { block: 'ask', version: 1, look: 'default' }
+    const send = await connect(
+      false,
+      [form('b1', true, { slot, origin })],
+      undefined,
+      plugin,
+    )
+    const tree = { page: 'home' }
+    return send('apply', { key: 'k', ops: [{ ...op, tree, id: 'b1' }] })
+  }
+  const TICK =
+    '"b1.yes": It was a box a visitor had to tick, and the new one is not.'
+  const set = { op: 'setBlockSetting', key: 'must' }
+  assert.equal(await said(1, { ...set, value: false }), TICK)
+  assert.equal(await said(1, { ...set, value: true }), '')
+  assert.equal(await said(2, { op: 'updateBlock' }), TICK)
 })
