@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import type { Motion, Node, Style } from '../src/index.ts'
 import { LOOK, node, text } from '../__tests__/kit.ts'
 import { openBrowser, type Browser } from '../../tools/src/measure/browser.ts'
-import { box, css, openDoc } from './openDoc.ts'
+import { PICTURE, box, css, openDoc } from './openDoc.ts'
 
 let browser: Browser
 before(async () => {
@@ -406,3 +406,125 @@ test('every panel of a set of tabs prints under the name of its tab, and a panel
     },
   )
 })
+
+test('a printed page leaves out a video, an embed and a fixed bar, and keeps a sticky block in its place', () =>
+  openDoc(
+    browser,
+    [
+      { ...node('film', 'video'), props: { assetId: 'film' } },
+      {
+        ...node('emb', 'embed'),
+        props: { provider: 'vimeo', id: '123456789' },
+      },
+      styled(node('fx', 'box', [text('fxt', 'Fixed')]), {
+        base: { position: 'fixed', inset: { top: px(0) } },
+      }),
+      styled(node('st', 'box', [text('stt', 'Sticky')]), {
+        base: { sticky: 'top' },
+      }),
+      styled(node('gap', 'box', []), { base: { height: px(2000) } }),
+    ],
+    {
+      site,
+      width: 718,
+      compile: { links: { page: s => s, file: () => PICTURE } },
+    },
+    async p => {
+      const fixed = `${at('Fixed')}.parentElement`
+      const sticky = `${at('Sticky')}.parentElement`
+      const parts = [
+        `document.querySelector('video')`,
+        `document.querySelector('.s-embed')`,
+        fixed,
+      ]
+      for (const el of parts) assert.ok((await box(p, el)).height > 0, el)
+      assert.equal((await css(p, sticky, ['position'])).position, 'sticky')
+      await p.setPrint(true)
+      for (const el of parts) assert.equal((await box(p, el)).height, 0, el)
+      assert.deepEqual(await css(p, sticky, ['position', 'top']), {
+        position: 'relative',
+        top: '0px',
+      })
+      assert.ok((await box(p, sticky)).height > 0)
+    },
+  ))
+
+test('a row that scrolls wraps in print, code wraps, and an overflow of the print layer wins', () => {
+  const wide = (id: string, print?: Style['print']): Node =>
+    styled(
+      node(
+        id,
+        'row',
+        [1, 2, 3].map(i =>
+          styled(text(`${id}${i}`, `${id} ${i}`), {
+            base: { width: px(400), minWidth: px(400) },
+          }),
+        ),
+      ),
+      {
+        base: { overflow: 'scroll-x' },
+        phone: { direction: 'row' },
+        ...(print ? { print } : {}),
+      },
+    )
+  return openDoc(
+    browser,
+    [
+      wide('wraps'),
+      wide('kept', { overflow: 'clip' }),
+      {
+        ...text('code', ''),
+        props: { level: 'code', runs: [{ text: 'const x = 1; '.repeat(40) }] },
+      },
+    ],
+    { site, width: 718 },
+    async p => {
+      const y = async (words: string) => (await box(p, at(words))).y
+      const code = `document.querySelector('pre')`
+      const wide = () =>
+        p.evaluate<boolean>(`${code}.scrollWidth > ${code}.clientWidth + 1`)
+      assert.equal(await y('wraps 1'), await y('wraps 3'))
+      assert.ok(await wide())
+      await p.setPrint(true)
+      assert.ok((await y('wraps 3')) > (await y('wraps 1')))
+      assert.equal(await y('kept 1'), await y('kept 3'))
+      assert.equal(
+        (await css(p, `${at('kept 1')}.parentElement`, ['overflowX']))
+          .overflowX,
+        'clip',
+      )
+      assert.ok(!(await wide()))
+    },
+  )
+})
+
+test('no sheet ends after a heading, or inside a table row or a picture', () =>
+  openDoc(
+    browser,
+    [
+      {
+        ...text('h', ''),
+        props: { level: 'h2', runs: [{ text: 'Heading' }] },
+      },
+      node('tb', 'table', [
+        node('tr', 'table-row', [
+          node('td', 'table-cell', [text('tt', 'Cell')]),
+        ]),
+      ]),
+      { ...node('pic', 'image'), props: { src: PICTURE, alt: 'Dark' } },
+    ],
+    { site },
+    async p => {
+      const breaks = () =>
+        p.evaluate<string[]>(
+          `['h2', 'tr', 'img'].map(s => { const c = getComputedStyle(document.querySelector('.s-site ' + s)); return c.breakAfter + ' ' + c.breakInside })`,
+        )
+      assert.deepEqual(await breaks(), Array(3).fill('auto auto'))
+      await p.setPrint(true)
+      assert.deepEqual(await breaks(), [
+        'avoid auto',
+        'auto avoid',
+        'auto avoid',
+      ])
+    },
+  ))

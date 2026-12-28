@@ -191,8 +191,14 @@ test('a dark band in a light page prints as it is, and so do words over a pictur
         base: { bg: '#112233' },
       }),
       over('hero', picture, [light('h', 'On a picture')]),
+      // it reads no better on the screen: its author chose it
+      light('pale', 'Pale by choice', { color: '#cccccc' }),
     ],
-    { Band: [WHITE, WHITE], 'On a picture': [WHITE, WHITE] },
+    {
+      Band: [WHITE, WHITE],
+      'Pale by choice': ['rgb(204, 204, 204)', 'rgb(204, 204, 204)'],
+      'On a picture': [WHITE, WHITE],
+    },
   ))
 
 test('words over a video or a shader, which print leaves out, are dark', () =>
