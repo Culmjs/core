@@ -40,7 +40,6 @@ export {
   MAX_DEPTH,
   MAX_NODES,
   kindSpec,
-  openedBy,
 } from './kinds.ts'
 export { STATES as LAYER_NAMES } from './layers.ts'
 export type { KindSpec, PropField } from './kinds.ts'

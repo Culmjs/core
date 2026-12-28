@@ -1,5 +1,6 @@
 import type { Data, Node, SiteDocument } from '@culmjs/core'
-import { openedBy, type StateDecl } from '@culmjs/core/document'
+import type { StateDecl } from '@culmjs/core/document'
+import { openedBy } from '@culmjs/core/internal/projection'
 import { LIVE_SCRIPT, ROWS_SCRIPT } from '@culmjs/core/measure'
 
 /** The most states of one page a measure looks at. */
